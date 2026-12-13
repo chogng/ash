@@ -60,8 +60,8 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		const dock = actions[2];
 		assert.ok(dock instanceof SubmenuAction);
 		assert.deepEqual(dock.actions.map(action => [action.label, action.checked]), locale === 'zh-CN'
-			? [['浮动', true], ['侧边', false], ['顶部', false], ['底部', false]]
-			: [['Floating', true], ['Side', false], ['Top', false], ['Bottom', false]]);
+			? [['浮动', true], ['侧边', false], ['顶部', false]]
+			: [['Floating', true], ['Side', false], ['Top', false]]);
 		assert.ok(actions.every(action => action.enabled));
 		assert.equal(actions.at(-1)?.icon, Lxicon.recordKeys);
 		assert.match(localize('sessions.activity.help', ''), locale === 'zh-CN' ? /保留 Agent 窗口及其中未发送的草稿/u : /keeping the Agents window and its unsent drafts open/u);

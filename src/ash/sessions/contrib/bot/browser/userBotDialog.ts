@@ -46,7 +46,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	};
 	let chosenAvatar: string | null | undefined;
 	const avatar = store.add(new Button(form, {
-		...defaultButtonStyles, label: changeAvatarLabel, presentation: 'quiet',
+		...defaultButtonStyles, label: changeAvatarLabel, presentation: 'secondary',
 		onClick: async () => {
 			const picked = await pickBotAvatar(container, token, chosenAvatar === undefined ? currentAvatar : chosenAvatar ?? undefined);
 			if (store.isDisposed || picked === undefined) return;

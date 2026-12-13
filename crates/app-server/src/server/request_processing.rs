@@ -113,8 +113,9 @@ impl RequestLane {
                 | ClientMethod::ProviderProbe
                 | ClientMethod::ProviderModelsList
                 | ClientMethod::ProviderSubscriptionQuotaRead
-                // Stop may upload a full recording; keep cancellation workers available.
+                // Upload and model inference must leave the interactive workers available.
                 | ClientMethod::DictationStop
+                | ClientMethod::DictationCleanup
                 // Catalog I/O can outlive navigation and must not occupy the workers used by Settings reads.
                 | ClientMethod::ExtensionsSearch
                 | ClientMethod::ExtensionsSearchPage

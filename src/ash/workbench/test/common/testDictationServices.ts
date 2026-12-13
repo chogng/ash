@@ -22,6 +22,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../platform/
 import { BrowserStorageService } from '../../services/storage/browser/storageService.js';
 import { ChatInputNoticeHubService, IChatInputNoticeHubService } from '../../contrib/chat/browser/widget/input/chatInputNoticeHub.js';
 import { ChatInputNotificationService, IChatInputNotificationService } from '../../contrib/chat/browser/widget/input/chatInputNotificationService.js';
+import { DictationOnboardingService, IDictationOnboardingService } from '../../contrib/chat/browser/speechToText/dictationOnboarding.js';
 import { IVoiceModeOnboardingService, VoiceModeOnboardingService } from '../../contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import { AgentsVoiceStorageKeys } from '../../contrib/agentsVoice/common/agentsVoice.js';
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';
@@ -48,6 +49,7 @@ export function createTestDictationBackend(owner: DisposableStore, capture: Test
 	const sessions = new Map<string, { handle: Promise<TestDictationSession>; text?: string; cancelling?: Promise<void>; }>();
 	return {
 		isConnected: true, onDidChangeConnection: Event.None, onDidTranscribe: transcript.event, onDidEnd: ended.event,
+		cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
 		readInstructions: async () => { throw new Error('This recording fixture does not provide Profile instructions'); },
 		writeInstructions: async () => { throw new Error('This recording fixture does not provide Profile instructions'); },
 		getOptions: capture.getOptions ?? (async () => ({ inputDevices: [], languages: [] })),
@@ -152,6 +154,7 @@ export function registerTestVoiceInputServices(services: InstantiationService, v
 	if (!services.has(IVoiceInputModeService)) services.registerSingleton(IVoiceInputModeService, () => services.createInstance(VoiceInputModeService));
 	if (!services.has(IChatInputNoticeHubService)) services.registerSingleton(IChatInputNoticeHubService, () => services.createInstance(ChatInputNoticeHubService));
 	if (!services.has(IChatInputNotificationService)) services.registerSingleton(IChatInputNotificationService, () => services.createInstance(ChatInputNotificationService));
+	if (!services.has(IDictationOnboardingService)) services.registerSingleton(IDictationOnboardingService, () => services.createInstance(DictationOnboardingService));
 	if (!services.has(IVoiceModeOnboardingService)) services.registerSingleton(IVoiceModeOnboardingService, () => services.createInstance(VoiceModeOnboardingService));
 	if (!services.has(ICommandService)) services.registerSingleton(ICommandService, () => new CommandService(services));
 	if (!services.has(ILogService)) services.registerInstance(ILogService, new NullLoggerService());

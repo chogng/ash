@@ -184,7 +184,10 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		const outside = ownerDocument.body.appendChild(ownerDocument.createElement('button'));
 		outside.focus();
 		bar.setLocation(ActivityBarPosition.TOP, navigationHost);
+		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
+		assert.equal(navigationHost.querySelector('[role="toolbar"]')?.getAttribute('aria-orientation'), 'vertical');
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
+		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
 		assert.equal(ownerDocument.activeElement, outside, 'A presentation change does not steal outside focus');
 		assert.equal(navigationHost.querySelectorAll<HTMLButtonElement>('button')[1]!.tabIndex, 0, 'The navigation tab stop survives while focus is elsewhere');
 
@@ -247,7 +250,7 @@ test('Sessions Activity Bar context menu changes its own position with a fixed s
 		assert.deepEqual(shownActions.map(action => action.label), ['Navigation Dock']);
 		const position = shownActions[0] as import('../../../base/common/actions.js').SubmenuAction;
 		assert.deepEqual(position.actions.map(action => [action.label, action.checked]), [
-			['Floating', true], ['Side', false], ['Top', false], ['Bottom', false],
+			['Floating', true], ['Side', false], ['Top', false],
 		]);
 		await position.actions.find(action => action.id === moveToSide)!.run();
 		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
@@ -401,7 +404,7 @@ test('navigation and ordering labels use the Chinese language catalog', async ()
 		services.get(IContextKeyService).setContext('sessions.agentWindowMode', 'code');
 		assert.equal(bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')?.textContent, '更多');
 		assert.match(localize('sessions.activity.moreHelp', ''), /固定项显示在“更多”之前/u);
-		assert.match(localize('sessions.activity.help', ''), /空间不足会优先将固定入口收进“更多”/u);
+		assert.match(localize('sessions.activity.help', ''), /可选择浮动、侧边或顶部。/u);
 	} finally {
 		resetNlsResolver();
 	}
@@ -439,7 +442,7 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	assert.equal(divider()?.previousElementSibling?.textContent, 'Scheduled');
 	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
 	assert.equal(storage.get('sessions.activityBar.codeActionOrder', StorageScope.PROFILE), undefined);
-	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder.filter(id => id !== 'sessions.search'), ...codeOrder.slice(1)]);
+	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder, ...codeOrder.slice(1)]);
 	const newButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.newSession"] button')!;
 	contexts.setContext('sessions.agentWindowMode', 'code');
 	assert.deepEqual(labels(), ['New Session', 'Customize', 'Bots', 'Symphony', 'More']);
@@ -484,40 +487,14 @@ test('Chat and Code show their own actions and retain shared navigation preferen
 	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Pinned Canvas', 'Symphony', 'More']);
 
 	const navigation = bar.domNode.querySelector<HTMLElement>('.ash-sessions-navigation')!;
-	navigation.style.setProperty('--ash-spacing-size240', '24px');
-	navigation.style.columnGap = '8px';
-	let width = 300;
-	navigation.getBoundingClientRect = () => new browser.window.DOMRect(0, 0, width, 24);
 	bar.setLocation(ActivityBarPosition.TOP, document.body);
 	const buttons = () => [...navigation.querySelectorAll<HTMLButtonElement>('button')];
 	const actionIds = () => buttons().map(button => button.closest<HTMLElement>('[data-action-id]')!.dataset.actionId);
-	const wideIds = actionIds();
-	assert.deepEqual(wideIds.slice(3), ['test.pinnedCanvas', 'sessions.open.symphony', 'sessions.activity.more']);
-	buttons().at(-2)!.focus();
-	width = 129;
-	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), [...wideIds.slice(0, 3), 'sessions.activity.more']);
-	assert.equal(divider()?.nextElementSibling?.getAttribute('data-action-id'), 'sessions.activity.more');
-	assert.equal(document.activeElement, buttons().at(-1));
-	buttons().at(-1)!.click();
-	assert.deepEqual(shown.map(action => action.label), ['Routines', 'Symphony', 'Pinned Canvas']);
-	hideMenu?.();
-	width = 120;
-	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), [...wideIds.slice(0, 2), 'sessions.activity.more']);
-	buttons().at(-1)!.click();
-	assert.deepEqual(shown.map(action => action.label), ['Bots', 'Routines', 'Symphony', 'Pinned Canvas']);
-	hideMenu?.();
-	width = 24;
-	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), ['sessions.activity.more']);
-	assert.equal(divider(), null);
-	width = 300;
-	bar.setLocation(ActivityBarPosition.BOTTOM, document.body);
-	assert.deepEqual(actionIds(), wideIds);
+	const topIds = actionIds();
+	assert.deepEqual(topIds.slice(3), ['test.pinnedCanvas', 'sessions.open.symphony', 'sessions.activity.more']);
 	openOrderingMenu(buttons().at(-2)!);
 	await shown.find(action => action.id === 'sessions.activity.unpin')!.run();
-	assert.deepEqual(actionIds(), [...wideIds.slice(0, -2), 'sessions.activity.more']);
+	assert.deepEqual(actionIds(), [...topIds.slice(0, -2), 'sessions.activity.more']);
 	assert.equal(document.activeElement, buttons().at(-1));
 });
 

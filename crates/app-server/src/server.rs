@@ -4928,6 +4928,12 @@ impl AppServer {
             Some(ClientMethod::DictationAudio) => self
                 .dictation_processor()
                 .dictation_audio(connection, &request.params),
+            Some(ClientMethod::DictationCleanup) => self.dictation_processor().dictation_cleanup(
+                connection,
+                &request.params,
+                self.model.as_ref(),
+                cancellation,
+            ),
             Some(ClientMethod::DictationOptions) => self
                 .dictation_processor()
                 .dictation_options(connection, &request.params),
@@ -5291,9 +5297,10 @@ impl AppServer {
             Some(ClientMethod::InputCompletions) => {
                 self.input_completions(&request.params, cancellation)
             }
-            Some(ClientMethod::InputCompletionsCancel) => self
-                .search_processor()
-                .file_glob_cancel(connection, &request.params),
+            Some(ClientMethod::InputCompletionsCancel | ClientMethod::DictationCleanupCancel) => {
+                self.search_processor()
+                    .file_glob_cancel(connection, &request.params)
+            }
             Some(ClientMethod::FileFuzzyCancel) => self
                 .search_processor()
                 .file_glob_cancel(connection, &request.params),

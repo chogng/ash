@@ -487,13 +487,60 @@
 		var(--ash-foreground) 80%,
 		var(--ash-editor-background)
 	);
+	--ash-button-primary-border: var(--ash-contrastBorder, transparent);
+	--ash-button-secondary-border: var(--ash-contrastBorder, transparent);
 	--ash-button-secondaryBackground: transparent;
 }
 
-.ash-sessions-window
-	.ash-button-standard:where(.ash-button-primary, .ash-button-secondary),
-.ash-sessions-directory-permission-dialog
-	.ash-button-standard:where(.ash-button-primary, .ash-button-secondary) {
+:where(
+		.ash-workbench:is(
+			[data-color-scheme="light"],
+			[data-color-scheme="dark"]
+		)
+	)
+	:is(.ash-sessions-window, .ash-sessions-directory-permission-dialog)
+	.ash-button-danger {
+	--ash-button-danger-border: transparent;
+	--ash-button-danger-background: color-mix(
+		in srgb,
+		var(--ash-error-foreground) 10%,
+		transparent
+	);
+	--ash-button-danger-hover-opacity: 16%;
+}
+
+/* Embedded workbench controls can request quiet. Give them the same palette
+ * as secondary actions, leaving toolbars, menus and navigation to paint rows. */
+:is(.ash-sessions-window, .ash-sessions-directory-permission-dialog)
+	:is(.ash-button-secondary, .ash-button-quiet):where(
+		:not(
+			.icon-only,
+			.ash-action-bar *,
+			.ash-toolbar *,
+			.ash-menu *,
+			.ash-sessions-settings-navigation-item,
+			.ash-sessions-sidebar-link,
+			.ash-sessions-activity-item
+		)
+	) {
+	--ash-button-secondaryBackground: color-mix(
+		in srgb,
+		var(--ash-foreground) 6%,
+		transparent
+	);
+	--ash-button-hoverBackground: color-mix(
+		in srgb,
+		var(--ash-foreground) 12%,
+		transparent
+	);
+}
+
+:is(.ash-sessions-window, .ash-sessions-directory-permission-dialog)
+	.ash-button-standard:where(
+		.ash-button-primary,
+		.ash-button-secondary,
+		.ash-button-danger
+	) {
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
 }
 
@@ -552,8 +599,9 @@
 	}
 }
 
-.ash-sessions-window .ash-button-primary {
-	border-color: var(--ash-contrastBorder, transparent);
+:where(.ash-sessions-window, .ash-sessions-directory-permission-dialog)
+	.ash-button-quiet {
+	background-color: var(--ash-button-secondaryBackground);
 }
 
 /* Menu owns the highlighted row, including when a submenu has focus. */
@@ -578,12 +626,15 @@
 }
 
 .ash-sessions-window
-	:is(.ash-button-quiet, .ash-chat-input-picker-button)[aria-haspopup]:is(
-		:hover,
-		[aria-expanded="true"]
-	):not(:disabled, [aria-disabled="true"], [aria-readonly="true"]):where(
-		:not(.ash-submenu-trigger)
-	) {
+	:is(
+		.ash-button-quiet,
+		.ash-button-secondary,
+		.ash-chat-input-picker-button
+	)[aria-haspopup]:is(:hover, [aria-expanded="true"]):not(
+		:disabled,
+		[aria-disabled="true"],
+		[aria-readonly="true"]
+	):where(:not(.ash-submenu-trigger)) {
 	background-color: var(
 		--ash-popup-trigger-background,
 		var(--ash-toolbar-hoverBackground)
@@ -637,60 +688,6 @@
 	justify-content: flex-end;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size80);
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	:is(
-		:where(.ash-sessions-window)
-			:is(
-				.ash-dialog-close-confirmation,
-				.ash-dialog-destructive-confirmation,
-				.ash-dialog-form-confirmation
-			),
-		.ash-sessions-directory-permission-dialog
-	)
-	:is(.ash-button-secondary, .ash-button-danger) {
-	border-color: transparent;
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	:is(
-		:where(.ash-sessions-window)
-			:is(
-				.ash-dialog-close-confirmation,
-				.ash-dialog-destructive-confirmation,
-				.ash-dialog-form-confirmation
-			),
-		.ash-sessions-directory-permission-dialog
-	)
-	.ash-button-secondary {
-	background: color-mix(in srgb, var(--ash-foreground) 6%, transparent);
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	:where(.ash-sessions-window)
-	:is(.ash-dialog-close-confirmation, .ash-dialog-destructive-confirmation)
-	.ash-button-danger {
-	background: color-mix(
-		in srgb,
-		var(--ash-error-foreground) 10%,
-		transparent
-	);
 }
 
 :is(.hc-black, .hc-light)

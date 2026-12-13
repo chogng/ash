@@ -313,7 +313,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const placeholder = h(this.content.ownerDocument, 'div', { className: 'ash-chat-detached-chat' });
 		resources.add(new Button(placeholder, {
 			...defaultButtonStyles,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			label: localize('sessions.window.focus', 'Chat is open in another window'),
 			onClick: () => {
 				void mount.focus().catch(error => this.notifications.error(String(error)));

@@ -37,6 +37,34 @@ fn worktree_provision_error(
 }
 
 impl GitTurnChangesRuntime {
+    /// Bind a root Thread directly to the selected project before Core starts the Session.
+    pub(super) fn bind_project_directory(
+        &self,
+        thread: &ThreadId,
+        path: &Path,
+    ) -> Result<(), CoreError> {
+        let source = ash_file_access::Dir::open_local(path)
+            .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        if source.id() != self.dirs.id {
+            return Err(CoreError::InvalidInput(
+                "Project directory changed before dispatch".into(),
+            ));
+        }
+        let (_lease, _) = self
+            .dirs
+            .worktree_creation_preferences()
+            .map_err(CoreError::InvalidInput)?;
+        let owner = ManagedDirOwner::Thread {
+            thread_id: thread.to_string(),
+        };
+        let binding = self
+            .dirs
+            .runtime
+            .block_on(self.dirs.worktrees.bind_source_directory(&source, &owner))
+            .map_err(|error| CoreError::InvalidInput(error.to_string()))?;
+        self.bind_prepared_directory(thread, binding)
+    }
+
     pub(super) fn bind_prepared_directory(
         &self,
         thread: &ash_protocol::ThreadId,
@@ -168,9 +196,8 @@ impl GitTurnChangesRuntime {
         }
         let mut eligible = Vec::new();
         for (thread_id, binding) in bindings {
-            // Non-Git copies have no ChangeSet or durable snapshot from which to recover edits.
-            // Only explicit deletion (or the workflow owner) may remove them.
-            if binding.kind() == ManagedDirKind::Directory {
+            // Only managed Git checkouts participate in automatic cleanup.
+            if binding.kind() != ManagedDirKind::Git {
                 continue;
             }
             let Ok(thread) = self.threads.read_thread(&thread_id) else {
@@ -247,7 +274,7 @@ impl GitTurnChangesRuntime {
             .binding(thread_id)
             .ok_or_else(|| format!("Thread {thread_id} has no dir binding"))?;
         self.dirs.runtime.block_on(async {
-            if binding.kind() == ManagedDirKind::Directory {
+            if binding.kind() != ManagedDirKind::Git {
                 return Err("non-Git Threads do not have Git ChangeSets".into());
             }
             let git = ash_git::GitClient::system();
@@ -472,14 +499,37 @@ impl GitTurnChangesRuntime {
         }
         let source = match (origin, parent.kind()) {
             (ThreadOrigin::Message { .. }, _) => unreachable!("message source returned above"),
-            (ThreadOrigin::Rewind { before_turn_id, .. }, ManagedDirKind::Directory) => {
+            (
+                ThreadOrigin::Rewind { before_turn_id, .. },
+                ManagedDirKind::Directory | ManagedDirKind::Source,
+            ) => {
                 return Err(CoreError::Journal(format!(
                     "rewind Turn {before_turn_id} has no usable directory checkpoint"
                 )));
             }
-            (ThreadOrigin::Comparison { .. }, ManagedDirKind::Directory) => {
+            (
+                ThreadOrigin::Comparison { .. },
+                ManagedDirKind::Directory | ManagedDirKind::Source,
+            ) => {
                 return Err(CoreError::InvalidInput(
                     "comparison requires an immutable Git checkpoint".into(),
+                ));
+            }
+            // A shared project has no immutable parent checkpoint. Child Threads still
+            // get their ordinary isolated checkout from the current project contents.
+            (
+                ThreadOrigin::Fork { .. }
+                | ThreadOrigin::TeamMember { .. }
+                | ThreadOrigin::SideChat { .. }
+                | ThreadOrigin::Replacement { .. }
+                | ThreadOrigin::AgentSpawn { .. },
+                ManagedDirKind::Source,
+            ) => {
+                return Ok((
+                    ManagedDirSource::CurrentDirectory {
+                        source_directory: parent.dir().to_path_buf(),
+                    },
+                    ManagedDirTarget::SourceHead,
                 ));
             }
             (ThreadOrigin::Fork { .. }, ManagedDirKind::Directory)

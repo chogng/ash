@@ -113,6 +113,11 @@ export function parseInputDevice(value: unknown): string {
 	throw new TypeError('dictation.inputDevice must be a microphone identity');
 }
 
+export function parseCleanupModel(value: unknown): string {
+	if (typeof value === 'string' && (value === 'auto' || /^[^\s/]{1,256}\/[^\s]{1,512}$/u.test(value))) return value;
+	throw new TypeError('dictation.experimental.llmCleanupModel must be auto or provider/model');
+}
+
 export function parseLanguage(value: unknown): string {
 	if (typeof value === 'string' && (value === 'auto' || /^[a-z]{2,3}(?:-[a-z]{2})?$/u.test(value))) { return value; }
 	throw new TypeError('dictation.language must be auto or a language code');
@@ -126,6 +131,8 @@ export function dictationInputOptions(configuration: Pick<IConfigurationService,
 
 export const DictationConfiguration = Object.freeze({
 	enabled: 'dictation.enabled',
+	llmCleanup: 'dictation.experimental.llmCleanup',
+	llmCleanupModel: 'dictation.experimental.llmCleanupModel',
 	showButton: 'dictation.showButton',
 	inputDevice: 'dictation.inputDevice',
 	language: 'dictation.language',

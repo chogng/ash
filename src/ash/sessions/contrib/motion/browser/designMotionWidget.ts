@@ -41,6 +41,7 @@ export class DesignMotionWidget extends Disposable {
 		const hint = h(ownerDocument, 'span', { className: 'ash-design-motion-hint' }, localize('sessions.design.motionHint', 'Select an object, add keyframes, then edit its position, rotation and opacity. Interpolation is linear.'));
 		this.playButton = this._register(new Button(playback, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.playMotion', 'Play'),
 			onClick: () => this.togglePlayback(),
 		}));
@@ -73,11 +74,13 @@ export class DesignMotionWidget extends Disposable {
 		}
 		this.addButton = this._register(new Button(playback, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.addKeyframe', 'Add keyframe'),
 			onClick: () => this.addKeyframe(),
 		}));
 		this.removeButton = this._register(new Button(playback, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.removeKeyframe', 'Remove keyframe'),
 			onClick: () => {
 				const motion = this.shape!.motion!;
@@ -86,6 +89,7 @@ export class DesignMotionWidget extends Disposable {
 		}));
 		this.clearButton = this._register(new Button(playback, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.clearMotion', 'Remove animation'),
 			onClick: () => {
 				const { motion, ...shape } = this.shape!;

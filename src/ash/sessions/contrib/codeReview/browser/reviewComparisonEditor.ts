@@ -121,9 +121,9 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 		this.stats = h(document, 'span', { className: 'ash-session-code-review-stats', attributes: { role: 'group' } });
 		this.saved = h(document, 'span', { className: 'ash-session-code-review-saved-label' }, localize('sessions.codeReview.savedComparison', 'Saved comparison'));
 		this.latest = h(document, 'button', {
-			className: 'ash-button ash-button-quiet', properties: { type: 'button' },
+			className: 'ash-button ash-button-secondary', properties: { type: 'button' },
 		}, localize('sessions.codeReview.viewLatest', 'View Latest'));
-		this.mode = h(document, 'button', { className: 'ash-button ash-button-quiet', properties: { type: 'button' } });
+		this.mode = h(document, 'button', { className: 'ash-button ash-button-secondary', properties: { type: 'button' } });
 		this.setViewMode(this.viewMode);
 		this._register(addDisposableListener(this.scope, 'change', () => {
 			const { input, inputSignal } = this;

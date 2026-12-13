@@ -59,13 +59,15 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 	}
 });
 
-test('Navigation Dock setting offers four localized positions', () => {
+test('Navigation Dock setting offers three localized positions', () => {
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
 	assert.ok(chinese);
 	setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
 	try {
 		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
-		const setting = registry.getConfiguration(SessionsConfiguration.activityBarLocation)?.setting;
+		const dock = registry.getConfiguration(SessionsConfiguration.activityBarLocation)!;
+		assert.throws(() => dock.parse('bottom'), TypeError);
+		const setting = dock.setting;
 		assert.ok(setting?.valueType === 'select');
 		assert.equal(setting.title, '侧边导航坞');
 		assert.equal(setting.description, '浮动时，导航坞在空间充足时显示在窗口外，否则贴在窗口内侧左边。');
@@ -73,19 +75,18 @@ test('Navigation Dock setting offers four localized positions', () => {
 			{ value: 'auto', label: '浮动' },
 			{ value: 'default', label: '侧边' },
 			{ value: 'top', label: '顶部' },
-			{ value: 'bottom', label: '底部' },
 		]);
 	} finally {
 		resetNlsResolver();
 	}
 });
 
-test('Navigation Dock persists four positions and maps retired Sessions values', async () => {
+test('Navigation Dock persists three positions and maps retired Sessions values', async () => {
 	const configuration = new WorkbenchConfigurationService();
 	try {
 		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
 		await configuration.updateValue(WorkbenchConfiguration.activityBarLocation, ActivityBarPosition.TOP);
-		for (const location of [ActivityBarPosition.DEFAULT, ActivityBarPosition.TOP, ActivityBarPosition.BOTTOM, 'auto'] as const) {
+		for (const location of [ActivityBarPosition.DEFAULT, ActivityBarPosition.TOP, 'auto'] as const) {
 			await configuration.updateValue(SessionsConfiguration.activityBarLocation, location);
 			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), location);
 			assert.equal(JSON.parse((await configuration.read()).source)[SessionsConfiguration.activityBarLocation], location === 'auto' ? undefined : location);

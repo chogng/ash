@@ -236,7 +236,7 @@ function validateSvg(fileName: string, svg: string): void {
 
 function optimizeSvg(fileName: string, svg: string): string {
 	const iconName = basename(fileName, '.svg');
-	const layered = iconName === 'ash-mark' || iconName === 'voice-mode' || iconName === 'mic';
+	const layered = iconName === 'ash-mark' || iconName === 'voice-mode' || iconName === 'mic' || iconName === 'projects';
 	return optimize(svg, {
 		path: fileName,
 		multipass: true,

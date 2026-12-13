@@ -116,6 +116,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.retry = this._register(
 			new Button(feedback, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('projects.retry', 'Try again'),
 				onClick: () => {
 					void this.projects.reload();
@@ -402,7 +403,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private button(parent: HTMLElement, options: IButtonOptions, key?: string): Button {
-		const button = this.content.add(new Button(parent, { ...defaultButtonStyles, ...options }));
+		const button = this.content.add(new Button(parent, { ...defaultButtonStyles, presentation: 'secondary', ...options }));
 		if (key) {
 			button.element.dataset.projectControl = key;
 		}

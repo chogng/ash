@@ -236,6 +236,7 @@ export class CustomizeWidget extends Disposable {
 		this.retry = this._register(
 			new Button(this.panel, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('customize.retry', 'Retry'),
 				onClick: () => {
 					void this.load('refresh');
@@ -248,6 +249,7 @@ export class CustomizeWidget extends Disposable {
 		this.more = this._register(
 			new Button(this.panel, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('customize.more', 'Load more'),
 				onClick: () => {
 					void this.load('append');
@@ -261,6 +263,7 @@ export class CustomizeWidget extends Disposable {
 		this.back = this._register(
 			new Button(navigation, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: this.section.label,
 				icon: Lxicon.arrowLeft,
 				onClick: () => this.showCatalog(),

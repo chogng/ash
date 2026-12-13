@@ -2042,28 +2042,24 @@ async function returnFromSessions(page: Page, application: PlaywrightApplication
 	await new Menus(page).selectApplication(application, ['File', 'Return to Workbench']);
 }
 
-async function expectActivityIconSize(navigation: Locator, size: number): Promise<void> {
+async function expectActivityIconSize(navigation: Locator, size: 20 | 24): Promise<void> {
 	await expect(navigation).toHaveCSS('display', 'flex');
 	await expect(navigation).toHaveCSS('justify-content', 'space-between');
-	await expect
-		.poll(() =>
-			navigation.evaluate(
-				element =>
-					getComputedStyle(element).flexDirection ===
-					(element.classList.contains('horizontal') ? 'row' : 'column'),
-			),
-		)
-		.toBe(true);
+	await expect(navigation).toHaveCSS('flex-direction', 'column');
+	const labeled = size === 20;
 	const icons = navigation.locator('.ash-sessions-activity-item > .ash-button-content > .ash-icon-label-icon > .ash-icon');
-	const horizontal = await navigation.evaluate(element => element.classList.contains('horizontal'));
-	const itemWidth = horizontal ? 24 : 36;
 	const entries = navigation.locator('.ash-composite-bar-navigation-item > .ash-sessions-activity-item');
 	await expect(entries).not.toHaveCount(0);
 	for (const item of await entries.all()) {
 		await expect(item.locator('.ash-icon')).toHaveCount(1);
-		await expect(item).toHaveClass(/\bicon-only\b/u);
-		await expect(item).toHaveCSS('width', `${itemWidth}px`);
-		await expect(item).toHaveCSS('height', `${itemWidth}px`);
+		if (labeled) {
+			await expect(item.locator('.ash-button-label')).toBeVisible();
+			await expect(item).toHaveCSS('height', '32px');
+		} else {
+			await expect(item).toHaveClass(/\bicon-only\b/u);
+			await expect(item).toHaveCSS('width', '36px');
+			await expect(item).toHaveCSS('height', '36px');
+		}
 	}
 	const more = navigation.getByRole('button', { name: 'More', exact: true });
 	await expect(icons).toHaveCount((await entries.count()) + (await more.count()));
@@ -2078,14 +2074,14 @@ async function expectActivityIconSize(navigation: Locator, size: number): Promis
 	for (const icon of await icons.all()) {
 		await expect(icon).toHaveCSS('width', `${size}px`);
 		await expect(icon).toHaveCSS('height', `${size}px`);
-		const bounds = await icon.evaluate(element => {
+		const bounds = await icon.evaluate((element, labeled) => {
 			const icon = element.getBoundingClientRect();
 			const button = element.closest('button')!.getBoundingClientRect();
 			return {
-				x: Math.abs(icon.x + icon.width / 2 - button.x - button.width / 2),
+				x: Math.abs(icon.x + icon.width / 2 - button.x - (labeled ? 16 : button.width / 2)),
 				y: Math.abs(icon.y + icon.height / 2 - button.y - button.height / 2),
 			};
-		});
+		}, labeled);
 		expect(bounds.x).toBeLessThanOrEqual(1);
 		expect(bounds.y).toBeLessThanOrEqual(1);
 	}
@@ -2153,7 +2149,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		}
 	}, token);
 	const railHighlight = (button: Locator): Promise<string> => button.evaluate(element => getComputedStyle(element, '::after').backgroundColor);
-	const expectNavigationSkin = async (position: 'Side' | 'Top' | 'Bottom'): Promise<void> => {
+	const expectNavigationSkin = async (position: 'Side' | 'Top'): Promise<void> => {
 		await page.mouse.move(600, 400);
 		await expect(chat).toHaveAttribute('aria-current', 'page');
 		if (position === 'Side') {
@@ -2164,7 +2160,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 			return;
 		}
 		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
-		await expect(chat).toHaveCSS('border-radius', '6px');
+		await expect(chat).toHaveCSS('border-radius', '8px');
 		await expect(projects).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		const foreground = await chat.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
 		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
@@ -2173,16 +2169,16 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
-	const setPosition = async (position: 'Side' | 'Top' | 'Bottom'): Promise<void> => {
+	const setPosition = async (position: 'Side' | 'Top'): Promise<void> => {
 		await chat.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock', exact: true }).press('ArrowRight');
 		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
 		await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`).filter({ has: navigation })).toBeVisible();
-		await expect(navigation).toHaveCSS('flex-direction', position === 'Side' ? 'column' : 'row');
+		await expect(navigation).toHaveCSS('flex-direction', 'column');
 	};
 	await setPosition('Top');
 	await chat.click();
-	await expectActivityIconSize(navigation, 18);
+	await expectActivityIconSize(navigation, 20);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
 	const hoverVariables = ['--ash-toolbar-hoverBackground', selectionToken];
 	const previousHoverStyles = await navigation.evaluate((element, variables) => {
@@ -2209,9 +2205,9 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 			}
 		}, previousHoverStyles);
 	}
-	for (const position of ['Top', 'Bottom', 'Side'] as const) {
+	for (const position of ['Top', 'Side'] as const) {
 		await setPosition(position);
-		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 18);
+		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 20);
 		await expectNavigationSkin(position);
 		await page.mouse.move(600, 400);
 		await chat.hover();
@@ -2219,9 +2215,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		await expect(tooltip).toHaveText('New Chat');
 		const anchorBounds = (await chat.boundingBox())!;
 		const hoverBounds = (await page.locator('.ash-context-view-hover', { has: tooltip }).boundingBox())!;
-		if (position === 'Top') expect(hoverBounds.y).toBeGreaterThanOrEqual(anchorBounds.y + anchorBounds.height);
-		else if (position === 'Bottom') expect(hoverBounds.y + hoverBounds.height).toBeLessThanOrEqual(anchorBounds.y);
-		else expect(hoverBounds.x).toBeGreaterThanOrEqual(anchorBounds.x + anchorBounds.width);
+		expect(hoverBounds.x).toBeGreaterThanOrEqual(anchorBounds.x + anchorBounds.width);
 		await page.keyboard.press('Escape');
 
 		const originalChat = (await chat.elementHandle())!;
@@ -2458,13 +2452,13 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			expect(placementItems.map(item => item.label)).toContain('Navigation Dock');
 			await updateSettings('top');
 			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 16);
+			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
+			await expectActivityIconSize(activityNavigation, 20);
 			page = await workbench.reopenAgentsWindow(application, page);
 			activityNavigation = page.locator('.ash-sessions-activity-content');
-			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 16);
-			const sidebarFooter = page.locator('[data-part="sidebar"] .ash-sessions-activity-host.bottom')
+			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
+			await expectActivityIconSize(activityNavigation, 20);
+			const sidebarFooter = page.locator('[data-part="sidebar"] .ash-sessions-sidebar-footer')
 				.getByRole('toolbar', { name: 'Sidebar actions', exact: true });
 			const footerAccounts = sidebarFooter.getByRole('button', { name: 'Accounts', exact: true });
 			await expect(footerAccounts).toBeVisible();
@@ -2476,10 +2470,6 @@ test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default'
 			);
 			await expect(footerAccounts).toHaveAttribute('aria-expanded', 'false');
 			await expect(footerAccounts).toBeFocused();
-			await updateSettings('bottom');
-			await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 16);
-			await expect(footerAccounts).toBeVisible();
 			await updateSettings('default');
 			await expect(sideNavigation(page)).toBeVisible();
 			await expectActivityIconSize(activityNavigation, 24);
@@ -3685,13 +3675,10 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 	}
 	await checkTooltip(accounts, 'Accounts', 'right', true);
 	await setPosition('Top');
-	await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-activity-content.horizontal')).toBeVisible();
-	await checkTooltip(newSession, 'New Chat', 'below', true);
+	await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
+	await checkTooltip(newSession, 'New Chat', 'right', true);
 	await checkTooltip(accounts, 'Accounts', 'above');
 	await workbench.setAppearance(application, 'dark', page);
-	await setPosition('Bottom');
-	await expect(page.locator('.ash-sessions-activity-host.bottom .ash-sessions-activity-content.horizontal')).toBeVisible();
-	await checkTooltip(newSession, 'New Chat', 'above');
 	await checkTooltip(accounts, 'Accounts', 'above', true);
 	await setPosition('Side');
 	await expect(page.locator('.ash-sessions-activity-host.side .ash-sessions-activity-content')).toBeVisible();

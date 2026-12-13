@@ -27,7 +27,7 @@ export class ProjectAppearancePicker extends Disposable {
 		const label = localize('projects.appearance', 'Change project appearance');
 		this.button = this._register(new Button(triggerContainer, {
 			...defaultButtonStyles,
-			label, title: label, icon: defaultIcon, iconOnly: true, presentation: 'quiet',
+			label, title: label, icon: defaultIcon, iconOnly: true, presentation: 'secondary',
 			onClick: () => this.show(label),
 		}));
 		this.button.element.classList.add('ash-project-appearance-trigger');

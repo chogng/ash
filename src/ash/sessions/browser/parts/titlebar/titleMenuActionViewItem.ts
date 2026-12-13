@@ -26,7 +26,7 @@ export class TitleMenuActionViewItem extends DropdownMenuActionViewItem {
 					if (reason === ContextViewHideReason.Escape && this.element.isConnected) this.focus();
 				},
 			}),
-		}, { buttonStyles: defaultButtonStyles, buttonPresentation: 'quiet' });
+		}, { buttonStyles: defaultButtonStyles, buttonPresentation: 'secondary' });
 	}
 
 	get element(): HTMLButtonElement { return this.trigger.element; }

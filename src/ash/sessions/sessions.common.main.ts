@@ -128,7 +128,8 @@ import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
-import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext } from './common/contextkeys.js';
+import { ActivityBarPosition } from '../workbench/common/configuration.js';
+import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext, SessionsActivityBarLocationContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { IWorkspaceFolderLabelService } from '../workbench/services/workspaces/common/workspaceFolderLabelService.js';
@@ -145,7 +146,13 @@ for (const [title, when, toggled] of [
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 		command: { id: 'sessions.newSession', title, icon: Lxicon.newSession, toggled: { condition: toggled, icon: Lxicon.newSessionFilled } },
-		group: 'navigation', order: 10, when,
+		group: 'navigation', order: 10,
+		when: ContextKeyExpr.and(when, ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, ActivityBarPosition.TOP)),
+	});
+	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
+		group: 'navigation', order: 10,
+		when: ContextKeyExpr.and(when, SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP)),
 	});
 }
 

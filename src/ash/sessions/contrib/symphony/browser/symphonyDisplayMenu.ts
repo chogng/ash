@@ -138,7 +138,7 @@ export class SymphonyDisplayMenu extends Disposable {
 					? localize('symphony.display.reverseColumns', 'Reverse group order')
 					: localize('symphony.display.reverseOrdering', 'Reverse issue order');
 				direction = store.add(new Button(fields, {
-					...defaultButtonStyles, label: title, title, iconOnly: true, icon: reverse === 'reverseColumns' ? Lxicon.sort : Lxicon.sortPrecedence,
+					...defaultButtonStyles, presentation: 'secondary', label: title, title, iconOnly: true, icon: reverse === 'reverseColumns' ? Lxicon.sort : Lxicon.sortPrecedence,
 					onClick: () => this.actions.change({ ...this.display, [reverse]: !this.display[reverse] }),
 				}));
 			}
@@ -203,11 +203,11 @@ export class SymphonyDisplayMenu extends Disposable {
 
 		const footer = h(document, 'div', { className: 'ash-symphony-display-footer' });
 		const reset = store.add(new Button(footer, {
-			...defaultButtonStyles, label: localize('symphony.display.reset', 'Reset'),
+			...defaultButtonStyles, presentation: 'secondary', label: localize('symphony.display.reset', 'Reset'),
 			onClick: () => { if (this.modified) { this.actions.reset(); } },
 		}));
 		const save = store.add(new Button(footer, {
-			...defaultButtonStyles, label: localize('symphony.display.setDefault', 'Set default for everyone'),
+			...defaultButtonStyles, presentation: 'secondary', label: localize('symphony.display.setDefault', 'Set default for everyone'),
 			onClick: () => this.saveDefault(),
 		}));
 		body.append(settings, issues, details);

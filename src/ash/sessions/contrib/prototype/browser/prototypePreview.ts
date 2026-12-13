@@ -42,16 +42,19 @@ export class PrototypePreview extends Disposable {
 		controls.append(this.flow);
 		this.back = this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: actionLabels().back,
 			onClick: () => this.perform({ id: '', trigger: 'click', actions: [{ action: 'back', transition: defaultPrototypeTransition }] }),
 		}));
 		this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.prototype.restart', 'Restart flow'),
 			onClick: () => this.restart(this.start),
 		}));
 		this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.artifacts.closePreview', 'Close preview'),
 			onClick: () => this.close(),
 		}));

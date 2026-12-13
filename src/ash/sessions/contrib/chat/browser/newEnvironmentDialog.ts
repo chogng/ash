@@ -231,7 +231,7 @@ export class NewEnvironmentDialog extends Disposable {
 			recent.hidden = false;
 			addButton.element.setAttribute('aria-expanded', 'true');
 			filter.focus();
-		}), 'quiet');
+		}));
 		addButton.element.setAttribute('aria-expanded', 'false');
 		const closeRecent = () => {
 			recent.hidden = true;
@@ -257,7 +257,7 @@ export class NewEnvironmentDialog extends Disposable {
 			const addChoice = (label: string, action: () => void, title?: string) => {
 				const choice = doc.createElement('button');
 				choice.type = 'button';
-				choice.className = 'ash-button ash-button-quiet ash-button-small';
+				choice.className = 'ash-button ash-button-secondary ash-button-small';
 				choice.textContent = label;
 				if (title) choice.title = title;
 				choice.onclick = action;
@@ -320,7 +320,7 @@ export class NewEnvironmentDialog extends Disposable {
 					});
 				const remove = doc.createElement('button');
 				remove.type = 'button';
-				remove.className = 'ash-button ash-button-quiet ash-button-small';
+				remove.className = 'ash-button ash-button-secondary ash-button-small';
 				remove.textContent = localize('sessions.environment.removeFolder', 'Remove');
 				remove.setAttribute('aria-label', localize('sessions.environment.removeNamedFolder', 'Remove {0}', folder.target.root));
 				remove.onclick = () => {
@@ -354,7 +354,7 @@ export class NewEnvironmentDialog extends Disposable {
 			else variableButton.focus();
 		};
 		const variableButton = h(doc, 'button', {
-			className: 'ash-button ash-button-quiet ash-environment-variables',
+			className: 'ash-button ash-button-secondary ash-environment-variables',
 			attributes: { type: 'button', 'aria-label': variableTitle },
 		});
 		const variableLabels = h(doc, 'span');

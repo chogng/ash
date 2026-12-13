@@ -103,6 +103,7 @@
 }
 
 .ash-button-primary {
+	border-color: var(--ash-button-primary-border, transparent);
 	color: var(
 		--ash-button-style-foreground,
 		var(--ash-button-primaryForeground)
@@ -126,8 +127,8 @@
 
 .ash-button-secondary {
 	border-color: var(
-		--ash-button-style-secondary-border,
-		var(--ash-widget-border)
+		--ash-button-secondary-border,
+		var(--ash-button-style-secondary-border, var(--ash-widget-border))
 	);
 	color: var(
 		--ash-button-style-secondary-foreground,
@@ -151,15 +152,15 @@
 }
 
 .ash-button-danger {
-	border-color: var(--ash-error-foreground);
+	border-color: var(--ash-button-danger-border, var(--ash-error-foreground));
 	color: var(--ash-error-foreground);
-	background: transparent;
+	background: var(--ash-button-danger-background, transparent);
 }
 
 .ash-button-danger:not(:disabled):hover {
 	background: color-mix(
 		in srgb,
-		var(--ash-error-foreground) 12%,
+		var(--ash-error-foreground) var(--ash-button-danger-hover-opacity, 12%),
 		transparent
 	);
 }

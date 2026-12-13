@@ -97,7 +97,7 @@ export class SymphonyDialogs extends Disposable {
 			const chooseFolders = localize('symphony.chooseFolders', 'Choose folders');
 			const addFolders = localize('symphony.addFolders', 'Add folders');
 			const browse = resources.add(new Button(folderHeader, {
-				...defaultButtonStyles, label: addFolders, title: addFolders, icon: Lxicon.add, iconOnly: true, presentation: 'quiet',
+				...defaultButtonStyles, label: addFolders, title: addFolders, icon: Lxicon.add, iconOnly: true, presentation: 'secondary',
 				onClick: async () => {
 					// Browser Quick Input mounts in the dialog containing the focused control.
 					browse.focus();
@@ -120,7 +120,7 @@ export class SymphonyDialogs extends Disposable {
 					const row = h(document, 'li', { className: 'ash-dialog-resource' }, h(document, 'span', folder.fsPath));
 					const label = localize('symphony.removeFolder', 'Remove {0}', folder.fsPath);
 					removeButtons.set(key, new Button(row, {
-						...defaultButtonStyles, label, title: label, icon: Lxicon.close, iconOnly: true, presentation: 'quiet',
+						...defaultButtonStyles, label, title: label, icon: Lxicon.close, iconOnly: true, presentation: 'secondary',
 						onClick: () => {
 							folders.delete(key);
 							renderFolders();
@@ -172,7 +172,7 @@ export class SymphonyDialogs extends Disposable {
 		group.append(fields, hint);
 		const help = resources.add(new Button(heading, {
 			...defaultButtonStyles, label: localize('symphony.repositoryUrlsHelp', 'About repository URLs'),
-			icon: Lxicon.question, iconOnly: true, presentation: 'quiet', onClick: () => helpHover.show(),
+			icon: Lxicon.question, iconOnly: true, presentation: 'secondary', onClick: () => helpHover.show(),
 		}));
 		help.element.setAttribute('aria-description', hintText);
 		const helpHover = resources.add(getHoverDelegate().setupHover({
@@ -182,7 +182,7 @@ export class SymphonyDialogs extends Disposable {
 		const rows: { input: InputBox; remove: Button; }[] = [];
 		const addLabel = localize('symphony.addRepositoryUrl', 'Add repository URL');
 		const add = resources.add(new Button(header, {
-			...defaultButtonStyles, label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true, presentation: 'quiet',
+			...defaultButtonStyles, label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true, presentation: 'secondary',
 			onClick: () => {
 				const input = appendRow('');
 				updateRows();
@@ -210,7 +210,7 @@ export class SymphonyDialogs extends Disposable {
 			input.inputElement.inputMode = 'url';
 			input.inputElement.setAttribute('aria-describedby', hint.id);
 			const remove = store.add(new Button(row, {
-				...defaultButtonStyles, label: '', icon: Lxicon.close, iconOnly: true, presentation: 'quiet',
+				...defaultButtonStyles, label: '', icon: Lxicon.close, iconOnly: true, presentation: 'secondary',
 				onClick: () => {
 					const index = rows.findIndex(entry => entry.input === input);
 					rows.splice(index, 1);

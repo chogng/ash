@@ -90,7 +90,7 @@ export class CustomizeToolbar extends Disposable {
 				if (action !== this.filter && action !== this.sort) return undefined;
 				return new DropdownMenuActionViewItem(action,
 					() => action === this.filter ? this.filterActions() : this.sortActions(), menus,
-					{ ...viewOptions, iconOnly: true, buttonPresentation: 'quiet' });
+					{ ...viewOptions, iconOnly: true, buttonPresentation: 'secondary' });
 			},
 		}));
 		this.toolbar.element.classList.add('ash-customize-actions');

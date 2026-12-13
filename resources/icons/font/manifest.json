@@ -434,7 +434,10 @@
     "voice-mode-bar-5": "E1B3",
     "mic-part-capsule": "E1B4",
     "mic-part-cradle": "E1B5",
-    "mic-part-stem": "E1B6"
+    "mic-part-stem": "E1B6",
+    "projects-part-tray": "E1B7",
+    "projects-part-middle": "E1B8",
+    "projects-part-top": "E1B9"
   },
   "sources": {
     "16": {
@@ -720,7 +723,7 @@
       "progress": "41630335c7f00f1c3e0549bdae9e820703144cb8f1dacb4d262b66124fd55cf5",
       "prohibit": "0b43d1f49ca327915ab8265292afe5b4f3a17667508dce986279b42fceba40a0",
       "projects-filled": "bc119e9d9392b950120ddfe299050f2ce1dd8f6d7720ecdc9bc34890ee62f7f2",
-      "projects": "2e086a9f0e7b0cafbd61def1c907f0922063f6f977bf9ef829e5b327820ec3c9",
+      "projects": "e68d7b102268e8a0d245aba40a12651d0c4ef659ef6d017e7935f955f5174106",
       "question": "35eefe38fb71cf59c185d7343fbab02b903327e458f034c72af16a973c13ab12",
       "quote": "202be3704d70924cea6c3c275897cebe339fef7c3f0bb23efca481123cf308bf",
       "quotes": "e439ccdb0ba8be43913dec33f9c1bc0b68767a093ede532d0a19e3d12d35ff23",
@@ -901,7 +904,7 @@
       "community": "ce4da5906f13aaefeb95c943cfc97bb160917021be2b4aad49ca8e0878ec9dab",
       "connectors": "0af86aa72dd29c020151e98046b02b5383f28540491fe2933b235dbdd4f7e386",
       "copy-code": "c6d006ba217f9ba8d8da4a3a5c1a7d2f3742d913386f9211531947b1c9dc10a2",
-      "copy": "f8e2b0c18fa17268e070614d31672dce204cc479e3d92e073eff70239a2445f3",
+      "copy": "f6a11244450508ca8e809567badb53f303b6acc6debe9f5cef6aa29450c3f3a8",
       "cowork": "e713da2c78d79bb1be022887ffade033210bd5da5f1e2db69c570070386c6f01",
       "csv-filled": "b8cae3128868cd4df574a8c1049798ced3a72dd029eb27272b5f01268ece92d4",
       "csv-green": "af97fb12f8727a5fb1aff8546f5272e2e54d9100a151618ac4f7a95ef3709026",
@@ -969,7 +972,7 @@
       "folder-downloaded": "3972a05b66d83ba3a72017829888262a434a38ad5ecf72e47d6c57e829ada7c6",
       "folder-opened": "ee5a138eaae28e99254bd52452ccac06b3d6af9bbbba279ab3cbf1203562a3cd",
       "folder": "444beab8c067433d3716771ccec987af62475f5c01547eb4f31290fe9fb873ed",
-      "folders": "dd86208311fec4f66a1f33cff67fb015917f9361485ece49c974fd015b91527a",
+      "folders": "65d26e1bb65d0cab2e50a4c4b8ccdb0f8fbf4673b0591ce2d8e913bc0cd7206a",
       "follow": "96a166e43afb1050d04fee2adae9cf44f28245a6f8adc9ab3103a86ccfec337d",
       "font": "44951123f05a191ad3cf672b96db4ae0cd5b9001de21a7c1c71ec36baf14e6b1",
       "fork": "c335c05b1ae55ac1de05daad33f822c3b6144909fea39a20aa8f58bf31094209",
@@ -1069,7 +1072,7 @@
       "motion": "901710562cdce0f2c28eb366c12f60aa61587e029740969ce27932f11d3f089d",
       "mute": "5fca4705048012353d95e2a807da4342755df249217dc4d8164b10a643056844",
       "new-file": "8217c09203e4e4af65fab8f81b4def3cfef7b849b98be9d4eb6029a0e40d5e28",
-      "new-folder": "09bdb5cb8f0678f5390db5d294a01781477a28d287310d7935f53762ef55b970",
+      "new-folder": "6c97ea85cefcaa6691961c3370cf7cb04b28e492e4959621fd392c9d7d4293d3",
       "new-session-filled": "ea3cf03b17ecf6a774bbbf89e0bbf0e0e819da742d37b824359b54fdd99c93bf",
       "new-session": "fbb04f5377542ffa50caa5b6995634dc2abaf72200a1aa4855e9692abc721922",
       "note": "78bc4455b73104edf796a3f4a2ac3bd338fa55aa2496332e176a5408a5f183bd",
@@ -1090,8 +1093,8 @@
       "pdf": "7a2efeb770ede87eb8918edb6bbc890371035f762528e64177eb21f56d813862",
       "pen": "a7f5ede7a51f249220f947e257abc55a978cdf487717e6ea5f074774e800008f",
       "personalization": "c204bb0b4aec786b725b1e90e013c38d88618ed5e60d8b01c50108844415009b",
-      "pin-filled": "736a896cdc24379ebea9999959e88a596c0a0ded9b99ef97007e6459c7363f22",
-      "pin": "9c18ba68e6b8c20c84a3593175abd9b8e9bf97f18053e72ff7c819a50f9e90a1",
+      "pin-filled": "0f414a5aef134fa63ada2d397471b8b3e76727ed94396f4f8e80bba9a94a4ab5",
+      "pin": "f219d20f041ce80e2b2ec1a2c228d6c07ca219d271200b6c7f5fa91eb10a9519",
       "pinned": "35a6b79fa19c4a95eac8cee69fd374d4040aeedaf30179031f320cb540362277",
       "plan": "e713da2c78d79bb1be022887ffade033210bd5da5f1e2db69c570070386c6f01",
       "play": "0c3fc3958449bc45fe079f5de1b888c6f9f4788888f3ca0012b3615fc728d46c",
@@ -1104,7 +1107,7 @@
       "progress": "0332c1e2392f84b6dbd61262631fa0e09fb2cdf697b2c64e4f4736a21afc08c3",
       "prohibit": "088ea892ce79653dc322b933983c76a25da542dce1081e8281795c42e1a6aaf7",
       "projects-filled": "798d8dea090c9011265f4db7f5e9586586fb29c1a6f42f8b3a7caf5d4e51620b",
-      "projects": "8b82870205a6c486103321257deef5334669e95a60f91241205c3cd083528073",
+      "projects": "90765b2873de81c1f0c899c2f6052427ed9745a640e5f5fe74ac0137feb2b35b",
       "question": "381ed114838750832724323c6b9c1f19fc7ceed7bef6cecff908c41de279d0f7",
       "quote": "ce1d4c053254c32cf86d86be56822516fd46635ca24f0253c1a775b2dec44246",
       "quotes": "b9bd865b69add5f2a23ef8f2bbdded305affc44be2c45f6a1bd7a01ab468870d",
@@ -1183,7 +1186,7 @@
       "unfold": "a50bd59a0536ec57edaee04a246cb24f45849137709d4e9460aeb6dd59edb901",
       "unlimited": "c824f628d81e878d20cb5f2900ba99f2873241975d910e8b3ea2a09edb7334db",
       "unmute": "df71d5a2b8c091ea19fc2cbec5a88a79d8d18015e981db1a261bd52b9d874ab8",
-      "unpin": "6ce8cf1a5632c642366c2e23c6ada8e098b42b3270e9b52e95d81cad08f2b3cb",
+      "unpin": "fd98d7e9d052ab6efcda9bdb37e5f43c843f6821ccc42cc03a7d6489fdbb33e7",
       "verified-filled": "58f4a8685f6cbc31bcf45b91f0108991734226c2973edf87221a20d0ca753860",
       "verified": "410ce22c50904ceeeb7df001d339f99161953d105416ade769840bf93d82e238",
       "voice-mode": "948c790775cc074a76ff565621f3be0f5fe4613898b7b70cf49367bbe6fba264",
@@ -1327,6 +1330,23 @@
       {
         "id": "part-stem",
         "glyph": "mic-part-stem",
+        "origin": [0.5, 0.5]
+      }
+    ],
+    "projects": [
+      {
+        "id": "part-tray",
+        "glyph": "projects-part-tray",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-middle",
+        "glyph": "projects-part-middle",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-top",
+        "glyph": "projects-part-top",
         "origin": [0.5, 0.5]
       }
     ]

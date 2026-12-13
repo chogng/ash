@@ -16,6 +16,31 @@ import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient, type IVoic
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
+test('cleanup cancellation targets the same operation and discards a late result', async () => {
+	const requests: { method: string; params: { operationId: string; }; }[] = [];
+	const gate = new DeferredPromise<void>();
+	const connection = {
+		state: 'ready', generation: 1,
+		async request({ method }: { method: string; }, params: { operationId: string; }) {
+			requests.push({ method, params });
+			if (method === 'dictation/cleanup') await gate.p;
+			return { text: 'Late.' };
+		},
+	};
+	const backend = createAppServerVoiceCodeTranscriptionBackend(connection as unknown as AppServerProtocolClient);
+	const controller = new AbortController();
+	const pending = backend.cleanup('late', undefined, controller.signal);
+	controller.abort();
+	const { operationId } = requests[0].params;
+	assert.ok(operationId);
+	assert.deepEqual(requests, [
+		{ method: 'dictation/cleanup', params: { operationId, text: 'late', model: undefined } },
+		{ method: 'dictation/cleanup/cancel', params: { operationId } },
+	]);
+	await gate.complete();
+	await assert.rejects(pending, isCancellationError);
+});
+
 test('speech Profile adapter projects documents and maps conditional-save conflicts', async () => {
 	const requests: unknown[] = [];
 	const connection = {

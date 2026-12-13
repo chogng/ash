@@ -101,11 +101,11 @@ class AutomationsNavigationView extends ViewPane {
 		const hint = accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Automations);
 		if (hint) { navigation.setAttribute('aria-description', hint); }
 		this.plans = this._register(new Button(navigation, {
-			...defaultButtonStyles, label: automationPlansLabel(kind), presentation: 'quiet',
+			...defaultButtonStyles, label: automationPlansLabel(kind), presentation: 'secondary',
 			onClick: () => views.showCustomView(viewId, { state: automationPlansSection }),
 		}));
 		const history = this._register(new Button(navigation, {
-			...defaultButtonStyles, label: localize('automations.history', 'Run history'), presentation: 'quiet',
+			...defaultButtonStyles, label: localize('automations.history', 'Run history'), presentation: 'secondary',
 			onClick: () => views.showCustomView(viewId, { state: automationHistorySection }),
 		}));
 		this.plans.toggleClassName('ash-sessions-sidebar-link', true);
@@ -219,6 +219,7 @@ export class AutomationsCardsWidget extends Disposable {
 		] as const).map(item => {
 			const button = this._register(new Button(filters, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: item.label,
 				checked: item.value === 'all',
 				onClick: () => this.filter.set(item.value, undefined),
@@ -250,6 +251,7 @@ export class AutomationsCardsWidget extends Disposable {
 			: localize('automations.noMatches', 'No routines match your filters.')));
 		this._register(new Button(noMatches, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('automations.clearFilters', 'Clear filters'),
 			onClick: () => {
 				this.search.value = '';
@@ -348,6 +350,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const element = h(document, 'div', { className: 'ash-automation-notice' }, message);
 		const button = this._register(new Button(element, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('automations.retryLoad', 'Retry'),
 			onClick: () => { void retry(); },
 		}));
@@ -382,6 +385,7 @@ export class AutomationsCardsWidget extends Disposable {
 			const schedule: IAutomationSchedule = { type: 'weekly', timezone, weekdays: template.weekdays, hour: template.hour, minute: 0 };
 			const button = this._register(new Button(item, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: template.name,
 				icon: template.icon,
 				onClick: () => { void this.perform('template', () => this.dialogs.showAutomationDialog({ initialValues: { name: template.name, prompt: template.prompt, schedule } })); },
@@ -413,7 +417,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const title = lifetime.add(new Button(heading, {
 					...defaultButtonStyles,
 					label: plan.name,
-					presentation: 'quiet',
+					presentation: 'secondary',
 					onClick: () => this.openDetails({ kind: 'plan', id: plan.id }),
 				}));
 				const prompt = h(this.element.ownerDocument, 'p', { className: 'ash-automation-prompt' });
@@ -437,6 +441,7 @@ export class AutomationsCardsWidget extends Disposable {
 				}));
 				const pause = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: '',
 					onClick: () => {
 						const current = this.automations.getAutomation(plan.id);
@@ -449,7 +454,7 @@ export class AutomationsCardsWidget extends Disposable {
 					icon: Lxicon.trash,
 					iconOnly: true,
 					title: localize('automations.delete', 'Delete'),
-					presentation: 'quiet',
+					presentation: 'secondary',
 					onClick: () => { void this.perform(plan.id, () => this.automations.deleteAutomation(plan.id)); },
 				}));
 				lifetime.add(toDisposable(() => element.remove()));
@@ -518,6 +523,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const title = h(this.element.ownerDocument, 'h3');
 				const details = lifetime.add(new Button(title, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: '',
 					onClick: () => this.openDetails({ kind: 'run', id: run.id }),
 				}));
@@ -531,6 +537,7 @@ export class AutomationsCardsWidget extends Disposable {
 				element.append(actions);
 				const open = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: openRunLabel(this.sessionKind),
 					onClick: () => {
 						const current = this.automations.runs.get().find(item => item.id === run.id);
@@ -539,6 +546,7 @@ export class AutomationsCardsWidget extends Disposable {
 				}));
 				const visibility = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: localize('sessions.list.showAutomationSession', 'Show in Sessions List'),
 					onClick: () => {
 						const current = this.automations.runs.get().find(item => item.id === run.id);
@@ -548,6 +556,7 @@ export class AutomationsCardsWidget extends Disposable {
 				}));
 				const stop = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: localize('automations.stopRun', 'Stop run'),
 					onClick: () => {
 						const current = this.automations.runs.get().find(item => item.id === run.id);
@@ -599,6 +608,7 @@ export class AutomationsCardsWidget extends Disposable {
 			if (!button) {
 				button = new Button(this.attention, {
 					...defaultButtonStyles,
+					presentation: 'secondary',
 					label: '',
 					onClick: () => this.openDetails({ kind: 'run', id: run.id }),
 				});
@@ -641,6 +651,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const backToTask = selected.kind === 'run' && selected.planId;
 		lifetime.add(new Button(this.details, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: chat
 				? backToTask ? localize('scheduled.backToTask', 'Back to scheduled task') : localize('scheduled.backToList', 'Back to scheduled tasks')
 				: backToTask ? localize('automations.backToTask', 'Back to routine') : localize('automations.backToList', 'Back to routines'),
@@ -686,6 +697,7 @@ export class AutomationsCardsWidget extends Disposable {
 			}));
 			const run = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('automations.runNow', 'Run now'),
 				icon: Lxicon.play,
 				onClick: () => {
@@ -695,6 +707,7 @@ export class AutomationsCardsWidget extends Disposable {
 			}));
 			const duplicate = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('automations.duplicate', 'Duplicate'),
 				onClick: () => {
 					const plan = this.automations.getAutomation(selected.id);
@@ -707,6 +720,7 @@ export class AutomationsCardsWidget extends Disposable {
 			}));
 			const pause = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: '',
 				onClick: () => {
 					const plan = this.automations.getAutomation(selected.id);
@@ -749,6 +763,7 @@ export class AutomationsCardsWidget extends Disposable {
 					if (!button) {
 						button = new Button(history, {
 							...defaultButtonStyles,
+							presentation: 'secondary',
 							label: '',
 							onClick: () => this.openDetails({ kind: 'run', id: item.id, planId: selected.id }),
 						});
@@ -794,11 +809,13 @@ export class AutomationsCardsWidget extends Disposable {
 			};
 			const refresh = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('automations.refreshResult', 'Refresh result'),
 				onClick: () => { const run = this.automations.runs.get().find(run => run.id === selected.id); if (run) void load(run); },
 			}));
 			const open = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: openRunLabel(this.sessionKind),
 				onClick: () => {
 					const run = this.automations.runs.get().find(run => run.id === selected.id);
@@ -807,11 +824,13 @@ export class AutomationsCardsWidget extends Disposable {
 			}));
 			const stop = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('automations.stopRun', 'Stop run'),
 				onClick: () => { const run = this.automations.runs.get().find(run => run.id === selected.id); if (run) void this.perform(run.id, () => this.automations.stopRun(run)); },
 			}));
 			const retry = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('automations.runCurrentVersion', 'Run current version'),
 				onClick: () => {
 					const run = this.automations.runs.get().find(run => run.id === selected.id);

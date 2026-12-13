@@ -7,7 +7,7 @@ import { IImageResizeService } from '../../../src/ash/platform/imageResize/commo
 import { IScreenshotToolService } from '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.js';
 import { ScreenshotToolService } from '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotToolService.js';
 import { registerTestWorkbenchHostServices } from '../../../src/ash/workbench/test/common/workbenchHostTestServices.js';
-import { constObservable } from '../../../src/ash/base/common/observable.js';
+import { constObservable, observableValue } from '../../../src/ash/base/common/observable.js';
 import { IAgentVoiceService } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import type { AgentVoiceSessionState, ChatContentPart } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID } from '../../../src/ash/workbench/contrib/agentsVoice/common/agentsVoice.js';
@@ -165,6 +165,9 @@ import { IClipboardService } from '../../../src/ash/platform/clipboard/common/cl
 import { BrowserLayoutService, ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import '../../../src/ash/sessions/browser/media/style.css';
 import '../../../src/ash/sessions/contrib/chat/browser/media/chatInputCard.css';
+import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from '../../../src/ash/sessions/contrib/chat/browser/chatDraftProjectPicker.js';
+import { IProjectsViewService, type ProjectsState } from '../../../src/ash/sessions/contrib/projects/browser/projectsViewService.js';
+import type { ChatInputControlHosts } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { IChatService } from '../../../src/ash/workbench/services/chat/common/chatService.js';
@@ -186,6 +189,7 @@ declare global {
 		setVoiceAvailable(available: boolean): void;
 		openWorkspace(): Promise<unknown>;
 		showVoiceIntroduction(): void;
+		showDictationIntroduction(): Promise<void>;
 		showSandboxApproval(): void;
 		showResultReview(markdown?: string): void;
 		commandExplanations(): readonly { readonly resource: string; readonly command: string; readonly aborted: boolean; }[];
@@ -1008,6 +1012,22 @@ const inputServices = scopedTools ? resources.add(services.createChild()) : serv
 if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () => createToolsService(true));
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
 	layout: new URLSearchParams(location.search).has('compact') ? 'compact' : undefined,
+	renderCompactControls: new URLSearchParams(location.search).has('draftProject') ? (hosts: ChatInputControlHosts) => {
+		inputServices.registerInstance(IProjectsViewService, {
+			state: constObservable<ProjectsState>({
+				projects: [{ id: 'notes', name: 'Notes', revision: 1, archived: false, sessionCount: 0 }],
+				selectedId: undefined, selected: undefined, sortOrder: 'updated', loading: false, busy: false, message: undefined,
+			}),
+		} as IProjectsViewService);
+		const state = observableValue<ChatDraftProjectPickerState>('draft', { identity: 'draft', enabled: true });
+		return inputServices.createInstance(ChatDraftProjectPicker, hosts.attachments, constObservable(true), {
+			state,
+			setProject(project) {
+				state.set({ ...state.get(), project }, undefined);
+				return true;
+			},
+		} satisfies ChatDraftProjectPickerSource);
+	} : undefined,
 	agentPicker: cowork ? 'hidden' : 'visible',
 	modelPickerPosition: cowork ? 'trailing' : 'leading',
 	configureModelInMenu: new URLSearchParams(location.search).has('modelMenuConfiguration'),
@@ -1223,6 +1243,7 @@ window.ashChatInputIntegration = {
 	hostCompletionRequests: () => [...hostCompletionRequests],
 	setInputReadOnly: readOnly => inlineEditor!.setReadOnly(readOnly),
 	openWorkspace: async () => services.invokeFunction(CommandsRegistry.getCommand(OpenWorkspacePickerAction.ID)!),
+	showDictationIntroduction: async () => { await services.invokeFunction(CommandsRegistry.getCommand('workbench.action.chat.showSpeechToTextIntroduction')!); },
 	showVoiceIntroduction: () => { services.get(IVoiceModeOnboardingService).show(); },
 	setCatalogError: modelsError => { state = { ...state, modelsError }; part.render(state); },
 	toggleNoticeFocus: () => Promise.resolve(CommandsRegistry.getCommand('workbench.action.chat.focusTip')!(services)),

@@ -106,6 +106,7 @@ export class ChangesViewPane extends ViewPane {
 		this.contentElement.append(actions);
 		this.review = this._register(new Button(actions, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize('sessions.changes.review', 'Review all changes'),
 			onClick: () => {
@@ -115,6 +116,7 @@ export class ChangesViewPane extends ViewPane {
 		}));
 		this.preview = this._register(new Button(actions, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize('sessions.changes.previewSelected', 'Preview selected changes'),
 			onClick: () => {
@@ -126,6 +128,7 @@ export class ChangesViewPane extends ViewPane {
 		this.review.enabled = false;
 		this.retry = this._register(new Button(actions, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize('sessions.changes.retry', 'Retry loading changes'),
 			onClick: () => { void this.refresh(); },
@@ -133,6 +136,7 @@ export class ChangesViewPane extends ViewPane {
 		this.retry.hidden = true;
 		this.retryCheckout = this._register(new Button(actions, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize({ bundle: 'ash.sessions', key: 'sessions.changes.retryCheckout' }, 'Retry checkout'),
 			onClick: () => {
@@ -183,12 +187,14 @@ export class ChangesViewPane extends ViewPane {
 		controls.append(this.repositoryPicker, this.changesetPicker, this.modePicker);
 		this.markReviewed = this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize('sessions.changes.markReviewed', 'Mark reviewed'),
 			onClick: () => this.setReviewState(true),
 		}));
 		this.markUnread = this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			size: 'small',
 			label: localize('sessions.changes.markUnread', 'Mark unreviewed'),
 			onClick: () => this.setReviewState(false),

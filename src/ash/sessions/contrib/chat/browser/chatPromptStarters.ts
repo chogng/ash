@@ -98,7 +98,7 @@ export class ChatPromptStarters extends Disposable {
 		this.element.append(panel);
 		this.panel.add(toDisposable(() => panel.remove()));
 		this.panel.add(new Button(heading, {
-			...defaultButtonStyles, label: localize('sessions.chat.starters.close', 'Close chat starters'),
+			...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.chat.starters.close', 'Close chat starters'),
 			icon: Lxicon.close, iconOnly: true, size: 'small', onClick: () => this.closeCategory(true),
 		}));
 		this.panel.add(addDisposableListener(panel, 'keydown', event => {
@@ -113,7 +113,7 @@ export class ChatPromptStarters extends Disposable {
 		let firstPrompt: Button | undefined;
 		for (const prompt of category.prompts) {
 			const button = this.panel.add(new Button(panel, {
-				...defaultButtonStyles, label: prompt.label, title: prompt.label,
+				...defaultButtonStyles, presentation: 'secondary', label: prompt.label, title: prompt.label,
 				onClick: () => {
 					this.closeCategory();
 					this.input.appendToDraft(prompt.text);

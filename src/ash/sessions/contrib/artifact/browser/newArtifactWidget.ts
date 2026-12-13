@@ -19,7 +19,7 @@ export class NewArtifactWidget extends Disposable {
 		let creating = false;
 		for (const kind of chatCreationKinds) {
 			const button = this._register(new Button(this.domNode, {
-				...defaultButtonStyles, label: getArtifactTitle(kind),
+				...defaultButtonStyles, presentation: 'secondary', label: getArtifactTitle(kind),
 				onClick: () => {
 					if (creating) return;
 					creating = true;

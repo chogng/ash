@@ -45,6 +45,23 @@ pub struct DictationAudioParams {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DictationCleanupParams {
+    #[schemars(length(min = 1, max = 128))]
+    pub operation_id: String,
+    #[schemars(length(min = 1, max = 4000))]
+    pub text: String,
+    #[ts(optional = nullable)]
+    pub model: Option<ash_protocol::ModelRef>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DictationCleanupResult {
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DictationOptionsParams {
     pub backend: DictationBackend,
     #[serde(default, skip_serializing_if = "Option::is_none")]

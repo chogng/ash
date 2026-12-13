@@ -201,6 +201,45 @@ suite('Builtin dictation ownership', () => {
 		};
 	}
 
+	for (const scenario of ['success', 'disabled', 'aiDisabled', 'timeout', 'cancel', 'failure', 'long', 'empty', 'editor', 'terminal'] as const) test('dictation cleanup ' + scenario, async () => {
+		using owner = new DisposableStore();
+		const local = new LocalCapture();
+		const clock = deadlineWindow();
+		if (scenario === 'long') local.finalText = 'a'.repeat(4001);
+		const fixture = services(owner, async () => assert.fail('Unexpected cloud capture'), {
+			local, window: clock.target,
+			source: JSON.stringify({ 'dictation.backend': 'local', 'chat.disableAIFeatures': scenario === 'aiDisabled', 'dictation.experimental.llmCleanup': scenario !== 'disabled', 'dictation.experimental.llmCleanupModel': 'example/small/v1' }),
+		});
+		const requested = new DeferredPromise<AbortSignal>();
+		const response = new DeferredPromise<string>();
+		const calls: unknown[] = [];
+		fixture.services.get(IVoiceCodeTranscriptionBackendService)!.cleanup = async (text, model, signal) => {
+			calls.push([text, model]);
+			await requested.complete(signal);
+			if (scenario === 'failure') throw new Error('unavailable');
+			if (scenario === 'empty') return '  ';
+			return response.p;
+		};
+		await fixture.speech.start(clock.target, scenario === 'editor' || scenario === 'terminal' ? scenario : 'chat');
+		assert.equal(calls.length, 0);
+		const stopped = fixture.speech.stopAndTranscribe();
+		assert.equal(fixture.speech.stopAndTranscribe(), stopped);
+		if (['disabled', 'aiDisabled', 'long', 'editor', 'terminal'].includes(scenario)) {
+			assert.equal(await stopped, local.finalText);
+			assert.deepEqual(calls, []);
+			return;
+		}
+		const signal = await requested.p;
+		assert.deepEqual(calls, [[local.finalText, { provider: 'example', model: 'small/v1' }]]);
+		if (scenario === 'timeout') clock.expire(5000);
+		if (scenario === 'cancel') await fixture.speech.cancel();
+		if (scenario === 'success') await response.complete('Final local text.');
+		assert.equal(await stopped, scenario === 'cancel' ? undefined : scenario === 'success' ? 'Final local text.' : local.finalText);
+		assert.equal(signal.aborted, scenario === 'cancel' || scenario === 'timeout');
+		if (!response.isSettled) await response.complete('late');
+		assert.equal(clock.timers.size, 0);
+	});
+
 	test('freezes backend, language and microphone selection before publishing startup', async () => {
 		using owner = new DisposableStore();
 		let received: unknown;

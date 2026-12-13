@@ -82,7 +82,7 @@ export class SessionInfoRail extends Disposable {
 		const closeLabel = localize('sessions.info.close', 'Close session information');
 		this.toolbar = this._register(new ActionBar(header, {
 			ariaLabel: titleLabel,
-			actionViewItemOptions: { buttonPresentation: 'quiet', iconOnly: true },
+			actionViewItemOptions: { buttonPresentation: 'secondary', iconOnly: true },
 			actions: [{ id: 'sessions.info.close', label: closeLabel, tooltip: closeLabel, enabled: true, icon: Lxicon.close, run: () => this.close(true) }],
 		}));
 		this.body = h(document, 'div', { className: 'ash-session-info-body' });

@@ -1135,8 +1135,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			await this.edit({ kind: 'text', bounds, contents: input.value });
 			cancel();
 		};
-		store.add(new Button(actions, { ...defaultButtonStyles, label: localize('sessions.pdfPreview.applyText', 'Apply text'), icon: Lxicon.check, iconOnly: true, onClick: () => { void this.perform(apply); } }));
-		store.add(new Button(actions, { ...defaultButtonStyles, label: localize('sessions.pdfPreview.cancelText', 'Cancel text'), icon: Lxicon.close, iconOnly: true, onClick: cancel }));
+		store.add(new Button(actions, { ...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.pdfPreview.applyText', 'Apply text'), icon: Lxicon.check, iconOnly: true, onClick: () => { void this.perform(apply); } }));
+		store.add(new Button(actions, { ...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.pdfPreview.cancelText', 'Cancel text'), icon: Lxicon.close, iconOnly: true, onClick: cancel }));
 		store.add(addDisposableListener(editor, 'keydown', event => {
 			if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
 			if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); void this.perform(apply); }

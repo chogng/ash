@@ -185,7 +185,12 @@ The reference is the checked-out upstream commit
 workflow settings and first-attempt and retry prompts.
 Strict Liquid rendering supports upstream filters, interpolation and control flow.
 
-Built-in issues use an isolated Git worktree or a copy of a non-Git folder.
+Built-in GitHub and local issues use **Create a worktree for each issue**.
+By default, first dispatch creates a separate Git worktree or an isolated copy
+of a non-Git folder. Turning it off lets new issues edit the project folder
+directly. Concurrent edits in that folder are visible to other tasks, so Ash
+skips per-Turn change tracking and file restoration there. Retries and resumed
+issues keep their original directory.
 
 Execution uses Ash Core, with the same owner of conversations, Turns, permissions
 and tools as ordinary chats. `codex.command` model and reasoning-effort assignments

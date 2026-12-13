@@ -63,6 +63,8 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
+import { SessionsConfiguration } from '../../../../common/configuration.js';
+import { ActivityBarPosition } from '../../../../../workbench/common/configuration.js';
 import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogOpenOptions, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
 import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
@@ -258,7 +260,7 @@ export class SessionsList extends DomWidget {
 		this.domNode.tabIndex = -1;
 		this.domNode.dataset.mode = mode;
 		const config = configuration ?? this._register(new InMemoryConfigurationService());
-		const navigation = this.navigation = this.projectsOnly ? undefined : this.createNavigation(config, keybindings);
+		this.navigation = this.projectsOnly ? undefined : this.createNavigation(config, keybindings);
 		// Embedded Sessions shares Chat's viewport with the conversation history.
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, {
 			highlightRows: mode === 'code' || !!contributed,
@@ -388,6 +390,7 @@ export class SessionsList extends DomWidget {
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
 			// Handle only movement across the boundary between shortcuts and the tree.
+			const navigation = this.visibleNavigation;
 			const fromNavigation = navigation && event.target === navigation.element;
 			if (fromNavigation) {
 				const atEnd = navigation.activeIndex === navigation.items.length - 1;
@@ -609,9 +612,23 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
+	private get visibleNavigation(): WorkbenchList<SessionShortcut> | undefined {
+		return this.navigation?.element.parentElement?.hidden ? undefined : this.navigation;
+	}
+
 	private createNavigation(configurationService: IConfigurationService, keybindings: IKeybindingService | undefined) {
 		const container = h(this.domNode.ownerDocument, 'div', { className: 'ash-sessions-list-navigation' });
 		this.domNode.append(container);
+		// The expanded dock already provides the same draft action above the sidebar list.
+		if (!this.entry) {
+			const updateVisibility = () => {
+				container.hidden = configurationService.getValue(SessionsConfiguration.activityBarLocation) === ActivityBarPosition.TOP;
+			};
+			updateVisibility();
+			this._register(configurationService.onDidChangeConfiguration(event => {
+				if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) updateVisibility();
+			}));
+		}
 		const id = 'sessions.newSession';
 		const label = this.mode === 'code'
 			? localize({ bundle: 'ash.sessions', key: 'sessions.list.newSession' }, 'New Session')
@@ -646,7 +663,7 @@ export class SessionsList extends DomWidget {
 		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-more button)');
 		if (firstItem) firstItem.focus();
 		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
-		else if (this.navigation) this.navigation.domFocus();
+		else if (this.visibleNavigation) this.visibleNavigation.domFocus();
 		else this.domNode.focus();
 	}
 
@@ -676,8 +693,8 @@ export class SessionsList extends DomWidget {
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
 		this.render();
 		this.tree.scrollTop = state.top;
-		if (state.focus && state.focus === this.navigation?.activeItem?.id) {
-			this.navigation.domFocus();
+		if (state.focus && state.focus === this.visibleNavigation?.activeItem?.id) {
+			this.visibleNavigation.domFocus();
 		} else if (state.focus) {
 			const row = this.tree.model.getElement(state.focus);
 			if (row) this.tree.focusRow(row, true);

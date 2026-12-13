@@ -40,14 +40,16 @@ import { DictationModelState, ILocalTranscriptionModelService, isModelPreparing,
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { AgentsVoiceSettingId } from '../../agentsVoice/common/agentsVoice.js';
-import { IChatSpeechToTextService } from '../../chat/browser/speechToText/chatSpeechToTextService.js';
+import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { CONFIGURE_DICTATION_INSTRUCTIONS_ACTION_ID } from '../../chat/browser/actions/configureVoiceInstructionsAction.js';
+import { DictationSettingId, IChatSpeechToTextService } from '../../chat/browser/speechToText/chatSpeechToTextService.js';
 import { readDictationMicrophones } from '../../chat/browser/speechToText/dictationInput.js';
 import { DictationConfiguration, dictationBackend } from '../../chat/common/constants.js';
 import { ILanguageModelsService } from '../../chat/common/languageModels.js';
 import { ISpeechService } from '../../speech/common/speechService.js';
 import type { ISelectSetting, ISelectSettingOption } from '../../../services/preferences/common/preferences.js';
 import { configurationSettingBinding, DefaultSettings } from '../../../services/preferences/common/preferencesModels.js';
-import type { SettingsCompositionItem, SettingsCompositionModel } from './settingsTree.js';
+import type { SettingsCompositionItem, SettingsCompositionModel, SettingsSectionContext } from './settingsTree.js';
 import { IAgentCapabilitiesService, type AgentCapabilitiesSnapshot } from '../../../../platform/agentCapabilities/common/agentCapabilitiesService.js';
 import { IWorkspaceTrustApi, workspaceTrustPermissionNames, type WorkspaceTrustEntry } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { ILocalizationService } from '../../../services/localization/common/localizationService.js';
@@ -465,12 +467,15 @@ type DictationForm = Extract<SettingsCompositionItem, { kind: 'form'; }>;
 
 /** Supplies the settings available for the selected transcription service. */
 class DictationSettingsModel extends Disposable implements SettingsCompositionModel {
-	public readonly settingIds = [...Object.values(DictationConfiguration), AgentsVoiceSettingId.Model, AgentsVoiceSettingId.ShowButton];
+	public readonly settingIds = [...Object.values(DictationConfiguration), DictationSettingId.ShowTranscript, AgentsVoiceSettingId.Model, AgentsVoiceSettingId.ShowButton];
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
+	private readonly window: Window & typeof globalThis;
 	private readonly cloudModel: DictationForm;
 	private readonly cloudConnection: DictationForm;
+	private readonly instructions: DictationForm;
 	private readonly subscription: DictationForm;
+	private cleanupModels: readonly ISelectSettingOption[] = [];
 	private microphones: readonly ISelectSettingOption[] = [];
 	private languages: readonly ISelectSettingOption[] = [];
 	private connectionStatus = '';
@@ -479,7 +484,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 	private requestVersion = 0;
 
 	constructor(
-		private readonly window: Window & typeof globalThis,
+		context: SettingsSectionContext,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ILanguageModelsService private readonly chat: ILanguageModelsService,
 		@ICommandService private readonly commands: ICommandService,
@@ -490,6 +495,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
+		this.window = context.container.ownerDocument.defaultView!;
 		const form = (itemId: string, title: string, description: string, fields: () => readonly ManagementFormField[], keywords?: readonly string[]): DictationForm => ({
 			kind: 'form',
 			model: {
@@ -498,7 +504,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 			},
 		});
 		this.cloudModel = form('dictation.cloudModel', localize('dictation.cloudModel.title', 'Transcription model'),
-			localize('dictation.cloudModel.description', 'The transcription model follows the selected service. Voice input is independent of the chat model.'),
+			localize('dictation.cloudModel.description', 'The transcription model follows the selected service and is separate from the cleanup model.'),
 			() => {
 				const selected = dictationBackend(this.configuration);
 				return [{
@@ -512,17 +518,30 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 				{ id: 'connection', kind: 'status', text: this.connectionStatus },
 				{ id: 'manage', kind: 'action', label: localize('dictation.connections.manage', 'Manage API connections'), enabled: true, run: () => this.commands.executeCommand<void>('workbench.action.chat.manage') },
 			]);
+		this.instructions = form('dictation.instructions', localize('dictation.instructions.title', 'Dictation instructions'),
+			localize('dictation.instructions.description', 'Specify names, terminology and formatting for AI cleanup. OpenAI transcription also receives these instructions with the audio.'),
+			() => [{
+				id: 'edit', kind: 'action', label: localize('dictation.instructions.edit', 'Edit instructions'),
+				enabled: !!this.backend?.isConnected && !this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
+				run: async () => {
+					const edit = () => this.commands.executeCommand<void>(CONFIGURE_DICTATION_INSTRUCTIONS_ACTION_ID);
+					if (context.runAfterClose) return context.runAfterClose(edit);
+					if (!context.closeSettings || await context.closeSettings()) await edit();
+				},
+			}]);
 		this.subscription = form('dictation.subscription', localize('dictation.subscription.title', 'ChatGPT dictation'),
 			localize('dictation.subscription.description', 'Uses your Codex login from Models to transcribe while you speak. Stop to review the final text.'),
 			() => [{ id: 'subscription', kind: 'status', text: this.subscriptionStatus }], ['Codex', 'ChatGPT', 'subscription']);
 
 		const mediaDevices = this.window.navigator.mediaDevices;
 		if (mediaDevices) this._register(addDisposableListener(mediaDevices, 'devicechange', () => this.refresh()));
-		if (backend) this._register(backend.onDidChangeConnection(() => this.refresh()));
+		if (backend) this._register(backend.onDidChangeConnection(() => { this.refresh(); this.changed.fire(); }));
 		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.changed.fire();
 			const backendChanged = event.affectsConfiguration(DictationConfiguration.backend) || event.affectsConfiguration(DictationConfiguration.cloudProvider);
 			if (backendChanged) this.languages = [];
-			if (backendChanged || event.affectsConfiguration(DictationConfiguration.inputDevice) || event.affectsConfiguration(DictationConfiguration.language)) {
+			const cleanupChanged = event.affectsConfiguration(DictationConfiguration.llmCleanup) || event.affectsConfiguration(DictationConfiguration.llmCleanupModel);
+			if (backendChanged || cleanupChanged || event.affectsConfiguration(DictationConfiguration.inputDevice) || event.affectsConfiguration(DictationConfiguration.language)) {
 				this.refresh();
 				this.changed.fire();
 			}
@@ -535,7 +554,20 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 	public getItems(): readonly SettingsCompositionItem[] {
 		const settings = new DefaultSettings();
 		const setting = (id: string): SettingsCompositionItem => ({ kind: 'setting', setting: { ...settings.get(id), presentation: 'general' } });
-		const items: SettingsCompositionItem[] = [setting(DictationConfiguration.backend)];
+		const items: SettingsCompositionItem[] = [
+			setting(DictationConfiguration.enabled),
+			setting(DictationConfiguration.showButton),
+			setting(DictationSettingId.ShowTranscript),
+			setting(DictationConfiguration.llmCleanup),
+		];
+		const cleanup = this.configuration.getValue<boolean>(DictationConfiguration.llmCleanup);
+		if (cleanup) {
+			const options = [{ value: 'auto', label: localize('dictation.cleanup.default', 'Default chat model') }, ...this.cleanupModels];
+			const selected = this.configuration.getValue<string>(DictationConfiguration.llmCleanupModel);
+			if (!options.some(option => option.value === selected)) options.push({ value: selected, label: selected });
+			items.push({ kind: 'setting', setting: this.selector(DictationConfiguration.llmCleanupModel, localize('dictation.cleanup.model', 'Cleanup model'), options) });
+		}
+		items.push(setting(DictationConfiguration.backend));
 		if (!this.speechProviders.hasSpeechProvider) {
 			items.push({ kind: 'setting', setting: this.selector(DictationConfiguration.inputDevice, localize({ bundle: 'ash', key: 'dictation.microphone' }, 'Microphone'), this.microphones) });
 			if (this.languages.length) items.push({ kind: 'setting', setting: this.selector(DictationConfiguration.language, localize({ bundle: 'ash', key: 'dictation.language' }, 'Transcription language'), this.languages) });
@@ -549,6 +581,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		} else {
 			items.push(this.subscription);
 		}
+		if (cleanup || (backend.type === 'cloud' && backend.provider === 'openAi' && !this.speechProviders.hasSpeechProvider)) items.push(this.instructions);
 		const title = localize('settings.dictation.group', 'Voice input');
 		return [{
 			kind: 'group', headingHost: 'workbench',
@@ -585,17 +618,31 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		const version = ++this.requestVersion;
 		if (!this.visible) return;
 		const backend = dictationBackend(this.configuration);
+		if (this.configuration.getValue<boolean>(DictationConfiguration.llmCleanup)) void this.readCleanupModels(version);
 		if (backend.type !== 'local') void this.readConnection(backend, version);
 		if (!this.speechProviders.hasSpeechProvider) void this.readMicrophones(version);
 		void this.readLanguages(backend, version);
 	}
 
 	private async configure(key: string, value: string, write: () => Promise<void>): Promise<void> {
-		if (this.speech.isBusy && value !== this.configuration.getValue<string>(key)) {
+		if (key !== DictationConfiguration.llmCleanupModel && this.speech.isBusy && value !== this.configuration.getValue<string>(key)) {
 			if (key === DictationConfiguration.inputDevice && this.speech.analyserNode) await this.speech.switchMicrophone(this.window, value);
 			else await this.speech.stopAndTranscribe();
 		}
 		await write();
+	}
+
+	private async readCleanupModels(version: number): Promise<void> {
+		const models = await this.chat.listModels().catch(() => []);
+		if (!this.isCurrent(version)) return;
+		const options = models.map(({ model, displayName }) => ({
+			value: model.provider + '/' + model.model,
+			label: localize('dictation.cleanup.modelLabel', '{0} ({1})', displayName, model.provider),
+		}));
+		if (!structuralEquals(this.cleanupModels, options)) {
+			this.cleanupModels = options;
+			this.changed.fire();
+		}
 	}
 
 	private async readMicrophones(version: number): Promise<void> {
@@ -875,7 +922,7 @@ registerSettingsSection({
 });
 registerSettingsSection({
 	id: 'dictation', categoryId: 'voice-input',
-	createModel: (instantiation, { container }) => instantiation.createInstance(DictationSettingsModel, container.ownerDocument.defaultView!),
+	createModel: (instantiation, context) => instantiation.createInstance(DictationSettingsModel, context),
 	accessibleViewProviderId: AccessibleViewProviderId.DictationModels,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.DictationModels,
 });

@@ -150,27 +150,6 @@
 	padding-inline: var(--ash-spacing-size120);
 }
 
-.ash-docs-workspace > .ash-artifact-toolbar .ash-button-secondary {
-	--ash-button-secondaryBackground: color-mix(
-		in srgb,
-		var(--ash-artifact-toolbar-foreground) 6%,
-		var(--ash-artifact-toolbar-background)
-	);
-	--ash-widget-border: transparent;
-}
-
-[data-color-scheme="hcDark"]
-	.ash-docs-workspace
-	> .ash-artifact-toolbar
-	.ash-button-secondary,
-[data-color-scheme="hcLight"]
-	.ash-docs-workspace
-	> .ash-artifact-toolbar
-	.ash-button-secondary {
-	--ash-button-secondaryBackground: var(--ash-artifact-toolbar-background);
-	--ash-widget-border: var(--ash-contrastBorder);
-}
-
 .ash-docs-workspace > .ash-artifact-toolbar .ash-icon {
 	font-size: var(--ash-lxiconFontSize-large);
 }

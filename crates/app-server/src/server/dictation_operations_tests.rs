@@ -188,6 +188,56 @@ fn dictation_requires_product_authority_and_rejects_invalid_resource_ids() {
 }
 
 #[test]
+fn dictation_cleanup_is_a_host_only_text_request() {
+    let root = tempfile::tempdir().unwrap();
+    let server = AppServer::new(
+        Arc::new(ThreadController::with_store(Arc::new(
+            InMemoryThreadStore::default(),
+        ))),
+        Arc::new(ProviderModelService::new(Arc::new(EchoModel))),
+        ash_app_server_diff::compute,
+    )
+    .with_home(Arc::new(ash_home::AshHome::new(
+        ash_utils_absolute_path::AbsolutePathBuf::from_absolute(root.path()).unwrap(),
+    )));
+    for (mut connection, allowed) in [
+        (server.connection(), false),
+        (server.product_host_connection(), true),
+    ] {
+        let mut call = |id: u32, method: &str, params: Value| -> Value {
+            let request =
+                serde_json::json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+            serde_json::from_str(&server.handle_json(&mut connection, &request.to_string()))
+                .unwrap()
+        };
+        call(
+            1,
+            "initialize",
+            serde_json::json!({"clientInfo":{"name":"dictation-test","version":"1"},"capabilities":{}}),
+        );
+        let response = call(
+            2,
+            "dictation/cleanup",
+            serde_json::json!({"operationId":"short", "text":"你好"}),
+        );
+        if allowed {
+            assert_eq!(response["result"]["text"], "Ash: 你好", "{response}");
+            for (id, text) in [(3, "  ".to_owned()), (4, "文".repeat(4001))] {
+                let rejected = call(
+                    id,
+                    "dictation/cleanup",
+                    serde_json::json!({"operationId":id.to_string(), "text":text}),
+                );
+                assert_eq!(rejected["error"]["code"], -32602);
+            }
+        } else {
+            assert_eq!(response["error"]["message"], "PermissionRequired");
+        }
+        server.close_connection(connection);
+    }
+}
+
+#[test]
 fn unsupported_dictation_language_is_rejected_before_microphone_acquisition() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(

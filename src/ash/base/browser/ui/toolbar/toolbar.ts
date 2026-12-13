@@ -262,7 +262,7 @@ class MoreActionsViewItem extends DropdownMenuActionViewItem {
 }
 
 /** Fits a prefix of actions, reserving space for More when any action goes in the menu. */
-export function getFittingActionCount(
+function getFittingActionCount(
 	primaryActions: readonly IAction[],
 	moreAction: IAction,
 	{ availableWidth, gap, getWidth, hasMenuActions = false, trailingActions = [] }: {

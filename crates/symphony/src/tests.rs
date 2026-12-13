@@ -1,3 +1,4 @@
+use crate::DispatchWorkspace;
 use crate::Error;
 use crate::Issue;
 use crate::Job;
@@ -1951,6 +1952,39 @@ fn a_one_off_pull_inherits_issue_settings_when_connected_to_a_project() {
 }
 
 #[test]
+fn repository_tasks_follow_the_same_workspace_setting_as_local_issues() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .request_repository_pull(root.path(), "owner/repo", Some(&owner), vec![])
+        .unwrap();
+    let source = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
+    store
+        .ingest(&source, vec![issue("one", "open", 1)], 1)
+        .unwrap();
+    let first = store.reserve(2).unwrap().remove(0).invocation.unwrap();
+    assert_eq!(first.workspace(), DispatchWorkspace::Worktree);
+    store
+        .update_issue_settings("shared", Change::UseIssueWorktrees(false))
+        .unwrap();
+    store
+        .ingest(
+            &source,
+            vec![issue("one", "open", 1), issue("two", "open", 2)],
+            3,
+        )
+        .unwrap();
+    let next = store.reserve(4).unwrap().remove(0).invocation.unwrap();
+    assert_eq!(
+        next.workspace(),
+        DispatchWorkspace::Project(root.path().canonicalize().unwrap().as_path())
+    );
+}
+
+#[test]
 fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     let root = tempfile::tempdir().unwrap();
     let db = root.path().join("settings.db");
@@ -1986,6 +2020,7 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     assert_eq!(jobs.len(), 1);
     let first = &jobs[0];
     let original = first.invocation.as_ref().unwrap();
+    assert_eq!(original.workspace(), DispatchWorkspace::Worktree);
     assert!(original.prompt.starts_with("Maintain ASH-"));
     assert!(original.prompt.contains("reproduce the problem"));
     assert!(!original.prompt.contains("approved plan"));
@@ -2005,6 +2040,9 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     store
         .update_issue_settings("agent", Change::TeamId(None))
         .unwrap();
+    store
+        .update_issue_settings("worktrees", Change::UseIssueWorktrees(false))
+        .unwrap();
     let reopened = Store::open(&db).unwrap();
     assert_eq!(
         reopened.job(&first.id).unwrap().invocation.as_ref(),
@@ -2017,6 +2055,10 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     let next = reopened.reserve(4).unwrap().remove(0).invocation.unwrap();
     assert!(!next.prompt.contains("other than the implementer"));
     assert!(next.prompt.contains("Leave merging to the user"));
+    assert_eq!(
+        next.workspace(),
+        DispatchWorkspace::Project(std::path::Path::new(&next.workflow.directory))
+    );
     assert_eq!(next.issue_settings.team_id, None);
 }
 

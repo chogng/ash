@@ -235,6 +235,7 @@ export class DesignPrototypeWidget extends Disposable implements IArtifactCanvas
 	private button(key: string, label: string, run: () => void, enabled = true): void {
 		const button = this.controls.add(new Button(this.parent ?? this.fields, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label,
 			onClick: () => { if (!this.context.documentController.isBusy) { run(); } },
 		})); button.enabled = enabled && !this.context.documentController.isBusy; button.element.dataset.prototypeControl = key;

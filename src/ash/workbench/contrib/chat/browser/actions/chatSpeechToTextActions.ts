@@ -15,6 +15,8 @@ import { ISpeechService } from '../../../speech/common/speechService.js';
 import { readDictationMicrophones, readDictationPreparation } from '../speechToText/dictationInput.js';
 import { activeDictationEditor, cancelDictation, isDictating, onDidChangeDictationEditor, startDictation, stopDictation } from '../speechToText/dictationSession.js';
 import { IChatWidgetService, type IChatWidget } from '../chat.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { IDictationOnboardingService, SHOW_DICTATION_ONBOARDING_COMMAND } from '../speechToText/dictationOnboarding.js';
 import { SELECT_MICROPHONE_COMMAND } from '../speechToText/micButtonMenuActions.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -153,6 +155,22 @@ class HoldDictationAction extends Action2 {
 		if (released) await record(accessor, widget, released);
 	}
 }
+class ShowChatSpeechToTextIntroductionAction extends Action2 {
+	constructor() {
+		super({
+			id: SHOW_DICTATION_ONBOARDING_COMMAND,
+			title: localize2('dictation.showIntroduction', 'Show Introduction'),
+			precondition: ChatContextKeys.speechToTextConfigured.isEqualTo(true),
+		});
+	}
+
+	override run(accessor: ServicesAccessor): void {
+		if (!accessor.get(IDictationOnboardingService).show()) {
+			accessor.get(INotificationService).info(localize('dictation.introduction.needsChat', 'Open a chat to see the dictation introduction.'));
+		}
+	}
+}
+
 class SelectDictationMicrophoneAction extends Action2 {
 	constructor() { super({ id: SELECT_MICROPHONE_COMMAND, title: localize2('dictation.selectMicrophone', 'Select microphone'), f1: true }); }
 	public override async run(accessor: ServicesAccessor): Promise<void> {
@@ -193,6 +211,7 @@ export function registerChatSpeechToTextActions(): DisposableStore {
 		store.add(registerAction2(ToggleChatSpeechToTextAction));
 		store.add(registerAction2(HoldDictationAction));
 		store.add(registerAction2(SelectDictationMicrophoneAction));
+		store.add(registerAction2(ShowChatSpeechToTextIntroductionAction));
 		return store;
 	} catch (error) {
 		store.dispose();

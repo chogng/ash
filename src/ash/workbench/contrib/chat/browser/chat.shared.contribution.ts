@@ -70,7 +70,7 @@ import { registerChatChangesActions, registerChatEditRequestAction, registerChat
 import { registerAgentSessionActions } from './agentSessions/agentSessionsActions.js';
 import { Extensions as WorkbenchExtensions, type IConfigurationMigrationRegistry } from '../../../common/configuration.js';
 import { DEFAULT_LOCAL_TRANSCRIPTION_MODEL, ILocalTranscriptionModelService, resolveLocalTranscriptionModel, type ILocalTranscriptionModelOperation } from '../../../../platform/localTranscription/common/localTranscription.js';
-import { DictationConfiguration, dictationBackend, parseBackend, parseLocalModel, parseCloudProvider, parseInputDevice, parseLanguage } from '../common/constants.js';
+import { DictationConfiguration, dictationBackend, parseBackend, parseLocalModel, parseCloudProvider, parseInputDevice, parseLanguage, parseCleanupModel } from '../common/constants.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
@@ -112,6 +112,7 @@ import { IChatEditingService } from '../common/editing/chatEditingService.js';
 import './chatEditing/chatEditingEditorActions.js';
 import { CodeMapperService, ICodeMapperService } from '../common/editing/chatCodeMapperService.js';
 import { ChatEditingService } from './chatEditing/chatEditingServiceImpl.js';
+import { DictationOnboardingService, IDictationOnboardingService } from './speechToText/dictationOnboarding.js';
 import { ChatInputNoticeHubService, IChatInputNoticeHubService } from './widget/input/chatInputNoticeHub.js';
 import { ChatInputNotificationService, IChatInputNotificationService } from './widget/input/chatInputNotificationService.js';
 import { ChatInputEditor } from './widget/input/chatInputEditor.js';
@@ -146,6 +147,7 @@ registerAction2(CopyInlineResourceAction);
 registerAction2(OpenInlineResourceToSideAction);
 registerSingleton(ICodeMapperService, CodeMapperService, InstantiationType.Delayed);
 registerSingleton(IVoiceInputModeService, VoiceInputModeService, InstantiationType.Delayed);
+registerSingleton(IDictationOnboardingService, DictationOnboardingService, InstantiationType.Delayed);
 registerSingleton(IChatInputNoticeHubService, ChatInputNoticeHubService, InstantiationType.Delayed);
 registerSingleton(IChatInputNotificationService, ChatInputNotificationService, InstantiationType.Delayed);
 registerSingleton(IChatDebugService, AppServerChatDebugService, InstantiationType.Delayed);
@@ -620,6 +622,24 @@ configurationRegistry.registerConfiguration<boolean>({
 	key: 'dictation.showTranscript', defaultValue: true,
 	parse(value: unknown): boolean { if (typeof value !== 'boolean') throw new TypeError('dictation.showTranscript must be boolean'); return value; },
 	setting: { valueType: 'boolean', title: localize('dictation.showTranscript.title', 'Show interim dictation text'), description: localize('dictation.showTranscript.description', 'Show the live transcript while speech is being recognized.') },
+});
+
+configurationRegistry.registerConfiguration<boolean>({
+	key: DictationConfiguration.llmCleanup, defaultValue: false, scope: ConfigurationScope.APPLICATION,
+	schema: { type: 'boolean' },
+	parse(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError('dictation.experimental.llmCleanup must be boolean');
+		return value;
+	},
+	setting: {
+		valueType: 'boolean', title: localize('dictation.cleanup.title', 'Clean up dictation with AI'),
+		description: localize('dictation.cleanup.description', 'Add punctuation, paragraphs and lists to messages after dictation. Sends the final text and dictation instructions to the selected model, even with local transcription.'),
+	},
+});
+
+configurationRegistry.registerConfiguration<string>({
+	key: DictationConfiguration.llmCleanupModel, defaultValue: 'auto', scope: ConfigurationScope.APPLICATION,
+	schema: { type: 'string' }, parse: parseCleanupModel,
 });
 
 configurationRegistry.registerConfiguration<string>({

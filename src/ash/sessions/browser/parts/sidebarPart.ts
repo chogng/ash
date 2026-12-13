@@ -32,8 +32,6 @@ import { Menus } from '../menus.js';
 export class SidebarPart extends WorkbenchSidebarPart {
 	private readonly topActivityBarHost: HTMLDivElement;
 	private readonly sideActivityBarHost: HTMLDivElement;
-	private readonly bottomActivityBarHost: HTMLDivElement;
-	private readonly bottomNavigationHost: HTMLDivElement;
 	private readonly updateStatus: HTMLDivElement;
 	private readonly footer: HTMLDivElement;
 	private readonly footerToolbar: MenuWorkbenchToolBar;
@@ -80,11 +78,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		});
 		this.sideActivityBarHost.hidden = true;
 		this.domNode.insertBefore(this.sideActivityBarHost, this.titleDomNode);
-		this.bottomActivityBarHost = h(container.ownerDocument, 'div');
-		this.bottomActivityBarHost.className = 'ash-sessions-activity-host bottom';
-		this.bottomNavigationHost = h(container.ownerDocument, 'div');
 		this.footer = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-footer' });
-		this.bottomActivityBarHost.append(this.bottomNavigationHost, this.footer);
 		const footerContext = this._register(contextKeys.createScoped(this.footer));
 		footerContext.createKey('sessionsActivityBarFocused', true);
 		const footerToolbar = this.footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.footer, Menus.SidebarFooter, {
@@ -112,7 +106,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this._register(hoverService.setupDelayedHover(row, { content: message }));
 		const restartLabel = localize('sessions.update.restart', 'Restart to Update');
 		const restart = this._register(new Button(this.updateStatus, {
-			...defaultButtonStyles, label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
+			...defaultButtonStyles, presentation: 'secondary', label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
 		}));
 		restart.element.classList.add('ash-sessions-update-restart');
 		const updateStatus = (): void => {
@@ -141,7 +135,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		}));
 		this._register(updateService.onDidChangeState(updateStatus));
 		updateStatus();
-		this.contentDomNode.append(this.updateStatus, this.bottomActivityBarHost);
+		this.contentDomNode.append(this.updateStatus, this.footer);
 	}
 	public override getPaneCompositeOptions(): ReturnType<WorkbenchSidebarPart['getPaneCompositeOptions']> {
 		return { paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true };
@@ -154,19 +148,16 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		const atWindowEdge = location === 'auto';
 		const atSide = location === ActivityBarPosition.DEFAULT;
 		const atTop = location === ActivityBarPosition.TOP;
-		const atBottom = location === ActivityBarPosition.BOTTOM;
 		const focused = this.footer.ownerDocument.activeElement;
 		this.topActivityBarHost.hidden = !atTop;
 		this.sideActivityBarHost.hidden = !atSide || !showRail;
-		this.bottomActivityBarHost.hidden = !atTop && !atBottom;
-		this.bottomActivityBarHost.classList.toggle('footer-only', atTop);
 		this.domNode.toggleAttribute('data-side-activitybar', atSide && showRail);
-		const footerHost = atWindowEdge ? windowEdgeHost : atSide ? this.sideActivityBarHost : this.bottomActivityBarHost;
-		this.footerToolbar.setOrientation(atWindowEdge || atSide ? 'vertical' : 'horizontal');
+		const footerHost = atWindowEdge ? windowEdgeHost : atSide ? this.sideActivityBarHost : this.contentDomNode;
+		this.footerToolbar.setOrientation(atTop ? 'horizontal' : 'vertical');
 		if (this.footer.parentElement !== footerHost) {
 			footerHost.append(this.footer);
 			if (isHTMLElement(focused) && this.footer.contains(focused)) focused.focus();
 		}
-		return atTop ? this.topActivityBarHost : atBottom ? this.bottomNavigationHost : footerHost;
+		return atTop ? this.topActivityBarHost : footerHost;
 	}
 }

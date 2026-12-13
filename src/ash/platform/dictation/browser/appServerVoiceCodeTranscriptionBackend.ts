@@ -1,6 +1,7 @@
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { canceled } from '../../../base/common/errors.js';
 import { SpeechInstructionsConflictError, type IVoiceCodeTranscriptionBackendService } from '../common/dictation.js';
 
@@ -8,6 +9,23 @@ import { SpeechInstructionsConflictError, type IVoiceCodeTranscriptionBackendSer
 export function createAppServerVoiceCodeTranscriptionBackend(client: AppServerProtocolClient): IVoiceCodeTranscriptionBackendService {
 	return {
 		get isConnected() { return client.state === 'ready'; },
+		async cleanup(text, model, signal) {
+			const generation = client.generation;
+			const operationId = generateUuid();
+			const cancel = () => {
+				if (generation === client.generation && client.state === 'ready') {
+					void client.request(APP_SERVER_METHODS['dictation/cleanup/cancel'], { operationId }, { timeoutBehavior: 'rejectRequest' }).catch(() => undefined);
+				}
+			};
+			signal.addEventListener('abort', cancel, { once: true });
+			try {
+				const result = await client.request(APP_SERVER_METHODS['dictation/cleanup'], { operationId, text, model }, { signal, timeoutBehavior: 'rejectRequest' });
+				if (generation !== client.generation || signal.aborted) throw canceled();
+				return result.text;
+			} finally {
+				signal.removeEventListener('abort', cancel);
+			}
+		},
 		readInstructions: async kind => {
 			const generation = client.generation;
 			const result = await client.request(APP_SERVER_METHODS['speech/instructions/read'], { kind });

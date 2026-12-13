@@ -95,6 +95,7 @@ export class ComponentPropertiesWidget extends Disposable {
 	private button(key: string, label: string, run: () => void): void {
 		const button = this.controls.add(new Button(this.fields, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label,
 			onClick: () => { if (!this.documentController.isBusy) { run(); } },
 		}));

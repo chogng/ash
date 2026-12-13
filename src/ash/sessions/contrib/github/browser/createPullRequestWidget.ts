@@ -131,6 +131,7 @@ export class CreatePullRequestWidget extends Disposable {
 		this.domNode.append(actions);
 		this.cancel = this._register(new Button(actions, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.changes.prCancel', 'Cancel'),
 			onClick: options.onCancel,
 		}));

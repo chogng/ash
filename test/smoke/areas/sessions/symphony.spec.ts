@@ -800,6 +800,7 @@ test('Symphony settings apply issue rules before project creation and offer only
 	const labels = settings.getByRole('switch', { name: 'Fetch labels automatically' });
 	const limit = settings.getByRole('spinbutton', { name: 'Maximum concurrent tasks' });
 	const rework = settings.getByRole('spinbutton', { name: 'Maximum rework rounds' });
+	const worktrees = settings.getByRole('switch', { name: 'Create a worktree for each issue' });
 	const team = settings.getByRole('combobox', { name: 'Execution team' });
 	const confirmation = settings.getByRole('switch', { name: 'Require human confirmation before merging' });
 	const merge = settings.getByRole('switch', { name: 'Allow merging after tests pass' });
@@ -814,6 +815,7 @@ test('Symphony settings apply issue rules before project creation and offer only
 	await expect(rework).toHaveValue('3');
 	await expect(rework).toHaveAccessibleDescription(/Choose 0–10 rounds. Set to 0 to turn off automatic rework\./);
 	await expect(settings.getByRole('button', { name: 'About rework rounds' })).toBeVisible();
+	await expect(worktrees).toBeChecked();
 	await expect(settings.getByRole('switch', { name: 'Independent code review' })).toBeChecked();
 	await expect(merge).toBeChecked();
 	await expect(confirmation).toBeChecked();
@@ -827,6 +829,8 @@ test('Symphony settings apply issue rules before project creation and offer only
 	await sync.press('Space');
 	await expect(initial).toBeEnabled();
 	await expect(initial).toHaveText('Every 15 minutes');
+	await worktrees.press('Space');
+	await expect(worktrees).not.toBeChecked();
 	await rework.fill('11');
 	await rework.press('Enter');
 	await expect(settings.getByText('Enter a whole number from 0 to 10.')).toBeVisible();
@@ -847,7 +851,7 @@ test('Symphony settings apply issue rules before project creation and offer only
 	const linked = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		await expect.poll(async () => (await linked.client.request(APP_SERVER_METHODS['symphony/read'], {})).issueSettings).toMatchObject({
-			autoSync: true, intervalMinutes: 15, autoFetchLabels: false, maxConcurrentAgents: 2, teamId: null,
+			autoSync: true, intervalMinutes: 15, autoFetchLabels: false, maxConcurrentAgents: 2, teamId: null, useIssueWorktrees: false,
 			independentReview: true, maxReworkRounds: 0, mergeAfterTests: false, confirmBeforeMerge: true
 		});
 	} finally { await linked.close(); }
@@ -856,6 +860,8 @@ test('Symphony settings apply issue rules before project creation and offer only
 	await expect(rework).toBeVisible();
 	await expect(rework).toHaveValue('0');
 	await expect(merge).toHaveCount(0);
+	await search.fill('@id:sessions.symphony.useIssueWorktrees');
+	await expect(worktrees).toBeVisible();
 	await expect(limit).toHaveCount(0);
 	await search.fill('@id:sessions.symphony.autoFetchLabels');
 	await expect(labels).toBeVisible();
@@ -884,6 +890,9 @@ test('Symphony settings apply issue rules before project creation and offer only
 	await expect(category).toHaveAttribute('aria-current', 'page');
 	await expect(limit).toHaveValue('2');
 	await expect(rework).toHaveValue('0');
+	await expect(worktrees).not.toBeChecked();
+	await worktrees.locator('..').locator('.ash-switch-track').click();
+	await expect(worktrees).toBeChecked();
 	await expect(merge).not.toBeChecked();
 	await expect(settings.getByText('Release tools', { exact: true })).toHaveCount(0);
 	await expect(settings.getByText('Markdown workflows')).toHaveCount(0);
@@ -1337,7 +1346,8 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await expect(reworkHelp).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(rework).toBeFocused();
-	for (const label of ['独立代码审查', '测试通过后允许合并', '合并前人工确认']) {
+	await expect(execution.getByText('内置工作流使用独立工作树，避免不同 Issue 的改动相互影响。关闭后，新任务直接在项目目录中运行。')).toBeVisible();
+	for (const label of ['为每个 Issue 创建独立工作树', '独立代码审查', '测试通过后允许合并', '合并前人工确认']) {
 		await expect(execution.getByRole('switch', { name: label })).toBeChecked();
 	}
 	await execution.screenshot({ path: test.info().outputPath('symphony-settings-zh-cn.png') });

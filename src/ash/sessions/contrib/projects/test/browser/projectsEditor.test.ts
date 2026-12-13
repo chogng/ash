@@ -719,7 +719,7 @@ suite('Projects toolbar', () => {
 			await expect(create).toBeFocused();
 			await filter.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese ? /使用标题栏中的「全局搜索」按名称查找项目/ : /Use Global Search in the title bar to find projects by name/,
+				chinese ? /使用顶部导航中的「搜索」或标题栏中的「全局搜索」按名称查找项目/ : /Find projects by name using Search in the top navigation or Global Search in the title bar/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(filter).toBeFocused();

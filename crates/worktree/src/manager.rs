@@ -65,7 +65,7 @@ pub struct Worktree {
     owner: WorktreeOwner,
 }
 
-/// Durable owner of one isolated managed directory.
+/// Durable owner of one directory binding.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum ManagedDirOwner {
@@ -161,9 +161,11 @@ pub enum ManagedDirTarget {
 pub enum ManagedDirKind {
     Git,
     Directory,
+    /// The project directory is shared. Only the binding metadata belongs to the Thread.
+    Source,
 }
 
-/// Durable managed checkout assigned exclusively to one execution owner.
+/// Durable directory binding assigned to one execution owner.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManagedDirBinding {
     owner: ManagedDirOwner,
@@ -227,7 +229,9 @@ impl ManagedDirBinding {
                 .strip_prefix(&self.checkout_root)
                 .map(|relative| self.source_repository_root.join(relative))
                 .unwrap_or_else(|_| self.source_repository_root.clone()),
-            ManagedDirKind::Directory => self.source_repository_root.clone(),
+            ManagedDirKind::Directory | ManagedDirKind::Source => {
+                self.source_repository_root.clone()
+            }
         }
     }
 
@@ -410,6 +414,59 @@ impl WorktreeManager {
         };
         validate_prepared_directory(&root, &directory)?;
         Ok((directory, created))
+    }
+
+    /// Record an explicit choice to work in the project itself. Keep the receipt in the
+    /// owner slot so restarts and retries recover the same choice without touching the project.
+    pub async fn bind_source_directory(
+        &self,
+        source: &Dir,
+        owner: &ManagedDirOwner,
+    ) -> Result<ManagedDirBinding> {
+        let source_id = source.id();
+        owner.validate(source_id.as_str())?;
+        let id = self.managed_dir_id(owner);
+        let root = resolve_directory_destination(&self.settings.root)?;
+        let bucket = root.join(&id[..4]);
+        let slot = bucket.join(&id);
+        if slot.starts_with(source.canonical_path()) {
+            bail!("source directory binding requires a separate managed root");
+        }
+        if !slot.exists() {
+            std::fs::create_dir_all(&bucket)?;
+            if dunce::canonicalize(&bucket)? != bucket {
+                bail!("source directory binding bucket changed");
+            }
+            let staging = tempfile::Builder::new()
+                .prefix(".source-")
+                .tempdir_in(&bucket)?;
+            binding::write(
+                staging.path(),
+                &binding::BindingRecord::new(
+                    id,
+                    owner.clone(),
+                    source_id.to_string(),
+                    source.canonical_path().into(),
+                    PathBuf::from("."),
+                    None,
+                    String::new(),
+                    false,
+                    String::new(),
+                    String::new(),
+                    binding::BindingKind::Source,
+                ),
+            )?;
+            if let Err(error) = std::fs::rename(staging.path(), &slot)
+                && !slot.exists()
+            {
+                return Err(error.into());
+            }
+        }
+        let binding = self.recover(&slot, owner).await?;
+        if binding.source_dir_id() != source_id.as_str() {
+            bail!("existing binding belongs to a different source directory");
+        }
+        Ok(binding)
     }
 
     /// Adopts a populated, isolated directory without creating a second copy. Worktree remains
@@ -1403,14 +1460,14 @@ impl WorktreeManager {
         })
     }
 
-    /// Recovers the durable binding stored inside an existing managed linked worktree.
+    /// Recovers the durable binding stored in a managed checkout or directory slot.
     pub async fn recover(
         &self,
         checkout_root: &Path,
         owner: &ManagedDirOwner,
     ) -> Result<ManagedDirBinding> {
         if let Some(mut record) = binding::try_read(checkout_root)? {
-            if record.kind != binding::BindingKind::Directory {
+            if record.kind == binding::BindingKind::Git {
                 bail!("managed directory binding has an invalid dir kind");
             }
             if !record.matches_owner(owner)
@@ -1436,7 +1493,30 @@ impl WorktreeManager {
                     checkout_root.display()
                 );
             }
-            let dir = checkout_root.join(&record.relative_dir);
+            let (kind, dir) = if record.kind == binding::BindingKind::Source {
+                let source = Dir::open_local(&record.source_repository_root)?;
+                if record.prepared_root.is_some()
+                    || !record.repositories.is_empty()
+                    || source.id().as_str() != record.source_dir_id
+                    || source.canonical_path() != record.source_repository_root
+                    || checkout_root
+                        != dunce::canonicalize(&self.settings.root)?
+                            .join(&record.managed_worktree_id[..4])
+                            .join(&record.managed_worktree_id)
+                    || checkout_root.starts_with(source.canonical_path())
+                {
+                    bail!("invalid source directory binding");
+                }
+                (
+                    ManagedDirKind::Source,
+                    record.source_repository_root.clone(),
+                )
+            } else {
+                (
+                    ManagedDirKind::Directory,
+                    checkout_root.join(&record.relative_dir),
+                )
+            };
             let repositories = repositories_from_record(&record, &dir, &dir, true);
             return Ok(ManagedDirBinding {
                 owner: owner.clone(),
@@ -1450,7 +1530,7 @@ impl WorktreeManager {
                 target_unborn: record.target_unborn,
                 baseline_tree: record.baseline_tree,
                 baseline_ref: record.baseline_ref,
-                kind: ManagedDirKind::Directory,
+                kind,
                 repositories,
                 prepared_root: record.prepared_root,
             });
@@ -1484,6 +1564,7 @@ impl WorktreeManager {
             kind: match record.kind {
                 binding::BindingKind::Git => ManagedDirKind::Git,
                 binding::BindingKind::Directory => ManagedDirKind::Directory,
+                binding::BindingKind::Source => bail!("invalid Git worktree binding"),
             },
             repositories,
             prepared_root: record.prepared_root,
@@ -1702,8 +1783,7 @@ impl WorktreeManager {
                 let Some(record) = binding::try_read(&checkout.path())? else {
                     continue;
                 };
-                if record.kind != binding::BindingKind::Directory
-                    || record.source_dir_id != source_dir_id
+                if record.kind == binding::BindingKind::Git || record.source_dir_id != source_dir_id
                 {
                     continue;
                 }
@@ -1740,6 +1820,14 @@ impl WorktreeManager {
                     eligibility == ManagedDirCleanupEligibility::AutomaticArchivedGitCheckout,
                 )
                 .await;
+        }
+        if binding.kind == ManagedDirKind::Source {
+            let slot = dunce::canonicalize(&binding.checkout_root)?;
+            let root = dunce::canonicalize(&self.settings.root)?;
+            if slot != binding.checkout_root || !has_managed_owner_layout(&root, &slot) {
+                bail!("invalid source binding location");
+            }
+            return binding::remove_source_binding(&slot, &binding.owner);
         }
         if binding.kind == ManagedDirKind::Directory {
             let checkout_root = dunce::canonicalize(&binding.checkout_root)?;

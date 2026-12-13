@@ -7,6 +7,48 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('the draft project picker lifts both bars vertically in sequence and keeps the tray still', async () => {
+		const { page } = browserTests;
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
+		const picker = page.locator('.ash-chat-input-workspace-picker');
+		const icon = picker.locator('.ash-icon-projects');
+		await expect(picker).toBeEnabled();
+		const bounds = await picker.boundingBox();
+		const isStill = () => icon.evaluate(element => element.getAnimations({ subtree: true }).length === 0);
+		expect(await isStill()).toBe(true);
+		await expect(icon.locator('.ash-icon-font-layer').first()).toBeHidden();
+		await picker.hover();
+		const layers = await icon.locator('.ash-icon-font-layer').evaluateAll(elements => Object.fromEntries(elements.map(element => {
+			const id = element.getAttribute('data-ash-icon-layer');
+			const [animation] = element.getAnimations();
+			if (!animation) return [id, null];
+			const timing = animation.effect!.getComputedTiming();
+			animation.pause();
+			animation.currentTime = (timing.delay ?? 0) + Number(timing.duration) * 0.43;
+			const style = getComputedStyle(element);
+			return [id, [timing.iterations, timing.delay, style.translate, style.rotate]];
+		})));
+		expect(layers).toEqual({
+			'part-tray': null,
+			'part-middle': [1, 0, '0px -1px', 'none'],
+			'part-top': [1, 55, '0px -2px', 'none'],
+		});
+		expect(await picker.boundingBox()).toEqual(bounds);
+		await picker.screenshot({ path: browserTests.info.outputPath('draft-project-hover.png') });
+		await page.mouse.move(0, 0);
+		expect(await isStill()).toBe(true);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await picker.hover();
+		expect(await isStill()).toBe(true);
+		await picker.click();
+		await page.getByText('Notes', { exact: true }).click();
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await picker.hover();
+		await expect(icon).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Clear project' })).toBeVisible();
+	});
+
 	test('Agent Window dictation hover lifts the microphone and opens its cradle without moving the stem', async () => {
 		const { page } = browserTests;
 		const mic = page.locator('.ash-chat-input-mic-action');

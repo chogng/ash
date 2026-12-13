@@ -151,7 +151,7 @@ items follow the entry context published by the Sessions entry service. Focusing
 `SidebarPart` places a `MenuWorkbenchToolBar` backed by `Menus.SidebarFooter`.
 Feature owners register custom action views with the window's
 `IActionViewItemService`. The same footer moves to the vertical Activity Bar in
-Side and Floating. Top and Bottom keep both actions in the same sidebar footer.
+Side and Floating. Top keeps both actions in the sidebar footer.
 Side uses the default IDE Activity Bar rail presentation with Sessions-owned
 navigation and footer actions.
 Floating is the default. On Windows, macOS, and Linux under X11 or XWayland, it
@@ -164,8 +164,8 @@ uses the fixed inside-left Grid slot when the display has no room for the rail,
 the window is maximized or fullscreen, or the host cannot position a native
 child window, including native Wayland and the browser. Both presentations
 keep the rail visible when the sidebar is collapsed.
-Side, Top, and Bottom navigation follow SidebarPart visibility. The Accounts menu
-offers all four positions through the shared Sessions setting.
+Side and Top navigation follow SidebarPart visibility. The Accounts menu
+offers all three positions through the shared Sessions setting.
 
 Both workbenches open, hide and focus view containers through
 `IPaneCompositePartService`. Sidebar and Auxiliary Bar retain their

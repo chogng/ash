@@ -147,8 +147,8 @@ registerAction2(class OpenKeyboardShortcutsAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): Promise<void> {
-		return accessor.get(IPreferencesService).openGlobalKeybindingSettings(false);
+	override run(accessor: ServicesAccessor, query?: unknown): Promise<void> {
+		return accessor.get(IPreferencesService).openGlobalKeybindingSettings(false, typeof query === 'string' ? { query } : undefined);
 	}
 });
 

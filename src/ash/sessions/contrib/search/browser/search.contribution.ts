@@ -3,7 +3,7 @@ import '../../../../workbench/contrib/searchEditor/browser/searchEditor.contribu
 import { OpenNewEditorCommandId } from '../../../../workbench/contrib/searchEditor/browser/constants.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { ExplorerFolderContext, VIEW_ID } from '../../../../workbench/contrib/files/common/files.js';
-import { ResourceSchemeContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
+import { ResourceSchemeContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -26,7 +26,8 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
+import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
+import { SessionsActivityBarLocationContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -83,6 +84,12 @@ registerAction2(class FindInFolderAction extends Action2 {
 	}
 });
 
+const searchInDock = SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP);
+MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+	command: { id: 'sessions.search', title: localize2('sessions.search.title', 'Search'), icon: Lxicon.search },
+	group: 'navigation', order: 15, when: searchInDock,
+});
+
 registerAction2(
 	class SearchSessions extends Action2 {
 		constructor() {
@@ -91,7 +98,10 @@ registerAction2(
 				title: localize2({ bundle: 'ash.sessions', key: 'sessions.search.global' }, 'Global Search'),
 				icon: Lxicon.search,
 				f1: true,
-				menu: { id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3 },
+				menu: {
+					id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3,
+					when: ContextKeyExpr.or(ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, ActivityBarPosition.TOP), SideBarVisibleContext.isEqualTo(false)),
+				},
 				keybinding: {
 					weight: KeybindingWeight.SessionsContrib,
 					primary: Keybinding.single(logicalKey('f', { primaryKey: true })),

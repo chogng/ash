@@ -488,7 +488,7 @@ export class SessionsPreferences extends Disposable {
 			...defaultButtonStyles,
 			label: localize('sessions.settings.returnToApp', 'Return to App'),
 			icon: Lxicon.arrowLeft,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			onClick: () => { void this.close(); },
 		}));
 		back.element.classList.add('ash-sessions-settings-back', 'ash-sessions-settings-navigation-item');
@@ -662,7 +662,7 @@ export class SessionsPreferences extends Disposable {
 					...defaultButtonStyles,
 					label: category.title,
 					icon: category.icon,
-					presentation: 'quiet',
+					presentation: 'secondary',
 					onClick: () => {
 						activeCategory = index;
 						if (searchInput.value) searchInput.value = '';
@@ -1211,7 +1211,7 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 		return [
 			{ id: 'add', kind: 'action', label: localize('sessions.settings.connections.addSSH', 'Add SSH Connection'), presentation: 'heading', hasPopup: 'dialog', hidden: !this.catalog.available, enabled: true, run: () => this.edit() },
 			{ id: 'tunnel', kind: 'action', label: localize('sessions.settings.connections.addTunnel', 'Connect with Ash Tunnel'), presentation: 'heading', enabled: !this.pending.has(connectionsNode), run: () => this.run(connectionsNode, () => this.connectTunnel()) },
-			{ id: 'refresh', kind: 'action', label: localize('sessions.settings.connections.refresh', 'Refresh connections'), presentation: 'heading', iconOnly: true, icon: Lxicon.refresh, tone: 'quiet', enabled: !this.loading, run: () => this.refresh() },
+			{ id: 'refresh', kind: 'action', label: localize('sessions.settings.connections.refresh', 'Refresh connections'), presentation: 'heading', iconOnly: true, icon: Lxicon.refresh, enabled: !this.loading, run: () => this.refresh() },
 			{ id: 'status', kind: 'status', text: status, error: !!(this.message || this.readError) },
 		];
 	}

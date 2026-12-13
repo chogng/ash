@@ -10,6 +10,7 @@ use ash_protocol::CommandId;
 use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonyTaskStatus;
 use ash_protocol::TurnStatus;
+use ash_symphony::DispatchWorkspace;
 use ash_symphony::Job;
 use ash_symphony::Observation;
 use ash_symphony::Review;
@@ -368,6 +369,7 @@ impl AppServer {
             server: self,
             job: &job,
             workflow: &invocation.workflow,
+            workspace: invocation.workspace(),
             cancellation,
         };
         let snapshot = match &job.thread_id {
@@ -526,7 +528,7 @@ impl AppServer {
                 let prepared = (|| {
                     if !job.setup_done
                         && job.workspace_root.is_none()
-                        && invocation.workflow.workspace_root.is_none()
+                        && matches!(binder.workspace, DispatchWorkspace::Worktree)
                     {
                         self.symphony_hook(
                             &snapshot.thread_id,
@@ -907,15 +909,25 @@ struct SymphonyBinder<'a> {
     server: &'a AppServer,
     job: &'a Job,
     workflow: &'a ash_symphony::Workflow,
+    workspace: DispatchWorkspace<'a>,
     cancellation: &'a CancellationToken,
 }
 
 impl ThreadWorktreeBinder for SymphonyBinder<'_> {
     fn provision(&self, request: &ThreadWorktreeBindingRequest) -> Result<(), CoreError> {
-        if let Some(root) = &self.workflow.workspace_root {
-            self.bind_issue_directory(&request.thread_id, Path::new(root))
-        } else {
-            self.server.thread_worktree_binder.provision(request)
+        match self.workspace {
+            DispatchWorkspace::Worktree => self.server.thread_worktree_binder.provision(request),
+            DispatchWorkspace::Project(path) => self
+                .server
+                .git_turn_changes
+                .as_ref()
+                .ok_or_else(|| {
+                    CoreError::InvalidInput("Symphony requires directory services".into())
+                })?
+                .bind_project_directory(&request.thread_id, path),
+            DispatchWorkspace::IssueDirectory(root) => {
+                self.bind_issue_directory(&request.thread_id, root)
+            }
         }
     }
 }

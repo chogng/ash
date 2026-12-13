@@ -66,6 +66,7 @@ export interface SymphonyIssueSettings {
 	readonly autoDispatch: boolean;
 	readonly teamId: string | null;
 	readonly maxConcurrentAgents: number;
+	readonly useIssueWorktrees: boolean;
 	readonly independentReview: boolean;
 	readonly maxReworkRounds: number;
 	readonly mergeAfterTests: boolean;

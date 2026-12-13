@@ -159,7 +159,7 @@ export class ProjectBotsDialog {
 				}
 				if (editable && member.role.type !== 'default' && projects.removeBot) {
 					rows.add(new Button(actions, {
-						...defaultButtonStyles, presentation: 'quiet', size: 'small', label: removeTitle,
+						...defaultButtonStyles, presentation: 'danger', size: 'small', label: removeTitle,
 						ariaLabel: localize('sessions.projectBots.removeBot', 'Remove {0}', name),
 						onClick: () => void run(async () => {
 							if (isDefault) {

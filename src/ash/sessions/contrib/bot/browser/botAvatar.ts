@@ -58,7 +58,7 @@ export async function pickBotAvatar(parent: HTMLElement, token: CancellationToke
 	})));
 	for (const [symbol, label] of portraits) {
 		const choice = lifetime.add(new Button(grid, {
-			...defaultButtonStyles, label: symbol, ariaLabel: label, title: label,
+			...defaultButtonStyles, presentation: 'secondary', label: symbol, ariaLabel: label, title: label,
 			checked: symbol === selected, onClick: () => { result = symbol; dialog.dispose(); }
 		}));
 		choice.element.classList.add('ash-bot-avatar-choice');

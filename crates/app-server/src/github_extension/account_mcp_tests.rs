@@ -152,9 +152,8 @@ for line in sys.stdin:
     assert_eq!(mcp.plugin_tools.len(), 48);
     let tool = mcp
         .plugin_tools
-        .values()
-        .find(|tool| tool.definition.name.as_str().contains("_search_code_"))
-        .unwrap();
+        .get("mcp_ash_github_search_code")
+        .expect("GitHub account MCP must expose search_code");
     assert_eq!(tool.binding.app_id, ID);
     assert!(tool.is_current());
     let mut builder = ExtensionRegistryBuilder::new();

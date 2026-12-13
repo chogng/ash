@@ -22,6 +22,7 @@ export class DesignCodeWidget extends Disposable {
 		header.append(h(ownerDocument, 'span', {}, localize('sessions.design.codeHint', 'Runnable HTML/CSS/SVG with object IDs, keyframes and editable design JSON for agents.')));
 		this.exportButton = this._register(new Button(header, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.exportCode', 'Export code'),
 			onClick: exportCode,
 		}));

@@ -34,7 +34,9 @@ filter uses the parent relationship. Display settings do not affect scheduling.
 **Settings → Symphony** works before the first project is created.
 **Issue sync** sets the polling interval and controls automatic label discovery.
 **Task dispatch** controls automatic scheduling of synced issues, the default team
-and the shared task limit. **Review and merge** sets the independent review,
+and the shared task limit. **Create a worktree for each issue** is on by default.
+Turn it off to run new built-in tasks directly in the project folder. Existing
+tasks keep their working directories. **Review and merge** sets the independent review,
 testing and confirmation instructions in the built-in workflow. Creating an
 issue locally still offers both **Add to backlog** and **Create and dispatch**.
 

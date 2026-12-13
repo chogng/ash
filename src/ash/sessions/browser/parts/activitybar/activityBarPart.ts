@@ -1,16 +1,13 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/activityBarPart.css';
-import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../../base/browser/dom.js';
-import { observeResize } from '../../../../base/browser/observer.js';
-import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
+import { addDisposableListener, h, isHTMLElement } from '../../../../base/browser/dom.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { parse } from '../../../../base/common/json.js';
 import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { HoverPosition } from '../../../../base/browser/ui/hover/hoverWidget.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { AnchorAxisAlignment } from '../../../../base/common/layout.js';
-import type { Event } from '../../../../base/common/event.js';
+import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { combinedDisposable, Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -20,11 +17,10 @@ import { CompositeActionViewItem, getActivityHoverPosition, type ICompositeBarAc
 import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { getSessionsActivityBarLocationOptions, SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
-import { getFittingActionCount } from '../../../../base/browser/ui/toolbar/toolbar.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -106,7 +102,7 @@ export class ActivityBar extends Disposable {
 	private menuActions: readonly ActivityAction[] = [];
 	private orderedActions: ActivityAction[] = [];
 	private draggedActionId: string | undefined;
-	private horizontal = false;
+	private readonly showLabels = observableValue(this, false);
 
 	constructor(
 		container: HTMLElement,
@@ -131,7 +127,7 @@ export class ActivityBar extends Disposable {
 			actionViewItemProvider: action => {
 				if (action === this.shortcutSeparator) return undefined;
 				if (action === this.moreAction) {
-					return new MoreActionViewItem(action, contextMenuService, () => this.menuActions, {
+					return new MoreActionViewItem(action, contextMenuService, this.showLabels, () => this.menuActions, {
 						canPin: id => this.moreActionIds.has(id),
 						pins: this.pinnedActions,
 						setPinned: (id, pinned) => this.setActionPinned(id, pinned),
@@ -140,8 +136,9 @@ export class ActivityBar extends Disposable {
 				const options: ICompositeBarActionViewItemOptions = {
 					presentation: 'navigation',
 					navigationClassName: 'ash-sessions-activity-item',
-					onDidChange: (action as ActivityAction).current.onDidChange,
-					hoverOptions: { position: () => this.getHoverPosition() },
+					showNavigationLabels: this.showLabels,
+					onDidChange: Event.any((action as ActivityAction).current.onDidChange, this.showLabels.onDidChange),
+					hoverOptions: { position: () => getActivityHoverPosition(ActivityBarPosition.DEFAULT, 'left') },
 				};
 				return new CompositeActionViewItem(action, options);
 			},
@@ -163,12 +160,6 @@ export class ActivityBar extends Disposable {
 			},
 		}));
 		this.navigation.domNode.classList.add('ash-sessions-navigation', 'ash-activity-bar-navigation');
-		const layout = this._register(new AnimationFrameScheduler(getWindow(this.domNode), () => {
-			if (this.horizontal) this.renderNavigation();
-		}));
-		this._register(observeResize(this.navigation.domNode, () => {
-			if (this.horizontal) layout.schedule();
-		}));
 		const updateActions = (): void => {
 			const groups = menu.getActions({ shouldForwardArgs: true });
 			const more = groups.find(([group]) => group === 'more')?.[1] ?? [];
@@ -183,7 +174,7 @@ export class ActivityBar extends Disposable {
 			for (const action of entries) {
 				const retained = this.actions.get(action.id);
 				if (retained) { retained.current.set(action); }
-				else { this.actions.set(action.id, new ActivityAction(action)); }
+				else { this.actions.set(action.id, new ActivityAction(action, this.showLabels)); }
 			}
 			const registered = entries.map(action => this.actions.get(action.id)!);
 			this.orderedActions = [
@@ -237,12 +228,8 @@ export class ActivityBar extends Disposable {
 		const focusedId = focused?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
 		const navigationTabStop = this.navigation.domNode.querySelector('[tabindex="0"]')?.closest<HTMLElement>('[data-action-id]')?.dataset.actionId;
 		const restoreFocus = focused && this.domNode.contains(focused);
-		const horizontal = location === ActivityBarPosition.TOP || location === ActivityBarPosition.BOTTOM;
-		this.horizontal = horizontal;
+		this.showLabels.set(location === ActivityBarPosition.TOP);
 		if (this.domNode.parentElement !== host) host.prepend(this.domNode);
-		this.domNode.classList.toggle('horizontal', horizontal);
-		this.navigation.setOrientation(horizontal ? 'horizontal' : 'vertical');
-		this.renderNavigation();
 		if (navigationTabStop) { this.restoreNavigationTabStop(navigationTabStop); }
 		if (restoreFocus && focusedId) {
 			this.restoreNavigationTabStop(focusedId);
@@ -256,11 +243,6 @@ export class ActivityBar extends Disposable {
 
 	focus(): void {
 		this.navigation.focus();
-	}
-
-	private getHoverPosition(): HoverPosition {
-		const location = this.configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
-		return getActivityHoverPosition(location === 'auto' ? ActivityBarPosition.DEFAULT : location, 'left');
 	}
 
 	public showContextMenu(event: MouseEvent | KeyboardEvent): void {
@@ -390,45 +372,13 @@ export class ActivityBar extends Disposable {
 	private renderNavigation(options?: { readonly retainOpenDropdowns?: boolean; }): void {
 		const primary = this.orderedActions.filter(action => this.isPrimary(action.id));
 		const pinned = this.orderedActions.filter(action => this.isPinned(action.id));
-		const optional = this.orderedActions.filter(action => this.moreActionIds.has(action.id));
-		let visiblePrimary = primary;
-		let visiblePins = pinned;
-		if (this.horizontal) {
-			const bar = this.navigation.domNode;
-			const availableWidth = bar.getBoundingClientRect().width;
-			const styles = getWindow(bar).getComputedStyle(bar);
-			const actionWidth = Number.parseFloat(styles.getPropertyValue('--ash-spacing-size240'));
-			const separatorWidth = Number.parseFloat(styles.getPropertyValue('--ash-strokeThickness')) || 1;
-			// A hidden sidebar is measured again when it becomes visible.
-			if (availableWidth > 0 && actionWidth > 0) {
-				const gap = Number.parseFloat(styles.columnGap) || 0;
-				const separator = primary.length > 0 && pinned.length > 0 ? [this.shortcutSeparator] : [];
-				const count = getFittingActionCount([...primary, ...separator, ...pinned], this.moreAction, {
-					availableWidth,
-					gap,
-					getWidth: action => action === this.shortcutSeparator ? separatorWidth : actionWidth,
-					hasMenuActions: optional.length > 0,
-				});
-				visiblePins = pinned.slice(0, Math.max(0, count - primary.length - separator.length));
-				if (visiblePins.length === 0) {
-					// The overflow helper drops trailing separators. Reserve the divider with More when it is the only shortcut.
-					const primaryCount = getFittingActionCount(primary, this.moreAction, {
-						availableWidth,
-						gap,
-						getWidth: action => action === this.moreAction ? actionWidth + separatorWidth + gap : actionWidth,
-						hasMenuActions: optional.length > 0 || pinned.length > 0,
-					});
-					visiblePrimary = primary.slice(0, primaryCount);
-				}
-			}
-		}
-		this.menuActions = [...new Set([...primary.slice(visiblePrimary.length), ...optional, ...pinned.slice(visiblePins.length)])];
-		const shortcuts = this.menuActions.length > 0 ? [...visiblePins, this.moreAction] : visiblePins;
+		this.menuActions = this.orderedActions.filter(action => this.moreActionIds.has(action.id));
+		const shortcuts = this.menuActions.length > 0 ? [...pinned, this.moreAction] : pinned;
 		const activeElement = this.domNode.ownerDocument.activeElement;
 		const focusedAction = isHTMLElement(activeElement) ? this.navigation.getAction(activeElement) : undefined;
 		this.navigation.setActions([
-			...visiblePrimary,
-			...(visiblePrimary.length > 0 && shortcuts.length > 0 ? [this.shortcutSeparator] : []),
+			...primary,
+			...(primary.length > 0 && shortcuts.length > 0 ? [this.shortcutSeparator] : []),
 			...shortcuts,
 		], options);
 		if (focusedAction && this.menuActions.some(action => action === focusedAction) && !this.navigation.hasAction(focusedAction)) {
@@ -457,7 +407,7 @@ export class ActivityBar extends Disposable {
 		const migrated = [...new Set([...chatOrder, ...read(oldCode)].map(id => {
 			if (id === 'sessions.open.chat') return 'sessions.newSession';
 			return id === 'sessions.open.design' ? 'sessions.open.artifacts' : id;
-		}).filter(id => id !== 'sessions.open.code' && id !== 'sessions.open.teams' && id !== 'sessions.search'))];
+		}).filter(id => id !== 'sessions.open.code' && id !== 'sessions.open.teams'))];
 		const serialized = JSON.stringify(migrated);
 		if (serialized !== saved) this.storage.store(actionOrderKey, serialized, StorageScope.PROFILE, StorageTarget.USER);
 		if (oldPages !== undefined) this.storage.remove(previousPageOrderKey, StorageScope.PROFILE);
@@ -472,7 +422,7 @@ export class ActivityBar extends Disposable {
 }
 
 class MoreActionViewItem extends DropdownMenuActionViewItem {
-	constructor(action: IAction, contextMenus: IContextMenuService, getActions: () => readonly IAction[], pinControls: {
+	constructor(action: IAction, contextMenus: IContextMenuService, private readonly showLabels: IObservable<boolean>, getActions: () => readonly IAction[], pinControls: {
 		readonly canPin: (id: string) => boolean;
 		readonly pins: IObservable<ReadonlySet<string>>;
 		readonly setPinned: (id: string, pinned: boolean) => void;
@@ -495,6 +445,7 @@ class MoreActionViewItem extends DropdownMenuActionViewItem {
 	protected override createButton(container: HTMLElement, options: IButtonOptions): Button {
 		const button = super.createButton(container, { ...options, iconOnly: true });
 		button.element.classList.add('ash-sessions-activity-item', 'ash-sessions-activity-more');
+		this._register(autorun(reader => button.toggleClassName('icon-only', !this.showLabels.read(reader))));
 		return button;
 	}
 }
@@ -564,13 +515,16 @@ class SidebarPinActionViewItem extends ButtonActionViewItem {
 class ActivityAction implements IAction {
 	public readonly current;
 	public readonly id: string;
-	constructor(action: IAction) {
+	constructor(action: IAction, private readonly showLabels: IObservable<boolean>) {
 		this.id = action.id;
 		this.current = observableValue<IAction>(this, action);
 	}
 	public get label(): string { return this.current.get().label; }
 	public get tooltip(): string { return this.current.get().tooltip; }
-	public get icon(): IAction['icon'] { return this.current.get().icon; }
+	public get icon(): IAction['icon'] {
+		const action = this.current.get();
+		return this.showLabels.get() && action instanceof MenuItemAction ? action.item.icon : action.icon;
+	}
 	public get enabled(): boolean { return this.current.get().enabled; }
 	public get checked(): boolean | undefined { return this.current.get().checked; }
 	public run(event?: MouseEvent | KeyboardEvent): unknown {

@@ -74,6 +74,7 @@ export class PaintPropertiesWidget extends Disposable {
 		const action = (label: string, run: () => void, enabled: () => boolean, pressed?: () => boolean, visible = () => this.canFill) => {
 			const button = this._register(new Button(this.domNode, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label,
 				ariaLabel: label,
 				onClick: () => {
