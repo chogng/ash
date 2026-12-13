@@ -7,7 +7,7 @@ import { EditorPart, type IEditorPartOptions } from '../../../workbench/browser/
 import type { IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../workbench/common/editor.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
-import { Menus } from '../menus.js';
+import { desktopEditorGroupOptions } from './editorPart.js';
 
 /** A normal editor host reused for independent tool workspaces; tool models stay in their services. */
 export class DesktopToolEditorPart extends EditorPart {
@@ -32,16 +32,7 @@ export class DesktopToolEditorPart extends EditorPart {
 	}
 	protected override getFloatingBorderWidth(): number { return 0; }
 	protected override getGroupViewOptions(): IEditorGroupViewOptions {
-		return {
-			showHeader: true,
-			showEditorToolbar: true,
-			menuIds: {
-				headerPrimary: Menus.SessionsEditorHeaderPrimary,
-				headerLayout: Menus.SessionsEditorHeaderLayout,
-				editorActions: Menus.SessionsEditorTitle,
-				tabsBarAddTab: Menus.EditorAddTab,
-			},
-		};
+		return desktopEditorGroupOptions;
 	}
 	public resolveDefaultGroup(input?: IResourceEditorInput) {
 		const groups = this.groups.filter(group => this.inWorkingSet(group.id));

@@ -5,7 +5,7 @@ import { Workbench } from '../../../automation/workbench.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 
-test('Sessions content has one inset frame and shares window chrome with the sidebar', async ({ target, workbench }) => {
+test('Sessions content fills the window underneath the titlebar as the sidebar toggles', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const layout = page.locator('.ash-sessions-workbench-layout');
 	const sidebar = layout.locator('[data-part="sidebar"]');
@@ -15,29 +15,39 @@ test('Sessions content has one inset frame and shares window chrome with the sid
 	await expect(sidebar).toBeVisible();
 	await expect(content).toBeVisible();
 	await expect(sidebar).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
-	await expect(titlebar).toHaveCSS('background-color', await sidebar.evaluate(element => getComputedStyle(element).backgroundColor));
+	await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await expect(titlebar).toHaveCSS('background-image', 'none');
-	await expect(content).toHaveCSS('outline-style', 'solid');
-	await expect(content).toHaveCSS('outline-width', '1px');
+	await expect(content).toHaveCSS('outline-style', 'none');
+	await expect(content).toHaveCSS('border-radius', '0px');
+	await expect(content).toHaveCSS('box-shadow', 'none');
+	if (target.kind === 'electron') {
+		await expect(titlebar).toHaveCSS('-webkit-app-region', 'drag');
+		await expect(titlebar.getByRole('button', { name: 'Hide sidebar', exact: true })).toHaveCSS('-webkit-app-region', 'no-drag');
+	}
 
 	const expectEdges = async (sidebarVisible: boolean): Promise<void> => {
 		await expect.poll(async () => {
-			const [windowBounds, contentBounds, titleBounds, leadingBounds] = await Promise.all([
-				layout.boundingBox(), content.boundingBox(), titlebar.boundingBox(), (sidebarVisible ? sidebar : activityBar).boundingBox(),
+			const [windowBounds, contentBounds, titleBounds, bodyBounds, leadingBounds] = await Promise.all([
+				layout.boundingBox(), content.boundingBox(), titlebar.boundingBox(),
+				content.locator(':scope > .ash-workbench-part-content').boundingBox(),
+				(sidebarVisible ? sidebar : activityBar).boundingBox(),
 			]);
 			const left = leadingBounds ? leadingBounds.x + leadingBounds.width : windowBounds!.x;
 			return [
 				contentBounds!.x - left,
-				contentBounds!.y - (titleBounds!.y + titleBounds!.height),
+				contentBounds!.y - windowBounds!.y,
+				bodyBounds!.y - (titleBounds!.y + titleBounds!.height),
 				windowBounds!.x + windowBounds!.width - (contentBounds!.x + contentBounds!.width),
 				windowBounds!.y + windowBounds!.height - (contentBounds!.y + contentBounds!.height),
 			].map(Math.round);
-		}).toEqual([sidebarVisible ? 1 : 5, 1, 5, 5]);
+		}).toEqual([0, 0, 0, 0, 0]);
 	};
 	await expectEdges(true);
+	await page.screenshot({ path: testInfo.outputPath('sessions-expanded.png') });
 	await titlebar.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 	await expect(sidebar).toBeHidden();
 	await expectEdges(false);
+	await page.screenshot({ path: testInfo.outputPath('sessions-collapsed.png') });
 	await titlebar.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 	await expect(sidebar).toBeVisible();
 	await expectEdges(true);

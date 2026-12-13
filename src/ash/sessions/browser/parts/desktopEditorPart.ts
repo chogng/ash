@@ -18,8 +18,7 @@ import type { IEditorPartOptions } from '../../../workbench/browser/parts/editor
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
 import type { Part } from '../../../workbench/browser/part.js';
 import { DockedAuxiliaryBarController } from '../dockedAuxiliaryBarController.js';
-import { Menus } from '../menus.js';
-import { EditorPart, type ISessionsEditorPage } from './editorPart.js';
+import { desktopEditorGroupOptions, EditorPart, type ISessionsEditorPage } from './editorPart.js';
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -267,17 +266,10 @@ export class DesktopMainEditorPart extends EditorPart {
 
 	protected override getGroupViewOptions(): IEditorGroupViewOptions {
 		return {
-			showHeader: true,
+			...desktopEditorGroupOptions,
 			showHeaderFor: editor => !!editor && (!(editor instanceof EmptyFileEditorInput)
 				|| this.services.get(IContextKeyService).getValue(SessionsCodeEditorContext.key) === true),
 			hostLayoutActionsWithTabs: true,
-			showEditorToolbar: true,
-			menuIds: {
-				headerPrimary: Menus.SessionsEditorHeaderPrimary,
-				headerLayout: Menus.SessionsEditorHeaderLayout,
-				editorActions: Menus.SessionsEditorTitle,
-				tabsBarAddTab: Menus.EditorAddTab,
-			}
 		};
 	}
 

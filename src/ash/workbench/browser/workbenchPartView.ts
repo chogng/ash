@@ -12,6 +12,8 @@ export interface WorkbenchPartViewOptions {
 	/** Whether the hosting Grid may snap this Part closed through its Sash. */
 	readonly snap?: boolean;
 	readonly priority?: () => LayoutPriority;
+	/** Apply padding inside the Part when its surface extends under an overlay. */
+	readonly insetTarget?: 'frame' | 'part';
 }
 
 /** Adapts one Workbench Part to the generic Grid view contract. */
@@ -95,10 +97,11 @@ export class WorkbenchPartView<TPartId extends string = WorkbenchPartId> {
 			return;
 		}
 		this.frameInsets = insets;
-		this.frame.style.paddingTop = `${insets.top}px`;
-		this.frame.style.paddingRight = `${insets.right}px`;
-		this.frame.style.paddingBottom = `${insets.bottom}px`;
-		this.frame.style.paddingLeft = `${insets.left}px`;
+		const target = this.options.insetTarget === 'part' ? this.part.domNode : this.frame;
+		target.style.paddingTop = `${insets.top}px`;
+		target.style.paddingRight = `${insets.right}px`;
+		target.style.paddingBottom = `${insets.bottom}px`;
+		target.style.paddingLeft = `${insets.left}px`;
 	}
 
 	toJSON(): TPartId {

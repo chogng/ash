@@ -99,6 +99,39 @@ test('Agent Window hands off at the first live layout and caches only shell pain
 	}
 });
 
+test('Agent Window startup keeps navigation behind the transparent controls beside full-height content', () => {
+	const dom = new JSDOM();
+	try {
+		const { document, innerWidth, innerHeight, performance } = dom.window;
+		Object.defineProperty(performance, 'mark', { value: () => undefined });
+		const paint = {
+			left: 0, top: 0, width: innerWidth, height: innerHeight,
+			borderRadii: Array.from({ length: 4 }, () => [0, 0] as const),
+			borders: Array.from({ length: 4 }, () => ({ width: 0, style: 'none', color: '#ffffff' })),
+		};
+		for (const id of ['sidebar', 'window-edge-activitybar']) {
+			showSessionsSplash(document, {
+				baseTheme: ColorScheme.Light,
+				colorInfo: { background: '#ffffff', foreground: '#000000' },
+				layoutInfo: {
+					version: 2, width: innerWidth, height: innerHeight,
+					partBounds: [
+						{ ...paint, id: 'titlebar', height: 40, background: '#ffffff' },
+						{ ...paint, id, top: 40, width: 240, height: innerHeight - 40, background: '#eeeeee' },
+						{ ...paint, id: 'sessions', left: 240, width: innerWidth - 240, background: '#ffffff' },
+					],
+				},
+			});
+			const shell = document.querySelector('#ash-parts-splash')!;
+			assert.equal(shell.querySelector<HTMLElement>('[data-part="titlebar"]')!.style.backgroundColor, 'rgb(238, 238, 238)');
+			assert.equal(shell.querySelector<HTMLElement>('[data-part="sessions"]')!.style.top, '0px');
+			assert.equal(shell.querySelector('.ash-sessions-splash-titlebar-separator'), null);
+		}
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Agent Window startup conversation uses the adjacent editor background in light themes', () => {
 	const dom = new JSDOM();
 	try {

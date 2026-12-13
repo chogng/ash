@@ -58,9 +58,13 @@ interface ConnectionHarness {
 const test = baseTest.extend<{ connectionHarness: ConnectionHarness; connectionSurface: 'agents' | 'workbench'; connectionWorkspace: 'empty' | 'restricted'; }>({
 	connectionSurface: ['agents', { option: true }],
 	connectionWorkspace: ['empty', { option: true }],
-	connectionHarness: async ({ target, connectionSurface, connectionWorkspace, electronWindowMode }, use, testInfo) => {
+	connectionHarness: async ({ target, connectionSurface, connectionWorkspace, electronWindowMode, electronUserSettings }, use, testInfo) => {
 		baseTest.skip(target.kind !== 'electron' || target.appServerMode !== 'required', 'Requires the Electron backend connection.');
 		const directory = await mkdtemp(join(tmpdir(), 'ash-'));
+		if (electronUserSettings) {
+			await mkdir(join(directory, 'profile'));
+			await writeFile(join(directory, 'profile', 'settings.json'), JSON.stringify(electronUserSettings));
+		}
 		const workspaceFolder = connectionWorkspace === 'restricted' || connectionSurface === 'workbench' ? join(directory, 'workspace') : undefined;
 		if (workspaceFolder) {
 			await mkdir(workspaceFolder);
@@ -524,6 +528,7 @@ for (const surface of ['workbench', 'agents'] as const) {
 	test.describe(`${surface} Workspace Trust`, () => {
 		test.use({ connectionSurface: surface, connectionWorkspace: 'restricted', electronWindowMode: 'inactive' });
 		if (surface === 'agents') {
+			test.use({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
 			test('Agents has no Restricted Mode entry in Chat or Code', async ({
 				connectionHarness: { page },
 			}, testInfo) => {
@@ -532,18 +537,18 @@ for (const surface of ['workbench', 'agents'] as const) {
 					'[data-part="titlebar"] [data-action-id="workbench.trust.manage"] button',
 				);
 				await expect(permissions).toHaveCount(0);
-				await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+				await new Workbench(page).switchAgentWindowMode('chat');
+				await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Projects', exact: true }).click();
 				await expect(page.locator('.ash-projects')).toBeVisible();
 				const partStyles = await readFile(join(desktop, 'src/ash/workbench/browser/media/part.css'), 'utf8');
 				await page.addStyleTag({ content: partStyles });
 				const titlebar = page.locator('[data-part="titlebar"]');
 				const titlebarBounds = (await titlebar.boundingBox())!;
 				expect(titlebarBounds.y).toBe(0);
-				expect(titlebarBounds.height).toBe(40);
+				expect(titlebarBounds.height).toBe(44);
 				for (const id of ['sidebar', 'editor']) {
 					const bounds = (await page.locator(`[data-part="${id}"]`).boundingBox())!;
-					const outline = id === 'editor' ? 1 : 0;
-					expect(bounds.y).toBe(titlebarBounds.height + outline);
+					expect(bounds.y).toBe(id === 'editor' ? 0 : titlebarBounds.height);
 					expect(bounds.y + bounds.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight));
 				}
 				await expect(permissions).toHaveCount(0);

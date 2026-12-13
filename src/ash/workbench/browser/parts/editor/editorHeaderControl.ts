@@ -158,6 +158,9 @@ export class EditorHeaderControl extends Disposable {
 			));
 		this._register(toDisposable(() => actionsContainer.remove()));
 		this.editorActions = actionsContainer;
+		if (viewOptions.hostEditorActionsWithTabs && this.toolbar instanceof MenuWorkbenchToolBar) {
+			this._register(this.toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire()));
+		}
 		if (actions && viewOptions.menuIds?.headerLayout && this.headerRow) {
 			const layoutActions = this.layoutActions = h(titleContainer.ownerDocument, 'div', { className: 'ash-editor-header-layout' });
 			actionRow.append(layoutActions);
@@ -169,7 +172,7 @@ export class EditorHeaderControl extends Disposable {
 				menuOptions: group === undefined ? undefined : { arg: { groupId: group } },
 			}));
 			this._register(toDisposable(() => layoutActions.remove()));
-			if (viewOptions.hostLayoutActionsWithTabs) {
+			if (viewOptions.hostLayoutActionsWithTabs || viewOptions.hostEditorActionsWithTabs) {
 				this._register(toolbar.onDidChangeMenuItems(() => this.heightEmitter.fire()));
 			}
 		}
@@ -219,18 +222,30 @@ export class EditorHeaderControl extends Disposable {
 		return this.editorToolbarHost?.offsetHeight ? this.headerRow?.offsetHeight ?? 0 : 0;
 	}
 
-	get layoutActionsWidth(): number {
-		return this.layoutActions?.getBoundingClientRect().width ?? 0;
+	getActionsWidth(includeEditor: boolean): number {
+		return (this.layoutActions?.getBoundingClientRect().width ?? 0)
+			+ (includeEditor ? this.editorActions.getBoundingClientRect().width : 0);
 	}
 
-	setLayoutActionsHost(host: HTMLElement | undefined): void {
-		const actions = this.layoutActions;
-		const target = host ?? this.headerRow;
-		if (!actions || !target || actions.parentElement === target) return;
-		const active = actions.ownerDocument.activeElement as HTMLElement | null;
-		const restoreFocus = actions.contains(active);
-		if (host) host.append(actions);
-		else this.editorActions.after(actions);
+	setActionsHost(host: HTMLElement | undefined, includeEditor: boolean): void {
+		const row = this.headerRow;
+		if (!row) return;
+		const editorTarget = includeEditor && host ? host : row;
+		const layout = this.layoutActions;
+		const moveEditor = this.editorActions.parentElement !== editorTarget;
+		const moveLayout = layout && layout.parentElement !== (host ?? row);
+		if (!moveEditor && !moveLayout) return;
+		const active = row.ownerDocument.activeElement as HTMLElement | null;
+		const restoreFocus = (moveEditor && this.editorActions.contains(active)) || (moveLayout && layout.contains(active));
+		if (moveEditor) {
+			if (layout?.parentElement === editorTarget) layout.before(this.editorActions);
+			else if (editorTarget === row && this.editorToolbarHost) this.editorToolbarHost.after(this.editorActions);
+			else editorTarget.append(this.editorActions);
+		}
+		if (moveLayout) {
+			if (host) host.append(layout);
+			else this.editorActions.after(layout);
+		}
 		if (restoreFocus) active?.focus({ preventScroll: true });
 	}
 

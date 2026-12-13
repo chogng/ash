@@ -97,26 +97,26 @@
 
 .ash-multi-editor-tabs-control
 	.ash-tab[data-state]
-	.ash-tab-primary-action
-	button:not(:hover):not(:focus-visible)
+	.ash-tab-primary-action:where(
+		:not(.ash-tab-list-overlay-close .ash-tab:hover .ash-tab-close-action)
+	)
+	button:where(:not(:hover, :focus-visible)) {
 	.ash-icon {
-	visibility: hidden;
-}
+		visibility: hidden;
+	}
 
-.ash-multi-editor-tabs-control
-	.ash-tab[data-state]
-	.ash-tab-primary-action
-	button:not(:hover):not(:focus-visible)::after {
-	/* Share the icon's center without competing with its retained content in flex layout. */
-	position: absolute;
-	inset: 0;
-	width: 8px;
-	height: 8px;
-	margin: auto;
-	border-radius: 50%;
-	background: currentcolor;
-	content: "";
-	pointer-events: none;
+	&::after {
+		/* Share the icon's center without competing with its retained content in flex layout. */
+		position: absolute;
+		inset: 0;
+		width: 8px;
+		height: 8px;
+		margin: auto;
+		border-radius: 50%;
+		background: currentcolor;
+		content: "";
+		pointer-events: none;
+	}
 }
 
 .ash-multi-editor-tabs-control

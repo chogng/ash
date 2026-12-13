@@ -39,10 +39,14 @@ export interface IEditorGroupViewOptions {
 	/** Lets the host supply a control in place of the watermark for an empty group with title actions. */
 	readonly createEmptyState?: (context: IEditorGroupEmptyStateContext, instantiationService: IInstantiationService) => IEditorGroupEmptyState;
 	readonly showHeader?: boolean;
+	/** Reveal the close action over the label without reserving a permanent action slot. */
+	readonly overlayTabClose?: boolean;
 	/** Whether to keep the group header below tabs hosted in the window title bar. */
 	readonly showHeaderFor?: (editor: IResourceEditorInput | undefined) => boolean;
 	/** Move the layout actions alongside the tabs when both fit in the window title bar. */
 	readonly hostLayoutActionsWithTabs?: boolean;
+	/** Move the editor and layout actions with hosted tabs and collapse the local header. */
+	readonly hostEditorActionsWithTabs?: (editor: IResourceEditorInput) => boolean;
 	/** Host the active editor's dedicated toolbar alongside the group actions. */
 	readonly showEditorToolbar?: boolean;
 	/** Presentation of the lock indicator when the group is locked. */

@@ -6,7 +6,7 @@
 				var(--ash-titlebar-trailing-region-width, 0px)
 		)
 		0 var(--ash-titlebar-controls-leftInset, 0px);
-	background: var(--ash-sideBar-background);
+	background: transparent;
 }
 
 .ash-sessions-titlebar > .ash-workbench-part-content {
@@ -106,7 +106,8 @@
 }
 
 .ash-sessions-titlebar.has-editor-region .ash-sessions-titlebar-editor-region {
-	padding-inline: var(--ash-spacing-size80);
+	/* The tab list already keeps 4px clear for the first tab's shadow. */
+	padding-inline: var(--ash-spacing-size20) var(--ash-spacing-size80);
 }
 
 .ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted {
@@ -115,11 +116,37 @@
 	-webkit-app-region: no-drag;
 }
 
+.ash-sessions-titlebar-editor-region > .ash-editor-title-actions {
+	position: relative;
+	align-self: center;
+	padding-inline: 0 var(--ash-spacing-size80);
+	-webkit-app-region: no-drag;
+}
+
+.ash-sessions-titlebar-editor-region
+	> .ash-editor-title-actions:has(> :not([hidden])):not(
+		:has(+ .ash-editor-header-layout > :not([hidden]))
+	)::after {
+	position: absolute;
+	inset-inline-end: 0;
+	block-size: var(--ash-spacing-size160);
+	border-inline-end: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
+	content: "";
+}
+
 .ash-sessions-titlebar-editor-region > .ash-editor-header-layout {
 	align-self: center;
 	margin-inline-start: auto;
 	padding-inline-start: var(--ash-spacing-size40);
 	-webkit-app-region: no-drag;
+}
+
+.ash-sessions-titlebar-editor-region
+	> .ash-editor-title-actions
+	+ .ash-editor-header-layout {
+	margin-inline-start: 0;
+	padding-inline-start: 0;
 }
 
 .ash-sessions-titlebar:is(.has-editor-region, .has-editor-page-header)

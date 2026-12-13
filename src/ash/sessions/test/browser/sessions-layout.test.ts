@@ -94,6 +94,13 @@ class TestSessionsPart extends Part {
 }
 
 class TestDesktopEditorPart extends DesktopMainEditorPart {
+	public lastLayout = Dimension.Zero;
+
+	override layout(dimension: import('../../../base/browser/dom.js').IDimension): void {
+		this.lastLayout = new Dimension(dimension.width, dimension.height);
+		super.layout(dimension);
+	}
+
 	public retain(resource: import('../../../base/common/lifecycle.js').IDisposable): void { this._register(resource); }
 }
 
@@ -724,7 +731,7 @@ test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	assert.equal(container.querySelector('[data-part="activitybar"]'), null);
 	assert.equal(Math.abs(layout.getPartSize('sidebar').width - 300) <= 1, true);
 	assert.equal(Math.abs(layout.getPartSize('auxiliarybar').width - 340) <= 1, true);
-	assert.equal(layout.getPartSize('sessions').height, 800 - WorkbenchWindowBarHeight);
+	assert.equal(layout.getPartSize('sessions').height, 800);
 	assert.equal(layout.getPartSize('sessions').width > 400, true);
 	assert.equal(layout.isPartVisible('editor'), false);
 	assert.equal(layout.state.editor.width, 600);
@@ -742,7 +749,7 @@ test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	dom.window.close();
 });
 
-test('Sessions layout styles share inset Part geometry and have an independent preference', async () => {
+test('Sessions layout styles share edge-to-edge Part geometry and have an independent preference', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const container = h(dom.window.document, 'main');
 	dom.window.document.body.append(container);
@@ -754,7 +761,7 @@ test('Sessions layout styles share inset Part geometry and have an independent p
 	try {
 		layout.layout(new Dimension(1_200, 800));
 		assert.equal(container.dataset.layoutStyle, 'flat');
-		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width - 6, 800 - WorkbenchWindowBarHeight - 6));
+		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width, 800 - WorkbenchWindowBarHeight));
 		assert.equal(container.classList.contains('modern-ui'), false);
 		assert.equal(configuration.getValue(WorkbenchConfiguration.layoutStyle), 'modern');
 		assert.equal(layout.isPartVisible('auxiliarybar'), true);
@@ -763,13 +770,12 @@ test('Sessions layout styles share inset Part geometry and have an independent p
 		assert.equal(container.dataset.layoutStyle, 'modern');
 		assert.equal(container.classList.contains('modern-ui'), true);
 		layout.showPart('editor');
-		const editorFrame = parts.get('editor')!.domNode.parentElement!;
-		assert.equal(editorFrame.classList.contains('joins-details'), true);
-		assert.equal(editorFrame.style.paddingRight, '0px');
+		const editor = parts.get('editor') as TestDesktopEditorPart;
+		const checkEditor = () => assert.deepEqual(editor.lastLayout, new Dimension(layout.getPartSize('editor').width, 800 - WorkbenchWindowBarHeight));
+		checkEditor();
 		layout.hidePart('auxiliarybar');
-		assert.equal(editorFrame.classList.contains('joins-details'), false);
-		assert.equal(editorFrame.style.paddingRight, '5px');
-		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width - 6, 800 - WorkbenchWindowBarHeight - 6));
+		checkEditor();
+		assert.deepEqual(sessions.layouts.at(-1), new Dimension(layout.getPartSize('sessions').width, 800 - WorkbenchWindowBarHeight));
 	} finally {
 		appearance.dispose();
 		layout.dispose();
@@ -903,7 +909,7 @@ test('Sessions compound composition changes lay out Parts once at the completed 
 		assert.deepEqual(sessions.layouts, []);
 		assert.deepEqual(completed, []);
 	});
-	assert.deepEqual(sessions.layouts, [new Dimension(1_200 - 10, 800 - WorkbenchWindowBarHeight - 6)]);
+	assert.deepEqual(sessions.layouts, [new Dimension(1_200, 800 - WorkbenchWindowBarHeight)]);
 	assert.deepEqual(completed, [new Dimension(1_200, 800)]);
 	for (const part of parts.values()) part.dispose();
 	dom.window.close();
@@ -1082,7 +1088,7 @@ test('Sessions layout completion exposes settled Parts through the window contai
 	const observed: unknown[] = [];
 	using subscription = layout.onDidLayoutMainContainer(dimension => observed.push({ dimension, titlebar: layout.getPartSize('titlebar'), height: layout.getPartSize('sessions').height, offset: layout.mainContainerOffset.top }));
 	layout.layout(new Dimension(1_400, 900));
-	assert.deepEqual(observed, [{ dimension: new Dimension(1_400, 900), titlebar: new Dimension(1_400 - layout.getPartSize('auxiliarybar').width, WorkbenchWindowBarHeight), height: 900 - WorkbenchWindowBarHeight, offset: WorkbenchWindowBarHeight }]);
+	assert.deepEqual(observed, [{ dimension: new Dimension(1_400, 900), titlebar: new Dimension(1_400 - layout.getPartSize('auxiliarybar').width, WorkbenchWindowBarHeight), height: 900, offset: WorkbenchWindowBarHeight }]);
 	assert.equal(layout.mainContainer, container);
 	for (const part of parts.values()) part.dispose();
 	dom.window.close();
@@ -1143,7 +1149,7 @@ test('Design replaces Sessions with a flexible page and preserves both side pane
 	assert.equal(layout.getPartSize('sidebar').width, sidebarWidth);
 	assert.equal(layout.getPartSize('auxiliarybar').width, auxiliaryWidth);
 	layout.hidePart('sidebar');
-	assert.equal(parts.get('editor')!.domNode.parentElement!.style.paddingLeft, '5px');
+	assert.equal((parts.get('editor') as TestDesktopEditorPart).lastLayout.width, 1600 - auxiliaryWidth);
 	layout.showPart('sidebar');
 	layout.updateParts(() => {
 		layout.setPrimaryPart('sessions');
@@ -1286,8 +1292,8 @@ test('Sessions compositions keep the content directly below the titlebar without
 		using layout = createLayout(dom.window.document.body, parts, { initialDimension: new Dimension(1_600, 1_000) });
 		layout.layout(new Dimension(1_600, 1_000));
 		assert.equal(layout.mainContainerOffset.top, WorkbenchWindowBarHeight);
-		assert.equal(layout.mainContainerOffset.top, WorkbenchWindowBarHeight);
-		assert.equal(layout.mainContainerOffset.top, WorkbenchWindowBarHeight);
+		assert.equal(layout.getPartSize('sessions').height, 1_000);
+		assert.equal((parts.get('sessions') as TestSessionsPart).layouts.at(-1)?.height, 1_000 - WorkbenchWindowBarHeight);
 		assert.equal(layout.domNode.querySelector('[data-part="banner"]'), null);
 		assert.equal('banner' in layout.state, false);
 	} finally {

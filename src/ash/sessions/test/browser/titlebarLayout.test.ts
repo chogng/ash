@@ -5,6 +5,21 @@ import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
+	async function expectHostedTabSeparator(editor: Locator, titlebar: Locator): Promise<void> {
+		const bar = (await titlebar.boundingBox())!;
+		await expect.poll(() => editor.evaluate(element => {
+			const line = getComputedStyle(element, '::after');
+			const bounds = element.getBoundingClientRect();
+			return {
+				left: line.left, right: line.right,
+				bottom: bounds.top + parseFloat(line.top) + parseFloat(line.height),
+				width: parseFloat(line.width) - bounds.width,
+				stroke: line.borderBottomWidth, style: line.borderBottomStyle,
+				visible: line.borderBottomColor !== 'rgba(0, 0, 0, 0)',
+			};
+		})).toEqual({ left: '0px', right: '0px', bottom: bar.y + bar.height, width: 0, stroke: '1px', style: 'solid', visible: true });
+	}
+
 	test('keeps the top edge clear in Code conversations and above Session Rail', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -25,7 +40,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect.poll(separatorWidth).toBe('0px');
 	});
 
-	test('renders the hovered terminal tab close button at 24px with 6px corners', async () => {
+	test('terminal tabs fade the label under the close action without changing width', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?emptyEditorArea');
@@ -36,13 +51,92 @@ suite('Sessions native titlebar layout', () => {
 			await window.ashSessionsIntegration.openTerminalTab!();
 		});
 		const titlebar = page.locator('[data-part="titlebar"]');
-		await titlebar.getByRole('tab', { name: 'Fixture Terminal', exact: true }).hover();
+		const label = titlebar.getByRole('tab', { name: 'Fixture Terminal', exact: true });
+		const tab = titlebar.locator('.ash-tab.checked');
 		const close = titlebar.getByRole('button', { name: 'Close Fixture Terminal', exact: true });
+		await expect(label).toBeVisible();
+		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveCSS('font-size', '18px');
+		await expect(tab).toHaveCSS('border-radius', '8px');
+		await expect(tab).toHaveCSS('box-shadow', /inset/u);
+		await expect(close).toBeHidden();
+		await expect(label).toHaveCSS('mask-image', 'none');
+		const idle = (await tab.boundingBox())!;
+		const bar = (await titlebar.boundingBox())!;
+		expect(bar.height).toBe(44);
+		expect(idle.height).toBe(32);
+		expect(idle.y - bar.y).toBe(6);
+		expect(bar.y + bar.height - idle.y - idle.height).toBe(6);
+		expect(idle.x - (await page.locator('[data-part="editor"]').boundingBox())!.x).toBeCloseTo(6, 0);
+		expect(await label.boundingBox()).toEqual(idle);
+		const selectedBackground = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
+		await label.hover();
+		await expect(tab).toHaveCSS('background-color', selectedBackground);
+		await expect(label).toHaveCSS('mask-image', /linear-gradient/u);
+		expect(await tab.boundingBox()).toEqual(idle);
+		expect(await label.boundingBox()).toEqual(idle);
+		expect((await close.boundingBox())!.x).toBeGreaterThan(idle.x + idle.width / 2);
 		await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await close.hover();
 		await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		expect(await close.boundingBox()).toMatchObject({ width: 24, height: 24 });
 		await expect(close).toHaveCSS('border-radius', '6px');
+		await page.mouse.move(0, 100);
+		await expect(close).toBeHidden();
+		await label.focus();
+		await expect(close).toBeVisible();
+	});
+
+	test('terminal actions follow hosted tabs across panel sizes and leave no second header', async () => {
+		const { page, info } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?emptyEditorArea');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.evaluate(async () => {
+			await window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', 'flat');
+			await window.ashSessionsIntegration.openTerminalTab!();
+		});
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const actions = titlebar.locator('.ash-editor-title-actions');
+		const more = actions.getByRole('button', { name: 'More Actions', exact: true });
+		const editor = page.locator('[data-part="editor"]');
+		const assertHeader = async (name: string) => {
+			const toggle = titlebar.getByRole('button', { name, exact: true });
+			await expect(more).toBeVisible();
+			await expect(editor.locator('.ash-editor-title-control:visible')).toHaveCount(0);
+			await expectHostedTabSeparator(editor, titlebar);
+			await expect(actions).toHaveCSS('border-inline-end-width', '1px', { pseudo: 'after' });
+			const button = (await more.boundingBox())!;
+			const panel = (await toggle.boundingBox())!;
+			expect(button.x + button.width).toBeLessThan(panel.x);
+			expect(button.y + button.height / 2).toBe(panel.y + panel.height / 2);
+			return toggle;
+		};
+		const maximize = await assertHeader('Maximize Side Panel');
+		await titlebar.screenshot({ path: info.outputPath('terminal-actions.png') });
+		await more.press('Enter');
+		await expect(page.getByRole('menuitem', { name: 'Clear', exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
+		// A tab that fills the panel leaves no space for its actions beside the window controls.
+		await page.evaluate(async width => {
+			const update = window.ashSessionsIntegration.updateConfiguration;
+			await update('workbench.editor.tabSizingFixedMaxWidth', width);
+			await update('workbench.editor.tabSizingFixedMinWidth', width);
+			await update('workbench.editor.tabSizing', 'fixed');
+		}, Math.ceil((await editor.boundingBox())!.width));
+		await expect(editor.locator('.ash-editor-title-actions').getByRole('button', { name: 'More Actions', exact: true })).toBeFocused();
+		await expect(actions).toHaveCount(0);
+		await expect(editor).toHaveCSS('border-bottom-width', '0px', { pseudo: 'after' });
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.editor.tabSizing', 'fit'));
+		await expect(more).toBeFocused();
+		await maximize.click();
+		const restore = await assertHeader('Restore Side Panel Size');
+		await restore.click();
+		await assertHeader('Maximize Side Panel');
+		await titlebar.getByRole('tab', { name: 'Fixture Terminal', exact: true }).hover();
+		await titlebar.getByRole('button', { name: 'Close Fixture Terminal', exact: true }).click();
+		await expect(actions).toHaveCount(0);
 	});
 
 	test('Chat reserves the editor side of the titlebar without moving conversation content across its divider', async () => {
@@ -63,7 +157,7 @@ suite('Sessions native titlebar layout', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`maximized Chat keeps the editor below the window titlebar in ${locale}`, async () => {
+		test(`maximized Chat extends the editor under the titlebar and keeps tools below it in ${locale}`, async () => {
 			const { page } = browser;
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await page.goto(`/sessions.html?emptyEditorArea&locale=${locale}`);
@@ -75,8 +169,10 @@ suite('Sessions native titlebar layout', () => {
 			const conversation = titlebar.locator('.ash-sessions-titlebar-session-content');
 			const expectEditorBelowTitlebar = () => expect.poll(async () => {
 				const bar = (await titlebar.boundingBox())!;
-				return (await editor.boundingBox())!.y - bar.y - bar.height;
-			}).toBeCloseTo(1, 0);
+				const surface = (await editor.boundingBox())!;
+				const tools = (await editor.locator(':scope > .ash-workbench-part-content').boundingBox())!;
+				return [surface.y - bar.y, tools.y - bar.y - bar.height, surface.y + surface.height - tools.y - tools.height];
+			}).toEqual([0, 0, 0]);
 			await expect(conversation).toBeHidden();
 			await expect(editorRegion).toBeHidden();
 			await expectEditorBelowTitlebar();
@@ -352,6 +448,7 @@ suite('Sessions native titlebar layout', () => {
 		const filesTab = { name: 'Files', exact: true };
 		const hostedTab = titlebar.getByRole('tab', filesTab);
 		await expect(hostedTab).toBeVisible();
+		await expectHostedTabSeparator(editor, titlebar);
 		await hostedTab.focus();
 
 		const tabWidth = Math.ceil((await editor.boundingBox())!.width);
@@ -429,6 +526,18 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor.locator('.ash-search-editor:visible')).toBeVisible();
 		const strip = titlebar.locator('.ash-editor-tab-strip');
 		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器']);
+		const inactiveTab = strip.locator('.ash-tab').nth(1);
+		await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(inactiveTab).toHaveCSS('box-shadow', 'none');
+		await expect(inactiveTab).toHaveCSS('content', 'none', { pseudo: 'before' });
+		await expect(inactiveTab.locator('.ash-tab-close-action')).toBeHidden();
+		await inactiveTab.hover();
+		await expect(inactiveTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await expect(inactiveTab).toHaveCSS('box-shadow', 'none');
+		await expect(inactiveTab.locator('.ash-tab-close-action')).toBeVisible();
+		await expect(inactiveTab.getByRole('tab')).toHaveCSS('mask-image', /linear-gradient/u);
+		await page.mouse.move(0, 100);
+		await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(strip.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(editor.locator('[data-editor-tool]:visible')).toHaveCount(1);
 		await addTab.press('Enter');

@@ -134,13 +134,12 @@ for both browser and Electron; the phone workbench remains unimplemented.
 
 ```text
 Window
-├── Primary column
-│   ├── Title bar
-│   └── Sidebar | Sessions Part | Editor | Custom View Grid
-└── Auxiliary Bar column
+├── Transparent title bar overlay
+└── Full-height Grid
+    └── Activity rail | Sidebar | Sessions Part | Custom View Grid | Editor | Auxiliary Bar
 ```
 
-`DesktopWorkbenchLayout` locates dividers from the visible Parts. Workbench `agentsPartCard.ts` supplies the shared frame geometry for SessionsPart, the Editor Area and CustomViewGridPart. The window uses the same dimensions for its compact layout budget. An adjacent details column owns the shared edge with the Editor Area. The first content frame defines the visible boundary beside the sidebar. Grid sashes handle resizing.
+`DesktopWorkbenchLayout` places the title bar over the full-height columns. SessionsPart, the Editor Area and CustomViewGridPart paint to the window edges. Their nested views start below the window controls and receive the remaining height. The Grid owns horizontal resizing, including the boundary between the conversation and editor. The window uses those same column widths for its compact layout budget.
 
 The window Auxiliary Bar shares a full-height divider with the primary column. Its view body starts below the window chrome. The Auxiliary Bar hosts the Entity details title and its projected close action at the same height as the window title bar. The main title bar and its actions follow the primary column width as the Auxiliary Bar opens, closes or resizes. Code tool headers dock within the primary column when the editor is split beside the conversation.
 
@@ -241,7 +240,7 @@ Agents windows use the desktop detail layout on Electron and Web.
 
 `DesktopWorkbenchLayout` composes the window's outer Parts. Within its editor region, the `EditorArea` Part in `editorPart.ts` owns the tool Grid for the shared Files and Changes editor, Browser (Preview), Terminal, Side Chat and Search. The Sessions `EditorParts` owns the region and creates one scoped `EditorPart` per tool card. The desktop Agent Window uses one visible `EditorGroup` per tool in the active working set, following the single-group editor policy of the VS Code Agents desktop main window. Each group owns its toolbar and tabs. Opening to the side uses the current tab group. Tool arrangement remains in the outer Grid, and a terminal split creates another Shell pane inside the current terminal Tab. A Side Chat tab renders a `SessionSideChatEditor` in its group. Search uses the shared Search Editor pane, and working sets created before its tool Part move saved search tabs out of Files when restored. In layout discussions, a _tool pane_ means the whole tool card that the tool Grid moves.
 
-Files and Changes default to the same group. Restoring a former Changes tool moves its tabs into that group and keeps the active selection. When a tool spans the editor area's top edge and has one visible group, the window title bar hosts that group's tab strip if space allows. Other groups show their tabs inside their panes. Commands and breadcrumbs stay in the pane. `DesktopWorkbenchLayout` reports the editor boundary to `TitlebarPart` so the conversation title and its actions stay alongside the conversation. Product pages can project their page-specific controls into the title bar.
+Files and Changes default to the same group. Restoring a former Changes tool moves its tabs into that group and keeps the active selection. When a tool spans the editor area's top edge and has one visible group, the window title bar hosts that group's tab strip if space allows. Other groups show their tabs inside their panes. For a terminal, the editor actions follow the hosted tabs and the pane drops its header row. Other editors keep their commands and breadcrumbs in the pane. `DesktopWorkbenchLayout` reports the editor boundary to `TitlebarPart` so the conversation title and its actions stay alongside the conversation. Product pages can project their page-specific controls into the title bar.
 
 In Code, Add Tab in an occupied tab strip opens Files, Changes, Terminal, Search, Side Chat and Browser in that strip's editor group. An empty editor opens the first tool in its default group. Each working set preserves the group membership of its tabs. The Session Activity Bar provides independent Files, Changes and Browser entries alongside the conversation grid.
 

@@ -25,7 +25,6 @@ import { IStorageService, StorageScope, StorageTarget } from '../../platform/sto
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import type { Part } from '../../workbench/browser/part.js';
-import { AgentsPartCard, applyAgentsPartCardFrame } from '../../workbench/browser/parts/sessions/agentsPartCard.js';
 import { EDITOR_PART_DEFAULT_WIDTH, EDITOR_PART_MINIMUM_WIDTH } from '../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js';
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
@@ -224,18 +223,17 @@ function createSessionsWorkbenchGridDescriptor(
 		visible = true,
 		priority: LayoutPriority = LayoutPriority.Normal,
 	): SerializedGridDescriptor => ({ type: 'leaf', data: partId, size, visible, priority });
-	const titlebarHeight = requiredView(views, 'titlebar').minimumHeight;
-	const bodyHeight = Math.max(0, dimension.height - titlebarHeight);
 	const editorPrimary = primaryPart === 'editor';
 	const primaryWidth = Math.max(0, dimension.width - (state.auxiliarybar.visible ? state.auxiliarybar.width : 0));
 	const sidebarWidth = state.sidebar.visible ? state.sidebar.width : 0;
 	const sidePaneWidth = state.editor.visible && !editorPrimary ? state.editor.width : 0;
 	const sessionsWidth = Math.max(0, primaryWidth - sidebarWidth - sidePaneWidth);
-	const content: SerializedGridDescriptor = {
+	// Each column owns its whole surface, including the area under the window controls.
+	return {
 		type: 'branch',
 		orientation: Orientation.HORIZONTAL,
-		size: bodyHeight,
-		priority: SESSIONS_LAYOUT_PRIORITY,
+		size: dimension.width,
+		priority: LayoutPriority.Normal,
 		children: [
 			...(views.has('window-edge-activitybar') ? [leaf('window-edge-activitybar', requiredView(views, 'window-edge-activitybar').minimumWidth, false)] : []),
 			leaf('sidebar', state.sidebar.width, state.sidebar.visible),
@@ -247,24 +245,6 @@ function createSessionsWorkbenchGridDescriptor(
 				state.editor.visible,
 				editorPrimary ? SESSIONS_LAYOUT_PRIORITY : LayoutPriority.Normal,
 			),
-		],
-	};
-	return {
-		type: 'branch',
-		orientation: Orientation.HORIZONTAL,
-		size: dimension.width,
-		priority: LayoutPriority.Normal,
-		children: [
-			{
-				type: 'branch',
-				orientation: Orientation.VERTICAL,
-				size: primaryWidth,
-				priority: SESSIONS_LAYOUT_PRIORITY,
-				children: [
-					leaf('titlebar', titlebarHeight),
-					content,
-				],
-			},
 			leaf('auxiliarybar', state.auxiliarybar.width, state.auxiliarybar.visible),
 		],
 	};
@@ -323,7 +303,9 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 		private readonly compositionChanged: Event<void>,
 		private readonly titlebar: Part & { readonly minimumSidebarWidth?: number; },
 	) {
-		super(partId, part, { snap: partId === 'sidebar' });
+		const isContent = partId === 'sessions' || partId === 'editor' || partId === 'customview';
+		super(partId, part, { snap: partId === 'sidebar', insetTarget: isContent ? 'part' : 'frame' });
+		if (isContent) this.frame.classList.add('ash-sessions-content-frame');
 	}
 
 	public override get minimumWidth(): number {
@@ -547,14 +529,19 @@ export class DesktopWorkbenchLayout
 				),
 			);
 		}
-		const auxiliary = this.view('auxiliarybar');
-		auxiliary.frame.classList.add('ash-sessions-auxiliarybar-frame');
-		const updateAuxiliaryFrame = () => {
+		const titlebar = this.view('titlebar');
+		titlebar.frame.classList.add('ash-sessions-titlebar-frame');
+		this.domNode.append(titlebar.frame);
+		this.view('auxiliarybar').frame.classList.add('ash-sessions-auxiliarybar-frame');
+		const updateTitlebarHeight = () => {
 			const height = this.titlebarHeight;
-			auxiliary.frame.style.setProperty('--ash-sessions-titlebar-height', `${height}px`);
-			auxiliary.setFrameInsets({ ...NO_GRID_EDGE_INSETS, top: height });
+			this.domNode.style.setProperty('--ash-sessions-titlebar-height', `${height}px`);
+			const insets = { ...NO_GRID_EDGE_INSETS, top: height };
+			for (const view of this.views.values()) {
+				if (view !== titlebar) view.setFrameInsets(insets);
+			}
 		};
-		updateAuxiliaryFrame();
+		updateTitlebarHeight();
 		this._register(requiredPart(parts, 'editor').onDidChangeConstraints(() => {
 			if (this.responsiveLayout) return;
 			if (this.partUpdateDepth === 0 && this.grid.width > 0 && this.grid.height > 0) {
@@ -564,11 +551,10 @@ export class DesktopWorkbenchLayout
 			}
 		}));
 		const state = this.stateModel.state;
-		this.updateContentCorners(state.auxiliarybar.visible);
 		this.rebuildGrid(state, this.initialDimension);
 		this._register(
-			this.view('titlebar').part.onDidChangeConstraints(() => {
-				updateAuxiliaryFrame();
+			titlebar.part.onDidChangeConstraints(() => {
+				updateTitlebarHeight();
 				// Grid and overlays follow the titlebar's new height.
 				if (this.grid.width > 0 && this.grid.height > 0)
 					this.layout(new Dimension(this.grid.width, this.grid.height));
@@ -577,10 +563,9 @@ export class DesktopWorkbenchLayout
 		// Save before the Grid is disposed; hidden views retain their cached user sizes.
 		this._register(toDisposable(() => this.saveState()));
 
-		const titlebar = this.view('titlebar').part;
 		const editor = this.view('editor').part;
-		if (titlebar instanceof TitlebarPart && editor instanceof EditorArea) {
-			this.registerEditorRegionLayout(titlebar, editor, editorParts);
+		if (titlebar.part instanceof TitlebarPart && editor instanceof EditorArea) {
+			this.registerEditorRegionLayout(titlebar.part, editor, editorParts);
 		}
 	}
 
@@ -592,6 +577,8 @@ export class DesktopWorkbenchLayout
 			if (hostedGroup && hostedGroup !== group && hostedGroup.domNode.isConnected) hostedGroup.setTabStripHost(undefined);
 			hostedGroup = group;
 			group?.setTabStripHost(host);
+			// The editor column spans the whole header, including the side panel buttons.
+			editor.domNode.classList.toggle('ash-editor-group-header-host', !!host);
 		};
 		const update = this._register(new AnimationFrameScheduler(this.domNode.ownerDocument.defaultView!, () => {
 			const editorVisible = this.isPartVisible('editor');
@@ -680,7 +667,6 @@ export class DesktopWorkbenchLayout
 					if (this.customEditorSidebar) this.customEditorSidebar.visible = this.isViewVisible(this.view('sidebar'));
 					else this.desiredVisibility.sidebar = this.isViewVisible(this.view('sidebar'));
 				}
-				this.updateContentCorners();
 				this.updateLayoutChrome();
 				this.publishPartVisibility();
 				this.saveState();
@@ -721,7 +707,6 @@ export class DesktopWorkbenchLayout
 			try {
 				this.layoutTools(dimension);
 				this.layoutSidebar(dimension);
-				this.updateContentCorners();
 				this.compositionChanged.fire();
 				this.grid.layout(dimension.width, dimension.height);
 				this.layoutPreferredWidths();
@@ -736,7 +721,6 @@ export class DesktopWorkbenchLayout
 			const width = this.isPartRequested('auxiliarybar') && this.isPartVisible('editor') && !this.customViewVisible
 				? this.detailsWidth : undefined;
 			this.mainEditor!.layoutDockedAuxiliaryBar(width);
-			this.updateContentCorners();
 		}
 		this.updateLayoutChrome();
 		if (this.partUpdateDepth > 0) return;
@@ -824,21 +808,19 @@ export class DesktopWorkbenchLayout
 			? overflow ? conversationSlotMinimumWidth : conversationView.part.minimumWidth
 			: 0;
 		const wasCompact = this.compactTools;
-		const frameSize = AgentsPartCard.GAP + 2 * AgentsPartCard.BORDER_WIDTH;
-		const availableHeight = dimension.height - this.titlebarHeight - frameSize;
-		const editorRowWidth = workspaceWidth - frameSize;
-		this.compactTools = eligible && (editorRowWidth < sidebar + details + conversation + area.expandedMinimumWidth + (sidebar ? 0 : AgentsPartCard.GAP)
+		const availableHeight = dimension.height - this.titlebarHeight;
+		this.compactTools = eligible && (workspaceWidth < sidebar + details + conversation + area.expandedMinimumWidth
 			|| availableHeight < area.expandedMinimumHeight);
 		const stack = this.compactTools && area.stackedMinimumHeight <= availableHeight
-			&& editorRowWidth - AgentsPartCard.GAP >= conversation + area.stackedMinimumWidth;
-		const pairWidth = frameSize + conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
-		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth + AgentsPartCard.GAP;
+			&& workspaceWidth >= conversation + area.stackedMinimumWidth;
+		const pairWidth = conversation + (stack ? area.stackedMinimumWidth : area.currentMinimumWidth);
+		const single = this.compactTools && conversation > 0 && workspaceWidth < pairWidth;
 		if (!single) this.narrowConversation = false;
 		area.setCompact(this.compactTools ? (stack ? 'stack' : 'single') : undefined);
 		if (this.customViewVisible) {
 			this.applyCustomViewVisibility();
 		} else if (this.compactTools || wasCompact) {
-			let centerWidth = single ? (this.narrowConversation ? conversation : frameSize + area.currentMinimumWidth) : pairWidth;
+			let centerWidth = single ? (this.narrowConversation ? conversation : area.currentMinimumWidth) : pairWidth;
 			if (single && !this.narrowConversation && this.auxiliaryBarDocked && wanted('auxiliarybar')) {
 				// In the single-editor layout, make room for requested details before navigation.
 				const dockedWidth = centerWidth + DockedAuxiliaryBarController.MIN_WIDTH;
@@ -864,7 +846,6 @@ export class DesktopWorkbenchLayout
 		} finally {
 			try {
 				if (this.partUpdateDepth === 1) {
-					this.updateContentCorners();
 					if (!wasMaximized && !this.grid.hasMaximizedView() && this.isViewVisible(this.view('auxiliarybar')))
 						this.resizeView(
 							this.view('auxiliarybar'),
@@ -899,7 +880,6 @@ export class DesktopWorkbenchLayout
 		const state = this.state;
 		const dimension = new Dimension(this.grid.width, this.grid.height);
 		this.primaryPart = partId;
-		this.updateContentCorners(state.auxiliarybar.visible);
 		this.compositionChanged.fire();
 		// View priorities already follow the composition. Retain the Grid so titlebar
 		// transitions and focus survive switching between Chat and Code.
@@ -934,6 +914,7 @@ export class DesktopWorkbenchLayout
 
 	isPartVisible(partId: string): boolean {
 		if (!this.views.has(partId as SessionsPartId)) return false;
+		if (partId === 'titlebar') return true;
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) return !this.view(partId).part.domNode.hidden;
 		return this.isViewVisible(this.view(partId as SessionsPartId));
 	}
@@ -1010,6 +991,7 @@ export class DesktopWorkbenchLayout
 	getPartSize(partId: string): Dimension {
 		const view = this.views.get(partId as SessionsPartId);
 		if (!view) return new Dimension(0, 0);
+		if (partId === 'titlebar') return new Dimension(Math.max(0, this.grid.width - this.trailingWidth), this.titlebarHeight);
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) {
 			const size = this.mainEditor!.dockedAuxiliaryBarSize;
 			return this.isPartVisible(partId) ? new Dimension(size.width, size.height) : new Dimension(this.detailsWidth, 0);
@@ -1020,7 +1002,7 @@ export class DesktopWorkbenchLayout
 	}
 
 	resizePart(partId: string, dimension: IDimension): void {
-		if (!this.views.has(partId as SessionsPartId)) return;
+		if (partId === 'titlebar' || !this.views.has(partId as SessionsPartId)) return;
 
 		assertDimension(dimension);
 
@@ -1039,7 +1021,7 @@ export class DesktopWorkbenchLayout
 			const requiredWidth = this.activityBarWidth + dimension.width + otherMinimum;
 			// An explicit resize can borrow room from the outer auxiliary column.
 			if (requiredWidth > this.getPartSize('titlebar').width) {
-				this.grid.resizeView(this.view('titlebar'), { width: requiredWidth });
+				this.grid.resizeView(this.view('auxiliarybar'), { width: Math.max(0, this.grid.width - requiredWidth) });
 			}
 		}
 		this.resizeView(this.view(partId as SessionsPartId), dimension);
@@ -1094,7 +1076,7 @@ export class DesktopWorkbenchLayout
 		partId: string,
 		available: boolean,
 	): void {
-		if (!this.views.has(partId as SessionsPartId)) return;
+		if (partId === 'titlebar' || !this.views.has(partId as SessionsPartId)) return;
 
 		if (available === !this.unavailableParts.has(partId as SessionsPartId)) return;
 		this.updateParts(() => {
@@ -1155,53 +1137,18 @@ export class DesktopWorkbenchLayout
 		);
 	}
 
-	private updateContentCorners(auxiliarybarVisible = this.isPartVisible('auxiliarybar')): void {
-		const sidebarVisible = this.grid ? this.isPartVisible('sidebar') : this.isPartRequested('sidebar');
-		const editorVisible = this.grid ? this.isPartVisible('editor') : this.isPartRequested('editor');
-		const sessionsVisible = this.grid ? this.isPartVisible('sessions') : this.desiredVisibility.sessions;
-		const mainPart: SessionsPartId = this.customViewVisible
-			? this.customEditorSidebar ? 'editor' : 'customview'
-			: sessionsVisible
-				? 'sessions'
-				: 'editor';
-		const firstPart = sidebarVisible ? 'sidebar' : mainPart;
-		let lastPart: SessionsPartId = mainPart;
-		if (editorVisible) lastPart = 'editor';
-		if (auxiliarybarVisible) lastPart = 'auxiliarybar';
-
-		for (const partId of [
-			'sidebar',
-			'sessions',
-			'editor',
-			'auxiliarybar',
-			...(this.views.has('customview') ? ['customview' as const] : []),
-		] as const) {
-			const view = this.view(partId);
-			if (partId === 'sessions' || partId === 'editor' || partId === 'customview') {
-				applyAgentsPartCardFrame(view, {
-					leadingGap: partId === firstPart,
-					joinsDetails: partId === 'editor' && auxiliarybarVisible && !this.auxiliaryBarDocked,
-				});
-				continue;
-			}
-			view.part.domNode.classList.toggle(
-				'ash-sessions-frame-start',
-				partId === firstPart,
-			);
-			view.part.domNode.classList.toggle(
-				'ash-sessions-frame-end',
-				partId === lastPart,
-			);
-		}
+	private get trailingWidth(): number {
+		return !this.auxiliaryBarDocked && this.isPartVisible('auxiliarybar') ? this.getViewSize(this.view('auxiliarybar')).width : 0;
 	}
 
 	private updateLayoutChrome(): void {
-		const visibleWidth = (id: 'sidebar' | 'auxiliarybar') => this.isPartVisible(id) ? this.getViewSize(this.view(id)).width : 0;
-		const sidebarWidth = visibleWidth('sidebar');
+		const sidebarWidth = this.isPartVisible('sidebar') ? this.getViewSize(this.view('sidebar')).width : 0;
 		const leadingWidth = this.activityBarWidth + sidebarWidth;
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
 		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);
-		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${this.auxiliaryBarDocked ? 0 : visibleWidth('auxiliarybar')}px`);
+		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${this.trailingWidth}px`);
+		this.view('editor').frame.classList.toggle('beside-sessions', this.isPartVisible('sessions'));
+		this.view('titlebar').part.layout(this.getPartSize('titlebar'));
 	}
 
 	private publishPartVisibility(): void {

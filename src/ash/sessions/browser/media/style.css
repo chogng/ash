@@ -163,6 +163,16 @@
 	);
 }
 
+.ash-sessions-window .ash-editor-tab-strip .ash-tab-label > .ash-icon-label {
+	gap: var(--ash-spacing-size60);
+}
+
+.ash-sessions-window .ash-editor-tab-strip .ash-tab-label .ash-icon-label-icon,
+.ash-sessions-window
+	.ash-editor-tab-strip
+	.ash-tab-label
+	.ash-icon-label-icon
+	> .ash-icon,
 .ash-sessions-window .ash-button .ash-icon-label-icon > .ash-icon,
 .ash-sessions-window .ash-action-label-icon > .ash-icon,
 .ash-sessions-window

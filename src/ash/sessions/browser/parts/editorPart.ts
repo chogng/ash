@@ -20,7 +20,23 @@ import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../../workbench/br
 import { WorkbenchPartView } from '../../../workbench/browser/workbenchPartView.js';
 import { SessionsConfiguration, type SessionsLayoutStyle } from '../../common/configuration.js';
 import type { DesktopEditorTool } from '../../common/contextkeys.js';
-import { EditorHasMultipleToolsContext } from '../menus.js';
+import { EditorHasMultipleToolsContext, Menus } from '../menus.js';
+import type { IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
+import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
+
+// Terminal tabs can live in the main document group or in a separate tool group.
+export const desktopEditorGroupOptions: IEditorGroupViewOptions = {
+	showHeader: true,
+	overlayTabClose: true,
+	showEditorToolbar: true,
+	hostEditorActionsWithTabs: editor => editor instanceof TerminalEditorInput,
+	menuIds: {
+		headerPrimary: Menus.SessionsEditorHeaderPrimary,
+		headerLayout: Menus.SessionsEditorHeaderLayout,
+		editorActions: Menus.SessionsEditorTitle,
+		tabsBarAddTab: Menus.EditorAddTab,
+	},
+};
 
 /** An editor page can supply its own window title and actions. The pane retains ownership of the element. */
 export interface ISessionsEditorPage extends IEditorPane {

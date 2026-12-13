@@ -90,6 +90,7 @@ export class EditorTitleControl extends Disposable {
 		this.domNode.append(this.headerElement);
 		if (viewOptions.showHeader || viewOptions.menuIds?.tabsBarAddTab) {
 			this.tabStrip = h(ownerDocument, 'div', { className: 'ash-editor-tab-strip' });
+			if (viewOptions.overlayTabClose) this.tabStrip.classList.add('ash-tab-list-overlay-close');
 			this.headerElement.append(this.tabStrip);
 			const context = titleActions?.contextKeyService?.createScoped(this.tabStrip);
 			if (context) this._register(context);
@@ -181,6 +182,10 @@ export class EditorTitleControl extends Disposable {
 		return true;
 	}
 
+	private get hostEditorActions(): boolean {
+		return !!this.activeInput && this.viewOptions.hostEditorActionsWithTabs?.(this.activeInput) === true;
+	}
+
 	get singleRowTabStripSize(): IDimension | undefined {
 		const strip = this.tabStrip;
 		if (!strip || strip.hidden || (this.tabs instanceof MultiRowEditorControl && this.tabs.rowCount > 1)) return undefined;
@@ -193,8 +198,9 @@ export class EditorTitleControl extends Disposable {
 		if (!items.length) return undefined;
 
 		const gap = parseFloat(ownerWindow.getComputedStyle(strip).columnGap) || 0;
-		const layoutActionsWidth = this.viewOptions.hostLayoutActionsWithTabs ? this.header.layoutActionsWidth : 0;
-		let width = gap * (items.length - 1) + (layoutActionsWidth ? layoutActionsWidth + gap : 0);
+		const actionsWidth = this.viewOptions.hostLayoutActionsWithTabs || this.hostEditorActions
+			? this.header.getActionsWidth(this.hostEditorActions) : 0;
+		let width = gap * (items.length - 1) + (actionsWidth ? actionsWidth + gap : 0);
 		let height = this.tabs.domNode.getBoundingClientRect().height;
 		for (const item of items) {
 			const bounds = item.getBoundingClientRect();
@@ -225,7 +231,7 @@ export class EditorTitleControl extends Disposable {
 		target.prepend(strip);
 		this.updateVisibility();
 		if (restoreFocus && focused?.isConnected) focused.focus({ preventScroll: true });
-		if (this.viewOptions.hostLayoutActionsWithTabs || this.height !== previousHeight) this.sizeEmitter.fire();
+		if (this.viewOptions.hostLayoutActionsWithTabs || this.hostEditorActions || this.height !== previousHeight) this.sizeEmitter.fire();
 	}
 
 	setEditorTypes(choices: readonly IEditorPaneDescriptor[], select: (id: string) => Promise<unknown>): void {
@@ -262,13 +268,15 @@ export class EditorTitleControl extends Disposable {
 	private updateVisibility(): void {
 		const toolbarOnly = this.paneTitle === 'toolbar';
 		const visible = this.titleVisible && this.hasTitle && !toolbarOnly;
-		const showHeader = !this.tabsHosted || this.viewOptions.showHeaderFor?.(this.activeInput) !== false;
+		const hostActions = this.tabsHosted && visible && this.hostEditorActions;
+		const showHeader = !hostActions && (!this.tabsHosted || this.viewOptions.showHeaderFor?.(this.activeInput) !== false);
 		this.domNode.classList.toggle('ash-editor-title-toolbar-only', toolbarOnly);
 		this.domNode.hidden = this.headerElement.hidden = !toolbarOnly && (!visible || !showHeader);
 		if (this.domNode.hasAttribute('draggable')) this.domNode.draggable = !this.domNode.hidden && !toolbarOnly;
 		if (this.tabStrip) this.tabStrip.hidden = !visible;
-		if (this.viewOptions.hostLayoutActionsWithTabs) {
-			this.header.setLayoutActionsHost(!toolbarOnly && this.tabsHosted ? this.tabStrip?.parentElement ?? undefined : undefined);
+		if (this.viewOptions.hostLayoutActionsWithTabs || this.viewOptions.hostEditorActionsWithTabs) {
+			const host = hostActions || (this.viewOptions.hostLayoutActionsWithTabs && !toolbarOnly && this.tabsHosted);
+			this.header.setActionsHost(host ? this.tabStrip?.parentElement ?? undefined : undefined, hostActions);
 		}
 		this.updateRows();
 	}

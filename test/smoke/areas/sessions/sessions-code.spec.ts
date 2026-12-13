@@ -802,9 +802,25 @@ test.describe('Code terminal tabs', () => {
 		const terminal = page.locator('[data-part="editor"] .ash-terminal-editor:visible');
 		const input = terminal.locator('.xterm-helper-textarea');
 		await expect(input).toBeFocused();
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const more = titlebar.locator('.ash-editor-title-actions').getByRole('button', { name: 'More Actions', exact: true });
+		await expect(more).toBeVisible();
+		await expect.poll(async () => {
+			const bar = (await titlebar.boundingBox())!;
+			return (await terminal.boundingBox())!.y - bar.y - bar.height;
+		}).toBe(0);
+		await page.screenshot({ path: testInfo.outputPath('terminal-titlebar.png'), scale: 'css' });
 		await input.pressSequentially('echo ASH_PENDING');
 		await expect(terminal.locator('.xterm-rows')).toContainText('ASH_PENDING');
 		await page.screenshot({ path: testInfo.outputPath('code-editor-terminal.png'), scale: 'css' });
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Clear', exact: true })).toBeEnabled();
+		await page.keyboard.press('Escape');
+		const tabs = titlebar.getByRole('tab');
+		await tabs.first().click();
+		await expect(more).toHaveCount(0);
+		await tabs.last().click();
+		await expect(more).toBeVisible();
 		await commands.runCommand('ash.sessions.togglePanel');
 		await expect(terminal).toHaveCount(0);
 		await commands.runCommand('ash.sessions.togglePanel');

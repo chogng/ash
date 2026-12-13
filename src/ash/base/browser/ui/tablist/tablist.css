@@ -154,23 +154,6 @@
 	box-shadow: var(--ash-tab-list-item-checked-shadow, none);
 }
 
-/* Leave drop markers in charge of the separator while a tab is dragged. */
-.ash-tab-list-inset
-	.ash-tab
-	+ .ash-tab:not(.ash-dnd-drop-before, .ash-dnd-drop-after)::before {
-	content: var(--ash-tab-list-item-divider, none);
-	position: absolute;
-	inset-block: 0;
-	inset-inline-start: calc(
-		(var(--ash-actionBar-gap) + var(--ash-strokeThickness)) / -2
-	);
-	block-size: var(--ash-spacing-size160);
-	margin-block: auto;
-	border-inline-start: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	pointer-events: none;
-}
-
 .ash-tab-list .ash-tab.selected {
 	color: var(--ash-foreground);
 	background: color-mix(
@@ -191,10 +174,6 @@
 
 .ash-tab-list-inset .ash-tab-label {
 	--ash-icon-label-text-overflow: ellipsis;
-	--ash-icon-label-icon-display: var(
-		--ash-tab-list-item-icon-display,
-		inline-flex
-	);
 
 	position: relative;
 	overflow: hidden;
@@ -320,6 +299,57 @@
 .ash-tab:focus-within .ash-tab-primary-action,
 .ash-tab-primary-action.custom-action {
 	visibility: visible;
+}
+
+/* Overlay only a lone close button. Pinned tabs and other actions keep their normal slots. */
+.ash-tab-list-overlay-close .ash-tab-list-inset {
+	/* Leave paint space for the selected tab's shadow inside the scroll viewport. */
+	height: calc(var(--ash-tab-height) + var(--ash-spacing-size40));
+}
+
+.ash-tab-list-overlay-close .ash-tab-list-inset .ash-tab {
+	align-self: center;
+}
+
+.ash-tab-list-overlay-close .ash-tab-list-sizing-fit .ash-tab.has-actions {
+	/* Short labels need a stable activation target beside the overlaid action. */
+	min-width: var(--ash-tab-list-item-min-width);
+}
+
+.ash-tab-list-overlay-close
+	.ash-tab:has(> .ash-tab-actions > .ash-tab-close-action:only-child) {
+	> .ash-tab-label {
+		padding-inline: var(--ash-tabList-itemContentInset);
+	}
+
+	> .ash-tab-actions {
+		position: absolute;
+		inset-inline-end: var(--ash-spacing-size20);
+	}
+
+	&:not(:hover, :focus-within, [data-state]) > .ash-tab-actions {
+		visibility: hidden;
+
+		> .ash-tab-close-action {
+			visibility: hidden;
+		}
+	}
+
+	&:is(:hover, :focus-within, [data-state]) > .ash-tab-label {
+		mask-image: linear-gradient(
+			to left,
+			transparent
+				calc(
+					var(--ash-tabList-closeActionSize) -
+						var(--ash-spacing-size20)
+				),
+			black
+				calc(
+					var(--ash-tabList-closeActionSize) +
+						var(--ash-spacing-size80)
+				)
+		);
+	}
 }
 
 .ash-tab-actions .ash-action-view-item.icon {

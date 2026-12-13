@@ -7,15 +7,20 @@ export function showSessionsSplash(document: Document, splash: IPartsSplash): vo
 	splash = alignLightConversationBackground(identifyLegacyChrome(splash));
 	const shell = showPartsSplash(document, splash);
 	const parts = splash.layoutInfo?.partBounds;
-	const titlebarRegion = shell.querySelector('[data-part="titlebar"]');
+	const titlebarRegion = shell.querySelector<HTMLElement>('[data-part="titlebar"]');
 	if (!parts || !titlebarRegion) return;
 
 	const titlebar = parts.find(part => part.id === 'titlebar');
 	const sidebar = parts.find(part => part.id === 'sidebar');
-	const border = sidebar?.borders[1];
-	if (!titlebar || !sidebar || !border?.width || border.style === 'none' || titlebar.top + titlebar.height !== sidebar.top) return;
+	const navigation = sidebar ?? parts.find(part => part.id === 'window-edge-activitybar');
+	if (!titlebar || !navigation || titlebar.top + titlebar.height !== navigation.top) return;
 
-	// The live titlebar continues the sidebar border with a pseudo-element.
+	// The cache flattens transparency. Restore the navigation fill behind the
+	// controls, then let the full-height content columns cover their own area.
+	titlebarRegion.style.backgroundColor = navigation.background;
+	const border = sidebar?.borders[1];
+	if (!sidebar || !border?.width || border.style === 'none' || border.color === sidebar.background) return;
+
 	const separator = document.createElement('div');
 	separator.className = 'ash-sessions-splash-titlebar-separator';
 	separator.style.left = `${sidebar.left + sidebar.width - titlebar.left - border.width}px`;

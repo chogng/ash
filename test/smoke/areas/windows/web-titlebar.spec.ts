@@ -52,13 +52,21 @@ for (const entry of ['workbench', 'sessions'] as const) {
 		const manifestResponse = await page.request.get(manifestUrl);
 		expect(manifestResponse.ok()).toBe(true);
 		expect(await manifestResponse.json()).toMatchObject({ display: 'standalone', display_override: ['window-controls-overlay'] });
+		const verifyHeight = async (height: number): Promise<void> => {
+			const barHeight = entry === 'sessions' ? Math.max(44, height) : height;
+			await expect(bar).toHaveCSS('height', `${barHeight}px`);
+			if (entry === 'sessions') {
+				const surface = page.locator('[data-part="sessions"]');
+				await expect.poll(async () => (await surface.boundingBox())!.y).toBe(0);
+				await expect.poll(async () => (await surface.locator(':scope > .ash-workbench-part-content').boundingBox())!.y).toBe(barHeight);
+			}
+		};
 		if (entry === 'sessions') {
-			await expect(bar).toHaveCSS('height', '48px');
-			await expect(page.locator('.ash-sessions-content-card')).toHaveCSS('top', '48px');
+			await verifyHeight(48);
 			await expect(bar).toHaveCSS('padding-right', '140px');
 			await page.evaluate(() => window.ashTitlebarTestControls.update(0, 0, 0, 'browser', false));
 		}
-		await expect(bar).toHaveCSS('height', '35px');
+		await verifyHeight(35);
 		await expect(bar).not.toHaveClass(/ash-web-titlebar-overlay/u);
 		const verifyButtons = async (left: number, right: number): Promise<void> => {
 			const buttons = await bar.locator('button:visible').all();
@@ -70,21 +78,13 @@ for (const entry of ['workbench', 'sessions'] as const) {
 				expect(bounds.x + bounds.width, label).toBeLessThanOrEqual(right);
 			}
 		};
-		const verifyHeight = async (height: number): Promise<void> => {
-			await expect(bar).toHaveCSS('height', `${height}px`);
-			if (entry === 'sessions') {
-				await expect(page.locator('.ash-sessions-content-card')).toHaveCSS('top', `${height}px`);
-				const body = await page.locator('[data-part="sessions"]').boundingBox();
-				expect(body!.y).toBeGreaterThanOrEqual(height);
-			}
-		};
 		await page.evaluate(() => window.ashTitlebarTestControls.update(0, innerWidth - 140, 48));
 		await verifyHeight(48);
 		await expect(bar).toHaveCSS('padding-right', `${140 + padding}px`);
 		await expect(bar).toHaveCSS('-webkit-app-region', 'drag');
 		await verifyButtons(0, 1_060);
 		const menu = bar.locator('[data-action-id="ash.applicationMenu"] button');
-		await expect(bar.locator('.ash-menubar')).toHaveCSS('-webkit-app-region', 'no-drag');
+		await expect(bar.locator('.ash-titlebar-left-actions').filter({ has: page.locator('.ash-menubar') })).toHaveCSS('-webkit-app-region', 'no-drag');
 		await menu.focus();
 		await expect(menu).toBeFocused();
 		await menu.press('Enter');

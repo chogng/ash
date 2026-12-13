@@ -409,7 +409,9 @@ test('Sessions layout follows titlebar constraints for content and overlay offse
 		titlebar.setHeight(height);
 		assert.equal(layout.getPartSize('titlebar').height, height);
 		assert.equal(layout.mainContainerOffset.top, height);
-		assert.equal(layout.getPartSize('sessions').height, 800 - height);
+		assert.equal(layout.getPartSize('sessions').height, 800);
+		assert.equal(layout.domNode.style.getPropertyValue('--ash-sessions-titlebar-height'), `${height}px`);
+		assert.equal(parts.get('sidebar')!.domNode.parentElement!.style.paddingTop, `${height}px`);
 	}
 });
 

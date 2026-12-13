@@ -1987,8 +1987,8 @@ focusTest(
 			for (const presentation of ['Collab', 'Code'] as const) {
 				const chat = await openSessionsComposer(page, presentation);
 				const frame = page.locator('[data-part="sessions"]');
-				await expect(frame).toHaveCSS('outline-width', '1px');
-				await expect(frame).toHaveCSS('outline-color', theme.endsWith('Dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
+				await expect(frame).toHaveCSS('outline-style', 'none');
+				await expect(page.locator('[data-part="sidebar"]')).toHaveCSS('border-right-color', theme.endsWith('Dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
 				const card = chat.locator('.ash-chat-input-container');
 				expect(
 					await card.evaluate(element => Math.round(parseFloat(getComputedStyle(element).borderRightWidth))),
@@ -2615,7 +2615,7 @@ test(
 			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(sessionsPage.locator('.ash-sessions-content-card')).toHaveCSS('border-radius', '12px');
+			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-radius', '0px');
 			await updateSettings({ 'workbench.layoutStyle': 'flat' });
 			await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
 			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
@@ -2629,9 +2629,8 @@ test(
 			await updateSettings({ 'sessions.layoutStyle': 'modern' });
 			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
 			await expect.poll(gap).toBe(0);
-			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-top-left-radius', '0px');
 			await expect(sessionsPage.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(sessionsPage.locator('.ash-sessions-content-card')).toHaveCSS('border-radius', '12px');
+			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-radius', '0px');
 		} finally {
 			await (async source => {
 				const snapshot = await readUserSettings(sessionsPage);
@@ -2987,7 +2986,7 @@ emptyWorkspaceTest(
 				sessionsRadius: getComputedStyle(sessions).borderTopLeftRadius,
 			};
 		});
-		expect(divider).toEqual({ gap: 1, sidebarRadius: '0px', sessionsRadius: '8px' });
+		expect(divider).toEqual({ gap: 0, sidebarRadius: '0px', sessionsRadius: '0px' });
 		await sidebarToggle.click();
 		await expect(sessionsPage.locator("[data-part='sidebar']")).toBeHidden();
 		const showSidebar = titlebar.getByRole('button', { name: 'Show sidebar' });
@@ -3208,7 +3207,7 @@ focusTest(
 	},
 );
 
-test(
+focusTest.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } })(
 	'Sessions titlebar aligns its platform actions and sidebar toggle',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
@@ -3228,7 +3227,7 @@ test(
 			.getByRole('toolbar', { name: 'Title bar left actions', exact: true });
 		const buttons = toolbar.getByRole('button');
 		const hasWindowMenu = process.platform !== 'darwin';
-		await expect(buttons).toHaveCount(hasWindowMenu ? 4 : 3);
+		await expect(buttons).toHaveCount(hasWindowMenu ? 5 : 4);
 		await expect(toolbar.getByRole('button', { name: 'Application menu', exact: true })).toHaveCount(
 			hasWindowMenu ? 1 : 0,
 		);
@@ -3255,7 +3254,7 @@ test(
 		await expect(sessionsPage.locator('.ash-sessions-surface-header')).toHaveCount(0);
 		expect(
 			await buttons.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))),
-		).toEqual([...(hasWindowMenu ? ['Application menu'] : []), 'Hide sidebar', 'Back', 'Forward']);
+		).toEqual([...(hasWindowMenu ? ['Application menu'] : []), 'Hide sidebar', 'Back', 'Forward', 'Global Search']);
 		if (hasWindowMenu) {
 			const leadingInset = await sessionsPage.evaluate(() => {
 				const menu = document.querySelector<HTMLElement>('[data-action-id="ash.applicationMenu"] button')!;

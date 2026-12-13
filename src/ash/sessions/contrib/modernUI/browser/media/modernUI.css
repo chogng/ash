@@ -3,14 +3,6 @@
 	overflow: hidden;
 }
 
-.ash-sessions-window.modern-ui .ash-sessions-frame-start {
-	border-bottom-left-radius: var(--ash-cornerRadius-xLarge);
-}
-
-.ash-sessions-window.modern-ui .ash-sessions-frame-end {
-	border-bottom-right-radius: var(--ash-cornerRadius-xLarge);
-}
-
 .ash-sessions-window.modern-ui .ash-desktop-editor-area {
 	--ash-sessions-tool-separator: transparent;
 }
