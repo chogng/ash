@@ -18,7 +18,9 @@ import { ActivityBarPosition } from '../../../../workbench/common/configuration.
 import { getSessionsActivityBarLocationOptions, SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { autorun, autorunWithStore, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -111,6 +113,7 @@ export class ActivityBar extends Disposable {
 		@IMenuService private readonly menus: IMenuService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IStorageService private readonly storage: IStorageService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		this.domNode = h(container.ownerDocument, 'div');
@@ -140,7 +143,7 @@ export class ActivityBar extends Disposable {
 					onDidChange: Event.any((action as ActivityAction).current.onDidChange, this.showLabels.onDidChange),
 					hoverOptions: { position: () => getActivityHoverPosition(ActivityBarPosition.DEFAULT, 'left') },
 				};
-				return new CompositeActionViewItem(action, options);
+				return new ActivityActionViewItem(action, options, this.showLabels, contextKeys, menus, instantiation);
 			},
 			dragAndDrop: {
 				isDropTarget: target => target instanceof ActivityAction,
@@ -418,6 +421,33 @@ export class ActivityBar extends Disposable {
 	public updateHelpHint(hint: string | undefined): void {
 		const label = localize('sessions.activity.navigation', 'Navigation');
 		this.navigation.domNode.setAttribute('aria-label', hint ? localize('sessions.activity.helpHint', '{0}. {1}', label, hint) : label);
+	}
+}
+
+class ActivityActionViewItem extends CompositeActionViewItem {
+	constructor(
+		action: IAction,
+		options: ICompositeBarActionViewItemOptions,
+		private readonly showLabels: IObservable<boolean>,
+		private readonly contextKeys: IContextKeyService,
+		private readonly menus: IMenuService,
+		private readonly instantiation: IInstantiationService,
+	) {
+		super(action, options);
+	}
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		this._register(autorunWithStore((reader, store) => {
+			if (!this.showLabels.read(reader)) return;
+			const context = store.add(this.contextKeys.createScoped(container));
+			ActivityBarItemContext.bindTo(context).set(this.action.id);
+			if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, undefined, context).length) return;
+			const toolbar = store.add(this.instantiation.createInstance(MenuWorkbenchToolBar, container, Menus.ActivityBarItemToolbar, {
+				ariaLabel: this.action.label, contextKeyService: context,
+			}));
+			toolbar.element.classList.add('ash-sessions-activity-actions');
+		}));
 	}
 }
 

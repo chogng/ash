@@ -978,6 +978,36 @@ test(
 	},
 );
 
+const topNavigationTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'top' } });
+
+topNavigationTest('Projects navigation opens the creation dialog from its trailing action', async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind);
+	const row = page.locator('[data-action-id="sessions.open.projects"]');
+	const toolbar = row.getByRole('toolbar');
+	const add = toolbar.getByRole('button', { name: 'New project', exact: true });
+	await page.mouse.move(0, 0);
+	await expect(toolbar).toHaveCSS('opacity', '0');
+	await row.hover();
+	await expect(toolbar).toHaveCSS('opacity', '1');
+	await page.mouse.move(0, 0);
+	await expect(toolbar).toHaveCSS('opacity', '0');
+	const projects = row.getByRole('button', { name: 'Projects', exact: true });
+	await projects.press('Tab');
+	await expect(add).toBeFocused();
+	await expect(toolbar).toHaveCSS('opacity', '1');
+	await add.press('Shift+Tab');
+	await expect(toolbar).toHaveCSS('opacity', '0');
+	await row.hover();
+	await add.hover();
+	await expect(toolbar).toHaveCSS('opacity', '1');
+	const bounds = await row.boundingBox();
+	const button = await add.boundingBox();
+	expect(button!.x).toBeGreaterThan(bounds!.x + bounds!.width / 2);
+	expect(button!.x + button!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width);
+	await add.click();
+	await expect(page.getByRole('dialog', { name: 'Create a project' })).toBeVisible();
+});
+
 test('Sessions Projects replaces material categories and supports keyboard creation', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const navigation = page.locator('.ash-sessions-activity-content');

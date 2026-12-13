@@ -132,7 +132,10 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 	services.registerInstance(IHoverService, hovers);
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	using menuServices = registerMenus(services);
+	const registry = new CommandRegistry();
+	let created = 0;
+	using create = registry.register('sessions.createProject', () => { created++; });
+	using menuServices = registerMenus(services, registry);
 	using executed = services.get(ICommandService).onWillExecuteCommand(event => { if (event.commandId === 'sessions.newSession') { selectedActions.push('chat'); } else if (event.commandId.startsWith('sessions.open.')) { selectedActions.push(event.commandId.slice('sessions.open.'.length)); } });
 	selectedActions.push('chat');
 	const bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
@@ -185,9 +188,16 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		outside.focus();
 		bar.setLocation(ActivityBarPosition.TOP, navigationHost);
 		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
+		const add = buttons[1]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
+		assert.equal(add.getAttribute('aria-label'), 'New project');
+		assert.equal(bar.domNode.querySelectorAll('.ash-sessions-activity-actions button').length, 1);
+		add.click();
+		assert.equal(created, 1);
+		assert.equal(buttons[0]!.getAttribute('aria-current'), 'page');
 		assert.equal(navigationHost.querySelector('[role="toolbar"]')?.getAttribute('aria-orientation'), 'vertical');
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
 		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
+		assert.equal(add.isConnected, false);
 		assert.equal(ownerDocument.activeElement, outside, 'A presentation change does not steal outside focus');
 		assert.equal(navigationHost.querySelectorAll<HTMLButtonElement>('button')[1]!.tabIndex, 0, 'The navigation tab stop survives while focus is elsewhere');
 

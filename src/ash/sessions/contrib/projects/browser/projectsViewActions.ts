@@ -6,7 +6,7 @@ import { autorun } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -15,7 +15,8 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { CREATE_PROJECT_COMMAND } from './projectsActions.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
@@ -91,10 +92,18 @@ registerWorkbenchContribution('sessions.projects.titleBar', WorkbenchPhase.Block
 	);
 });
 
+const openProjectsCommand = 'sessions.open.projects';
+
+MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
+	command: { id: CREATE_PROJECT_COMMAND, title: localize('projects.newProject', 'New project'), icon: Lxicon.add },
+	group: 'navigation',
+	when: ActivityBarItemContext.isEqualTo(openProjectsCommand),
+});
+
 class OpenProjects extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.open.projects',
+			id: openProjectsCommand,
 			title: localize2({ bundle: 'ash', key: 'sessions.activity.projects' }, 'Projects'),
 			icon: Lxicon.projects,
 			toggled: { condition: ContextKeyExpr.has('sessions.activity.projectsSelected'), icon: Lxicon.projectsFilled },

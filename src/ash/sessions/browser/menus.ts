@@ -3,6 +3,7 @@ import { RawContextKey } from '../../platform/contextkey/common/contextkey.js';
 
 export const Menus = {
 	ActivityBar: new MenuId('SessionsActivityBar'),
+	ActivityBarItemToolbar: new MenuId('SessionsActivityBarItemToolbar'),
 	ActivityBarContext: new MenuId('SessionsActivityBarContext'),
 	ActivityBarPosition: new MenuId('SessionsActivityBarPosition'),
 	SessionActivityBar: new MenuId('SessionActivityBar'),
