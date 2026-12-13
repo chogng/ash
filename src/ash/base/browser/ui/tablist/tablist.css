@@ -330,13 +330,14 @@
 		> .ash-tab-label {
 		padding-inline-end: calc(
 			var(--ash-tabList-closeActionSize, var(--ash-toolbar-actionSize)) +
-				var(--ash-spacing-size160) + 2 * var(--ash-spacing-size20)
+				var(--ash-spacing-size160) + var(--ash-spacing-size20)
 		);
 	}
 
 	> .ash-tab-actions {
 		position: absolute;
 		inset-inline-end: var(--ash-spacing-size20);
+		padding-right: 0;
 		inset-block: var(--ash-strokeThickness);
 		border-radius: 0 var(--ash-cornerRadius-small)
 			var(--ash-cornerRadius-small) 0;

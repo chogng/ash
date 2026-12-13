@@ -107,7 +107,7 @@
 
 .ash-sessions-titlebar.has-editor-region .ash-sessions-titlebar-editor-region {
 	/* The tab list already keeps 4px clear for the first tab's shadow. */
-	padding-inline: var(--ash-spacing-size20) var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size40) var(--ash-spacing-size80);
 }
 
 .ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted {

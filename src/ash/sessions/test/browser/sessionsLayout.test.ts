@@ -2540,6 +2540,12 @@ suite('sessions browser component', () => {
 		}
 		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
 		await expect(files).toHaveAttribute('aria-selected', 'true');
+		const addButton = strip.locator('.ash-editor-add-tab').getByRole('button');
+		await addButton.hover();
+		const addBounds = (await addButton.boundingBox())!;
+		const tabBounds = (await files.boundingBox())!;
+		expect(tabBounds.height).toBe(addBounds.height);
+		expect(tabBounds.y).toBe(addBounds.y);
 		await expect(editor.locator('.ash-sessions-files-view')).toBeVisible();
 		await expect(editor).toHaveCSS('outline-style', 'none');
 		await expect(editor).toHaveCSS('border-radius', '0px');
