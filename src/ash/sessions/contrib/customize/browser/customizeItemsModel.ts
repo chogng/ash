@@ -52,6 +52,23 @@ export class CustomizeItemsModel extends Disposable {
 		return result;
 	}
 
+	async readAllInstalled(sections: readonly CustomizeSectionContribution[]): Promise<CustomizeCatalog> {
+		const catalogs = await Promise.all(sections.map(async section => {
+			const catalog = await this.readInstalled(section);
+			return {
+				note: catalog.note,
+				items: catalog.items.map(item => ({
+					...item,
+					// IDs are unique only within the contributing section.
+					id: JSON.stringify([section.id, item.id]),
+					icon: item.icon ?? section.icon,
+					getInput: () => item.getInput(),
+				})),
+			};
+		}));
+		return { items: catalogs.flatMap(catalog => catalog.items), note: catalogs.map(catalog => catalog.note).filter(Boolean).join('\n') };
+	}
+
 	/** Preserve a visible page during refresh, but never reuse a cursor across queries or sessions. */
 	resetIfChanged(section: string, discover: boolean, sourceId: string | undefined, query: string): boolean {
 		const key = JSON.stringify([section, discover, sourceId, discover ? query : '', this.getSessionId()]);

@@ -64,3 +64,20 @@ test('the sidebar and catalog share a pending read and ignore late results from 
 	assert.equal(reads, 2);
 	assert.equal(model.installedCatalogs.get().get('skills'), current);
 });
+
+test('Yours retains resources with matching IDs from different sections', async () => {
+	const sections = ['plugins', 'skills'].map(id => ({
+		id, label: id, title: id, description: '', icon: id === 'skills' ? Lxicon.skill : Lxicon.extensions,
+		sidebarOrder: 0, showInstalledInSidebar: true,
+		create: () => assert.fail('unexpected section construction'),
+	}));
+	using model = new CustomizeItemsModel(section => ({
+		readInstalled: async () => ({ items: [item('shared', section.label)] }),
+		readDiscover: () => assert.fail('unexpected discovery'),
+		getAddActions: () => [],
+		...Disposable.None,
+	}), () => undefined);
+	model.setPage(await model.readAllInstalled(sections), false);
+	assert.deepEqual(model.getItems('', false).map(entry => [entry.name, entry.icon]), sections.map(section => [section.label, section.icon]));
+	assert.equal(model.installedCatalogs.get().get('skills')?.items[0]?.id, 'shared');
+});

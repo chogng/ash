@@ -117,7 +117,7 @@ export class CustomizeToolbar extends Disposable {
 
 	setSourceFilterVisible(visible: boolean): void {
 		this.toolbar.setActions(visible
-			? [this.searchAction, this.filter, this.sort, this.add]
+			? [this.filter, this.searchAction, this.sort, this.add]
 			: [this.searchAction, this.sort, this.add]);
 	}
 

@@ -64,12 +64,12 @@ export interface CustomizeSectionContribution {
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;
 }
 
-/** Contributions register at startup in tab order. The first tab is the initial catalog. */
+/** Contributions register at startup in tab order. The first contribution is the initial catalog. */
 class CustomizeSectionRegistry {
 	private readonly contributions = new Map<string, CustomizeSectionContribution>();
 
 	public register(section: CustomizeSectionContribution): void {
-		if (!section.id || section.id === 'discover' || section.id.includes(':') || this.contributions.has(section.id)) {
+		if (!section.id || section.id === 'discover' || section.id === 'yours' || section.id.includes(':') || this.contributions.has(section.id)) {
 			throw new Error(`Invalid or duplicate Customize section: ${section.id}`);
 		}
 		this.contributions.set(section.id, section);

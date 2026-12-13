@@ -2,7 +2,6 @@ import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
@@ -33,8 +32,6 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { changeExtensionPackage } from '../../../../workbench/contrib/extensions/browser/extensionPackageActions.js';
 import { CustomizationListWidget } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
-import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import type { CustomizeItem, CustomizeInstallTarget } from './customizeItems.js';
 import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
 import './customizeDetailWidget.css';
@@ -48,7 +45,7 @@ import {
 import { CustomizeToolbar } from './customizeToolbar.js';
 import './customizeEditor.css';
 
-type Collection = 'yours' | 'discover';
+type Collection = 'yours' | 'discover' | 'allInstalled';
 type CatalogLocation = { readonly section: CustomizeSectionContribution; readonly collection: Collection; };
 type InstalledSelection = { readonly category: string; readonly id: string; };
 export const CUSTOMIZE_NAVIGATION_CONTAINER = 'sessions.customize.navigation';
@@ -69,12 +66,10 @@ export class CustomizeWidget extends Disposable {
 	private list!: CustomizationListWidget;
 	private message!: HTMLElement;
 	private heading!: HTMLElement;
-	private hero!: HTMLElement;
-	private heroTitle!: HTMLElement;
-	private heroDescription!: HTMLElement;
+	private readonly introductions = new Map<string, HTMLElement>();
 	private toolbar!: CustomizeToolbar;
-	private tabs!: TabList<CustomizeSectionContribution>;
-	private collectionControl!: SegmentedControl<Collection>;
+	private tabs!: TabList<string>;
+	private readonly yoursLabel = localize('customize.yours', 'Yours');
 	private more!: Button;
 	private retry!: Button;
 	private readonly sections = customizeSectionRegistry.all;
@@ -95,7 +90,7 @@ export class CustomizeWidget extends Disposable {
 	public readonly navigation = derived(reader => {
 		const { section, collection } = this.location.read(reader);
 		return {
-			current: collection === 'discover' ? 'discover' : section.id,
+			current: collection === 'yours' ? section.id : 'discover',
 			selected: this.installedSelection.read(reader),
 		};
 	});
@@ -125,8 +120,6 @@ export class CustomizeWidget extends Disposable {
 		@IContextKeyService private readonly contexts: IContextKeyService,
 		@IAccessibleViewService private readonly accessible: IAccessibleViewService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
-		@IWorkbenchLayoutService private readonly layoutService: IWorkbenchLayoutService,
-		@IViewsService private readonly views: IViewsService,
 	) {
 		super();
 		this.discovery = instantiationService.createInstance(CustomizeDiscoveryCache);
@@ -135,12 +128,6 @@ export class CustomizeWidget extends Disposable {
 			if (this.shown) {
 				this.refresh.schedule();
 			}
-		}));
-		this._register(this.layoutService.onDidChangePartVisibility(({ partId }) => {
-			if (partId === 'sidebar') this.updateNavigationControls();
-		}));
-		this._register(this.views.onDidChangeViewVisibility(({ id }) => {
-			if (id === CUSTOMIZE_NAVIGATION_VIEW) this.updateNavigationControls();
 		}));
 		this._register(
 			toDisposable(() => {
@@ -162,29 +149,16 @@ export class CustomizeWidget extends Disposable {
 		const { column, toolbar } = createCatalogPage(document, localize('customize.title', 'Customize'));
 		this.catalog.append(column);
 		this.tabs = this._register(
-			new TabList(toolbar, {
+			new TabList<string>(toolbar, {
 				ariaLabel: localize('customize.categories', 'Customization categories'),
-				presentation: 'navigation',
-				onActivate: section => {
-					if (section === this.section) {
-						return;
+				presentation: 'underline',
+				onActivate: id => {
+					if (id === 'yours') {
+						if (this.collection !== 'allInstalled') this.openCatalog(this.section.id, 'allInstalled', '', false);
+					} else if (this.collection !== 'discover' || this.section.id !== id) {
+						this.openCatalog(id, 'discover', '', false);
 					}
-					this.location.set({ section, collection: this.collection }, undefined);
-					this.toolbar.reset('');
-					this.updateControls();
-					void this.load();
 				},
-			}),
-		);
-		this.collectionControl = this._register(
-			new SegmentedControl(toolbar, {
-				ariaLabel: localize('customize.collection', 'Resource collection'),
-				items: [
-					{ id: 'yours', label: localize('customize.yours', 'Yours') },
-					{ id: 'discover', label: localize('customize.discover', 'Discover') },
-				],
-				selectedId: this.collection,
-				onActivate: collection => this.selectCollection(collection),
 			}),
 		);
 		this.toolbar = this._register(this.instantiationService.createInstance(CustomizeToolbar, toolbar, {
@@ -201,7 +175,9 @@ export class CustomizeWidget extends Disposable {
 			onFilter: () => { void this.load(); },
 			onSort: () => this.renderRows(),
 			focusResults: () => this.list.focus(),
-			getAddActions: () => this.getSection(this.section).getAddActions(),
+			getAddActions: () => this.collection === 'allInstalled'
+				? this.sections.flatMap(section => this.getSection(section).getAddActions().filter(action => action.id !== 'discover'))
+				: this.getSection(this.section).getAddActions(),
 			run: (action: () => Promise<void>) => this.run(action),
 		}));
 		this.panel = h(document, 'div', {
@@ -209,11 +185,18 @@ export class CustomizeWidget extends Disposable {
 			attributes: { id: 'ash-customize-panel', role: 'tabpanel' },
 		});
 		column.append(this.panel);
-		this.hero = h(document, 'div', { className: 'ash-customize-hero' });
-		this.heroTitle = h(document, 'h2');
-		this.heroDescription = h(document, 'p');
-		this.hero.append(this.heroTitle, this.heroDescription);
-		this.panel.append(this.hero);
+		const hero = h(document, 'div', { className: 'ash-customize-hero' });
+		const yours = {
+			id: 'yours',
+			title: localize('customize.yoursTitle', 'Manage your resources'),
+			description: localize('customize.yoursDescription', 'Review installed plugins and skills, or manage connections to your services.'),
+		};
+		for (const { id, title, description } of [yours, ...this.sections]) {
+			const introduction = h(document, 'div', {}, h(document, 'h2', {}, title), h(document, 'p', {}, description));
+			this.introductions.set(id, introduction);
+			hero.append(introduction);
+		}
+		this.panel.append(hero);
 		const header = h(document, 'div', { className: 'ash-customize-results-heading' });
 		this.heading = h(document, 'h2', { attributes: { id: 'ash-customize-results-title' } });
 		header.append(this.heading);
@@ -337,45 +320,30 @@ export class CustomizeWidget extends Disposable {
 		}
 	}
 
-	private selectCollection(collection: Collection): void {
-		if (collection === this.collection) return;
-		this.location.set({ section: this.section, collection }, undefined);
-		this.updateControls();
-		void this.load();
-	}
-
 	private updateControls(): void {
 		const section = this.section;
+		const selected = this.collection === 'discover' ? section.id : 'yours';
 		this.tabs.setTabs(
-			this.sections.map(item => ({
+			[{ id: 'yours', label: this.yoursLabel }, ...this.sections].map(item => ({
 				id: item.id,
 				label: item.label,
-				value: item,
+				value: item.id,
 				tabId: `ash-customize-${item.id}`,
 				panelId: this.panel.id,
 			})),
-			section.id,
+			selected,
 		);
-		this.collectionControl.setSelection(this.collection);
-		this.updateNavigationControls();
+		this.panel.setAttribute('aria-labelledby', this.collection === 'yours' ? this.heading.id : `ash-customize-${selected}`);
 		this.toolbar.setSourceFilterVisible(this.collection === 'discover' && !!section.supportsSourceFilter);
-		this.hero.hidden = this.collection !== 'discover';
-		this.heroTitle.textContent = section.title;
-		this.heroDescription.textContent = section.description;
+		for (const [id, introduction] of this.introductions) {
+			introduction.inert = id !== selected;
+		}
 		const label = section.label.toLocaleLowerCase();
-		this.heading.textContent = this.collection === 'discover'
-			? localize('customize.discoverResources', 'Discover {0}', label)
-			: section.installedLabel ?? localize('customize.yourResources', 'Your {0}', label);
-	}
-
-	private updateNavigationControls(): void {
-		if (!this.panel) return;
-		const sidebar = this.layoutService.isPartVisible('sidebar') && this.views.isViewVisible(CUSTOMIZE_NAVIGATION_VIEW);
-		const showTabs = !sidebar || this.collection === 'discover';
-		this.tabs.element.hidden = !showTabs;
-		this.collectionControl.domNode.hidden = sidebar;
-		this.panel.setAttribute('role', showTabs ? 'tabpanel' : 'region');
-		this.panel.setAttribute('aria-labelledby', showTabs ? `ash-customize-${this.section.id}` : this.heading.id);
+		this.heading.textContent = this.collection === 'allInstalled'
+			? localize('customize.installedResources', 'Installed resources and connections')
+			: this.collection === 'discover'
+				? localize('customize.discoverResources', 'Discover {0}', label)
+				: section.installedLabel ?? localize('customize.yourResources', 'Your {0}', label);
 	}
 
 	private async load(mode: 'read' | 'refresh' | 'append' = 'read'): Promise<void> {
@@ -388,7 +356,7 @@ export class CustomizeWidget extends Disposable {
 		const discover = this.collection === 'discover';
 		const query = this.toolbar.query.trim();
 		const sourceId = this.toolbar.sourceId;
-		const changed = this.model.resetIfChanged(section.id, discover, sourceId, query);
+		const changed = this.model.resetIfChanged(this.collection === 'allInstalled' ? 'yours' : section.id, discover, sourceId, query);
 		const append = mode === 'append' && !changed;
 		const browse = discover && section.cacheDiscovery && !query && !sourceId && !append;
 		if (mode === 'refresh') this.discovery.invalidate(section);
@@ -409,7 +377,9 @@ export class CustomizeWidget extends Disposable {
 					query, sourceId, cursor: append ? this.model.cursor : undefined,
 					forceRefresh: mode === 'refresh', token: request.token,
 				})
-				: this.model.readInstalled(section);
+				: this.collection === 'allInstalled'
+					? this.model.readAllInstalled(this.sections)
+					: this.model.readInstalled(section);
 			if (changed) {
 				const preview = browse && this.discovery.preview(section, pending, request.token);
 				if (preview) this.model.setPreview(preview);
@@ -444,14 +414,14 @@ export class CustomizeWidget extends Disposable {
 		if (existing) {
 			return existing;
 		}
-		const isVisible = () => this.shown && !this.isDisposed && this.section === section;
+		const isVisible = () => this.shown && !this.isDisposed && (this.collection === 'allInstalled' || this.section === section);
 		const instance = section.create(this.instantiationService, {
 			document: this.root.ownerDocument,
 			isVisible,
 			readInstalled: related => this.model.readInstalled(related),
 			browse: {
 				id: 'discover', label: localize('customize.browse', 'Browse catalog'), icon: Lxicon.telescope,
-				run: () => this.selectCollection('discover'),
+				run: () => this.openCatalog(section.id, 'discover', '', false),
 			},
 			refresh: () => {
 				this.discovery.invalidate(section);
@@ -519,7 +489,7 @@ export class CustomizeWidget extends Disposable {
 				? ''
 				: query
 					? localize('customize.noMatches', 'No matching resources. Try another search.')
-					: this.collection === 'yours'
+					: this.collection !== 'discover'
 						? localize('customize.empty', 'Nothing here yet. Discover resources or use Add to get started.')
 						: localize('customize.noResults', 'No resources are available from these sources.'),
 		]
@@ -544,7 +514,7 @@ export class CustomizeWidget extends Disposable {
 		this.detailResources.add(toDisposable(() => request.abort()));
 		this.catalog.hidden = true;
 		this.details.hidden = false;
-		this.back.label = this.section.label;
+		this.back.label = this.collection === 'allInstalled' ? this.yoursLabel : this.section.label;
 		this.back.element.setAttribute('aria-label', localize('customize.backToCollection', 'Back to {0}', this.back.label));
 		this.back.focus();
 		return request.signal;
@@ -671,7 +641,7 @@ export class CustomizeWidget extends Disposable {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Choose Discover, an installed resource or Connections in the Customize sidebar. Use Left and Right Arrow on the tabs, then Enter to select. Yours lists installed resources and connections. The other tabs open each catalog. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between source filtering, Search, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

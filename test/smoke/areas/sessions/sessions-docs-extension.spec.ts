@@ -22,7 +22,7 @@ test('Optional Academy opens research papers alongside built-in Docs', { tag: ['
 	const quick = new QuickAccess(page);
 	await quick.runCommand('workbench.action.chat.managePlugins');
 	const customize = page.locator('.ash-customize');
-	await expect(customize.getByRole('region', { name: 'Your plugins', exact: true })).toBeVisible();
+	await expect(customize.getByRole('tabpanel', { name: 'Your plugins', exact: true })).toBeVisible();
 	await page.getByRole('treeitem', { name: 'Discover', exact: true }).click();
 	await expect(customize.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await customize.locator(`[data-resource-id^="${registry.packageId}/"] .ash-customize-row-name`).click();

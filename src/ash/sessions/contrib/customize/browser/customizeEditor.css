@@ -141,14 +141,40 @@
 	min-width: 0;
 }
 
-.ash-customize .ash-catalog-toolbar > .ash-tab-list {
-	flex: 0 0 auto;
-	font-size: var(--ash-fontSize-label1);
-	font-weight: var(--ash-fontWeight-regular);
+.ash-customize .ash-catalog-toolbar {
+	flex-basis: 100%;
 }
 
-.ash-customize .ash-catalog-toolbar > .ash-segmented-control {
-	flex-shrink: 0;
+.ash-customize .ash-catalog-toolbar > .ash-tab-list {
+	--ash-tab-height: var(--ash-spacing-size280);
+	--ash-tabList-itemContentInset: 0px;
+	--ash-tabList-hoverBackground: transparent;
+	--ash-description-foreground: var(--ash-foreground);
+	--ash-actionBar-gap: var(--ash-spacing-size240);
+	flex: 0 0 auto;
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
+	line-height: var(--ash-spacing-size200);
+}
+
+.ash-customize .ash-catalog-toolbar > .ash-tab-list-underline .ash-tab {
+	border-bottom: 0;
+	padding-bottom: var(--ash-spacing-size20);
+}
+
+/* Scale after pixel snapping so the 1.5px line paints three pixels at 2×. */
+.ash-customize
+	.ash-catalog-toolbar
+	> .ash-tab-list-underline
+	.ash-tab.checked::after {
+	content: "";
+	position: absolute;
+	inset: auto 0 0;
+	height: 2px;
+	transform-origin: bottom;
+	transform: scaleY(0.75);
+	background: currentColor;
+	pointer-events: none;
 }
 
 .ash-customize-tools {
@@ -162,6 +188,13 @@
 	flex: 0 1 auto;
 	min-width: 0;
 	--ash-actionBar-gap: var(--ash-spacing-size80);
+}
+
+/* Keep the same wrapping threshold when a catalog has no source filter. */
+.ash-customize-actions:not(:has([data-action-id="filterSources"])) {
+	padding-inline-start: calc(
+		var(--ash-toolbar-actionSize) + var(--ash-actionBar-gap)
+	);
 }
 
 .ash-menu.ash-customize-add-menu {
@@ -182,12 +215,23 @@
 }
 
 .ash-customize-hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	padding: var(--ash-spacing-size320);
 	margin-bottom: var(--ash-spacing-size280);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 	border-radius: var(--ash-cornerRadius-xLarge);
 	background: var(--ash-sideBar-background);
+}
+
+/* Size the shared row to the tallest localized introduction, including wrapped text. */
+.ash-customize-hero > div {
+	grid-area: 1 / 1;
+}
+
+.ash-customize-hero > [inert] {
+	visibility: hidden;
 }
 
 .ash-customize-hero h2 {
@@ -243,7 +287,8 @@ img.ash-customize-resource-icon {
 	--ash-border: var(--ash-sessions-page-separator);
 }
 
-.ash-customize .ash-customize-row {
+.ash-customize .ash-button.ash-customize-row {
+	--ash-button-secondaryBackground: transparent;
 	--ash-button-border-radius: var(--ash-cornerRadius-xLarge);
 }
 

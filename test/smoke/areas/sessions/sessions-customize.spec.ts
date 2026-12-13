@@ -122,7 +122,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App' }).click();
 	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 	await expect(settings).toHaveCount(0);
-	await expect(page.getByRole('region', { name: 'Your skills', exact: true })).toBeVisible();
+	await expect(page.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
 	const customizeNavigation = page.getByRole('navigation', { name: 'Customize', exact: true });
 	await expect(customizeNavigation.getByRole('treeitem', { name: 'Plugins', exact: true })).toBeVisible();
 	await expect(customizeNavigation.getByRole('treeitem', { name: 'Connections', exact: true })).toBeVisible();
@@ -146,7 +146,7 @@ test.describe('Signed discovery catalog', () => {
 			const discover = page.getByRole('navigation', { name: 'Customize', exact: true }).getByRole('treeitem', { name: 'Discover', exact: true });
 			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			const root = page.locator('.ash-customize');
-			await expect(root.getByRole('tab')).toHaveText(['Plugins', 'Skills', 'Connectors']);
+			await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
 			await expect(root.getByRole('tabpanel', { name: 'Plugins', exact: true })).toBeVisible();
 			// This registry contains only a language pack. An empty category is a successful read.
 			for (const name of ['Skills', 'Connectors', 'Plugins']) {
@@ -411,7 +411,7 @@ test.describe('Built-in Agent plugins', () => {
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
 		await navigation.getByRole('treeitem', { name: '技能', exact: true }).click();
-		await page.getByRole('region', { name: '你的技能' }).getByRole('button', { name: 'create-instructions', exact: true }).press('Enter');
+		await page.getByRole('tabpanel', { name: '你的技能' }).getByRole('button', { name: 'create-instructions', exact: true }).press('Enter');
 		const detail = page.locator('.ash-customize-resource-details');
 		const info = detail.getByRole('complementary');
 		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
@@ -435,7 +435,7 @@ test.describe('Built-in Agent plugins', () => {
 			await skillsGroup.press('ArrowRight');
 			await expect(navigation.getByRole('treeitem', { name: 'code-review', exact: true })).toBeVisible();
 			await expect(navigation.getByRole('treeitem', { name: 'github-workflow', exact: true })).toHaveCount(0);
-			const installedSkills = page.getByRole('region', { name: '你的技能', exact: true });
+			const installedSkills = page.getByRole('tabpanel', { name: '你的技能', exact: true });
 			await expect(installedSkills.getByRole('button', { name: 'code-review', exact: true })).toBeVisible();
 			await expect(installedSkills.getByRole('button', { name: 'github-workflow', exact: true })).toHaveCount(0);
 			const group = navigation.getByRole('treeitem', { name: '插件', exact: true });
@@ -443,7 +443,7 @@ test.describe('Built-in Agent plugins', () => {
 			await group.press('ArrowRight');
 			const item = navigation.getByRole('treeitem', { name: 'GitHub', exact: true });
 			await expect(item.locator('[data-ash-icon-id="github"]')).toBeVisible();
-			const plugins = page.getByRole('region', { name: '你的插件', exact: true });
+			const plugins = page.getByRole('tabpanel', { name: '你的插件', exact: true });
 			const row = plugins.getByRole('button', { name: 'GitHub', exact: true });
 			await expect(row).toHaveAccessibleDescription(/拉取请求/);
 			await expect(row).toHaveCSS('padding', '12px 52px 12px 12px');

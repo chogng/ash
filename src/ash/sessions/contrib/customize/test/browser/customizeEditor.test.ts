@@ -120,6 +120,72 @@ suite('Customize page', () => {
 		await expect(root.locator('.ash-customize-row')).toHaveCount(4);
 	});
 
+	test('keeps tabs, shared actions and results aligned across all four catalogs', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const panel = root.getByRole('tabpanel');
+		const positions = () => root.evaluate(element => {
+			const controls = element.querySelectorAll(
+				'.ash-catalog-toolbar [role="tab"], .ash-customize-actions [data-action-id]:not([data-action-id="filterSources"]), .ash-customize-results-heading, .ash-customize-grid',
+			);
+			return Array.from(controls, control => {
+				const { x, y } = control.getBoundingClientRect();
+				return [x, y];
+			});
+		});
+		for (const width of [1446, 820]) {
+			await page.setViewportSize({ width, height: 890 });
+			await expect(root).toHaveClass(width === 820 ? /narrow/ : /^(?!.*narrow)/);
+			await expect(panel).toHaveAttribute('aria-busy', 'false');
+			const initial = await positions();
+			for (const name of ['Yours', 'Skills', 'Plugins', 'Connectors', 'Yours']) {
+				await root.getByRole('tab', { name, exact: true }).click();
+				await expect(panel).toHaveAttribute('aria-busy', 'false');
+				expect(await positions(), name).toEqual(initial);
+			}
+		}
+	});
+
+	suite('High-density category tabs', () => {
+		browser.use({ deviceScaleFactor: 2 });
+
+		test('centers the category label above a 1.5px underline', async () => {
+			await browser.page.getByRole('tab', { name: 'Skills', exact: true }).click();
+			const active = browser.page.locator('.ash-customize .ash-catalog-toolbar .ash-tab.checked');
+			await active.screenshot({ path: browser.info.outputPath('customize-tab-2x.png') });
+			await expect(active).toHaveCSS('height', '28px');
+			await expect(active.getByRole('tab')).toHaveCSS('line-height', '20px');
+			expect(await active.evaluate(element => {
+				const line = getComputedStyle(element, '::after');
+				return parseFloat(line.height) * new DOMMatrix(line.transform).m22;
+			})).toBe(1.5);
+		});
+	});
+
+	test('keeps category backgrounds transparent while switching tabs', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: 'Yours' }).click();
+		const plugins = root.getByRole('tab', { name: 'Plugins', exact: true });
+		const tab = root.locator('.ash-tab').filter({ has: page.getByRole('tab', { name: 'Plugins', exact: true }) });
+		const before = await plugins.boundingBox();
+		await plugins.hover();
+		await expect(tab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		await page.mouse.down();
+		try {
+			await expect(tab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(plugins).toHaveAttribute('aria-selected', 'true');
+		await expect(tab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		expect(await plugins.boundingBox()).toEqual(before);
+		expect(await tab.evaluate(element => {
+			const line = getComputedStyle(element, '::after');
+			return line.backgroundColor === getComputedStyle(element).color;
+		})).toBe(true);
+	});
+
 	test('opens Discover by default and supports filtering and sorting installed skills', async () => {
 		const { page } = browser;
 		const entry = page
@@ -129,11 +195,11 @@ suite('Customize page', () => {
 		await expect(entry.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase-filled');
 		const root = page.locator('.ash-customize');
 		await expect(customizeNavigation(page).getByRole('treeitem', { name: 'Discover', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await expect(root.getByRole('tab')).toHaveText(['Plugins', 'Skills', 'Connectors']);
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
 		await expect(root.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(root.locator('.ash-customize-hero')).toBeVisible();
 		await openInstalledSkills(page);
-		await expect(root.getByRole('tab')).toHaveCount(0);
+		await expect(root.getByRole('tab', { name: 'Yours' })).toHaveAttribute('aria-selected', 'true');
 		await expect(root.locator('.ash-customize-row-name')).toHaveText([
 			'code-review',
 			'research-notes',
@@ -159,10 +225,10 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Sort resources' })).toBeFocused();
 		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 		await expect(root).toBeVisible();
-		await expect(root.getByRole('tab')).toHaveText(['Plugins', 'Skills', 'Connectors']);
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
 		await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 		await expect(entry).toBeVisible();
-		await expect(root.getByRole('tab')).toHaveCount(0);
+		await expect(root.getByRole('tab', { name: 'Yours' })).toHaveAttribute('aria-selected', 'true');
 	});
 
 	test('hosts a contributed catalog in the sidebar, discovery, Add menu and detail navigation', async () => {
@@ -182,7 +248,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('heading', { name: 'Writing template', exact: true })).toBeVisible();
 		await expect(root.getByRole('tabpanel')).toHaveText('Template instructions');
 		await root.getByRole('button', { name: 'Back to Templates' }).click();
-		await expect(root.getByRole('region', { name: 'Your templates' })).toBeVisible();
+		await expect(root.getByRole('tabpanel', { name: 'Your templates' })).toBeVisible();
 		const add = root.getByRole('button', { name: 'Add', exact: true });
 		await add.click();
 		await page.getByRole('menuitem', { name: 'Duplicate template' }).click();
@@ -967,7 +1033,8 @@ suite('Customize page', () => {
 			const root = page.locator('.ash-customize');
 			const panel = root.getByRole('tabpanel');
 			const rows = panel.getByRole('article');
-			const collection = root.locator('.ash-catalog-toolbar > .ash-segmented-control');
+			const collection = root.locator('.ash-catalog-toolbar > .ash-tab-list-underline');
+			const yours = root.getByRole('tab', { name: chinese ? '我的' : 'Yours', exact: true });
 			const actions = root.getByRole('toolbar', { name: chinese ? '自定义操作' : 'Customization actions' });
 			const grid = root.locator('.ash-customize-grid');
 			for (const width of [1280, 740]) {
@@ -977,18 +1044,13 @@ suite('Customize page', () => {
 				} else {
 					await expect(root).not.toHaveClass(/narrow/);
 				}
-				await expect(rows).toHaveCount(3);
-				await expect(root.getByRole('status')).toHaveText(chinese ? '3 个资源' : '3 resources');
+				const title = (await root.locator('.ash-sessions-page-title').boundingBox())!;
 				const collectionBounds = (await collection.boundingBox())!;
-				const gridTop = (await grid.boundingBox())!.y;
-				for (const name of chinese ? ['连接器', '插件'] : ['Connectors', 'Plugins']) {
-					await root.getByRole('tab', { name, exact: true }).click();
-					await expect(rows).toHaveCount(1);
-					expect(await collection.boundingBox()).toEqual(collectionBounds);
-					expect((await grid.boundingBox())!.y).toBe(gridTop);
-				}
+				expect(collectionBounds.y).toBeGreaterThanOrEqual(title.y + title.height);
+				expect(collectionBounds.x).toBeCloseTo(title.x);
+				await root.getByRole('tab', { name: chinese ? '连接器' : 'Connectors', exact: true }).click();
 				await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('hold'));
-				await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
+				await yours.click();
 				try {
 					await expect(panel).toHaveAttribute('aria-busy', 'true');
 					await expect(root.getByRole('status')).toHaveText(chinese ? '正在加载资源…' : 'Loading resources…');
@@ -997,20 +1059,20 @@ suite('Customize page', () => {
 					await page.evaluate(() => window.ashSessionsIntegration.completeCustomizeDetails());
 				}
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
-				await expect(rows).toHaveCount(3);
-				expect((await grid.boundingBox())!.y).toBe(gridTop);
+				await expect(rows).toHaveCount(5);
+				const gridTop = (await grid.boundingBox())!.y;
 				await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('hold'));
 				await root.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true }).click();
 				try {
 					await expect(panel).toHaveAttribute('aria-busy', 'true');
-					await expect(rows).toHaveCount(3);
+					await expect(rows).toHaveCount(5);
 					expect((await grid.boundingBox())!.y).toBe(gridTop);
 				} finally {
 					await page.evaluate(() => window.ashSessionsIntegration.completeCustomizeDetails());
 				}
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				await page.screenshot({ path: browser.info.outputPath(`customize-results-${locale}-${width}.png`) });
-				await root.getByRole('button', { name: chinese ? '发现' : 'Discover', exact: true }).click();
+				await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
 				await expect(rows).toHaveCount(4);
 				await expect(panel.locator('.ash-customize-results-heading .ash-count-badge')).toHaveCount(0);
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
@@ -1026,8 +1088,8 @@ suite('Customize page', () => {
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
 				await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
-				await root.getByRole('button', { name: chinese ? '你的' : 'Yours', exact: true }).click();
-				await expect(rows).toHaveCount(3);
+				await yours.click();
+				await expect(rows).toHaveCount(5);
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
 			}
 			await root.getByRole('button', { name: chinese ? '搜索' : 'Search', exact: true }).click();
@@ -1338,12 +1400,9 @@ suite('Customize page', () => {
 		await openInstalledSkills(page);
 		await collapseSidebar(page);
 		const root = page.locator('.ash-customize');
-		await root.getByRole('tab', { name: 'Connectors', exact: true }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Team library']);
-		await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
-		await expect(root.getByRole('button', { name: 'Local productivity', exact: true })).toBeVisible();
+		await root.getByRole('tab', { name: 'Yours', exact: true }).click();
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['code-review', 'Local productivity', 'research-notes', 'Team library', 'writing-guide']);
 		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
-		await root.getByRole('button', { name: 'Discover', exact: true }).click();
 		await expect(root.locator('.ash-customize-item')).toHaveCount(4);
 		await expect(root.locator('.ash-customize-row-metadata')).toHaveCount(0);
 		await expect(root.locator('.ash-customize-hero')).toBeVisible();
@@ -1367,8 +1426,6 @@ suite('Customize page', () => {
 		).toHaveAttribute('data-ash-icon-id', 'list-filter');
 		for (const control of [
 			field,
-			root.getByRole('tab', { name: 'Skills', exact: true }),
-			root.getByRole('button', { name: 'Discover', exact: true }),
 			root.getByRole('button', { name: 'Add', exact: true }),
 		]) {
 			await expect(control).toHaveCSS('border-radius', '8px');
@@ -1599,8 +1656,8 @@ suite('Customize page', () => {
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Name: A to Z' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(actions.getByRole('button', { name: 'Sort resources' })).toBeFocused();
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
-		await expect(root.locator('.ash-customize-row')).toHaveCount(3);
+		await root.getByRole('tab', { name: 'Yours', exact: true }).click();
+		await expect(root.locator('.ash-customize-row')).toHaveCount(5);
 		await root.getByRole('button', { name: 'Search', exact: true }).click();
 		await page.keyboard.press('ArrowDown');
 		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toBeFocused();
@@ -1660,7 +1717,7 @@ suite('Customize page', () => {
 			.click();
 		const root = page.locator('.ash-customize');
 		await expect(root.getByRole('heading', { name: '自定义', exact: true })).toBeVisible();
-		await expect(root.getByRole('tab')).toHaveText(['插件', '技能', '连接器']);
+		await expect(root.getByRole('tab')).toHaveText(['我的', '插件', '技能', '连接器']);
 		await expect(root.getByRole('tab', { name: '插件', exact: true })).toHaveAttribute('aria-selected', 'true');
 		const nav = customizeNavigation(page);
 		const headings = nav.locator('.ash-sidebar-tree-group .ash-sidebar-tree-label');

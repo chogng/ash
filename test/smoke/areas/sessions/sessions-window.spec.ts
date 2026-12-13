@@ -40,15 +40,18 @@ test('Sessions routes agent resources to Customize and editor extensions to the 
 	const extensions = page.locator('.ash-extensions-view-container');
 
 	await quick.runCommand('workbench.action.chat.managePlugins');
-	await expect(categories.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(categories.getByRole('tab', { name: 'Yours', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(customize.getByRole('tabpanel', { name: 'Your plugins', exact: true })).toBeVisible();
 	await quick.runCommand('workbench.action.chat.configure.skills');
-	await expect(categories.getByRole('tab', { name: 'Skills', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(categories.getByRole('tab', { name: 'Yours', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(customize.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
 	await categories.getByRole('tab', { name: 'Connectors', exact: true }).click();
 	await customize.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('menuitem', { name: 'Add connection', exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await quick.runCommand('ash.extensions.showInstalled');
-	await expect(categories.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(categories.getByRole('tab', { name: 'Yours', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await expect(customize.getByRole('tabpanel', { name: 'Your plugins', exact: true })).toBeVisible();
 
 	const ideReady = target.kind === 'browser' ? page.context().waitForEvent('page') : Promise.resolve(source);
 	await quick.runCommand('ash.extensions.manageBuiltIn');
