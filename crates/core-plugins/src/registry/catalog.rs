@@ -496,11 +496,13 @@ impl Release {
     }
 
     pub(super) fn details(&self, config: &RemoteExtensionsConfig) -> PackageDetails {
-        self.manifest.details(
+        let mut details = self.manifest.details(
             self.target.package().clone(),
             self.listing.as_ref(),
             |name| config.verifies_developer(&self.manifest.id, name),
-        )
+        );
+        details.archive_size_bytes = Some(self.target.signed_length);
+        details
     }
 }
 
@@ -532,6 +534,7 @@ impl CatalogManifest {
             });
         PackageDetails {
             developer,
+            archive_size_bytes: None,
             updated_at: listing.and_then(|listing| listing.updated_at.clone()),
             package,
             package_type: self.package_type.as_str().to_owned(),

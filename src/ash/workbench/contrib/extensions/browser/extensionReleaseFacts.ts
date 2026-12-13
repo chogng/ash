@@ -7,7 +7,7 @@ import type { ExtensionDetailFacts } from './extensionDetails.js';
 
 type ReleaseSource = ExtensionsInputSource | 'user' | 'directory' | 'offline';
 
-function sourceLabel(source: ReleaseSource, registry: string | undefined): string {
+function sourceLabel(source: ReleaseSource, registry: string | undefined): string | undefined {
 	switch (source) {
 		case ExtensionsInputSource.BuiltIn:
 			return localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in');
@@ -18,7 +18,7 @@ function sourceLabel(source: ReleaseSource, registry: string | undefined): strin
 		case ExtensionsInputSource.Registry:
 			return registry && registry !== 'ash'
 				? localize({ bundle: 'ash.extensions', key: 'detailRegistrySource' }, 'Marketplace ({0})', registry)
-				: localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace');
+				: undefined;
 		case 'user':
 			return localize({ bundle: 'ash.extensions', key: 'detailUserSource' }, 'User');
 		case 'directory':
@@ -38,7 +38,10 @@ function releaseFacts(source: ReleaseSource, release: Release): ExtensionDetailF
 	const author = release.author?.trim();
 	const developer = source === 'offline' && release.developer ? { name: release.developer.name } :
 		release.developer ?? (author ? { name: author, verified: source === ExtensionsInputSource.BuiltIn } : undefined);
-	return { developer, identifier, version: release.version, updated: release.updatedAt, source: sourceLabel(source, registry) };
+	return {
+		developer, identifier, version: release.version, updated: release.updatedAt, source: sourceLabel(source, registry),
+		archiveSizeBytes: release.archiveSizeBytes,
+	};
 }
 
 export function packageFacts(source: ExtensionsInputSource | 'offline', release: Release & {
@@ -59,6 +62,7 @@ export function skillFacts(skill: SkillDescriptor, owner?: SkillPackageRelease):
 	const release = {
 		author, developer: !author || owner?.developer?.name === author ? owner?.developer : undefined,
 		version: skill.metadata?.version || owner?.version, updatedAt: skill.metadata?.['updated-at'] || owner?.updatedAt,
+		archiveSizeBytes: owner?.archiveSizeBytes,
 	};
 	const { name } = skill.id;
 	switch (skill.sourceKind) {
@@ -67,7 +71,7 @@ export function skillFacts(skill: SkillDescriptor, owner?: SkillPackageRelease):
 		case 'plugin':
 		case 'extensions': {
 			const source = skill.sourceKind === 'plugin' ? ExtensionsInputSource.Local : ExtensionsInputSource.Registry;
-			const facts = releaseFacts(source, { ...release, id: skill.package?.id ?? name });
+			const facts = releaseFacts(owner?.offline ? 'offline' : source, { ...release, id: skill.package?.id ?? name });
 			// A delayed registry response must not briefly label a verified author as Community.
 			if (skill.package && !owner && author && source === ExtensionsInputSource.Registry) {
 				return { ...facts, developer: { name: author } };

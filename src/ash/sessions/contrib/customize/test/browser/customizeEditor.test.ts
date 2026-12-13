@@ -491,6 +491,8 @@ suite('Customize page', () => {
 			const info = root.locator('.extension-detail-info');
 			const developer = info.locator('.extension-info-developer');
 			await expect(developer.locator(':scope > span')).toHaveText(['Orion', locale === 'en' ? 'Community' : '社区']);
+			await expect(info.getByText('2.00KB', { exact: true })).toBeVisible();
+			await expect(info.getByText(locale === 'en' ? 'Marketplace (other)' : '扩展市场（other）', { exact: true })).toBeVisible();
 			await expect(info.locator('dd').nth(1)).toHaveText('ash.github');
 			await expect(info.locator('.extension-info-verified')).toHaveCount(0);
 			const badge = developer.locator('.extension-info-community');
@@ -537,7 +539,9 @@ suite('Customize page', () => {
 			await expect(info.locator('dd').nth(1)).toHaveText('ash.chatgpt-web');
 			await expect(info).not.toContainText('@ash');
 			await expect(info.locator('dd').nth(4)).toHaveText('2026-12-12');
-			await expect(info.locator('dd').last()).toHaveText(locale === 'en' ? 'Marketplace' : '扩展市场');
+			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Package size' : '包大小');
+			await expect(info.locator('dd').last()).toHaveText('34.25KB');
+			await expect(info.getByText(locale === 'en' ? 'Source' : '来源', { exact: true })).toHaveCount(0);
 			await expect(info.getByText(locale === 'en' ? 'License' : '许可证', { exact: true })).toHaveCount(0);
 			await expect(info.getByText('MIT', { exact: true })).toHaveCount(0);
 			const bounds = (await body.boundingBox())!;
@@ -706,7 +710,8 @@ suite('Customize page', () => {
 		const info = root.locator('.extension-detail-info');
 		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
 		await expect(info.locator('dd').nth(1)).toHaveText('ash.github');
-		await expect(info.getByText('Marketplace', { exact: true })).toBeVisible();
+		await expect(info.getByText('Marketplace', { exact: true })).toHaveCount(0);
+		await expect(info.getByText('512B', { exact: true })).toBeVisible();
 		await expect(root.getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
 		await item('Discover').click();
 		const discover = root.getByRole('tabpanel', { name: 'Plugins' });
@@ -865,7 +870,7 @@ suite('Customize page', () => {
 		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
 		const info = details.getByRole('complementary');
 		await expect(info.locator('dt').filter({ hasText: 'Last updated' })).toHaveCount(0);
-		await expect(info.locator('dd').filter({ hasText: 'Marketplace' })).toHaveCount(1);
+		await expect(info.locator('dt').filter({ hasText: /^(Source|Package size)$/ })).toHaveCount(0);
 		await expect(details).toContainText('Team library');
 		await expect(card.locator('.extension-connector-account')).toHaveText('Pending sign-in');
 		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();

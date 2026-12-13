@@ -504,6 +504,7 @@ impl ExtensionSource for Registry {
             localized_overviews: None,
             developer: None,
             updated_at: None,
+            archive_size_bytes: None,
             package: payload.package,
             package_type: "plugin".into(),
             display_name: "GitHub".into(),

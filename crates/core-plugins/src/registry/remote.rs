@@ -272,7 +272,7 @@ pub(crate) struct RemotePackageTarget {
     icon: Option<IconTarget>,
     name: TargetName,
     package: PackageRef,
-    signed_length: u64,
+    pub(super) signed_length: u64,
     archive_sha256: [u8; 32],
     download: RemotePluginArchiveDownload,
     pub(super) stats: PackageFileStats,

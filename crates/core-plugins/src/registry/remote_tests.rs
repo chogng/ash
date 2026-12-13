@@ -225,6 +225,7 @@ fn signed_registry_verifies_archives_before_install_and_update() {
     let archive = STANDARD
         .decode(fixture["archive_base64"].as_str().unwrap())
         .unwrap();
+    let archive_size = archive.len() as u64;
     let files = fixture["files"].as_object().unwrap().clone();
     let root = serde_json::to_vec(&files["/metadata/1.root.json"]).unwrap();
     let fetches = Arc::new(AtomicUsize::new(0));
@@ -280,6 +281,14 @@ fn signed_registry_verifies_archives_before_install_and_update() {
     )])
     .unwrap();
     let manager = ExtensionPackageManager::open(temp.path().join("manager"), sources).unwrap();
+    let details = manager
+        .get(crate::GetPackageRequest {
+            force_refresh: false,
+            package_id: "ash.review@test".into(),
+            version: Some("1.0.0".into()),
+        })
+        .unwrap();
+    assert_eq!(details.archive_size_bytes, Some(archive_size));
     let install = |version: &str| {
         manager.install(InstallPackageRequest {
             package_id: "ash.review@test".into(),

@@ -87,7 +87,7 @@ test('Managed skills read developer verification only from their own active pack
 				case 'extensions/get':
 					assert.deepEqual(params, { packageId: id, version: pkg.version });
 					if (!online) { throw new Error('Offline'); }
-					return { package: { ...pkg, digest }, developer, updatedAt: '2026-12-12' };
+					return { package: { ...pkg, digest }, developer, updatedAt: '2026-12-12', archiveSizeBytes: 2048 };
 				case 'plugin/list': return {
 					packages: [
 						{ id: 'team/docs', effective: false, version: '0.8.0' },
@@ -102,7 +102,7 @@ test('Managed skills read developer verification only from their own active pack
 	assert.deepEqual(calls, ['config/read', 'skills/list']);
 	assert.deepEqual(catalog.skills.map(entry => entry.package?.id), [id, 'team/docs', undefined, undefined, undefined]);
 	const [marketplace, local] = catalog.skills;
-	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12' });
+	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12', archiveSizeBytes: 2048 });
 	assert.deepEqual(await local.package?.loadRelease(), { developer: { name: 'Ash', verified: false }, version: '0.9.0', updatedAt: undefined });
 	digest = 'replacement';
 	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version });

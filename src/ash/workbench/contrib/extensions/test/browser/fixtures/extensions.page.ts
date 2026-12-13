@@ -352,7 +352,7 @@ const api: IExtensionManagementApi = {
 		return {
 			...details, package: { ...details.package, version: params.version ?? '2.0.0' },
 			...(uninstalled && details === extensionDetails ? {
-				source: 'official' as const, developer: { name: 'Fixture author', verified: true }, updatedAt: '2026-12-12',
+				source: 'official' as const, developer: { name: 'Fixture author', verified: true }, updatedAt: '2026-12-12', archiveSizeBytes: 1572864,
 			} : {}),
 		};
 	},

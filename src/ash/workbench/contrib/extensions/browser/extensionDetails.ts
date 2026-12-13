@@ -22,6 +22,7 @@ export interface ExtensionDetailFacts {
 	readonly version?: string;
 	readonly windows?: readonly ExtensionUiTarget[];
 	readonly updated?: string;
+	readonly archiveSizeBytes?: number;
 	readonly source?: string;
 	readonly compatibility?: string;
 }

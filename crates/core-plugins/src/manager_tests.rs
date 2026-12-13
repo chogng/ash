@@ -885,6 +885,7 @@ impl ExtensionSource for FakeRegistry {
             localized_overviews: None,
             developer: None,
             updated_at: None,
+            archive_size_bytes: None,
             ui_targets: None,
             package: payload.package.clone(),
             package_type: "skill".into(),

@@ -112,6 +112,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
         serde_json::json!({"name": "Example", "verified": false})
     );
     assert_eq!(details["result"]["updatedAt"], "2026-12-12");
+    assert_eq!(details["result"]["archiveSizeBytes"], 35_077);
     assert_eq!(
         details["result"]["localizedOverviews"]["en"],
         "Find examples in the documentation."
@@ -296,6 +297,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
             )])),
             developer: Some(ash_core_plugins::PackageDeveloper { name: "Example".into(), verified: false }),
             updated_at: Some("2026-12-12".into()),
+            archive_size_bytes: Some(35_077),
             localized_overviews: Some(std::collections::BTreeMap::from([(
                 "en".into(),
                 "Find examples in the documentation.".into(),

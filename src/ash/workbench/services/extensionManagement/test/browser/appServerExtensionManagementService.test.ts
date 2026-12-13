@@ -43,7 +43,7 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 	let authority = { instanceId: 'extensionManagement-runtime-1', generation: 1 };
 	const summary = { id: 'example/docs', version: '1.0.0', packageType: 'mcp', displayName: 'Docs', description: 'Documentation search.', uiTargets: ['ide' as const, 'agents' as const] };
 	const packageReference = { id: summary.id, version: summary.version, digest: `sha256:${'a'.repeat(64)}` };
-	const details = { package: packageReference, packageType: summary.packageType, displayName: summary.displayName, description: summary.description, license: 'MIT', source: 'thirdParty' as const, developer: { name: 'Example', verified: false }, updatedAt: '2026-12-12', upstream: null, capabilities: [], uiTargets: summary.uiTargets };
+	const details = { package: packageReference, packageType: summary.packageType, displayName: summary.displayName, description: summary.description, license: 'MIT', source: 'thirdParty' as const, developer: { name: 'Example', verified: false }, updatedAt: '2026-12-12', archiveSizeBytes: 8192, upstream: null, capabilities: [], uiTargets: summary.uiTargets };
 	const extension = { ...summary, id: 'example/editor@ash', packageType: 'editor' };
 	const detailRequests: string[] = [];
 	const installed = { installationId: 'installed-1', package: packageReference, state: 'installed' as const, capabilities: [] };

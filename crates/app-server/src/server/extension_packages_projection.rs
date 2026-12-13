@@ -81,6 +81,7 @@ pub(super) fn package_details(value: PackageDetails) -> ExtensionsPackageDetails
             verified: developer.verified,
         }),
         updated_at: value.updated_at,
+        archive_size_bytes: value.archive_size_bytes,
         license: value.license,
         source: package_source(value.source),
         upstream: value.upstream.map(upstream_reference),

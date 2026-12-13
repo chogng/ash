@@ -125,6 +125,9 @@ pub struct PackageDetails {
     pub developer: Option<PackageDeveloper>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<String>,
+    /// Signed ZIP length, excluding separately provisioned runtimes and dependencies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_size_bytes: Option<u64>,
     pub package: PackageRef,
     pub package_type: String,
     pub display_name: String,

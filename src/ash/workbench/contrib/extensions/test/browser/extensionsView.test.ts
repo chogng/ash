@@ -885,6 +885,8 @@ suite('extensions browser component', () => {
 		await expect(editor.locator('.extension-detail-header')).toContainText('Sample editor extension');
 		await expect(editor.locator('.extension-detail-attribution .extension-info-developer > span')).toHaveText(['Fixture author', 'Verified']);
 		await expect(editor.locator('.extension-detail-info')).toContainText('2026-12-12');
+		await expect(editor.locator('.extension-detail-info')).toContainText('1.50MB');
+		await expect(editor.locator('.extension-detail-info dt')).not.toContainText(['Source']);
 		await expect(editor.locator('.extension-detail-icon img')).toBeHidden();
 		await expect(editor.locator('.extension-detail-icon img')).not.toHaveAttribute('src');
 		await expect(editor.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();

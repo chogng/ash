@@ -247,6 +247,7 @@
     "detailInstallation": "安装",
     "detailIdentifier": "标识符",
     "detailVersion": "版本",
+    "detailPackageSize": "包大小",
     "detailSource": "来源",
     "detailUserSource": "用户",
     "detailWorkspaceSource": "工作区",

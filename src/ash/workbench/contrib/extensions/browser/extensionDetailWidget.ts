@@ -27,6 +27,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { EditorInput } from '../../../common/editor/editorInput.js';
 import { extensionUiTargetsLabel } from '../../../../platform/extensionManagement/common/extensionNls.js';
+import { ByteSize } from '../../../../platform/files/common/files.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IMarkdownRendererService } from '../../../../platform/markdown/browser/markdownRenderer.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
@@ -564,6 +565,9 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		if (this.standalone) { row(identity, localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), facts?.license); }
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailUpdateDate' }, 'Last updated'), facts?.updated);
+		if (facts?.archiveSizeBytes !== undefined) {
+			row(identity, localize({ bundle: 'ash.extensions', key: 'detailPackageSize' }, 'Package size'), ByteSize.formatSize(facts.archiveSizeBytes));
+		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), facts?.source);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailCompatibility' }, 'Compatibility'), facts?.compatibility);
 		const labeledSections: ExtensionDetailSection[] = [];

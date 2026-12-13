@@ -187,6 +187,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 			...(details.localizedOverviews && { overview: localizedText(details.localizedOverviews) }),
 			...(details.developer && { developer: details.developer }),
 			...(details.updatedAt && { updatedAt: details.updatedAt }),
+			...(details.archiveSizeBytes !== undefined && { archiveSizeBytes: details.archiveSizeBytes }),
 			license: details.license, source: details.source, upstream: details.upstream,
 			capabilities: details.capabilities,
 			...(details.uiTargets ? { uiTargets: uiTargets(details.uiTargets) } : {}),

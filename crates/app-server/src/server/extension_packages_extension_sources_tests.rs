@@ -485,6 +485,7 @@ impl ExtensionSource for Registry {
             localized_overviews: None,
             developer: None,
             updated_at: None,
+            archive_size_bytes: None,
             ui_targets: None,
             package,
             package_type: "editor".into(),

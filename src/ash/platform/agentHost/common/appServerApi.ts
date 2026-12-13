@@ -97,6 +97,7 @@ export interface SkillReference {
 }
 
 export interface SkillPackageRelease extends ExtensionReleaseMetadata {
+	readonly offline?: boolean;
 	readonly version: string;
 }
 
