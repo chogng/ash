@@ -679,6 +679,26 @@ suite('sessions browser component', () => {
 		await expect(band).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	});
 
+	test('API Keys opens its settings page from Accounts', async () => {
+		const { page } = browserTests;
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'API Keys', exact: true }).click();
+		const settings = page.getByRole('region', { name: 'Settings', exact: true });
+		await expect(settings.getByRole('heading', { name: 'API Keys', level: 1 })).toBeVisible();
+		await expect(settings.locator('[data-settings-tree-item-id^="models.subscriptions."]')).toHaveCount(0);
+		const add = page.getByRole('button', { name: 'New provider', exact: true });
+		await add.click();
+		const dialog = page.locator('.ash-settings-form-dialog[open]');
+		await expect(dialog.getByRole('button', { name: 'Test connection' })).toBeDisabled();
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(add).toBeFocused();
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Models', exact: true }).click();
+		await expect(add).toHaveCount(0);
+		await expect(settings.locator('[data-settings-tree-item-id^="models.subscriptions."]')).toHaveCount(0);
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Subscriptions', exact: true }).click();
+		await expect(settings.getByRole('heading', { name: 'Subscriptions', level: 1 })).toBeVisible();
+	});
+
 	test('account menu keeps a single highlight when switching between pointer and keyboard', async () => {
 		const { page } = browserTests;
 		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
@@ -694,6 +714,9 @@ suite('sessions browser component', () => {
 		await dock.hover();
 		await expect(dock).toBeFocused();
 		expect(await highlighted()).toEqual(['Customize Sidebar…']);
+		await page.keyboard.press('ArrowUp');
+		await expect(menu.getByRole('menuitem', { name: 'API Keys', exact: true })).toBeFocused();
+		expect(await highlighted()).toEqual(['API Keys']);
 		await page.keyboard.press('ArrowUp');
 		await expect(menu.getByRole('menuitem', { name: 'Account', exact: true })).toBeFocused();
 		expect(await highlighted()).toEqual(['Account']);
@@ -1863,7 +1886,7 @@ suite('sessions browser component', () => {
 			}
 			for (const [section, categories] of [
 				['Basics', ['General', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
-				['Assistant', ['Models', 'Agents']],
+				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],
 			] as const) {

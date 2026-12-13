@@ -4,7 +4,7 @@ import { Emitter, type Event } from '../../../../base/common/event.js';
 import { canceled } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { IAgentModelsService, type CustomModelProvider, type ModelProviderConnectionDraft, type ModelProviderConnectionTestResult, type ModelProviderTestResult } from '../../../../platform/models/common/agentModels.js';
+import { IAgentModelsService, type CustomModelProvider, type ModelProviderConnectionTest, type ModelProviderConnectionTestResult, type ModelProviderTestResult } from '../../../../platform/models/common/agentModels.js';
 import type { ModelPreferencesUpdate } from '../../../../platform/models/common/agentModels.js';
 import type { ApprovalReviewModelSelection } from '../../../../platform/models/common/agentModels.js';
 import { IAppServerApi } from '../../../../platform/agentHost/common/appServerApi.js';
@@ -28,7 +28,7 @@ export interface ILanguageModelsService {
 	listModelCatalog(): Promise<readonly ModelCatalogEntry[]>;
 	listCustomModelProviders(): Promise<readonly CustomModelProvider[]>;
 	saveCustomModelProvider(provider: CustomModelProvider): Promise<void>;
-	testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult>;
+	testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult>;
 	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
 	listModelProviders(): Promise<readonly ModelProviderCredentialStatus[]>;
 	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
@@ -216,8 +216,8 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		await this.refreshModels();
 	}
 
-	public testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult> {
-		return this.modelApi.testProviderConnection(draft);
+	public testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult> {
+		return this.modelApi.testProviderConnection(target);
 	}
 
 	public async testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult> {

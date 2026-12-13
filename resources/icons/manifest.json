@@ -1578,6 +1578,14 @@
       "rendering": "symbolic"
     },
     {
+      "id": "key",
+      "files": {
+        "16": "16/key.svg",
+        "20": "20/key.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "keyboard-tab",
       "files": {
         "16": "16/keyboard-tab.svg",

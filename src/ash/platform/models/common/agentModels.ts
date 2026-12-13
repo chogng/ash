@@ -192,6 +192,8 @@ export interface ModelProviderConnectionDraft {
 	readonly apiKey: string;
 }
 
+export type ModelProviderConnectionTest = ModelProviderConnectionDraft | Pick<ModelProviderCredentialStatus, 'connection' | 'provider'>;
+
 export interface ModelPreferencesUpdate {
 	readonly acceleration?: string | null;
 	readonly ultra?: boolean;
@@ -256,7 +258,7 @@ export interface IAgentModelsService {
 	listCustomProviders(): Promise<readonly CustomModelProvider[]>;
 	saveCustomProvider(provider: CustomModelProvider): Promise<void>;
 	removeCustomProvider(connection: string): Promise<void>;
-	testProviderConnection(draft: ModelProviderConnectionDraft): Promise<ModelProviderConnectionTestResult>;
+	testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult>;
 	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
 	listModels(): Promise<AgentModelCatalog>;
 	listProviders(): Promise<AgentModelProviders>;

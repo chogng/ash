@@ -35,6 +35,23 @@ test('Credential operations preserve storage failures as domain errors and trans
 	}
 });
 
+test('Saved connection tests use configured endpoints and server-side credentials', async () => {
+	const probes: ProviderProbeParams[] = [];
+	const configured = { connection: 'custom-1', provider: 'custom-1', baseUrl: 'https://example.invalid/v1' };
+	const api = createAppServerAgentModelsService({
+		async request(definition: { method: string; }, params: ProviderProbeParams): Promise<unknown> {
+			if (definition.method === 'config/read') return { connections: { 'custom-1': configured } };
+			assert.equal(definition.method, 'provider/probe');
+			probes.push(params);
+			return { type: 'models', models: ['fixture-model'] };
+		},
+	} as unknown as AppServerProtocolClient);
+	const builtin = { connection: 'anthropic-api', provider: 'anthropic' };
+	await api.testProviderConnection(builtin);
+	await api.testProviderConnection({ connection: 'custom-1', provider: 'custom-1' });
+	assert.deepEqual(probes, [builtin, configured].map(config => ({ config, apiKey: null, model: null })));
+});
+
 test('Draft connection tests send the selected protocol and ephemeral key without configuring a provider', async () => {
 	const probes: ProviderProbeParams[] = [];
 	const failure = { type: 'failed', message: 'Authentication failed' } as const;

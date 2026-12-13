@@ -31,7 +31,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		services.registerInstance(IContextKeyService, contextKeys);
 		const menus = new MenuService(commands, contextKeys);
 		const invoked: string[] = [];
-		const expectedCommands = [OpenSettingsCommandId, 'workbench.action.manageAccounts', 'sessions.customizeSidebar', OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID];
+		const expectedCommands = [OpenSettingsCommandId, 'workbench.action.manageAccounts', 'sessions.manage.api-keys', 'sessions.customizeSidebar', OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID];
 		for (const id of expectedCommands) {
 			resources.add(CommandsRegistry.register(id, () => { invoked.push(id); }));
 		}
@@ -53,9 +53,10 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		const menu = services.createInstance(SessionsAccountMenu);
 		menu.show(anchor);
 		assert.deepEqual(actions.map(action => action.label), locale === 'zh-CN'
-			? ['设置', '账号', '自定义侧边栏…', '打开 IDE', '快捷键']
-			: ['Settings', 'Account', 'Customize Sidebar…', 'Open IDE', 'Shortcuts']);
+			? ['设置', '账号', 'API 密钥', '自定义侧边栏…', '打开 IDE', '快捷键']
+			: ['Settings', 'Account', 'API Keys', 'Customize Sidebar…', 'Open IDE', 'Shortcuts']);
 		assert.ok(actions.every(action => action.enabled));
+		assert.equal(actions[2].icon, Lxicon.key);
 		assert.equal(actions.at(-1)?.icon, Lxicon.recordKeys);
 		assert.match(localize('sessions.activity.help', ''), locale === 'zh-CN' ? /保留 Agent 窗口及其中未发送的草稿/u : /keeping the Agents window and its unsent drafts open/u);
 		assert.match(localize('sessions.activity.help', ''), locale === 'zh-CN' ? /关闭最后一个标签页会收起侧面板/u : /Closing the last tab closes the side panel/u);

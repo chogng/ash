@@ -437,7 +437,8 @@
     "mic-part-stem": "E1B6",
     "projects-part-tray": "E1B7",
     "projects-part-middle": "E1B8",
-    "projects-part-top": "E1B9"
+    "projects-part-top": "E1B9",
+    "key": "E1BA"
   },
   "sources": {
     "16": {
@@ -638,6 +639,7 @@
       "kanban-filled": "dddd657f59b12a70d72c8e422bbb2b0c419c79b8668e68bf86d22471e076a74a",
       "kanban": "307e68aa2c397dc5c8266f1ea2a8580e1ed9d6ad5a774c81651cf7fc44fa017d",
       "kebab-vertical": "3406c85d1c928683ae6f4140cc891fb24ae9e12cd959f67098b5efee5efdfd4f",
+      "key": "af5285dc5acbd2d1bc0571871c482372f015ea233d7ced55bb51a72446defb1b",
       "keyboard-tab": "de33482d3f27e9f5ee44da3afbc6d375ad2b0039170f10303046bed224f93b6f",
       "language-server": "93e7940f2a542062b411e96470ec3355f684a034ebf530804ffa42ac55a3a9dd",
       "layers": "209feb6e734fe308b341f90a2b88050a761cb72838bf945b158dbbed9baa5928",
@@ -1022,6 +1024,7 @@
       "kanban-filled": "b04a409e0c9a3f5ae37dd164f07c463810f3cd217a10b1165aa98c4ab875ed9f",
       "kanban": "a63419196dec1cdac832a2d463fc26ffae0c3f0b73aae8053d91cfd8853faef1",
       "kebab-vertical": "b5e188b48a253c9fee7aa653ecd3e3b0ae00af0ef8caac31a3ce9a95251e979e",
+      "key": "ded5d10419c7a678f9c1f367dbed9dd0038eba94fa0e990ba693af2986e5207d",
       "keyboard-tab": "d338b6aec918d06322730c2ff6c738937b180400556e479b11a61d0445147e43",
       "language-server": "16f73c91b6e5892bed122757c343ea26644eb6d4fc9996a1edfdd503fb8e7c7b",
       "layers": "95e778a064a3cc51feb7d5b92b72d847ac539b7e338718b5edcd958a205f7fbc",

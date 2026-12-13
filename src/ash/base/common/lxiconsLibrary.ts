@@ -201,6 +201,7 @@ export const lxiconsLibrary = {
 	kanban: registerLxicon("kanban", 0xe198),
 	kanbanFilled: registerLxicon("kanban-filled", 0xe197),
 	kebabVertical: registerLxicon("kebab-vertical", 0xe097),
+	key: registerLxicon("key", 0xe1ba),
 	keyboardTab: registerLxicon("keyboard-tab", 0xe098),
 	languageServer: registerLxicon("language-server", 0xe13c),
 	layers: registerLxicon("layers", 0xe1a3),

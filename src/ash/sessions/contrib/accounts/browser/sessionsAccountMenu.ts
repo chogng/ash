@@ -51,20 +51,27 @@ MenusRegistry.appendMenuItems([
 	{
 		id: Menus.AccountMenu, item: {
 			order: 2, command: {
-				id: 'sessions.customizeSidebar', get title() { return localize('sessions.sidebar.customize', 'Customize Sidebar…'); }, icon: Lxicon.layoutSidebarLeft,
+				id: 'sessions.manage.api-keys', get title() { return localize('sessions.settings.apiKeys', 'API Keys'); }, icon: Lxicon.key,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
 			order: 3, command: {
-				id: OPEN_ASH_WINDOW_COMMAND_ID, get title() { return localize('sessions.menu.openIde', 'Open IDE'); }, icon: Lxicon.code,
+				id: 'sessions.customizeSidebar', get title() { return localize('sessions.sidebar.customize', 'Customize Sidebar…'); }, icon: Lxicon.layoutSidebarLeft,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
 			order: 4, command: {
+				id: OPEN_ASH_WINDOW_COMMAND_ID, get title() { return localize('sessions.menu.openIde', 'Open IDE'); }, icon: Lxicon.code,
+			}
+		}
+	},
+	{
+		id: Menus.AccountMenu, item: {
+			order: 5, command: {
 				id: OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID, get title() { return localize('sessions.accountMenu.shortcuts', 'Shortcuts'); }, icon: Lxicon.recordKeys,
 			}
 		}

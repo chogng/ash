@@ -18,10 +18,11 @@ import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type Cod
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
-import { LanguageModelSettings, type ModelSubscriptionSettings } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
+import { ISecretStorageStatusService, secretStorageStateMessage } from '../../../../platform/secrets/common/secrets.js';
+import { LanguageModelSettings, ModelProviderForm, providerSecretField } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
 import { getModelSettingsProviderId } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
-import { IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
+import { type CustomModelProvider, IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
@@ -164,6 +165,7 @@ const settingsVisibleContext = 'sessionsSettingsVisible';
 const storageSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
+const apiKeysTitle = () => localize('sessions.settings.apiKeys', 'API Keys');
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
 const toolCatalogTitle = () => localize({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
 const computerUseTitle = () => localize('sessions.settings.computerUse', 'Computer Use');
@@ -240,6 +242,7 @@ registerEditorPane({
 });
 
 const sessionSettingsActions = [
+	['api-keys', apiKeysTitle],
 	['keyboard-shortcuts', keyboardShortcutsSettingsTitle],
 	['archived-chats', archivedChatsSettingsTitle],
 	['dictation', () => localize('sessions.settings.voice', 'Voice')],
@@ -329,7 +332,7 @@ export class SessionsPreferences extends Disposable {
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
-						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle()) + '\n\n'
+						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle(), apiKeysTitle(), subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'Use Notifications to control reminders for successful automation runs. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -619,9 +622,8 @@ export class SessionsPreferences extends Disposable {
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
 			const target = id === 'chat-appearance' ? 'appearance'
-				: id === 'chat-usage' ? MODELS_SETTINGS_SECTION
-					: id === 'account' ? connectionCategory
-						: id === 'execution-permissions' || id === 'agent-tools' ? 'environment' : id;
+				: id === 'account' ? connectionCategory
+					: id === 'execution-permissions' || id === 'agent-tools' ? 'environment' : id;
 			const index = categories.findIndex(category => category.id === target);
 			return index >= 0 ? index : categories.findIndex(category => category.id === 'general');
 		};
@@ -946,6 +948,8 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.assistant', 'Assistant'),
 			categories: [
 				{ id: MODELS_SETTINGS_SECTION, title: modelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
+				{ id: 'api-keys', title: apiKeysTitle(), icon: Lxicon.key, settings: [] },
+				{ id: 'chat-usage', title: subscriptionsTitle(), icon: Lxicon.chart, settings: [] },
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
 				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [] },
 				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [] },
@@ -2120,7 +2124,8 @@ interface AccountOperation {
 }
 
 const accountConnectionsTitle = () => localize('sessions.account.connectionsTitle', 'Service accounts');
-const accountHelp = () => localize('sessions.account.help', 'Use Tab to reach Connect or Disconnect beside an account. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Manage model subscriptions and view their usage in Models.');
+const subscriptionsTitle = () => localize('models.connections.subscriptions', 'Subscriptions');
+const accountHelp = () => localize('sessions.account.help', 'Use Tab to reach Connect or Disconnect beside an account. Connect starts sign-in in the browser. During sign-in, Cancel stops that attempt. Disconnect signs out only the selected account. External client accounts are read-only. Manage model subscriptions and view usage in Subscriptions.');
 const usageKeywords = () => [localize('chat.usage.title', 'Usage'), localize('chat.status.subscriptionQuota', 'Subscription quota'), 'usage', 'quota'];
 
 function accountAction(entry: AccountEntry, operation: AccountOperation | undefined, run: () => Promise<void>, subscription = false): Extract<ManagementFormField, { kind: 'action'; }> {
@@ -2183,7 +2188,7 @@ class AccountSettings extends Disposable {
 	private readonly primaryAccounts = new Map<string, string>();
 	private readonly earlyCompletions = new Map<string, AccountLoginCompletion>();
 	private entries: readonly AccountEntry[] = [];
-	private readonly visibleSections = new Set<'connections' | 'models'>();
+	private readonly visibleSections = new Set<'connections' | 'subscriptions'>();
 	private message = '';
 
 	constructor(
@@ -2232,12 +2237,12 @@ class AccountSettings extends Disposable {
 		});
 	}
 
-	public createSubscriptionSection(): ModelSubscriptionSettings {
-		return {
+	public createSubscriptionSection(): SettingsCompositionModel {
+		return Object.assign(toDisposable(() => this.setVisible('subscriptions', false)), {
 			onDidChange: this.onDidChange,
-			getItems: provider => this.getSubscriptionItems(provider),
-			setVisible: visible => this.setVisible('models', visible),
-		};
+			getItems: () => this.getSubscriptionItems(),
+			setVisible: (visible: boolean) => this.setVisible('subscriptions', visible),
+		});
 	}
 
 	private getConnectionItems(): readonly SettingsCompositionItem[] {
@@ -2257,17 +2262,25 @@ class AccountSettings extends Disposable {
 		}];
 	}
 
-	private getSubscriptionItems(provider: string | undefined): ReturnType<ModelSubscriptionSettings['getItems']> {
-		// Keep subscription forms in the projection when a provider tab hides them.
+	private getSubscriptionItems(): readonly SettingsCompositionItem[] {
 		const providers = new Set(this.entries.flatMap(entry => entry.modelProvider ? [entry.modelProvider] : []));
 		const settings = this;
+		if (!providers.size || this.message) {
+			return [{
+				kind: 'form', transient: true, model: {
+					categoryId: 'chat-usage', itemId: 'sessions.subscriptions.status', groupId: null, hideInnerTitle: true,
+					title: subscriptionsTitle(), description: '', help: accountHelp(),
+					get fields() { return [{ kind: 'status' as const, id: 'state', text: settings.message || localize('models.connections.none', 'No subscription accounts connected.') }]; },
+				}
+			}];
+		}
 		return [...providers].map(id => {
 			const current = () => settings.reusableSubscription(id) ?? settings.subscriptionCandidates(id)[0];
 			const title = () => id === 'kimi' ? 'Kimi' : current()?.title ?? '';
 			return {
-				kind: 'form', transient: true, visible: provider === undefined || provider === id,
+				kind: 'form', transient: true,
 				model: {
-					itemId: `models.subscriptions.${encodeURIComponent(id)}`, categoryId: MODELS_SETTINGS_SECTION, groupId: null, hideInnerTitle: true, description: '',
+					itemId: `models.subscriptions.${encodeURIComponent(id)}`, categoryId: 'chat-usage', groupId: null, hideInnerTitle: true, description: '',
 					get title() { return title(); },
 					get keywords() {
 						const sources = settings.entries.filter(entry => entry.modelProvider === id);
@@ -2365,12 +2378,12 @@ class AccountSettings extends Disposable {
 
 	private get visible(): boolean { return this.visibleSections.size > 0; }
 
-	private setVisible(section: 'connections' | 'models', visible: boolean): void {
+	private setVisible(section: 'connections' | 'subscriptions', visible: boolean): void {
 		if (this.visibleSections.has(section) === visible) return;
 		if (visible) {
 			const wasVisible = this.visible;
 			this.visibleSections.add(section);
-			if (!wasVisible || section === 'models') void this.load();
+			if (!wasVisible || section === 'subscriptions') void this.load();
 		} else {
 			this.visibleSections.delete(section);
 			if (!this.visible) this.request.clear();
@@ -2494,7 +2507,7 @@ class AccountSettings extends Disposable {
 			for (const [id] of this.rows) { if (!ids.has(id)) { this.rows.deleteAndDispose(id); } }
 			this.message = '';
 			this.publish();
-			if (!this.visibleSections.has('models')) return;
+			if (!this.visibleSections.has('subscriptions')) return;
 			await Promise.all(this.entries.map(async entry => {
 				if (!entry.modelProvider || entry.status !== 'ready') return;
 				const external = this.reusableSubscription(entry.modelProvider);
@@ -2508,7 +2521,7 @@ class AccountSettings extends Disposable {
 					entry.quota = formatSubscriptionQuota(quota, (label, description, detail) => [label, description, detail].filter(Boolean).join(' · ')).join('\n');
 				} catch {
 					if (!active() || external) return;
-					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Models settings to retry.');
+					entry.quota = localize('sessions.account.quotaFailed', 'Could not load usage. Reopen Subscriptions to retry.');
 				}
 				this.publish();
 			}));
@@ -2528,10 +2541,200 @@ registerSettingsSection({
 });
 
 registerSettingsSection({
+	id: 'sessions.subscriptions', categoryId: 'chat-usage', ...sessionForm,
+	createModel: instantiation => instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createSubscriptionSection()),
+});
+
+class ApiKeySettings extends Disposable implements SettingsCompositionModel {
+	private readonly changed = this._register(new Emitter<void>());
+	readonly onDidChange = this.changed.event;
+	private readonly tests = new Map<string, { busy: boolean; text: string; error: boolean; }>();
+	private visible = false;
+	private version = 0;
+	private fields = new Map<string, ManagementFormField>([
+		['loading', { kind: 'status', id: 'loading', text: localize('sessions.settings.apiLoading', 'Loading API keys…') }],
+	]);
+
+	getItems(): readonly SettingsCompositionItem[] {
+		const help = localize('sessions.settings.apiKeysHelp', 'Keys save when the field loses focus. Clear a field to remove its key. Use Edit or Delete to manage custom providers.');
+		const settings = this;
+		return [{
+			kind: 'form', editorToolbar: true,
+			model: {
+				categoryId: 'api-keys', itemId: 'api-keys.providers', groupId: null, title: apiKeysTitle(),
+				description: help, help, hideInnerTitle: true, showDescription: true, fields: [{
+					id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'),
+					enabled: true, hasPopup: 'dialog', run: () => this.providerDialog(),
+				}],
+			},
+			children: Array.from(this.fields, ([id, field]) => ({
+				kind: 'form', transient: true, model: {
+					categoryId: 'api-keys', itemId: 'api-keys.' + id, groupId: null, hideInnerTitle: true,
+					title: field.kind === 'secret' ? field.label : apiKeysTitle(), description: '', help,
+					get fields() { return settings.rowFields(id); },
+				},
+			})),
+		}];
+	}
+
+	constructor(
+		private readonly openFormDialog: SettingsSectionContext['openFormDialog'],
+		@IDialogService private readonly dialogs: IDialogService,
+		@ILanguageModelsService private readonly models: ILanguageModelsService,
+		@ISecretStorageStatusService private readonly storage: ISecretStorageStatusService,
+		@INotificationService private readonly notifications: INotificationService,
+	) {
+		super();
+		this._register(models.onDidChangeModels(() => {
+			if (this.visible) void this.refresh();
+		}));
+	}
+
+	setVisible(visible: boolean): void {
+		if (this.visible === visible) return;
+		this.visible = visible;
+		if (visible) void this.refresh();
+		else { this.version++; this.tests.clear(); }
+	}
+
+	private async providerDialog(provider?: CustomModelProvider): Promise<void> {
+		await this.openFormDialog({
+			createModel: () => new ModelProviderForm(this.models, provider),
+			saveLabel: localize('models.provider.save', 'Save'),
+			cancelLabel: localize('models.provider.cancel', 'Cancel'),
+		});
+		if (this.visible && !this.isDisposed) {
+			if (provider) this.tests.delete('key.' + provider.id);
+			await this.refresh();
+		}
+	}
+
+	private async manageProvider(id: string, action: 'edit' | 'delete'): Promise<void> {
+		const target = this.targets.get(id);
+		if (!target || !target.connection.startsWith('custom-')) return;
+		try {
+			const provider = (await this.models.listCustomModelProviders()).find(item => item.id === target.connection);
+			if (!this.visible || this.isDisposed) return;
+			if (!provider) { await this.refresh(); return; }
+			if (action === 'edit') {
+				await this.providerDialog(provider);
+			} else if ((await this.dialogs.confirm({
+				message: localize('models.provider.deleteConfirm', 'Delete provider {0} and its saved API key?', provider.name),
+				primaryButton: localize('models.provider.deleteProvider', 'Delete provider'), destructive: true,
+			})).confirmed) {
+				await this.models.removeCustomModelProvider(provider.id);
+				if (this.visible && !this.isDisposed) await this.refresh();
+			}
+		} catch (error) {
+			if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		}
+	}
+
+	private rowFields(id: string): readonly ManagementFormField[] {
+		const field = this.fields.get(id);
+		if (!field || field.kind !== 'secret') return field ? [field] : [];
+		const test = this.tests.get(id);
+		const enabled = field.enabled && !test?.busy;
+		const actions: ManagementFormField[] = [];
+		if (this.targets.get(id)?.connection.startsWith('custom-')) {
+			for (const action of ['edit', 'delete'] as const) {
+				actions.push({
+					kind: 'action', id: action, parent: id, commitFields: [id],
+					label: action === 'delete' ? localize('sessions.settings.deleteProvider', 'Delete provider {0}', field.label) : localize('sessions.settings.editProvider', 'Edit provider {0}', field.label),
+					icon: action === 'delete' ? Lxicon.trash : Lxicon.edit, iconOnly: true, tone: 'quiet', hasPopup: 'dialog',
+					enabled, run: () => this.manageProvider(id, action),
+				});
+			}
+		}
+		return [field, {
+			kind: 'action', id: 'test', parent: id, commitFields: [id],
+			label: localize('models.provider.testConnection', 'Test connection'),
+			ariaLabel: localize('sessions.settings.testProvider', 'Test connection to {0}', field.label),
+			enabled, run: () => this.testConnection(id),
+		}, ...actions, { kind: 'status', id: 'result', text: test?.text ?? '', error: test?.error }];
+	}
+
+	private async testConnection(id: string): Promise<void> {
+		const target = this.targets.get(id);
+		if (!target || this.tests.get(id)?.busy) return;
+		const test = { busy: true, text: localize('models.provider.testingConnection', 'Testing connection…'), error: false };
+		this.tests.set(id, test);
+		this.changed.fire();
+		try {
+			const result = await this.models.testProviderConnection(target);
+			test.error = result.type === 'failed';
+			test.text = result.type === 'failed' ? localize('models.provider.connectionFailed', 'Connection test failed. {0}', result.message)
+				: result.modelIds.length ? localize('models.provider.connectionPassed', 'Connection successful. Model list received.')
+					: localize('models.provider.connectionNoModels', 'Connection successful. The endpoint returned no models.');
+		} catch {
+			test.error = true;
+			test.text = localize('sessions.settings.testFailed', 'Could not test the connection. Try again.');
+		}
+		test.busy = false;
+		if (!this.isDisposed && this.tests.get(id) === test) this.changed.fire();
+	}
+
+	private targets = new Map<string, { connection: string; provider: string; }>();
+
+	private async refresh(authorize = false): Promise<void> {
+		const version = ++this.version;
+		const fields: ManagementFormField[] = [];
+		let loaded = false;
+		const targets = new Map<string, { connection: string; provider: string; }>();
+		try {
+			const state = await (authorize ? this.storage.authorizeAccess() : this.storage.readState());
+			if (this.isDisposed || version !== this.version) return;
+			const text = secretStorageStateMessage(state);
+			if (text) fields.push({ kind: 'status', id: 'storage', text });
+			if (state.status === 'available' || state.storageType === 'in-memory') {
+				const providers = await this.models.listModelProviders();
+				for (const provider of providers) {
+					if (provider.access === 'subscription' || provider.apiKeyPolicy === 'unsupported' || provider.connection === 'openai-compatible') continue;
+					const id = 'key.' + provider.connection;
+					targets.set(id, { connection: provider.connection, provider: provider.provider });
+					fields.push({
+						...providerSecretField(this.models, this.notifications, {
+							id: provider.connection, name: provider.displayName, configured: provider.apiKeyConfigured, enabled: true,
+						}),
+						id, label: provider.displayName,
+						onEdit: () => { if (this.tests.delete(id)) this.changed.fire(); },
+					});
+				}
+				loaded = true;
+				if (!fields.some(field => field.kind === 'secret')) {
+					fields.push({ kind: 'status', id: 'empty', text: localize('sessions.settings.noApiConnections', 'No API key providers available.') });
+				}
+			} else if (state.mode === 'encrypted' && (state.status === 'accessDenied' || state.status === 'unavailable')) {
+				fields.push({ kind: 'action', id: 'authorize', label: localize('credentials.storage.authorize', 'Authorize system keyring'), enabled: true, run: () => this.refresh(true) });
+			}
+		} catch (error) {
+			if (isCancellationError(error)) return;
+			fields.push({ kind: 'status', id: 'error', error: true, text: localize('sessions.settings.apiKeysFailed', 'Could not load API key settings. Reopen this page to try again.') });
+		}
+		if (this.isDisposed || version !== this.version) return;
+		// Retain dirty inputs through a failed read. Disabling them also suppresses saves on blur.
+		if (!loaded) {
+			for (const field of this.fields.values()) {
+				if (field.kind === 'secret') fields.push({ ...field, enabled: false });
+			}
+		}
+		this.targets = targets;
+		for (const id of this.tests.keys()) {
+			if (!targets.has(id)) this.tests.delete(id);
+		}
+		this.fields = new Map(fields.map(field => [field.id, field]));
+		this.changed.fire();
+	}
+}
+
+registerSettingsSection({
+	id: 'sessions.api-keys', categoryId: 'api-keys', ...sessionForm,
+	createModel: (instantiation, { openFormDialog }) => instantiation.createInstance(ApiKeySettings, openFormDialog),
+});
+
+registerSettingsSection({
 	id: 'sessions.models', categoryId: MODELS_SETTINGS_SECTION, host: 'sessions',
-	createModel: (instantiation, context) => instantiation.createInstance(LanguageModelSettings, {
-		...context, subscriptions: instantiation.invokeFunction(accessor => accessor.get(ISettingsAccounts).createSubscriptionSection()),
-	}),
+	createModel: (instantiation, context) => instantiation.createInstance(LanguageModelSettings, context),
 	accessibleViewProviderId: AccessibleViewProviderId.ChatModelConfiguration,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });

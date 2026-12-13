@@ -200,12 +200,21 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			if (!provider.startsWith('custom-') || !snapshot.connections[provider]?.custom) { throw new TypeError(localize('models.provider.removeCustomOnly', 'Only a configured custom provider can be removed.')); }
 			await withSecretStorageErrors(appServerRequest(connection, 'provider/remove', { commandId: createUuid(), expectedRevision: snapshot.revision, connection: provider }));
 		},
-		testProviderConnection: async ({ baseUrl, apiFormat, apiKey }) => {
-			// A fresh connection ID keeps a blank draft key independent of saved credentials.
-			const id = `custom-${createUuid()}`;
+		testProviderConnection: async target => {
+			let config: ProviderConfigDto;
+			let apiKey: string | null = null;
+			if ('connection' in target) {
+				// Only the server resolves stored keys. Use the configured endpoint or the built-in default.
+				const snapshot = await appServerRequest(connection, 'config/read', {});
+				config = snapshot.connections[target.connection] ?? { connection: target.connection, provider: target.provider };
+			} else {
+				// A fresh connection ID keeps a blank draft key independent of saved credentials.
+				const id = `custom-${createUuid()}`;
+				config = customProviderConfig({ id, name: id, baseUrl: target.baseUrl, apiFormat: target.apiFormat, order: 0, models: [] });
+				apiKey = target.apiKey || null;
+			}
 			const result = await connection.request(APP_SERVER_METHODS['provider/probe'], {
-				config: customProviderConfig({ id, name: id, baseUrl, apiFormat, order: 0, models: [] }),
-				apiKey: apiKey || null,
+				config, apiKey,
 				model: null
 			}, { timeoutBehavior: 'rejectRequest' });
 			return result.type === 'failed' ? result : { type: 'passed', modelIds: result.type === 'models' ? result.models : [] };

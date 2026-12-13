@@ -1436,6 +1436,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					if (field.draft) copy.append(label);
 					else copy.prepend(label);
 					control = this._register(new SettingsSecretInput(container, field, label));
+					if (!field.draft) this.fieldContainers.set(field.id, container);
 				} else if (field.kind === 'progress') {
 					control = this._register(new ProgressBar(parent, defaultProgressBarStyles));
 					control.element.classList.add('ash-settings-section-progress');
