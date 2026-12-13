@@ -362,7 +362,7 @@ export class ArtifactEditorView extends Disposable {
 	}
 
 	private renderCard(card: ArtifactCard, container: HTMLElement): HTMLElement {
-		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, label: card.title, title: card.title, onClick: () => { void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
+		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, presentation: 'secondary', label: card.title, title: card.title, onClick: () => { void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
 		button.element.classList.add('ash-artifacts-card', card.kind);
 		button.element.setAttribute('aria-label', `${card.title}, ${card.detail}`);
 		button.element.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? `${card.kind}:${card.title}`;
@@ -527,7 +527,7 @@ export class ArtifactEditorView extends Disposable {
 			if (workspace.onDidChangeTitle) resources.add(workspace.onDidChangeTitle(updateTitle));
 			const returnLabel = localize('sessions.artifacts.returnToWindow', 'Return to main window');
 			resources.add(new Button(header, {
-				...defaultButtonStyles, label: returnLabel, icon: Lxicon.screenNormal, iconOnly: true,
+				...defaultButtonStyles, presentation: 'secondary', label: returnLabel, icon: Lxicon.screenNormal, iconOnly: true,
 				onClick: () => window.window.close(),
 			}));
 			const body = h(document, 'div', { className: 'ash-artifact-popout-body' });
@@ -535,7 +535,7 @@ export class ArtifactEditorView extends Disposable {
 			const placeholder = h(main.ownerDocument, 'div', { className: 'ash-artifact-popout-placeholder' });
 			const focusPopup = () => { window.window.focus(); workspace.focus(); };
 			resources.add(new Button(placeholder, {
-				...defaultButtonStyles, label: localize('sessions.artifacts.focusWindow', 'Artifact is open in another window'),
+				...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.artifacts.focusWindow', 'Artifact is open in another window'),
 				onClick: focusPopup,
 			}));
 			main.insertBefore(placeholder, workspace.domNode);

@@ -160,7 +160,7 @@ export class ProjectsViewPane extends ViewPane {
 			if (state.message && !state.selectedId && !state.conversationProjectId) {
 				feedback.append(h(document, 'p', { className: 'ash-projects-view-status', attributes: { role: 'status' } }, state.message));
 				this.content.add(new Button(feedback, {
-					...defaultButtonStyles, label: localize('projects.retry', 'Try again'), onClick: () => { void projects.reload(); },
+					...defaultButtonStyles, presentation: 'secondary', label: localize('projects.retry', 'Try again'), onClick: () => { void projects.reload(); },
 				}));
 			}
 			if (focused && !this.restoreRowFocus(focused)) this.focus();
@@ -238,6 +238,7 @@ export class ProjectsViewPane extends ViewPane {
 			const row = h(document, 'li');
 			const button = this.content.add(new Button(row, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('projects.restoreNamed', 'Unarchive {0}', project.title),
 				icon: Lxicon.archive,
 				onClick: () => this.actions.restoreProject(project.restore),

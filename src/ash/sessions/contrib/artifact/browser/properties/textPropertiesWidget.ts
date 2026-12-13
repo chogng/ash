@@ -37,6 +37,7 @@ export class TextPropertiesWidget extends Disposable {
 		const fonts = h(document, 'div', { className: 'ash-design-property-wide' });
 		const loadFonts = this._register(new Button(fonts, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.loadFonts', 'Load installed fonts'),
 		}));
 		const fontMessage = h(document, 'div', { attributes: { role: 'status' } }); fonts.append(fontMessage); this.domNode.append(fonts);

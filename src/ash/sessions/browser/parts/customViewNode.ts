@@ -74,7 +74,7 @@ export class CustomViewNode extends Disposable {
 							label: action.label,
 							icon: action.icon,
 							iconOnly,
-							presentation: action.id === actionOptions.primaryActionId ? 'primary' : 'quiet',
+							presentation: action.id === actionOptions.primaryActionId ? 'primary' : 'secondary',
 							enabled: action.enabled,
 							onClick: () => {
 								void Promise.resolve(action.run()).catch(error => notifications.error(String(error)));

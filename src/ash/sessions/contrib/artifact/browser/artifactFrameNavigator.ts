@@ -38,6 +38,7 @@ export class ArtifactFrameNavigator extends Disposable {
 		const controls = h(ownerDocument, 'div', { className: 'ash-artifacts-preview-controls' });
 		this.previous = this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.artifacts.previousPage', 'Previous page'),
 			onClick: () => this.move(-1),
 		}));
@@ -45,11 +46,13 @@ export class ArtifactFrameNavigator extends Disposable {
 		controls.append(this.counterDomNode);
 		this.next = this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.artifacts.nextPage', 'Next page'),
 			onClick: () => this.move(1),
 		}));
 		this._register(new Button(controls, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.artifacts.closePreview', 'Close preview'),
 			onClick: () => this.showPreview(false),
 		}));

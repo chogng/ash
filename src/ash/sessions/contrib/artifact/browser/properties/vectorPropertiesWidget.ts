@@ -47,6 +47,7 @@ export class VectorPropertiesWidget extends Disposable {
 		for (const action of this.getActions()) {
 			const button = this._register(new Button(content, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: action.label,
 			})); this.buttons.set(action.id, button);
 			this._register(button.onDidClick(() => { const current = this.getActions().find(item => item.id === action.id); if (current?.enabled) { void current.run(); } }));
@@ -67,6 +68,7 @@ export class VectorPropertiesWidget extends Disposable {
 		const fontFile = h(document, 'input', { properties: { type: 'file', accept: '.ttf,.otf,.ttc', hidden: true }, attributes: { 'aria-label': localize('sessions.design.outlineFontFile', 'Font file for outlines') } }); content.append(fontFile);
 		const fontButton = this._register(new Button(content, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.outlineLoadFont', 'Load font for outlines'),
 		}));
 		this._register(fontButton.onDidClick(() => fontFile.click()));
@@ -96,6 +98,7 @@ export class VectorPropertiesWidget extends Disposable {
 		this._register(stroke.onDidCommitColor(color => { if (this.path && this.editable) { this.commands.updateShape({ ...this.path, stroke: Color.Format.CSS.formatHexA(color, true) }); } }));
 		const resetStroke = this._register(new Button(this.fields, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.strokeReset', 'Use fill color for stroke'),
 			onClick: () => { if (this.path && this.editable) { this.commands.updateShape({ ...this.path, stroke: undefined }); } },
 		}));
@@ -157,6 +160,7 @@ export class VectorPropertiesWidget extends Disposable {
 		}));
 		const resetRegion = this._register(new Button(networkFields, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.regionReset', 'Use path color for region'),
 			onClick: () => {
 				const path = this.path, network = path?.network; if (!path || !network || !this.editable) { return; }

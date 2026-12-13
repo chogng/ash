@@ -93,7 +93,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		}));
 		const dropdown = this.dropdown = lifetime.add(new ActionWidgetDropdown(element, {
 			label: '', ariaLabel: '',
-			buttonOptions: { presentation: 'quiet', size: 'small', icon: undefined, title: localize('sessions.environment.tooltip', 'Environment') },
+			buttonOptions: { presentation: 'secondary', size: 'small', icon: undefined, title: localize('sessions.environment.tooltip', 'Environment') },
 			onOpen: () => this.openPicker(),
 			tabLeavesPopup: true,
 			onError: error => {

@@ -161,7 +161,6 @@ const symphony: ISymphonyService = {
 	display: observableValue('layout fixture display', defaultDisplay),
 	setDisplay: () => { }, setDefaultDisplay: async () => { },
 	updateIssueSetting: async () => { },
-	configure: async () => false,
 	projectCatalog: undefined,
 	sidebarPreferences: observableValue<ReturnType<ISymphonyService['sidebarPreferences']['get']>>('layout fixture preferences', { sortOrder: 'updated', pinned: [] }),
 	available: true,

@@ -84,7 +84,7 @@ export class CodeProjectDialog {
 			...defaultButtonStyles,
 			label: localize('projects.code.addFolder', 'Add folder'),
 			icon: Lxicon.newFolder,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			onClick: async () => {
 				if (picking || saving) return;
 				picking = true;
@@ -147,7 +147,7 @@ export class CodeProjectDialog {
 						...defaultButtonStyles,
 						label: localize('projects.code.setPrimaryFolder', 'Make primary'),
 						ariaLabel: localize('projects.code.setPrimaryFolderAria', 'Make {0} primary', path),
-						presentation: 'quiet',
+						presentation: 'secondary',
 						onClick: () => {
 							primaryKey = key;
 							renderFolders(true);
@@ -164,7 +164,7 @@ export class CodeProjectDialog {
 					title: label,
 					icon: Lxicon.close,
 					iconOnly: true,
-					presentation: 'quiet',
+					presentation: 'secondary',
 					onClick: () => {
 						materials.delete(key);
 						if (primaryKey === key) {

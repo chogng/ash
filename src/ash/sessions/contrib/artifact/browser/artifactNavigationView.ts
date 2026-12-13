@@ -35,7 +35,7 @@ export class ArtifactNavigationView extends ViewPane {
 		const page = observableFromEvent(this, Event.any(editors.onDidActiveEditorChange, editors.onDidVisibleEditorsChange), getPage);
 		const createButton = (kind: ChatCreationKind | 'any', label: string): Button => {
 			const button = this._register(new Button(navigation, {
-				...defaultButtonStyles, label, presentation: 'quiet',
+				...defaultButtonStyles, label, presentation: 'secondary',
 				onClick: () => {
 					const current = getPage();
 					if (current && !current.activeWorkspaceRequest) {

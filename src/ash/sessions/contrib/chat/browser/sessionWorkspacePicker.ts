@@ -1010,7 +1010,7 @@ export class WorkspacePicker extends Disposable {
 		container.prepend(slot);
 		const dropdown = this.dropdown = this.renderDisposables.add(new ActionWidgetDropdown(slot, {
 			label: trigger.action.label, ariaLabel: trigger.action.tooltip,
-			buttonOptions: { icon: trigger.action.icon, presentation: 'quiet', size: 'small' },
+			buttonOptions: { icon: trigger.action.icon, presentation: 'secondary', size: 'small' },
 			onOpen: () => { trigger.action.run(); },
 			tabLeavesPopup: true,
 			onError: error => this.reportError(error),

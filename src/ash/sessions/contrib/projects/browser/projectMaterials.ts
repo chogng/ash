@@ -339,6 +339,7 @@ export class ProjectMaterials extends Disposable {
 		const addButton = pickFiles || (pendingAdd.get() ?? 0) > 0
 			? content.add(new Button(actions, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: addLabel, title: addLabel, icon: Lxicon.add, iconOnly: true,
 			})) : undefined;
 		if (addButton) {
@@ -748,7 +749,7 @@ export class ProjectMaterials extends Disposable {
 	private action(content: DisposableStore, parent: HTMLElement, key: string, options: IButtonOptions, run: () => unknown): Button {
 		let running = false;
 		const button = content.add(new Button(parent, {
-			...defaultButtonStyles, ...options, onClick: () => {
+			...defaultButtonStyles, presentation: 'secondary', ...options, onClick: () => {
 				if (running) return;
 				running = true;
 				button.element.setAttribute('aria-busy', 'true');

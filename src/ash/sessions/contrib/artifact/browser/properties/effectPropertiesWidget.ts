@@ -275,6 +275,7 @@ export class EffectPropertiesWidget extends Disposable {
 		visible = () => true): Button {
 		const button = this._register(new Button(this.domNode, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label,
 			ariaLabel: label,
 			onClick: () => {

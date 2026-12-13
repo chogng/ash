@@ -404,7 +404,7 @@ export class ReviewComparisonWidget extends Disposable {
 			submit();
 		}));
 		if (comment) {
-			const remove = button(document, localize('sessions.codeReview.remove', 'Delete Draft'), 'quiet');
+			const remove = button(document, localize('sessions.codeReview.remove', 'Delete Draft'), 'danger');
 			remove.disabled = !comparison.isCurrent();
 			actions.append(remove);
 			listeners.add(addDisposableListener(remove, 'click', () => {
@@ -425,7 +425,7 @@ interface MountedReviewComparison extends IDisposable {
 	comments: string | undefined;
 }
 
-function button(document: Document, label: string, presentation: 'quiet' | 'secondary'): HTMLButtonElement {
+function button(document: Document, label: string, presentation: 'danger' | 'secondary'): HTMLButtonElement {
 	return h(document, 'button', { className: `ash-button ash-button-${presentation}`, properties: { type: 'button' } }, label);
 }
 

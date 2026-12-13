@@ -61,7 +61,7 @@ export class PdfAnnotations extends Disposable {
 				[localize('sessions.pdfPreview.updateAnnotation', 'Update'), () => ({ kind: 'update' as const, index: annotation.index, contents: contents.value })],
 				[localize('sessions.pdfPreview.deleteAnnotation', 'Delete'), () => ({ kind: 'delete' as const, index: annotation.index })],
 			] as const) {
-				this.rows.add(new Button(item, { ...defaultButtonStyles, label, onClick: () => this.applyEdit(edit()) }));
+				this.rows.add(new Button(item, { ...defaultButtonStyles, presentation: 'secondary', label, onClick: () => this.applyEdit(edit()) }));
 			}
 			this.annotations.append(item);
 		}

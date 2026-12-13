@@ -66,7 +66,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		const closeLabel = localize('sessions.closeSession', 'Close Session');
 		this._register(new Button(this.closeAction, {
 			...defaultButtonStyles,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			icon: Lxicon.close,
 			iconOnly: true,
 			label: closeLabel,

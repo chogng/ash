@@ -121,13 +121,15 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-settings-navigation-item:hover {
-	background: var(--ash-settings-rowHoverBackground);
+.ash-sessions-settings-navigation-item {
+	--ash-button-hoverBackground: var(--ash-settings-rowHoverBackground);
 }
 
-.ash-sessions-settings-navigation-item.is-current {
-	border-color: var(--ash-contrastBorder, transparent);
-	background: var(--ash-sessions-selectionBackground);
+.ash-sessions-settings-sidebar
+	.ash-sessions-settings-navigation-item.is-current {
+	--ash-button-secondaryBackground: var(--ash-sessions-selectionBackground);
+	--ash-button-hoverBackground: var(--ash-sessions-selectionBackground);
+	--ash-button-activeBackground: var(--ash-sessions-selectionBackground);
 }
 
 .ash-sessions-settings-page {
@@ -256,71 +258,6 @@
 
 .ash-sessions-settings-page .ash-model-context-button {
 	font-size: var(--ash-fontSize-label2);
-}
-
-.ash-sessions-settings-page .ash-button-secondary:not(:where(.icon-only)) {
-	border-color: var(--ash-contrastBorder, transparent);
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	.ash-sessions-settings-page
-	.ash-button-danger {
-	background-color: color-mix(
-		in srgb,
-		var(--ash-error-foreground) 10%,
-		transparent
-	);
-	border-color: transparent;
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	.ash-sessions-settings-page
-	.ash-button-danger:hover:not(:disabled, :active) {
-	background-color: color-mix(
-		in srgb,
-		var(--ash-error-foreground) 16%,
-		transparent
-	);
-}
-
-:where(
-		.ash-workbench:is(
-			[data-color-scheme="light"],
-			[data-color-scheme="dark"]
-		)
-	)
-	.ash-sessions-settings-page
-	.ash-button-danger:active:not(:disabled) {
-	background-color: color-mix(
-		in srgb,
-		var(--ash-error-foreground) 20%,
-		transparent
-	);
-}
-
-.ash-sessions-settings-page
-	.ash-button-secondary:not(:where(.icon-only, :active)) {
-	/* Set the paint on the page so the widget's inline theme defaults cannot mask it. */
-	background-color: var(--ash-button-hoverBackground);
-}
-
-.ash-sessions-settings-page
-	.ash-button-secondary:hover:not(:active, :disabled, :where(.icon-only)) {
-	background: color-mix(
-		in srgb,
-		var(--ash-button-hoverBackground),
-		var(--ash-button-activeBackground)
-	);
 }
 
 .ash-sessions-settings-page .ash-configuration-setting {

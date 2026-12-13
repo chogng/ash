@@ -44,6 +44,7 @@ export class ChatInputArtifactPill extends Disposable {
 			properties: { hidden: true },
 		});
 		this.remove = this._register(new Button(this.element, {
+			presentation: 'secondary',
 			label: '', iconOnly: true, size: 'small',
 			onClick: () => this.removeKind(),
 		}));

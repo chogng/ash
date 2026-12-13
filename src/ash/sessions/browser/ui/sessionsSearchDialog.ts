@@ -39,7 +39,7 @@ export class SessionsSearchDialog extends Dialog {
 			label: localize('sessions.search.close', 'Close'),
 			icon: Lxicon.close,
 			iconOnly: true,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			onClick: () => this.requestClose(),
 		}));
 		content.prepend(header);

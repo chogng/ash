@@ -36,7 +36,7 @@ export class CreatePullRequestRailAction extends Disposable {
 	) {
 		super();
 		const button = this._register(new Button(container, {
-			...defaultButtonStyles, size: 'small',
+			...defaultButtonStyles, presentation: 'secondary', size: 'small',
 			label: localize('sessions.changes.createPR', 'Create pull request'),
 			onClick: () => {
 				const target = model.selectedSession;

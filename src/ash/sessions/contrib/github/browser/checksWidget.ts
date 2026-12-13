@@ -45,6 +45,7 @@ export class ChecksWidget extends Disposable {
 		};
 		this.header = this._register(new Button(this.element, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.changes.checks', 'Checks'),
 			onClick: () => {
 				const key = selectionKey();

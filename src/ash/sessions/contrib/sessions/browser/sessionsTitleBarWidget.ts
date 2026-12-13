@@ -120,7 +120,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const canAct = (entry: ChatListEntry) => !entry.disabled && !entry.actionsDisabled;
 		const button = this.titleButton = this._register(new Button(titleContainer, {
 			...defaultButtonStyles,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			size: 'small',
 			label: '',
 			onClick: () => {
@@ -341,7 +341,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			: localize('sessions.titlebar.moreChatActions', 'More chat actions');
 		const moreButton = this.moreButton = this._register(new Button(actions, {
 			...defaultButtonStyles,
-			presentation: 'quiet',
+			presentation: 'secondary',
 			size: 'small',
 			icon: Lxicon.ellipsis,
 			iconOnly: true,

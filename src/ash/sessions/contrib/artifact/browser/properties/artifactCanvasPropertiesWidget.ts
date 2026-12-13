@@ -112,6 +112,7 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 		const arrangeButton = (label: string, run: () => void, enabled: () => boolean): void => {
 			const button = this._register(new Button(this.arrangementProperties, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label,
 				onClick: run,
 			}));
@@ -352,6 +353,7 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 		const exportRow = h(ownerDocument, 'div', { className: 'ash-design-export-row' }, this.exportFormatInput);
 		this.exportButton = this._register(new Button(exportRow, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label: localize('sessions.design.exportArtifactCanvas', 'Export design'),
 			onClick: () => { void this.exportArtifactCanvas(this.exportFormatInput.value as 'svg' | 'html'); },
 		}));

@@ -99,6 +99,7 @@ export class ProjectMemoryDialog extends Disposable {
 			presentation: 'field',
 		}, defaultSelectBoxStyles));
 		this.more = this._register(new Button(pickerRow, {
+			presentation: 'secondary',
 			label: localize('projects.moreMemories', 'Load more memories'),
 			size: 'small',
 			onClick: () => void this.loadPage(this.cursor),

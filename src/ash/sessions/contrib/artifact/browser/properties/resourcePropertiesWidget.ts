@@ -177,6 +177,7 @@ export class ResourcePropertiesWidget extends Disposable {
 	private button(parent: HTMLElement, key: string, label: string, action: () => unknown): void {
 		const button = this.controls.add(new Button(parent, {
 			...defaultButtonStyles,
+			presentation: 'secondary',
 			label,
 			onClick: () => this.run(action),
 		})); button.enabled = !this.controller.isBusy; button.element.dataset.resourceControl = key;

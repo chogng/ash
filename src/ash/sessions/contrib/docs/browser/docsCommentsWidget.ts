@@ -61,8 +61,8 @@ export class DocsCommentsWidget extends Disposable {
 		this.root = h(document, 'aside', { className: 'ash-docs-comments', attributes: { 'aria-label': localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments'), hidden: '' } });
 		DocsCommentsFocused.bindTo(this._register(contextKeys.createScoped(this.root))).set(true);
 		const header = h(document, 'div', { className: 'ash-docs-comments-header' }, h(document, 'h2', {}, localize({ bundle: 'ash.docs', key: 'comments' }, 'Comments')));
-		this.add = this._register(new Button(header, { label: localize({ bundle: 'ash.docs', key: 'newComment' }, 'New comment'), icon: Lxicon.add, iconOnly: true, onClick: () => this.startComment() }));
-		this._register(new Button(header, { label: localize({ bundle: 'ash.docs', key: 'closeComments' }, 'Close comments'), icon: Lxicon.close, iconOnly: true, onClick: () => this.hide() }));
+		this.add = this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'newComment' }, 'New comment'), icon: Lxicon.add, iconOnly: true, onClick: () => this.startComment() }));
+		this._register(new Button(header, { presentation: 'secondary', label: localize({ bundle: 'ash.docs', key: 'closeComments' }, 'Close comments'), icon: Lxicon.close, iconOnly: true, onClick: () => this.hide() }));
 		const filters = h(document, 'div', { className: 'ash-docs-comments-filter' });
 		this.filter = this._register(new SelectBox(filters, {
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'filterComments' }, 'Filter comments'), presentation: 'field', selectedValue: CommentFilter.Open, options: [
@@ -216,6 +216,7 @@ export class DocsCommentsWidget extends Disposable {
 		const anchor = editor.comments.snapshot.anchors.get(thread.id);
 		const heading = h(document, 'div', { className: 'ash-docs-comment-thread-heading' });
 		const quote = this.listLifetime.add(new Button(heading, {
+			presentation: 'secondary',
 			label: anchor?.quote.slice(0, 180) ?? thread.quote?.slice(0, 180) ?? localize({ bundle: 'ash.docs', key: 'documentComment' }, 'Document comment'),
 			ariaLabel: anchor ? localize({ bundle: 'ash.docs', key: 'showCommentAnchor' }, 'Show commented text: {0}', anchor.quote.slice(0, 180)) : undefined,
 			onClick: () => { this.showThread(thread.id, false); editor.revealComment(thread.id); }
@@ -223,6 +224,7 @@ export class DocsCommentsWidget extends Disposable {
 		quote.element.classList.add('ash-docs-comment-anchor-link');
 		const resolved = thread.state === DocsCommentState.Resolved;
 		this.listLifetime.add(new Button(heading, {
+			presentation: 'secondary',
 			label: resolved ? localize({ bundle: 'ash.docs', key: 'reopenComment' }, 'Reopen thread') : localize({ bundle: 'ash.docs', key: 'resolveComment' }, 'Resolve thread'),
 			icon: resolved ? Lxicon.refresh : Lxicon.check, iconOnly: true, enabled: !editor.comments.isReadonly, onClick: () => this.run(() => {
 				editor.comments.setState(thread.id, resolved ? DocsCommentState.Open : DocsCommentState.Resolved);
@@ -230,6 +232,7 @@ export class DocsCommentsWidget extends Disposable {
 			})
 		}));
 		this.listLifetime.add(new Button(heading, {
+			presentation: 'danger',
 			label: localize({ bundle: 'ash.docs', key: 'deleteThread' }, 'Delete thread'), icon: Lxicon.trash, iconOnly: true, enabled: !editor.comments.isReadonly, onClick: () => this.run(() => {
 				editor.comments.deleteThread(thread.id); if (this.activeThread === thread.id) this.cancel();
 				status(localize({ bundle: 'ash.docs', key: 'commentDeleted' }, 'Comment deleted'));
@@ -250,12 +253,14 @@ export class DocsCommentsWidget extends Disposable {
 			if (!editor.comments.isReadonly) {
 				const actions = h(document, 'div', { className: 'ash-docs-comment-message-actions' });
 				this.listLifetime.add(new Button(actions, {
+					presentation: 'secondary',
 					label: localize({ bundle: 'ash.docs', key: 'editComment' }, 'Edit comment'), size: 'small', onClick: () => {
 						this.activeThread = thread.id; this.compose({ kind: 'edit', threadId: thread.id, messageId: message.id }, message.body);
 						this.updateComposer(); this.input.focus();
 					}
 				}));
 				this.listLifetime.add(new Button(actions, {
+					presentation: 'danger',
 					label: localize({ bundle: 'ash.docs', key: 'deleteComment' }, 'Delete comment'), size: 'small', onClick: () => this.run(() => {
 						editor.comments.deleteMessage(thread.id, message.id); status(localize({ bundle: 'ash.docs', key: 'commentDeleted' }, 'Comment deleted'));
 					})

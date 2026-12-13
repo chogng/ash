@@ -112,7 +112,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this._register(hoverService.setupDelayedHover(row, { content: message }));
 		const restartLabel = localize('sessions.update.restart', 'Restart to Update');
 		const restart = this._register(new Button(this.updateStatus, {
-			...defaultButtonStyles, label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
+			...defaultButtonStyles, presentation: 'secondary', label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
 		}));
 		restart.element.classList.add('ash-sessions-update-restart');
 		const updateStatus = (): void => {

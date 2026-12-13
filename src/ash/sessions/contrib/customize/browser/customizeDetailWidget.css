@@ -300,18 +300,6 @@
 	object-fit: contain;
 }
 
-.ash-workbench:where([data-color-scheme="light"], [data-color-scheme="dark"])
-	.ash-customize-resource-details
-	.extension-connector-row
-	> .ash-button-secondary {
-	--ash-button-secondaryBackground: color-mix(
-		in srgb,
-		var(--ash-sideBar-background),
-		var(--ash-foreground) 8%
-	);
-	border-color: transparent;
-}
-
 .ash-customize-resource-details
 	.extension-connector-row
 	> .ash-button.icon-only

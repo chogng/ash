@@ -23,6 +23,7 @@ export class ChatInputProjectPill extends Disposable {
 		attachments.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
 		this.remove = this._register(new Button(this.element, {
+			presentation: 'secondary',
 			label: '', ariaLabel: clearLabel, title: clearLabel, size: 'small',
 			onClick: clearProject,
 		}));

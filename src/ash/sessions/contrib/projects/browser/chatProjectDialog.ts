@@ -66,6 +66,7 @@ export class ChatProjectDialog {
 				: localize('projects.memoryOff', 'Memory is off');
 		};
 		const button = store.add(new Button(container, {
+			presentation: 'secondary',
 			label: openSettings,
 			icon: Lxicon.brain,
 			size: 'small',
@@ -162,6 +163,7 @@ export class ChatProjectDialog {
 		const folder = store.add(
 			new Button(folderRow, {
 				...defaultButtonStyles,
+				presentation: 'secondary',
 				label: localize('projects.useFolder', 'Use a folder'),
 				icon: Lxicon.newFolder,
 				title: localize(
@@ -312,6 +314,7 @@ export class ChatProjectDialog {
 			sourceChoice.enabled = !creator;
 			const helpLabel = localize('projects.sourceHelp', 'About the project source');
 			const help = store.add(new Button(sourceControls, {
+				presentation: 'secondary',
 				label: helpLabel,
 				icon: Lxicon.question,
 				iconOnly: true,

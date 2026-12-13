@@ -726,7 +726,7 @@ export class SessionComparisonControls extends Disposable {
 		if (focused) summary.focus({ preventScroll: true });
 		const button = (label: string, run: () => Promise<unknown>): void => {
 			this.actions.add(new Button(this.element, {
-				...defaultButtonStyles, label, size: 'small',
+				...defaultButtonStyles, presentation: 'secondary', label, size: 'small',
 				onClick: () => { void run().catch(error => this.notifications.error(String(error))); },
 			}));
 		};
@@ -782,7 +782,7 @@ export class SessionComparisonControls extends Disposable {
 						saveDraft();
 					}));
 					this.actions.add(new Button(custom, {
-						...defaultButtonStyles, size: 'small', label: localize('sessions.compare.startCustomSynthesis', 'Start Custom Synthesis'),
+						...defaultButtonStyles, presentation: 'secondary', size: 'small', label: localize('sessions.compare.startCustomSynthesis', 'Start Custom Synthesis'),
 						onClick: () => {
 							void this.perform(comparison.id, 'synthesis', readPlan(), instructions.value).catch(error => this.notifications.error(String(error)));
 						},

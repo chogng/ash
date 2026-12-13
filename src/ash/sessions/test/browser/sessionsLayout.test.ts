@@ -3384,6 +3384,10 @@ suite('sessions browser component', () => {
 				const confirmation = page.getByRole('dialog', { name: chinese ? '放弃未保存的更改？' : 'Discard unsaved changes?', exact: true });
 				const keep = confirmation.getByRole('button', { name: chinese ? '继续编辑' : 'Keep editing', exact: true });
 				const discard = confirmation.getByRole('button', { name: chinese ? '放弃更改' : 'Discard', exact: true });
+				await expect(keep).toHaveClass(/\bash-button-secondary\b/);
+				await expect(keep).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(discard).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				await expect(discard).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
 				await expect(discard).toHaveClass(/\bash-button-danger\b/);
 				await expect(confirmation).toHaveAttribute('aria-modal', 'true');
 				expect(await backdrop()).toBe('rgba(0, 0, 0, 0)');
