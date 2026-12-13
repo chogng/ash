@@ -47,6 +47,26 @@ suite('quickAccess browser component', () => {
 	}
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`Command Palette resolves a complete ID even when a longer ID was used recently (${locale})`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/quickAccess.html?manyCommands&locale=${locale}`);
+			const open = page.getByRole('button', { name: 'Open commands' });
+			const input = page.getByRole('combobox');
+			const output = page.locator('output');
+			await open.click();
+			await input.fill('>test.quickAccess.bulk100');
+			await input.press('Enter');
+			await expect(output).toHaveText('Bulk command 100');
+
+			await open.click();
+			await input.fill('>test.quickAccess.bulk');
+			await expect(page.getByRole('option').first()).toContainText('Bulk command 100');
+			await input.fill('>test.quickAccess.bulk1');
+			await expect(page.getByRole('option')).toHaveCount(1);
+			await input.press('Enter');
+			await expect(output).toHaveText('Bulk command 001');
+		});
+
 		test(`Quick Access virtualizes mixed detail rows across search mode switches (${locale})`, async () => {
 			const { page } = browserTests;
 			await page.goto(`/quickAccess.html?manyCommands&locale=${locale}`);
