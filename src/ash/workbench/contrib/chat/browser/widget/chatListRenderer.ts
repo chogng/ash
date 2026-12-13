@@ -67,7 +67,6 @@ import { ChatResponseCitationsContentPart } from './chatContentParts/chatRespons
 import type { ChatPendingDragController } from './chatPendingDragAndDrop.js';
 import type { ChatResponseFileChangesPresentation } from '../chatResponseFileChangesService.js';
 import { ChatRequestActionContext, ChatResponseActionContext, type ChatTurnChangesOpener } from '../chat.js';
-import { ChatConfiguration } from '../../common/constants.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 import { EditChatRequestActionId, RedoChatHistoryActionId } from '../chatEditing/chatEditingActions.js';
 
@@ -419,11 +418,10 @@ export class ChatListItemRenderer extends Disposable {
 		return actions;
 	}
 
-	public updateMessageTime(): void {
+	private updateMessageTime(): void {
 		const time = this.messageTime;
 		if (!time) return;
-		const timestamp = this.configurationService.getValue<boolean>(ChatConfiguration.ShowAgentReplyTimestamps) === false
-			? undefined : this.item.timestamp;
+		const timestamp = this.item.timestamp;
 		time.hidden = timestamp === undefined;
 		if (timestamp === undefined) {
 			if (time.dateTime) {

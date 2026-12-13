@@ -844,7 +844,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).getAttribute('aria-controls'), 'ash-sessions-settings-content');
 	}
 	const groupKeys = (id: string) => Array.from(window.document.querySelectorAll(`[data-settings-tree-group-id="sessions.category.${id}"] [data-settings-item-id]`), row => row.getAttribute('data-settings-item-id'));
-	assert.deepEqual(groupKeys('general.group.chat'), ['chat.tips.enabled', 'chat.autoFollowReplies', 'chat.showAgentReplyTimestamps', 'sessions.chatTimeline.display']);
+	assert.deepEqual(groupKeys('general.group.chat'), ['chat.tips.enabled', 'chat.autoFollowReplies', 'sessions.chatTimeline.display']);
 	assert.deepEqual(groupKeys('general.group.editor'), ['sessions.diffEditor.viewMode', 'sessions.diffEditor.wordWrap', 'sessions.editor.wordWrap']);
 	await preferences.open({ section: 'appearance' });
 	assert.deepEqual(groupKeys('appearance.group.colors'), ['sessions.backgroundColor', 'workbench.colorCustomizations']);

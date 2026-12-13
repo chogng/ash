@@ -3260,7 +3260,7 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`General chat toggles persist each keyboard change (${locale})`, async () => {
+		test(`General persists keyboard changes to automatic reply following (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?locale=${locale}`);
@@ -3271,32 +3271,25 @@ suite('sessions browser component', () => {
 				await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
 				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
 			};
-			const preferences = (chinese
-				? ['自动跟随新回复', '显示 Agent 回复时间']
-				: ['Automatically follow new replies', 'Show Agent reply timestamps']
-			).map(name => dialog.getByRole('switch', { name, exact: true }));
+			const preference = dialog.getByRole('switch', { name: chinese ? '自动跟随新回复' : 'Automatically follow new replies', exact: true });
 
 			await openGeneral();
 			await expect(dialog.getByRole('heading', { name: chinese ? '编辑器' : 'Editor', exact: true })).toBeVisible();
-			for (const preference of preferences) {
-				await expect(preference).toHaveAttribute('aria-checked', 'true');
-				await preference.press('Space');
-				await expect(preference).toBeEnabled();
-				await expect(preference).toHaveAttribute('aria-checked', 'false');
-				await expect(preference).toBeFocused();
-			}
+			await expect(preference).toHaveAttribute('aria-checked', 'true');
+			await preference.press('Space');
+			await expect(preference).toBeEnabled();
+			await expect(preference).toHaveAttribute('aria-checked', 'false');
+			await expect(preference).toBeFocused();
 
 			await page.keyboard.press('Escape');
 			await expect(dialog).toBeHidden();
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
 			await openGeneral();
-			for (const preference of preferences) {
-				await expect(preference).toHaveAttribute('aria-checked', 'false');
-				await preference.press('Space');
-				await expect(preference).toBeEnabled();
-				await expect(preference).toHaveAttribute('aria-checked', 'true');
-				await expect(preference).toBeFocused();
-			}
+			await expect(preference).toHaveAttribute('aria-checked', 'false');
+			await preference.press('Space');
+			await expect(preference).toBeEnabled();
+			await expect(preference).toHaveAttribute('aria-checked', 'true');
+			await expect(preference).toBeFocused();
 		});
 	}
 

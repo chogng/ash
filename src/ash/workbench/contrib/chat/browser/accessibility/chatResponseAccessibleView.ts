@@ -26,7 +26,6 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 
 	constructor(
 		private readonly source: ChatResponseSource,
-		private readonly showAgentReplyTimestamps = () => true,
 	) { }
 
 	public getProvider(): AccessibleContentProvider | undefined {
@@ -45,7 +44,7 @@ export class ChatResponseAccessibleView implements IAccessibleViewImplementation
 
 	private messageText(item: IChatListItem): string {
 		const sections = [this.labels.getAriaLabel(item)];
-		if (item.timestamp !== undefined && item.type === 'agentMessage' && this.showAgentReplyTimestamps()) {
+		if (item.timestamp !== undefined && item.type === 'agentMessage') {
 			sections.push(formatChatMessageTime(item.timestamp));
 		}
 		const invocation = item.toolInvocation;
