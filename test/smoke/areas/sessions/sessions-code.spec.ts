@@ -310,13 +310,12 @@ test('Output does not reveal the Agent Window terminal panel', async ({ applicat
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const commands = new QuickAccess(page);
 	await commands.runCommand('workbench.action.output.show');
-	await expect(page.locator('[data-part="panel"]')).toBeHidden();
-	await expect(page.locator('[data-part="panel"]').getByRole('tab', { name: 'Output', exact: true, includeHidden: true })).toHaveCount(0);
+	await expect(page.locator('[data-part="panel"]')).toHaveCount(0);
 	const chatPage = await new Workbench(page).switchAgentWindowMode('chat');
 	await new QuickAccess(chatPage).runCommand('workbench.action.output.show');
-	await expect(chatPage.locator('[data-part="panel"]')).toBeHidden();
+	await expect(chatPage.locator('[data-part="panel"]')).toHaveCount(0);
 	const reopened = await workbench.reopenAgentsWindow(application, chatPage);
-	await expect(reopened.locator('[data-part="panel"]')).toBeHidden();
+	await expect(reopened.locator('[data-part="panel"]')).toHaveCount(0);
 });
 
 focusTest('Code connects tool commands to the shared editor groups', async ({ application, target, workbench }) => {
@@ -347,10 +346,12 @@ focusTest('Code connects tool commands to the shared editor groups', async ({ ap
 	await expect(page.locator('[data-code-card], .ash-code-editor-card')).toHaveCount(0);
 	if (target.appServerMode === 'required') {
 		await commands.runCommand('ash.sessions.togglePanel');
-		await expect(page.locator('[data-part="panel"] .xterm')).toBeVisible();
+		const terminal = editor.locator('.ash-terminal-editor:visible .xterm-helper-textarea');
+		await expect(terminal).toBeFocused();
 		await page.keyboard.press('Control+' + String.fromCharCode(96));
+		await expect(terminal).toHaveCount(0);
 	}
-	await expect(page.locator('[data-part="panel"]')).toBeHidden();
+	await expect(page.locator('[data-part="panel"]')).toHaveCount(0);
 });
 
 test('Code keeps Files open until its tab closes', async ({ application, target, workbench }, testInfo) => {
@@ -785,4 +786,36 @@ test('Changes editor places dropdown checks after the labels and exposes review 
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/更改编辑器[\s\S]*按空格预览并保留列表焦点[\s\S]*“更改”和“文件”是同一编辑器组中的两个标签页[\s\S]*打开“差异视图”/u);
 	await page.keyboard.press('Escape');
 	await expect(changesPane).toBeFocused();
+});
+
+test.describe('Code terminal tabs', () => {
+	test.use({ electronUserSettings: { 'terminal.integrated.defaultLocation': 'view' } });
+
+	test('Add Tab, Focus Terminal and New Terminal use the editor even when the IDE prefers the panel', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		const commands = new QuickAccess(page);
+		await commands.runCommand('workbench.action.files.newUntitledFile');
+		const session = page.locator('[data-part="sessions"]');
+		const bounds = await session.boundingBox();
+		await page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: 'Add Tab', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Terminal', exact: true }).click();
+		const terminal = page.locator('[data-part="editor"] .ash-terminal-editor:visible');
+		const input = terminal.locator('.xterm-helper-textarea');
+		await expect(input).toBeFocused();
+		await input.pressSequentially('echo ASH_PENDING');
+		await expect(terminal.locator('.xterm-rows')).toContainText('ASH_PENDING');
+		await page.screenshot({ path: testInfo.outputPath('code-editor-terminal.png'), scale: 'css' });
+		await commands.runCommand('ash.sessions.togglePanel');
+		await expect(terminal).toHaveCount(0);
+		await commands.runCommand('ash.sessions.togglePanel');
+		await expect(terminal.locator('.xterm-rows')).toContainText('ASH_PENDING');
+		await commands.runCommand('workbench.action.terminal.focus');
+		await expect(input).toBeFocused();
+		await commands.runCommand('workbench.action.terminal.new');
+		await expect(input).toBeFocused();
+		await expect(terminal.locator('.xterm-rows')).not.toContainText('ASH_PENDING');
+		await expect(page.locator('[data-part="panel"]')).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-titlebar-side-pane [data-ash-icon-id^="layout-panel"]')).toHaveCount(0);
+		expect((await session.boundingBox())!.height).toBe(bounds!.height);
+	});
 });

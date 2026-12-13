@@ -1395,36 +1395,3 @@ test('session working sets reuse live groups and preserve hidden entry geometry 
 	assert.notEqual(editor.activeGroup, second, 'Files uses its own group beside the retained Browser');
 	assert.equal(created, 3);
 });
-
-test('Agent Window terminal panel follows Code visibility and ignores legacy panel state', async () => {
-	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://retired-panel.test' });
-	const parts = createParts(dom.window.document);
-	parts.set('panel', new TestSessionsPart('panel', dom.window.document.body));
-	using services = new InstantiationService();
-	using contextKeys = new ContextKeyService();
-	const code = SessionsCodeEditorContext.bindTo(contextKeys);
-	services.registerInstance(IContextKeyService, contextKeys);
-	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'retired-panel', backend: dom.window.localStorage, flushInterval: 0 });
-	storage.store('sessions.layout.panel.visible', true, StorageScope.PROFILE, (await import('../../../platform/storage/common/storage.js')).StorageTarget.MACHINE);
-	try {
-		using layout = createLayout(dom.window.document.body, parts, { storageService: storage }, services);
-		assert.equal('panel' in layout.state, false);
-		assert.equal(storage.get('sessions.layout.panel.visible', StorageScope.PROFILE), undefined);
-		layout.showPart('panel');
-		assert.equal(layout.isPartVisible('panel'), false);
-		assert.equal(layout.isPartAvailable('panel'), false);
-		code.set(true);
-		assert.equal(layout.isPartAvailable('panel'), true);
-		assert.equal(layout.isPartVisible('panel'), false);
-		layout.showPart('panel');
-		assert.equal(layout.isPartVisible('panel'), true);
-		code.set(false);
-		assert.equal(layout.isPartVisible('panel'), false);
-		code.set(true);
-		assert.equal(layout.isPartVisible('panel'), true);
-		layout.hidePart('panel');
-		assert.equal(layout.isPartVisible('panel'), false);
-		await storage.flush();
-		assert.equal(storage.get('sessions.layout.panel.visible', StorageScope.PROFILE), undefined);
-	} finally { for (const part of parts.values()) part.dispose(); dom.window.close(); }
-});

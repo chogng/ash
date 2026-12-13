@@ -860,7 +860,6 @@ export class SessionsPreferences extends Disposable {
 				description: localize('sessions.settings.startupWindow.description', 'Takes effect on the next launch. Opening a project directly takes priority.'),
 			}] : [],
 			...defaults.all.filter(setting => setting.id === ChatConfiguration.TipsEnabled || setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
-			{ ...defaults.get(TerminalSettingId.DefaultLocation), hideDescription: true },
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
 		const notificationSettingIds = [
