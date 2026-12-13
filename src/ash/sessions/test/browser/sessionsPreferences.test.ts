@@ -169,6 +169,18 @@ test('worktree storage suggestion opens review for eligible archived worktrees o
 	assert.equal(list.notices.get()[0], undefined);
 });
 
+test('Sidebar Mica is opt-in and independent of the chat background', async () => {
+	using configuration = new SuggestionConfiguration();
+	const key = SessionsConfiguration.sidebarMica;
+	assert.equal(configuration.getValue(key), false);
+	await configuration.updateValue(SessionsConfiguration.backgroundColor, 'cool');
+	await configuration.updateValue(key, true);
+	assert.equal(configuration.getValue(key), true);
+	await configuration.updateValue(key, undefined);
+	assert.equal(configuration.getValue(key), false);
+	assert.equal(configuration.getValue(SessionsConfiguration.backgroundColor), 'cool');
+});
+
 test('Sessions modified filtering excludes window defaults, fixed values and language-only overrides', async () => {
 	const [{ testConfigurationService }, { ConfigurationRegistry, ConfigurationScope }, { SettingsTreeModel }] = await Promise.all([
 		import('../../../workbench/services/configuration/test/common/testServices.js'),

@@ -853,6 +853,7 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				defaults.get(SessionsConfiguration.backgroundColor),
+				...(isWindows && environment.runtime === 'electron' ? [defaults.get(SessionsConfiguration.sidebarMica)] : []),
 				{
 					...colors,
 					themeColorId: 'foreground',

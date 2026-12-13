@@ -176,6 +176,22 @@ export const SessionsConfiguration = Object.freeze({
 			},
 		},
 	}),
+	sidebarMica: configurationRegistry.registerConfiguration<boolean>({
+		key: 'sessions.sidebarMica',
+		defaultValue: false,
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		parse(value: unknown): boolean {
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.sidebarMica.invalid', 'Choose whether to use Mica in the sidebar.'));
+			return value;
+		},
+		setting: {
+			included: false,
+			valueType: 'boolean',
+			get title() { return localize('sessions.sidebarMica.title', 'Sidebar Mica'); },
+			get description() { return localize('sessions.sidebarMica.description', 'Tint the sidebar and its toolbar with the desktop wallpaper on Windows 11 22H2 or later.'); },
+		},
+	}),
 	backgroundColor: configurationRegistry.registerConfiguration<SessionsBackgroundColor>({
 		key: 'sessions.backgroundColor',
 		defaultValue: 'warm',

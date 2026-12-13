@@ -123,7 +123,7 @@ import { UpdateChannel } from '../../platform/update/common/updateIpc.js';
 import { NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL, NATIVE_HOST_TERMINAL_REQUEST_CHANNEL, validateOpenAgentsWindow, type AgentWindowMode, type INativeSystemWideKeybinding } from '../../platform/native/common/nativeHost.js';
 import { DialogMainService, IDialogMainService } from '../../platform/dialogs/electron-main/dialogMainService.js';
 import type { DialogRequest } from '../../platform/dialogs/common/dialogs.js';
-import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
+import { AGENTS_WINDOW_DISCARD_STARTUP_WORKSPACE_CHANNEL, AGENTS_WINDOW_MICA_CHANNEL, AGENTS_WINDOW_READY_CHANNEL, AGENTS_WINDOW_STARTUP_INTENT_CHANNEL, AGENTS_WINDOW_WORKSPACE_CHANNEL, RETURN_TO_WORKBENCH_CHANNEL, validateReturnToWorkbench } from '../../sessions/common/windowNavigation.js';
 import { isActivityBarWindowName, SESSIONS_ACTIVITY_BAR_WINDOW_LAYOUT, validateActivityBarWindowLayout, type IActivityBarWindowLayout } from '../../sessions/common/activityBarWindow.js';
 import { ActivityBarWindow, supportsExternalActivityBar } from '../../sessions/electron-main/activityBarWindow.js';
 import { AGENTS_WINDOW_HANDOFF_AVAILABLE_CHANNEL, AGENTS_WINDOW_HANDOFF_COMPLETE_CHANNEL, AGENTS_WINDOW_HANDOFF_TAKE_CHANNEL, validateAgentsWindowHandoffComplete, validateAgentsWindowHandoffTake, type AgentsWindowHandoff, type IAgentsWindowHandoffResult } from '../../platform/window/common/window.js';
@@ -2537,6 +2537,9 @@ export class AshApplication extends Disposable {
 						prepareForRuntimeReplacement: () => this.windowsMainService.getWindowById(window.id)?.send('ash:terminal:prepareReplacement'),
 					}));
 					const themeScope = () => `sessions:${session.workspaceContext.getWorkspace().id}`;
+					// Electron supports system backdrops starting with Windows 11 22H2.
+					const supportsMica = process.platform === 'win32' && Number(process.getSystemVersion().split('.')[2]) >= 22621;
+					let micaEnabled = false;
 					const ipcRoutes = [
 						...this.mainProcessIpcRoutes(window, () => getWorkspaceRemoteAuthority(session.workspaceContext.getWorkspace()) ? undefined : sessionsRelay),
 						...this.extensionHostDebug.projectRoutes('agents', window, windowDisposables),
@@ -2549,7 +2552,25 @@ export class AshApplication extends Disposable {
 						...this.windowScreenshotRoutes(window, windowDisposables, themeScope),
 						...remoteWindowContext.ipcRoutes,
 						windowOperationIpcRoute(this.windowsMainService, window),
-						...windowSplashIpcRoutes(this.themeMainService, themeScope, color => window.setBackgroundColor(color)),
+						...windowSplashIpcRoutes(this.themeMainService, themeScope, color => {
+							if (!micaEnabled) window.setBackgroundColor(color);
+						}),
+						{
+							channel: AGENTS_WINDOW_MICA_CHANNEL,
+							validate: (value: unknown) => {
+								if (typeof value !== 'boolean') throw new TypeError('Expected a boolean for the sidebar material');
+								return value;
+							},
+							invoke: (value: unknown) => {
+								const enabled = supportsMica && value === true;
+								if (micaEnabled !== enabled) {
+									window.setBackgroundMaterial(enabled ? 'mica' : 'none');
+									window.setBackgroundColor(enabled ? '#00000000' : this.themeMainService.getBackgroundColor(themeScope()));
+									micaEnabled = enabled;
+								}
+								return micaEnabled;
+							},
+						},
 						...nativeHostIpcRoutes({
 							getTitleBarStyle: () => titleBarStyle,
 							...this.windowHostOperations(window, windowDisposables),

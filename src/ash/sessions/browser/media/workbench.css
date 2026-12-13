@@ -10,6 +10,80 @@
 	flex-direction: column;
 }
 
+/* Reveal the native material through the window shell. Content and floating
+   navigation keep their own opaque surfaces. */
+html.ash-sessions-mica,
+html.ash-sessions-mica :is(body, #app, .ash-workbench, .ash-sessions-window) {
+	background: transparent;
+}
+
+/* Fade into the content surface across the full height, including the titlebar.
+   The leading region follows the rail and sidebar as they resize or collapse. */
+html.ash-sessions-mica .ash-sessions-workbench-layout {
+	--mica-surface: var(--ash-sessions-conversation-background);
+	background: linear-gradient(
+			to right,
+			color-mix(in srgb, var(--mica-surface) 24%, transparent),
+			color-mix(in srgb, var(--mica-surface) 32%, transparent) 62%,
+			color-mix(in srgb, var(--mica-surface) 60%, transparent) 84%,
+			var(--mica-surface)
+		)
+		left / var(--ash-sessions-leading-region-width, 0px) 100% no-repeat;
+}
+
+.ash-sessions-mica
+	.ash-sessions-workbench-layout
+	:is(.ash-workbench-sidebar, .ash-workbench-window-edge-activitybar):not(
+		.ash-sessions-sidebar-peek *
+	) {
+	--ash-sideBar-background: transparent;
+	--ash-activity-bar-active-highlight: color-mix(
+		in srgb,
+		var(--ash-foreground) 8%,
+		transparent
+	);
+	--ash-activity-bar-hover-highlight: color-mix(
+		in srgb,
+		var(--ash-foreground) 4%,
+		transparent
+	);
+}
+
+.ash-sessions-mica
+	.ash-workbench-sidebar:not(.ash-sessions-sidebar-peek *)
+	> .ash-sessions-activity-host.side {
+	border-right-color: color-mix(
+		in srgb,
+		var(--ash-foreground) 5%,
+		transparent
+	);
+}
+
+/* Windows paints Mica in the system palette even when Ash uses the opposite theme. */
+@media (prefers-color-scheme: dark) {
+	html.ash-sessions-mica
+		.ash-workbench[data-color-scheme="light"]
+		.ash-sessions-workbench-layout {
+		background-color: color-mix(
+			in srgb,
+			var(--ash-sideBar-background) 85%,
+			transparent
+		);
+	}
+}
+
+@media (prefers-color-scheme: light) {
+	html.ash-sessions-mica
+		.ash-workbench[data-color-scheme="dark"]
+		.ash-sessions-workbench-layout {
+		background-color: color-mix(
+			in srgb,
+			var(--ash-sideBar-background) 85%,
+			transparent
+		);
+	}
+}
+
 .ash-sessions-workbench-layout {
 	position: relative;
 	background: var(--ash-sideBar-background);
