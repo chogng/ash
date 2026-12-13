@@ -7,7 +7,7 @@ import { InputBox } from '../../../base/browser/ui/inputbox/inputbox.js';
 import { Emitter } from '../../../base/common/event.js';
 import '../../../base/browser/ui/dialog/dialog.css';
 import '../../../base/browser/ui/menu/menu.css';
-import '../../../base/browser/ui/toggle/toggle.css';
+import { Switch } from '../../../base/browser/ui/toggle/toggle.js';
 import { Dialog } from '../../../base/browser/ui/dialog/dialog.js';
 import type { AnchorPosition, ContextView } from '../../../base/browser/ui/contextview/contextview.js';
 import { KeybindingLabel } from '../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
@@ -162,11 +162,8 @@ class ActionListAction extends ActionViewItem {
 			button.setAttribute('aria-checked', String(checked));
 			if (listbox) { button.setAttribute('aria-selected', String(checked)); }
 			if (toggle) {
-				const indicator = h(ownerDocument, 'span', { className: 'ash-action-widget-switch ash-toggle ash-switch' });
-				indicator.setAttribute('aria-hidden', 'true');
-				indicator.classList.toggle('checked', checked);
-				indicator.append(h(ownerDocument, 'span', { className: 'ash-switch-track' }));
-				this.toggleIndicator = indicator;
+				this.toggleIndicator = Switch.createIndicator(ownerDocument, checked);
+				this.toggleIndicator.classList.add('ash-action-widget-switch');
 			}
 		}
 		if (trailingCheck || (checked !== undefined && !toggle && !icon)) {

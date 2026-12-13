@@ -81,11 +81,38 @@ test('Toggle can place its content before the control', () => {
 	dom.window.close();
 });
 
-suite('Checkbox rendering', () => {
+suite('Toggle rendering', () => {
 	const browserTests = useBrowserTests();
 	setup(async () => {
 		await browserTests.page.goto('/toggle.html');
 		await expect(browserTests.page.locator('body')).toHaveAttribute('data-ready', 'true');
+	});
+
+	test('Switch compresses toward the destination and respects reduced motion', async () => {
+		const { page } = browserTests;
+		const track = page.locator('#switch .ash-switch-track');
+		const thumb = () => track.evaluate(element => {
+			const style = getComputedStyle(element, '::after');
+			const matrix = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+			return { offset: matrix.m41, translate: style.translate, duration: style.transitionDuration };
+		});
+		await expect(track).toHaveCSS('height', '18px');
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		try {
+			await track.hover();
+			await page.mouse.down();
+			await expect.poll(async () => (await thumb()).offset).toBeLessThan(0);
+			await page.mouse.up();
+			await expect.poll(async () => (await thumb()).translate).toBe('0px');
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await page.mouse.down();
+			expect(await thumb()).toEqual({ offset: 0, translate: '0px', duration: '0s' });
+			await page.mouse.up();
+			expect(await thumb()).toEqual({ offset: 0, translate: '16px', duration: '0s' });
+		} finally {
+			await page.mouse.up();
+			await page.emulateMedia({ reducedMotion: null });
+		}
 	});
 
 	for (const theme of ['light', 'dark', 'hcDark', 'hcLight']) {

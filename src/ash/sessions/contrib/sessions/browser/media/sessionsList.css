@@ -453,6 +453,21 @@
 	font-size: var(--ash-lxiconFontSize);
 }
 
+.ash-workbench[data-color-theme="ash-light"]
+	.ash-sessions-list-row:not(
+		:hover,
+		:focus-within,
+		.selected,
+		.ash-context-menu-target
+	)
+	.ash-icon-circle {
+	color: color-mix(
+		in srgb,
+		var(--ash-muted-foreground) 87.5%,
+		var(--ash-sideBar-background)
+	);
+}
+
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
 	:is(
 		.ash-sessions-list-subgroup

@@ -5,7 +5,10 @@
 [`docs/workbench.md`](../../../docs/workbench.md); this README
 is canonical for the renderer implementation and extension points.
 
-UI design and style boundaries are defined in [Sessions style](STYLE.md).
+[Sessions style](STYLE.md) covers visual conventions, including [settings](STYLE.md#设置页)
+and [switches](STYLE.md#开关).
+
+## Chat providers and catalogs
 
 The [desktop Chat contribution](contrib/chat/electron-browser/chatWorkspace.contribution.ts)
 registers Ash Chat, its native conversation catalog, shared navigation, and
@@ -54,6 +57,8 @@ remain read-only. Uninstalling hides both sources and their menu commands.
 The [marketplace smoke test](../../../test/smoke/areas/sessions/chatgpt-web-marketplace.spec.ts)
 uses a signed test distribution and a local export. An isolated Electron profile serves local pages to exercise live sync without an account.
 
+## Chat and Code sessions
+
 New Chat opens an Ash draft. The [Sessions view](contrib/sessions/browser/views/sessionsView.ts)
 presents the native and extension catalogs in a shared sidebar. The list model
 combines records and supplies ordered sections and row operations. The view
@@ -80,6 +85,8 @@ transcript revision or overwrite execution state. Interaction offers retain thei
 connection owner independently of visible history. `ChatWidget` owns pagination,
 focus and reading-position presentation. Consumers that omit the history option,
 including native Chat, retain full-history behavior.
+
+### Workbench and Code views
 
 Workbench `ChatViewPane` owns the Chat frame, active-widget projection, opened-tab
 order and close behavior, session-list layout, composer entrypoints and editor
@@ -108,6 +115,8 @@ Backends that upload ahead of Send own transfer, retries and remote confirmation
 Its permission slot binds the current model to Workbench `PermissionPickerActionItem`, which owns
 the shared permission menu, keyboard interaction and popup lifetime.
 
+### Projects and drafts
+
 In local Code, the Project is the unit of organization for conversations. A
 Project can contain several folders and needs at least one usable folder to
 start a conversation. **Choose project** lists saved Projects. Selecting a
@@ -132,6 +141,8 @@ state and releases the old payload on replacement or removal. The store migrates
 combined drafts after validating them on read and preserves both records when a
 legacy migration conflicts with an existing draft.
 
+### Composer notices and voice onboarding
+
 Shared notices, introductions and tips live under
 `workbench/contrib/chat/browser/widget/input/`.
 `ChatInputPart` owns one `ChatInputNoticeHost` per composer. Input errors,
@@ -149,6 +160,8 @@ notice lane while the input is visible.
 Voice introductions retain the profile acknowledgement preference and share one
 service across Chat, Code and floating voice controls. Escape and hiding an input
 release their presentation without acknowledging it; Got it records acknowledgement.
+
+### Embedded Chat and Quick Chat
 
 Workbench `AgentSessionsWelcomePage` and Quick Chat borrow independent retained
 conversations through `IChatViewPane.createEmbeddedChat`. `SessionChatViewPane`
@@ -184,6 +197,8 @@ captures its draft and releases its view without archiving or interrupting the
 Session. The Chat title projects into AuxiliaryBarPart's single header, which
 suppresses redundant container navigation when Chat is its only visible container.
 
+## Web embedding and Sites
+
 Web embedders load `sessions.web.main.internal.ts` after initializing localization,
 then call `create(container, profile)` and retain its disposable handle. The Web
 entry loads shared and browser contributions; `browser/web.factory.ts` owns the
@@ -193,8 +208,10 @@ finishes opening. The Vite host generates the Code product page at
 `/browser/sessions/sessions.html`; no Sessions page bootstrap lives under
 `code/browser/sessions`.
 
-Artifacts's Sites mode, contribution boundaries, implementation order and acceptance
-requirements are described in [Artifacts Sites](ARTIFACT_SITES.md).
+[Artifacts Sites](ARTIFACT_SITES.md) describes Sites mode, contribution boundaries,
+implementation order and acceptance requirements.
+
+## Code tools and GitHub integration
 
 Code's composer shows manually attached pull requests alongside those associated
 with Git branches in the selected Session's execution directory.
@@ -232,6 +249,8 @@ identities remain removable without a connected account. Removal uses
 the root Thread's deletion, restoration, history-transfer and cross-window
 notification rules, while live titles and status remain in the Sessions service.
 
+### Changes and the editor area
+
 Code's Changes view continues to read immutable Turn changes from ChatService.
 [Workbench Sessions](../workbench/services/sessions/common/sessionChangesService.ts)
 owns the Changes editor contract. The Agent Window implementation resolves captures through ChatService
@@ -266,6 +285,8 @@ a tool hides its presentation without closing its documents, terminal or pages.
 See [Code tool composition](LAYOUT.md#editor-presentation) for host boundaries and
 [layout state](EDITOR_WORKING_SETS.md#persistence) for persistence.
 
+### Pull request creation and discovery
+
 In Session information, Environment offers Create pull request for the current
 Code conversation. It opens an editable form. Submission checks the captured repository, local commit, remote and
 account again. Once sent, completion belongs to the initiating Session even when
@@ -286,6 +307,8 @@ Discovery and periodic refresh follow the selected Session. Other Sessions retai
 their last result for the current window and refresh when selected again; Sessions
 that have not been selected have no resolved association yet. PR artifacts produced
 by agents are not automatically recorded by this service.
+
+## Automations
 
 Automations load through `sessions.common.main.ts` in Web and Electron.
 `contrib/automations/browser/automations.contribution.ts` registers the provider
@@ -325,7 +348,7 @@ See [Automation ownership and lifecycle](../../../crates/docs/automation.md).
 | Layout                                | `browser/desktopWorkbench.ts`, `browser/layoutPolicy.ts` and `browser/parts/editorParts.ts`                                                                                                                                       | DesktopWorkbenchLayout owns window topology and Part geometry. EditorParts owns the Code tool grid.                                                                                                                                                                                                                                                                                                                        |
 | Editor working sets                   | `services/editorWorkingSet/`                                                                                                                                                                                                      | Session and Thread working-set capture, restore and persistence.                                                                                                                                                                                                                                                                                                                                                           |
 | Appearance                            | `common/configuration.ts` and `contrib/modernUI/browser/`                                                                                                                                                                         | own the independent Sessions layout, Activity Bar position, and size preferences                                                                                                                                                                                                                                                                                                                                           |
-| Accounts and settings                 | `contrib/accounts/browser/` and `contrib/preferences/browser/`                                                                                                                                                                    | the account icon opens a Sessions-owned menu with Settings and Return to Workbench; Settings opens a Sessions-owned page that reuses the Workbench setting widgets                                                                                                                                                                                                                                                         |
+| Accounts and settings                 | `contrib/accounts/browser/` and `contrib/preferences/browser/`                                                                                                                                                                    | The account menu opens the Sessions settings editor. The editor owns category navigation and reuses the Workbench settings tree and widgets.                                                                                                                                                                                                                                                                               |
 | Window Sessions state                 | `services/sessions/browser/sessionsService.ts`                                                                                                                                                                                    | owns one active/visible selection model and Back/Forward history for the window                                                                                                                                                                                                                                                                                                                                            |
 | Frontend Session model                | `../workbench/services/sessions/common/session.ts`                                                                                                                                                                                | owns `ISession`, `IChat`, workspace summary, and untitled identity types                                                                                                                                                                                                                                                                                                                                                   |
 | Shared Chat contract                  | `workbench/services/chat/common/chatService.ts`                                                                                                                                                                                   | owns Thread and Turn operations plus shared Session/Thread IDs, model references, and approval modes used by both renderers                                                                                                                                                                                                                                                                                                |
@@ -479,12 +502,11 @@ or voice session can start.
    resource; changing either one updates its own window without changing
    the other window's layout. Sessions sizes, sidebar visibility, and auxiliary visibility remain
    in Sessions-owned layout storage.
-   The account menu uses the shared context menu service. Its Settings action
-   opens the Sessions settings page, which uses the shared setting widgets and
-   configuration service. Its Return to Workbench action returns to the sibling
-   Workbench window or page. Sessions configuration keys are registered for parsing
-   and persistence, while the Sessions page owns their visible setting metadata;
-   the regular Workbench Settings page lists only Workbench settings.
+   The account menu opens [Settings](contrib/preferences/browser/sessionsPreferences.ts)
+   in the current window. Return to App closes the editor and restores the workspace.
+   Sessions owns category metadata and search scope. The shared [settings tree](../workbench/contrib/preferences/browser/settingsTree.ts)
+   renders the controls, and the configuration service persists changes.
+   Workspace, folder and language targets open in the Workbench settings editor.
 5. The window Sessions service initializes the catalog. If none is
    active, the Workbench opens one untitled Session shared by Chat and Code. Each draft becomes
    durable when the first message is sent or when the user pins, renames, archives,
@@ -620,8 +642,11 @@ identities keep follow-up messages on the originating host.
 - `test/browser/sessions-list.test.ts` verifies that list refresh retains buttons,
   focus, and click behavior for unchanged Sessions.
 - `test/browser/sessionsAccountMenu.test.ts` verifies account menu actions and
-  focus state. The Sessions window smoke test checks that its Settings action
-  opens the Sessions page and that its setting controls can be used.
+  focus state. [Settings tests](test/browser/sessionsPreferences.test.ts) cover
+  category contents and search. [Window layout tests](test/browser/sessionsLayout.test.ts)
+  check titles, navigation and control appearance in the running window.
+  [Toggle tests](../base/test/browser/toggle.test.ts) cover shared input and motion behavior.
+  The Sessions window smoke test opens Settings and exercises its controls.
 - `services/sessions/test/browser/sessionsManagementService.test.ts` protects
   catalog refresh, provider invalidation, drafts, and operations without
   inventing Session sequence state.

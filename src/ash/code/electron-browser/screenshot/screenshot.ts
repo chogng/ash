@@ -24,7 +24,7 @@ await openScreenshotWindow(async (initial, complete, signal) => {
 			label: baseTheme.label,
 			colorScheme: baseTheme.colorScheme,
 			baseTheme,
-			colorOverrides: getSessionsWindowColorOverrides(baseTheme.colorScheme, 'warm'),
+			colorOverrides: getSessionsWindowColorOverrides(baseTheme, 'warm'),
 			allowUnregisteredColorOverrides: true,
 		});
 		const style = document.createElement('style');

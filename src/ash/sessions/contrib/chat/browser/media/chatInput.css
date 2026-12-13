@@ -19,6 +19,13 @@
 	position: relative;
 }
 
+/* Both composers render Markdown, which reads the foreground token directly. */
+.ash-workbench[data-color-theme="ash-light"]
+	:is(.ash-sessions-chat-tip-slot, .ash-sessions-native-chat-tip-slot) {
+	--ash-description-foreground: var(--ash-sessions-description-on-gray);
+	--ash-foreground: var(--ash-description-foreground);
+}
+
 .ash-sessions-chat-tip-slot {
 	position: absolute;
 	inset-block-end: var(--ash-spacing-size80);

@@ -12,7 +12,7 @@
 	--ash-fontSize-label1: 14px;
 	--ash-fontSize-label2: 11px;
 	--ash-fontSize-label3: 10px;
-	/* Retain the theme's stronger description color for text on highlighted rows. */
+	/* Preserve the stronger description color before the content surfaces remap it. */
 	--ash-sessions-page-highlight-description: var(
 		--ash-description-foreground
 	);
@@ -44,13 +44,47 @@
 	--snapshot-presentation: neutral;
 }
 
-/* Scope the page palette to content so shared controls inherit it without
- * changing window chrome or embedded editors elsewhere in the workbench. */
+.ash-sessions-window .ash-switch {
+	--ash-switch-height: var(--ash-spacing-size200);
+	--ash-switch-inset: var(--ash-strokeThickness);
+}
+
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-window
+	.ash-switch-track {
+	--ash-toggle-active-background: hsl(
+		from var(--ash-accent-background) h calc(s * 1.45) 60%
+	);
+	--ash-switch-inset: var(--ash-spacing-size20);
+	border: none;
+	--ash-switch-thumb: var(
+		--ash-toggle-active-foreground,
+		var(--ash-button-primaryForeground)
+	);
+}
+
+.ash-workbench[data-color-theme="ash-light"] .ash-sessions-workbench-layout,
 .ash-sessions-window .ash-sessions-page {
-	--ash-foreground: var(--ash-sessions-page-foreground);
 	--ash-description-foreground: var(
 		--ash-sessions-page-descriptionForeground
 	);
+}
+
+/* Gray surfaces need a darker description than the white content area. */
+.ash-workbench[data-color-theme="ash-light"] .ash-sessions-window {
+	--ash-sessions-description-on-gray: color-mix(
+		in srgb,
+		var(--ash-sessions-page-highlight-description),
+		var(--ash-sessions-page-descriptionForeground)
+	);
+
+	.ash-workbench-sidebar {
+		--ash-description-foreground: var(--ash-sessions-description-on-gray);
+	}
+}
+
+.ash-sessions-window .ash-sessions-page {
+	--ash-foreground: var(--ash-sessions-page-foreground);
 	--ash-button-foreground: var(--ash-foreground);
 	--ash-fontSize-heading3: 15px;
 	color: var(--ash-foreground);

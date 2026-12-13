@@ -131,9 +131,6 @@ export class Toggle extends Disposable {
 		this.element.classList.toggle('busy', this.busyState);
 		if (this.busyState) this.input.setAttribute('aria-busy', 'true');
 		else this.input.removeAttribute('aria-busy');
-		if (this.input.getAttribute('role') === 'switch') {
-			this.input.setAttribute('aria-checked', String(this.input.checked));
-		}
 	}
 }
 
@@ -149,21 +146,33 @@ export class Checkbox extends Toggle {
 	}
 }
 
+function createSwitchTrack(ownerDocument: Document): HTMLSpanElement {
+	return h(ownerDocument, 'span', { className: 'ash-switch-track', attributes: { 'aria-hidden': 'true' } });
+}
+
 /** A compact on/off switch presentation backed by the shared Toggle state model. */
 export class Switch extends Toggle {
 	readonly track: HTMLSpanElement;
+
+	/** A non-interactive indicator for hosts that already own focus and checked semantics. */
+	static createIndicator(ownerDocument: Document, checked: boolean): HTMLSpanElement {
+		const indicator = h(ownerDocument, 'span', { className: 'ash-toggle ash-switch', attributes: { 'aria-hidden': 'true' } });
+		indicator.classList.toggle('checked', checked);
+		indicator.append(createSwitchTrack(ownerDocument));
+		return indicator;
+	}
 
 	constructor(container: HTMLElement, options: ToggleOptions) {
 		super(container, options);
 		this.element.classList.add('ash-switch');
 		this.input.setAttribute('role', 'switch');
-		const track = h(this.element.ownerDocument, 'span');
-		this.track = track;
-		track.className = 'ash-switch-track';
-		track.setAttribute('aria-hidden', 'true');
-		const contentPlacement = options.contentPlacement;
-		if (contentPlacement === 'before-control' && this.contentElement) this.element.append(track);
-		else this.element.insertBefore(track, this.input.nextSibling);
-		this.syncState();
+		this.track = createSwitchTrack(this.element.ownerDocument);
+		if (options.contentPlacement === 'before-control' && this.contentElement) this.element.append(this.track);
+		else this.input.after(this.track);
+	}
+
+	protected override syncState(): void {
+		super.syncState();
+		this.input.setAttribute('aria-checked', String(this.input.checked));
 	}
 }

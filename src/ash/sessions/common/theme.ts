@@ -1,4 +1,5 @@
 import { Color } from '../../base/common/color.js';
+import { lightColorTheme } from '../../platform/theme/common/colorTheme.js';
 import type { ColorValue } from '../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../platform/theme/common/colorUtils.js';
 import { primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
@@ -7,6 +8,7 @@ import { accentForeground, contrastBorder, descriptionForeground, foreground, mu
 import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
 import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../platform/theme/common/colors/listColors.js';
 import { ColorScheme } from '../../platform/theme/common/theme.js';
+import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 import { localize } from '../../nls.js';
 import type { SessionsBackgroundColor } from './configuration.js';
 
@@ -22,7 +24,8 @@ export const sessionsConversationBackground = registerColor('sessions.conversati
 });
 
 /** Keep shared Workbench controls on the Agent Window palette without changing IDE defaults. */
-export function getSessionsWindowColorOverrides(scheme: ColorScheme, backgroundColor: SessionsBackgroundColor): Readonly<Record<string, ColorValue>> | undefined {
+export function getSessionsWindowColorOverrides(theme: IColorTheme, backgroundColor: SessionsBackgroundColor): Readonly<Record<string, ColorValue>> | undefined {
+	const scheme = theme.colorScheme;
 	if (scheme !== ColorScheme.Light && scheme !== ColorScheme.Dark) return undefined;
 	const overrides: Record<string, ColorValue> = {
 		[actionBarToggledBackground]: sessionsSelectionBackground,
@@ -34,6 +37,20 @@ export function getSessionsWindowColorOverrides(scheme: ColorScheme, backgroundC
 		'settings.itemSeparator': pageSeparator,
 	};
 	if (scheme === ColorScheme.Light) {
+		// Window overrides run after customization. Only replace the stock Ash Light values.
+		if (theme.id === lightColorTheme.id) {
+			if (theme.getColorCss(foreground) === lightColorTheme.getColorCss(foreground)) {
+				// Resolve the page color once so pages don't darken the window foreground again.
+				overrides[foreground] = lightColorTheme.getColor(pageForeground)!;
+				if (!theme.defines(pageForeground)) overrides[pageForeground] = foreground;
+			}
+			if (theme.defines(descriptionForeground) && !theme.defines(pageDescriptionForeground)) {
+				overrides[pageDescriptionForeground] = descriptionForeground;
+			}
+			if (theme.getColorCss('sideBar.background') === lightColorTheme.getColorCss('sideBar.background')) {
+				overrides['sideBar.background'] = '#eeeeed';
+			}
+		}
 		overrides[editorBackground] = sessionsConversationBackground;
 		overrides['auxiliaryBar.background'] = sessionsConversationBackground;
 		if (backgroundColor === 'cool') overrides[sessionsConversationBackground] = Color.white;
@@ -104,7 +121,7 @@ const pageForeground = registerColor('sessions.page.foreground', {
 });
 
 const pageDescription = mix(descriptionForeground, mutedForeground, 0.75);
-registerColor('sessions.page.descriptionForeground', {
+const pageDescriptionForeground = registerColor('sessions.page.descriptionForeground', {
 	dark: pageDescription,
 	light: pageDescription,
 	hcDark: descriptionForeground,

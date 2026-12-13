@@ -734,7 +734,7 @@ export abstract class Workbench extends Disposable {
 		themeService.initialize({
 			colorOverrides: {
 				settings: [SessionsConfiguration.backgroundColor],
-				resolve: theme => getSessionsWindowColorOverrides(theme.colorScheme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor)),
+				resolve: theme => getSessionsWindowColorOverrides(theme, configurationService.getValue<SessionsBackgroundColor>(SessionsConfiguration.backgroundColor)),
 			},
 			fileIconTheme: FileIconThemeData.createBuiltin(),
 		});

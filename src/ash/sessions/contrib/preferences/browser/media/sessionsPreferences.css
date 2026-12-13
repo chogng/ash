@@ -138,6 +138,41 @@
 	background: transparent;
 }
 
+/* Keep the category as the accessible page heading when the first group
+ * already has a title. Search results have no navigation target. */
+.ash-sessions-settings-page-content:has(
+		.is-navigation-target
+			> .ash-settings-item-list
+			> :first-child:not(:only-child)
+			> .ash-settings-tree-group-title:not([hidden]),
+		.is-navigation-target
+			> .ash-settings-item-list
+			> :first-child
+			> .ash-settings-card-title:not([hidden]),
+		.is-navigation-target
+			> .ash-settings-item-list
+			> :first-child
+			> .ash-settings-section-heading
+			> .ash-settings-card-title:not([hidden]),
+		.is-navigation-target
+			> .ash-settings-item-list
+			> .ash-sessions-settings-content-group:only-child
+			> .ash-settings-item-list
+			> :first-child
+			> .ash-settings-section-heading
+			> .ash-settings-card-title:not([hidden])
+	)
+	> .ash-sessions-settings-page-title {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 .ash-sessions-settings-page-title,
 .ash-sessions-settings-page .ash-settings-tree-group-title {
 	font-size: var(--ash-fontSize-heading3);
@@ -261,6 +296,8 @@
 }
 
 .ash-sessions-settings-page .ash-configuration-setting {
+	--ash-settings-rowHoverBackground: transparent;
+	--ash-settings-focusedRowBackground: transparent;
 	min-height: 0;
 	padding-block: var(--ash-spacing-size120);
 	column-gap: var(--ash-spacing-size240);
