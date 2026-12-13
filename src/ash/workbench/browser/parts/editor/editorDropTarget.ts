@@ -1,18 +1,34 @@
 import './media/editordroptarget.css';
-import { DragAndDropObserver } from '../../../../base/browser/dnd.js';
-import { addDisposableListener, isNode } from '../../../../base/browser/dom.js';
-import { DndCssClasses } from '../../../../base/browser/ui/dnd/dnd.js';
+import { addDisposableListener, h, isNode } from '../../../../base/browser/dom.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import type { EditorGroupView } from './editorGroupView.js';
-import { isEditorTabCopyRequested, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import type { Icon } from '../../../../base/common/icon.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import type { EditorGroupView } from './editorGroupView.js';
+import { isEditorTabCopyRequested, type EditorGroupDropAction, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
+
+type DropAction = EditorGroupDropAction | Direction;
+
+function dropHint(action: DropAction): { icon: Icon; text: string; } {
+	switch (action) {
+		case 'move': return { icon: Lxicon.keyboardTab, text: localize('workbench.editorDrop.move', 'Move here') };
+		case 'copy': return { icon: Lxicon.copy, text: localize('workbench.editorDrop.copy', 'Copy here') };
+		case 'open': return { icon: Lxicon.openPreview, text: localize('workbench.editorDrop.open', 'Open here') };
+		case Direction.Left: return { icon: Lxicon.layoutSidebarLeft, text: localize('workbench.editorDrop.splitLeft', 'Split left') };
+		case Direction.Right: return { icon: Lxicon.layoutSidebarRight, text: localize('workbench.editorDrop.splitRight', 'Split right') };
+		case Direction.Up: return { icon: Lxicon.layoutPanel, text: localize('workbench.editorDrop.splitUp', 'Split up') };
+		case Direction.Down: return { icon: Lxicon.layoutPanel, text: localize('workbench.editorDrop.splitDown', 'Split down') };
+	}
+}
 
 /** Owns the editor area's drop feedback and routes a dropped tab to its group. */
 export class EditorDropTarget extends Disposable {
-	private activeGroup: EditorGroupView | undefined;
-	private splitDirection: Direction | undefined;
+	private readonly feedback = this._register(new DisposableStore());
+	private preview: { group: EditorGroupView; label: HTMLElement; action: DropAction; } | undefined;
 
 	constructor(
 		container: HTMLElement,
@@ -25,71 +41,105 @@ export class EditorDropTarget extends Disposable {
 		this._register(toDisposable(() => this.clearFeedback()));
 		// The editor surface handles its own drops, so a tab drop must be routed before it reaches a pane.
 		this._register(addDisposableListener(container, 'drop', event => this.onDrop(event), true));
-		this._register(new DragAndDropObserver(container, {
-			onDragOver: event => this.onDragOver(event),
-			onDragLeave: () => this.clearFeedback(),
-			onDragEnd: () => this.clearFeedback(),
-		}));
+		this._register(addDisposableListener(container, 'dragover', event => this.onDragOver(event)));
+	}
+
+	private getTargetGroup(target: EventTarget | null): EditorGroupView | undefined {
+		if (!this.dragAndDrop.isDragging() || !isNode(target)) { return undefined; }
+		const group = this.findGroup(target);
+		return group?.isTitleTarget(target) ? undefined : group;
 	}
 
 	private onDragOver(event: DragEvent): void {
-		const target = event.target;
-		const group = isNode(target) ? this.findGroup(target) : undefined;
-		if (!this.dragAndDrop.isDragging() || !group || this.isOverTitle(group, target)) {
+		event.preventDefault();
+		const group = this.getTargetGroup(event.target);
+		if (!group) {
 			this.clearFeedback();
 			return;
 		}
 		const operation = this.dragAndDrop.getGroupDropOperation(group, isEditorTabCopyRequested(event));
-		if (!operation) {
+		const direction = operation && this.supportsSplitting()
+			? dropSplitDirection(event, group, operation.wholeGroup, this.configurationService.getValue(EditorOpenSideBySideDirectionConfiguration))
+			: undefined;
+		const action = direction ?? operation?.centerAction;
+		if (!operation || action === undefined) {
 			this.clearFeedback();
-			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+			if (event.dataTransfer) { event.dataTransfer.dropEffect = 'none'; }
 			return;
 		}
 
-		if (this.activeGroup !== group) {
-			this.clearFeedback();
-			this.activeGroup = group;
+		if (event.dataTransfer) { event.dataTransfer.dropEffect = operation.effect; }
+		if (this.preview?.group !== group) { this.clearFeedback(); }
+		if (this.preview?.action === action) { return; }
+		const label = this.preview?.label ?? this.showPreview(group);
+		this.preview = { group, label, action };
+		const hint = dropHint(action);
+		label.replaceChildren();
+		appendIcon(hint.icon, label);
+		label.append(h(label.ownerDocument, 'span', { className: 'ash-editor-drop-text' }, hint.text));
+		if (direction === undefined) {
+			delete group.domNode.dataset.editorDropDirection;
+		} else {
+			group.domNode.dataset.editorDropDirection = Direction[direction].toLowerCase();
 		}
-		this.splitDirection = this.supportsSplitting()
-			? dropSplitDirection(event, group, operation.wholeGroup, this.configurationService.getValue(EditorOpenSideBySideDirectionConfiguration))
-			: undefined;
-		if (event.dataTransfer) event.dataTransfer.dropEffect = operation.effect;
-		if (this.splitDirection !== undefined) group.domNode.dataset.editorDropDirection = Direction[this.splitDirection].toLowerCase();
-		else delete group.domNode.dataset.editorDropDirection;
-		group.domNode.querySelector('.ash-editor-drop-overlay')?.classList.toggle(DndCssClasses.DropTarget, this.splitDirection === undefined);
+	}
+
+	private showPreview(group: EditorGroupView): HTMLElement {
+		const document = group.domNode.ownerDocument;
+		const label = h(document, 'div', { className: 'ash-editor-drop-label' });
+		const indicator = h(document, 'div', { className: 'ash-editor-drop-indicator' }, label);
+		const preview = h(document, 'div', { className: 'ash-editor-drop-preview', attributes: { 'aria-hidden': 'true' } }, indicator);
+
+		// The hit surface stays below the tabs so they can still accept reorder drops.
+		// Hosted tabs and the group live in separately clipped parts of the window.
+		const top = group.hostedTabsTop;
+		if (top !== undefined) {
+			const bounds = group.domNode.getBoundingClientRect();
+			preview.popover = 'manual';
+			preview.style.top = `${top}px`;
+			preview.style.left = `${bounds.left}px`;
+			preview.style.width = `${bounds.width}px`;
+			preview.style.height = `${bounds.bottom - top}px`;
+		}
+
+		group.domNode.append(preview);
+		this.feedback.add(toDisposable(() => preview.remove()));
+		// Captured drops and drags from hosted tabs don't always bubble back to the
+		// editor container. Track the active group's boundary for this drag only.
+		this.feedback.add(addDisposableListener(group.domNode, 'dragleave', event => {
+			if (this.getTargetGroup(event.relatedTarget) !== group) { this.clearFeedback(); }
+		}));
+		this.feedback.add(addDisposableListener(document, 'dragend', () => this.clearFeedback(), true));
+		if (top !== undefined) { preview.showPopover(); }
+		return label;
 	}
 
 	private onDrop(event: DragEvent): void {
-		const target = event.target;
-		const group = isNode(target) ? this.findGroup(target) : undefined;
-		if (!this.dragAndDrop.isDragging() || !group || this.isOverTitle(group, target)) {
+		const group = this.getTargetGroup(event.target);
+		if (!group) {
 			this.clearFeedback();
 			return;
 		}
 
 		event.preventDefault();
 		event.stopPropagation();
-		if (!this.dragAndDrop.getGroupDropOperation(group, isEditorTabCopyRequested(event))) {
-			this.clearFeedback();
+		const copyRequested = isEditorTabCopyRequested(event);
+		const operation = this.dragAndDrop.getGroupDropOperation(group, copyRequested);
+		const action = this.preview?.group === group ? this.preview.action : undefined;
+		const direction = typeof action === 'number' ? action : undefined;
+		this.clearFeedback();
+		if (!operation || (direction === undefined && !operation.centerAction)) {
 			this.dragAndDrop.end();
 			return;
 		}
-		const direction = group === this.activeGroup ? this.splitDirection : undefined;
-		this.clearFeedback();
-		this.dragAndDrop.drop(group, undefined, 'after', direction, isEditorTabCopyRequested(event), 'content');
-	}
-
-	private isOverTitle(group: EditorGroupView, target: EventTarget | null): boolean {
-		return isNode(target) && !!group.domNode.querySelector('.ash-editor-title-control')?.contains(target);
+		this.dragAndDrop.drop(group, undefined, 'after', direction, copyRequested, 'content');
 	}
 
 	private clearFeedback(): void {
-		if (this.activeGroup) {
-			delete this.activeGroup.domNode.dataset.editorDropDirection;
-			this.activeGroup.domNode.querySelector('.ash-editor-drop-overlay')?.classList.remove(DndCssClasses.DropTarget);
-		}
-		this.activeGroup = undefined;
-		this.splitDirection = undefined;
+		if (!this.preview) { return; }
+		delete this.preview.group.domNode.dataset.editorDropDirection;
+		this.preview = undefined;
+		this.feedback.clear();
 	}
 }
 

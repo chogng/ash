@@ -2,7 +2,7 @@ import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { test as browserTest } from '@playwright/test';
+import { test as browserTest, type Page } from '@playwright/test';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
@@ -585,17 +585,89 @@ browserTest('Browser Sessions Code shows Files and Changes and retains the selec
 	expect(failures).toEqual([]);
 });
 
+async function openCodeTabsForDrag(page: Page): Promise<void> {
+	const commands = new QuickAccess(page);
+	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
+	await new Editor(page.locator('[data-part="editor"] .ash-editor-group:visible')).waitForEditorFocus();
+	await commands.runCommand(NEW_UNTITLED_FILE_COMMAND_ID);
+}
+
+for (const locale of ['en', 'zh-CN']) {
+	const dropTest = test.extend({ electronUserSettings: { 'workbench.locale': locale } });
+	dropTest(`Code tab drop hints cover the hosted tab strip in ${locale}`, { tag: locale === 'en' ? ['@browser-ui', '@electron-ui'] : ['@electron-ui'] }, async ({ target, workbench }, testInfo) => {
+		if (target.kind === 'browser') await workbench.page.emulateMedia({ colorScheme: 'dark' });
+		const page = await workbench.openAgentsWindow(target.kind, 'code');
+		if (target.kind === 'browser') await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', 'dark');
+		await openCodeTabsForDrag(page);
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const tabs = titlebar.getByRole('tab');
+		const groups = page.locator('[data-part="editor"] .ash-editor-group:visible');
+		const indicator = groups.locator('.ash-editor-drop-indicator');
+		const label = indicator.locator('.ash-editor-drop-label');
+		const moveHint = locale === 'en' ? 'Move here' : '移动到此处';
+		await expect(tabs).toHaveCount(2);
+		const source = (await tabs.first().boundingBox())!;
+		const group = (await groups.boundingBox())!;
+		const centerX = group.x + group.width / 2;
+		const top = (await titlebar.boundingBox())!.y;
+		await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(centerX, group.y + group.height - 12, { steps: 16 });
+			await expect(label).toHaveText(locale === 'en' ? 'Split down' : '向下拆分');
+			await expect(label).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect.poll(async () => {
+				const box = (await label.boundingBox())!;
+				return box.y + box.height / 2;
+			}).toBeCloseTo(top + (group.y + group.height - top) * 0.75, 0);
+			await page.screenshot({ path: testInfo.outputPath(`code-tab-split-${locale}.png`), scale: 'css' });
+		} finally {
+			await page.mouse.up();
+		}
+
+		await expect(groups).toHaveCount(2);
+		await expect(tabs).toHaveCount(1);
+		const lowerTab = (await groups.getByRole('tab').boundingBox())!;
+		const upper = (await groups.first().boundingBox())!;
+		const centerY = (top + upper.y + upper.height) / 2;
+		await page.mouse.move(lowerTab.x + lowerTab.width / 2, lowerTab.y + lowerTab.height / 2);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(centerX, centerY, { steps: 16 });
+			await expect(label).toHaveText(moveHint);
+			await page.mouse.move(upper.x - 40, centerY, { steps: 8 });
+			await expect(indicator).toHaveCount(0);
+			await page.mouse.move(centerX, centerY, { steps: 8 });
+			await expect(label).toHaveText(moveHint);
+			await expect.poll(async () => {
+				const box = (await label.boundingBox())!;
+				return [box.x + box.width / 2, box.y + box.height / 2];
+			}).toEqual([expect.closeTo(centerX, 0), expect.closeTo(centerY, 0)]);
+			const frame = (await indicator.boundingBox())!;
+			expect(frame.y).toBeLessThan(source.y);
+			expect(frame.y + frame.height).toBeGreaterThan(upper.y + upper.height - 8);
+			expect(frame.width).toBeGreaterThan(upper.width - 16);
+			await page.screenshot({ path: testInfo.outputPath(`code-tab-move-${locale}.png`), scale: 'css' });
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(tabs).toHaveCount(2);
+		await expect(indicator).toHaveCount(0);
+	});
+}
+
 test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	const commands = new QuickAccess(page);
-	await commands.runCommand('workbench.action.files.newUntitledFile');
-	await commands.runCommand('workbench.action.files.newUntitledFile');
+	await openCodeTabsForDrag(page);
 	const strip = page.locator('.ash-editor-tab-strip').filter({ has: page.getByRole('tab', { name: 'Untitled-1', exact: true }) });
 	const tabs = strip.getByRole('tab');
 	const addTab = strip.getByRole('button', { name: 'Add Tab', exact: true });
 	const addTabToolbar = strip.getByRole('toolbar', { name: 'Add Tab', exact: true });
 	await expect(tabs).toHaveText(['Untitled-1', 'Untitled-2']);
 	await expect(addTab).toBeVisible();
+	const group = page.locator('[data-part="editor"] .ash-editor-group:visible');
+	const indicator = group.locator('.ash-editor-drop-indicator');
+	const groupBox = (await group.boundingBox())!;
 	const source = await tabs.first().boundingBox();
 	const destination = await addTab.boundingBox();
 	if (!source || !destination) throw new Error('Editor tab and Add Tab button must be visible to drag');
@@ -607,8 +679,13 @@ test('Dragging onto Add Tab moves an editor to the end of the Code tab strip', {
 	await page.mouse.down();
 	let marker = 'none';
 	try {
+		await page.mouse.move(groupBox.x + groupBox.width / 2, groupBox.y + groupBox.height / 2, { steps: 12 });
+		await expect(group.locator('.ash-editor-drop-overlay')).toBeVisible();
+		await expect(indicator).toHaveCount(0);
+
 		await page.mouse.move(endX, endY, { steps: 12 });
 		await page.mouse.move(endX + 1, endY);
+		await expect(indicator).toHaveCount(0);
 		marker = await addTabToolbar.evaluate(element => getComputedStyle(element, '::before').content);
 	} finally {
 		await page.mouse.up();

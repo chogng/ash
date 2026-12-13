@@ -1034,6 +1034,15 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	public get singleRowTabStripSize(): IDimension | undefined { return this.titleControl.singleRowTabStripSize; }
 	public get tabsHosted(): boolean { return this.titleControl.tabsHosted; }
 
+	/** The window can host the tab row outside the group's own layout box. */
+	public get hostedTabsTop(): number | undefined {
+		return this.tabsHosted ? this.titleControl.tabStrip?.parentElement?.getBoundingClientRect().top : undefined;
+	}
+
+	public isTitleTarget(target: Node): boolean {
+		return this.titleControl.domNode.contains(target);
+	}
+
 	public setTabStripHost(host: HTMLElement | undefined): void { this.titleControl.setTabStripHost(host); }
 
 	public containsFocus(element: Element | null): boolean {

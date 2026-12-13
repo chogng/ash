@@ -23,6 +23,8 @@ registerColor('editorGroup.border', {
 	hcDark: contrastBorder,
 	hcLight: contrastBorder,
 }, { description: 'Border between editor groups.', owner: colorOwner });
+color('editorGroup.dropHintBackground', '#1269c6', '#076acc', '#000000', '#ffffff', localize('editorGroup.dropHintBackground', 'Background of the editor group drop hint.'));
+color('editorGroup.dropHintForeground', '#fafdff', '#ffffff', '#ffffff', '#000000', localize('editorGroup.dropHintForeground', 'Text and icon color of the editor group drop hint.'));
 color('editor.tabBackground', '#252526', '#EEEEEE', '#000000', '#ffffff', 'Background for inactive Editor tabs.');
 color('editorGroupHeader.tabsBackground', '#252526', '#F3F3F3', '#000000', '#ffffff', 'Background of the Editor tab strip.');
 registerColor('tab.activeBackground', optionalColor, {

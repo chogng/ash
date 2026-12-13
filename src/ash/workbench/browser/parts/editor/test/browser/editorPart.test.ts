@@ -1289,13 +1289,19 @@ for (const operation of ['move', 'copy', 'singleton-copy', 'mixed-copy', 'pin-mo
 			const selected = operation === 'singleton-copy' ? [first] : [first, second];
 			const sourceTab = source.domNode.querySelectorAll<HTMLElement>('.ash-tab')[operation === 'singleton-copy' ? 0 : 1]!;
 			sourceTab.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
+			target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true }));
+			const preview = target.domNode.querySelector('.ash-editor-drop-preview')!;
+			assert.equal(preview.textContent, 'Move here');
+			const copyRequested = operation === 'copy' || operation === 'singleton-copy' || operation === 'mixed-copy';
+			target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, altKey: copyRequested, ctrlKey: copyRequested }));
+			assert.equal(preview.textContent, operation === 'copy' || operation === 'mixed-copy' ? 'Copy here' : 'Move here');
 			const targetTab = target.domNode.querySelector<HTMLElement>('.ash-tab')!;
 			targetTab.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 100, 35);
 			const transfer = { dropEffect: 'none' };
-			const copyRequested = operation === 'copy' || operation === 'singleton-copy' || operation === 'mixed-copy';
 			const over = new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 25, altKey: copyRequested, ctrlKey: copyRequested });
 			Object.defineProperty(over, 'dataTransfer', { value: transfer });
 			targetTab.dispatchEvent(over);
+			assert.equal(preview.isConnected, false);
 			assert.equal(transfer.dropEffect, operation === 'copy' || operation === 'mixed-copy' ? 'copy' : 'move');
 			targetTab.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 25, altKey: copyRequested, ctrlKey: copyRequested }));
 			await nextTask();
@@ -1345,7 +1351,17 @@ for (const sticky of [false, true]) test(`dropping a tab into its own content pr
 		if (sticky) group.stickEditor(inputs[0]!);
 		group.domNode.getBoundingClientRect = () => new dom.window.DOMRect(0, 0, 800, 600);
 		group.domNode.querySelector('.ash-tab')!.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
-		group.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
+		group.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 795, clientY: 300 }));
+		assert.equal(group.domNode.querySelector('.ash-editor-drop-label')?.textContent, 'Split right');
+		for (const copy of [false, true]) {
+			const over = new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 400, clientY: 300, altKey: copy, ctrlKey: copy });
+			const transfer = { dropEffect: 'move' };
+			Object.defineProperty(over, 'dataTransfer', { value: transfer });
+			group.domNode.dispatchEvent(over);
+			assert.equal(transfer.dropEffect, 'none');
+			assert.equal(group.domNode.querySelector('.ash-editor-drop-preview'), null);
+			assert.equal(group.domNode.dataset.editorDropDirection, undefined);
+		}
 		group.domNode.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }));
 		await nextTask();
 		assert.deepEqual(group.inputs, inputs);
@@ -1379,6 +1395,7 @@ for (const scenario of [
 		Object.defineProperty(over, 'dataTransfer', { value: transfer });
 		group.domNode.dispatchEvent(over);
 		assert.equal(transfer.dropEffect, scenario.allowed ? 'copy' : 'none');
+		assert.equal(group.domNode.querySelector('.ash-editor-drop-label')?.textContent, scenario.allowed ? 'Split right' : undefined);
 		assert.equal(group.domNode.dataset.editorDropDirection, scenario.allowed ? 'right' : undefined);
 		group.domNode.dispatchEvent(new dom.window.MouseEvent('drop', options));
 		await nextTask();
@@ -1410,6 +1427,7 @@ for (const preferred of ['right', 'down'] as const) test(`editor-area split hotz
 			const offset = editor.getTabsHeight();
 			const overlay = target.domNode.querySelector<HTMLElement>('.ash-editor-drop-overlay')!;
 			assert.equal(overlay.style.top, `${offset}px`);
+			assert.equal(target.domNode.querySelector('.ash-editor-drop-preview'), null);
 			for (const point of [
 				{ x: 0.5, y: 0.5, direction: undefined },
 				{ x: 0.05, y: 0.5, direction: 'left' },
@@ -1423,10 +1441,16 @@ for (const preferred of ['right', 'down'] as const) test(`editor-area split hotz
 			]) {
 				target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 600 + point.x * 600, clientY: offset + point.y * (800 - offset) }));
 				assert.equal(target.domNode.dataset.editorDropDirection, point.direction, `${wholeGroup ? 'group' : 'tab'} at ${point.x},${point.y}`);
-				assert.equal(overlay.classList.contains('ash-dnd-drop-target'), point.direction === undefined);
+				const preview = target.domNode.querySelector('.ash-editor-drop-preview')!;
+				assert.equal(preview.getAttribute('aria-hidden'), 'true');
+				assert.equal(preview.querySelector('.ash-editor-drop-label')?.textContent, point.direction ? `Split ${point.direction}` : 'Move here');
+				assert.equal(preview.querySelectorAll('[data-ash-icon-id]').length, 1);
+				assert.equal(preview.querySelector('button, [role="tab"]'), null);
+				assert.equal(source.domNode.querySelector('.ash-editor-drop-preview'), null);
 			}
 			dragSource.dispatchEvent(new dom.window.MouseEvent('dragend', { bubbles: true }));
 			assert.equal(target.domNode.dataset.editorDropDirection, undefined);
+			assert.equal(target.domNode.querySelector('.ash-editor-drop-preview'), null);
 			assert.equal(target.domNode.querySelector('.ash-editor-drop-overlay'), null);
 		}
 	} finally { dom.window.close(); }
@@ -1450,7 +1474,9 @@ test('dragging a group title moves every retained pane without reopening editors
 		target.domNode.getBoundingClientRect = () => new dom.window.DOMRect(500, 0, 500, 700);
 		source.domNode.querySelector('.ash-editor-title-control')!.dispatchEvent(new dom.window.MouseEvent('dragstart', { bubbles: true }));
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 750, clientY: editor.getTabsHeight() + 5 }));
+		assert.equal(target.domNode.querySelector('.ash-editor-drop-label')?.textContent, 'Split up');
 		target.domNode.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true }));
+		assert.equal(target.domNode.querySelector('.ash-editor-drop-preview'), null);
 		assert.equal(editor.groups.length, 2);
 		assert.deepEqual(source.inputs, [first, second]);
 		assert.equal(source.activePane, activePane);
@@ -1475,6 +1501,7 @@ for (const surface of ['tabs', 'content', 'split'] as const) test(`a contributio
 		const target = surface === 'tabs' ? group.domNode.querySelector('.ash-tab')! : group.domNode;
 		const coordinates = { clientX: 400, clientY: surface === 'split' ? editor.getTabsHeight() + 5 : 300 };
 		target.dispatchEvent(new dom.window.MouseEvent('dragover', { bubbles: true, cancelable: true, ...coordinates }));
+		assert.equal(group.domNode.querySelector('.ash-editor-drop-label')?.textContent, surface === 'tabs' ? undefined : surface === 'split' ? 'Split up' : 'Open here');
 		target.dispatchEvent(new dom.window.MouseEvent('drop', { bubbles: true, cancelable: true, ...coordinates }));
 		await nextTask();
 		assert.equal(editor.activeGroup.activeInput, dropped);

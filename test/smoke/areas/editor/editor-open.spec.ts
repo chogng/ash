@@ -891,49 +891,61 @@ test('Close Editor command closes the active tab', { tag: ['@browser-app-server'
 	await expect(group.tabs).toHaveCount(0);
 });
 
-test('Dragging a tab to a group edge shows the split target and moves the editor', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Dragging a tab to a group edge shows the split target and moves the editor', { tag: ['@browser-app-server', '@electron-app-server', '@electron-ui'] }, async ({ target, workbench }, testInfo) => {
 
 	await workbench.quickaccess.runCommand('workbench.action.closeAllEditors');
 	const page = workbench.page;
-	const explorer = page.locator('.ash-explorer .ash-tree-row');
-	for (const filename of ['main.rs', 'main.ts']) {
-		const row = explorer.filter({ hasText: filename });
-		await expect.poll(() => row.count(), { timeout: 15_000 }).toBe(1);
-		if (filename === 'main.rs') await row.dblclick();
-		else await row.click();
+	const [retained, dragged]: [string, string] = target.appServerMode === 'required' ? ['main.rs', 'main.ts'] : ['Untitled-1', 'Untitled-2'];
+	if (target.appServerMode === 'required') {
+		const explorer = page.locator('.ash-explorer .ash-tree-row');
+		for (const filename of [retained, dragged]) {
+			const row = explorer.filter({ hasText: filename });
+			await expect(row).toHaveCount(1, { timeout: 15_000 });
+			if (filename === retained) { await row.dblclick(); }
+			else { await row.click(); }
+		}
+	} else {
+		await page.keyboard.press('ControlOrMeta+N');
+		await page.keyboard.press('ControlOrMeta+N');
 	}
 
 	const editors = workbench.editors;
 	const group = editors.groupAt(0);
 	await expect(group.tabs).toHaveCount(2);
-	await group.tabs.filter({ hasText: 'main.ts' }).dragTo(
-		group.tabs.filter({ hasText: 'main.rs' }),
+	await group.tabs.filter({ hasText: dragged }).dragTo(
+		group.tabs.filter({ hasText: retained }),
 		{ targetPosition: { x: 8, y: 12 } },
 	);
-	await expect(group.tabs).toContainText(['main.ts', 'main.rs']);
-	const tabBox = await group.tabs.filter({ hasText: 'main.ts' }).boundingBox();
+	await expect(group.tabs).toContainText([dragged, retained]);
+	const tabBox = await group.tabs.filter({ hasText: dragged }).boundingBox();
 	const groupBox = await group.element.boundingBox();
 	if (!tabBox || !groupBox) throw new Error('Editor drag requires visible tab and group bounds');
 
 	await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(tabBox.x + tabBox.width / 2 + 12, tabBox.y + tabBox.height / 2 + 12, { steps: 4 });
-	await page.mouse.move(groupBox.x + groupBox.width - 8, groupBox.y + groupBox.height * 0.65, { steps: 12 });
+	await page.mouse.move(groupBox.x + groupBox.width * 0.95, groupBox.y + groupBox.height * 0.65, { steps: 12 });
 	await expect(group.element).toHaveAttribute('data-editor-drop-direction', 'right');
-	const feedback = await group.element.evaluate(element => {
-		const style = getComputedStyle(element, '::after');
-		return { content: style.content, inset: style.left, width: style.width, border: style.borderTopColor };
-	});
-	expect(feedback.content).toBe('""');
-	expect(feedback.inset).not.toBe('auto');
-	expect(feedback.width).not.toBe('0px');
-	expect(feedback.border).not.toBe('rgba(0, 0, 0, 0)');
+	const indicator = group.element.locator('.ash-editor-drop-indicator');
+	const label = indicator.locator('.ash-editor-drop-label');
+	await expect(label).toHaveText('Split right');
+	await expect(indicator).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+	await expect.poll(async () => {
+		const box = (await label.boundingBox())!;
+		return box.x + box.width / 2;
+	}).toBeCloseTo(groupBox.x + groupBox.width * 0.75, 0);
+	const feedback = (await indicator.boundingBox())!;
+	expect(feedback.x).toBeGreaterThanOrEqual(groupBox.x + groupBox.width / 2);
+	expect(feedback.width).toBeGreaterThan(groupBox.width / 2 - 16);
+	expect(feedback.y).toBeLessThan(tabBox.y + tabBox.height);
+	await page.screenshot({ path: testInfo.outputPath('editor-tab-split.png'), scale: 'css' });
 	await page.mouse.up();
 
 	await expect(editors.groups).toHaveCount(2);
-	await expect(editors.groupAt(0).tabs).toContainText(['main.rs']);
-	await expect(editors.groupAt(1).tabs).toContainText(['main.ts']);
+	await expect(editors.groupAt(0).tabs).toContainText([retained]);
+	await expect(editors.groupAt(1).tabs).toContainText([dragged]);
 	await expect(editors.element.locator('[data-editor-drop-direction]')).toHaveCount(0);
+	await expect(indicator).toHaveCount(0);
 });
 
 test('Code opens Go to Line from the command palette in the focused editor', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {

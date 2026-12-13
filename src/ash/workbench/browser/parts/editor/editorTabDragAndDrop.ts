@@ -7,6 +7,15 @@ import type { Direction } from '../../../../base/browser/ui/grid/grid.js';
 /** The side of a tab at which an Editor drop will insert its source. */
 export type EditorTabDropPosition = 'before' | 'after';
 
+export type EditorGroupDropAction = 'move' | 'copy' | 'open';
+
+interface EditorGroupDropOperation {
+	readonly effect: 'move' | 'copy';
+	readonly wholeGroup: boolean;
+	/** A tab from the target group can only be dropped on a split edge. */
+	readonly centerAction: EditorGroupDropAction | undefined;
+}
+
 /**
  * Coordinates one local editor selection drag across editor groups.
  *
@@ -19,7 +28,7 @@ export interface IEditorTabDragAndDrop {
 	isDragging(): boolean;
 	getOperation(target: EditorGroupView, copyRequested: boolean, splitDirection?: Direction): 'move' | 'copy';
 	/** Editor-area drops can split or merge groups, but must not empty a group onto itself. */
-	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): { readonly effect: 'move' | 'copy'; readonly wholeGroup: boolean; } | undefined;
+	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): EditorGroupDropOperation | undefined;
 	drop(target: EditorGroupView, targetInput: IResourceEditorInput | undefined, position: EditorTabDropPosition, splitDirection?: Direction, copyRequested?: boolean, targetArea?: 'tabs' | 'content'): void;
 	end(): void;
 }
@@ -90,12 +99,13 @@ export class EditorTabDragAndDropController implements IEditorTabDragAndDrop {
 		return this.canCopy() ? 'copy' : 'move';
 	}
 
-	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): { readonly effect: 'move' | 'copy'; readonly wholeGroup: boolean; } | undefined {
+	getGroupDropOperation(target: EditorGroupView, copyRequested: boolean): EditorGroupDropOperation | undefined {
 		const dragged = this.transfer.getData(DraggedEditorIdentifier.prototype)?.[0];
 		if (!dragged) return undefined;
 		const effect = copyRequested && this.canCopy() ? 'copy' : 'move';
 		if (effect === 'move' && dragged.source === target && (dragged.wholeGroup || target.inputs.length < 2)) return undefined;
-		return { effect, wholeGroup: dragged.wholeGroup };
+		const centerAction = dragged.source === target ? undefined : dragged.source ? effect : 'open';
+		return { effect, wholeGroup: dragged.wholeGroup, centerAction };
 	}
 
 	private canCopy(): boolean {

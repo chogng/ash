@@ -144,6 +144,8 @@
 		"--ash-editorCursor-background",
 		"--ash-editorCursor-foreground",
 		"--ash-editorGroup-border",
+		"--ash-editorGroup-dropHintBackground",
+		"--ash-editorGroup-dropHintForeground",
 		"--ash-editorGroupHeader-tabsBackground",
 		"--ash-editorGutter-background",
 		"--ash-editorGutter-foldingControlForeground",
