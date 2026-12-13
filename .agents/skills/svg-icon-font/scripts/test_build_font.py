@@ -1,7 +1,9 @@
 """Exercise SVG fidelity, stable mappings and serialized font output."""
 
+import errno
 import json
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +20,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 from build_font import UPM, build, normalize_svg
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
-from build_product_font import ROOT, publish, rebuild, write_manifest
+from build_product_font import ROOT, compile_directory, publish, rebuild, write_manifest
 
 
 class SvgFontTests(unittest.TestCase):
@@ -96,6 +98,32 @@ class SvgFontTests(unittest.TestCase):
             glyphs["small-ring"].draw(pen)
             expected = math.pi * (2.5 ** 2 - 1.5 ** 2) * (UPM / 16) ** 2
             self.assertAlmostEqual(abs(pen.value) / expected, 1, delta=.01)
+
+    def test_product_cleanup_retries_when_finder_recreates_directory_metadata(self):
+        rmdir = os.rmdir
+        inserted = False
+
+        def remove_directory(path, **kwargs):
+            nonlocal inserted
+            if Path(path).name == "sessions" and not inserted:
+                inserted = True
+                (stage / "sessions/.DS_Store").touch()
+            rmdir(path, **kwargs)
+
+        with patch("os.rmdir", side_effect=remove_directory):
+            with compile_directory(self.root) as stage:
+                (stage / "sessions").mkdir()
+        self.assertTrue(inserted)
+        self.assertFalse(stage.exists())
+
+    def test_product_cleanup_propagates_persistent_and_unrelated_errors(self):
+        for code, attempts in ((errno.ENOTEMPTY, 3), (errno.EACCES, 1)):
+            with self.subTest(code=code), patch("shutil.rmtree", side_effect=OSError(code, os.strerror(code))) as remove:
+                with self.assertRaises(OSError) as failure:
+                    with compile_directory(self.root):
+                        pass
+                self.assertEqual(failure.exception.errno, code)
+                self.assertEqual(remove.call_count, attempts)
 
     def test_product_publication_discards_a_snapshot_superseded_during_conversion(self):
         source = self.root / "icons"

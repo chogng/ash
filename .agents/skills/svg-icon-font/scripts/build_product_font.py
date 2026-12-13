@@ -2,6 +2,7 @@
 """Rebuild Ash's shipped icon fonts and append-only glyph map from SVG sources."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from copy import deepcopy
 from collections import Counter
 
@@ -224,12 +226,28 @@ def publish(path, content):
     return True
 
 
+@contextmanager
+def compile_directory(out):
+    stage = Path(tempfile.mkdtemp(prefix="compile-", dir=out))
+    try:
+        yield stage
+    finally:
+        # Finder can recreate .DS_Store between scanning a directory and removing it.
+        # Retry only cleanup, since the new fonts may already be published.
+        for attempt in range(3):
+            try:
+                shutil.rmtree(stage)
+                break
+            except OSError as error:
+                if error.errno != errno.ENOTEMPTY or attempt == 2:
+                    raise
+
+
 def rebuild(args, stamp):
     while True:
         inputs = snapshot(args.source_directory)
         tools = [path.read_bytes() for path in tool_files()]
-        with tempfile.TemporaryDirectory(prefix="compile-", dir=args.out) as temporary:
-            stage = Path(temporary)
+        with compile_directory(args.out) as stage:
             source, media, typescript = stage / "icons", stage / "fonts", stage / "lxiconsLibrary.ts"
             for relative, content in inputs.items():
                 target = source / relative
