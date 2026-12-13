@@ -90,16 +90,15 @@ fn document_provider_accepts_only_bound_document_operations() {
         json!({"action":"describe"}),
         json!({"action":"connect"}),
         json!({"action":"disconnect","id":id}),
-        json!({"action":"read","id":id,"offset":0}),
-        json!({"action":"read","id":id,"offset":12,"revision":revision}),
-        json!({"action":"apply","id":id,"revision":revision,"name":"highlight","input":{"text":"Hi"}}),
-        json!({"action":"edit","id":id,"revision":revision,"changes":[{"start":2,"end":4,"text":"Hi"}]}),
+        json!({"action":"bind","id":id,"sessionId":"s","threadId":"t"}),
     ] {
         let parsed: super::DocumentRequest = serde_json::from_value(request.clone()).unwrap();
         assert!(parsed.valid());
         assert_eq!(serde_json::to_value(parsed).unwrap(), request);
     }
     for request in [
+        json!({"action":"bind","id":id,"sessionId":"","threadId":"t"}),
+        json!({"action":"bind","id":id,"sessionId":"s","threadId":"t","tools":["forged"]}),
         json!({"action":"connect","path":"elsewhere"}),
         json!({"action":"apply","id":id,"name":"highlight","input":{}}),
         json!({"action":"apply","id":id,"revision":revision,"name":"any/tool","input":{}}),
@@ -115,4 +114,27 @@ fn document_provider_accepts_only_bound_document_operations() {
             !serde_json::from_value::<super::DocumentRequest>(request).is_ok_and(|r| r.valid())
         );
     }
+}
+
+#[test]
+fn document_access_requires_the_original_server_session_and_thread() {
+    let grants = super::DocumentBindings::default();
+    grants
+        .bind("s".into(), "t".into(), "handle".into())
+        .unwrap();
+    assert!(grants.visible("s"));
+    assert!(!grants.visible("other"));
+    assert!(grants.bind("s".into(), "t".into(), "new".into()).is_none());
+    assert!(
+        grants
+            .bind("other".into(), "t".into(), "handle".into())
+            .is_none()
+    );
+    assert_eq!(grants.handle("s", "t").as_deref(), Some("handle"));
+    assert_eq!(grants.handle("other", "t"), None);
+    assert_eq!(grants.handle("s", "other"), None);
+    assert_eq!(super::DocumentBindings::default().handle("s", "t"), None);
+    grants.disconnect("handle");
+    assert_eq!(grants.handle("s", "t"), None);
+    assert!(!grants.visible("s"));
 }

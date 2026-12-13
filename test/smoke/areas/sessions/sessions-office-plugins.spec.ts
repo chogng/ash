@@ -5,8 +5,8 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_OFFICE_DISTRIBUTION;
 const trustedRoot = process.env.ASH_OFFICE_TRUSTED_ROOT;
 const plugins = [
-	{ id: 'ash.sheets@ash', name: 'Sheets', application: 'Microsoft Excel', fixture: process.env.ASH_OFFICE_EXCEL_FIXTURE },
-	{ id: 'ash.slides@ash', name: 'Slides', application: 'Microsoft PowerPoint', fixture: process.env.ASH_OFFICE_POWERPOINT_FIXTURE },
+	{ id: 'ash.sheets@ash', name: 'Sheets', domain: 'excel', liveRead: 'read_range', application: 'Microsoft Excel', fixture: process.env.ASH_OFFICE_EXCEL_FIXTURE },
+	{ id: 'ash.slides@ash', name: 'Slides', domain: 'powerpoint', liveRead: 'read_presentation', application: 'Microsoft PowerPoint', fixture: process.env.ASH_OFFICE_POWERPOINT_FIXTURE },
 ];
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
@@ -28,7 +28,7 @@ test('Signed Sheets and Slides route their shared document-provider capability t
 	const installed = (name: string) => page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name, exact: true });
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
 	for (const plugin of plugins) {
-		const row = root.locator(`[data-resource-id="${plugin.id}/0.1.0"]`);
+		const row = root.locator(`[data-resource-id="${plugin.id}/0.2.0"]`);
 		await expect(row.locator('.ash-customize-row-name')).toHaveText(plugin.name);
 		await expect(row.locator('img')).toBeVisible();
 		await row.getByRole('button', { name: `安装 ${plugin.name}`, exact: true }).click();
@@ -39,19 +39,24 @@ test('Signed Sheets and Slides route their shared document-provider capability t
 	const installations = await registry.installations();
 	expect(installations.map(item => item.package.id).sort()).toEqual(plugins.map(plugin => plugin.id));
 	for (const item of installations) {
-		expect(item.package.version).toBe('0.1.0');
+		expect(item.package.version).toBe('0.2.0');
 		expect(item.state).toBe('installed');
 		expect(item.capabilities.map(cap => cap.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
 	}
 
 	// Both packages use the same app-only tool name. The provider replies must stay package-scoped.
-	for (const { id, name, application, fixture } of plugins) {
+	for (const { id, name, domain, liveRead, application, fixture } of plugins) {
 		await installed(name).click();
 		const card = root.getByRole('tabpanel', { name: '概览' }).locator('.extension-connector');
 		await expect(card.locator('.extension-connector-name')).toHaveText(application, { timeout: 20000 });
 		const info = root.getByRole('complementary', { name: '其他信息' });
 		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
-		await expect(info.getByRole('term').filter({ hasText: `${id}: ${name.toLowerCase()}` })).toBeVisible({ timeout: 20000 });
+		await expect(info.getByRole('term').filter({ hasText: `${id}: ${domain}-files` })).toBeVisible({ timeout: 20000 });
+		const tools = card.locator('.extension-connector-tools');
+		await tools.locator('summary').click();
+		await expect(tools).toContainText(`mcp_ash_${domain}_read_file`);
+		await expect(tools).toContainText(`mcp_ash_${domain}_${liveRead}`);
+		await expect(tools).not.toContainText('document_provider');
 		const connect = card.getByRole('button', { name: `连接 ${application}…`, exact: true });
 		await expect(connect).toBeEnabled({ timeout: 20000 });
 		await expect(card).toContainText('可连接');

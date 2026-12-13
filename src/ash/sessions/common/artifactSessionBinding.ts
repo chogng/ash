@@ -11,6 +11,13 @@ export interface ArtifactSessionBinding {
 	readonly kind: ChatCreationKind;
 	readonly sessionId: string;
 	readonly threadId: string;
+	readonly documentTools?: readonly string[];
+}
+
+export function isDocumentToolList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.length > 0 && value.length <= 128
+		&& value.every(name => typeof name === 'string' && /^mcp_[a-zA-Z0-9_-]{1,60}$/u.test(name))
+		&& new Set(value).size === value.length;
 }
 
 /** Workspace-local associations. The editor owners retain all content and history. */
@@ -33,7 +40,11 @@ function readBinding(storage: IStorageService, key: string): ArtifactSessionBind
 		if (!isRecord(binding) || !isChatCreationKind(binding.kind) || typeof binding.resource !== 'string'
 			|| typeof binding.sessionId !== 'string' || !binding.sessionId || typeof binding.threadId !== 'string' || !binding.threadId
 			|| key !== artifactSessionBindingKeyPrefix + binding.threadId) return undefined;
-		return { resource: URI.parse(binding.resource), kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId };
+		const resource = URI.parse(binding.resource);
+		return {
+			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
+			...(resource.scheme === EXTERNAL_DOCUMENT_SCHEME && isDocumentToolList(binding.documentTools) && { documentTools: binding.documentTools }),
+		};
 	} catch { return undefined; }
 }
 

@@ -7,7 +7,7 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
 const trustedRoot = process.env.ASH_DOCS_TRUSTED_ROOT;
 const wordFixture = process.env.ASH_DOCS_WORD_FIXTURE;
-const docsVersion = '0.6.0';
+const docsVersion = '0.7.0';
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
 		if (!distribution || !trustedRoot) throw new Error('Provide the signed Docs distribution and its trusted root.');
@@ -33,6 +33,13 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await row.locator('.ash-customize-row-name').click();
 	const card = root.getByRole('tabpanel', { name: '概览' }).locator('.extension-connector');
 	await expect(card.locator('.extension-connector-name')).toHaveText('Docs');
+	await card.locator('.extension-connector-tools summary').click();
+	const tools = card.locator('.extension-connector-tools');
+	await expect(tools.locator('summary')).toContainText('27');
+	await expect(tools).toContainText('mcp_ash_word_read_file');
+	await expect(tools).toContainText('mcp_ash_word_add_comment');
+	await expect(tools).toContainText('mcp_ash_word_accept_revision');
+	await expect(tools).not.toContainText('document_provider');
 	await expect(card.locator('.extension-connector-account')).toHaveText('安装插件后才能连接。');
 	await expect(card.getByRole('button', { name: '连接', exact: true })).toBeDisabled();
 	await root.getByRole('button', { name: '返回插件' }).click();
@@ -55,9 +62,9 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info.getByText('2026-12-13', { exact: true })).toBeVisible();
 	// While the runtime is starting, the UI shows the signed capability ID
 	// and an explicit status until the server reports its name.
-	const reader = info.getByRole('term').filter({ hasText: /^(?:ash\.docs@ash: )?docs$/ });
+	const reader = info.getByRole('term').filter({ hasText: /^(?:ash\.docs@ash: )?word-files$/ });
 	await expect(reader).toBeVisible({ timeout: 20000 });
-	if (await reader.textContent() === 'docs') {
+	if (await reader.textContent() === 'word-files') {
 		await expect(info.getByRole('definition').filter({ hasText: '未报告运行状态' })).toBeVisible();
 	}
 	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');

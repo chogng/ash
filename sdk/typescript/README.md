@@ -371,50 +371,39 @@ enable the plugin under `ash.extensions.manageLocal`.
 
 ## Local document providers
 
-A desktop Chat plugin can connect an open document to one thread. Declare both a
-`connector` and a packaged stdio `mcp` capability with ID `document-provider` in
-the same signed package. Set the connector's `authentication` to `"none"` and
-`mcpServer` to `"document-provider"`. The desktop host runs a packaged `.cjs`
-entry with its verified Node runtime. Expose the MCP tool `document_provider`
-with `_meta.ui.visibility: ["app"]`. Only the host calls this tool. Other MCP
-capabilities in the package remain independent.
+A desktop Chat plugin can connect one open document to a thread. Declare a
+`document-provider` connector with `authentication: "none"`. Its `mcpServer` selects
+a stdio MCP capability, for example `word`, in the same installed package.
+The app calls `document_provider` with `_meta.ui.visibility: ["app"]` for the
+connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 bytes.
 
-Return one text item containing a JSON object of at most 262,144 UTF-8 bytes.
-The host sends an `action` and the fields shown below.
+| Action                 | Behavior                                                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `describe`             | Return `{kind:"provider", version:1, name, available}` without opening a document.                                                                                    |
+| `connect`              | Pin the document and return `{kind:"document", id, name}`. Wait for user confirmation before allowing reads.                                                          |
+| `bind` with `id`       | Confirm the pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread and supplies the tool list from that server's catalog. |
+| `disconnect` with `id` | Release the document and return `{kind:"disconnected"}`. Also release it on idle expiry or process exit.                                                              |
 
-| Action and fields                           | Response and behavior                                                                                                                                                     |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe`                                  | Return `{kind:"provider", version:1, name, available}` without opening the app or reading a document.                                                                     |
-| `connect`                                   | Pin the current document and return `{kind:"document", id, name}`. The host confirms the name before reading.                                                             |
-| `read`, `id`, `offset`, optional `revision` | Start at zero without a revision. Return `{kind:"text", content, revision, more, instructions}`. Serve the remaining pages from the same snapshot with that revision.     |
-| `edit`, `id`, `revision`, `changes`         | Check the live revision before applying 1–100 sorted, non-overlapping `{start, end, text}` changes. Return `{kind:"applied", saved}` where `saved` indicates persistence. |
-| `apply`, `id`, `revision`, `name`, `input`  | Validate one advertised operation and its object input against the live snapshot. Return `{kind:"applied", saved}` on success.                                            |
-| `disconnect`, `id`                          | Release the document and return `{kind:"disconnected"}`. Handle cancellation, idle expiry and process exit too.                                                           |
+Expose each live operation separately with `_meta.ui.visibility: ["model"]`.
+Declare typed fields directly in `inputSchema` and mark reads with
+`annotations.readOnlyHint`. Require the opaque handle supplied by the host in
+`params._meta["ash/document"]`. Reject missing, unconfirmed or expired handles.
+Keep handles and local paths out of arguments, results and messages. Session and
+thread identifiers stay in Ash. The active window cannot select a different document.
 
-The first read page may include `operations`, up to 32 unique entries with a
-`name` matching `^[a-zA-Z0-9_-]{1,64}$` and a single-line `description` of up to
-512 UTF-16 units. Describe the input fields and their types. Include optional
-`details` (up to 48 KiB of JSON) for relevant review state. Both are visible
-to the model. The provider's revision must cover changes to editable state
-including edits that leave the body text unchanged.
+Start reads without a revision. Return content, revision and editing instructions.
+When more text remains, return `next_offset`. Continue with `offset` and the same
+revision. Count offsets in UTF-16 units, preserve surrogate pairs and keep the
+snapshot within 512 KiB of UTF-8 text. Use 64 lowercase hexadecimal characters
+for random handles and revision tokens. Recheck both text and structure before
+applying a write and invalidate the snapshot afterward. Return
+`{kind:"applied", saved:false}` for unsaved edits. Set `isError` for failures
+such as `conflict`, `tooLarge` or `unavailable`.
 
-The bound host tool accepts one `{type:"provider", name, input}` edit, where
-`input` is a JSON object encoded as a string of at most 128 KiB. The host checks
-the current advertisement and revision, parses the input and passes it to the
-same app-only provider. Plugins validate the operation and each input field.
-Do not accept paths, executable commands or requests to switch documents.
-Omit `operations` to offer only text edits.
-
-Use 64 lowercase hexadecimal characters for opaque random handles and revision
-tokens. Offsets and half-open ranges count UTF-16 code units. Keep a snapshot
-within 32 pages and 512 KiB of UTF-8 text. Avoid splitting surrogate pairs.
-Names and editing instructions are single lines of up to 512 UTF-16 code units.
-Use `kind` values `conflict`, `tooLarge` or `unavailable` for stale snapshots,
-oversize documents or lost handles. Provider-specific failures can include a
-short `message` object with `en` and `zh-CN` strings. Keep paths and handles out
-of messages and model-facing text. The plugin owns application access, document
-identity, edit semantics, saving and undo. The host owns capability leases,
-confirmation, thread binding and dispatch of bound artifact operations.
+Keep file processing independent when it uses a different runtime. For example,
+`word-files` can advertise `read_file` with `_meta["ash/toolNamespace"]` set to
+`word`. Ash then exposes `mcp_ash_word_read_file` alongside the live tool
+`mcp_ash_word_read_document`. The full service identity still controls dispatch.
 
 ## Using the API
 

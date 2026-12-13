@@ -244,6 +244,16 @@ impl ToolSource {
                 )?);
             }
         }
+        // Session-bound MCP operations must be callable directly even when the general
+        // catalog uses search. Never index them in the shared MCP discovery bridge.
+        for definition in tools.conditional_tool_definitions() {
+            source.contributions.push(ToolContribution::from_service(
+                Arc::clone(&tools),
+                &definition,
+                ToolExposure::DirectModelOnly,
+                search.clone(),
+            )?);
+        }
         let exposed_names = source
             .contributions
             .iter()

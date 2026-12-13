@@ -77,6 +77,25 @@ fn selected_catalog_rejects_excluded_calls_before_the_frozen_binder() {
 }
 
 #[test]
+fn session_visibility_filters_only_the_selected_invocation() {
+    let mut original = crate::ModelToolCatalogSnapshot::new(vec![
+        definition("read_file", "Read file"),
+        definition("read_document", "Read document"),
+    ]);
+    original.bind_session_visibility("read_document", |id| id.as_str() == "bound");
+    let other = original
+        .clone()
+        .for_session(&ash_protocol::SessionId::new("other").unwrap())
+        .unwrap();
+    assert_eq!(other.definitions(), &original.definitions()[..1]);
+    let bound = original
+        .clone()
+        .for_session(&ash_protocol::SessionId::new("bound").unwrap())
+        .unwrap();
+    assert_eq!(bound.definitions(), original.definitions());
+}
+
+#[test]
 fn session_parameters_only_narrow_the_visible_invocation() {
     let mut original = crate::ModelToolCatalogSnapshot::new(vec![
         definition("environment", "Execute"),

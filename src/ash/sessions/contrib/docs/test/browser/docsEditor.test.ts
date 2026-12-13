@@ -295,12 +295,11 @@ test('an installed document provider binds unsaved text to one Chat without a na
 		state: 'installed', installationId: 'docs-install',
 		capabilities: [
 			{ kind: 'connector', id: 'document-provider', contractVersion: '1', reference: { id: 'app' }, authenticationProvider: null, permissions: [] },
-			{ kind: 'mcp', id: 'document-provider', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
+			{ kind: 'mcp', id: 'word', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
 		],
 	};
 	const caller = { sessionId: 'word-session', threadId: 'word-thread' };
 	let releases = 0, acquisitions = 0, calls = 0, consent = false, server = 'server', disconnected = 0;
-	let text = 'Unsaved text';
 	const changes = lifetime.add(new Emitter<void>());
 	const extensions = {
 		onDidChangeInstalled: changes.event,
@@ -328,12 +327,11 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	mode.set('chat');
 	assert.equal(await action(), undefined);
 	const handle = 'd'.repeat(64);
-	let revision = 'e'.repeat(64), highlights = 0;
-	const operations = [{ name: 'highlight', description: 'Highlight a unique passage using {text}.' }];
+	const tools = ['mcp_test_word_read_document', 'mcp_test_word_add_comment'];
 	services.registerInstance(INativeHostService, {} as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
 	services.registerInstance(IConnectorService, {
 		requestChatSession: async (target: { serverId: string; }, digest: string, request: DocumentProviderRequest) => {
-			assert.equal(target.serverId, 'marketplace:marketplace.writer@test:mcp:document-provider');
+			assert.equal(target.serverId, 'marketplace:marketplace.writer@test:mcp:word');
 			assert.equal(digest, installation.package.digest);
 			if (request.action === 'describe') return { kind: 'provider', name: 'Example Writer', available: true, version: 1 };
 			if (request.action === 'connect') return { kind: 'document', name: 'Document1', id: handle };
@@ -341,25 +339,8 @@ test('an installed document provider binds unsaved text to one Chat without a na
 			assert.equal(request.id, handle);
 			if (request.action === 'disconnect') { disconnected++; return { kind: 'disconnected' }; }
 			calls++;
-			if (request.action === 'apply') {
-				assert.equal(request.revision, revision);
-				assert.equal(request.name, 'highlight');
-				assert.deepEqual({ ...request.input }, { text: 'Changed' });
-				highlights++;
-				revision = 'f'.repeat(64);
-				return { kind: 'applied', saved: false };
-			}
-			if (request.action === 'edit') {
-				assert.equal(request.revision, revision);
-				assert.deepEqual(request.changes, [{ start: 0, end: 7, text: 'Changed' }]);
-				text = 'Changed text';
-				return { kind: 'applied', saved: false };
-			}
-			assert.equal(request.revision, request.offset ? revision : undefined);
-			return {
-				kind: 'text', content: request.offset ? text.slice(5) : text.slice(0, 5), more: !request.offset, revision, instructions: 'Sample instructions',
-				...(!request.offset && { operations, details: { highlights } })
-			};
+			assert.deepEqual(request, { action: 'bind', ...caller, id: handle });
+			return { kind: 'bound', tools };
 		},
 	} as unknown as IConnectorService);
 	const connection = lifetime.add(services.createInstance(DocumentConnection));
@@ -367,63 +348,28 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	const connect = (await action())!;
 	assert.ok(connect.label.includes('Example Writer'));
 	assert.equal(connect.name, 'Example Writer');
-	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:document-provider');
+	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:word');
 	assert.match(connect.status, /Ready to connect/);
 	await connect.run(() => true);
 	assert.equal(disconnected, 1);
+	assert.equal(calls, 0);
 	assert.equal(readArtifactSessionBindings(storage).length, 0);
 	consent = true;
 	await connect.run(() => true);
 	assert.ok((await action())!.status.includes('Document1'));
 	assert.ok(!readArtifactSessionBindings(storage)[0].resource.toString().includes(handle));
-	assert.equal(calls, 0);
-	const { ArtifactTools } = await import('../../../artifact/browser/artifactTools.js');
-	const { IArtifactTableService } = await import('../../../artifact/common/artifactTableService.js');
-	const { IArtifactCanvasEditorService } = await import('../../../artifact/browser/artifactCanvasEditorService.js');
-	services.registerInstance(IArtifactTableService, {} as import('../../../artifact/common/artifactTableService.js').IArtifactTableService);
-	services.registerInstance(IArtifactCanvasEditorService, {} as import('../../../artifact/browser/artifactCanvasEditorService.js').IArtifactCanvasEditorService);
-	services.registerInstance(IFileTextModelService, {} as IFileTextModelService);
-	services.registerInstance(IUserDataProfileService, {} as IUserDataProfileService);
-	services.registerInstance(IWorkingCopyService, {} as IWorkingCopyService);
-	const tools = services.createInstance(ArtifactTools);
-	const signal = new AbortController().signal;
-	const read = async () => await tools.execute(caller, { type: 'readBoundArtifact' }, signal) as {
-		format: string; revision: string; content: string; operations: typeof operations; details: { highlights: number; };
-	};
-	const first = await read();
-	assert.equal(first.content, 'Unsaved text');
-	assert.equal(first.format, 'external-document');
-	const edit = () => tools.execute(caller, { type: 'editBoundDocument', revision: first.revision, edits: [{ type: 'replace', old: 'Unsaved', text: 'Changed' }] }, signal);
-	assert.deepEqual(await edit(), { applied: true, saved: false });
-	assert.equal((await read()).content, 'Changed text');
-	await assert.rejects(edit(), /changed/);
-	const before = await read();
-	assert.deepEqual(before.operations, operations);
-	assert.ok(!JSON.stringify(before).includes(handle));
-	const rich = (name: string, input = '{"text":"Changed"}') => tools.execute(caller, {
-		type: 'editBoundDocument', revision: before.revision, edits: [{ type: 'provider', name, input }],
-	}, signal);
-	await assert.rejects(rich('unadvertised'));
-	await assert.rejects(rich('highlight', '[]'));
-	await assert.rejects(tools.execute(caller, {
-		type: 'editBoundDocument', revision: before.revision, edits: [{ type: 'append', text: 'extra' }, { type: 'provider', name: 'highlight', input: '{}' }],
-	}, signal));
-	assert.deepEqual(await rich('highlight'), { applied: true, saved: false });
-	assert.equal((await read()).details.highlights, 1);
-	await assert.rejects(rich('highlight'), /changed/);
-	assert.equal(highlights, 1);
-	await assert.rejects(tools.execute({ ...caller, threadId: 'other' }, { type: 'readBoundArtifact' }, signal));
+	assert.equal(calls, 1);
+	assert.deepEqual(readArtifactSessionBindings(storage)[0].documentTools, tools);
+	assert.ok(!JSON.stringify(readArtifactSessionBindings(storage)).includes(handle));
 	server = 'substituted';
-	await assert.rejects(read());
+	assert.equal(await action(), undefined);
 	server = 'server';
 	await (await action())!.run(() => true);
 	assert.equal(disconnected, 2);
-	await assert.rejects(read());
 	await (await action())!.run(() => true);
 	changes.fire();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(disconnected, 3);
-	await assert.rejects(read());
 	assert.equal(releases, acquisitions);
 });
 

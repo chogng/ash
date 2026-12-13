@@ -122,9 +122,12 @@ McpRuntime::call_tool
 ```
 
 `discover_server_tools` 是 catalog 的关键 private owner：它限制 page 数、每 server tool 数和序列化
-byte 数，拒绝空/重复 cursor 与重复 remote tool name。`exposed_name` 对
-`server ID + NUL + exact remote name` 做 SHA-256，并生成带 12 个 hex 字符后缀的稳定合法 alias；
-可读 slug 不是 identity。
+byte 数，拒绝空或重复的 cursor 与重复的远端工具名。`exposed_name` 生成
+`mcp_{publisher}_{application}_{action}`，例如 `mcp_ash_word_read_document`。默认以服务 ID 作为应用名，没有发布者时使用配置命名空间。Marketplace 的 `<应用>-files` 工具可用 `_meta["ash/toolNamespace"]` 声明相同的应用名，其他值不改变别名。
+各段只保留小写 ASCII 字母和数字，连续的分隔符合并为一个下划线。
+`McpCatalogSnapshot::new` 在整个目录上检查重名，为同名的每个成员消歧，结果与发现顺序无关。
+仅重名或超过 64 字节时，缩短必要的字段并追加 `__` 和完整服务 ID、NUL、原始工具名的 SHA-256 前 12 位十六进制字符。
+最终名称仍冲突时拒绝目录。定义、摘要和绑定使用同一最终名称，调用保留原始服务 ID 和工具名。
 
 `RuntimeClientHost` 拦截 `ToolListChanged` 并把该 server 标成 `Stale`，同时继续转发 progress、
 server cancellation 和 elicitation。它不会原地修改 catalog；宿主必须在 safe point 重建

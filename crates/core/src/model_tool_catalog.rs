@@ -13,6 +13,8 @@ use std::sync::Arc;
 type ModelToolCallBinder =
     dyn Fn(&ToolCall, ToolCallCaller) -> Result<Option<ToolCallBinding>, CoreError> + Send + Sync;
 
+type SessionVisibility = dyn Fn(&SessionId) -> bool + Send + Sync;
+
 type SessionParameters =
     dyn Fn(&SessionId, &mut serde_json::Value) -> Result<(), CoreError> + Send + Sync;
 
@@ -44,6 +46,7 @@ pub struct ModelToolCatalogSnapshot {
     // derived catalog uses copy-on-write so an in-flight generation remains immutable.
     definitions: Arc<Vec<ToolDefinition>>,
     binder: Option<Arc<ModelToolCallBinder>>,
+    session_visibility: BTreeMap<String, Arc<SessionVisibility>>,
     session_parameters: BTreeMap<String, Arc<SessionParameters>>,
     activated: BTreeSet<ash_protocol::ToolName>,
 }
@@ -54,6 +57,7 @@ impl ModelToolCatalogSnapshot {
         Self {
             definitions: Arc::new(definitions),
             binder: None,
+            session_visibility: BTreeMap::new(),
             session_parameters: BTreeMap::new(),
             activated: BTreeSet::new(),
         }
@@ -94,7 +98,24 @@ impl ModelToolCatalogSnapshot {
             .insert(name.to_owned(), Arc::new(apply));
     }
 
+    /// Hide tools that require a live Session grant. Dispatch still checks the exact Thread.
+    pub fn bind_session_visibility(
+        &mut self,
+        name: &str,
+        visible: impl Fn(&SessionId) -> bool + Send + Sync + 'static,
+    ) {
+        self.session_visibility
+            .insert(name.to_owned(), Arc::new(visible));
+    }
+
     pub(crate) fn for_session(mut self, session: &SessionId) -> Result<Self, CoreError> {
+        if !self.session_visibility.is_empty() {
+            Arc::make_mut(&mut self.definitions).retain(|definition| {
+                self.session_visibility
+                    .get(definition.name.as_str())
+                    .is_none_or(|visible| visible(session))
+            });
+        }
         if !self.session_parameters.is_empty() {
             for definition in Arc::make_mut(&mut self.definitions) {
                 if let Some(apply) = self.session_parameters.get(definition.name.as_str()) {

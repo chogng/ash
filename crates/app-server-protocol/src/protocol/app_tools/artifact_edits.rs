@@ -10,8 +10,6 @@ pub enum ArtifactDocumentEdit {
     Append { text: String },
     /// Replace one exact occurrence from the document read at this revision.
     Replace { old: String, text: String },
-    /// One operation advertised by the connected plugin. Input is a JSON object encoded as a string.
-    Provider { name: String, input: String },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

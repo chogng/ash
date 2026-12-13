@@ -225,9 +225,11 @@ impl PackageContributions {
                 // Local document providers have no account. Only an exact, same-package
                 // stdio pair can participate in the app-only document protocol.
                 match (source.id(), descriptor.mcp_server.as_deref()) {
-                    ("document-provider", Some("document-provider")) => {
+                    ("document-provider", Some(local_id))
+                        if !matches!(local_id, "chat-session" | "chat-archive") =>
+                    {
                         let server = local_servers
-                            .get(source.id())
+                            .get(local_id)
                             .and_then(|id| package.servers.get_mut(id))
                             .ok_or(ConnectorPackageIssue::MissingService)?;
                         if !matches!(server.transport, ExtensionsMcpTransport::Stdio { .. }) {

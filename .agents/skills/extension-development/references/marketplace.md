@@ -18,6 +18,7 @@
 - 独立工作流用 `skill`，单独分发工具服务用 `mcp`。完整的 `plugin` 需有 `connector` 或 `mcp`，可附带 Skill。只含命令、语言、主题或编辑器贡献的包按实际扩展点选类型，不为进入插件分类添加空工具或连接器。
 - 对照 [Ash 连接器装配](../../../../crates/ext/mcp/src/extension_packages.rs) 检查声明 ID 与能力 ID 是否相同。显式指定认证方式时只接受 `oauth`。有 `mcpServer` 时，按能力 ID 引用同包 HTTP MCP 服务，示例见扩展仓库的 GitHub 包。没有 `mcpServer` 时，先在 [App Server](../../../../crates/app-server/src/local.rs) 确认宿主为完整的 `marketplace:<包 ID>:connector:<能力 ID>` 注册了 OAuth Provider。仅填写 `provider` 或复制市场模板不会注册服务。
 - 对照 [工具启动契约](../../../../crates/ext/mcp/src/extension_packages/contract.rs) 选择工具入口。当前市场清单用 schema 2，MCP 描述文件用 schema 1。HTTP 使用不含凭据的 HTTPS 地址。stdio 的 `command` 是包内可执行文件的相对路径，工作目录为包根，不能通过这条路径注入连接器凭据。不要假定宿主会自动补 Python、Node 或 shell。
+- 自有 MCP 用简短的服务 ID 和小写动宾式工具名。按应用组织工具，例如 Word 的文档和文件操作共用 `word`，DOCX 仅描述文件格式。需要独立进程的 `word-files` 工具用 `_meta["ash/toolNamespace"]` 声明 `word`。连接管理只向宿主开放，实时读写按操作分别声明工具和参数。在 `tools/list` 声明 `read_document`，不要预加 `mcp_ash_word_` 或重复服务名。第三方服务保留上游工具名。按 [Agent 工具命名](../../agent-tool-development/SKILL.md#定义模型契约) 核对 Ash 暴露的名称，随包 Skill 使用宿主当前公布的名称。
 - 为每个操作写清最小输入、数据来源、权限、输出依据、取消和失败结果。遇到版本冲突先重读，写入结果未知时先查目标再决定是否重试。Skill 只编排当前会话可用的能力，不能授予文件访问、创建编辑器绑定或改变工具白名单。
 
 仅提供账号的包在详情中不显示服务器字段，也不自动提供工具。要用已登录账号执行操作时，需明确实际执行者、权限、凭据流向和断开后的行为。

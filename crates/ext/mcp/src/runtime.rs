@@ -59,6 +59,7 @@ struct RuntimeStartup {
 /// route or arguments used by an already prepared Tool Call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct McpPreparedCall {
+    pub(crate) meta: Option<serde_json::Map<String, serde_json::Value>>,
     binding: McpToolBinding,
     arguments: serde_json::Value,
     activity: Option<ash_protocol::ToolActivity>,
@@ -271,6 +272,7 @@ impl McpRuntimeOwner {
             })
             .transpose()?;
         Ok(McpPreparedCall {
+            meta: None,
             binding,
             arguments,
             activity,
@@ -450,9 +452,10 @@ fn run_worker(
                         }) => {
                             let mcp = Arc::clone(&mcp);
                             calls.spawn(async move {
-                                let call = mcp.call_tool(
+                                let call = mcp.call_tool_with_meta(
                                     prepared.binding(),
                                     prepared.arguments.clone(),
+                                    prepared.meta.clone(),
                                     &cancellation,
                                 );
                                 let result = match interactions {

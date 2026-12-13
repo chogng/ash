@@ -28,6 +28,7 @@ use crate::tool_composition::ToolSource;
 use crate::tool_composition::compose_test_tools;
 
 struct CatalogTools {
+    conditional: Vec<ToolDefinition>,
     definitions: Vec<ToolDefinition>,
     connection_generation: u64,
 }
@@ -35,6 +36,7 @@ struct CatalogTools {
 impl CatalogTools {
     fn with_count(count: usize) -> Self {
         Self {
+            conditional: Vec::new(),
             definitions: (0..count)
                 .map(|index| {
                     definition(
@@ -49,6 +51,10 @@ impl CatalogTools {
 }
 
 impl ToolService for CatalogTools {
+    fn conditional_tool_definitions(&self) -> Vec<ToolDefinition> {
+        self.conditional.clone()
+    }
+
     fn definitions(&self) -> Vec<ToolDefinition> {
         self.definitions.clone()
     }
@@ -134,6 +140,36 @@ fn compose_mcp(tools: Arc<dyn ToolService>) -> crate::tool_composition::ToolGene
 
 fn model_definitions(service: &dyn ToolService) -> Vec<ToolDefinition> {
     service.model_definitions(&Default::default()).unwrap()
+}
+
+#[test]
+fn session_tools_stay_direct_and_out_of_the_shared_mcp_bridge() {
+    for count in [1, 16] {
+        let mut tools = CatalogTools::with_count(count);
+        let live = definition("mcp_ash_word_read_document".into(), "Read open document");
+        tools.conditional.push(live.clone());
+        let router = compose_mcp(Arc::new(tools)).tools;
+        assert!(
+            model_definitions(router.as_ref())
+                .iter()
+                .any(|tool| tool.name == live.name)
+        );
+        assert!(
+            !router
+                .mcp_catalog
+                .as_ref()
+                .is_some_and(|catalog| catalog.contains(&live.name))
+        );
+        let nested = router
+            .code_mode_catalog_snapshot(&mut std::iter::empty())
+            .unwrap();
+        assert!(
+            !nested
+                .definitions()
+                .iter()
+                .any(|tool| tool.name == live.name)
+        );
+    }
 }
 
 #[test]
@@ -239,6 +275,7 @@ fn token_threshold_is_inclusive_and_uses_the_stable_v1_estimate() {
     let at_limit = definition_with_token_estimate(MCP_DIRECT_TOKEN_LIMIT);
     assert_eq!(estimate_definition_tokens(&[at_limit.clone()]), 5_000);
     let direct = compose_mcp(Arc::new(CatalogTools {
+        conditional: Vec::new(),
         definitions: vec![at_limit],
         connection_generation: 1,
     }))
@@ -250,6 +287,7 @@ fn token_threshold_is_inclusive_and_uses_the_stable_v1_estimate() {
 
     let over_limit = definition_with_token_estimate(MCP_DIRECT_TOKEN_LIMIT + 1);
     let meta = compose_mcp(Arc::new(CatalogTools {
+        conditional: Vec::new(),
         definitions: vec![over_limit],
         connection_generation: 1,
     }))

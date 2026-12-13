@@ -335,23 +335,7 @@ impl AppToolService {
             }
             AppToolOperation::ReadBoundArtifact {} => {}
             AppToolOperation::EditBoundDocument { revision, edits } => {
-                artifacts::validate(revision, edits)?;
-                for edit in edits {
-                    if let ArtifactDocumentEdit::Provider { name, input } = edit
-                        && (edits.len() != 1
-                            || !(1..=64).contains(&name.len())
-                            || !name
-                                .bytes()
-                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                            || input.len() > 131_072
-                            || !serde_json::from_str::<serde_json::Value>(input)
-                                .is_ok_and(|value| value.is_object()))
-                    {
-                        return Err(CoreError::InvalidInput(
-                            "invalid document provider edit".into(),
-                        ));
-                    }
-                }
+                artifacts::validate(revision, edits)?
             }
             AppToolOperation::EditBoundTable { revision, edits } => {
                 artifacts::validate(revision, edits)?

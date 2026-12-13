@@ -22,6 +22,7 @@ description: 设计、新增、重构或评审 Ash 中供模型调用的 Agent �
 
 ## 定义模型契约
 
+- MCP 工具由宿主生成 `mcp_{publisher}_{application}_{action}`。例如 `ash/docs` 的 `word` 服务声明 `read_document`，通常得到 `mcp_ash_word_read_document`。用 [MCP 工具目录](../../../crates/ash-mcp/src/catalog.rs) 验证名称归一化、重名和超过 64 字节的情况。按完整服务 ID 和原始工具名核对实际调用，禁止拆解模型名称来推断授权或路由。
 - 名称稳定，每个工具的描述写明适用场景、必要前置条件和可见副作用。参数只承载模型能决定的内容。连接身份、工作目录授权和凭据由宿主提供。
 - 固定工具族可用[操作枚举](../../../crates/app-server/src/server/computer_use/spec.rs)统一生成定义和精确查找。解析与策略复用同一身份，拒绝未知操作。单个简单工具可就地实现。
 - 使用 [`ash-tool-catalog`](../../../crates/tool-catalog/src/lib.rs) 时，从所属 crate 的 `build.rs` 找到对应的 `tools.yaml`，对齐工具名、描述、`tool_set` 和 `input_schema` 引用。引用只标识 Schema，实际字段由原生定义提供。核对必填、可空、未知字段、取值范围和跨字段约束。

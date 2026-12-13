@@ -2,7 +2,7 @@
 
 PDF Reading is an optional MCP + Skill package for AI reading. It shares PDF.js with PDF Viewer but runs in an independent Node process. It works on unopened local PDFs and does not require a Renderer or create another annotation state owner.
 
-The package exposes `pdf_read` (page-numbered text, bounded continuation, normalized single-page regions and explicitly requested saved annotations) and `pdf_render_page` (one page or region as an MCP image). Results identify the exact source SHA-256; callers can pin subsequent reads to that version. Image-only pages return an explicit no-text signal. There is no OCR, embedded-image extraction, PDF mutation or access to unsaved viewer drafts.
+The `pdf` server exposes `read_pages` (page-numbered text, bounded continuation, normalized single-page regions and explicitly requested saved annotations) and `render_page` (one page or region as an MCP image). Results identify the exact source SHA-256; callers can pin subsequent reads to that version. Image-only pages return an explicit no-text signal. There is no OCR, embedded-image extraction, PDF mutation or access to unsaved viewer drafts.
 
 Install the signed PDF Reading package through Extensions, then ask Chat to read a specified local PDF. The installed MCP capability is discovered by the existing host; individual calls use the session approval policy. The bundled Skill guides page citations and visual checks. PDF Viewer remains a separately installed editor. Uninstalling PDF Reading invalidates its MCP binding through the existing Manager lease; requests cannot be redirected to an unrelated replacement.
 

@@ -252,7 +252,7 @@ fn document_provider_requires_a_same_package_stdio_binding() {
     assert_eq!(servers.len(), 1);
     assert_eq!(
         servers[0].definition().id().as_str(),
-        "marketplace:marketplace.writer@ash:mcp:document-provider"
+        "marketplace:marketplace.writer@ash:mcp:word"
     );
     let (_, fence) = servers.into_iter().next().unwrap().into_parts();
     let fence = fence.unwrap();
@@ -539,6 +539,11 @@ impl Payload {
             capabilities.push(ExtensionPackageCapability {
                 kind,
                 id: match id.as_str() {
+                    "marketplace.writer" | "marketplace.remote-writer"
+                        if kind == CapabilityKind::Mcp =>
+                    {
+                        "word"
+                    }
                     _ if writer => "document-provider",
                     "marketplace.echo" => "chat-session",
                     _ => "github",
@@ -553,7 +558,7 @@ impl Payload {
             add(
                 CapabilityKind::Connector,
                 "connectors/document-provider.json",
-                br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"document-provider"}"#,
+                br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"word"}"#,
             );
         } else if !writer
             && !matches!(

@@ -524,7 +524,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	}] : [];
 	const upgradeDocs = new URL(location.href).searchParams.has('upgradeDocs');
 	if (upgradeDocs) {
-		summaries.unshift({ id: 'ash.docs@ash', version: '0.6.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
+		summaries.unshift({ id: 'ash.docs@ash', version: '0.7.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
 		installed.push({
 			installationId: 'old-docs', package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
 			summary: { id: 'marketplace.docs@ash', version: '0.2.0', displayName: 'Docs', packageType: 'plugin', description: 'Old Docs' },
@@ -617,7 +617,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
 			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0')
-				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.6.0') ? {
+				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.7.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => builtInProviders(),
@@ -645,10 +645,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (leaseId === 'docs-picker') document.body.dataset.docsReleased = 'true';
 			},
 			update: async ({ installationId, version }) => {
-				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.6.0') throw new Error('Unexpected upgrade');
+				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.7.0') throw new Error('Unexpected upgrade');
 				const result = {
 					installationId: 'new-docs', package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
-					summary: summaries[0], state: 'installed' as const, capabilities: [],
+					summary: summaries[0], state: 'installed' as const, capabilities: [
+						{ reference: { id: 'connector:document-provider' }, kind: 'connector' as const, id: 'document-provider', contractVersion: '1', permissions: [], authenticationProvider: null },
+						{ reference: { id: 'mcp:word-files' }, kind: 'mcp' as const, id: 'word-files', contractVersion: '1', permissions: [], authenticationProvider: null },
+						{ reference: { id: 'mcp:word' }, kind: 'mcp' as const, id: 'word', contractVersion: '1', permissions: [], authenticationProvider: null },
+					],
 				};
 				installed.splice(0, 1, result);
 				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: 3 } });

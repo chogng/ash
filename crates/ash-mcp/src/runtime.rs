@@ -340,6 +340,18 @@ impl McpRuntime {
         arguments: serde_json::Value,
         cancellation: &CancellationToken,
     ) -> Result<ToolOutput, McpCallError> {
+        self.call_tool_with_meta(binding, arguments, None, cancellation)
+            .await
+    }
+
+    /// Metadata is supplied by the trusted host after model arguments have been reviewed.
+    pub async fn call_tool_with_meta(
+        &self,
+        binding: &McpToolBinding,
+        arguments: serde_json::Value,
+        meta: Option<serde_json::Map<String, serde_json::Value>>,
+        cancellation: &CancellationToken,
+    ) -> Result<ToolOutput, McpCallError> {
         let mut tags = vec![
             ("server", binding.remote().server().as_str()),
             ("tool", binding.remote().remote_name()),
@@ -350,7 +362,9 @@ impl McpRuntime {
         let timer = self
             .metrics
             .start(diagnostics::MetricOperation::McpCall, &tags);
-        let result = self.call_tool_inner(binding, arguments, cancellation).await;
+        let result = self
+            .call_tool_inner(binding, arguments, meta, cancellation)
+            .await;
         let (status, error) = match &result {
             Ok(output) => match output.status() {
                 ash_tools::ToolOutputStatus::Success => {
@@ -381,6 +395,7 @@ impl McpRuntime {
         &self,
         binding: &McpToolBinding,
         arguments: serde_json::Value,
+        meta: Option<serde_json::Map<String, serde_json::Value>>,
         cancellation: &CancellationToken,
     ) -> Result<ToolOutput, McpCallError> {
         if cancellation.is_cancelled() {
@@ -421,6 +436,7 @@ impl McpRuntime {
             .map(|_| serde_json::Value::Object(arguments.clone()));
         let mut request = CallToolRequestParams::new(binding.remote().remote_name().to_owned());
         request.arguments = Some(arguments);
+        request.meta = meta.map(Into::into);
         let result = connection
             .session
             .call_tool(request, cancellation)

@@ -43,10 +43,30 @@ import { createDocsBackupContribution } from './docsBackupContribution.js';
 
 registerLocalPluginConnection(DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction);
 registerPluginToolPreview('ash.docs@ash', {
-	version: '0.6.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
+	version: '0.7.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
 	servers: new Map([
-		['docs', ['docs_read', 'docs_create', 'docs_edit_copy']],
-		[DOCUMENT_PROVIDER_CAPABILITY, ['document_provider']],
+		['word-files', ['read_file', 'create_document', 'edit_copy'].map(name => 'mcp_ash_word_' + name)],
+		['word', [
+			'read_document', 'list_comments', 'list_revisions', 'replace_text', 'delete_text',
+			'append_text', 'batch_edit_text', 'format_text', 'set_paragraph_style', 'insert_table',
+			'set_cell', 'add_row', 'add_column', 'delete_row', 'delete_column',
+			'add_comment', 'delete_comment', 'suggest_edit', 'track_changes', 'accept_revision',
+			'reject_revision', 'set_header', 'set_footer', 'insert_image',
+		].map(name => 'mcp_ash_word_' + name)],
+	]),
+});
+registerPluginToolPreview('ash.sheets@ash', {
+	version: '0.2.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
+	servers: new Map([
+		['excel-files', ['read_file', 'create_workbook', 'edit_copy'].map(name => 'mcp_ash_excel_' + name)],
+		['excel', ['read_range', 'set_values', 'set_formula', 'format_range'].map(name => 'mcp_ash_excel_' + name)],
+	]),
+});
+registerPluginToolPreview('ash.slides@ash', {
+	version: '0.2.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
+	servers: new Map([
+		['powerpoint-files', ['read_file', 'create_presentation', 'edit_copy'].map(name => 'mcp_ash_powerpoint_' + name)],
+		['powerpoint', ['read_presentation', 'add_slide', 'add_text_box', 'replace_text', 'format_text'].map(name => 'mcp_ash_powerpoint_' + name)],
 	]),
 });
 registerPluginToolPreview('marketplace.docs@ash', {

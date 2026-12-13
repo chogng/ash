@@ -3,18 +3,15 @@ import { localize } from '../../../../nls.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { DOCS_EDITOR_ID, isLocalDocx } from '../../docs/common/docs.js';
-import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { DocsWorkingCopy } from '../../docs/browser/docsWorkingCopy.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { getArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
+import { getArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import type { ArtifactToolOperation, IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import { serializeArtifactCanvasDocument } from '../common/model/artifactCanvasDocument.js';
 import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
 import { isBoundDocsDraft } from './artifactStorage.js';
 import { canvasEdits } from './tools/canvasEdits.js';
-import { documentEditRanges } from './tools/documentEdits.js';
 import { tableEdits } from './tools/tableEdits.js';
 
 const maxContentBytes = 512 * 1024;
@@ -24,9 +21,7 @@ interface ArtifactContent {
 	readonly format: string;
 	readonly instructions: string;
 	readonly version?: string;
-	readonly operations?: readonly { readonly name: string; readonly description: string; }[];
-	readonly details?: unknown;
-	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void | { applied: true; saved: boolean; }>;
+	commit(operation: Exclude<ArtifactToolOperation, { type: 'readBoundArtifact'; }>): Promise<void>;
 }
 
 /** Agent operations use the same model and save path as manual editing. */
@@ -37,7 +32,6 @@ export class ArtifactTools implements IArtifactTools {
 		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,
 		@IWorkingCopyService private readonly copies: IWorkingCopyService,
-		@IInstantiationService private readonly services: IInstantiationService,
 	) { }
 
 	public async execute(caller: { readonly sessionId: string; readonly threadId: string; }, operation: ArtifactToolOperation, signal: AbortSignal): Promise<unknown> {
@@ -46,19 +40,6 @@ export class ArtifactTools implements IArtifactTools {
 		const { resource, kind } = binding;
 		switch (kind) {
 			case 'docs': {
-				if (resource.scheme === EXTERNAL_DOCUMENT_SCHEME) {
-					return this.services.get(IDocumentConnection).withDocument(resource, signal, view => applyArtifactOperation(kind, operation, {
-						content: view.content, version: resource.path + '\0' + view.revision, format: 'external-document',
-						operations: view.operations, details: view.details,
-						instructions: view.instructions,
-						commit: async edit => {
-							if (edit.type !== 'editBoundDocument') throw mismatchedEdit();
-							const first = edit.edits[0];
-							if (first?.type === 'provider' && edit.edits.length === 1) return view.invoke(first.name, first.input);
-							return view.apply(documentEditRanges(view.content, edit.edits));
-						},
-					}, signal));
-				}
 				if (!isLocalDocx(resource) && !isBoundDocsDraft(this.profiles.currentProfile.location, resource)) {
 					throw artifactUnavailable();
 				}
@@ -123,11 +104,10 @@ async function applyArtifactOperation(kind: string, operation: ArtifactToolOpera
 	signal.throwIfAborted();
 	if (operation.type === 'readBoundArtifact') return {
 		kind, revision, format: target.format, instructions: target.instructions, content: target.content,
-		...(target.operations?.length && { operations: target.operations }),
-		...(target.details !== undefined && { details: target.details }),
 	};
 	if (revision !== operation.revision) throw revisionConflict();
-	return await target.commit(operation) ?? { saved: true };
+	await target.commit(operation);
+	return { saved: true };
 }
 
 function mismatchedEdit(): Error {

@@ -153,7 +153,10 @@ impl McpSession for FakeSession {
 async fn builds_cross_server_catalog_and_routes_by_frozen_binding() {
     let factory = Arc::new(FakeFactory::default());
     let runtime = McpRuntime::start_with_factory(
-        vec![definition("user:mcp:docs"), definition("user:mcp:code")],
+        vec![
+            definition("marketplace:acme.search@store:mcp:library"),
+            definition("user:mcp:code"),
+        ],
         factory.clone(),
         McpRuntimeOptions::new("ash-test", "0"),
     )
@@ -165,6 +168,10 @@ async fn builds_cross_server_catalog_and_routes_by_frozen_binding() {
     assert_eq!(runtime.catalog().model_definitions().unwrap().len(), 2);
     let first = runtime.catalog().tools()[0].binding().clone();
     let second = runtime.catalog().tools()[1].binding().clone();
+    assert_eq!(
+        first.exposed_name().as_str(),
+        "mcp_acme_library_docs_search"
+    );
     assert_ne!(first.exposed_name(), second.exposed_name());
     assert_eq!(first.remote().remote_name(), "docs.search");
 

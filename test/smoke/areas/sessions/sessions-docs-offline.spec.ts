@@ -28,7 +28,7 @@ test('Docs offline archive installs with no remote catalog, survives restart and
 	const error = root.locator('.ash-plugin-upload p.error');
 	const [invalid] = await Promise.all([page.waitForEvent('filechooser'), drop.click()]);
 	await invalid.setFiles({
-		name: 'docs-0.6.0-offline-preview.zip', mimeType: 'application/zip',
+		name: 'docs-0.7.0-offline-preview.zip', mimeType: 'application/zip',
 		buffer: zip(new Map([['README.md', Buffer.from('# Docs')]])),
 	});
 	await expect(error).toContainText('无法安装');
@@ -51,13 +51,13 @@ test('Docs offline archive installs with no remote catalog, survives restart and
 	await expect(error.or(details)).toBeVisible({ timeout: 90_000 });
 	if (await error.isVisible()) throw new Error(await error.innerText());
 	await expect(details.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
-	await expect(details.getByText('0.6.0', { exact: true })).toBeVisible();
+	await expect(details.getByText('0.7.0', { exact: true })).toBeVisible();
 	await expect(details.getByText('离线包', { exact: true })).toBeVisible();
 	await expect(details.locator('.extension-detail-icon img')).toBeVisible();
 	await expect(details.locator('.extension-connector-name')).toHaveText('Microsoft Word', { timeout: 30000 });
 	await expect(details.getByRole('button', { name: '连接 Microsoft Word…' })).toBeEnabled({ timeout: 30000 });
 	expect(await installed()).toMatchObject([{
-		state: 'installed', package: { id: 'ash.docs@ash', version: '0.6.0' },
+		state: 'installed', package: { id: 'ash.docs@ash', version: '0.7.0' },
 		capabilities: ['connector', 'mcp', 'mcp', 'skill'].map(kind => ({ descriptor: { kind } })),
 	}]);
 	await page.screenshot({ path: testInfo.outputPath('docs-installed.png') });

@@ -10,7 +10,7 @@ const cleanupNative = prepareNativeCanvas();
 process.once('exit', cleanupNative);
 const workers = new Map<ChildProcess, Promise<void>>();
 let closing = false;
-const server = new Server({ name: 'ash-pdf-reading', version: '1.0.0' }, { capabilities: { tools: {} } });
+const server = new Server({ name: 'pdf', version: '1.0.0' }, { capabilities: { tools: {} } });
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: pdfTools }));
 server.setRequestHandler(CallToolRequestSchema, async (call, extra) => {
 	try {

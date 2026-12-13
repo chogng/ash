@@ -16,7 +16,7 @@ Ctrl/Cmd plus `+`, `-` and `0` zoom in, out and reset to 100%. The annotation to
 
 ## AI reading
 
-The companion [PDF Reading package](ai/README.md) exposes `pdf_read` and `pdf_render_page` through the existing MCP host and includes a `pdf-reading` Skill. It reads unopened local files, returns physical page numbers and source SHA-256, supports bounded text continuation and page regions, and supplies actual page images for visual models. Saved annotations are opt-in; viewer drafts remain local. It does not perform OCR or mutate PDFs.
+The companion [PDF Reading package](ai/README.md) exposes `read_pages` and `render_page` through the existing MCP host and includes a `pdf-reading` Skill. It reads unopened local files, returns physical page numbers and source SHA-256, supports bounded text continuation and page regions, and supplies actual page images for visual models. Saved annotations are opt-in; viewer drafts remain local. It does not perform OCR or mutate PDFs.
 
 PDF Reading is a separate optional `plugin` package because the current registry `editor` package does not compose MCP and Skill capabilities. It uses the existing installation, tool approval and model image pipeline without introducing a PDF service in core. See [PDF content ownership](docs/pdf-content.md) for the implemented boundaries and remaining limitations.
 

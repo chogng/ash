@@ -1,5 +1,4 @@
 import { CancellationToken } from '../../../../base/common/cancellation.js';
-import { validateJsonValue, type JsonValue } from '../../../../base/common/jsonValue.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -17,7 +16,7 @@ import { getMarketplaceMcpServerId } from '../../../../workbench/contrib/extensi
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME } from '../../../common/artifactSessionBinding.js';
+import { saveArtifactSessionBinding, EXTERNAL_DOCUMENT_SCHEME, isDocumentToolList } from '../../../common/artifactSessionBinding.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
@@ -35,7 +34,6 @@ interface Binding {
 	readonly provider: Provider;
 	readonly id: string;
 	readonly name: string;
-	readonly resource: URI;
 }
 
 function unavailable(): Error {
@@ -48,23 +46,6 @@ function label(value: unknown): value is string {
 
 function token(value: unknown): value is string {
 	return typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
-}
-
-interface ProviderOperation {
-	readonly name: string;
-	readonly description: string;
-}
-
-function readOperations(value: unknown): ProviderOperation[] {
-	if (value === undefined) return [];
-	if (!Array.isArray(value) || value.length > 32) throw unavailable();
-	const seen = new Set<string>();
-	return value.map(item => {
-		if (!isRecord(item) || typeof item.name !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/u.test(item.name)
-			|| seen.has(item.name) || !label(item.description)) throw unavailable();
-		seen.add(item.name);
-		return { name: item.name, description: item.description };
-	});
 }
 
 function providerError(reply: Record<string, unknown>): Error {
@@ -174,12 +155,15 @@ export class DocumentConnection extends Disposable {
 					const sessionId = session.sessionId;
 					await sessions.prepareThread(sessionId, threadId);
 					if (!isCurrent()) return;
+					const bound = await this.invoke(provider, { action: 'bind', id, sessionId, threadId });
+					if (bound.kind !== 'bound' || !isDocumentToolList(bound.tools)) throw providerError(bound);
+					if (!isCurrent()) return;
 					const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/' + generateUuid() });
-					await saveArtifactSessionBinding(this.services.get(IStorageService), { resource, kind: 'docs', sessionId, threadId });
+					await saveArtifactSessionBinding(this.services.get(IStorageService), { resource, kind: 'docs', sessionId, threadId, documentTools: bound.tools });
 					if (!isCurrent()) return;
 					await this.disconnect();
 					if (!isCurrent() || this.lifetime.signal.aborted) return;
-					this.binding = { provider, id, name, resource };
+					this.binding = { provider, id, name };
 					this.services.get(ISessionsService).selectChatThread(sessionId, threadId);
 					await this.services.get(ICommandService).executeCommand(SHOW_ASH_CHAT_COMMAND);
 				} catch (error) {
@@ -191,79 +175,27 @@ export class DocumentConnection extends Disposable {
 			});
 		} finally { this.connecting = false; }
 	}
-
-	public async withDocument<T>(resource: URI, signal: AbortSignal, operation: (view: {
-		content: string; instructions: string; revision: string;
-		operations: readonly ProviderOperation[];
-		details?: JsonValue;
-		invoke(name: string, input: string): Promise<{ applied: true; saved: boolean; }>;
-		apply(changes: readonly { start: number; end: number; text: string; }[]): Promise<{ applied: true; saved: boolean; }>;
-	}) => Promise<T>): Promise<T> {
-		const current = this.binding;
-		if (!current || current.resource.toString() !== resource.toString()) throw unavailable();
-		const { provider, id } = current;
-		const request = async (input: DocumentProviderRequest) => {
-			if (this.binding !== current) throw unavailable();
-			signal.throwIfAborted();
-			const response = await this.invoke(provider, input, AbortSignal.any([signal, this.lifetime.signal]));
-			if (this.binding !== current) throw unavailable();
-			if (response.kind === 'unavailable') await this.disconnect();
-			if (response.kind === 'conflict') throw new Error(localize('sessions.artifacts.toolRevisionConflict', 'The bound artifact changed. Read it again before saving.'));
-			if (response.kind === 'tooLarge') throw new Error(localize('sessions.artifacts.toolContentTooLarge', 'The artifact content exceeds the tool size limit.'));
-			return response;
-		};
-		return this.leased(provider, async () => {
-			let content = '', instructions = '', revision: string | undefined;
-			let operations: ProviderOperation[] = [], details: JsonValue | undefined;
-			for (let page = 0; ; page++) {
-				if (page >= 32) throw unavailable();
-				const response = await request({ action: 'read', id, offset: content.length, revision });
-				if (response.kind !== 'text') throw providerError(response);
-				if (!page) {
-					operations = readOperations(response.operations);
-					if (response.details !== undefined) {
-						details = validateJsonValue(response.details, { maxDepth: 6, maxNodes: 4096, maxStringLength: 16384 });
-						if (new TextEncoder().encode(JSON.stringify(details)).length > 49152) throw unavailable();
-					}
-				}
-				if (typeof response.content !== 'string' || typeof response.more !== 'boolean' || !token(response.revision)
-					|| (revision && revision !== response.revision) || !label(response.instructions)
-					|| (response.more && !response.content) || content.length + response.content.length > 524288) throw unavailable();
-				content += response.content;
-				instructions = response.instructions;
-				revision = response.revision;
-				if (!response.more) break;
-			}
-			const snapshot = revision;
-			const commit = async (input: DocumentProviderRequest) => {
-				const result = await request(input);
-				if (result.kind !== 'applied' || typeof result.saved !== 'boolean') throw providerError(result);
-				return { applied: true as const, saved: result.saved };
-			};
-			return operation({
-				content, instructions, revision: snapshot, operations, details,
-				apply: changes => commit({ action: 'edit', id, changes, revision: snapshot }),
-				invoke: async (name, encoded) => {
-					if (!operations.some(item => item.name === name) || new TextEncoder().encode(encoded).length > 131072) throw unavailable();
-					const input = validateJsonValue(JSON.parse(encoded), { maxDepth: 6, maxNodes: 4096, maxStringLength: 131072 });
-					if (!isRecord(input)) throw unavailable();
-					return commit({ action: 'apply', id, revision: snapshot, name, input });
-				},
-			});
-		});
-	}
 }
 
 export async function documentConnectorAction(accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) {
 	if (installation.state !== 'installed') return undefined;
 	const connector = installation.capabilities.find(item => item.kind === 'connector' && item.id === DOCUMENT_PROVIDER_CAPABILITY);
-	const mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.id === DOCUMENT_PROVIDER_CAPABILITY);
-	if (!connector || !mcp || connector.contractVersion !== '1' || mcp.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
+	if (!connector || connector.contractVersion !== '1' || connector.authenticationProvider !== null) return undefined;
 	const context = accessor.get(IContextKeyService);
 	const inChat = () => context.getValue(AgentWindowModeContext.key) === 'chat';
 	if (!inChat() || !accessor.getOptional(INativeHostService)) return undefined;
 	const connection = accessor.get(IDocumentConnection);
-	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, DOCUMENT_PROVIDER_CAPABILITY) };
+	const extensions = accessor.get(IExtensionManagementService);
+	const { lease, spec } = await extensions.acquireCapability(connector.reference.id);
+	let mcp;
+	try {
+		if (lease.installationId !== installation.installationId || lease.capability.id !== connector.reference.id || spec.kind !== 'connector') return undefined;
+		mcp = installation.capabilities.find(item => item.kind === 'mcp' && item.reference.id === spec.mcp?.id);
+		if (!mcp || mcp.contractVersion !== '1') return undefined;
+	} finally {
+		await extensions.releaseCapability(lease.id);
+	}
+	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, mcp.id) };
 	const info = await connection.describe(provider).catch(() => undefined);
 	const application = info?.name ?? installation.summary?.displayName ?? installation.package.id;
 	const name = connection.name(provider);

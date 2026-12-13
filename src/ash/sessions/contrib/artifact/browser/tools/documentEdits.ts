@@ -4,7 +4,6 @@ import type { ArtifactDocumentEdit } from '../../../../services/appTools/common/
 /** Resolve every edit against the same snapshot before touching the undoable text model. */
 export function documentEditRanges(source: string, edits: readonly ArtifactDocumentEdit[]) {
 	const ranges = edits.map(edit => {
-		if (edit.type === 'provider') throw new Error(localize('sessions.artifacts.mismatchedToolEdit', 'This edit does not match the bound artifact type.'));
 		if (edit.type === 'append') return { start: source.length, end: source.length, text: edit.text };
 		const start = source.indexOf(edit.old);
 		if (!edit.old || start < 0 || source.indexOf(edit.old, start + 1) !== -1) {

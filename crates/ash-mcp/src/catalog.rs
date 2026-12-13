@@ -140,10 +140,29 @@ pub struct McpCatalogSnapshot {
 impl McpCatalogSnapshot {
     pub(crate) fn new(
         generation: u64,
-        tools: Vec<McpToolDescriptor>,
+        mut tools: Vec<McpToolDescriptor>,
     ) -> Result<Self, McpRuntimeError> {
+        // Disambiguate every member of a collision, independent of discovery order.
+        let mut seen = BTreeSet::new();
+        let mut collisions = BTreeSet::new();
+        for tool in &tools {
+            if !seen.insert(tool.definition.name()) {
+                collisions.insert(tool.definition.name().clone());
+            }
+        }
         let mut by_exposed_name = BTreeMap::new();
-        for (index, tool) in tools.iter().enumerate() {
+        for (index, tool) in tools.iter_mut().enumerate() {
+            if collisions.contains(tool.definition.name()) {
+                let remote = &tool.binding.remote;
+                let name = disambiguated_name(
+                    remote.server(),
+                    remote.remote_name(),
+                    &tool.app_definition,
+                )?;
+                tool.definition.set_name(name.clone());
+                tool.binding.exposed_name = name;
+                tool.binding.definition_digest = tool.definition.digest();
+            }
             if by_exposed_name
                 .insert(tool.binding.exposed_name.clone(), index)
                 .is_some()
@@ -317,7 +336,7 @@ fn project_tool(
     let app_definition =
         serde_json::to_value(&tool).map_err(|error| catalog_error(server, error.to_string()))?;
     let remote_name = tool.name.into_owned();
-    let exposed_name = exposed_name(server, &remote_name)?;
+    let exposed_name = exposed_name(server, &remote_name, &app_definition)?;
     let description = tool
         .description
         .map(|description| description.into_owned())
@@ -367,24 +386,76 @@ fn project_tool(
     })
 }
 
-fn exposed_name(server: &McpServerId, remote_name: &str) -> Result<ToolName, McpRuntimeError> {
+/// Only the alias uses the publisher and contribution. Routing keeps the complete server ID.
+fn alias_parts<'a>(server: &'a McpServerId, tool: &serde_json::Value) -> (&'a str, &'a str) {
+    let (namespace, contribution) = server
+        .as_str()
+        .split_once(":mcp:")
+        .expect("validated MCP ID");
+    // Connected services use the connector owner as their namespace.
+    let owner = namespace
+        .split_once(":connector:")
+        .map_or(namespace, |(owner, _)| owner);
+    let publisher = match owner.split_once(':') {
+        Some(("marketplace" | "builtin", package)) => package.split_once('.'),
+        Some(("plugin", package)) => package.split_once('/'),
+        None => owner.split_once('/'),
+        _ => None,
+    }
+    .map(|(publisher, _)| publisher);
+    // An application can run file processing in a separate runtime. Only a
+    // matching companion may opt into the application's namespace.
+    let contribution = contribution
+        .strip_suffix("-files")
+        .filter(|app| {
+            !app.is_empty()
+                && namespace.starts_with("marketplace:")
+                && tool
+                    .pointer("/_meta/ash~1toolNamespace")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(*app)
+        })
+        .unwrap_or(contribution);
+    (publisher.unwrap_or(namespace), contribution)
+}
+
+fn exposed_name(
+    server: &McpServerId,
+    remote_name: &str,
+    tool: &serde_json::Value,
+) -> Result<ToolName, McpRuntimeError> {
+    let (publisher, contribution) = alias_parts(server, tool);
+    let name = format!(
+        "mcp_{}_{}_{}",
+        slug(publisher, 64),
+        slug(contribution, 64),
+        slug(remote_name, 64)
+    );
+    if name.len() > 64 {
+        return disambiguated_name(server, remote_name, tool);
+    }
+    ToolName::new(name).map_err(|error| catalog_error(server, error.to_string()))
+}
+
+fn disambiguated_name(
+    server: &McpServerId,
+    remote_name: &str,
+    tool: &serde_json::Value,
+) -> Result<ToolName, McpRuntimeError> {
+    let (publisher, contribution) = alias_parts(server, tool);
     let digest =
         Sha256::digest([server.as_str().as_bytes(), &[0], remote_name.as_bytes()].concat());
     let digest = format!("{digest:x}");
-    let mut server_slug = slug(server.as_str(), 40);
-    let mut tool_slug = slug(remote_name, 60);
-    // Providers commonly limit function names to 64 ASCII characters. Retain existing
-    // short names and the full-identity hash, sharing the remaining 46 bytes between slugs.
-    if server_slug.len() + tool_slug.len() > 46 {
-        tool_slug = slug(remote_name, 32);
-        server_slug = slug(server.as_str(), 46 - tool_slug.len());
-    }
-    ToolName::new(format!("mcp_{server_slug}_{tool_slug}_{}", &digest[..12])).map_err(|error| {
-        McpRuntimeError::Catalog {
-            server: server.clone(),
-            message: error.to_string(),
-        }
-    })
+    // Reserve "__" for generated suffixes. Normalized names only have single separators.
+    // Leave room for all three components within the 64-byte provider limit.
+    let publisher = slug(publisher, 12);
+    let contribution = slug(contribution, 20);
+    let action = slug(remote_name, 44 - publisher.len() - contribution.len());
+    ToolName::new(format!(
+        "mcp_{publisher}_{contribution}_{action}__{}",
+        &digest[..12]
+    ))
+    .map_err(|error| catalog_error(server, error.to_string()))
 }
 
 fn slug(value: &str, maximum: usize) -> String {

@@ -20,7 +20,7 @@ export async function buildPdfReadingPackage(source: string, output: string): Pr
 		await cp(resolve(source, '../../LICENSE'), join(payload, 'LICENSE'));
 		const require = createRequire(join(source, 'package.json'));
 		await cp(join(dirname(require.resolve('@modelcontextprotocol/sdk/server/index.js')), '../../..', 'LICENSE'), join(payload, 'MCP-SDK-LICENSE'));
-		await writeFile(join(staging, 'catalog.json'), JSON.stringify({ schemaVersion: 2, packageType: 'plugin', source: 'official', id: 'ash/pdf-reading', version: '1.0.0', displayName: 'PDF Reading', description: 'Read PDF text and page images with AI, with page citations and source version checks.', license: 'LicenseRef-Ash', capabilities: [{ kind: 'mcp', id: 'pdf-reading', path: 'mcp/package.json' }, { kind: 'skill', id: 'pdf-reading', path: 'skills/pdf-reading' }] }, null, 2) + '\n');
+		await writeFile(join(staging, 'catalog.json'), JSON.stringify({ schemaVersion: 2, packageType: 'plugin', source: 'official', id: 'ash/pdf-reading', version: '1.0.0', displayName: 'PDF Reading', description: 'Read PDF text and page images with AI, with page citations and source version checks.', license: 'LicenseRef-Ash', capabilities: [{ kind: 'mcp', id: 'pdf', path: 'mcp/package.json' }, { kind: 'skill', id: 'pdf-reading', path: 'skills/pdf-reading' }] }, null, 2) + '\n');
 		await rename(staging, output);
 	} catch (error) { await rm(staging, { recursive: true, force: true }); throw error; }
 }

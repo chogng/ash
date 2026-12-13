@@ -7,7 +7,7 @@ import { AppServerRemoteError } from '../../../agentHost/common/appServerError.j
 import { createAppServerConnectorApi, type BrowserConnectorHostServices } from '../../browser/connectorApi.js';
 import type { DocumentProviderRequest } from '../../common/connectorService.js';
 
-const serverId = 'marketplace:ash.sheets@ash:mcp:document-provider';
+const serverId = 'marketplace:ash.sheets@ash:mcp:excel';
 
 test('discovery waits for a cold document runtime before sending a single request', async () => {
 	mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
@@ -73,11 +73,9 @@ test('provider setup retries only once and only on a changed catalog', async () 
 });
 
 test('a changed catalog never replays an operation bound to the previous document handle', async () => {
-	const id = 'a'.repeat(64), revision = 'b'.repeat(64);
+	const id = 'a'.repeat(64);
 	const bound: DocumentProviderRequest[] = [
-		{ action: 'apply', id, revision, name: 'format', input: { bold: true, range: 'B2', sheet: 'Sales' } },
-		{ action: 'edit', id, revision, changes: [{ start: 0, end: 1, text: 'X' }] },
-		{ action: 'read', id, offset: 0 },
+		{ action: 'bind', id, sessionId: 'session', threadId: 'thread' },
 		{ action: 'disconnect', id },
 	];
 	for (const request of bound) {

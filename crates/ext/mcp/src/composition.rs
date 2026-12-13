@@ -473,12 +473,14 @@ fn start_mcp_tools_with_updates(
             Some((server.to_string(), set.to_owned()))
         })
         .collect();
+    let chat_providers = crate::McpChatProviders::discover(&owner, &authorities);
     Ok(McpToolComposition {
         package_tool_sets,
         plugin_tools: Arc::clone(&plugin_tools),
-        chat_providers: crate::McpChatProviders::discover(&owner, &authorities),
+        chat_providers: chat_providers.clone(),
         status: owner.status().clone(),
         tools: Arc::new(McpToolService {
+            chat_providers,
             plugin_tools: Arc::clone(&plugin_tools),
             owner,
             authorities,
@@ -664,6 +666,7 @@ impl Drop for CatalogLifetime {
 }
 
 struct McpToolService {
+    chat_providers: crate::McpChatProviders,
     plugin_tools: Arc<BTreeMap<String, PluginTool>>,
     owner: Arc<McpRuntimeOwner>,
     authorities: BTreeMap<McpServerId, McpInvocationAuthority>,
@@ -671,6 +674,11 @@ struct McpToolService {
 }
 
 impl McpToolService {
+    fn documents(&self, name: &ToolName) -> Option<&Arc<crate::chat::DocumentBindings>> {
+        let remote = self.owner.resolve(name)?.remote();
+        self.chat_providers.documents(remote.server().as_str())
+    }
+
     fn tool_enabled(&self, name: &ToolName) -> bool {
         self.plugin_tools
             .get(name.as_str())
@@ -894,7 +902,26 @@ impl ToolService for McpToolService {
         self.owner
             .definitions()
             .iter()
-            .filter(|tool| self.tool_enabled(&tool.name))
+            .filter(|tool| self.tool_enabled(&tool.name) && self.documents(&tool.name).is_none())
+            .cloned()
+            .collect()
+    }
+
+    fn bind_session_parameters(&self, catalog: &mut ash_core::ModelToolCatalogSnapshot) {
+        for tool in self.owner.definitions() {
+            if let Some(grants) = self.documents(&tool.name).cloned() {
+                catalog.bind_session_visibility(tool.name.as_str(), move |session| {
+                    grants.visible(session.as_str())
+                });
+            }
+        }
+    }
+
+    fn conditional_tool_definitions(&self) -> Vec<ToolDefinition> {
+        self.owner
+            .definitions()
+            .iter()
+            .filter(|tool| self.tool_enabled(&tool.name) && self.documents(&tool.name).is_some())
             .cloned()
             .collect()
     }
@@ -968,7 +995,33 @@ impl McpToolService {
         } else {
             validate_mcp_authorization(authorization)?;
         }
-        let prepared = self.prepared_call(call)?;
+        let mut prepared = self.prepared_call(call)?;
+        let mut document = None;
+        if let Some(grants) = self.documents(&call.name) {
+            let Some(core_api::HookEventScope::Turn {
+                session_id,
+                thread_id,
+                ..
+            }) = &hook_scope
+            else {
+                return Err(CoreError::Policy(
+                    "A bound document thread is required".into(),
+                ));
+            };
+            let key = (session_id.to_string(), thread_id.to_string());
+            let handle = grants.handle(&key.0, &key.1).ok_or_else(|| {
+                CoreError::Policy("No document is connected to this thread".into())
+            })?;
+            prepared.meta = Some(
+                [(
+                    "ash/document".to_owned(),
+                    serde_json::Value::String(handle.clone()),
+                )]
+                .into_iter()
+                .collect(),
+            );
+            document = Some((grants, key, handle));
+        }
         let server = prepared.binding().remote().server();
         let authority = self
             .authorities
@@ -988,6 +1041,11 @@ impl McpToolService {
         })?;
         // Bound generations intentionally survive ordinary config updates, but OAuth retirement
         // must suppress results from that identity even when the peer completed concurrently.
+        if let Some((grants, (session, thread), handle)) = document
+            && grants.handle(&session, &thread).as_ref() != Some(&handle)
+        {
+            return Err(CoreError::Policy("The document was disconnected".into()));
+        }
         self.review_request(call)?;
         mcp_invocation_output(invocation)
     }

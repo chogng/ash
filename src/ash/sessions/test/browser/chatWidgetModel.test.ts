@@ -463,14 +463,17 @@ test('external documents scope the submitted tools without sharing a local bindi
 	const f = fixture('Cowork'); using resources = f.resources;
 	await f.model.initialize();
 	const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/private-binding' });
-	await saveArtifactSessionBinding(f.storage, { resource, kind: 'docs', sessionId: f.session.sessionId, threadId: 'A' });
+	await saveArtifactSessionBinding(f.storage, {
+		resource, kind: 'docs', sessionId: f.session.sessionId, threadId: 'A',
+		documentTools: ['mcp_ash_word_read_document', 'mcp_ash_word_add_comment']
+	});
 	await f.model.send('Read this document');
 	const input = JSON.stringify(f.starts[0].input);
 	assert.match(input, /ash\.boundArtifact/);
 	assert.match(input, /confirmed external document/);
-	assert.match(input, /read_bound_artifact/);
-	assert.match(input, /edit_bound_document/);
-	assert.doesNotMatch(input, /private-binding|Microsoft Word|edit_bound_table|edit_bound_canvas/);
+	assert.match(input, /mcp_ash_word_read_document/);
+	assert.match(input, /mcp_ash_word_add_comment/);
+	assert.doesNotMatch(input, /read_bound_artifact|edit_bound_document|private-binding|Microsoft Word|edit_bound_table|edit_bound_canvas/);
 });
 
 for (const background of [false, true]) {

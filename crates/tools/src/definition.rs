@@ -132,6 +132,11 @@ impl ToolDefinition {
         &self.name
     }
 
+    /// Finalize the catalog alias before computing the digest and registering the tool.
+    pub fn set_name(&mut self, name: ToolName) {
+        self.name = name;
+    }
+
     pub fn description(&self) -> &str {
         &self.description
     }

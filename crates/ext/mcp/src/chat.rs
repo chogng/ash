@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::Weak;
 
 use ash_async_utils::CancellationSource;
@@ -33,7 +34,7 @@ struct ChatRoute {
 enum RouteKind {
     Standalone,
     Archive,
-    Document,
+    Document(Arc<DocumentBindings>),
     Connected(Arc<ConnectorInvocationFence>),
 }
 
@@ -114,31 +115,12 @@ enum DocumentRequest {
     Disconnect {
         id: String,
     },
-    Read {
+    #[serde(rename_all = "camelCase")]
+    Bind {
         id: String,
-        offset: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        revision: Option<String>,
+        session_id: String,
+        thread_id: String,
     },
-    Edit {
-        id: String,
-        revision: String,
-        changes: Vec<TextChange>,
-    },
-    Apply {
-        id: String,
-        revision: String,
-        name: String,
-        input: serde_json::Map<String, serde_json::Value>,
-    },
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-struct TextChange {
-    start: u32,
-    end: u32,
-    text: String,
 }
 
 impl DocumentRequest {
@@ -147,48 +129,55 @@ impl DocumentRequest {
         match self {
             Self::Describe {} | Self::Connect {} => true,
             Self::Disconnect { id } => token(id),
-            Self::Apply {
+            Self::Bind {
                 id,
-                revision,
-                name,
-                input,
+                session_id,
+                thread_id,
             } => {
                 token(id)
-                    && token(revision)
-                    && (1..=64).contains(&name.len())
-                    && name
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-                    && serde_json::to_vec(input).is_ok_and(|data| data.len() <= 131_072)
-            }
-            Self::Read {
-                id,
-                offset,
-                revision,
-            } => {
-                token(id)
-                    && *offset <= 524_288
-                    && match revision {
-                        Some(value) => *offset > 0 && token(value),
-                        None => *offset == 0,
-                    }
-            }
-            Self::Edit {
-                id,
-                revision,
-                changes,
-            } => {
-                token(id)
-                    && token(revision)
-                    && (1..=100).contains(&changes.len())
-                    && changes
-                        .iter()
-                        .all(|c| c.start <= c.end && c.end <= 524_288 && !c.text.contains('\0'))
-                    && changes
-                        .windows(2)
-                        .all(|pair| pair[0].start < pair[1].start && pair[0].end <= pair[1].start)
+                    && (1..=512).contains(&session_id.len())
+                    && (1..=512).contains(&thread_id.len())
             }
         }
+    }
+}
+
+/// One installed server generation owns these grants. A handle can be bound once
+/// and never travels in a model argument, approval record or saved tool result.
+#[derive(Default)]
+pub(crate) struct DocumentBindings {
+    handles: Mutex<BTreeMap<(String, String), String>>,
+}
+
+impl DocumentBindings {
+    fn bind(&self, session: String, thread: String, id: String) -> Option<()> {
+        let mut handles = self.handles.lock().ok()?;
+        let key = (session, thread);
+        if handles.contains_key(&key) || handles.values().any(|value| *value == id) {
+            return None;
+        }
+        handles.insert(key, id);
+        Some(())
+    }
+
+    fn disconnect(&self, id: &str) {
+        if let Ok(mut handles) = self.handles.lock() {
+            handles.retain(|_, value| value != id);
+        }
+    }
+
+    pub(crate) fn visible(&self, session: &str) -> bool {
+        self.handles
+            .lock()
+            .is_ok_and(|handles| handles.keys().any(|(s, _)| s == session))
+    }
+
+    pub(crate) fn handle(&self, session: &str, thread: &str) -> Option<String> {
+        self.handles
+            .lock()
+            .ok()?
+            .get(&(session.to_owned(), thread.to_owned()))
+            .cloned()
     }
 }
 
@@ -251,10 +240,11 @@ impl McpChatProviders {
                 ("document_provider", None)
                     if package.chat_session_digest().is_some()
                         && server.as_str().starts_with("marketplace:")
-                        && server.as_str().ends_with(":mcp:document-provider")
+                        && !server.as_str().ends_with(":mcp:chat-session")
+                        && !server.as_str().ends_with(":mcp:chat-archive")
                         && matches!(authority.transport, McpInvocationTransport::Stdio { .. }) =>
                 {
-                    RouteKind::Document
+                    RouteKind::Document(Arc::default())
                 }
                 ("chat_archive", None)
                     if package.chat_session_digest().is_some()
@@ -298,6 +288,13 @@ impl McpChatProviders {
         }
     }
 
+    pub(crate) fn documents(&self, server: &str) -> Option<&Arc<DocumentBindings>> {
+        match &self.routes.get(server)?.kind {
+            RouteKind::Document(bindings) => Some(bindings),
+            _ => None,
+        }
+    }
+
     pub(crate) fn project(
         &self,
         server: &str,
@@ -324,7 +321,7 @@ impl McpChatProviders {
                 }
                 invoke(serde_json::to_value(bound.request).ok()?)?
             }
-            RouteKind::Document => {
+            RouteKind::Document(bindings) => {
                 let bound: StandaloneRequest<DocumentRequest> =
                     serde_json::from_value(input).ok()?;
                 if Some(bound.package_digest.as_str()) != fence.chat_session_digest()
@@ -332,7 +329,47 @@ impl McpChatProviders {
                 {
                     return None;
                 }
-                invoke(serde_json::to_value(bound.request).ok()?)?
+                match bound.request {
+                    DocumentRequest::Bind {
+                        id,
+                        session_id,
+                        thread_id,
+                    } => {
+                        let tools: Vec<_> = owner
+                            .definitions()
+                            .iter()
+                            .filter(|tool| {
+                                owner.resolve(&tool.name).is_some_and(|binding| {
+                                    binding.remote().server().as_str() == server
+                                })
+                            })
+                            .map(|tool| &tool.name)
+                            .collect();
+                        if tools.is_empty() {
+                            return None;
+                        }
+                        // The plugin confirms the pending handle, never the Chat identity or catalog.
+                        let output = invoke(serde_json::json!({"action":"bind", "id":id}))?;
+                        let [ToolContent::Text(text)] = output.content() else {
+                            return None;
+                        };
+                        if output.status() != ToolOutputStatus::Success
+                            || !fence.authorizes()
+                            || serde_json::from_str::<serde_json::Value>(text).ok()?["kind"]
+                                != "bound"
+                        {
+                            return None;
+                        }
+                        bindings.bind(session_id, thread_id, id)?;
+                        return Some(serde_json::json!({"kind":"bound","tools":tools}).to_string());
+                    }
+                    request => {
+                        if let DocumentRequest::Disconnect { id } = &request {
+                            bindings.disconnect(id);
+                        }
+                        invoke(serde_json::to_value(request).ok()?)?
+                    }
+                }
             }
             RouteKind::Archive => {
                 let bound: StandaloneRequest<ArchiveRequest> =

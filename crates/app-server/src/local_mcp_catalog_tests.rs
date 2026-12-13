@@ -346,7 +346,7 @@ impl ModelService for CatalogModel {
                     id: ToolCallId::new(format!("catalog-cell-{index}")).unwrap(),
                     name: ToolName::new("exec").unwrap(),
                     arguments: json!({"source": r#"
-                    const entries = ALL_TOOLS.filter(entry => entry.toolName.startsWith('mcp_user_mcp_catalog_'));
+                    const entries = ALL_TOOLS.filter(entry => entry.toolName.startsWith('mcp_user_catalog_'));
                     const results = [];
                     for (const entry of entries) {
                         const result = await tools[entry.name]({version: entry.inputSchema.properties.version.const});

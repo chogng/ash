@@ -303,9 +303,11 @@ pub struct McpToolBinding {
 }
 ```
 
-alias 由可读 server/tool slug 加短 digest 生成，生成后做全 catalog collision check。Agent 发起
-tool call 时必须从冻结的 binding snapshot 解析，不得根据字符串重新猜 server。list-changed 后
-新的 binding 只在下一个 model safe point 生效；旧调用不能被静默路由到另一个工具。
+宿主按 [ash-mcp 目录规则](../crates/ash-mcp/README.md) 生成 `mcp_{publisher}_{application}_{action}`。
+例如，`ash/docs` 的 `word` 服务声明 `read_document`，模型通常看到 `mcp_ash_word_read_document`。
+独立处理 DOCX 的 `word-files` 服务通过工具元数据声明 `word` 命名空间，文件读取工具为 `mcp_ash_word_read_file`。
+名称冲突或过长时宿主追加摘要。调用按当前目录冻结的绑定解析，禁止从别名反推目标。
+收到 list-changed 后仅在下一次安全刷新时切换绑定，旧调用不能被改派给其他工具。
 
 ### 6.4 Immutable 快照
 

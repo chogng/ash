@@ -2091,7 +2091,10 @@ export class ChatWidgetModel extends Disposable {
 			return {};
 		}
 		const boundArtifact = getArtifactSessionBinding(this.storage, session.sessionId, threadId);
-		return { boundArtifact, toolScope: artifactToolScope(boundArtifact?.kind) };
+		const toolScope = boundArtifact?.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
+			? { allowed: boundArtifact.documentTools ?? [], disabled: ['tool_search'] }
+			: artifactToolScope(boundArtifact?.kind);
+		return { boundArtifact, toolScope };
 	}
 
 	private requireChangeOwner(): { readonly sessionId: SessionId; readonly threadId: ThreadId; } {
