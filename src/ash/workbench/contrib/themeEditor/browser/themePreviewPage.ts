@@ -300,7 +300,6 @@ const workbench = resources.add(
 				panel: !diffPreview && !codePreview && !scmPreview && !chatPreview,
 				auxiliarybar: false,
 				chat: chatPreview,
-				agentSidebar: false,
 			},
 		},
 		// Keep the production Parts and editor rendering without starting

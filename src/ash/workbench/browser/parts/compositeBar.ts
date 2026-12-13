@@ -31,8 +31,6 @@ export interface ICompositeBarOptions {
 	readonly overflowActionSize: number;
 	readonly presentation?: CompositeBarPresentation;
 	readonly orientation?: ActionBarOrientation;
-	/** Selects the View Containers represented as Composite Bar action items. */
-	readonly containerFilter?: (container: IViewContainerDescriptor) => boolean;
 	/** Host-owned menu surface used to reveal label tabs that do not fit. */
 	readonly contextMenuProvider?: IContextMenuProvider;
 	readonly storageService?: IStorageService;
@@ -62,7 +60,6 @@ export class CompositeBar extends Disposable {
 	private readonly storageService: IStorageService | undefined;
 	private readonly overflowEnabled: boolean;
 	private readonly overflowActionSize: number;
-	private readonly containerFilter: (container: IViewContainerDescriptor) => boolean;
 	private readonly openComposite: ICompositeBarOptions['openComposite'];
 	private containers: readonly IViewContainerDescriptor[] = [];
 	private readonly containerListeners = this._register(new DisposableMap<string, IDisposable>());
@@ -102,7 +99,6 @@ export class CompositeBar extends Disposable {
 		this.disabledBadgeIds = this.readDisabledBadgeIds();
 		this.restoreContainerOrder();
 		this.overflowEnabled = (presentation === 'label' || this.orientation === 'vertical') && this.contextMenuProvider !== undefined;
-		this.containerFilter = options.containerFilter ?? (() => true);
 		this.domNode = h(container.ownerDocument, 'section');
 		this.domNode.className = `ash-composite-bar ash-composite-bar-${presentation}`;
 		this.domNode.classList.toggle('ash-composite-bar-vertical', options.orientation === 'vertical');
@@ -338,8 +334,7 @@ export class CompositeBar extends Disposable {
 				this.containerListeners.set(container.id, model.onDidChangeActiveViewDescriptors(() => this.render()));
 			}
 		}
-		this.containers = availableContainers.filter(container => this.containerFilter(container)
-			&& (!container.hideIfEmpty || this.viewDescriptorService.getViewContainerModel(container.id).activeViewDescriptors.length > 0));
+		this.containers = availableContainers.filter(container => !container.hideIfEmpty || this.viewDescriptorService.getViewContainerModel(container.id).activeViewDescriptors.length > 0);
 		this.displayedContainers = this.containers.filter(container => !this.hiddenContainerIds.has(container.id) || container.id === this._activeCompositeId);
 		if (
 			this._activeCompositeId !== undefined &&

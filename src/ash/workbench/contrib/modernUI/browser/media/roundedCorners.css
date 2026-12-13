@@ -1,7 +1,6 @@
 .ash-workbench.modern-ui
 	:is(
 		.ash-workbench-sidebar,
-		.ash-workbench-agentSidebar,
 		.ash-workbench-panel,
 		.ash-workbench-auxiliarybar
 	) {

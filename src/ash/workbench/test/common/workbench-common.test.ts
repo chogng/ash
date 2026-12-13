@@ -73,7 +73,6 @@ test('workbench context keys describe the current workspace', () => {
 		'activeEditorGroupEmpty',
 		'activeEditorGroupIndex',
 		'activeEditorGroupLast',
-		'agentSidebarVisible',
 		'auxiliaryBarMaximized',
 		'auxiliaryBarVisible',
 		'browserLocalFolderSupport',

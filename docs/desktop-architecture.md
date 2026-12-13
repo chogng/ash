@@ -935,7 +935,7 @@ base 能力不引用 Part、ViewContainer 或其他 Workbench domain。
 `workbench/services/layout/browser/layoutService.ts` 拥有面向 contribution 的窗口级布局
 契约、Part identity 和 service identifier。`workbench/browser/layout.ts` 是具体实现，
 拥有合法的 Workbench 拓扑和初始化策略；Mode 入口通过
-`workbench/browser/workbenchSession.ts` 提供初始 Sidebar、Auxiliary Bar、Agent Sidebar 和
+`workbench/browser/workbenchSession.ts` 提供初始 Sidebar、Auxiliary Bar 和
 Panel profile，Workbench 不反向导入 Mode contribution。窗口变化由高优先级 Editor 区域吸收，
 Part 即使隐藏也保持挂载，`getPartSize` 返回其可恢复尺寸，`setPartSize` 接收目标尺寸，由 Grid 应用当前布局约束。
 
@@ -1029,14 +1029,13 @@ Renderer Part 的视觉所有权仍以
 
 ### 6.5 Workbench View 与 Chat
 
-Workbench 使用 `ViewContainerLocation` 区分 Sidebar、Auxiliary Bar、Agent Sidebar 和 Panel。
+Workbench 使用 `ViewContainerLocation` 区分 Sidebar、Auxiliary Bar、Chat 和 Panel。
 这些 pane-like Part 均由 `PaneCompositePart` 持有统一的标题槽位、`CompositeBar`、可选标题
 toolbar 与 retained `PaneComposite` 生命周期；Editor 保留其专用 editor-group 架构。容器贡献只
 负责声明位置、顺序和默认项，不直接操作 Workbench 布局。`IViewsService` 根据 view ID 解析所属
-container，再委托对应 Part 显示并激活该 composite。Primary Sidebar 和 Panel 显示标准
-`CompositeBar`；Auxiliary Bar 隐藏固定 Chat container 的冗余 bar 并投影 Chat 自有标题；Agent
-Sidebar 保留统一标题和 CompositeBar host，但过滤唯一冗余 container item，并在标题右侧
-`titleActions` 槽位投影收起动作。四者仍使用相同的 Composite 生命周期。该层级、命名和槽位契约以
+container，再委托对应 Part 显示并激活该 composite。Sidebar、Panel 和 Auxiliary Bar 使用各自的视图选择器。
+Chat 由 `ChatHostPart` 承载，内容区隐藏冗余的 `CompositeBar` 并投影视图自有标题。
+该层级、命名和槽位契约以
 [`pane-composites.md`](pane-composites.md) 为准。
 
 Chat 是独立 contrib，而不是 Auxiliary Bar 的内建内容：

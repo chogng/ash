@@ -131,7 +131,7 @@ class TestPart extends Part {
 
 	override get minimumWidth(): number {
 		if (this.id === 'activitybar') return 48;
-		return this.id === 'sidebar' || this.id === 'auxiliarybar' || this.id === 'agentSidebar'
+		return this.id === 'sidebar' || this.id === 'auxiliarybar'
 			? 170
 			: this.id === 'editor'
 				? 120
@@ -314,36 +314,34 @@ test('The Chat part borrows content and restores the editor when its focused con
 	}
 });
 
-test('Toggling the sidebar next to Chat preserves editor width in either sidebar position', () => {
+test('Toggling the auxiliary bar next to Chat preserves editor width in either sidebar position', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
-		for (const [sideBarLocation, panelDefaultLocation, adjacentBar] of [
-			['left', 'bottom', 'auxiliarybar'],
-			['right', 'right', 'auxiliarybar'],
-			['left', 'left', 'agentSidebar'],
+		for (const [sideBarLocation, panelDefaultLocation] of [
+			['left', 'bottom'],
+			['right', 'right'],
+			['left', 'left'],
 		] as const) {
 			const { layout, disposables } = createLayoutHarness(dom.window.document, {
 				sideBarLocation,
 				panelDefaultLocation,
 				chatAvailable: true,
-				defaultLayout: { parts: { sidebar: true, auxiliarybar: adjacentBar === 'auxiliarybar', agentSidebar: true, chat: true, panel: true } },
+				defaultLayout: { parts: { sidebar: true, auxiliarybar: true, chat: true, panel: true } },
 			});
 			using lifetime = disposables;
 			layout.layout(new Dimension(2_000, 900));
 			const width = (partId: WorkbenchPartId) => layout.getPartSize(partId).width;
 			const editorWidth = width('editor');
 			const chatWidth = width('chat');
-			const barWidth = width(adjacentBar);
-			const otherBarWidth = width('agentSidebar');
+			const barWidth = width('auxiliarybar');
 
-			layout.hidePart(adjacentBar);
+			layout.hidePart('auxiliarybar');
 			assert.equal(width('editor'), editorWidth);
 			assert.equal(width('chat'), chatWidth + barWidth);
-			layout.showPart(adjacentBar);
+			layout.showPart('auxiliarybar');
 			assert.equal(width('editor'), editorWidth);
 			assert.equal(width('chat'), chatWidth);
-			assert.equal(width(adjacentBar), barWidth);
-			assert.equal(width('agentSidebar'), otherBarWidth);
+			assert.equal(width('auxiliarybar'), barWidth);
 
 			const primaryWidth = width('sidebar');
 			layout.hidePart('sidebar');
@@ -361,7 +359,7 @@ test('Showing an adjacent sidebar respects the Chat minimum width', () => {
 		const { layout, disposables } = createLayoutHarness(dom.window.document, {
 			layoutStyle: 'flat',
 			chatAvailable: true,
-			defaultLayout: { parts: { sidebar: false, auxiliarybar: false, agentSidebar: false, chat: true, panel: false } },
+			defaultLayout: { parts: { sidebar: false, auxiliarybar: false, chat: true, panel: false } },
 		});
 		using lifetime = disposables;
 		layout.layout(new Dimension(1_200, 900));
@@ -486,13 +484,12 @@ test('Workbench layout hides and restores Parts with context keys', () => {
 	harness.container.append(overlay);
 
 	harness.layout.layout(new Dimension(1_000, 700));
-	assert.equal(harness.container.querySelectorAll('.ash-sash').length, 4);
+	assert.equal(harness.container.querySelectorAll('.ash-sash').length, 3);
 	assert.equal(overlay.parentElement, harness.container);
 	assert.ok(overlay.isConnected);
 	assert.ok(harness.container.querySelector("[data-part='sidebar']"));
 	assert.equal(contextKeys.getValue('sideBarVisible'), true);
 	assert.equal(contextKeys.getValue('auxiliaryBarVisible'), true);
-	assert.equal(contextKeys.getValue('agentSidebarVisible'), false);
 	assert.equal(contextKeys.getValue('panelVisible'), true);
 	assert.equal(contextKeys.getValue('panelMaximized'), false);
 	const editorElement = harness.container.querySelector<HTMLElement>("[data-part='editor']");
@@ -535,10 +532,6 @@ test('Workbench layout hides and restores Parts with context keys', () => {
 	assert.equal(harness.layout.isPartVisible('activitybar'), true);
 	assert.equal(harness.layout.getPartSize('activitybar').width, 52);
 	assert.equal(panelFrame?.style.paddingRight, '4px');
-	harness.layout.showPart('agentSidebar');
-	assert.equal(contextKeys.getValue('agentSidebarVisible'), true);
-	harness.layout.hidePart('agentSidebar');
-	assert.equal(contextKeys.getValue('agentSidebarVisible'), false);
 	harness.layout.showPart('sidebar');
 	assert.equal(harness.container.querySelector<HTMLElement>("[data-part='sidebar']")?.hidden, false);
 	assert.equal(contextKeys.getValue('sideBarVisible'), true);
@@ -568,7 +561,7 @@ test('Workbench layout switches between modern and flat geometry without replaci
 		HTMLElement | undefined;
 	assert.equal(editorFrame?.style.paddingLeft, '2px');
 	assert.equal(sidebarFrame?.style.paddingLeft, '0px');
-	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 4);
+	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 3);
 
 	harness.layout.setLayoutStyle('flat');
 
@@ -585,7 +578,7 @@ test('Workbench layout switches between modern and flat geometry without replaci
 
 	assert.equal(editorFrame?.style.paddingLeft, '2px');
 	assert.equal(sidebarFrame?.style.paddingLeft, '0px');
-	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 4);
+	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 3);
 	assert.deepEqual(harness.layout.state, state);
 
 	harness.disposables.dispose();
@@ -778,14 +771,6 @@ test('Workbench pane sashes snap closed and reopen their retained Parts', () => 
 	assert.equal(contextKeys.getValue('panelVisible'), false);
 	dragWorkbenchSash(dom.window, harness.container, 'panel', 0, -50);
 	assert.equal(harness.layout.isPartVisible('panel'), true);
-
-	dragWorkbenchSash(dom.window, harness.container, 'agentSidebar', 2, -110);
-	assert.equal(harness.layout.isPartVisible('agentSidebar'), true);
-	assert.equal(contextKeys.getValue('agentSidebarVisible'), true);
-	dragWorkbenchSash(dom.window, harness.container, 'agentSidebar', 2, 120);
-	assert.equal(harness.layout.isPartVisible('agentSidebar'), false);
-	dragWorkbenchSash(dom.window, harness.container, 'agentSidebar', 2, -110);
-	assert.equal(harness.layout.isPartVisible('agentSidebar'), true);
 
 	harness.disposables.dispose();
 	dom.window.close();
@@ -1030,7 +1015,7 @@ test('Auxiliary Bar commands restore dimensions, hidden Parts and Panel maximiza
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {
 		const harness = createLayoutHarness(dom.window.document, {
-			defaultLayout: { parts: { panel: true, agentSidebar: true } },
+			defaultLayout: { parts: { panel: true } },
 		});
 		using resources = harness.disposables;
 		const context = resources.add(new ContextKeyService());
@@ -1056,7 +1041,7 @@ test('Auxiliary Bar commands restore dimensions, hidden Parts and Panel maximiza
 			assert.equal(harness.layout.setAuxiliaryBarMaximized(true), false);
 			assert.equal(context.getValue('auxiliaryBarMaximized'), true);
 			assert.equal(context.getValue('panelMaximized'), false);
-			for (const partId of ['editor', 'panel', 'sidebar', 'agentSidebar'] as const) {
+			for (const partId of ['editor', 'panel', 'sidebar'] as const) {
 				assert.equal(harness.layout.isPartVisible(partId), false, partId);
 			}
 			assert.deepEqual(harness.layout.state, ordinary);
@@ -1149,8 +1134,6 @@ test('Workbench layout state is versioned and excludes topology', () => {
 	harness.layout.layout(new Dimension(1_000, 700));
 	harness.layout.setPartSize('sidebar', harness.layout.getPartSize('sidebar').with(250));
 	harness.layout.hidePart('auxiliarybar');
-	harness.layout.setPartSize('agentSidebar', harness.layout.getPartSize('agentSidebar').with(300));
-	harness.layout.showPart('agentSidebar');
 	harness.layout.setPartSize('panel', new Dimension(harness.layout.getPartSize('panel').width, 180));
 	const state = harness.layout.state;
 
@@ -1158,7 +1141,6 @@ test('Workbench layout state is versioned and excludes topology', () => {
 		version: 3,
 		sidebar: { width: 250, visible: true },
 		auxiliarybar: { width: 256, visible: false },
-		agentSidebar: { width: 300, visible: true },
 		chat: { width: 300, visible: false, editorHidden: false },
 		panel: { position: Position.BOTTOM, width: 256, height: 180, visible: true },
 	});
@@ -1290,7 +1272,7 @@ test('Git sidebar uses its preferred reset width and merges a lone view into the
 	assert.equal(dom.window.document.activeElement, changes.action);
 	harness.layout.setSideBarLocation('right');
 	harness.layout.setPartSize('sidebar', harness.layout.getPartSize('sidebar').with(250));
-	resetWorkbenchSash(dom.window, host, 'sidebar', 2);
+	resetWorkbenchSash(dom.window, host, 'sidebar', 1);
 	assert.equal(harness.layout.getPartSize('sidebar').width, 402);
 
 	harness.disposables.dispose();
@@ -1475,7 +1457,7 @@ test('Workbench layout applies host defaults without exposing persisted state', 
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const harness = createLayoutHarness(dom.window.document, {
 		initialDimension: new Dimension(1_200, 800),
-		defaultLayout: { parts: { sidebar: false, auxiliarybar: false, agentSidebar: false, panel: false } },
+		defaultLayout: { parts: { sidebar: false, auxiliarybar: false, panel: false } },
 	});
 	harness.layout.layout(new Dimension(1_200, 800));
 
@@ -1627,7 +1609,7 @@ test('Workbench layout validates and restores mutable state only', () => {
 	const harness = createLayoutHarness(dom.window.document);
 	harness.layout.layout(new Dimension(1_000, 700));
 	harness.layout.restoreState({
-		version: 2,
+		version: 3,
 		sidebar: { width: 260, visible: true },
 		auxiliarybar: { width: 240, visible: false },
 		panel: { height: 160, visible: false },
@@ -1649,7 +1631,7 @@ test('Workbench layout validates and restores mutable state only', () => {
 				version: 3,
 				sidebar: { width: 260, visible: true },
 				auxiliarybar: { width: 240, visible: false },
-				panel: { height: 160, visible: false },
+				panel: { height: -1, visible: false },
 			}),
 		/invalid or unsupported/,
 	);
@@ -2178,52 +2160,6 @@ test('Pane Composite Parts restore workspace selections with Registry fallback',
 	assert.equal(fallback.getCompositeIdToRestore(), 'ash.explorer');
 	fallback.dispose();
 	defaultStorage.dispose();
-	disposables.dispose();
-	dom.window.close();
-});
-
-test('Sidebar can host Agent Sidebar composites', () => {
-	const dom = new JSDOM('<!doctype html><body></body>');
-	const disposables = new DisposableStore();
-	const registry = new WorkbenchViewRegistry();
-	disposables.add(
-		registry.registerViewContainer({
-			id: 'ash.chat',
-			title: 'Chat',
-			location: ViewContainerLocation.AgentSidebar,
-			isDefault: true,
-		}),
-	);
-	const contextKeys = disposables.add(new ContextKeyService());
-	const viewDescriptors = disposables.add(new TestViewDescriptorService({ registry }, contextKeys));
-	const agentSidebar = disposables.add(
-		registerContainerServices(componentServices).createInstance(SidebarPart, dom.window.document.body, {
-			openComposite: async () => null,
-			viewDescriptorService: viewDescriptors,
-			contextKeyService: contextKeys,
-			id: 'agentSidebar',
-			location: ViewContainerLocation.AgentSidebar,
-			ariaLabel: 'Agent sidebar',
-			viewsAriaLabel: 'Agent sidebar views',
-			compositeBarContainerFilter: () => false,
-		}),
-	);
-
-	assert.equal(agentSidebar.domNode.dataset.part, 'agentSidebar');
-	assert.equal(agentSidebar.domNode.getAttribute('aria-label'), 'Agent sidebar');
-	assert.equal(agentSidebar.compositeBar.domNode.hidden, false);
-	assert.equal(agentSidebar.compositeBar.domNode.querySelector("[data-action-id='ash.chat']"), null);
-	const descriptor = viewDescriptors.getDefaultViewContainer(ViewContainerLocation.AgentSidebar);
-	assert.ok(descriptor);
-	const composite = registerContainerServices(componentServices).createInstance(
-		PaneComposite,
-		dom.window.document.body,
-		{ viewContainer: descriptor, model: viewDescriptors.getViewContainerModel(descriptor.id) },
-	);
-	agentSidebar.addComposite(composite);
-	agentSidebar.showComposite(composite.id);
-	assert.equal(contextKeys.getValue('activeAgentSidebar'), composite.id);
-
 	disposables.dispose();
 	dom.window.close();
 });

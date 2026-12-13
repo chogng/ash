@@ -60,12 +60,6 @@ export const AuxiliaryBarMaximizedContext = new RawContextKey<boolean>('auxiliar
 /** Identifier of the active auxiliary bar container. */
 export const ActiveAuxiliaryContext = new RawContextKey<string>('activeAuxiliary', '');
 
-/** Whether the Workbench Agent Sidebar is currently visible. */
-export const AgentSidebarVisibleContext = new RawContextKey<boolean>('agentSidebarVisible', false);
-
-/** Identifier of the active Agent Sidebar container. */
-export const ActiveAgentSidebarContext = new RawContextKey<string>('activeAgentSidebar', '');
-
 /** Whether the bottom panel is currently visible. */
 export const PanelVisibleContext = new RawContextKey<boolean>('panelVisible', true);
 

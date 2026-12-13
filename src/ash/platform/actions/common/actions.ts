@@ -123,7 +123,6 @@ export class MenuId {
 	static readonly ChatTipContext = new MenuId('ChatTipContext');
 	static readonly ChatInputResourceAttachmentContext = new MenuId('ChatInputResourceAttachmentContext');
 	static readonly ChatInputSymbolAttachmentContext = new MenuId('ChatInputSymbolAttachmentContext');
-	static readonly AgentSidebarTitle = new MenuId('AgentSidebarTitle');
 	static readonly SCMTitle = new MenuId('SCMTitle');
 	static readonly SCMInputBox = new MenuId('SCMInputBox');
 	static readonly SCMResourceGroupContext = new MenuId('SCMResourceGroupContext');

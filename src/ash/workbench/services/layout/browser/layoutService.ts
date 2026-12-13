@@ -13,7 +13,6 @@ export const workbenchPartIds = [
 	'activitybar',
 	'sidebar',
 	'auxiliarybar',
-	'agentSidebar',
 	'editor',
 	'panel',
 	'chat',

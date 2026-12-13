@@ -1610,7 +1610,7 @@ suite('sessions browser component', () => {
 			await page.setViewportSize({ width: 1440, height: 900 });
 			await expect(page.locator('[data-part="editor"] .ash-sessions-settings')).toBeVisible();
 			await expect(page.locator('[data-part="sidebar"] .ash-sessions-settings-sidebar')).toBeVisible();
-			await expect(page.locator('[data-part="agentSidebar"]')).toHaveCount(0);
+			await expect(page.locator('.ash-sidebar-part')).toHaveCount(1);
 			await expect(page.locator('[data-part="sidebar"] > .ash-workbench-part-title')).toBeHidden();
 			await expect(page.locator('.ash-sessions-activity-content')).toBeHidden();
 			await expect(page.locator('.ash-sessions-sidebar-footer')).toBeHidden();

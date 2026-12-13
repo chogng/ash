@@ -12,7 +12,7 @@ import { MenuService } from '../../../../../platform/actions/common/menuService.
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
 import { SidebarPart } from '../../../../browser/parts/sidebar/sidebarPart.js';
-import { IViewDescriptorService, ViewContainerLocation } from '../../../../common/views.js';
+import { IViewDescriptorService } from '../../../../common/views.js';
 import { IWorkbenchLayoutService, Position } from '../../../../services/layout/browser/layoutService.js';
 import { ViewDescriptorService } from '../../../../services/views/browser/viewDescriptorService.js';
 import { createTestComponentServices } from '../../../common/testEditorServices.js';
@@ -112,19 +112,6 @@ suite('SidebarPart boundary sashes', () => {
 			[false, false, false],
 		]);
 		assert.equal(left.element.isConnected, true, 'Sidebar must not dispose Grid-owned sashes');
-	});
-
-	test('Agent Sidebar does not claim the primary sidebar boundary', () => {
-		using resources = new DisposableStore();
-		const { container, services, descriptors } = createFixture(resources);
-		services.registerInstance(IWorkbenchLayoutService, { getSideBarPosition: () => Position.LEFT } as IWorkbenchLayoutService);
-		const sidebar = resources.add(services.createInstance(SidebarPart, container, {
-			id: 'agentSidebar', location: ViewContainerLocation.AgentSidebar,
-			viewDescriptorService: descriptors, openComposite: async () => null,
-		}));
-		const sash = resources.add(new Sash(container, { getVerticalSashLeft: () => 0 }, { orientation: Orientation.VERTICAL }));
-		sidebar.setBoundarySashes({ right: sash });
-		assert.equal(sash.element.classList.contains('ash-primary-sidebar-sash'), false);
 	});
 
 	test('construction requires the host layout service', () => {

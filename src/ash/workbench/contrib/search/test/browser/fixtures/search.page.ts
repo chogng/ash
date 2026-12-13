@@ -257,7 +257,7 @@ instantiation.registerSingleton(IActivityService, () => instantiation.createInst
 instantiation.registerInstance(IAuxiliaryWindowService, store.add(instantiation.createInstance(BrowserAuxiliaryWindowService, window, host)));
 const layout = store.add(instantiation.createInstance(WorkbenchLayout, host, {
 	initialDimension: new Dimension(1024, 600), workbenchState: WorkbenchState.WORKSPACE,
-	defaultLayout: { force: true, parts: { sidebar: true, auxiliarybar: false, agentSidebar: false, panel: false } },
+	defaultLayout: { force: true, parts: { sidebar: true, auxiliarybar: false, panel: false } },
 }));
 instantiation.registerInstance(IWorkbenchLayoutService, layout);
 const sidebar = store.add(instantiation.createInstance(SidebarPart, layout.domNode, {

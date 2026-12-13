@@ -100,7 +100,7 @@ suite('auxiliaryBar browser component', () => {
 			await expect(maximize).toHaveCSS('outline-style', 'solid');
 			await maximize.press('Enter');
 			await expect.poll(() => page.evaluate(() => window.ashAuxiliaryBarIntegration.state().maximized)).toBe(true);
-			for (const part of ['editor', 'sidebar', 'panel', 'agentSidebar']) await expect(page.locator(`[data-part="${part}"]`)).toBeHidden();
+			for (const part of ['editor', 'sidebar', 'panel']) await expect(page.locator(`[data-part="${part}"]`)).toBeHidden();
 			await expect(maximize).toBeFocused();
 			expect((await bar.boundingBox())!.width).toBeGreaterThan((await page.viewportSize())!.width - 100);
 			await expect(maximize.locator('[data-ash-icon-id="screen-normal"]')).toBeVisible();

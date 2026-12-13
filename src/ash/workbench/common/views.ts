@@ -95,7 +95,6 @@ export enum ViewContainerLocation {
 	Sidebar = 'sidebar',
 	Panel = 'panel',
 	AuxiliaryBar = 'auxiliarybar',
-	AgentSidebar = 'agentSidebar',
 	Chat = 'chat',
 }
 

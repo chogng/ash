@@ -1205,23 +1205,6 @@ export class Workbench extends Disposable {
 		const initialActivityBarLocation = configuration.getValue<ActivityBarPosition>(WorkbenchConfiguration.activityBarLocation);
 		sidebar.setActivityBarLocation(initialActivityBarLocation);
 		sidebar.domNode.classList.toggle('sidebar-right', configuration.getValue(WorkbenchConfiguration.sideBarLocation) === 'right');
-		const agentSidebar = this._register(services.createInstance(SidebarPart, workbenchRoot, {
-			openComposite: (id: string, preserveFocus?: boolean) => services.invokeFunction(accessor => accessor.get(IViewsService).openViewContainer(id, !preserveFocus)),
-			viewDescriptorService: viewDescriptors,
-			contextKeyService: contextKeys,
-			localizationService,
-			id: 'agentSidebar',
-			location: ViewContainerLocation.AgentSidebar,
-			ariaLabel: 'Agent sidebar',
-			ariaLabelKey: { bundle: 'ash.regions', key: 'agentSidebar' },
-			viewsAriaLabel: 'Agent sidebar views',
-			viewsAriaLabelKey: { bundle: 'ash.regions', key: 'agentSidebarViews' },
-			compositeBarContainerFilter: () => false,
-			titleActions: {
-				contextMenuProvider: contextMenus,
-				menuId: MenuId.AgentSidebarTitle,
-			},
-		}));
 		const breadcrumbsService = new BreadcrumbsService();
 		services.registerInstance(IBreadcrumbsService, breadcrumbsService);
 		const editorOptions: IEditorPartOptions = {
@@ -1504,7 +1487,6 @@ export class Workbench extends Disposable {
 			['activitybar', activitybar],
 			['sidebar', sidebar],
 			['auxiliarybar', auxiliarybar],
-			['agentSidebar', agentSidebar],
 			['editor', editor],
 			['panel', panel],
 		]);
@@ -1512,7 +1494,6 @@ export class Workbench extends Disposable {
 			[ViewContainerLocation.Sidebar, sidebar],
 			[ViewContainerLocation.Panel, panel],
 			[ViewContainerLocation.AuxiliaryBar, auxiliarybar],
-			[ViewContainerLocation.AgentSidebar, agentSidebar],
 		]);
 		if (chatAvailable) {
 			const content = this._register(services.createInstance(PaneCompositePart, workbenchRoot, {
@@ -1608,7 +1589,6 @@ export class Workbench extends Disposable {
 			for (const [location, part] of paneParts) {
 				const partId = panes.getPartId(location);
 				const visible = layout.isPartVisible(partId);
-				if (location === ViewContainerLocation.AgentSidebar && !visible) { continue; }
 				// Navigation from the live shell takes precedence over saved view state.
 				const active = isStartup ? panes.getActivePaneComposite(location) : undefined;
 				const auxiliary = location === ViewContainerLocation.AuxiliaryBar;

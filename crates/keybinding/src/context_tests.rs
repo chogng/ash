@@ -23,13 +23,12 @@ fn evaluates_boolean_precedence_parentheses_and_negation() {
 
 #[test]
 fn evaluates_string_and_boolean_comparisons() {
-    let expression =
-        ContextExpression::parse("composerMode == 'agent' && agentSidebarVisible != true")
-            .expect("context expression");
+    let expression = ContextExpression::parse("composerMode == 'agent' && sideBarVisible != true")
+        .expect("context expression");
 
     assert!(expression.evaluate(|key| match key {
         "composerMode" => Some(ContextValue::String("agent".into())),
-        "agentSidebarVisible" => Some(ContextValue::Boolean(false)),
+        "sideBarVisible" => Some(ContextValue::Boolean(false)),
         _ => None,
     }));
 }

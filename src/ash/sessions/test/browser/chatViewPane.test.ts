@@ -558,7 +558,6 @@ test('Chat contribution registers the Chat view in its dedicated Part', () => {
 		registry.getViews(CHAT_VIEW_CONTAINER_ID).map((view) => view.id),
 		[CHAT_VIEW_ID],
 	);
-	assert.equal(registry.getDefaultViewContainer(ViewContainerLocation.AgentSidebar), undefined);
 	assert.equal(registry.getDefaultViewContainer(ViewContainerLocation.AuxiliaryBar), undefined);
 });
 
@@ -4563,7 +4562,6 @@ const testChatPartService = {
 		switch (location) {
 			case ViewContainerLocation.Sidebar: return 'sidebar';
 			case ViewContainerLocation.Panel: return 'panel';
-			case ViewContainerLocation.AgentSidebar: return 'agentSidebar';
 			case ViewContainerLocation.AuxiliaryBar: return 'auxiliarybar';
 			case ViewContainerLocation.Chat: return 'chat';
 		}

@@ -50,7 +50,6 @@ const PART_GUTTER_HALF = 2;
 const PART_GUTTER_SIZE = PART_GUTTER_HALF * 2;
 const DEFAULT_SIDEBAR_WIDTH = 300;
 const DEFAULT_AUXILIARYBAR_WIDTH = 300;
-const DEFAULT_AGENT_SIDEBAR_WIDTH = 280;
 const DEFAULT_CHAT_WIDTH = 300;
 const DEFAULT_PANEL_HEIGHT = 300;
 const DEFAULT_PANEL_WIDTH = 300;
@@ -79,7 +78,6 @@ export interface WorkbenchDefaultLayout {
 	readonly parts?: {
 		readonly sidebar?: boolean;
 		readonly auxiliarybar?: boolean;
-		readonly agentSidebar?: boolean;
 		readonly chat?: boolean;
 		readonly panel?: boolean;
 	};
@@ -92,7 +90,6 @@ export interface WorkbenchLayoutState {
 	readonly version: 3;
 	readonly sidebar: { readonly width: number; readonly visible: boolean; };
 	readonly auxiliarybar: { readonly width: number; readonly visible: boolean; };
-	readonly agentSidebar: { readonly width: number; readonly visible: boolean; };
 	readonly chat: { readonly width: number; readonly visible: boolean; readonly editorHidden: boolean; };
 	readonly panel: {
 		readonly position: Position;
@@ -163,8 +160,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 					view.partId === 'chat' ||
 					view.partId === 'sidebar' ||
 					view.partId === 'panel' ||
-					view.partId === 'auxiliarybar' ||
-					view.partId === 'agentSidebar',
+					view.partId === 'auxiliarybar',
 			)?.partId;
 	}
 
@@ -432,7 +428,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		this.projectPartFrameInsets(
 			!auxiliaryBarMaximized && state.sidebar.visible,
 			auxiliaryBarMaximized || state.auxiliarybar.visible,
-			!auxiliaryBarMaximized && state.agentSidebar.visible,
 			!auxiliaryBarMaximized && state.panel.visible,
 			!auxiliaryBarMaximized && state.chat.visible,
 			!auxiliaryBarMaximized && editorVisible,
@@ -503,7 +498,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		if (this.auxiliaryBarRestoreState) return this.auxiliaryBarRestoreState.layout;
 		const sidebar = this.getPartSize('sidebar');
 		const auxiliarybar = this.getPartSize('auxiliarybar');
-		const agentSidebar = this.getPartSize('agentSidebar');
 		const chat = this.getPartSize('chat');
 		const panel = this.getPartSize('panel');
 		if (isHorizontal(this.panelPosition)) this.panelRestoredHeight = this.panelSizeBeforeMaximize ?? panel.height;
@@ -512,7 +506,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			version: 3,
 			sidebar: { width: sidebar.width, visible: this.isPartVisible('sidebar') },
 			auxiliarybar: { width: auxiliarybar.width, visible: this.isPartVisible('auxiliarybar') },
-			agentSidebar: { width: agentSidebar.width, visible: this.isPartVisible('agentSidebar') },
 			chat: {
 				width: this.chatEditorRestoreWidth ?? chat.width,
 				visible: this.isPartVisible('chat') || this.restoreChatWithEditor,
@@ -593,7 +586,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			this.updatePartsVisibility(['auxiliarybar'], true);
 			this.auxiliaryBarRestoreState = { layout, editorVisible };
 			// Bypass Panel close/reopen policy: this is a temporary layout, not a user closing the Panel.
-			this.updatePartsVisibility(['sidebar', 'agentSidebar', 'panel', 'chat', 'editor'], false);
+			this.updatePartsVisibility(['sidebar', 'panel', 'chat', 'editor'], false);
 		} else {
 			const restore = this.auxiliaryBarRestoreState!;
 			this.auxiliaryBarRestoreState = undefined;
@@ -601,11 +594,11 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			const chatVisible = restore.layout.chat.visible && !this.restoreChatWithEditor
 				&& !this.configurationService.getValue<boolean>(ChatAIDisabledSettingId);
 			this.updatePartsVisibility(['editor'], editorVisible);
-			for (const partId of ['panel', 'sidebar', 'agentSidebar'] as const) {
+			for (const partId of ['panel', 'sidebar'] as const) {
 				this.updatePartsVisibility([partId], restore.layout[partId].visible);
 			}
 			this.updatePartsVisibility(['chat'], chatVisible);
-			for (const partId of ['sidebar', 'agentSidebar', 'auxiliarybar', 'chat'] as const) {
+			for (const partId of ['sidebar', 'auxiliarybar', 'chat'] as const) {
 				this.setPartSize(partId, this.getPartSize(partId).with(restore.layout[partId].width));
 			}
 			if (editorVisible) {
@@ -634,7 +627,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 
 	public showPart(partId: WorkbenchPartId): void {
 		if (partId === 'chat' && !this.views.has('chat')) return;
-		if (partId === 'editor' || partId === 'panel' || partId === 'sidebar' || partId === 'agentSidebar' || partId === 'chat') {
+		if (partId === 'editor' || partId === 'panel' || partId === 'sidebar' || partId === 'chat') {
 			this.setAuxiliaryBarMaximized(false);
 		}
 		if (partId === 'chat' && this.isPanelMaximized()) this.showPart('editor');
@@ -664,7 +657,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 
 	public hidePart(partId: WorkbenchPartId): void {
 		const covered = this.auxiliaryBarRestoreState;
-		if (covered && (partId === 'sidebar' || partId === 'agentSidebar' || partId === 'panel' || partId === 'chat')) {
+		if (covered && (partId === 'sidebar' || partId === 'panel' || partId === 'chat')) {
 			// The maximized Auxiliary Bar covers these Parts, but a close still updates the retained layout.
 			this.auxiliaryBarRestoreState = {
 				...covered,
@@ -718,7 +711,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 
 	private setPartVisibility(partId: WorkbenchPartId, visible: boolean): void {
 		const chat = this.views.get('chat');
-		if (!chat || (partId !== 'sidebar' && partId !== 'auxiliarybar' && partId !== 'agentSidebar')
+		if (!chat || (partId !== 'sidebar' && partId !== 'auxiliarybar')
 			|| this.grid.width === 0 || this.grid.height === 0 || this.isPartVisible(partId) === visible
 			|| !this.isPartVisible('chat') || !this.isPartVisible('editor')) {
 			this.updatePartsVisibility([partId], visible);
@@ -768,7 +761,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		this.projectPartFrameInsets(
 			uniquePartIds.includes('sidebar') ? visible : this.isPartVisible('sidebar'),
 			uniquePartIds.includes('auxiliarybar') ? visible : this.isPartVisible('auxiliarybar'),
-			uniquePartIds.includes('agentSidebar') ? visible : this.isPartVisible('agentSidebar'),
 			uniquePartIds.includes('panel') ? visible : this.isPartVisible('panel'),
 			uniquePartIds.includes('chat') ? visible : this.isPartVisible('chat'),
 			uniquePartIds.includes('editor') ? visible : this.isPartVisible('editor'),
@@ -783,7 +775,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 	private projectPartFrameInsets(
 		sidebarVisible = this.isPartVisible('sidebar'),
 		auxiliarybarVisible = this.isPartVisible('auxiliarybar'),
-		agentSidebarVisible = this.isPartVisible('agentSidebar'),
 		panelVisible = this.isPartVisible('panel'),
 		chatVisible = this.isPartVisible('chat'),
 		editorVisible = this.isPartVisible('editor'),
@@ -791,15 +782,14 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		const metrics = this.layoutStyle === 'modern' ? modernWorkbenchLayoutMetrics : flatWorkbenchLayoutMetrics;
 		// The sidebar owns the outer window inset whenever the vertical Activity Bar is hidden.
 		const activityBarBesideSidebar = this.activityBarLocation === ActivityBarPosition.DEFAULT;
-		const secondaryVisible = auxiliarybarVisible || agentSidebarVisible;
 		const centralInsets =
 			this.sideBarLocation === 'left'
 				? {
 					left: sidebarVisible ? metrics.partGutterHalf : metrics.partGutterHalf * 2,
-					right: secondaryVisible ? metrics.partGutterHalf : metrics.windowRightEdgeInset,
+					right: auxiliarybarVisible ? metrics.partGutterHalf : metrics.windowRightEdgeInset,
 				}
 				: {
-					left: secondaryVisible ? metrics.partGutterHalf : metrics.windowLeftEdgeInset,
+					left: auxiliarybarVisible ? metrics.partGutterHalf : metrics.windowLeftEdgeInset,
 					right: sidebarVisible ? metrics.partGutterHalf : metrics.windowRightEdgeInset,
 				};
 		this.view('sidebar').setFrameInsets({
@@ -825,20 +815,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			left: this.sideBarLocation === 'left' ? metrics.windowLeftEdgeInset : 0,
 		});
 		this.view('auxiliarybar').setFrameInsets({
-			top: 0,
-			right:
-				this.sideBarLocation === 'left'
-					? agentSidebarVisible
-						? metrics.partGutterHalf
-						: metrics.windowRightEdgeInset
-					: metrics.partGutterHalf,
-			bottom: 0,
-			left:
-				this.sideBarLocation === 'right' && !agentSidebarVisible
-					? metrics.windowLeftEdgeInset
-					: metrics.partGutterHalf,
-		});
-		this.view('agentSidebar').setFrameInsets({
 			top: 0,
 			right: this.sideBarLocation === 'left' ? metrics.windowRightEdgeInset : metrics.partGutterHalf,
 			bottom: 0,
@@ -904,7 +880,7 @@ function requiredPart(parts: ReadonlyMap<WorkbenchPartId, Part>, partId: Workben
 }
 
 function isSnappableWorkbenchPart(partId: WorkbenchPartId): boolean {
-	return partId === 'sidebar' || partId === 'auxiliarybar' || partId === 'agentSidebar' || partId === 'panel' || partId === 'chat';
+	return partId === 'sidebar' || partId === 'auxiliarybar' || partId === 'panel' || partId === 'chat';
 }
 
 function createWorkbenchGridDescriptor(
@@ -928,7 +904,6 @@ function createWorkbenchGridDescriptor(
 			switch (partId) {
 				case 'auxiliarybar': visible = true; break;
 				case 'sidebar':
-				case 'agentSidebar':
 				case 'panel':
 				case 'chat':
 				case 'editor': visible = false; break;
@@ -954,8 +929,7 @@ function createWorkbenchGridDescriptor(
 		dimension.width -
 		(activityBarLocation === ActivityBarPosition.DEFAULT ? activitybarWidth : 0) -
 		(state.sidebar.visible ? state.sidebar.width : 0) -
-		(state.auxiliarybar.visible ? state.auxiliarybar.width : 0) -
-		(state.agentSidebar.visible ? state.agentSidebar.width : 0),
+		(state.auxiliarybar.visible ? state.auxiliarybar.width : 0),
 	);
 	const primary: SerializedGridDescriptor[] =
 		sideBarLocation === 'left'
@@ -967,10 +941,7 @@ function createWorkbenchGridDescriptor(
 				leaf('sidebar', state.sidebar.width, state.sidebar.visible),
 				leaf('activitybar', activitybarWidth, activityBarLocation === ActivityBarPosition.DEFAULT),
 			];
-	const secondary: SerializedGridDescriptor[] = [
-		leaf('auxiliarybar', state.auxiliarybar.width, state.auxiliarybar.visible),
-		leaf('agentSidebar', state.agentSidebar.width, state.agentSidebar.visible),
-	];
+	const auxiliarybar = leaf('auxiliarybar', state.auxiliarybar.width, state.auxiliarybar.visible);
 	const horizontalPanel = isHorizontal(state.panel.position);
 	const chatView = views.get('chat');
 	const chatWidth = chatView && state.chat.visible ? Math.max(chatView.minimumWidth, state.chat.width) : state.chat.width;
@@ -1014,8 +985,8 @@ function createWorkbenchGridDescriptor(
 				priority: EDITOR_LAYOUT_PRIORITY,
 				children:
 					sideBarLocation === 'left'
-						? [...primary, ...center, ...secondary]
-						: [...secondary.slice().reverse(), ...center, ...primary],
+						? [...primary, ...center, auxiliarybar]
+						: [auxiliarybar, ...center, ...primary],
 			},
 			leaf('statusbar', statusbarHeight),
 		],
@@ -1083,10 +1054,6 @@ function createDefaultWorkbenchLayoutState(
 				: Math.min(DEFAULT_AUXILIARYBAR_WIDTH, dimension.width / 4),
 			visible: defaultPartVisibility(parts, 'auxiliarybar', true),
 		},
-		agentSidebar: {
-			width: DEFAULT_AGENT_SIDEBAR_WIDTH,
-			visible: defaultPartVisibility(parts, 'agentSidebar', false),
-		},
 		chat: {
 			width: Math.min(DEFAULT_CHAT_WIDTH, dimension.width / 3),
 			visible: defaultPartVisibility(parts, 'chat', false),
@@ -1143,20 +1110,10 @@ function parseWorkbenchLayoutState(value: unknown): WorkbenchLayoutState {
 		throw new TypeError('Workbench layout state is invalid or unsupported');
 	}
 	let panel: { readonly height: number; readonly visible: boolean; };
-	let agentSidebar: { readonly width: number; readonly visible: boolean; };
 	if (value.version === 1) {
 		panel = { height: DEFAULT_PANEL_HEIGHT, visible: true };
-		agentSidebar = { width: DEFAULT_AGENT_SIDEBAR_WIDTH, visible: false };
-	} else if (value.version === 2 && isVerticalLayoutRegionState(value.panel)) {
+	} else if ((value.version === 2 || value.version === 3) && isVerticalLayoutRegionState(value.panel)) {
 		panel = value.panel;
-		agentSidebar = { width: DEFAULT_AGENT_SIDEBAR_WIDTH, visible: false };
-	} else if (
-		value.version === 3 &&
-		isVerticalLayoutRegionState(value.panel) &&
-		isHorizontalLayoutRegionState(value.agentSidebar)
-	) {
-		panel = value.panel;
-		agentSidebar = value.agentSidebar;
 	} else {
 		throw new TypeError('Workbench layout state is invalid or unsupported');
 	}
@@ -1169,7 +1126,6 @@ function parseWorkbenchLayoutState(value: unknown): WorkbenchLayoutState {
 		version: 3,
 		sidebar: { width: value.sidebar.width, visible: value.sidebar.visible },
 		auxiliarybar: { width: value.auxiliarybar.width, visible: value.auxiliarybar.visible },
-		agentSidebar,
 		chat: chat ? { ...chat, editorHidden: editorHidden === true } : { width: DEFAULT_CHAT_WIDTH, visible: false, editorHidden: false },
 		panel: {
 			position: readPanelPosition(isRecord(value.panel) ? value.panel.position : undefined),
@@ -1258,7 +1214,6 @@ class WorkbenchLayoutStateModel {
 		const fallbackParts = {
 			sidebar: this.workbenchState !== WorkbenchState.EMPTY && !forceMaximized,
 			auxiliarybar: this.defaultAuxiliaryBarVisible,
-			agentSidebar: false,
 			chat: this.defaultChatVisible,
 			panel: false,
 		} as const satisfies NonNullable<WorkbenchDefaultLayout['parts']>;
@@ -1305,22 +1260,6 @@ class WorkbenchLayoutStateModel {
 					WorkbenchLayoutStorageKeys.AUXILIARYBAR_VISIBLE.scope,
 					defaults.auxiliarybar.visible,
 					'auxiliarybar',
-				),
-			},
-			agentSidebar: {
-				width: storedDimension(
-					storage.getNumber(
-						WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_WIDTH.key,
-						WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_WIDTH.scope,
-					),
-					defaults.agentSidebar.width,
-				),
-				visible: this.storedVisibility(
-					storage,
-					WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_VISIBLE.key,
-					WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_VISIBLE.scope,
-					defaults.agentSidebar.visible,
-					'agentSidebar',
 				),
 			},
 			chat: {
@@ -1393,8 +1332,6 @@ class WorkbenchLayoutStateModel {
 		storeLayoutValue(storage, WorkbenchLayoutStorageKeys.SIDEBAR_VISIBLE, state.sidebar.visible);
 		storeLayoutValue(storage, WorkbenchLayoutStorageKeys.AUXILIARYBAR_WIDTH, state.auxiliarybar.width);
 		storeLayoutValue(storage, WorkbenchLayoutStorageKeys.AUXILIARYBAR_VISIBLE, state.auxiliarybar.visible);
-		storeLayoutValue(storage, WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_WIDTH, state.agentSidebar.width);
-		storeLayoutValue(storage, WorkbenchLayoutStorageKeys.AGENT_SIDEBAR_VISIBLE, state.agentSidebar.visible);
 		if (this.chatAvailable) {
 			storeLayoutValue(storage, WorkbenchLayoutStorageKeys.CHAT_WIDTH, state.chat.width);
 			storeLayoutValue(storage, WorkbenchLayoutStorageKeys.CHAT_VISIBLE, state.chat.visible);
@@ -1434,16 +1371,6 @@ const WorkbenchLayoutStorageKeys = {
 	},
 	AUXILIARYBAR_VISIBLE: {
 		key: 'workbench.layout.auxiliarybar.visible',
-		scope: StorageScope.WORKSPACE,
-		target: StorageTarget.MACHINE,
-	},
-	AGENT_SIDEBAR_WIDTH: {
-		key: 'workbench.layout.agentSidebar.width',
-		scope: StorageScope.PROFILE,
-		target: StorageTarget.MACHINE,
-	},
-	AGENT_SIDEBAR_VISIBLE: {
-		key: 'workbench.layout.agentSidebar.visible',
 		scope: StorageScope.WORKSPACE,
 		target: StorageTarget.MACHINE,
 	},

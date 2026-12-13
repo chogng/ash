@@ -61,7 +61,7 @@ async function moveView(accessor: ServicesAccessor, id?: unknown): Promise<void>
 		{ label: localize('views.newSidebarEntry', 'New Primary Side Bar Entry'), destination: { location: ViewContainerLocation.Sidebar } },
 		{ label: localize('views.newAuxiliaryEntry', 'New Secondary Side Bar Entry'), destination: { location: ViewContainerLocation.AuxiliaryBar } },
 		{ label: localize('views.newPanelEntry', 'New Panel Entry'), destination: { location: ViewContainerLocation.Panel } },
-		...descriptors.viewContainers.filter(container => !container.rejectAddedViews && container.location !== ViewContainerLocation.AgentSidebar)
+		...descriptors.viewContainers.filter(container => !container.rejectAddedViews)
 			.map(container => ({ label: container.localizationKey ? localize(container.localizationKey, container.title) : container.title, destination: { containerId: container.id } })),
 	];
 	const title = view.localizationKey ? localize(view.localizationKey, view.title) : view.title;

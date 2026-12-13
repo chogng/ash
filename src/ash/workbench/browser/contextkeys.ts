@@ -4,7 +4,7 @@ import type { IContextKeyService } from '../../platform/contextkey/browser/conte
 import { IsDevelopmentContext, IsLinuxContext, IsMacContext, IsNativeContext, IsWebContext, IsWindowsContext } from '../../platform/contextkey/common/contextkeys.js';
 import type { IWorkbenchEnvironmentService } from '../services/environment/common/environmentService.js';
 import { type IWorkspaceContextService, workbenchStateToString } from '../../platform/workspace/common/workspace.js';
-import { ActiveEditorGroupEmptyContext, ActiveEditorGroupIndexContext, ActiveEditorGroupLastContext, AgentSidebarVisibleContext, AuxiliaryBarMaximizedContext, AuxiliaryBarVisibleContext, BrowserLocalFolderSupportContext, DirtyWorkingCopiesContext, EditorAreaVisibleContext, EditorsVisibleContext, MultipleEditorGroupsContext, OpenFolderWorkspaceSupportContext, PanelMaximizedContext, PanelVisibleContext, PanelPositionContext, SideBarVisibleContext, WorkbenchStateContext, WorkspaceFolderCountContext } from '../common/contextkeys.js';
+import { ActiveEditorGroupEmptyContext, ActiveEditorGroupIndexContext, ActiveEditorGroupLastContext, AuxiliaryBarMaximizedContext, AuxiliaryBarVisibleContext, BrowserLocalFolderSupportContext, DirtyWorkingCopiesContext, EditorAreaVisibleContext, EditorsVisibleContext, MultipleEditorGroupsContext, OpenFolderWorkspaceSupportContext, PanelMaximizedContext, PanelVisibleContext, PanelPositionContext, SideBarVisibleContext, WorkbenchStateContext, WorkspaceFolderCountContext } from '../common/contextkeys.js';
 import { ChatPartVisibleContext, EditorAreaHiddenByChatContext } from '../common/contextkeys.js';
 import type { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
 import type { IEditorService } from '../services/editor/common/editorService.js';
@@ -85,7 +85,6 @@ export class WorkbenchContextKeysHandler extends Disposable {
 				['sidebar', SideBarVisibleContext.bindTo(contextKeyService)],
 				['auxiliarybar', AuxiliaryBarVisibleContext.bindTo(contextKeyService)],
 				['chat', ChatPartVisibleContext.bindTo(contextKeyService)],
-				['agentSidebar', AgentSidebarVisibleContext.bindTo(contextKeyService)],
 				['panel', PanelVisibleContext.bindTo(contextKeyService)],
 				['editor', EditorAreaVisibleContext.bindTo(contextKeyService)],
 			]),

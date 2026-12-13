@@ -30,7 +30,7 @@ test('Desktop trace marks each restored region and waits for asynchronous view c
 	const start = output.indexOf('let isStartupRestoration = true;');
 	const end = output.indexOf('const shellReady =', start);
 	const restoration = ts.transpileModule(output.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2024 } }).outputText;
-	const locations = { Sidebar: 0, Panel: 1, AuxiliaryBar: 2, AgentSidebar: 3 };
+	const locations = { Sidebar: 0, Panel: 1, AuxiliaryBar: 2, Chat: 3 };
 	const marks: string[] = [];
 	const opened: { id: string; location: number; focus: boolean; reveal: boolean; }[] = [];
 	let finish: () => void = () => assert.fail('view creation was not requested');
@@ -64,7 +64,10 @@ test('Desktop trace marks each restored region and waits for asynchronous view c
 	const startupMarks = [...marks];
 	await context.restoreActiveViewContainers!();
 	assert.deepEqual(marks, startupMarks, 'workspace restoration must not repeat startup marks');
-	assert.equal(opened.length, 6);
+	// Hidden Chat is deferred at startup but restored without revealing it on workspace switches.
+	assert.deepEqual(opened.slice(3), Object.values(locations).map(location => ({
+		id: `view-${location}`, location, focus: false, reveal: false,
+	})));
 });
 
 test('Workbench completion mark waits for services, editors, backups, and panes', async () => {

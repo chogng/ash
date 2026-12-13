@@ -1546,8 +1546,6 @@
   "ash.regions": {
     "primarySidebar": "主侧栏",
     "primarySidebarViews": "主侧栏视图",
-    "agentSidebar": "Agent 侧栏",
-    "agentSidebarViews": "Agent 侧栏视图",
     "auxiliarySidebar": "辅助侧栏",
     "auxiliarySidebarViews": "辅助侧栏视图",
     "panel": "面板",

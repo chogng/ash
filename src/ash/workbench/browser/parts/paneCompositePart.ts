@@ -16,8 +16,8 @@ import { MenuWorkbenchToolBar } from '../../../platform/actions/browser/toolbar.
 import type { MenuId } from '../../../platform/actions/common/actions.js';
 import type { IContextKey } from '../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { ActiveAgentSidebarContext, ActiveAuxiliaryContext, ActivePanelContext, ActiveViewletContext } from '../../common/contextkeys.js';
-import { ViewContainerLocation, type IViewContainerDescriptor } from '../../common/views.js';
+import { ActiveAuxiliaryContext, ActivePanelContext, ActiveViewletContext } from '../../common/contextkeys.js';
+import { ViewContainerLocation } from '../../common/views.js';
 import type { IViewDescriptorService } from '../../common/views.js';
 import { CompositePart } from './compositePart.js';
 import { CompositeBar, type CompositeBarPresentation, type ICompositeBarOptions } from './compositeBar.js';
@@ -50,8 +50,6 @@ export interface PaneCompositePartOptions {
 	readonly compositeBarPresentation?: CompositeBarPresentation;
 	readonly compositeBarOrientation?: 'horizontal' | 'vertical';
 	readonly compositeBarContextMenuProvider?: IContextMenuProvider;
-	/** Selects which registered containers receive items in the hosted CompositeBar. */
-	readonly compositeBarContainerFilter?: (container: IViewContainerDescriptor) => boolean;
 	readonly compositeBarVisible?: boolean;
 	readonly titleActions?: PaneCompositeTitleActions;
 }
@@ -126,7 +124,6 @@ export class PaneCompositePart extends CompositePart<PaneComposite> {
 			orientation: options.compositeBarOrientation,
 			contextMenuProvider: options.compositeBarContextMenuProvider,
 			storageService,
-			containerFilter: options.compositeBarContainerFilter,
 		}, activityService));
 		this.titleActionsSlotDomNode = h(ownerDocument, 'div');
 		this.titleActionsSlotDomNode.className = 'ash-pane-composite-title-actions';
@@ -259,7 +256,6 @@ const activeCompositeStorageKeys = {
 	[ViewContainerLocation.Sidebar]: 'workbench.sidebar.activeViewContainer',
 	[ViewContainerLocation.Panel]: 'workbench.panel.activeViewContainer',
 	[ViewContainerLocation.AuxiliaryBar]: 'workbench.auxiliarybar.activeViewContainer',
-	[ViewContainerLocation.AgentSidebar]: 'workbench.agentSidebar.activeViewContainer',
 	[ViewContainerLocation.Chat]: 'workbench.chat.activeViewContainer',
 } as const satisfies Record<ViewContainerLocation, string>;
 
@@ -267,6 +263,5 @@ const activeCompositeContextKeys = {
 	[ViewContainerLocation.Sidebar]: ActiveViewletContext,
 	[ViewContainerLocation.Panel]: ActivePanelContext,
 	[ViewContainerLocation.AuxiliaryBar]: ActiveAuxiliaryContext,
-	[ViewContainerLocation.AgentSidebar]: ActiveAgentSidebarContext,
 	[ViewContainerLocation.Chat]: undefined,
 } as const satisfies Record<ViewContainerLocation, typeof ActiveViewletContext | undefined>;

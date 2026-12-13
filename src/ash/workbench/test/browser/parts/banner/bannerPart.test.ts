@@ -210,7 +210,7 @@ suite('banner browser component', () => {
 			expect(surfaceBounds.height).toBe(28);
 			expect(surfaceBounds.y - outerBounds.y).toBe(4);
 			expect(outerBounds.y + outerBounds.height - surfaceBounds.y - surfaceBounds.height).toBe(4);
-			const partBounds = await page.locator('[data-part="activitybar"], [data-part="sidebar"], [data-part="editor"], [data-part="auxiliarybar"], [data-part="agentSidebar"], [data-part="panel"]').evaluateAll(nodes => nodes.filter(node => node.getClientRects().length > 0).map(node => {
+			const partBounds = await page.locator('[data-part="activitybar"], [data-part="sidebar"], [data-part="editor"], [data-part="auxiliarybar"], [data-part="panel"]').evaluateAll(nodes => nodes.filter(node => node.getClientRects().length > 0).map(node => {
 				const bounds = node.getBoundingClientRect();
 				return { left: bounds.left, right: bounds.right };
 			}));

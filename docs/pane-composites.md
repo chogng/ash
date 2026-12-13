@@ -7,20 +7,20 @@
 
 除 Editor 外，承载 View Container 的 Workbench 区域统一使用 `PaneCompositePart` 架构。统一的是标题槽位、`CompositeBar`、标题动作槽位和 retained `PaneComposite` 生命周期；各 Part 只提供区域约束和明确的展示选择。
 
-| 需求                                   | Owner                                     | 正确入口                                                                         |
-| -------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
-| Part 在 Workbench 中的位置、尺寸和显隐 | `WorkbenchLayout`                         | 布局状态与 Part 可见性 API                                                       |
-| 标题左侧的 View Container 选择         | `PaneCompositePart` 托管的 `CompositeBar` | `compositeBarPresentation`、`compositeBarVisible`、`compositeBarContainerFilter` |
-| 标题右侧的菜单动作                     | `PaneCompositePart` 标题动作槽位          | `titleActions` + `MenuId`                                                        |
-| 当前 View 的内容与标题投影             | retained `PaneComposite` / View           | `contentElement`、原子 `partTitleProjection`                                     |
-| action 的业务显隐和 checked 状态       | Command、Menu、Context Key                | 条件菜单项与稳定 `.checked` 状态投影                                             |
-| hover、focus、选中态和内部 item 几何   | 创建对应 DOM 的控件                       | 控件 CSS 或公开 presentation variant                                             |
+| 需求                                   | Owner                                     | 正确入口                                          |
+| -------------------------------------- | ----------------------------------------- | ------------------------------------------------- |
+| Part 在 Workbench 中的位置、尺寸和显隐 | `WorkbenchLayout`                         | 布局状态与 Part 可见性 API                        |
+| 标题左侧的 View Container 选择         | `PaneCompositePart` 托管的 `CompositeBar` | `compositeBarPresentation`、`compositeBarVisible` |
+| 标题右侧的菜单动作                     | `PaneCompositePart` 标题动作槽位          | `titleActions` + `MenuId`                         |
+| 当前 View 的内容与标题投影             | retained `PaneComposite` / View           | `contentElement`、原子 `partTitleProjection`      |
+| action 的业务显隐和 checked 状态       | Command、Menu、Context Key                | 条件菜单项与稳定 `.checked` 状态投影              |
+| hover、focus、选中态和内部 item 几何   | 创建对应 DOM 的控件                       | 控件 CSS 或公开 presentation variant              |
 
 关键约束：一个选项必须以它配置的 owner 和语义槽位命名。Part 标题右侧的 toolbar 必须叫 `titleActions`，不能因为它与 `CompositeBar` 相邻就叫 `compositeBarActions`。
 
 ## 1. 适用范围
 
-本文适用于 `SidebarPart`、`AuxiliaryBarPart`、`Agent Sidebar` 和 `PanelPart`。它们都是某个 `ViewContainerLocation` 的 pane-like host。Editor 使用 editor-group 专用架构管理输入和实例，但 `EditorPane` 与 `PaneComposite` 共用浏览器 `Composite` 的焦点、内容根节点和显隐管理。
+本文适用于 `SidebarPart`、`AuxiliaryBarPart`、`ChatHostPart` 和 `PanelPart`。它们都是某个 `ViewContainerLocation` 的 pane-like host。Editor 使用 editor-group 专用架构管理输入和实例，但 `EditorPane` 与 `PaneComposite` 共用浏览器 `Composite` 的焦点、内容根节点和显隐管理。
 
 本文不重新定义：
 
@@ -70,15 +70,13 @@ Activity Bar 的首选 tooltip 方向由组件层的 `getActivityHoverPosition` 
 
 命名必须表达“谁拥有这个输入”和“它改变哪个语义”，不能描述偶然的视觉邻接关系。
 
-| 名称                          | 准确语义                                                       |
-| ----------------------------- | -------------------------------------------------------------- |
-| `titleActions`                | 配置 Part 标题右侧的 menu-backed toolbar                       |
-| `titleActionsSlotElement`     | `PaneCompositePart` 创建的标题右侧动作宿主槽位                 |
-| `compositeBarPresentation`    | 选择 `CompositeBar` 的公开展示变体                             |
-| `compositeBarVisible`         | 控制整个 `CompositeBar` 是否参与标题布局                       |
-| `compositeBarContainerFilter` | Part 对其子 `CompositeBar.containerFilter` 的显式配置          |
-| `containerFilter`             | `CompositeBar` 内部选择哪些 container 生成 item                |
-| `partTitleProjection`         | 当前 View/Composite 原子提供的 `{ content, actions }` 标题投影 |
+| 名称                       | 准确语义                                                       |
+| -------------------------- | -------------------------------------------------------------- |
+| `titleActions`             | 配置 Part 标题右侧的 menu-backed toolbar                       |
+| `titleActionsSlotElement`  | `PaneCompositePart` 创建的标题右侧动作宿主槽位                 |
+| `compositeBarPresentation` | 选择 `CompositeBar` 的公开展示变体                             |
+| `compositeBarVisible`      | 控制整个 `CompositeBar` 是否参与标题布局                       |
+| `partTitleProjection`      | 当前 View/Composite 原子提供的 `{ content, actions }` 标题投影 |
 
 以下命名和调用方式禁止新增：
 
@@ -87,7 +85,7 @@ Activity Bar 的首选 tooltip 方向由组件层的 `getActivityHoverPosition` 
 - ❌ 用 `showHeader` 之类含糊布尔值同时控制 title、bar、item 或 pane header。
 - ❌ 让 contribution 根据 DOM 层级查找并迁移 action item。
 
-当父层只是把配置转发给明确的子组件时，父层选项应保留子组件命名空间，例如 `compositeBarContainerFilter`；进入 `ICompositeBarOptions` 后收敛为 `containerFilter`。这样调用点和实现点都能看出配置边界。
+当父层只是把配置转发给明确的子组件时，父层选项应保留子组件命名空间，例如将 `compositeBarPresentation` 传给 `ICompositeBarOptions.presentation`。这样调用点和实现点都能看出配置边界。
 
 ## 4. 状态与显隐契约
 
@@ -98,7 +96,7 @@ Activity Bar 的首选 tooltip 方向由组件层的 `getActivityHoverPosition` 
 | Part 是否可见           | `WorkbenchLayout`                     | Part 进入或退出布局                                 |
 | 标题是否存在            | `PaneCompositePart`                   | 标题在有 CompositeBar、自有标题内容或标题动作时保留 |
 | `CompositeBar` 是否可见 | `PaneCompositePart`                   | `compositeBarVisible` 投影到 bar root 的 `hidden`   |
-| container 是否生成 item | `CompositeBar`                        | `containerFilter` 参与 items 计算                   |
+| container 是否生成 item | `CompositeBar`                        | 根据 `hideIfEmpty` 和活动视图决定是否显示           |
 | 哪个 Composite 激活     | `PaneCompositePart` / `IViewsService` | `CompositeBar` active item 与 retained content 同步 |
 | menu action 是否可见    | `MenuService` + Context Key           | toolbar 刷新对应 action                             |
 | action 是否 checked     | command/action model                  | `.checked` 与 ARIA 并行投影                         |
@@ -119,15 +117,12 @@ Activity Bar 的首选 tooltip 方向由组件层的 `getActivityHoverPosition` 
 | --------------- | ---------------------------------------------------------------- | --------------------------------------- | ------------------------ |
 | Primary Sidebar | 可见的 icon `CompositeBar`                                       | 按需提供                                | retained `PaneComposite` |
 | Panel           | 可见的 label `CompositeBar`                                      | 当前 Composite 的上下文 actions         | retained `PaneComposite` |
-| Auxiliary Bar   | 隐藏冗余 `CompositeBar`，投影 Chat `partTitleProjection.content` | 投影 Chat `partTitleProjection.actions` | retained `PaneComposite` |
-| Agent Sidebar   | 保留统一标题/CompositeBar host，但过滤唯一冗余 container item    | `MenuId.AgentSidebarTitle`              | retained `PaneComposite` |
-
-Agent Sidebar 的空 `CompositeBar` root 仍是统一标题结构的一部分，但不创建 `Agent` action item；“Hide Agent Sidebar” 属于标题右侧 `titleActions`。因此它和 Auxiliary Bar 的 title toolbar 使用相同的 Part 标题槽位。
+| Auxiliary Bar   | 按容器数量显示选择器或活动容器标题                               | 当前容器的操作                          | retained `PaneComposite` |
+| Chat            | 隐藏冗余 `CompositeBar`，投影 Chat `partTitleProjection.content` | 投影 Chat `partTitleProjection.actions` | retained `PaneComposite` |
 
 ## 7. 禁止模式
 
 - ❌ 为了让一个 action 看起来对齐，把它注册到窗口 `TitlebarPart`。
-- ❌ 在展开/收起时把同一个 action DOM 从 Chat title 搬到 Agent Sidebar title。
 - ❌ 在仍需多个 container item 的 Part 中，隐藏整个 `CompositeBar` 来删除其中一个冗余 item。
 - ❌ 保留空 toolbar 的布局占位，再由 Part CSS 猜测是否应隐藏。
 - ❌ 在 Part CSS 中穿透 `.ash-action-bar`、`.ash-button` 或 `.ash-tab` 调整 hover/checked 视觉。
