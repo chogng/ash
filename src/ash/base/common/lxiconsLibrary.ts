@@ -242,7 +242,7 @@ export const lxiconsLibrary = {
 	maximize: registerLxicon("maximize", 0xe17c),
 	menu: registerLxicon("menu", 0xe0b7),
 	menuSubmenu: registerLxicon("menu-submenu", 0xe0b6),
-	mic: registerLxicon("mic", 0xe0b9),
+	mic: registerLxicon("mic", { "fontCharacter": "", "layers": [{ "id": "part-capsule", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "part-cradle", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "part-stem", "fontCharacter": "", "origin": [0.5, 0.5] }] }),
 	micFilled: registerLxicon("mic-filled", 0xe0b8),
 	minimize: registerLxicon("minimize", 0xe17b),
 	model: registerLxicon("model", 0xe0bb),

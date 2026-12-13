@@ -94,6 +94,7 @@ def write_manifest(path, table):
 
 
 def validate_layers(path, layers):
+    import pathops
     from fontTools.ttLib import TTFont
 
     with TTFont(path) as font:
@@ -108,7 +109,23 @@ def validate_layers(path, layers):
                 result.append(min(points[index:] + points[:index] for index in range(len(points))))
             return result
 
+        def silhouette(name):
+            outline = pathops.Path()
+            font["glyf"][name].draw(outline.getPen(), font["glyf"])
+            return outline
+
         for name, components in layers.items():
+            if name == "mic":
+                # The stem overlaps the cradle. Joining them before quadratic conversion
+                # changes control points, so compare coverage within one font-unit-wide
+                # strip across the joint instead of requiring identical contours.
+                merged = pathops.Path()
+                for component in components:
+                    merged = pathops.op(merged, silhouette(component["glyph"]), pathops.PathOp.UNION)
+                delta = pathops.op(merged, silhouette(name), pathops.PathOp.XOR)
+                if delta.area > font["head"].unitsPerEm / 16:
+                    raise ValueError("Microphone layers do not reproduce the complete glyph")
+                continue
             whole = Counter(contours(name))
             composed = Counter(contour for component in components for contour in contours(component["glyph"]))
             if whole != composed:
@@ -138,7 +155,7 @@ def compile_fonts(source, media, typescript, out):
         layers = {}
         layer_directory = out / f"layers-{size}"
         layer_directory.mkdir()
-        for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5)):
+        for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5), ("mic", "part-", 3)):
             if not (directory / f"{icon}.svg").exists():
                 continue
             root = ET.parse(directory / f"{icon}.svg").getroot()
@@ -154,12 +171,13 @@ def compile_fonts(source, media, typescript, out):
                 artwork = deepcopy(root)
                 for parent in artwork.iter():
                     for child in list(parent):
-                        if child.tag.endswith("}path") and child.get("id") != name:
+                        # Keep unlabelled clip geometry, including the IDE microphone mask.
+                        if child.tag.endswith("}path") and child.get("id", "").startswith(prefix) and child.get("id") != name:
                             parent.remove(child)
                 path = layer_directory / f"{glyph_id}.svg"
                 path.write_text(ET.tostring(artwork, encoding="unicode"))
-                # Voice bars scale vertically about the shared baseline midpoint.
-                if icon == "voice-mode":
+                # Only the petals rotate about their individual centers.
+                if icon != "ash-mark":
                     origin = [0.5, 0.5]
                 else:
                     _, _, viewbox, outline = normalize_svg(path)

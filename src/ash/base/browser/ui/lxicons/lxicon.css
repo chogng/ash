@@ -35,6 +35,7 @@
 }
 
 .ash-icon-font:not(.ash-icon-layered)::before,
+.ash-icon-mic.ash-icon-layered::before,
 .ash-icon-font-layer::before {
 	content: attr(data-ash-icon-character);
 	visibility: inherit;
@@ -47,4 +48,9 @@
 .ash-icon-font-layer {
 	position: absolute;
 	inset: 0;
+}
+
+/* Paint the overlapping cradle and stem as one outline until the microphone animates. */
+.ash-icon-mic.ash-icon-layered > .ash-icon-font-layer {
+	display: none;
 }

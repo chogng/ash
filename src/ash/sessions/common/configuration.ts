@@ -1,5 +1,6 @@
 import { derived } from '../../base/common/observable.js';
 import type { URI } from '../../base/common/uri.js';
+import { type AccessibilityReductionConfiguration, parseAccessibilityReductionConfiguration } from '../../platform/accessibility/common/accessibility.js';
 import type { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
@@ -108,6 +109,26 @@ export const SessionsConfiguration = Object.freeze({
 				return [
 					{ value: 'compact', label: localize('sessions.chat.inputLayout.compact', 'Single line') },
 					{ value: 'stacked', label: localize('sessions.chat.inputLayout.stacked', 'Stacked') },
+				] as const;
+			},
+		},
+	}),
+	reduceMotion: configurationRegistry.registerConfiguration<AccessibilityReductionConfiguration>({
+		key: 'sessions.reduceMotion',
+		defaultValue: 'auto',
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'string', enum: ['auto', 'on', 'off'] },
+		parse: parseAccessibilityReductionConfiguration,
+		setting: {
+			included: false,
+			valueType: 'select',
+			get title() { return localize({ bundle: 'ash.settings', key: 'reduceMotion.title' }, 'Reduce motion'); },
+			get description() { return localize({ bundle: 'ash.settings', key: 'reduceMotion.description' }, 'Reduce unnecessary animations.'); },
+			get options() {
+				return [
+					{ value: 'auto', label: localize({ bundle: 'ash.settings', key: 'reduceMotion.auto' }, 'System') },
+					{ value: 'on', label: localize({ bundle: 'ash.settings', key: 'section.on' }, 'On') },
+					{ value: 'off', label: localize({ bundle: 'ash.settings', key: 'section.off' }, 'Off') },
 				] as const;
 			},
 		},

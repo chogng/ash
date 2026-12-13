@@ -7,6 +7,50 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('Agent Window dictation hover lifts the microphone and opens its cradle without moving the stem', async () => {
+		const { page } = browserTests;
+		const mic = page.locator('.ash-chat-input-mic-action');
+		const capsule = mic.locator('[data-ash-icon-layer="part-capsule"]');
+		const cradle = mic.locator('[data-ash-icon-layer="part-cradle"]');
+		const stem = mic.locator('[data-ash-icon-layer="part-stem"]');
+		const isStill = () => mic.locator('.ash-icon-mic').evaluate(icon => icon.getAnimations({ subtree: true }).length === 0);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/chatInput.html?inlineCode&dictation&agentScreenshot');
+		await expect(mic).toBeEnabled();
+		expect(await isStill()).toBe(true);
+		await expect(capsule).toBeHidden();
+		const bounds = await mic.boundingBox();
+		const icon = await mic.locator('.ash-icon-mic').boundingBox();
+		await mic.hover();
+		const iterations = await mic.locator('.ash-icon-mic').evaluate(icon => icon.getAnimations({ subtree: true }).map(animation => {
+			animation.pause();
+			animation.currentTime = 300;
+			return animation.effect!.getTiming().iterations;
+		}));
+		expect(iterations).toEqual([1, 1]);
+		expect((await capsule.boundingBox())!.y).toBeLessThan(icon!.y);
+		expect((await cradle.boundingBox())!.width).toBeGreaterThan(icon!.width);
+		expect(await stem.boundingBox()).toEqual(icon);
+		expect(await mic.boundingBox()).toEqual(bounds);
+		await mic.locator('.ash-icon-mic').evaluate(icon => {
+			for (const animation of icon.getAnimations({ subtree: true })) animation.finish();
+		});
+		await expect.poll(isStill).toBe(true);
+		expect(await capsule.boundingBox()).toEqual(icon);
+		await page.getByRole('button', { name: 'Dictation settings', exact: true }).hover();
+		expect(await isStill()).toBe(true);
+		await expect(capsule).toBeHidden();
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await mic.hover();
+		expect(await isStill()).toBe(true);
+
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/chatInput.html?inlineCode&dictation');
+		await mic.hover();
+		await expect(capsule).toBeHidden();
+		expect(await isStill()).toBe(true);
+	});
+
 	test('voice bars ripple from left to right only on Agent Window hover', async () => {
 		const { page } = browserTests;
 		const voice = page.locator('.ash-chat-input-voice-action');
@@ -18,12 +62,17 @@ suite('Sessions input stack browser layout', () => {
 		expect(await isStill()).toBe(true);
 		const bounds = await voice.boundingBox();
 		await voice.hover();
-		const delays = await bars.evaluateAll(elements => elements.map(bar => {
-			const wave = bar.getAnimations().find(animation => animation.effect?.getTiming().iterations === Infinity);
-			return wave?.effect?.getComputedTiming().delay ?? -1;
+		const waves = await bars.evaluateAll(elements => elements.map(bar => {
+			const [wave] = bar.getAnimations();
+			const timing = wave.effect!.getComputedTiming();
+			return { delay: timing.delay, iterations: timing.iterations };
 		}));
-		expect(delays[0]).toBeGreaterThanOrEqual(0);
-		for (let i = 1; i < delays.length; i++) expect(delays[i]).toBeGreaterThan(delays[i - 1]!);
+		expect(waves.every(wave => wave.iterations === 1)).toBe(true);
+		for (let i = 1; i < waves.length; i++) expect(waves[i].delay).toBeGreaterThan(waves[i - 1].delay!);
+		await expect.poll(isStill).toBe(true);
+		await page.mouse.move(0, 0);
+		await voice.hover();
+		expect(await isStill()).toBe(false);
 		expect(await voice.boundingBox()).toEqual(bounds);
 		await page.mouse.move(0, 0);
 		expect(await isStill()).toBe(true);
@@ -31,7 +80,13 @@ suite('Sessions input stack browser layout', () => {
 		await voice.hover();
 		expect(await isStill()).toBe(true);
 
+		await page.evaluate(() => window.ashChatInputIntegration.setReduceMotion('off'));
+		await page.mouse.move(0, 0);
+		await voice.hover();
+		expect(await isStill()).toBe(false);
+		await page.evaluate(() => window.ashChatInputIntegration.setReduceMotion('on'));
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await expect.poll(isStill).toBe(true);
 		await page.goto('/chatInput.html?inlineCode&voiceInput');
 		await voice.hover();
 		expect(await isStill()).toBe(true);

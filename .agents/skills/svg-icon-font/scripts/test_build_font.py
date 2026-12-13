@@ -20,7 +20,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 from build_font import UPM, build, normalize_svg
 from build_sessions_font import build_sessions, merge_sessions, prepare_svg
-from build_product_font import ROOT, compile_directory, publish, rebuild, write_manifest
+from build_product_font import ROOT, compile_directory, publish, rebuild, validate_layers, write_manifest
 
 
 class SvgFontTests(unittest.TestCase):
@@ -71,6 +71,23 @@ class SvgFontTests(unittest.TestCase):
             write_manifest(path, table)
             self.assertEqual(json.loads(path.read_bytes()), table)
             self.assertIn(b'"origin": [0.5, 0.2333984375]', path.read_bytes())
+
+    def test_microphone_layers_allow_the_stem_joint_but_reject_a_missing_stem(self):
+        parts = {
+            "capsule": '<rect x="5" y="1" width="6" height="8" rx="3"/>',
+            "cradle": '<path d="M2 7q0 5 5 5h2q5 0 5-5" stroke="black" fill="none"/>',
+            "stem": '<path d="M8 12v3" stroke="black" stroke-linecap="round"/>',
+        }
+        artwork = {"mic": "".join(parts.values()), **parts}
+        manifest = self.manifest([
+            {"id": name, "unicode": f"E00{index}", "source": self.svg(body, name).name}
+            for index, (name, body) in enumerate(artwork.items(), 1)
+        ])
+        font = build(manifest, self.root / "font")["woff2"]
+        layers = [{"glyph": name} for name in parts]
+        validate_layers(font, {"mic": layers})
+        with self.assertRaisesRegex(ValueError, "Microphone layers"):
+            validate_layers(font, {"mic": layers[:-1]})
 
     def test_stroked_circle_keeps_its_hole_and_metrics(self):
         source = self.svg('<circle cx="8" cy="8" r="5" fill="none" stroke="currentColor"/>')

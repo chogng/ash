@@ -886,6 +886,11 @@ export class SessionsPreferences extends Disposable {
 			title: chatTitle,
 			description: '',
 			settings: [defaults.get(SessionsConfiguration.chatWidth), defaults.get(SessionsConfiguration.chatInputLayout)],
+		}, {
+			id: 'accessibility',
+			title: localize({ bundle: 'ash.settings', key: 'categories.accessibility.label' }, 'Accessibility'),
+			description: '',
+			settings: [defaults.get(SessionsConfiguration.reduceMotion)],
 		}];
 		const startupWindow = isNative ? defaults.all.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
 		const generalSettings: readonly ISetting[] = [

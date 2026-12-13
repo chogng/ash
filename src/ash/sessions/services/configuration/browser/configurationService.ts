@@ -1,6 +1,8 @@
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Event } from '../../../../base/common/event.js';
+import { AccessibilityConfiguration } from '../../../../platform/accessibility/common/accessibility.js';
+import { SessionsConfiguration } from '../../../common/configuration.js';
 import type { IConfigurationOverrides } from '../../../../platform/configuration/common/configuration.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../common/editorConfiguration.js';
 import type { IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
@@ -10,7 +12,8 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import type { IAnyWorkspaceIdentifier, IWorkspace } from '../../../../platform/workspace/common/workspace.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
-const editorOverrides: ReadonlyMap<string, string> = new Map([
+const windowOverrides: ReadonlyMap<string, string> = new Map([
+	[AccessibilityConfiguration.reduceMotion, SessionsConfiguration.reduceMotion],
 	['diffEditor.renderSideBySide', SESSIONS_DIFF_VIEW_MODE],
 	['diffEditor.useInlineViewWhenSpaceIsLimited', SESSIONS_DIFF_VIEW_MODE],
 	['diffEditor.wordWrap', SESSIONS_DIFF_WORD_WRAP],
@@ -22,7 +25,7 @@ export class ConfigurationService extends WorkspaceService {
 	private workspaceProjection: { readonly resolution: Promise<IWorkspace>; readonly settled: DeferredPromise<void>; } | undefined;
 
 	override readonly onDidChangeConfiguration = Event.map(this.configurationChanges, event => {
-		const keys = [...editorOverrides].filter(([, setting]) => event.affectsConfiguration(setting)).map(([key]) => key);
+		const keys = [...windowOverrides].filter(([, setting]) => event.affectsConfiguration(setting)).map(([key]) => key);
 		return {
 			...event,
 			affectedKeys: new Set([...event.affectedKeys, ...keys]),
@@ -33,9 +36,10 @@ export class ConfigurationService extends WorkspaceService {
 	});
 
 	protected override resolveSection(section: string, overrides?: IConfigurationOverrides): unknown {
-		const setting = editorOverrides.get(section);
+		const setting = windowOverrides.get(section);
 		if (!setting) return super.resolveSection(section, overrides);
 		const value = super.resolveSection(setting, overrides);
+		if (section === AccessibilityConfiguration.reduceMotion) return value;
 		if (section === 'diffEditor.renderSideBySide') return value !== 'inline';
 		if (section === 'diffEditor.useInlineViewWhenSpaceIsLimited') return value === 'automatic';
 		return value ? 'on' : 'off';

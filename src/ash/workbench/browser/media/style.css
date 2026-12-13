@@ -279,13 +279,17 @@ textarea {
 	background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-workbench.ash-reduce-motion *,
-.ash-workbench.ash-reduce-motion *::before,
-.ash-workbench.ash-reduce-motion *::after {
-	animation-duration: 0.01ms !important;
-	animation-iteration-count: 1 !important;
-	scroll-behavior: auto !important;
-	transition-duration: 0.01ms !important;
+/* The accessibility root can be the workbench itself or its inner window. */
+.ash-workbench.ash-reduce-motion,
+.ash-workbench .ash-reduce-motion {
+	& *,
+	& *::before,
+	& *::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		scroll-behavior: auto !important;
+		transition-duration: 0.01ms !important;
+	}
 }
 
 .ash-workbench.ash-underline-links a {

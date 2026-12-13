@@ -122,7 +122,7 @@ function parseAccessibilitySupportConfiguration(value: unknown): AccessibilitySu
 	throw new TypeError(`editor.accessibilitySupport must be auto, off, or on; received ${String(value)}`);
 }
 
-function parseAccessibilityReductionConfiguration(value: unknown): AccessibilityReductionConfiguration {
+export function parseAccessibilityReductionConfiguration(value: unknown): AccessibilityReductionConfiguration {
 	if (value === 'auto' || value === 'off' || value === 'on') return value;
 	throw new TypeError(`Accessibility reduction setting must be auto, off, or on; received ${String(value)}`);
 }

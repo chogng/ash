@@ -52,16 +52,30 @@
 	font-size: var(--ash-fontSize-label2);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-	.ash-sessions-window
-		.ash-chat-input-voice-action:enabled:hover:not(.ash-reduce-motion *)
-		.ash-icon-voice-mode {
+.ash-sessions-window:is(.ash-enable-motion, .ash-enable-motion *) {
+	.ash-chat-input-mic-action[aria-pressed="false"]:enabled:hover
+		.ash-icon-mic.ash-icon-layered {
+		&::before {
+			content: none;
+		}
+
+		> .ash-icon-font-layer {
+			display: block;
+		}
+
+		[data-ash-icon-layer="part-capsule"] {
+			animation: ash-dictation-lift 600ms ease-in-out;
+		}
+
+		[data-ash-icon-layer="part-cradle"] {
+			animation: ash-dictation-expand 600ms ease-in-out;
+		}
+	}
+
+	.ash-chat-input-voice-action:enabled:hover .ash-icon-voice-mode {
 		.ash-icon-font-layer {
-			--delay: calc(var(--bar-index) * 100ms);
-			animation:
-				ash-voice-settle 120ms ease-in-out var(--delay),
-				ash-voice-wave 900ms ease-in-out calc(var(--delay) + 120ms)
-					infinite;
+			animation: ash-voice-wave 500ms ease-in-out
+				calc(var(--bar-index) * 100ms);
 		}
 
 		[data-ash-icon-layer="bar-1"] {
@@ -91,20 +105,29 @@
 	}
 }
 
-@keyframes ash-voice-settle {
-	to {
-		scale: 1 0.45;
+@keyframes ash-dictation-lift {
+	40% {
+		translate: 0 -1.5px;
+	}
+
+	85% {
+		translate: 0 0;
+	}
+}
+
+@keyframes ash-dictation-expand {
+	55% {
+		scale: 1.1 1;
 	}
 }
 
 @keyframes ash-voice-wave {
-	0%,
-	60%,
-	100% {
+	20%,
+	80% {
 		scale: 1 0.45;
 	}
 
-	30% {
+	50% {
 		scale: 1 var(--peak);
 	}
 }

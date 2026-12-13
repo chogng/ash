@@ -327,7 +327,7 @@ suite('sessions browser component', () => {
 		expect(Math.abs(statusBounds.y + statusBounds.height - accountBounds.y)).toBeLessThan(1);
 		expect(Math.abs(statusBounds.x - accountBounds.x)).toBeLessThan(1);
 		expect(Math.abs(statusBounds.width - accountBounds.width)).toBeLessThan(1);
-		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.reduceMotion', 'on'));
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.reduceMotion', 'on'));
 		await expect(spinner).toHaveCSS('animation-name', 'none');
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		await expect(download).toBeVisible();
@@ -3565,6 +3565,39 @@ suite('sessions browser component', () => {
 			await expect(preference).toBeFocused();
 		});
 	}
+
+	for (const locale of ['en', 'zh-CN']) test(`Sessions Appearance applies the motion preference immediately (${locale})`, async () => {
+		const { page } = browserTests;
+		const chinese = locale === 'zh-CN';
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto(`/sessions.html?catalog&locale=${locale}`);
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const navigation = sessionsSettingsNavigation(settings);
+		await navigation.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		const motion = settings.getByRole('combobox', { name: chinese ? '减少动态效果' : 'Reduce motion', exact: true });
+		const root = page.locator('.ash-sessions-window');
+		await expect(motion).toHaveText(chinese ? '系统' : 'System');
+		await motion.click();
+		await page.getByRole('option', { name: chinese ? '开启' : 'On', exact: true }).click();
+		await expect(root).toHaveClass(/ash-reduce-motion/);
+		const duration = await motion.evaluate(element => parseFloat(getComputedStyle(element).transitionDuration));
+		expect(duration).toBeCloseTo(0.00001, 7);
+		await navigation.getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
+		await navigation.getByRole('searchbox').fill('@id:sessions.reduceMotion');
+		await expect(motion).toHaveText(chinese ? '开启' : 'On');
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await motion.click();
+		await page.getByRole('option', { name: chinese ? '关闭' : 'Off', exact: true }).click();
+		await expect(root).toHaveClass(/ash-enable-motion/);
+		await motion.click();
+		await page.getByRole('option', { name: chinese ? '系统' : 'System', exact: true }).click();
+		await expect(root).toHaveClass(/ash-reduce-motion/);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await expect(root).toHaveClass(/ash-enable-motion/);
+	});
 
 	for (const locale of ['en', 'zh-CN']) test(`Sessions typography stays independent of IDE defaults (${locale})`, async function () {
 		const { page, context, info: testInfo } = browserTests;

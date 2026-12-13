@@ -431,7 +431,10 @@
     "voice-mode-bar-2": "E1B0",
     "voice-mode-bar-3": "E1B1",
     "voice-mode-bar-4": "E1B2",
-    "voice-mode-bar-5": "E1B3"
+    "voice-mode-bar-5": "E1B3",
+    "mic-part-capsule": "E1B4",
+    "mic-part-cradle": "E1B5",
+    "mic-part-stem": "E1B6"
   },
   "sources": {
     "16": {
@@ -674,7 +677,7 @@
       "menu-submenu": "e7304914b38d7ce0430d543c10c54e02ccb89e8294953acb811c29ab714eb219",
       "menu": "bd6eb24ef822d037e1dc452f75d45c292e8ff9afcd1168f8621f62652071e8df",
       "mic-filled": "4546f2280d0085e9767dc83982fc3651daa21454989135facbda2b45f7b4cdbe",
-      "mic": "cbd4873dd6755a245b3698b488c4e3c19cd1137a48936ffcfc3de0740f88591b",
+      "mic": "d8fa8323504d9e0171460d800f25afaed16cc8d550cb0c4a8e66a590c41fd686",
       "minimize": "069a6cd47bde807608146f4e78177d90ce19e451370e73cca4a449927c6bf10d",
       "model-filled": "ad367c31558751305259bff0f70d88b9ad6db0b0f12ad88351a962b762109eb6",
       "model": "6234c1bd3cfe2cce1f9895c736c9ba72feff0c8eb6f00e102e6521b4fa4b4efc",
@@ -1058,7 +1061,7 @@
       "menu-submenu": "4fd2391007ec121d0204233908e3537344c7708ce564ea9dcc8cf9193cdc8e17",
       "menu": "edeb10ccb5ea090864f7a4444ff66a04125a41bf87fdaf770773264521294567",
       "mic-filled": "a145b1aa8311c6be110e3b009d1931a0ec30171626e7b4704c73cf640f0ce277",
-      "mic": "5d0c23fabb9c555fd93298864cb82b5b8f91a3a73ac2be0742e3d5fad9f5ba9b",
+      "mic": "83330976a558eb48cc3e457d57c831758ff637b7016246e6ca03b8f5961f1600",
       "minimize": "bd5abe393b58767b6d0daa07d808de3e53b35a673b0746d7039ee5873bc123df",
       "model-filled": "0c0f55577078d1f3b1aeb329e34dc3a1e5d6c938731aa0c5aabca64935a0ebe4",
       "model": "9aa87ccb19903e14da1d9d6d31a184c2f0c40a5d9f201de348284b1c28e4af03",
@@ -1307,6 +1310,23 @@
       {
         "id": "bar-5",
         "glyph": "voice-mode-bar-5",
+        "origin": [0.5, 0.5]
+      }
+    ],
+    "mic": [
+      {
+        "id": "part-capsule",
+        "glyph": "mic-part-capsule",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-cradle",
+        "glyph": "mic-part-cradle",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-stem",
+        "glyph": "mic-part-stem",
         "origin": [0.5, 0.5]
       }
     ]

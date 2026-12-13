@@ -22,6 +22,10 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		assert.equal(inputLayout.title, 'Chat 输入框布局');
 		assert.deepEqual(inputLayout?.options, [{ value: 'compact', label: '单行' }, { value: 'stacked', label: '分层' }]);
 		assert.equal(chinese.bundles.ash?.['sessions.settings.title'], '设置');
+		const motion = registry.getConfiguration(SessionsConfiguration.reduceMotion)?.setting;
+		assert.ok(motion?.valueType === 'select');
+		assert.equal(motion.description, '减少不必要的动画效果。');
+		assert.deepEqual(motion.options.map(option => option.label), ['系统', '开启', '关闭']);
 		const diffView = registry.getConfiguration(SESSIONS_DIFF_VIEW_MODE)?.setting;
 		assert.ok(diffView?.valueType === 'select');
 		assert.equal(diffView.title, '差异视图');
@@ -103,6 +107,23 @@ test('Navigation Dock persists four positions and maps retired Sessions values',
 	}
 });
 
+
+test('Agent Window motion preferences stay independent of IDE preferences', async () => {
+	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');
+	const SessionsConfigurationService = testConfigurationService(ConfigurationService);
+	using files = new TestConfigurationFiles();
+	using sessions = new SessionsConfigurationService({ files });
+	using workbench = new WorkbenchConfigurationService({ files });
+	await workbench.updateValue('workbench.reduceMotion', 'off');
+	await sessions.reloadConfiguration();
+	assert.equal(sessions.getValue('workbench.reduceMotion'), 'auto');
+	await sessions.updateValue(SessionsConfiguration.reduceMotion, 'on');
+	assert.equal(sessions.getValue('workbench.reduceMotion'), 'on');
+	await workbench.reloadConfiguration();
+	assert.equal(workbench.getValue('workbench.reduceMotion'), 'off');
+	await sessions.updateValue(SessionsConfiguration.reduceMotion, undefined);
+	assert.equal(sessions.getValue('workbench.reduceMotion'), 'auto');
+});
 
 test('Agents Window editor preferences are independent of workbench settings', async () => {
 	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');
