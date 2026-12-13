@@ -34,13 +34,11 @@ export class ConfigurationService extends WorkspaceService {
 
 	protected override resolveSection(section: string, overrides?: IConfigurationOverrides): unknown {
 		const setting = editorOverrides.get(section);
-		const value = setting && super.resolveSection(setting, overrides);
-		if (value !== undefined && value !== 'inherit') {
-			if (section === 'diffEditor.renderSideBySide') return value !== 'inline';
-			if (section === 'diffEditor.useInlineViewWhenSpaceIsLimited') return value === 'automatic';
-			return value;
-		}
-		return super.resolveSection(section, overrides);
+		if (!setting) return super.resolveSection(section, overrides);
+		const value = super.resolveSection(setting, overrides);
+		if (section === 'diffEditor.renderSideBySide') return value !== 'inline';
+		if (section === 'diffEditor.useInlineViewWhenSpaceIsLimited') return value === 'automatic';
+		return value ? 'on' : 'off';
 	}
 
 	constructor(

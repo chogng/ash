@@ -22,7 +22,13 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		assert.equal(inputLayout.title, 'Chat 输入框布局');
 		assert.deepEqual(inputLayout?.options, [{ value: 'compact', label: '单行' }, { value: 'stacked', label: '分层' }]);
 		assert.equal(chinese.bundles.ash?.['sessions.settings.title'], '设置');
-		assert.equal(registry.getConfiguration(SESSIONS_DIFF_VIEW_MODE)?.setting?.title, '差异视图');
+		const diffView = registry.getConfiguration(SESSIONS_DIFF_VIEW_MODE)?.setting;
+		assert.ok(diffView?.valueType === 'select');
+		assert.equal(diffView.title, '差异视图');
+		assert.deepEqual(diffView.options.map(option => option.label), ['自动', '行内', '并排']);
+		for (const key of [SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP]) {
+			assert.equal(registry.getConfiguration(key)?.setting?.valueType, 'boolean');
+		}
 		const terminalLocation = registry.getConfiguration('terminal.integrated.defaultLocation')?.setting;
 		assert.ok(terminalLocation?.valueType === 'select');
 		assert.equal(terminalLocation.title, '终端默认位置');
@@ -98,16 +104,22 @@ test('Navigation Dock persists four positions and maps retired Sessions values',
 });
 
 
-test('Agents Window editor preferences override inherited settings only in that window', async () => {
+test('Agents Window editor preferences are independent of workbench settings', async () => {
 	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');
 	const SessionsConfigurationService = testConfigurationService(ConfigurationService);
 	using sessions = new SessionsConfigurationService();
 	using workbench = new WorkbenchConfigurationService();
 	for (const configuration of [sessions, workbench]) {
 		await configuration.updateValue('diffEditor.renderSideBySide', true);
-		await configuration.updateValue('diffEditor.wordWrap', 'off');
+		await configuration.updateValue('diffEditor.wordWrap', 'on');
+		await configuration.updateValue('editor.wordWrap', 'on');
+		await configuration.updateValue('diffEditor.useInlineViewWhenSpaceIsLimited', false);
 	}
 	assert.equal(sessions.getValue('diffEditor.renderSideBySide'), true);
+	assert.equal(sessions.getValue(SESSIONS_DIFF_VIEW_MODE), 'automatic');
+	assert.equal(sessions.getValue('diffEditor.useInlineViewWhenSpaceIsLimited'), true);
+	assert.equal(sessions.getValue('diffEditor.wordWrap'), 'off');
+	assert.equal(sessions.getValue('editor.wordWrap'), 'off');
 	const changes: string[] = [];
 	using listener = sessions.onDidChangeConfiguration(event => {
 		for (const key of ['diffEditor.renderSideBySide', 'diffEditor.wordWrap', 'editor.wordWrap']) {
@@ -116,16 +128,20 @@ test('Agents Window editor preferences override inherited settings only in that 
 	});
 	for (const configuration of [sessions, workbench]) {
 		await configuration.updateValue(SESSIONS_DIFF_VIEW_MODE, 'inline');
-		await configuration.updateValue(SESSIONS_DIFF_WORD_WRAP, 'on');
-		await configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, 'on');
+		await configuration.updateValue(SESSIONS_DIFF_WORD_WRAP, true);
+		await configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, true);
 	}
 	assert.deepEqual(changes, ['diffEditor.renderSideBySide', 'diffEditor.wordWrap', 'editor.wordWrap']);
 	assert.equal(sessions.getValue('diffEditor.renderSideBySide'), false);
 	assert.equal(sessions.getValue('diffEditor.wordWrap'), 'on');
 	assert.equal(sessions.getValue('editor.wordWrap'), 'on');
 	assert.equal(workbench.getValue('diffEditor.renderSideBySide'), true);
-	assert.equal(workbench.getValue('diffEditor.wordWrap'), 'off');
-	await sessions.updateValue(SESSIONS_DIFF_VIEW_MODE, 'inherit');
+	assert.equal(workbench.getValue('diffEditor.wordWrap'), 'on');
+	await sessions.updateValue(SESSIONS_DIFF_WORD_WRAP, false);
+	assert.equal(sessions.getValue('diffEditor.wordWrap'), 'off');
+	assert.equal(sessions.getValue('editor.wordWrap'), 'on');
+	assert.equal(workbench.getValue('diffEditor.wordWrap'), 'on');
+	await sessions.updateValue(SESSIONS_DIFF_VIEW_MODE, 'automatic');
 	assert.equal(sessions.getValue('diffEditor.renderSideBySide'), true);
 });
 

@@ -493,8 +493,8 @@ test('Word Wrap in Files updates the Agents Window preference and reflects the e
 		getValue: () => contextKeys.getValue('config.editor.wordWrap'),
 		updateValue: async (key: string, value: unknown) => {
 			writes.push([key, value]);
-			assert.equal(typeof value, 'string');
-			contextKeys.setContext('config.editor.wordWrap', String(value));
+			assert.equal(typeof value, 'boolean');
+			contextKeys.setContext('config.editor.wordWrap', value ? 'on' : 'off');
 		},
 	} as IConfigurationService);
 	const menus = new MenuService(commands, contextKeys);
@@ -505,7 +505,7 @@ test('Word Wrap in Files updates the Agents Window preference and reflects the e
 	await wordWrap()?.run();
 	assert.equal(wordWrap()?.checked, false);
 	await wordWrap()?.run();
-	assert.deepEqual(writes, [['sessions.editor.wordWrap', 'off'], ['sessions.editor.wordWrap', 'on']]);
+	assert.deepEqual(writes, [['sessions.editor.wordWrap', false], ['sessions.editor.wordWrap', true]]);
 	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
 	assert.equal(wordWrap(), undefined);

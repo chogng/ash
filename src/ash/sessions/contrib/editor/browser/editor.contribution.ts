@@ -44,7 +44,7 @@ registerAction2(class ToggleSessionsEditorWordWrapAction extends Action2 {
 
 	override run(accessor: ServicesAccessor): Promise<void> {
 		const configuration = accessor.get(IConfigurationService);
-		return configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, configuration.getValue('editor.wordWrap') === 'off' ? 'on' : 'off');
+		return configuration.updateValue(SESSIONS_EDITOR_WORD_WRAP, configuration.getValue('editor.wordWrap') === 'off');
 	}
 });
 
