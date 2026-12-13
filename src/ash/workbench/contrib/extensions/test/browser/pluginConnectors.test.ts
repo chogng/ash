@@ -183,10 +183,10 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	confirmed = true;
 	action.click();
 	await setImmediate();
-	assert.equal(signIn.textContent, 'Required');
+	assert.equal(signIn.textContent, 'Pending sign-in');
 	assert.equal(signIn.querySelector('img'), null);
 	assert.equal(parent.querySelectorAll('.extension-connector').length, 1);
-	assert.deepEqual(Array.from(parent.querySelectorAll('dt'), item => item.textContent), ['Connector URL', 'MCP URL', 'Tools', 'Sign-in']);
+	assert.deepEqual(Array.from(parent.querySelectorAll('dt'), item => item.textContent), ['Connector URL', 'MCP URL', 'Tools', 'Status']);
 	const copies = parent.querySelectorAll<HTMLButtonElement>('.extension-connector-address button');
 	copies[0].click();
 	await setImmediate();
@@ -210,7 +210,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	await setImmediate();
 	assert.equal(parent.querySelectorAll('dt').length, 3);
 	assert.equal(parent.querySelector('.extension-connector-address > span')?.textContent, mcp.url);
-	assert.equal(parent.querySelector('.extension-connector-account')?.textContent, 'Connected · MCP account');
+	assert.equal(parent.querySelector('.extension-connector-account')?.textContent, 'MCP account');
 	const disconnect = parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!;
 	assert.equal(disconnect.textContent, 'Disconnect');
 	disconnect.click();
@@ -352,8 +352,17 @@ function extensionReader(released: string[], url: string, installationId = insta
 	} as Partial<IExtensionManagementService> as IExtensionManagementService;
 }
 
-test('a local connector claims only its bound MCP server and ignores stale provider results', async () => {
+test('a local connector shows application status independently of MCP processes in Customize', async () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
 	using services = new InstantiationService();
+	using notifications = new TestNotificationService();
+	using tools = createTestLanguageModelToolsService();
+	services.registerInstance(ILanguageModelToolsService, tools);
+	services.registerInstance(IConnectorService, {} as IConnectorService);
+	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IClipboardService, {} as IClipboardService);
+	services.registerInstance(INotificationService, notifications);
 	const entry: ExtensionsInstalledPackage = {
 		...installation,
 		capabilities: [
@@ -362,26 +371,40 @@ test('a local connector claims only its bound MCP server and ignores stale provi
 			{ kind: 'mcp', id: 'other', reference: { id: 'other-server' }, contractVersion: '1', permissions: [], authenticationProvider: null },
 		],
 	};
+	let status: 'connected' | 'disconnected' | 'unavailable' = 'disconnected';
 	registerLocalPluginConnection('test-local', async (_accessor, current) => {
 		assert.equal(current, entry);
 		return {
-			name: 'Local', label: 'Connect', status: 'Available', available: true, run: async () => { },
+			name: 'Local', status, run: async () => { },
 			serverId: 'marketplace:ash.linear@ash:mcp:local',
 		};
 	});
 	let reads = 0;
-	const connections = new PluginConnections(services, extensionReader([], ''), {
+	const connections = new PluginConnections(services, { ...extensionReader([], ''), getPackageIcon: async () => undefined }, {
 		list: async () => { reads++; return { generation: 1, packageIssues: new Map(), connectors: [] }; },
 	} as Partial<IConnectorService> as IConnectorService, { isAvailable: false } as IMcpServerStatusService);
 	using input = new ExtensionsInput({ ...entry.package, packageType: 'plugin', displayName: 'Plugin', description: '' }, entry.installationId);
 	const controller = new AbortController();
-	const resolve = () => connections.resolve({ source: ExtensionsInputSource.Registry, installation: entry, enabled: true }, input, {
-		target: ExtensionUiTarget.Agents, sessionId: undefined, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
+	const resolve = (target = ExtensionUiTarget.Agents) => connections.resolve({ source: ExtensionsInputSource.Registry, installation: entry, enabled: true }, input, {
+		target, sessionId: undefined, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
 		open: async () => { }, refresh: async () => { },
 	});
-	const feature = await resolve();
-	assert.ok(feature?.overview);
-	assert.deepEqual(feature.section?.rows.map(row => row.label), ['other']);
+	for (const [state, label, text] of [['disconnected', 'Connect', 'Pending connection'], ['connected', 'Disconnect', 'Connected'], ['unavailable', 'Connect', 'Pending connection']] as const) {
+		status = state;
+		const feature = await resolve();
+		assert.ok(feature?.overview);
+		assert.equal(feature.section, undefined);
+		const parent = window.document.body;
+		using panel = feature.overview.mount(parent);
+		const button = parent.querySelector<HTMLButtonElement>('.extension-connector-row button')!;
+		assert.equal(button.textContent, label);
+		assert.equal(button.disabled, state === 'unavailable');
+		assert.equal(parent.querySelector('dt')?.textContent, 'Status');
+		assert.equal(parent.querySelector('.extension-connector-account')?.textContent, text);
+		assert.equal(parent.querySelector('.extension-connector-tools'), null);
+	}
+	assert.equal(reads, 0);
+	assert.deepEqual((await resolve(ExtensionUiTarget.IDE))?.section?.rows.map(row => row.label), ['other']);
 	const stale = resolve();
 	controller.abort();
 	assert.equal(await stale, undefined);
@@ -462,7 +485,7 @@ test('declared connectors keep their order and only exact installed bindings sup
 	assert.equal(reads, 0);
 	assert.equal(localReads, 0);
 	assert.deepEqual(released, []);
-	assert.deepEqual(await render(entry), [['Team', 'Disconnected', false], ['other', 'Unavailable', true], ['test-offline', 'Unavailable', true]]);
+	assert.deepEqual(await render(entry), [['Team', 'Pending sign-in', false], ['other', 'Unavailable', true], ['test-offline', 'Unavailable', true]]);
 	assert.equal(localReads, 1);
 	assert.deepEqual(await render(entry), inactive('Unavailable'));
 	assert.deepEqual(released, ['lease']);
@@ -558,7 +581,7 @@ test('an account contribution is usable only by its registered built-in and regi
 		account: {
 			id: 'library', mcpServerId: 'builtin:ash.library:mcp:team',
 			bind: (_service, update) => {
-				update({ label: 'Library', status: 'Ready' });
+				update({ label: 'Library', accountName: 'Ada' });
 				return toDisposable(() => { released = true; });
 			},
 		},
@@ -572,7 +595,7 @@ test('an account contribution is usable only by its registered built-in and regi
 	const catalog = { list: async () => assert.fail('a product account never reads the connector catalog') } as Partial<IConnectorService> as IConnectorService;
 	const card = await builtInPluginConnector(declaration, constObservable(provider), 'Library', Lxicon.folder, catalog, services);
 	assert.ok(card?.account?.kind === 'provider');
-	const subscription = card.account.bind(account => assert.equal(account.status, 'Ready'));
+	const subscription = card.account.bind(account => assert.equal(account.accountName, 'Ada'));
 	subscription.dispose();
 	assert.equal(released, true);
 	assert.equal(await builtInPluginConnector(declaration, constObservable({ ...provider, id: 'ash.github' }), 'Other', Lxicon.folder, catalog, services), undefined);

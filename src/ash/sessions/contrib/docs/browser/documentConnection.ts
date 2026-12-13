@@ -200,12 +200,7 @@ export async function documentConnectorAction(accessor: ServicesAccessor, instal
 	const application = info?.name ?? installation.summary?.displayName ?? installation.package.id;
 	const name = connection.name(provider);
 	return {
-		label: name ? localize({ bundle: 'ash.docs', key: 'providerDisconnect' }, 'Disconnect {0}', application)
-			: localize({ bundle: 'ash.docs', key: 'providerConnect' }, 'Connect {0}…', application),
-		status: name ? localize({ bundle: 'ash.docs', key: 'providerConnected' }, 'Connected to “{0}” in {1}.', name, application)
-			: info?.available ? localize({ bundle: 'ash.docs', key: 'providerStatus' }, 'Ready to connect. Open a document in {0} to edit it in Chat.', application)
-				: localize({ bundle: 'ash.docs', key: 'providerMissing' }, 'The local document provider is unavailable.'),
-		available: !!name || !!info?.available,
+		status: name ? 'connected' as const : info?.available ? 'disconnected' as const : 'unavailable' as const,
 		name: application, serverId: provider.serverId,
 		async run(isCurrent: () => boolean) {
 			if (!isCurrent() || !inChat()) return;

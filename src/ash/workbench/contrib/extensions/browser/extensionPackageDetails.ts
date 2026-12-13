@@ -187,11 +187,7 @@ class PackageDetailsProviders {
 		// A slow registry must not block the installed plugin's connectors or skills.
 		void this.extensions.get(installation.successorId ?? installation.package.id).then(latest => {
 			if (!context.isCurrent() || !canUpdatePackage(installation, latest.package.id, latest.package.version)) return;
-			context.update({
-				actions: [...actions, {
-					label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run, primary: true,
-				}]
-			});
+			context.update({ actions: [...actions, updateAction(run)] });
 		}, () => undefined);
 	}
 
@@ -227,7 +223,7 @@ class PackageDetailsProviders {
 		if (!context.isCurrent()) { return; }
 		const plugin = findInstalledPlugin(packages, this.input);
 		if (!plugin) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
-		const sections = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: plugin.digest }] }];
+		const sections = packageSections(context.target, plugin.digest);
 		const canUninstall = !plugin.enabled && !plugin.granted;
 		const uninstall = async () => {
 			if (await uninstallAgentPlugin(plugin, this.plugins, this.dialogs)) {
@@ -283,7 +279,7 @@ class PackageDetailsProviders {
 			uiTargets: details ? details.uiTargets : input.summary.uiTargets,
 			license: details?.license, developer: details?.developer, updatedAt: details?.updatedAt,
 		});
-		const sections: ExtensionDetailSection[] = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' }] }];
+		const sections = packageSections(context.target, installation?.package.digest);
 		const description = details?.description ?? input.summary.description;
 		const packageType = details?.packageType ?? input.summary.packageType;
 		const current = findPackageInstallation(installed, input.summary.id);
@@ -311,11 +307,11 @@ class PackageDetailsProviders {
 			});
 		} else if (installation) {
 			actions.push(
-				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
+				updateAction(() => mutate('update'), installation.state === 'installed'),
 				{ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), run: () => mutate('uninstall'), enabled: installation.state === 'installed' },
 			);
 		} else if (upgrade) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), primary: true });
+			actions.push(updateAction(() => mutate('update')));
 		} else if (!hasInstalled) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'), run: () => mutate('install'), enabled: !!details, primary: true });
 		}
@@ -456,6 +452,16 @@ class PackageDetailsProviders {
 		await addDocument('NOTICE.md', ['NOTICE.md']);
 	}
 
+}
+
+function packageSections(target: ExtensionUiTarget, digest?: string): ExtensionDetailSection[] {
+	return target === ExtensionUiTarget.IDE && digest
+		? [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: digest }] }]
+		: [];
+}
+
+function updateAction(run: () => Promise<void>, enabled = true): ExtensionDetailAction {
+	return { label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run, enabled, primary: true, showSpinner: true };
 }
 
 function manifestString(value: unknown): string | undefined {

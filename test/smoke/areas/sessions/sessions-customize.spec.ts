@@ -293,7 +293,7 @@ test.describe('Signed Agent plugins', () => {
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(card.locator('.extension-connector-address > span')).toHaveText('https://mcp.linear.app/mcp');
 		await expect(connect).toBeEnabled();
-		await expect(card.locator('.extension-connector-account')).toHaveText('Disconnected');
+		await expect(card.locator('.extension-connector-account')).toHaveText('Pending sign-in');
 		await details.screenshot({ path: testInfo.outputPath('linear-installed.png') });
 		await details.getByRole('button', { name: 'More Actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
@@ -500,7 +500,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connect).toHaveCSS('padding', '2px 8px');
 		await expect(connect).toHaveCSS('min-height', '28px');
 		await expect(connect).toHaveCSS('border-radius', '8px');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '登录']);
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '状态']);
 		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
 		await expect(connector.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
 		const copyMcp = connector.getByRole('button', { name: '复制 MCP URL' });
@@ -570,7 +570,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(toolList).toBeHidden();
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_pr_checks');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_create');
-		await expect(connector).toContainText('需要登录');
+		await expect(connector.locator('.extension-connector-account')).toHaveText('待登录');
 		await connector.getByText('GitHub', { exact: true }).click();
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
 		await expect(disclosure.locator('.ash-icon-chevron-right-compact')).toHaveCSS('font-size', '12px');
@@ -649,7 +649,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
 		await expect(toggle).toBeFocused();
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '登录']);
+		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '状态']);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(row).toBeFocused();
 		await expect(row).not.toContainText('已禁用');

@@ -1,0 +1,19 @@
+.extension-actions .ash-button[aria-busy="true"] {
+	position: relative;
+	opacity: 1;
+}
+
+.extension-actions .ash-button[aria-busy="true"] > .ash-button-content {
+	opacity: 0;
+}
+
+.extension-actions .ash-button > .ash-loading-spinner {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	inline-size: 14px;
+	block-size: 14px;
+	border-width: 2px;
+	border-color: currentColor;
+	border-left-color: color-mix(in srgb, currentColor 25%, transparent);
+}

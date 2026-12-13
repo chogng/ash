@@ -54,7 +54,7 @@ class GitHubPluginAccount extends Disposable {
 		this.action = action;
 		const account = typeof action === 'string' ? undefined : action;
 		this.update({
-			label, status: account?.login ?? localize({ bundle: 'ash.extensions', key: 'pluginSignInRequired' }, 'Required'),
+			label, accountName: account?.login,
 			avatar: account && /^[1-9]\d*$/u.test(account.id) ? `https://avatars.githubusercontent.com/u/${account.id}?s=40&v=4` : undefined,
 			run: () => this.activate(),
 		});

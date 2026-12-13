@@ -565,10 +565,12 @@ if (new URL(location.href).searchParams.has('customize')) {
 			({ installationId, package: pkg, enabled: true, granted: false, entrypoint: null })),
 	};
 	const extensionChanges = new Emitter<ServerNotification>();
+	let generation = providerRevision + installed.length;
+	const notifyExtensionsChanged = () => extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: ++generation } });
 	setNativeGitHubEnabled = enabled => {
 		providerEnabled = enabled;
 		providerRevision++;
-		extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: providerRevision + installed.length } });
+		notifyExtensionsChanged();
 	};
 	window.addEventListener('pagehide', () => extensionChanges.dispose(), { once: true });
 	const serverEvents = globalThis.ashWebWorkbenchHost!.api.events;
@@ -626,7 +628,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				setNativeGitHubEnabled(params.enabled);
 				return builtInProviders();
 			},
-			listInstalled: async () => ({ instanceId: 'fixture', generation: providerRevision + installed.length, packages: installed }),
+			listInstalled: async () => ({ instanceId: 'fixture', generation, packages: installed }),
 			acquireCapability: async ({ capability }) => {
 				if (withPackageConnector && capability.id === 'mcp:fixture.mcp') {
 					return {
@@ -645,6 +647,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (leaseId === 'docs-picker') document.body.dataset.docsReleased = 'true';
 			},
 			update: async ({ installationId, version }) => {
+				if (nativeGitHub && installationId === 'installed:ash.github@ash' && version === '1.1.1') {
+					const index = installed.findIndex(item => item.installationId === installationId);
+					const current = installed[index]!;
+					const result = { ...current, package: { ...current.package, version, digest: 'b'.repeat(64) } };
+					installed[index] = result;
+					notifyExtensionsChanged();
+					return result;
+				}
 				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.7.0') throw new Error('Unexpected upgrade');
 				const result = {
 					installationId: 'new-docs', package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
@@ -655,7 +665,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 					],
 				};
 				installed.splice(0, 1, result);
-				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: 3 } });
+				notifyExtensionsChanged();
 				return result;
 			},
 			install: async ({ packageId, version }) => {
@@ -666,7 +676,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 					capabilities: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
 				};
 				installed.push(result);
-				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: providerRevision + installed.length } });
+				notifyExtensionsChanged();
 				return result;
 			},
 			editorExtensions: async () => policy,

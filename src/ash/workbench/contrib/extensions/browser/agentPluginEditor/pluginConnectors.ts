@@ -20,7 +20,7 @@ import { getConnectorActions } from '../extensionsActions.js';
 import { setRegistryIcon } from '../registryIcon.js';
 
 export interface PluginAccount {
-	readonly status: string;
+	readonly accountName?: string;
 	readonly label: string;
 	readonly avatar?: string;
 	readonly run?: () => Promise<unknown>;
@@ -41,7 +41,7 @@ export interface PluginConnector {
 	readonly account?:
 	| { readonly kind: 'preview'; readonly status: string; }
 	| { readonly kind: 'catalog'; readonly connector: ConnectorView; readonly generation: number; }
-	| ({ readonly kind: 'local'; } & PluginAccount)
+	| { readonly kind: 'local'; readonly connected: boolean; readonly run?: () => Promise<void>; }
 	| { readonly kind: 'provider'; bind(update: (account: PluginAccount) => void): IDisposable; };
 }
 
@@ -117,28 +117,25 @@ export class PluginConnectors extends Disposable {
 			details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools')), names);
 			this.showTools(names, item.tools);
 		}
-		const signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
-		const heading = item.account?.kind === 'local' || item.account?.kind === 'preview' ? localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')
-			: localize({ bundle: 'ash.extensions', key: 'pluginSignIn' }, 'Sign-in');
-		details.append(h(doc, 'dt', heading), signIn);
-		if (item.account?.kind === 'preview') {
-			signIn.textContent = item.account.status;
+		const status = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
+		details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')), status);
+		if (!item.account || item.account.kind === 'preview') {
+			status.textContent = item.account?.status ?? localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
 			return;
 		}
-		signIn.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
 		const avatarListener = this._register(new MutableDisposable());
 		let action: PluginAccount['run'];
-		const update = (account: PluginAccount) => {
+		const update = (label: string, run: PluginAccount['run'], text: string, avatarUrl?: string) => {
 			avatarListener.clear();
-			signIn.textContent = account.status;
-			if (account.avatar) {
+			status.textContent = text;
+			if (avatarUrl) {
 				const avatar = h(doc, 'img', { attributes: { alt: '', referrerpolicy: 'no-referrer', crossorigin: 'anonymous' } });
 				avatarListener.value = addDisposableListener(avatar, 'error', () => avatar.remove());
-				avatar.src = account.avatar;
-				signIn.prepend(avatar);
+				avatar.src = avatarUrl;
+				status.prepend(avatar);
 			}
-			action = account.run;
-			button.label = account.label;
+			action = run;
+			button.label = label;
 			button.enabled = !!action;
 		};
 		this._register(button.onDidClick(async () => {
@@ -151,13 +148,18 @@ export class PluginConnectors extends Disposable {
 				if (!this.isDisposed) { button.enabled = !!action; }
 			}
 		}));
+		const pendingSignIn = localize({ bundle: 'ash.extensions', key: 'pluginPendingSignIn' }, 'Pending sign-in');
 		if (item.account?.kind === 'provider') {
-			this._register(item.account.bind(update));
+			this._register(item.account.bind(account => update(account.label, account.run, account.accountName ?? pendingSignIn, account.avatar)));
 		} else if (item.account?.kind === 'local') {
-			update(item.account);
-		} else if (item.account) {
-			const { statusLabel, actionLabel, run } = getConnectorActions(this.connectors, this.dialogs, item.account.connector, item.account.generation, () => !this.isDisposed);
-			update({ status: statusLabel, label: actionLabel, run });
+			const { connected, run } = item.account;
+			const text = connected ? localize({ bundle: 'ash.extensions', key: 'pluginConnected' }, 'Connected')
+				: localize({ bundle: 'ash.extensions', key: 'pluginPendingConnection' }, 'Pending connection');
+			update(getConnectorActionLabel(connected ? 'disconnect' : 'connect'), run, text);
+		} else {
+			const { connector, generation } = item.account;
+			const { actionLabel, run } = getConnectorActions(this.connectors, this.dialogs, connector, generation, () => !this.isDisposed);
+			update(actionLabel, run, connector.state.status === 'connected' ? connector.state.account.displayName : pendingSignIn);
 		}
 	}
 

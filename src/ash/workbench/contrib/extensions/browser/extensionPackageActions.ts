@@ -3,7 +3,7 @@ import type { IDialogService } from '../../../../platform/dialogs/common/dialogs
 import { type IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { INotificationService } from '../../../../platform/notification/common/notification.js';
 
-/** Package review and mutations share the same exact-version confirmation in rows and editor. */
+/** Rows and details update directly after checking the target package and version. */
 export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: IDialogService, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage): Promise<ExtensionsInstalledPackage | null | undefined> {
 	if (operation === 'uninstall' && installation) {
 		const review = await dialogs.confirm({
@@ -25,9 +25,10 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 			notifications.info(localize({ bundle: 'ash.extensions', key: 'noNewerRelease' }, 'No newer stable version is available for {0}.', details.displayName));
 			return undefined;
 		}
+		return service.update(installation.installationId, details.package.version);
 	}
-	if (!details) { return undefined; }
-	const label = operation === 'install' ? localize({ bundle: 'ash.extensions', key: 'install' }, 'Install') : localize({ bundle: 'ash.extensions', key: 'update' }, 'Update');
+	if (operation !== 'install' || !details) { return undefined; }
+	const label = localize({ bundle: 'ash.extensions', key: 'install' }, 'Install');
 	const review = await dialogs.confirm({
 		title: label,
 		message: localize({ bundle: 'ash.extensions', key: 'installMessage' }, '{0} {1} {2}?', label, details.displayName, details.package.version),
@@ -35,8 +36,8 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 		primaryButton: label,
 	});
 	if (!review.confirmed) { return undefined; }
-	const result = await (operation === 'update' && installation ? service.update(installation.installationId, details.package.version) : service.install(details.package.id, details.package.version));
-	if (operation === 'install' && result.state === 'installed' && result.capabilities.some(capability => capability.kind === 'skill')) {
+	const result = await service.install(details.package.id, details.package.version);
+	if (result.state === 'installed' && result.capabilities.some(capability => capability.kind === 'skill')) {
 		notifications.info(localize({ bundle: 'ash.extensions', key: 'skillInstalled' }, '{0} is installed and ready to use.', details.displayName));
 	}
 	return result;

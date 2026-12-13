@@ -1,4 +1,6 @@
+import './media/extensionDetailActions.css';
 import { alert, status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
+import { createLoadingSpinner } from '../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -650,7 +652,20 @@ export class ExtensionDetailWidget extends Disposable {
 				this.actionResources.add(autorun(reader => { control.enabled = enabled.read(reader); }));
 			}
 			this.actionResources.add(control.onDidClick(() => {
-				void this.runAction(action.run, action.allowWhileWorking);
+				void this.runAction(async () => {
+					if (!action.showSpinner) { return action.run(); }
+					const spinner = createLoadingSpinner(this.document);
+					control.element.append(spinner);
+					control.element.setAttribute('aria-busy', 'true');
+					control.enabled = false;
+					try {
+						return await action.run();
+					} finally {
+						spinner.remove();
+						control.element.removeAttribute('aria-busy');
+						control.enabled = typeof enabled === 'object' ? enabled.get() : enabled ?? true;
+					}
+				}, action.allowWhileWorking);
 			}));
 		}
 	}

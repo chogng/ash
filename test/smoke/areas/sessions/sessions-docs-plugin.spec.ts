@@ -60,14 +60,10 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info.getByText('ash.docs', { exact: true })).toBeVisible();
 	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();
 	await expect(info.getByText('2026-12-13', { exact: true })).toBeVisible();
-	// While the runtime is starting, the UI shows the signed capability ID
-	// and an explicit status until the server reports its name.
-	const reader = info.getByRole('term').filter({ hasText: /^(?:ash\.docs@ash: )?word-files$/ });
-	await expect(reader).toBeVisible({ timeout: 20000 });
-	if (await reader.textContent() === 'word-files') {
-		await expect(info.getByRole('definition').filter({ hasText: '未报告运行状态' })).toBeVisible();
-	}
 	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');
+	await expect(card.locator('dt')).toHaveText(['状态']);
+	await expect(card.locator('.extension-connector-account')).toHaveText('待连接');
+	await expect(info).not.toContainText(/软件包摘要|插件连接|word-files/);
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();
 	await root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: 'docs', exact: true }).click();
@@ -93,7 +89,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
 	await expect.poll(() => registry.installations()).toEqual([]);
 	await expect(installedDocs).toHaveCount(0);
-	await expect(details.getByRole('button', { name: '连接 Microsoft Word…', exact: true })).toHaveCount(0);
+	await expect(details.locator('.extension-connector').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await expect(details.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 
 	// After removal the local editor still owns the file picker, saving and undo.
@@ -139,10 +135,11 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await row.locator('.ash-customize-row-name').click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
-	const connect = root.getByRole('button', { name: '连接 Microsoft Word…', exact: true });
-	await expect(connect).toBeEnabled({ timeout: 45_000 });
 	const card = root.locator('.extension-connector').filter({ hasText: 'Microsoft Word' });
-	await expect(card).toContainText('可连接');
+	const connect = card.getByRole('button', { name: '连接', exact: true });
+	const status = card.locator('.extension-connector-account');
+	await expect(connect).toBeEnabled({ timeout: 45_000 });
+	await expect(status).toHaveText('待连接');
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…' })).toHaveCount(0);
 	await connect.click();
 	const consent = page.getByRole('dialog').filter({ hasText: '包括尚未保存的更改' });
@@ -154,9 +151,8 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await expect(root).toBeHidden();
 	await customize.click();
 	await page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name: 'Docs', exact: true }).click();
-	await expect(card).toContainText('已连接 Microsoft Word');
-	await expect(card).toContainText(wordFixture!);
-	await root.getByRole('button', { name: '断开 Microsoft Word 连接', exact: true }).click();
-	await expect(card).toContainText('可连接');
+	await expect(status).toHaveText('连通');
+	await card.getByRole('button', { name: '断开', exact: true }).click();
+	await expect(status).toHaveText('待连接');
 	await expect(connect).toBeEnabled();
 });

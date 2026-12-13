@@ -36,6 +36,7 @@ export interface ExtensionDetailAction {
 	readonly run: () => Promise<unknown>;
 	readonly enabled?: boolean | IObservable<boolean>;
 	readonly primary?: boolean;
+	readonly showSpinner?: boolean;
 	readonly allowWhileWorking?: boolean;
 }
 

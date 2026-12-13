@@ -1,7 +1,7 @@
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
 import { IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
-import { IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageRef } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageRef } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IMcpServerStatusService } from '../../../../../platform/mcp/common/mcpServerStatusService.js';
 import { ExtensionsInputSource, type ExtensionsInput } from '../../common/extensionsInput.js';
@@ -14,9 +14,7 @@ import { builtInPluginConnector, marketplacePluginConnectors } from './pluginCon
 
 interface LocalPluginConnection {
 	readonly name: string;
-	readonly label: string;
-	readonly status: string;
-	readonly available: boolean;
+	readonly status: 'connected' | 'disconnected' | 'unavailable';
 	readonly serverId: string;
 	run(isCurrent: () => boolean): Promise<void>;
 }
@@ -84,7 +82,7 @@ export class PluginConnections {
 				icon: getRegistryPluginIcon(source.package.id),
 				account: { kind: 'preview' as const, status: previewStatus(installation, pkg.enabled) },
 			};
-			return names?.length && !card.tools ? { ...card, tools: { kind: 'preview', names } } : card;
+			return names?.length && !card.tools && card.account?.kind !== 'local' ? { ...card, tools: { kind: 'preview', names } } : card;
 		});
 		return { section: live?.section, overview: cards.length ? this.connectorWidget(cards, source.package) : undefined };
 	}
@@ -93,8 +91,9 @@ export class PluginConnections {
 		return {
 			name: local.name, icon: Lxicon.connectors,
 			account: {
-				kind: 'local', status: local.status, label: local.label,
-				run: local.available ? async () => {
+				kind: 'local',
+				connected: local.status === 'connected',
+				run: local.status !== 'unavailable' ? async () => {
 					await local.run(context.isCurrent);
 					if (context.isCurrent()) { await context.refresh(); }
 				} : undefined,
@@ -120,6 +119,18 @@ export class PluginConnections {
 			return create ? { id, local: await this.instantiation.invokeFunction(create, installation) } : undefined;
 		}));
 		if (!context.isCurrent()) { return undefined; }
+		const localCards = new Map<string, PluginConnector>();
+		const linked = new Set<string>();
+		for (const result of locals) {
+			if (result.status !== 'fulfilled' || !result.value?.local) { continue; }
+			const { id, local } = result.value;
+			localCards.set(getMarketplaceConnectorId(installation.package.id, id), this.localCard(local, context));
+			linked.add(local.serverId);
+		}
+		// A local application's connection is independent of the package's MCP processes.
+		if (context.target === ExtensionUiTarget.Agents && localCards.size && localCards.size === ids.length) {
+			return { cards: localCards };
+		}
 		const [accounts, runtime] = await Promise.allSettled([
 			this.connectors.list(),
 			capabilities.length && this.mcpStatus.isAvailable ? this.mcpStatus.read() : Promise.resolve(undefined),
@@ -133,19 +144,13 @@ export class PluginConnections {
 			const rows = [{ label: localize({ bundle: 'ash.extensions', key: 'mcpDiagnostic' }, 'Diagnostic'), value: describeConnectorPackageIssue(issue) }];
 			return { cards, section: { label, rows } };
 		}
-		const linked = new Set<string>();
 		for (const card of catalog ? await marketplacePluginConnectors(installation, catalog, this.extensions) : []) {
 			if (card.account?.kind !== 'catalog') { continue; }
 			const { id, mcpDeclarationId } = card.account.connector;
 			cards.set(id, card);
 			if (mcpDeclarationId) { linked.add(mcpDeclarationId); }
 		}
-		for (const result of locals) {
-			if (result.status !== 'fulfilled' || !result.value?.local) { continue; }
-			const { id, local } = result.value;
-			cards.set(getMarketplaceConnectorId(installation.package.id, id), this.localCard(local, context));
-			linked.add(local.serverId);
-		}
+		for (const [id, card] of localCards) { cards.set(id, card); }
 		const servers = runtime.status === 'fulfilled' ? runtime.value?.servers ?? [] : [];
 		const missingStatus = runtime.status === 'fulfilled' && runtime.value
 			? localize({ bundle: 'ash.extensions', key: 'mcpStatusNotReported' }, 'No runtime status reported')

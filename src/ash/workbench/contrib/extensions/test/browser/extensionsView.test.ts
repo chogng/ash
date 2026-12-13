@@ -1355,7 +1355,7 @@ suite('extensions browser component', () => {
 		await expect(page.locator('[data-view-id="ash.extensions.view"] .ash-extensions').getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
 	}
 
-	test('Extensions updates the selected exact installation to the reviewed version', async function () {
+	test('Extensions updates the selected exact installation directly with inline progress', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/extensions.html');
@@ -1366,12 +1366,24 @@ suite('extensions browser component', () => {
 		await expect(installed.locator('.extension-name')).toHaveText('Web tools');
 		await installed.click();
 		const editor = page.locator('.ash-extension-editor');
-		await editor.getByRole('button', { name: 'Update', exact: true }).click();
-		const review = page.getByRole('dialog', { name: 'Update', exact: true });
-		await expect(review).toContainText('2.0.0');
-		await review.getByRole('button', { name: 'Update', exact: true }).click();
+		await page.evaluate(() => window.ashExtensionsIntegration.holdUpdate());
+		const update = editor.getByRole('button', { name: 'Update', exact: true });
+		const before = await update.boundingBox();
+		await update.click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expect(update).toBeDisabled();
+		await expect(update).toHaveAttribute('aria-busy', 'true');
+		const spinner = update.locator('.ash-loading-spinner');
+		await expect(spinner).toBeVisible();
+		const button = (await update.boundingBox())!;
+		const ring = (await spinner.boundingBox())!;
+		expect(button).toMatchObject({ width: before!.width, height: before!.height });
+		expect(Math.abs(button.x + button.width / 2 - ring.x - ring.width / 2)).toBeLessThan(1);
+		expect(Math.abs(button.y + button.height / 2 - ring.y - ring.height / 2)).toBeLessThan(1);
+		await page.evaluate(() => window.ashExtensionsIntegration.completeUpdate());
 		const updated = page.locator('[data-view-id="ash.extensions.plugins"] [data-installation-id="updated-installation"]');
 		await expect(updated).toBeVisible();
+		await expect(spinner).toHaveCount(0);
 		await updated.click();
 		await expect(editor).toContainText('2.0.0');
 		expect(await page.evaluate(() => window.ashExtensionsIntegration.requests.filter((entry: any) => entry[0] === 'update'))).toEqual([['update', { installationId: 'version-one', version: '2.0.0' }]]);

@@ -442,9 +442,8 @@ suite('Customize page', () => {
 				await expect(card).toContainText('Enable the plugin to use its tools.');
 				await more.click();
 				await page.getByRole('menuitem', { name: 'Update', exact: true }).click();
-				const review = page.getByRole('dialog', { name: 'Update', exact: true });
-				await expect(review).toContainText('ash.github@ash');
-				await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+				await expect(page.getByRole('dialog', { name: 'Update', exact: true })).toHaveCount(0);
+				await expect(nav.getByRole('treeitem', { name: 'GitHub', exact: true })).toBeVisible();
 			}
 		});
 	}
@@ -602,7 +601,8 @@ suite('Customize page', () => {
 		const section = page.locator('.ash-customize .extension-plugin-connectors');
 		await expect(section.getByRole('heading', { name: '连接器', exact: true })).toBeVisible();
 		await expect(page.locator('.ash-customize .extension-detail-status')).toBeHidden();
-		await expect(section.locator('dt')).toHaveText(['MCP URL', '登录']);
+		await expect(section.locator('dt')).toHaveText(['MCP URL', '状态']);
+		await expect(section.locator('.extension-connector-account')).toHaveText('待登录');
 		const toggle = section.getByRole('button', { name: 'Team library 连接器详情' });
 		await toggle.press('Enter');
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -826,7 +826,7 @@ suite('Customize page', () => {
 		await expect(info.locator('dt').filter({ hasText: 'Last updated' })).toHaveCount(0);
 		await expect(info.locator('dd').filter({ hasText: 'Marketplace' })).toHaveCount(1);
 		await expect(details).toContainText('Team library');
-		await expect(details).toContainText('Disconnected');
+		await expect(card.locator('.extension-connector-account')).toHaveText('Pending sign-in');
 		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();
 		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Team library']);
 		await expect(root.locator('.ash-customize-row-metadata')).toContainText('From fixture.package-0');
@@ -1289,9 +1289,7 @@ suite('Customize page', () => {
 		await expect(root).toContainText('0.2.0');
 		await expect(docs.locator('.ash-customize-update-badge .ash-icon')).toBeVisible();
 		await root.getByRole('button', { name: 'Update', exact: true }).click();
-		const review = page.getByRole('dialog', { name: 'Update', exact: true });
-		await expect(review).toContainText('0.7.0');
-		await review.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(page.getByRole('dialog', { name: 'Update', exact: true })).toHaveCount(0);
 		await expect(root).toContainText('0.7.0');
 		await expect(root).toContainText('ash.docs');
 		await root.locator('.extension-connector-tools summary').click();
@@ -1343,12 +1341,7 @@ suite('Customize page', () => {
 			const label = chinese ? '更新' : 'Update';
 			const review = page.getByRole('dialog', { name: label, exact: true });
 			await update.click();
-			await expect(review).toBeVisible();
-			await page.keyboard.press('Escape');
 			await expect(review).toHaveCount(0);
-			await expect(badge).toBeVisible();
-			await update.click();
-			await review.getByRole('button', { name: label, exact: true }).click();
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 			await expect(nav.getByRole('treeitem', { name: 'Docs', exact: true })).toHaveCount(1);
 			await expect(nav.locator('.ash-customize-update-badge')).toHaveCount(0);
