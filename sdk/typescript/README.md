@@ -401,8 +401,9 @@ applying a write and invalidate the snapshot afterward. Return
 such as `conflict`, `tooLarge` or `unavailable`.
 
 Keep file processing independent when it uses a different runtime. For example,
-`word-files` can advertise `read_file` with `_meta["ash/toolNamespace"]` set to
-`word`. Ash then exposes `mcp_ash_word_read_file` alongside the live tool
+`word-files` can advertise `read_file` and `word-live` can advertise `read_document`.
+When both tools set `_meta["ash/toolNamespace"]` to `word`, Ash exposes
+`mcp_ash_word_read_file` alongside the live tool
 `mcp_ash_word_read_document`. The full service identity still controls dispatch.
 
 ## Using the API

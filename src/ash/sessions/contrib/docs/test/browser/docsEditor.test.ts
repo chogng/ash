@@ -295,7 +295,7 @@ test('an installed document provider binds unsaved text to one Chat without a na
 		state: 'installed', installationId: 'docs-install',
 		capabilities: [
 			{ kind: 'connector', id: 'document-provider', contractVersion: '1', reference: { id: 'app' }, authenticationProvider: null, permissions: [] },
-			{ kind: 'mcp', id: 'word', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
+			{ kind: 'mcp', id: 'word-live', contractVersion: '1', reference: { id: 'server' }, authenticationProvider: null, permissions: [] },
 		],
 	};
 	const caller = { sessionId: 'word-session', threadId: 'word-thread' };
@@ -331,7 +331,7 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	services.registerInstance(INativeHostService, {} as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi);
 	services.registerInstance(IConnectorService, {
 		requestChatSession: async (target: { serverId: string; }, digest: string, request: DocumentProviderRequest) => {
-			assert.equal(target.serverId, 'marketplace:marketplace.writer@test:mcp:word');
+			assert.equal(target.serverId, 'marketplace:marketplace.writer@test:mcp:word-live');
 			assert.equal(digest, installation.package.digest);
 			if (request.action === 'describe') return { kind: 'provider', name: 'Example Writer', available: true, version: 1 };
 			if (request.action === 'connect') return { kind: 'document', name: 'Document1', id: handle };
@@ -347,7 +347,7 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	services.registerInstance(IDocumentConnection, connection);
 	const connect = (await action())!;
 	assert.equal(connect.name, 'Example Writer');
-	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:word');
+	assert.equal(connect.serverId, 'marketplace:marketplace.writer@test:mcp:word-live');
 	assert.equal(connect.status, 'disconnected');
 	await connect.run(() => true);
 	assert.equal(disconnected, 1);

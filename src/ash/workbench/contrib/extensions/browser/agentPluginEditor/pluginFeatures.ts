@@ -18,7 +18,8 @@ export function registerPluginFeatures(): void {
 			const label = localize({ bundle: 'ash.extensions', key: 'detailFeatures' }, 'Features');
 			let text: string | undefined;
 			if (pkg.source === ExtensionsInputSource.Registry) {
-				text = pkg.details ? describeExtensionCapabilities(pkg.details) : pkg.installation?.capabilities.map(capability => `${capability.kind}: ${capability.id}`).join('\n');
+				const source = pkg.details ?? pkg.installation;
+				text = source && describeExtensionCapabilities(source);
 			} else {
 				const capabilities = [...pkg.capabilities];
 				if (!pkg.backend && pkg.enabled && pkg.plugin?.tools.size && context.target === ExtensionUiTarget.IDE) {

@@ -304,8 +304,8 @@ pub struct McpToolBinding {
 ```
 
 宿主按 [ash-mcp 目录规则](../crates/ash-mcp/README.md) 生成 `mcp_{publisher}_{application}_{action}`。
-例如，`ash/docs` 的 `word` 服务声明 `read_document`，模型通常看到 `mcp_ash_word_read_document`。
-独立处理 DOCX 的 `word-files` 服务通过工具元数据声明 `word` 命名空间，文件读取工具为 `mcp_ash_word_read_file`。
+例如，`ash/docs` 的 `word-live` 服务声明 `read_document`，模型通常看到 `mcp_ash_word_read_document`。
+独立处理 DOCX 的 `word-files` 服务提供 `mcp_ash_word_read_file`。两个服务都在工具元数据中声明 `word` 命名空间。
 名称冲突或过长时宿主追加摘要。调用按当前目录冻结的绑定解析，禁止从别名反推目标。
 收到 list-changed 后仅在下一次安全刷新时切换绑定，旧调用不能被改派给其他工具。
 

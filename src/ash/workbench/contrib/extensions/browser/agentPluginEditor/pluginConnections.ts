@@ -8,6 +8,7 @@ import { ExtensionsInputSource, type ExtensionsInput } from '../../common/extens
 import type { ExtensionDetailSection, ExtensionOverviewWidget } from '../extensionDetails.js';
 import type { ExtensionFeature, ExtensionFeatureContext, ExtensionPackage } from '../extensionFeatures.js';
 import { describeConnectorPackageIssue, describeMcpServerState, getMarketplaceConnectorId, getMarketplaceMcpServerId } from '../extensionsActions.js';
+import { getPluginToolPreviews } from './pluginToolPreview.js';
 import { getRegistryPluginIcon } from './agentPluginItems.js';
 import { type PluginConnector, PluginConnectors } from './pluginConnectors.js';
 import { builtInPluginConnector, marketplacePluginConnectors } from './pluginConnectorSources.js';
@@ -21,21 +22,6 @@ interface LocalPluginConnection {
 
 type LocalConnectionProvider = (accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) => Promise<LocalPluginConnection | undefined>;
 const localConnections = new Map<string, LocalConnectionProvider>();
-
-interface ToolPreview {
-	readonly version: string;
-	readonly connector: string;
-	readonly servers: ReadonlyMap<string, readonly string[]>;
-}
-
-const toolPreviews = new Map<string, ToolPreview[]>();
-
-/** Static release metadata only. Previewing a package must never acquire or run it. */
-export function registerPluginToolPreview(packageId: string, preview: ToolPreview): void {
-	const releases = toolPreviews.get(packageId) ?? [];
-	releases.push(preview);
-	toolPreviews.set(packageId, releases);
-}
 
 /** The provider owns the connector contract and verifies its binding to the installed package. */
 export function registerLocalPluginConnection(capabilityId: string, create: LocalConnectionProvider): void {
@@ -73,10 +59,10 @@ export class PluginConnections {
 			? await this.readPackageConnections(installation, ids, context) : undefined;
 		if (!context.isCurrent()) { return undefined; }
 		if (!ids.length && !live?.section) { return undefined; }
-		const previews = toolPreviews.get(source.package.id);
+		const previews = getPluginToolPreviews(source.package);
 		const cards = ids.map((id): PluginConnector => {
-			const preview = previews?.find(entry => entry.version === source.package.version && entry.connector === id);
-			const names = preview && source.capabilities.flatMap(item => item.kind === 'mcp' ? preview.servers.get(item.id) ?? [] : []);
+			const preview = previews.find(entry => entry.connector === id);
+			const names = preview && source.capabilities.flatMap(item => item.kind === 'mcp' ? preview.servers.get(item.id)?.tools ?? [] : []);
 			const card = live?.cards.get(getMarketplaceConnectorId(source.package.id, id)) ?? {
 				name: ids.length === 1 ? details?.displayName ?? input.summary.displayName : id,
 				icon: getRegistryPluginIcon(source.package.id),

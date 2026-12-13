@@ -1,3 +1,4 @@
+import { getPluginToolPreviews } from './agentPluginEditor/pluginToolPreview.js';
 import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { type IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -9,7 +10,7 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 		const review = await dialogs.confirm({
 			title: localize({ bundle: 'ash.extensions', key: 'uninstallTitle' }, 'Uninstall extension'),
 			message: localize({ bundle: 'ash.extensions', key: 'uninstallMessage' }, 'Uninstall {0} {1}?', installation.package.id, installation.package.version),
-			detail: localize({ bundle: 'ash.extensions', key: 'uninstallReview' }, 'This removes all capabilities in this package:\n{0}\nActive consumers may delay removal.', installation.capabilities.map(capability => `${capability.kind}: ${capability.id}`).join('\n')),
+			detail: localize({ bundle: 'ash.extensions', key: 'uninstallReview' }, 'This removes all capabilities in this package:\n{0}\nActive consumers may delay removal.', describeExtensionCapabilities(installation)),
 			primaryButton: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'),
 		});
 		if (!review.confirmed) { return undefined; }
@@ -43,7 +44,14 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 	return result;
 }
 
-export function describeExtensionCapabilities(details: ExtensionsPackageDetails): string {
-	const notice = details.packageType === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'declarativeOnly' }, 'Installation loads supported themes, syntax and snippets without running scripts. Enable or disable the whole extension in its details. JavaScript execution requires separate authorization.') : '';
-	return [notice, ...details.capabilities.map(capability => `${capability.kind}: ${capability.id}${capability.permissions.length ? '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', capability.permissions.join(', ')) : ''}`)].filter(Boolean).join('\n');
+export function describeExtensionCapabilities(details: ExtensionsPackageDetails | ExtensionsInstalledPackage): string {
+	const previews = getPluginToolPreviews(details.package);
+	const notice = 'packageType' in details && details.packageType === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'declarativeOnly' }, 'Installation loads supported themes, syntax and snippets without running scripts. Enable or disable the whole extension in its details. JavaScript execution requires separate authorization.') : '';
+	const rows = details.capabilities.map(capability => {
+		const label = capability.kind === 'mcp' ? previews.find(entry => entry.servers.has(capability.id))?.servers.get(capability.id)?.label : undefined;
+		const id = `${capability.kind}: ${capability.id}`;
+		const line = label ? `${id} · ${label}` : id;
+		return capability.permissions.length ? line + '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', capability.permissions.join(', ')) : line;
+	});
+	return [notice, ...rows].filter(Boolean).join('\n');
 }

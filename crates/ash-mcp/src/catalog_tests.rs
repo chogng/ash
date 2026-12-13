@@ -48,15 +48,43 @@ fn aliases_use_the_publisher_server_and_action() {
 }
 
 #[test]
-fn file_tools_share_the_application_namespace_only_with_matching_metadata() {
-    let server = McpServerId::new("marketplace:ash.docs@ash:mcp:word-files").unwrap();
-    for (namespace, expected) in [
-        ("word", "mcp_ash_word_read_file"),
-        ("excel", "mcp_ash_word_files_read_file"),
-        ("", "mcp_ash_word_files_read_file"),
+fn companion_tools_share_the_application_namespace_only_with_matching_metadata() {
+    for (service, namespace, remote, expected) in [
+        ("word-files", "word", "read_file", "mcp_ash_word_read_file"),
+        (
+            "word-files",
+            "excel",
+            "read_file",
+            "mcp_ash_word_files_read_file",
+        ),
+        (
+            "word-files",
+            "",
+            "read_file",
+            "mcp_ash_word_files_read_file",
+        ),
+        (
+            "word-live",
+            "word",
+            "read_document",
+            "mcp_ash_word_read_document",
+        ),
+        (
+            "word-live",
+            "excel",
+            "read_document",
+            "mcp_ash_word_live_read_document",
+        ),
+        (
+            "word-live",
+            "",
+            "read_document",
+            "mcp_ash_word_live_read_document",
+        ),
     ] {
+        let server = McpServerId::new(format!("marketplace:ash.docs@ash:mcp:{service}")).unwrap();
         let tool = serde_json::from_value(serde_json::json!({
-            "name":"read_file", "description":"Read a file", "inputSchema":{"type":"object"},
+            "name":remote, "description":"Read content", "inputSchema":{"type":"object"},
             "_meta":{"ash/toolNamespace":namespace}
         }))
         .unwrap();
@@ -64,7 +92,7 @@ fn file_tools_share_the_application_namespace_only_with_matching_metadata() {
             super::project_tool(&server, tool, 1, 1, ash_tools::ToolLoading::Eager).unwrap();
         assert_eq!(projected.definition().name().as_str(), expected);
         assert_eq!(projected.binding().remote().server(), &server);
-        assert_eq!(projected.binding().remote().remote_name(), "read_file");
+        assert_eq!(projected.binding().remote().remote_name(), remote);
     }
 }
 

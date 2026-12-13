@@ -33,7 +33,8 @@ import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.j
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
-import { registerLocalPluginConnection, registerPluginToolPreview } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
+import { registerLocalPluginConnection } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
+import { registerPluginToolPreview } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginToolPreview.js';
 import { CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -42,35 +43,34 @@ import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
 registerLocalPluginConnection(DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction);
-registerPluginToolPreview('ash.docs@ash', {
-	version: '0.7.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
-	servers: new Map([
-		['word-files', ['read_file', 'create_document', 'edit_copy'].map(name => 'mcp_ash_word_' + name)],
-		['word', [
-			'read_document', 'list_comments', 'list_revisions', 'replace_text', 'delete_text',
-			'append_text', 'batch_edit_text', 'format_text', 'set_paragraph_style', 'insert_table',
-			'set_cell', 'add_row', 'add_column', 'delete_row', 'delete_column',
-			'add_comment', 'delete_comment', 'suggest_edit', 'track_changes', 'accept_revision',
-			'reject_revision', 'set_header', 'set_footer', 'insert_image',
-		].map(name => 'mcp_ash_word_' + name)],
-	]),
-});
-registerPluginToolPreview('ash.sheets@ash', {
-	version: '0.2.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
-	servers: new Map([
-		['excel-files', ['read_file', 'create_workbook', 'edit_copy'].map(name => 'mcp_ash_excel_' + name)],
-		['excel', ['read_range', 'set_values', 'set_formula', 'format_range'].map(name => 'mcp_ash_excel_' + name)],
-	]),
-});
-registerPluginToolPreview('ash.slides@ash', {
-	version: '0.2.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
-	servers: new Map([
-		['powerpoint-files', ['read_file', 'create_presentation', 'edit_copy'].map(name => 'mcp_ash_powerpoint_' + name)],
-		['powerpoint', ['read_presentation', 'add_slide', 'add_text_box', 'replace_text', 'format_text'].map(name => 'mcp_ash_powerpoint_' + name)],
-	]),
-});
+function registerOfficeTools(packageId: string, version: string, application: string, files: readonly string[], live: readonly string[]): void {
+	const id = application.toLowerCase();
+	const names = (actions: readonly string[]) => actions.map(action => `mcp_ash_${id}_${action}`);
+	registerPluginToolPreview(packageId, {
+		version, connector: DOCUMENT_PROVIDER_CAPABILITY,
+		servers: new Map([
+			[id + '-files', { label: localize({ bundle: 'ash.docs', key: 'fileEditing' }, '{0} file editing', application), tools: names(files) }],
+			[id + '-live', { label: localize({ bundle: 'ash.docs', key: 'liveEditing' }, '{0} live editing', application), tools: names(live) }],
+		]),
+	});
+}
+
+registerOfficeTools('ash.docs@ash', '0.9.0', 'Word', ['read_file', 'create_document', 'edit_copy'], [
+	'read_document', 'list_comments', 'list_revisions', 'replace_text', 'delete_text',
+	'append_text', 'batch_edit_text', 'format_text', 'set_paragraph_style', 'insert_table',
+	'set_cell', 'add_row', 'add_column', 'delete_row', 'delete_column',
+	'add_comment', 'delete_comment', 'suggest_edit', 'track_changes', 'accept_revision',
+	'reject_revision', 'set_header', 'set_footer', 'insert_image',
+]);
+registerOfficeTools('ash.sheets@ash', '0.4.0', 'Excel', ['read_file', 'create_workbook', 'edit_copy'], [
+	'read_range', 'set_values', 'set_formula', 'set_formulas', 'clear_range', 'format_range',
+]);
+registerOfficeTools('ash.slides@ash', '0.4.0', 'PowerPoint', ['read_file', 'create_presentation', 'edit_copy'], [
+	'read_presentation', 'add_slide', 'add_blank_slide', 'move_slide', 'set_slide_hidden', 'set_background',
+	'add_text_box', 'add_image', 'add_shape', 'move_shape', 'add_table', 'set_table_cell', 'replace_text', 'format_text',
+]);
 registerPluginToolPreview('marketplace.docs@ash', {
-	version: '0.2.0', connector: 'word-app', servers: new Map([['docs', ['docs_read']]]),
+	version: '0.2.0', connector: 'word-app', servers: new Map([['docs', { tools: ['docs_read'] }]]),
 });
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);

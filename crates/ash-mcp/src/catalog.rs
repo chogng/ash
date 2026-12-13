@@ -403,10 +403,11 @@ fn alias_parts<'a>(server: &'a McpServerId, tool: &serde_json::Value) -> (&'a st
         _ => None,
     }
     .map(|(publisher, _)| publisher);
-    // An application can run file processing in a separate runtime. Only a
-    // matching companion may opt into the application's namespace.
+    // File and live services run independently. Both must explicitly opt
+    // into the namespace matching their own application.
     let contribution = contribution
         .strip_suffix("-files")
+        .or_else(|| contribution.strip_suffix("-live"))
         .filter(|app| {
             !app.is_empty()
                 && namespace.starts_with("marketplace:")

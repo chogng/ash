@@ -544,8 +544,13 @@ if (new URL(location.href).searchParams.has('customize')) {
 		],
 	}] : [];
 	const upgradeDocs = new URL(location.href).searchParams.has('upgradeDocs');
+	const docsCapabilities = [
+		{ reference: { id: 'connector:document-provider' }, kind: 'connector' as const, id: 'document-provider', contractVersion: '1', permissions: [], authenticationProvider: null },
+		{ reference: { id: 'mcp:word-files' }, kind: 'mcp' as const, id: 'word-files', contractVersion: '1', permissions: [], authenticationProvider: null },
+		{ reference: { id: 'mcp:word-live' }, kind: 'mcp' as const, id: 'word-live', contractVersion: '1', permissions: [], authenticationProvider: null },
+	];
 	if (upgradeDocs) {
-		summaries.unshift({ id: 'ash.docs@ash', version: '0.7.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
+		summaries.unshift({ id: 'ash.docs@ash', version: '0.9.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
 		installed.push({
 			installationId: 'old-docs', package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
 			summary: { id: 'marketplace.docs@ash', version: '0.2.0', displayName: 'Docs', packageType: 'plugin', description: 'Old Docs' },
@@ -640,7 +645,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
 			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0')
-				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.7.0') ? {
+				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.9.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => builtInProviders(),
@@ -676,14 +681,10 @@ if (new URL(location.href).searchParams.has('customize')) {
 					notifyExtensionsChanged();
 					return result;
 				}
-				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.7.0') throw new Error('Unexpected upgrade');
+				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.9.0') throw new Error('Unexpected upgrade');
 				const result = {
 					installationId: 'new-docs', package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
-					summary: summaries[0], state: 'installed' as const, capabilities: [
-						{ reference: { id: 'connector:document-provider' }, kind: 'connector' as const, id: 'document-provider', contractVersion: '1', permissions: [], authenticationProvider: null },
-						{ reference: { id: 'mcp:word-files' }, kind: 'mcp' as const, id: 'word-files', contractVersion: '1', permissions: [], authenticationProvider: null },
-						{ reference: { id: 'mcp:word' }, kind: 'mcp' as const, id: 'word', contractVersion: '1', permissions: [], authenticationProvider: null },
-					],
+					summary: summaries[0], state: 'installed' as const, capabilities: docsCapabilities,
 				};
 				installed.splice(0, 1, result);
 				notifyExtensionsChanged();
@@ -723,7 +724,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false } }),
 					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
 					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
-					capabilities: [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
+					capabilities: upgradeDocs && packageId === 'ash.docs@ash' ? docsCapabilities : [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},
 		},
 	} };

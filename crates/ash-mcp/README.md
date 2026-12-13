@@ -123,7 +123,7 @@ McpRuntime::call_tool
 
 `discover_server_tools` 是 catalog 的关键 private owner：它限制 page 数、每 server tool 数和序列化
 byte 数，拒绝空或重复的 cursor 与重复的远端工具名。`exposed_name` 生成
-`mcp_{publisher}_{application}_{action}`，例如 `mcp_ash_word_read_document`。默认以服务 ID 作为应用名，没有发布者时使用配置命名空间。Marketplace 的 `<应用>-files` 工具可用 `_meta["ash/toolNamespace"]` 声明相同的应用名，其他值不改变别名。
+`mcp_{publisher}_{application}_{action}`，例如 `mcp_ash_word_read_document`。默认以服务 ID 作为应用名，没有发布者时使用配置命名空间。Marketplace 的 `<应用>-files` 和 `<应用>-live` 工具可用 `_meta["ash/toolNamespace"]` 声明相同的应用名，其他值不改变别名。
 各段只保留小写 ASCII 字母和数字，连续的分隔符合并为一个下划线。
 `McpCatalogSnapshot::new` 在整个目录上检查重名，为同名的每个成员消歧，结果与发现顺序无关。
 仅重名或超过 64 字节时，缩短必要的字段并追加 `__` 和完整服务 ID、NUL、原始工具名的 SHA-256 前 12 位十六进制字符。

@@ -23,7 +23,8 @@ import { ILanguageModelToolsService } from '../../../chat/common/tools/languageM
 import { createTestLanguageModelToolsService } from '../../../chat/test/common/tools/testLanguageModelToolsService.js';
 import type { IMcpServerStatusService } from '../../../../../platform/mcp/common/mcpServerStatusService.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
-import { PluginConnections, registerLocalPluginConnection, registerPluginToolPreview } from '../../browser/agentPluginEditor/pluginConnections.js';
+import { PluginConnections, registerLocalPluginConnection } from '../../browser/agentPluginEditor/pluginConnections.js';
+import { registerPluginToolPreview } from '../../browser/agentPluginEditor/pluginToolPreview.js';
 import { getConnectorActions, getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
 import { builtInPluginRegistry } from '../../browser/agentPluginEditor/builtInPluginRegistry.js';
 import { getBuiltInAgentPlugin } from '../../browser/agentPluginEditor/agentPluginItems.js';
@@ -462,7 +463,7 @@ test('declared connectors keep their order and only exact installed bindings sup
 		]);
 	};
 	registerPluginToolPreview(entry.package.id, {
-		version: entry.package.version, connector: 'test-offline', servers: new Map([['linear', ['search', 'list']]]),
+		version: entry.package.version, connector: 'test-offline', servers: new Map([['linear', { tools: ['search', 'list'] }]]),
 	});
 	const preview = async () => {
 		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, details, enabled: true }, input, {
