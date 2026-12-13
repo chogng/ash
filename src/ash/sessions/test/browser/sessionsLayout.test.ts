@@ -2247,6 +2247,13 @@ suite('sessions browser component', () => {
 				}
 				await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
 				const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
+				if (style === 'flat') {
+					const firstTab = page.locator('[data-part="titlebar"] .ash-tab').first();
+					const scope = header.getByRole('button', { name: 'Changes', exact: true });
+					await expect(firstTab).toBeVisible();
+					await expect(scope).toBeVisible();
+					expect((await scope.boundingBox())!.x).toBeCloseTo((await firstTab.boundingBox())!.x, 0);
+				}
 				const line = await header.evaluate(element => {
 					const paint = getComputedStyle(element, '::after');
 					return {

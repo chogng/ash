@@ -108,6 +108,13 @@
 	);
 }
 
+/* Match the titlebar inset in addition to the 4px shared by the header and tab list. */
+.ash-sessions-window[data-layout-style="flat"]
+	.ash-editor-title-tabs-hosted
+	.ash-editor-header-primary {
+	margin-inline-start: var(--ash-spacing-size20);
+}
+
 .ash-sessions-tool-editor .ash-editor-title-with-group-header::after {
 	content: none;
 }
