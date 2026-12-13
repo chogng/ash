@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let package = found
         .packages
         .iter()
-        .find(|package| package.id == "marketplace.ash-language-fr@ash")
+        .find(|package| package.id == "ash.ash-language-fr@ash")
         .ok_or_else(|| {
             io::Error::other(format!("French localization was not discovered: {found:?}"))
         })?;

@@ -3,8 +3,9 @@
   "ashUiTargets": [
     "ide"
   ],
-  "publisher": "marketplace",
-  "version": "1.0.0",
+  "publisher": "ash",
+  "author": "Ash",
+  "version": "1.0.1",
   "license": "MIT",
   "displayName": "%displayName%",
   "description": "%description%",

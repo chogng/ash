@@ -13,7 +13,7 @@ export const syntaxLanguageDefinitions = [
 			"cmd"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-bat@ash"
+		"editorPackage": "ash.syntax-bat@ash"
 	},
 	{
 		"id": "starlark",
@@ -23,7 +23,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-bazel@ash"
+		"editorPackage": "ash.syntax-bazel@ash"
 	},
 	{
 		"id": "bazelrc",
@@ -33,7 +33,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-bazel@ash"
+		"editorPackage": "ash.syntax-bazel@ash"
 	},
 	{
 		"id": "clojure",
@@ -47,7 +47,7 @@ export const syntaxLanguageDefinitions = [
 			"edn"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-clojure@ash"
+		"editorPackage": "ash.syntax-clojure@ash"
 	},
 	{
 		"id": "coffeescript",
@@ -59,7 +59,7 @@ export const syntaxLanguageDefinitions = [
 			"coffee"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-coffeescript@ash"
+		"editorPackage": "ash.syntax-coffeescript@ash"
 	},
 	{
 		"id": "c",
@@ -69,7 +69,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-cpp@ash"
+		"editorPackage": "ash.syntax-cpp@ash"
 	},
 	{
 		"id": "cpp",
@@ -82,7 +82,7 @@ export const syntaxLanguageDefinitions = [
 			"cxx"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-cpp@ash"
+		"editorPackage": "ash.syntax-cpp@ash"
 	},
 	{
 		"id": "csharp",
@@ -96,7 +96,7 @@ export const syntaxLanguageDefinitions = [
 			"c#"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-csharp@ash"
+		"editorPackage": "ash.syntax-csharp@ash"
 	},
 	{
 		"id": "css",
@@ -106,7 +106,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-css@ash"
+		"editorPackage": "ash.syntax-css@ash"
 	},
 	{
 		"id": "scss",
@@ -116,7 +116,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-css@ash"
+		"editorPackage": "ash.syntax-css@ash"
 	},
 	{
 		"id": "less",
@@ -126,7 +126,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-css@ash"
+		"editorPackage": "ash.syntax-css@ash"
 	},
 	{
 		"id": "dart",
@@ -136,7 +136,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-dart@ash"
+		"editorPackage": "ash.syntax-dart@ash"
 	},
 	{
 		"id": "diff",
@@ -146,7 +146,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-diff@ash"
+		"editorPackage": "ash.syntax-diff@ash"
 	},
 	{
 		"id": "dockerfile",
@@ -159,7 +159,7 @@ export const syntaxLanguageDefinitions = [
 			"containerfile"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-docker@ash"
+		"editorPackage": "ash.syntax-docker@ash"
 	},
 	{
 		"id": "dotenv",
@@ -171,7 +171,7 @@ export const syntaxLanguageDefinitions = [
 			"env"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-dotenv@ash"
+		"editorPackage": "ash.syntax-dotenv@ash"
 	},
 	{
 		"id": "gitcommit",
@@ -183,7 +183,7 @@ export const syntaxLanguageDefinitions = [
 			"commit_editmsg"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-git-base@ash"
+		"editorPackage": "ash.syntax-git-base@ash"
 	},
 	{
 		"id": "gitrebase",
@@ -196,7 +196,7 @@ export const syntaxLanguageDefinitions = [
 			"git-rebase-todo"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-git-base@ash"
+		"editorPackage": "ash.syntax-git-base@ash"
 	},
 	{
 		"id": "gitignore",
@@ -206,7 +206,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-git-base@ash"
+		"editorPackage": "ash.syntax-git-base@ash"
 	},
 	{
 		"id": "go",
@@ -216,7 +216,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-go@ash"
+		"editorPackage": "ash.syntax-go@ash"
 	},
 	{
 		"id": "groovy",
@@ -226,7 +226,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-groovy@ash"
+		"editorPackage": "ash.syntax-groovy@ash"
 	},
 	{
 		"id": "html",
@@ -236,7 +236,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-html@ash"
+		"editorPackage": "ash.syntax-html@ash"
 	},
 	{
 		"id": "ini",
@@ -246,7 +246,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-ini@ash"
+		"editorPackage": "ash.syntax-ini@ash"
 	},
 	{
 		"id": "properties",
@@ -256,7 +256,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-ini@ash"
+		"editorPackage": "ash.syntax-ini@ash"
 	},
 	{
 		"id": "java",
@@ -266,7 +266,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-java@ash"
+		"editorPackage": "ash.syntax-java@ash"
 	},
 	{
 		"id": "javascript",
@@ -278,7 +278,7 @@ export const syntaxLanguageDefinitions = [
 			"js"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-javascript@ash"
+		"editorPackage": "ash.syntax-javascript@ash"
 	},
 	{
 		"id": "javascriptreact",
@@ -291,7 +291,7 @@ export const syntaxLanguageDefinitions = [
 			"jsx"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-javascript@ash"
+		"editorPackage": "ash.syntax-javascript@ash"
 	},
 	{
 		"id": "json",
@@ -301,7 +301,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-json@ash"
+		"editorPackage": "ash.syntax-json@ash"
 	},
 	{
 		"id": "jsonc",
@@ -311,7 +311,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-json@ash"
+		"editorPackage": "ash.syntax-json@ash"
 	},
 	{
 		"id": "jsonl",
@@ -323,7 +323,7 @@ export const syntaxLanguageDefinitions = [
 			"ndjson"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-json@ash"
+		"editorPackage": "ash.syntax-json@ash"
 	},
 	{
 		"id": "snippets",
@@ -333,7 +333,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-json@ash"
+		"editorPackage": "ash.syntax-json@ash"
 	},
 	{
 		"id": "julia",
@@ -343,7 +343,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-julia@ash"
+		"editorPackage": "ash.syntax-julia@ash"
 	},
 	{
 		"id": "log",
@@ -353,7 +353,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-log@ash"
+		"editorPackage": "ash.syntax-log@ash"
 	},
 	{
 		"id": "lua",
@@ -365,7 +365,7 @@ export const syntaxLanguageDefinitions = [
 			"lua"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-lua@ash"
+		"editorPackage": "ash.syntax-lua@ash"
 	},
 	{
 		"id": "makefile",
@@ -377,7 +377,7 @@ export const syntaxLanguageDefinitions = [
 			"make"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-make@ash"
+		"editorPackage": "ash.syntax-make@ash"
 	},
 	{
 		"id": "markdown",
@@ -389,7 +389,7 @@ export const syntaxLanguageDefinitions = [
 			"md"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-markdown-basics@ash"
+		"editorPackage": "ash.syntax-markdown-basics@ash"
 	},
 	{
 		"id": "markdown_inline",
@@ -399,7 +399,7 @@ export const syntaxLanguageDefinitions = [
 			"markdown-inline"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-markdown-basics@ash"
+		"editorPackage": "ash.syntax-markdown-basics@ash"
 	},
 	{
 		"id": "perl",
@@ -409,7 +409,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-perl@ash"
+		"editorPackage": "ash.syntax-perl@ash"
 	},
 	{
 		"id": "php",
@@ -419,7 +419,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-php@ash"
+		"editorPackage": "ash.syntax-php@ash"
 	},
 	{
 		"id": "powershell",
@@ -432,7 +432,7 @@ export const syntaxLanguageDefinitions = [
 			"pwsh"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-powershell@ash"
+		"editorPackage": "ash.syntax-powershell@ash"
 	},
 	{
 		"id": "python",
@@ -444,7 +444,7 @@ export const syntaxLanguageDefinitions = [
 			"py"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-python@ash"
+		"editorPackage": "ash.syntax-python@ash"
 	},
 	{
 		"id": "r",
@@ -454,7 +454,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-r@ash"
+		"editorPackage": "ash.syntax-r@ash"
 	},
 	{
 		"id": "ruby",
@@ -466,7 +466,7 @@ export const syntaxLanguageDefinitions = [
 			"rb"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-ruby@ash"
+		"editorPackage": "ash.syntax-ruby@ash"
 	},
 	{
 		"id": "rust",
@@ -478,7 +478,7 @@ export const syntaxLanguageDefinitions = [
 			"rs"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-rust@ash"
+		"editorPackage": "ash.syntax-rust@ash"
 	},
 	{
 		"id": "shell",
@@ -491,7 +491,7 @@ export const syntaxLanguageDefinitions = [
 			"sh"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-shellscript@ash"
+		"editorPackage": "ash.syntax-shellscript@ash"
 	},
 	{
 		"id": "sql",
@@ -501,7 +501,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-sql@ash"
+		"editorPackage": "ash.syntax-sql@ash"
 	},
 	{
 		"id": "swift",
@@ -511,7 +511,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-swift@ash"
+		"editorPackage": "ash.syntax-swift@ash"
 	},
 	{
 		"id": "toml",
@@ -521,7 +521,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-toml@ash"
+		"editorPackage": "ash.syntax-toml@ash"
 	},
 	{
 		"id": "typescript",
@@ -533,7 +533,7 @@ export const syntaxLanguageDefinitions = [
 			"ts"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-typescript-basics@ash"
+		"editorPackage": "ash.syntax-typescript-basics@ash"
 	},
 	{
 		"id": "typescriptreact",
@@ -545,7 +545,7 @@ export const syntaxLanguageDefinitions = [
 			"tsx"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-typescript-basics@ash"
+		"editorPackage": "ash.syntax-typescript-basics@ash"
 	},
 	{
 		"id": "xml",
@@ -558,7 +558,7 @@ export const syntaxLanguageDefinitions = [
 			"xslt"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-xml@ash"
+		"editorPackage": "ash.syntax-xml@ash"
 	},
 	{
 		"id": "dtd",
@@ -568,7 +568,7 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-xml@ash"
+		"editorPackage": "ash.syntax-xml@ash"
 	},
 	{
 		"id": "dockercompose",
@@ -580,7 +580,7 @@ export const syntaxLanguageDefinitions = [
 			"compose"
 		],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-yaml@ash"
+		"editorPackage": "ash.syntax-yaml@ash"
 	},
 	{
 		"id": "yaml",
@@ -590,6 +590,6 @@ export const syntaxLanguageDefinitions = [
 		],
 		"aliases": [],
 		"editorBundled": false,
-		"editorPackage": "marketplace.syntax-yaml@ash"
+		"editorPackage": "ash.syntax-yaml@ash"
 	}
 ] as const;

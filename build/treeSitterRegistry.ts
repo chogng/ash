@@ -177,7 +177,7 @@ ${languages.map(language => `        SyntaxLanguageDto::${language.variant} => S
 }
 `;
 	const metadata = `${header}
-export const syntaxLanguageDefinitions = ${JSON.stringify(entries.flatMap(({ directory, grammar }) => grammar.languages.map(({ id, editorLanguage, editorIds, aliases }) => ({ id, editorLanguage, editorIds, aliases, editorBundled: editorBundled(grammar), editorPackage: `marketplace.${treeSitterPackageName(directory)}@ash` }))), null, '\t')} as const;
+export const syntaxLanguageDefinitions = ${JSON.stringify(entries.flatMap(({ directory, grammar }) => grammar.languages.map(({ id, editorLanguage, editorIds, aliases }) => ({ id, editorLanguage, editorIds, aliases, editorBundled: editorBundled(grammar), editorPackage: `ash.${treeSitterPackageName(directory)}@ash` }))), null, '\t')} as const;
 `;
 	const imports = new Map<string, string>();
 	const importResource = (specifier: string, suffix: string): string => {

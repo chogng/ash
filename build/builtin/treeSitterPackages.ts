@@ -85,10 +85,10 @@ async function buildTreeSitterPackages(sourceLock: string, languageIndex: string
 			await Promise.all([
 				writeFile(resolve(authorPackage, 'README.md'), readme),
 				writeFile(resolve(authorPackage, 'LICENSE'), licenses.join('\n\n')),
-				writeFile(resolve(authorPackage, 'package.nls.json'), json({ displayName: `${title} Tree-sitter Syntax`, description: `Tree-sitter highlighting, outline and folding for ${title}.` })),
-				writeFile(resolve(authorPackage, 'package.nls.zh-CN.json'), json({ displayName: `${title} Tree-sitter 语法`, description: '提供基于 Tree-sitter 的语法高亮、大纲和折叠。' })),
+				writeFile(resolve(authorPackage, 'package.nls.json'), json({ displayName: `${title} Tree-sitter Syntax`, description: `Tree-sitter highlighting, outline and folding for ${title}.`, overview: 'The bundled parser uses the syntax tree to highlight code, list symbols in the outline and fold code blocks.' })),
+				writeFile(resolve(authorPackage, 'package.nls.zh-CN.json'), json({ displayName: `${title} Tree-sitter 语法`, description: '提供基于 Tree-sitter 的语法高亮、大纲和折叠。', overview: '内置解析器根据语法树高亮代码、在大纲中列出符号并折叠代码块。' })),
 				writeFile(resolve(authorPackage, 'package.json'), json({
-					name, publisher: 'marketplace', version: '1.0.0', license: 'LicenseRef-Ash', ashUiTargets: ['ide'],
+					name, publisher: 'ash', author: 'Ash', version: '1.0.1', license: 'LicenseRef-Ash', ashUiTargets: ['ide'],
 					displayName: '%displayName%', description: '%description%', contributes: { languages: associations, treeSitter },
 				})),
 			]);

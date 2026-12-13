@@ -160,9 +160,9 @@ suite('Workspace extension recommendations', () => {
 	test('Agents do not infer editor recommendations from host tools, project files, background models or IDE history', async () => {
 		const f = fixture([[URI.file('/project/pyproject.toml'), '[project]']], ExtensionUiTarget.Agents);
 		using lifetime = f.lifetime;
-		f.setProductIds(['marketplace.python@ash', 'marketplace.keymap-sublime@ash']);
+		f.setProductIds(['ash.python@ash', 'ash.keymap-sublime@ash']);
 		f.setEnvironment({ platform: 'linux', executables: ['python3'] });
-		f.storage.store('extensionsAssistant/recentRecommendations', JSON.stringify({ 'marketplace.python@ash': Date.now() }), StorageScope.PROFILE, StorageTarget.MACHINE);
+		f.storage.store('extensionsAssistant/recentRecommendations', JSON.stringify({ 'ash.python@ash': Date.now() }), StorageScope.PROFILE, StorageTarget.MACHINE);
 		lifetime.add(f.editorModels.createModel('', f.languages.createById('python'), URI.file('/project/background.py')));
 		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
 		assert.deepEqual(f.queries, []);
@@ -170,11 +170,11 @@ suite('Workspace extension recommendations', () => {
 	});
 
 	test('manifest audiences take precedence over technical capabilities and recommendation identities', async () => {
-		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["marketplace.python@ash"]}']], ExtensionUiTarget.Agents);
+		const f = fixture([[URI.file('/project/.ash/extensions.json'), '{"recommendations":["ash.python@ash"]}']], ExtensionUiTarget.Agents);
 		using lifetime = f.lifetime;
-		f.setPackage('marketplace.python@ash', ['language', 'skill'], [ExtensionUiTarget.IDE]);
+		f.setPackage('ash.python@ash', ['language', 'skill'], [ExtensionUiTarget.IDE]);
 		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
-		f.setPackage('marketplace.python@ash', ['language'], [ExtensionUiTarget.Agents]);
+		f.setPackage('ash.python@ash', ['language'], [ExtensionUiTarget.Agents]);
 		const recommendation = (await f.recommendations.getRecommendations()).recommendations[0]!;
 		assert.deepEqual(recommendation.uiTargets, [ExtensionUiTarget.Agents]);
 		assert.equal(recommendation.context?.source, RecommendationSource.WORKSPACE);
@@ -183,14 +183,14 @@ suite('Workspace extension recommendations', () => {
 	test('an actual Python editor in Agents establishes a shared editing context and closing it retires the prompt', async () => {
 		const f = fixture([], ExtensionUiTarget.Agents); using lifetime = f.lifetime;
 		const resource = URI.file('/project/main.py');
-		f.setProductIds(['marketplace.python@ash']);
-		f.setPackage('marketplace.python@ash', ['language'], [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
-		f.setSearch(async () => [{ id: 'marketplace.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
+		f.setProductIds(['ash.python@ash']);
+		f.setPackage('ash.python@ash', ['language'], [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
+		f.setSearch(async () => [{ id: 'ash.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
 		lifetime.add(f.editorModels.createModel('', f.languages.createById('python'), resource));
 		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
 		f.setVisibleResources([resource]);
 		const python = (await f.recommendations.getRecommendations()).recommendations[0]!;
-		assert.equal(python.extensionId, 'marketplace.python@ash');
+		assert.equal(python.extensionId, 'ash.python@ash');
 		assert.deepEqual(python.uiTargets, [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents]);
 		assert.equal(python.context?.source, RecommendationSource.FILE);
 		f.setVisibleResources([]);
@@ -212,33 +212,33 @@ suite('Workspace extension recommendations', () => {
 
 	test('project evidence takes precedence over a host-tool recommendation for the same package', async () => {
 		const f = fixture([[URI.file('/project/pyproject.toml'), '[project]']]); using lifetime = f.lifetime;
-		f.setProductIds(['marketplace.python@ash']);
+		f.setProductIds(['ash.python@ash']);
 		f.setEnvironment({ platform: 'linux', executables: ['python3'] });
-		f.setSearch(async () => [{ id: 'marketplace.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
+		f.setSearch(async () => [{ id: 'ash.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
 		const python = (await f.recommendations.getRecommendations()).recommendations[0]!;
 		assert.equal(python.reason.reasonId, ExtensionRecommendationReason.WorkspaceConfig);
 		assert.equal(python.context?.source, RecommendationSource.WORKSPACE);
 	});
 	test('product tips stay on demand and share installed and ignored filtering', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
-		f.setProductIds(['marketplace.keymap-sublime@ash', 'marketplace.python@ash']);
+		f.setProductIds(['ash.keymap-sublime@ash', 'ash.python@ash']);
 		f.setEnvironment({ platform: 'linux', executables: ['python3'] });
 		let snapshot = await f.recommendations.getRecommendations();
-		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['marketplace.keymap-sublime@ash', 'marketplace.python@ash']);
+		assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['ash.keymap-sublime@ash', 'ash.python@ash']);
 		assert.equal(snapshot.recommendations.find(item => item.extensionId.includes('python'))?.context, undefined, 'host tools alone do not establish an editing context');
 		assert.equal(snapshot.recommendations.find(item => item.extensionId.includes('keymap'))?.context, undefined, 'keymaps are offered on demand');
-		f.ignored.toggleGlobalIgnoredRecommendation('MARKETPLACE.PYTHON', true);
-		f.setInstalled(['marketplace.keymap-sublime@ash']);
+		f.ignored.toggleGlobalIgnoredRecommendation('ASH.PYTHON', true);
+		f.setInstalled(['ash.keymap-sublime@ash']);
 		assert.deepEqual((await f.recommendations.getRecommendations()).recommendations, []);
 	});
 
 	test('host tools stay quiet across workspace changes and service recreation while Python files still prompt', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
-		f.setProductIds(['marketplace.python@ash', 'marketplace.typescript@ash', 'marketplace.go@ash']);
+		f.setProductIds(['ash.python@ash', 'ash.typescript@ash', 'ash.go@ash']);
 		f.setEnvironment({ platform: 'linux', executables: ['python3', 'node', 'go'] });
 		const assertOnDemand = async (service: ExtensionRecommendationsService): Promise<void> => {
 			const snapshot = await service.getRecommendations();
-			assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['marketplace.go@ash', 'marketplace.python@ash'], 'Node availability must not recommend the bundled TypeScript assets');
+			assert.deepEqual(snapshot.recommendations.map(item => item.extensionId).sort(), ['ash.go@ash', 'ash.python@ash'], 'Node availability must not recommend the bundled TypeScript assets');
 			assert.ok(snapshot.recommendations.every(item => !item.context));
 			assert.ok(snapshot.recommendations.every(item => item.reason.reasonId === ExtensionRecommendationReason.Executable));
 		};
@@ -246,9 +246,9 @@ suite('Workspace extension recommendations', () => {
 		f.workspace.updateWorkspace({ id: 'other', folders: [{ id: 'other', name: 'Other', uri: URI.file('/other'), index: 0 }] });
 		await assertOnDemand(f.recommendations);
 		await assertOnDemand(lifetime.add(f.services.createInstance(ExtensionRecommendationsService, ExtensionUiTarget.IDE)));
-		f.setSearch(async () => [{ id: 'marketplace.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
+		f.setSearch(async () => [{ id: 'ash.python@ash', version: '1', packageType: 'language', displayName: 'Python', description: '', uiTargets: [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] }]);
 		const model = lifetime.add(f.editorModels.createModel('', f.languages.createById('python'), URI.file('/other/main.py')));
-		const python = (await f.recommendations.getRecommendations()).recommendations.find(item => item.extensionId === 'marketplace.python@ash')!;
+		const python = (await f.recommendations.getRecommendations()).recommendations.find(item => item.extensionId === 'ash.python@ash')!;
 		assert.equal(python.context?.source, RecommendationSource.FILE);
 		assert.equal(python.context?.name, 'Python');
 		model.dispose();
@@ -257,17 +257,17 @@ suite('Workspace extension recommendations', () => {
 
 	test('remote authority changes refresh remote tips and keep executable suggestions quiet', async () => {
 		const f = fixture(); using lifetime = f.lifetime;
-		f.setProductIds(['marketplace.remote-workspace@ash', 'marketplace.python@ash']);
+		f.setProductIds(['ash.remote-workspace@ash', 'ash.python@ash']);
 		f.setEnvironment({ platform: 'linux', executables: ['python'] });
 		assert.equal((await f.recommendations.getRecommendations()).recommendations.length, 1);
 		f.setConnection({ kind: 'ssh', generation: 2 } as NonNullable<IAppServerRemoteAgentService['connection']>);
 		const snapshot = await f.recommendations.getRecommendations();
-		assert.ok(snapshot.recommendations.some(item => item.extensionId === 'marketplace.remote-workspace@ash'));
+		assert.ok(snapshot.recommendations.some(item => item.extensionId === 'ash.remote-workspace@ash'));
 		const python = snapshot.recommendations.find(item => item.extensionId.includes('python'))!;
 		assert.equal(python.reason.reasonId, ExtensionRecommendationReason.Executable);
 		assert.equal(python.context, undefined, 'remote tool discovery cannot create a local installation prompt');
 		f.setConnection(undefined);
-		assert.ok(!(await f.recommendations.getRecommendations()).recommendations.some(item => item.extensionId === 'marketplace.remote-workspace@ash'));
+		assert.ok(!(await f.recommendations.getRecommendations()).recommendations.some(item => item.extensionId === 'ash.remote-workspace@ash'));
 	});
 
 	test('merges Ash JSONC and multi-root workspace declarations, normalizes IDs and applies exclusions', async () => {

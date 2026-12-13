@@ -34,13 +34,13 @@
   ],
   "executables": [
     {
-      "id": "marketplace.python@ash",
+      "id": "ash.python@ash",
       "name": "Python",
       "executables": ["python3", "python"],
       "important": true
     },
     {
-      "id": "marketplace.go@ash",
+      "id": "ash.go@ash",
       "name": "Go",
       "executables": ["go"],
       "important": true
@@ -52,12 +52,10 @@
       "important": false
     }
   ],
-  "keymaps": [
-    { "id": "marketplace.keymap-sublime@ash", "name": "Sublime Text" }
-  ],
-  "remote": [{ "id": "marketplace.remote-workspace@ash", "name": "SSH" }],
+  "keymaps": [{ "id": "ash.keymap-sublime@ash", "name": "Sublime Text" }],
+  "remote": [{ "id": "ash.remote-workspace@ash", "name": "SSH" }],
   "web": [
-    { "id": "marketplace.markdown@ash", "name": "Markdown" },
-    { "id": "marketplace.aurora-theme@ash", "name": "Aurora" }
+    { "id": "ash.markdown@ash", "name": "Markdown" },
+    { "id": "ash.aurora-theme@ash", "name": "Aurora" }
   ]
 }

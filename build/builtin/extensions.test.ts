@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { readExtensionUiTargets } from './extensionManifest.ts';
 
-test('every shipped extension explicitly declares its product windows', async () => {
+test('shipped extensions declare their product windows and Ash packages credit their developer', async () => {
 	const root = resolve(import.meta.dirname, '../../extensions');
 	for (const entry of await readdir(root, { withFileTypes: true })) {
 		if (!entry.isDirectory() || entry.name === 'node_modules') { continue; }
@@ -17,6 +17,10 @@ test('every shipped extension explicitly declares its product windows', async ()
 		if (text === undefined) { continue; }
 		const manifest = JSON.parse(text);
 		assert.ok(readExtensionUiTargets(manifest.ashUiTargets), `${entry.name} must declare ashUiTargets`);
+		if (manifest.publisher === 'ash') {
+			// The Rust extension carries the upstream project's own attribution.
+			assert.equal(manifest.author, entry.name === 'rust' ? 'The Rust Programming Language' : 'Ash', entry.name);
+		}
 	}
 });
 

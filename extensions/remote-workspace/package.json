@@ -4,7 +4,8 @@
     "ide"
   ],
   "publisher": "ash",
-  "version": "1.0.0",
+  "author": "Ash",
+  "version": "1.0.2",
   "displayName": "%displayName%",
   "description": "%description%",
   "engines": {

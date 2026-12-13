@@ -48,6 +48,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toHaveCount(0);
 	const info = root.getByRole('complementary', { name: '其他信息' });
 	await expect(info.getByText('许可证', { exact: true })).toHaveCount(0);
+	await expect(info.getByRole('term').filter({ hasText: /^开发者$/ })).toBeVisible();
 	await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
 	await expect(info.getByText('ash.docs', { exact: true })).toBeVisible();
 	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();

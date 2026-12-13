@@ -13,7 +13,7 @@ const test = base.extend({
 		await writeFile(join(testWorkspace.directory, 'ssh_config'), 'Host example\n    HostName example.test\n');
 		if (liveCatalog) { await use(undefined); return; }
 		if (!distribution || !trustedRoot) { throw new Error('Provide a signed distribution with the keymap, remote-workspace and product recommendation packages.'); }
-		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'product-registry'), distribution, trustedRoot, 'marketplace.keymap-sublime@ash', ['ash', 'marketplace']);
+		const registry = await SignedExtensionRegistry.createEditor(join(testWorkspace.directory, 'product-registry'), distribution, trustedRoot, 'ash.keymap-sublime@ash', ['ash', 'marketplace']);
 		try { await use(registry); } finally { await registry.close(); }
 	},
 });
@@ -31,6 +31,8 @@ test('Tool and keymap discovery installs a real optional keymap and cleans up it
 	const keymap = recommended.getByRole('option').filter({ hasText: 'Sublime Text' });
 	await expect(keymap).toBeVisible(); await keymap.click();
 	const details = page.locator('.ash-extension-editor');
+	await expect(details.locator('.extension-detail-attribution .extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
+	await expect(details.getByRole('complementary').getByText('ash.keymap-sublime', { exact: true })).toBeVisible();
 	await workbench.dialogs.confirm(application, 'Install', 'Install', () => details.getByRole('button', { name: 'Install', exact: true }).click());
 	await expect(details.getByRole('switch', { name: 'Enable extension', exact: true })).toBeChecked();
 	await workbench.quickaccess.runCommand('workbench.action.files.newUntitledFile');
@@ -41,7 +43,7 @@ test('Tool and keymap discovery installs a real optional keymap and cleans up it
 	await workbench.quickaccess.runCommand('ash.extensions.showRecommendedKeymaps');
 	await expect(recommended.getByRole('option')).toHaveCount(0);
 	await workbench.quickaccess.runCommand('ash.extensions.showInstalled');
-	await page.locator('[data-package-id="marketplace.keymap-sublime@ash"]').click();
+	await page.locator('[data-package-id="ash.keymap-sublime@ash"]').click();
 	await workbench.dialogs.confirm(application, 'Uninstall extension', 'Uninstall', () => details.getByRole('button', { name: 'Uninstall', exact: true }).click());
 	await expect(details.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
 	await workbench.quickaccess.runCommand('ash.extensions.showRecommendedKeymaps');
@@ -58,7 +60,7 @@ test('The optional Remote package registers SSH configuration and snippets throu
 	await workbench.quickaccess.runCommand('ash.extensions.open');
 	const search = page.locator('.ash-extensions-view-container').getByRole('searchbox');
 	await search.fill('SSH Configuration'); await search.press('Enter');
-	await workbench.dialogs.confirm(application, 'Install', 'Install', () => page.locator('[data-package-id="marketplace.remote-workspace@ash"]').getByRole('button', { name: 'Install', exact: true }).click());
+	await workbench.dialogs.confirm(application, 'Install', 'Install', () => page.locator('[data-package-id="ash.remote-workspace@ash"]').getByRole('button', { name: 'Install', exact: true }).click());
 	await page.locator('[data-part="activitybar"]').getByRole('tab', { name: /^Explorer/u }).click();
 	await page.locator('.ash-explorer').getByRole('treeitem', { name: 'ssh_config', exact: true }).dblclick();
 	const editor = workbench.editors.groupAt(0).editor;
@@ -73,7 +75,7 @@ test('The optional Remote package registers SSH configuration and snippets throu
 	await editor.waitForEditorContents(text => text.includes('HostName example.com') && text.includes('IdentityFile'));
 	await page.screenshot({ path: testInfo.outputPath('ssh-configuration-snippet.png') });
 	await workbench.quickaccess.runCommand('ash.extensions.showInstalled');
-	await page.locator('[data-package-id="marketplace.remote-workspace@ash"]').click();
+	await page.locator('[data-package-id="ash.remote-workspace@ash"]').click();
 	await workbench.dialogs.confirm(application, 'Uninstall extension', 'Uninstall', () => page.locator('.ash-extension-editor').getByRole('button', { name: 'Uninstall', exact: true }).click());
 	await expect(page.locator('.ash-extension-editor').getByRole('button', { name: 'Install', exact: true })).toBeVisible();
 	await page.locator('[data-part="activitybar"]').getByRole('tab', { name: /^Explorer/u }).click();

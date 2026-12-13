@@ -424,6 +424,7 @@ suite('Customize page', () => {
 			await root.getByRole('button', { name: 'code-review', exact: true }).click();
 			const info = root.locator('.extension-detail-info');
 			const developer = info.locator('.extension-info-developer');
+			await expect(info.locator('dt').first()).toHaveText(chinese ? '开发者' : 'Developer');
 			await expect(developer.locator(':scope > span')).toHaveText(['Ash', chinese ? '已验证' : 'Verified']);
 			await expect(developer.locator('.extension-info-verified [data-ash-icon-id="verified"]')).toBeVisible();
 			await expect(info.locator('dd').nth(1)).toHaveText('ash.code-review');
@@ -563,6 +564,7 @@ suite('Customize page', () => {
 		await customizeNavigation(page).getByRole('treeitem', { name: 'fixture.package-0', exact: true }).click();
 		const section = page.locator('.ash-customize .extension-plugin-connectors');
 		await expect(section.getByRole('heading', { name: '连接器', exact: true })).toBeVisible();
+		await expect(page.locator('.ash-customize .extension-detail-status')).toBeHidden();
 		await expect(section.locator('dt')).toHaveText(['MCP URL', '登录']);
 		const toggle = section.getByRole('button', { name: 'Team library 连接器详情' });
 		await toggle.press('Enter');

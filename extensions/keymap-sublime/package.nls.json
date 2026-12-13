@@ -1,4 +1,5 @@
 {
   "displayName": "Sublime Text Keymap",
-  "description": "Familiar Sublime Text shortcuts for selections, multiple cursors and line editing."
+  "description": "Familiar Sublime Text shortcuts for selections, multiple cursors and line editing.",
+  "overview": "Use Sublime Text shortcuts to select the next match, add cursors and duplicate lines in the editor."
 }

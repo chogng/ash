@@ -24,6 +24,19 @@ export async function buildDeclarativePackage(source: string, output: string, la
 		}
 	}
 	const messages = JSON.parse(await readFile(resolve(source, 'package.nls.json'), 'utf8'));
+	const description = messages[manifest.description?.slice(1, -1)] ?? manifest.description;
+	let listing;
+	if (manifest.publisher === 'ash') {
+		const zh = JSON.parse(await readFile(resolve(source, 'package.nls.zh-CN.json'), 'utf8'));
+		if (manifest.author !== 'Ash' || ![description, messages.overview, zh.description, zh.overview].every(value => typeof value === 'string' && value.trim())) {
+			throw new Error('Ash submissions require author Ash and localized descriptions and overviews');
+		}
+		listing = {
+			developer: manifest.author,
+			description: { en: description, 'zh-CN': zh.description },
+			overview: { en: messages.overview, 'zh-CN': zh.overview },
+		};
+	}
 	try { await lstat(output); throw new Error('Refusing to replace an existing package'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; } }
 	const staging = `${output}.partial-${crypto.randomUUID()}`;
 	try {
@@ -47,8 +60,8 @@ export async function buildDeclarativePackage(source: string, output: string, la
 		const catalog = {
 			schemaVersion: 2, packageType: kind, source: 'official', id: `${manifest.publisher}/${manifest.name}`, version: manifest.version,
 			displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName,
-			description: messages[manifest.description?.slice(1, -1)] ?? manifest.description,
-			license: manifest.license === 'MIT' ? 'MIT' : 'LicenseRef-Ash', uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities: [{ kind: 'asset', id: `${kind}-resources`, path: kind }],
+			...(listing ?? { description }),
+			uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities: [{ kind: 'asset', id: `${kind}-resources`, path: kind }],
 			...(languages.length ? { languages: languages.map((language: { id: string; aliases?: string[]; extensions?: string[]; }) => ({ id: language.id, displayName: languageDisplayNames?.get(language.id) ?? language.aliases?.[0] ?? language.id, aliases: language.aliases ?? [], fileExtensions: language.extensions ?? [] })) } : {}),
 		};
 		await writeFile(resolve(staging, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');

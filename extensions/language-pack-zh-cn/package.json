@@ -5,6 +5,7 @@
     "agents"
   ],
   "publisher": "ash",
+  "author": "Ash",
   "version": "1.0.0",
   "displayName": "简体中文语言包",
   "description": "Chinese (Simplified) display language for Ash.",

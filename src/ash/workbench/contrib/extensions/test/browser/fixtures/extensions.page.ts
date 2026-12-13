@@ -338,8 +338,8 @@ const api: IExtensionManagementApi = {
 	get: async params => {
 		requests.push(['get', params]);
 		if (offline) { throw new Error('Catalog unavailable'); }
-		if (new URLSearchParams(location.search).has('productTips') && ['marketplace.keymap-sublime@ash', 'marketplace.markdown@ash', 'marketplace.aurora-theme@ash', 'marketplace.python@ash'].includes(params.packageId)) {
-			return { ...packageDetails, uiTargets: params.packageId === 'marketplace.aurora-theme@ash' ? [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] : [ExtensionUiTarget.IDE], packageType: 'editor', package: { ...packageDetails.package, id: params.packageId }, displayName: params.packageId };
+		if (new URLSearchParams(location.search).has('productTips') && ['ash.keymap-sublime@ash', 'ash.markdown@ash', 'ash.aurora-theme@ash', 'ash.python@ash'].includes(params.packageId)) {
+			return { ...packageDetails, uiTargets: params.packageId === 'ash.aurora-theme@ash' ? [ExtensionUiTarget.IDE, ExtensionUiTarget.Agents] : [ExtensionUiTarget.IDE], packageType: 'editor', package: { ...packageDetails.package, id: params.packageId }, displayName: params.packageId };
 		}
 		const catalog = sources.filter(source => source.enabled).flatMap(source => [
 			...discoveryPackages(source.id, 'skill'), ...discoveryPackages(source.id, 'mcp'),

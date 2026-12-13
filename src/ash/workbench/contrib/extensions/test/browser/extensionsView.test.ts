@@ -1112,10 +1112,10 @@ suite('extensions browser component', () => {
 			const docs = recommended.getByRole('option').filter({ hasText: 'Docs MCP' });
 			await expect(docs.locator('.extension-metadata')).toHaveText('catalog/docs@ash');
 			await expect(recommended).not.toContainText('publisher.sample@ash');
-			await expect(recommended).not.toContainText('marketplace.python@ash');
-			await expect(recommended).not.toContainText('marketplace.keymap-sublime@ash');
-			await expect(recommended).not.toContainText('marketplace.markdown@ash');
-			await expect(recommended.getByRole('option').filter({ hasText: 'marketplace.aurora-theme@ash' }).locator('.extension-metadata')).toHaveText('marketplace.aurora-theme@ash');
+			await expect(recommended).not.toContainText('ash.python@ash');
+			await expect(recommended).not.toContainText('ash.keymap-sublime@ash');
+			await expect(recommended).not.toContainText('ash.markdown@ash');
+			await expect(recommended.getByRole('option').filter({ hasText: 'ash.aurora-theme@ash' }).locator('.extension-metadata')).toHaveText('ash.aurora-theme@ash');
 			await docs.click();
 			await expect(page.locator('.ash-extension-editor .extension-info-section dd').getByText('Agent', { exact: true })).toBeVisible();
 			// Recommendation audience does not restrict installation or opening package details.
@@ -1135,12 +1135,12 @@ suite('extensions browser component', () => {
 			await page.goto(`/extensions.html?productTips&locale=${locale}`);
 			await page.evaluate(() => window.ashExtensionsIntegration.open({ query: '@recommended' }));
 			const recommended = page.locator('[data-view-id="ash.extensions.recommended"]');
-			await expect(recommended.getByRole('option').filter({ hasText: 'marketplace.markdown@ash' })).toContainText(locale === 'zh-CN' ? '为浏览器中的 Ash 推荐' : 'Recommended for Ash in a browser');
-			await expect(recommended.getByRole('option').filter({ hasText: 'marketplace.python@ash' })).toContainText(locale === 'zh-CN' ? '此主机可使用 Python' : 'Python is available on this host');
-			await expect(recommended.getByRole('option').filter({ hasText: 'marketplace.python@ash' }).locator('.extension-metadata')).toHaveText('marketplace.python@ash');
+			await expect(recommended.getByRole('option').filter({ hasText: 'ash.markdown@ash' })).toContainText(locale === 'zh-CN' ? '为浏览器中的 Ash 推荐' : 'Recommended for Ash in a browser');
+			await expect(recommended.getByRole('option').filter({ hasText: 'ash.python@ash' })).toContainText(locale === 'zh-CN' ? '此主机可使用 Python' : 'Python is available on this host');
+			await expect(recommended.getByRole('option').filter({ hasText: 'ash.python@ash' }).locator('.extension-metadata')).toHaveText('ash.python@ash');
 			await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.showRecommendedKeymaps'));
 			await expect(recommended.getByRole('option')).toHaveCount(1);
-			await expect(recommended.getByRole('option')).toContainText('marketplace.keymap-sublime@ash');
+			await expect(recommended.getByRole('option')).toContainText('ash.keymap-sublime@ash');
 		});
 	}
 

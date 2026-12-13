@@ -4,6 +4,7 @@
     "ide"
   ],
   "publisher": "ash",
+  "author": "Ash",
   "version": "1.0.0",
   "displayName": "Go Language Support",
   "contributes": {

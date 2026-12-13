@@ -1,4 +1,5 @@
 {
   "displayName": "远程工作区配置",
-  "description": "为远程工作区提供 SSH 配置语法、注释、括号和主机配置片段。"
+  "description": "为远程工作区提供 SSH 配置语法、注释、括号和主机配置片段。",
+  "overview": "打开 SSH 配置文件，输入 ssh-host 即可插入包含主机名和密钥文件路径的主机配置。"
 }

@@ -1,4 +1,5 @@
 {
   "displayName": "Remote Workspace Configuration",
-  "description": "SSH configuration syntax, comments, brackets and host snippets for remote workspaces."
+  "description": "SSH configuration syntax, comments, brackets and host snippets for remote workspaces.",
+  "overview": "Open an SSH configuration file and type ssh-host to insert a host entry with a host name and identity file."
 }

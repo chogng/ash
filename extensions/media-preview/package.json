@@ -5,6 +5,7 @@
     "agents"
   ],
   "publisher": "ash",
+  "author": "Ash",
   "version": "1.0.0",
   "displayName": "%displayName%",
   "engines": {

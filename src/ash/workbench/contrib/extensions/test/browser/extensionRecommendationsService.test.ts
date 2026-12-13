@@ -13,7 +13,7 @@ test('recommendations index open language support once and keep it scoped to eac
 	let providerChecks = 0;
 	const searches: string[] = [];
 	const lookups: string[] = [];
-	const syntaxPackage = 'marketplace.syntax-typescript-basics@ash';
+	const syntaxPackage = 'ash.syntax-typescript-basics@ash';
 	const models = Array.from({ length: count }, (_, index) => ({ uri: URI.file(`/workspace/file-${index}.ts`), getLanguageId: () => 'typescript', tokenization: { syntaxTree: undefined } }));
 	const modelEvents = { onModelAdded: Event.None, onModelRemoved: Event.None, onModelLanguageChanged: Event.None };
 	const editorModels = { ...modelEvents, getModels: () => { modelReads++; return models; } };

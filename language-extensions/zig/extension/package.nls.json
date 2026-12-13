@@ -1,4 +1,5 @@
 {
   "displayName": "Zig Language Support",
-  "description": "Tree-sitter highlighting, folding, and outline for Zig files."
+  "description": "Tree-sitter highlighting, folding, and outline for Zig files.",
+  "overview": "Open a .zig file to browse its outline and fold code blocks using the bundled Zig parser."
 }

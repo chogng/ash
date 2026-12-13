@@ -1,4 +1,5 @@
 {
   "displayName": "Zig 语言支持",
-  "description": "为 Zig 文件提供基于 Tree-sitter 的语法高亮、折叠和大纲。"
+  "description": "为 Zig 文件提供基于 Tree-sitter 的语法高亮、折叠和大纲。",
+  "overview": "打开 .zig 文件后，可通过内置的 Zig 解析器浏览大纲和折叠代码块。"
 }

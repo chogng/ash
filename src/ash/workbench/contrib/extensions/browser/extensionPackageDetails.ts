@@ -281,7 +281,7 @@ class PackageDetailsProviders {
 		}
 		const status = installation?.state === 'pendingRemoval'
 			? localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending')
-			: hasInstalled ? localize({ bundle: 'ash.extensions', key: 'installed' }, 'Installed · activation is separate') : '';
+			: '';
 		context.update({
 			title: details?.displayName ?? input.summary.displayName, description, overview: details?.overview,
 			metadata: releaseMetadata(facts),
@@ -296,7 +296,7 @@ class PackageDetailsProviders {
 			enabled = policy?.enabled !== false;
 			if (policy) {
 				context.update({
-					status: '', enablement: {
+					enablement: {
 						...this.switchEnablement(policy.enabled),
 						change: async checked => {
 							using target = new ExtensionsInput(input.summary, installation.installationId);

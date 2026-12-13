@@ -15,6 +15,9 @@ for (const [name, kind] of [['keymap-sublime', 'editor'], ['remote-workspace', '
 			await buildDeclarativePackage(resolve(import.meta.dirname, '../../extensions', name!), output);
 			const catalog = JSON.parse(await readFile(resolve(output, 'catalog.json'), 'utf8'));
 			assert.equal(catalog.packageType, kind);
+			assert.equal(catalog.developer, 'Ash');
+			assert.ok(catalog.description['zh-CN'] && catalog.overview['zh-CN']);
+			assert.ok(!('license' in catalog));
 			assert.deepEqual(catalog.uiTargets, ['ide']);
 			assert.equal(catalog.id, `ash/${name}`);
 			assert.deepEqual(catalog.capabilities, [{ kind: 'asset', id: `${kind}-resources`, path: kind }]);
@@ -35,7 +38,7 @@ test('A Zig registry submission includes its declared parser and queries under t
 		const output = resolve(directory, 'submission');
 		await buildDeclarativePackage(source, output);
 		const catalog = JSON.parse(await readFile(resolve(output, 'catalog.json'), 'utf8'));
-		assert.deepEqual([catalog.id, catalog.packageType, catalog.license], ['marketplace/zig', 'language', 'MIT']);
+		assert.deepEqual([catalog.id, catalog.packageType, catalog.developer], ['ash/zig', 'language', 'Ash']);
 		const payload = resolve(output, 'package/language');
 		const manifest = JSON.parse(await readFile(resolve(payload, 'package.json'), 'utf8'));
 		const { wasm, highlights, tags, folds } = manifest.contributes.treeSitter[0];

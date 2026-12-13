@@ -1,4 +1,5 @@
 {
   "displayName": "Sublime Text 键位方案",
-  "description": "为选区、多光标和行编辑提供熟悉的 Sublime Text 快捷键。"
+  "description": "为选区、多光标和行编辑提供熟悉的 Sublime Text 快捷键。",
+  "overview": "在编辑器中使用 Sublime Text 快捷键选择下一个匹配项、添加光标和复制整行。"
 }

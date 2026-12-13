@@ -1,8 +1,10 @@
 use std::env;
 use std::error::Error;
 use std::io;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ash_core_plugins::CapabilityKind;
 use ash_core_plugins::ExtensionPackageManager;
@@ -10,8 +12,36 @@ use ash_core_plugins::ExtensionPackageService;
 use ash_core_plugins::ExtensionsRemoteClient;
 use ash_core_plugins::GetPackageRequest;
 use ash_core_plugins::InstallPackageRequest;
+use ash_core_plugins::McpInterpreter;
 use ash_core_plugins::RemoteExtensionsConfig;
+use ash_core_plugins::RuntimeKind;
 use ash_core_plugins::SearchPackagesRequest;
+use ash_http_client::OutboundNetworkPolicy;
+use ash_http_client::ReqwestHttpClient;
+use ash_http_client::Timeout;
+use ash_http_client::TransportTimeouts;
+use ash_package_store::tools;
+
+// The standalone example has no desktop bundle. Provision only missing tools
+// in its own profile, keeping resolution local and respecting disabled tools.
+fn prepare_interpreter(home: &Path, name: &str) -> Result<tools::Tool, Box<dyn Error>> {
+    let tool = tools::Tool::for_host(home, name)
+        .ok_or_else(|| io::Error::other(format!("unsupported managed runtime: {name}")))?;
+    if tool.status(false).state == tools::State::Missing {
+        let network = tool.download_network(
+            OutboundNetworkPolicy::default(),
+            TransportTimeouts::new(
+                Timeout::After(Duration::from_secs(30)),
+                Timeout::Disabled,
+                Timeout::Disabled,
+                Timeout::After(Duration::from_secs(300)),
+            ),
+        )?;
+        tool.reinstall(&ReqwestHttpClient::with_network(network)?)?;
+    }
+    tools::resolve(home, name)?;
+    Ok(tool)
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments = env::args_os()
@@ -42,6 +72,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         registry as Arc<dyn ash_core_plugins::ExtensionSource>,
     )])?;
     let manager = ExtensionPackageManager::open(state_root.join("manager"), providers)?;
+    let home = state_root.canonicalize()?;
+    let python = prepare_interpreter(&home, "python")?;
+    let node = prepare_interpreter(&home, "node")?;
+    let manager = manager.with_mcp_interpreters(move |kind| {
+        let (name, tool) = match kind {
+            RuntimeKind::Python => ("python", &python),
+            RuntimeKind::Node => ("node", &node),
+        };
+        let interpreter = tools::resolve(&home, name).ok()?;
+        Some(McpInterpreter {
+            path: interpreter.path,
+            version: tool.release().version.clone(),
+            lease: Box::new(interpreter.lease),
+        })
+    });
     for (package_type, package_id) in [
         ("plugin", "ash/github"),
         ("plugin", "ash/docs"),
@@ -56,9 +101,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("skill", "ash/playwright-interactive"),
         ("skill", "ash/plugin-starter"),
         ("skill", "ash/xai-cloudflare-workers"),
-        ("language", "marketplace/css"),
+        ("language", "ash/css"),
         ("mcp", "marketplace/playwright-mcp"),
-        ("theme", "marketplace/aurora-theme"),
+        ("theme", "ash/aurora-theme"),
     ] {
         let source_id = format!("{}@local", package_id.replace('/', "."));
         let search = manager.search(SearchPackagesRequest {
@@ -77,7 +122,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     format!("{package_id} package was not found"),
                 )
             })?;
-        if matches!(package_type, "plugin" | "skill") {
+        if package_id.starts_with("ash/") {
             let details = manager.get(GetPackageRequest {
                 package_id: package.id.clone(),
                 version: Some(package.version.clone()),
@@ -173,7 +218,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let css_server = executable_sources
         .iter()
-        .find(|source| source.package().id == "marketplace.css@local")
+        .find(|source| source.package().id == "ash.css@local")
         .ok_or_else(|| io::Error::other("CSS executable capability was not projected"))?;
     if css_server.language_ids() != ["css", "less", "scss"] {
         return Err(io::Error::other("CSS executable lost its signed language route").into());

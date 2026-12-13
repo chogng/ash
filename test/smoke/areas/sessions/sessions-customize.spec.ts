@@ -410,7 +410,7 @@ test.describe('Built-in Agent plugins', () => {
 		const detail = page.locator('.ash-customize-resource-details');
 		const info = detail.getByRole('complementary');
 		await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
-		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '更新日期', '来源', '兼容性']);
+		await expect(info.locator('dt')).toHaveText(['开发者', '标识符', '版本', '更新日期', '来源', '兼容性']);
 		await expect(info.locator('dd').nth(1)).toHaveText('ash.create-instructions');
 		await expect(info.getByText('内置', { exact: true })).toBeVisible();
 		await expect(detail.getByRole('switch', { name: '启用技能' })).toBeChecked();
@@ -470,7 +470,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
 		await expect(info).toContainText('ash.github');
-		await expect(info.locator('dt')).toHaveText(['开发方', '标识符', '版本', '适用窗口', '更新日期', '来源']);
+		await expect(info.locator('dt')).toHaveText(['开发者', '标识符', '版本', '适用窗口', '更新日期', '来源']);
 		const developer = info.locator('.extension-info-developer');
 		await expect(developer.locator(':scope > span')).toHaveText(['Ash', '已验证']);
 		const verified = developer.locator('.extension-info-verified');
