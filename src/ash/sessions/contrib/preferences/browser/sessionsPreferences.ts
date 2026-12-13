@@ -816,6 +816,23 @@ export class SessionsPreferences extends Disposable {
 		const defaults = new DefaultSettings();
 		const colors = defaults.get(ThemeConfigurationSettings.colorCustomizations);
 		if (colors.valueType !== 'stringMap') throw new TypeError('Color customizations must be a string map');
+		const chatTitle = localize('sessions.settings.chat', 'Chat');
+		const generalGroups: readonly ISettingsGroup[] = [{
+			id: 'chat',
+			title: chatTitle,
+			description: '',
+			settings: [
+				defaults.get(ChatConfiguration.TipsEnabled),
+				defaults.get(ChatConfiguration.AutoFollowReplies),
+				defaults.get(ChatConfiguration.ShowAgentReplyTimestamps),
+				defaults.get(PROMPT_TIMELINE_DISPLAY_SETTING),
+			],
+		}, {
+			id: 'editor',
+			title: localize({ bundle: 'ash.settings', key: 'groups.editor.label' }, 'Editor'),
+			description: '',
+			settings: [SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP].map(id => defaults.get(id)),
+		}];
 		const appearanceGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',
 			title: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
@@ -824,6 +841,12 @@ export class SessionsPreferences extends Disposable {
 				defaults.get(SessionsConfiguration.layoutStyle),
 				defaults.get(SessionsConfiguration.activityBarLocation),
 				defaults.get(SessionsConfiguration.showSessionActivityBar),
+			],
+		}, {
+			id: 'colors',
+			title: localize('sessions.settings.colors', 'Colors'),
+			description: '',
+			settings: [
 				defaults.get(SessionsConfiguration.backgroundColor),
 				{
 					...colors,
@@ -855,17 +878,9 @@ export class SessionsPreferences extends Disposable {
 			],
 		}, {
 			id: 'chat',
-			title: localize('sessions.settings.appearance.chat', 'Chat'),
+			title: chatTitle,
 			description: '',
-			settings: [
-				SessionsConfiguration.chatWidth, SessionsConfiguration.chatInputLayout, ChatConfiguration.AutoFollowReplies,
-				ChatConfiguration.ShowAgentReplyTimestamps, PROMPT_TIMELINE_DISPLAY_SETTING,
-			].map(id => defaults.get(id)),
-		}, {
-			id: 'editor',
-			title: localize({ bundle: 'ash.settings', key: 'groups.editor.label' }, 'Editor'),
-			description: '',
-			settings: [SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP].map(id => defaults.get(id)),
+			settings: [defaults.get(SessionsConfiguration.chatWidth), defaults.get(SessionsConfiguration.chatInputLayout)],
 		}];
 		const startupWindow = isNative ? defaults.all.find(setting => setting.id === STARTUP_WINDOW_SETTING) : undefined;
 		const generalSettings: readonly ISetting[] = [
@@ -873,7 +888,7 @@ export class SessionsPreferences extends Disposable {
 				...startupWindow,
 				description: localize('sessions.settings.startupWindow.description', 'Takes effect on the next launch. Opening a project directly takes priority.'),
 			}] : [],
-			...defaults.all.filter(setting => setting.id === ChatConfiguration.TipsEnabled || setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
+			...defaults.all.filter(setting => setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
 		const notificationSettingIds = [
@@ -920,7 +935,7 @@ export class SessionsPreferences extends Disposable {
 		return [{
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
-				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings },
+				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings, settingGroups: generalGroups },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },

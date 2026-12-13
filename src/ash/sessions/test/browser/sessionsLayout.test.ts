@@ -1161,7 +1161,7 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('.ash-sessions-settings-list').first()).toHaveCSS('border-top-width', '0px');
 			const groups = settings.locator('.ash-sessions-settings-list:has(> .ash-configuration-setting)');
 			await expect(groups).toHaveCount(4);
-			for (const name of ['Layout', 'Font', 'Chat', 'Editor']) {
+			for (const name of ['Layout', 'Colors', 'Font', 'Chat']) {
 				await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 			}
 			await expect(groups.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -1265,7 +1265,7 @@ suite('sessions browser component', () => {
 			await expect(location).toBeFocused();
 			await expect(settings.getByRole('group', { name: 'Interface language', exact: true })).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('background-color', transparent);
-			await page.keyboard.press('Shift+Tab');
+			await page.keyboard.press('Tab');
 			await expect(tips).toBeFocused();
 			await expect(location).toHaveCSS('border-color', transparent);
 		});
@@ -1278,7 +1278,8 @@ suite('sessions browser component', () => {
 			await expect(location).toHaveCount(0);
 			await expect(language.getByRole('combobox')).toBeVisible();
 			await expect(language.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
-			const separator = () => language.evaluate(element => {
+			const wrap = settings.locator('[data-settings-item-id="sessions.diffEditor.wordWrap"]');
+			const separator = () => wrap.evaluate(element => {
 				const style = getComputedStyle(element, '::before');
 				return { width: style.borderTopWidth, color: style.borderTopColor, inset: style.left };
 			});
@@ -1286,7 +1287,7 @@ suite('sessions browser component', () => {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				const line = await separator();
 				expect(line.width).toBe('1px');
-				expect(line.inset).toBe(await language.evaluate(element => getComputedStyle(element).paddingLeft));
+				expect(line.inset).toBe(await wrap.evaluate(element => getComputedStyle(element).paddingLeft));
 				if (theme.includes('high-contrast')) {
 					expect(line.color).toBe(theme.endsWith('dark') ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
 					await expect(language.getByRole('combobox')).toHaveCSS('border-color', line.color);
@@ -1301,6 +1302,8 @@ suite('sessions browser component', () => {
 			await expect(language).toHaveCount(0);
 			await search.fill('@id:workbench.locale');
 			await expect(language.getByRole('combobox')).toBeVisible();
+			await search.fill('@id:sessions.diffEditor.wordWrap');
+			await expect(wrap.getByRole('combobox')).toBeVisible();
 			expect((await separator()).width).toBe('0px');
 		});
 
@@ -3257,23 +3260,24 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Appearance toggles persist each keyboard change (${locale})`, async () => {
+		test(`General chat toggles persist each keyboard change (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const dialog = page.getByRole('region', { name: chinese ? '设置' : 'Settings', exact: true });
-			const openAppearance = async () => {
+			const openGeneral = async () => {
 				await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
 				await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
-				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+				await sessionsSettingsNavigation(dialog).getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
 			};
 			const preferences = (chinese
 				? ['自动跟随新回复', '显示 Agent 回复时间']
 				: ['Automatically follow new replies', 'Show Agent reply timestamps']
 			).map(name => dialog.getByRole('switch', { name, exact: true }));
 
-			await openAppearance();
+			await openGeneral();
+			await expect(dialog.getByRole('heading', { name: chinese ? '编辑器' : 'Editor', exact: true })).toBeVisible();
 			for (const preference of preferences) {
 				await expect(preference).toHaveAttribute('aria-checked', 'true');
 				await preference.press('Space');
@@ -3285,7 +3289,7 @@ suite('sessions browser component', () => {
 			await page.keyboard.press('Escape');
 			await expect(dialog).toBeHidden();
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await openAppearance();
+			await openGeneral();
 			for (const preference of preferences) {
 				await expect(preference).toHaveAttribute('aria-checked', 'false');
 				await preference.press('Space');
@@ -3329,7 +3333,7 @@ suite('sessions browser component', () => {
 		await expect(colorToolbar.getByRole('button', { name: chinese ? '重置设置' : 'Reset Setting', exact: true })).toBeVisible();
 		await colorToolbar.getByRole('button', { name: chinese ? '关闭' : 'Close', exact: true }).click();
 		await expect(foreground).toBeFocused();
-		for (const name of chinese ? ['布局', '字体', '聊天', '编辑器'] : ['Layout', 'Font', 'Chat', 'Editor']) {
+		for (const name of chinese ? ['布局', '颜色', '字体', '聊天'] : ['Layout', 'Colors', 'Font', 'Chat']) {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
 		const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
