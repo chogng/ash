@@ -101,6 +101,12 @@ export const fontSizeHeading1 = length(
 	localize('size.fontSize.heading1', 'Largest heading font size.'),
 );
 
+length(
+	'fontSize.catalogTitle',
+	24,
+	localize('size.fontSize.catalogTitle', 'Font size for catalog page titles.'),
+);
+
 export const fontSizeHeading2 = length(
 	'fontSize.heading2',
 	18,
@@ -147,6 +153,12 @@ export const fontWeightRegular = scalar(
 	'fontWeight.regular',
 	400,
 	localize('size.fontWeight.regular', 'Regular font weight for un-emphasized text.'),
+);
+
+scalar(
+	'fontWeight.medium',
+	500,
+	localize('size.fontWeight.medium', 'Medium font weight for catalog page titles.'),
 );
 
 export const fontWeightSemiBold = scalar(

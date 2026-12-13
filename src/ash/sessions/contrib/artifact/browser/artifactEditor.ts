@@ -138,7 +138,8 @@ export class ArtifactEditorView extends Disposable {
 		super();
 		this.catalogSources = createArtifactCatalogSources(instantiation);
 		this.catalog = this._register(instantiation.createInstance(ArtifactCatalog, this.catalogSources));
-		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': localize('sessions.artifacts.title', 'Artifacts') } });
+		const title = localize('sessions.artifacts.title', 'Artifacts');
+		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 		const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Artifacts);
@@ -152,7 +153,9 @@ export class ArtifactEditorView extends Disposable {
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));
 		this.homeDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-home' });
-		const toolbar = h(ownerDocument, 'div', { className: 'ash-artifacts-toolbar' });
+		const toolbar = h(ownerDocument, 'div', { className: 'ash-artifacts-toolbar' },
+			h(ownerDocument, 'h1', { className: 'ash-sessions-catalog-title' }, title),
+		);
 		const panelId = artifactResultsIds.nextId();
 		const filterTabs = [
 			{ id: 'all', label: localize('sessions.artifacts.all', 'All') },

@@ -866,6 +866,7 @@ export class SessionsPreferences extends Disposable {
 			description: '',
 			settings: [
 				defaults.get(SessionsConfiguration.interfaceFontFamily),
+				defaults.get(SessionsConfiguration.pageTitleFontFamily),
 				...isMacintosh ? [defaults.get(WorkbenchConfiguration.fontAliasing), defaults.get(TerminalSettingId.FontRendering)] : [],
 				{
 					...defaults.get(ChatConfiguration.FontFamily),

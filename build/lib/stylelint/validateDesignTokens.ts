@@ -6,12 +6,15 @@ export interface DesignTokenSuggestion {
 
 const spacingRamp = [0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40];
 const radiusRamp = [2, 4, 6, 8, 12, 16, 9999];
-const fontRamp = [10, 11, 12, 13, 18, 26];
+const fontRamp = [10, 11, 12, 13, 18, 24, 26];
 
 /** Advisory checks identify design decisions; they never rewrite CSS or fail a build. */
 export function validateDesignTokens(contents: string): DesignTokenSuggestion[] {
 	const suggestions: DesignTokenSuggestion[] = [];
-	const source = contents.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, value => ' '.repeat(value.length));
+	// Font descriptors describe the file itself. Mask them while preserving source offsets.
+	const mask = (value: string): string => ' '.repeat(value.length);
+	const source = contents.replace(/\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, mask)
+		.replace(/@font-face\s*\{[^{}]*\}/gi, mask);
 	for (const match of source.matchAll(/(?:^|[;{}])\s*([\w-]+)\s*:\s*([^;{}]+)/g)) {
 		const property = match[1]!.toLowerCase();
 		const value = match[2]!.trim().replace(/\s*!important\s*$/i, '');
@@ -28,8 +31,9 @@ export function validateDesignTokens(contents: string): DesignTokenSuggestion[] 
 		} else if (property === 'font-weight') {
 			if (/^\d+$|^(?:normal|bold)$/.test(value)) {
 				const weight = value === 'normal' ? 400 : value === 'bold' ? 700 : Number(value);
-				const token = weight < 500 ? 'regular' : 'semiBold';
-				add('weight', `${property}: ${value}; use var(--ash-fontWeight-${token}) for the intended text role`);
+				const token = weight === 500 ? 'medium' : weight < 500 ? 'regular' : 'semiBold';
+				const role = weight === 500 ? 'catalog page titles' : 'the intended text role';
+				add('weight', `${property}: ${value}; use var(--ash-fontWeight-${token}) for ${role}`);
 			}
 		} else if (property === 'font-size' && lengths.length === 1) {
 			const block = source.lastIndexOf('{', match.index);

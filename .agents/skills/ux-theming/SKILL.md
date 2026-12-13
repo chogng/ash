@@ -135,7 +135,7 @@ Reviewers will always flag hardcoded colors, shadows, sizes that should use them
 | `border-radius: 6px` | `var(--ash-cornerRadius-medium)` (radius ramp) |
 | `padding: 8px 12px` (off-scale) | spacing ramp (`--ash-spacing-size*`) |
 | `font-size: 14px` (arbitrary) | size ramp (`--ash-fontSize-*`) |
-| `font-weight: 500` | `--ash-fontWeight-semiBold` (no 500) |
+| `font-weight: 500` | Use the [weight token for the text role](../../../.github/instructions/design-tokens.instructions.md#font-weight--font-weight) |
 | lxicon `font-size: 14px` | `--ash-lxiconFontSize` (16) / `-compact` (12) |
 
 **Rule:** If a value relates to color, shadow, or border — it must come from a CSS variable or registered color token. The only exception is `0` (zero) values and purely structural measurements like `100%`.

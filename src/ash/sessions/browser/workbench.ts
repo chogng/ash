@@ -1005,12 +1005,13 @@ export abstract class Workbench extends Disposable {
 		this._register(addDisposableListener(domNode, 'keydown', event => {
 			if (!event.isComposing && !isModifierKey(event)) domNode.removeAttribute('data-pointer-input');
 		}, true));
-		const applyInterfaceFont = () => {
+		const applyFonts = () => {
 			domNode.dataset.interfaceFont = this.configurationService.getValue<string>(SessionsConfiguration.interfaceFontFamily);
+			domNode.dataset.pageTitleFont = this.configurationService.getValue<string>(SessionsConfiguration.pageTitleFontFamily);
 		};
-		applyInterfaceFont();
+		applyFonts();
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily)) applyInterfaceFont();
+			if (event.affectsConfiguration(SessionsConfiguration.interfaceFontFamily) || event.affectsConfiguration(SessionsConfiguration.pageTitleFontFamily)) applyFonts();
 		}));
 		this._register(bindSashFeedbackPresentation(domNode, 'handle'));
 		domNode.setAttribute('aria-busy', 'true');

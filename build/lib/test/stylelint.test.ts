@@ -213,12 +213,28 @@ test('design suggestions respect roles, on-scale spacing, computed geometry, and
 `;
 	const suggestions = validateDesignTokens(css);
 	assert.deepEqual(suggestions.map(({ category }) => category), ['spacing', 'weight', 'font-size', 'radius', 'stroke', 'icon', 'icon', 'icon']);
-	assert.match(suggestions[1]!.message, /fontWeight-semiBold/);
+	assert.match(suggestions[1]!.message, /fontWeight-medium/);
 	assert.match(suggestions[3]!.message, /circle token for pills/);
 	assert.match(suggestions[5]!.message, /var\(--ash-lxiconFontSize\)/);
 	assert.match(suggestions[6]!.message, /var\(--ash-lxiconFontSize-compact\)/);
 	assert.match(suggestions[7]!.message, /var\(--ash-lxiconFontSize-large\)/);
 	assert.equal(css.slice(suggestions[0]!.offset, suggestions[0]!.offset + 7), 'padding');
+});
+
+test('font suggestions preserve the declared face and distinguish medium titles from strong emphasis', () => {
+	const css = `
+@font-face { font-family: "Ash Serif"; src: url("font.ttf"); font-weight: 500; }
+.title { font-size: var(--ash-fontSize-catalogTitle); font-weight: var(--ash-fontWeight-medium); }
+.body { font-weight: 400; }
+.title { font-weight: 500; }
+.strong { font-weight: 600; }
+`;
+	const suggestions = validateDesignTokens(css);
+	assert.equal(suggestions.length, 3);
+	assert.equal(suggestions[0]!.offset, css.indexOf('font-weight: 400'));
+	assert.match(suggestions[0]!.message, /fontWeight-regular/);
+	assert.match(suggestions[1]!.message, /fontWeight-medium.*catalog page titles/);
+	assert.match(suggestions[2]!.message, /fontWeight-semiBold/);
 });
 
 test('CLI fails on prohibited selectors but design suggestions are read-only and keep a successful exit', () => {

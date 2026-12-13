@@ -82,7 +82,7 @@
 	align-items: center;
 	justify-content: space-between;
 	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120);
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size240);
 	margin-bottom: var(--ash-spacing-size320);
 }
 .ash-artifacts-actions {

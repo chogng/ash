@@ -100,21 +100,17 @@ The values below are **IDE defaults**; Agent Window-only typography assignments 
 
 ## Font weight — `font-weight`
 
-The generic ramp uses two weights — there are no others. Pair every text style with one of these:
+Choose the weight assigned to the text role. Use the [Agent Window typography table](../../src/ash/sessions/STYLE.md#字体与留白) for its page assignments.
 
-| weight | Variable | Use |
+| Weight | Variable | Use |
 |--------|----------|-----|
-| 400 | `--ash-fontWeight-regular` | body, labels, metadata |
-| 600 | `--ash-fontWeight-semiBold` | headings, "strong" emphasis |
+| 400 | `--ash-fontWeight-regular` | Body, labels and metadata |
+| 500 | `--ash-fontWeight-medium` | Catalog page titles paired with `--ash-fontSize-catalogTitle` |
+| 600 | `--ash-fontWeight-semiBold` | Standard headings and strong emphasis |
 
-- **No medium (500).** `font-weight: 500` is **off the ramp** — snap it to `semiBold` (600). The same goes for `700`/`bold` and any other numeric weight: round to the nearer of 400/600.
-- **"Strong" is not a separate size.** A "Body 1 Strong" / "Label 2 Strong" style reuses the matching `--ash-fontSize-*` token paired with `semiBold`. Never introduce a separate strong *size* token.
-- `normal` ≡ 400 → `regular`. **Leave untouched:** `inherit`, `lighter`, `bolder`, and any `var()`/`calc()` expression. Preserve `!important`.
-
-```css
-/* avoid */            font-weight: 500;   /* not on the 400/600 ramp */
-/* prefer */           font-weight: var(--ash-fontWeight-semiBold);
-```
+- Keep the role's size when adding strong emphasis. Use `semiBold` for `bold` or `700` and `regular` for `normal`.
+- Preserve inherited, relative and computed weights and any `!important` flag.
+- In `@font-face`, declare the actual weight supplied by the font file. Check which face renders each script before changing a title's weight.
 
 ## Lxicon size — icon `font-size`
 

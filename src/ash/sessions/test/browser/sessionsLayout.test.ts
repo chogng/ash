@@ -193,6 +193,48 @@ suite('sessions browser component', () => {
 		expect(runtimeErrors.get(page)).toEqual([]);
 	});
 
+	for (const locale of ['en', 'zh-CN']) test(`Projects and Artifacts show serif headings on their home pages (${locale})`, async function () {
+		const { page, info } = browserTests;
+		await page.goto(`/sessions.html?search&artifacts&locale=${locale}`);
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		const navigation = page.locator('.ash-sessions-navigation');
+		for (const [id, label] of [['projects', locale === 'en' ? 'Projects' : '项目'], ['artifacts', 'Artifacts']]) {
+			await navigation.getByRole('button', { name: label, exact: true }).click();
+			const heading = page.locator(`.ash-${id}`).getByRole('heading', { level: 1, name: label, exact: true });
+			await expect(heading).toBeInViewport();
+			await expect(heading).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
+			await expect(heading).toHaveCSS('font-size', '24px');
+			await expect(heading).toHaveCSS('font-weight', '500');
+			await expect(heading).toHaveCSS('line-height', '32px');
+			await page.mouse.move(0, 0);
+			await page.screenshot({ path: info.outputPath(`${id}-home-${locale}.png`) });
+			if (id === 'projects') {
+				await page.locator('.ash-projects-view').getByRole('button', { name: 'Search project fixture', exact: true }).click();
+				await expect(page.locator('.ash-projects-page-header')).toBeVisible();
+				await expect(heading).toBeHidden();
+			}
+		}
+		const chinese = locale === 'zh-CN';
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.locator('.ash-sessions-settings');
+		const sidebar = sessionsSettingsNavigation(settings);
+		await sidebar.getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		const font = settings.getByRole('combobox', { name: chinese ? '页面标题字体' : 'Page title font', exact: true });
+		await expect(font).toHaveText('Ash Serif');
+		await sidebar.getByRole('searchbox').fill('@id:sessions.pageTitleFontFamily');
+		await font.click();
+		await page.getByRole('option', { name: chinese ? '跟随界面字体' : 'Follow interface font', exact: true }).click();
+		await sidebar.getByRole('button', { name: chinese ? '返回应用' : 'Return to App', exact: true }).click();
+		const artifacts = page.locator('.ash-artifacts');
+		const title = artifacts.getByRole('heading', { level: 1 });
+		await expect(title).toBeVisible();
+		await expect(title).toHaveCSS('font-family', await artifacts.evaluate(element => getComputedStyle(element).fontFamily));
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.pageTitleFontFamily', undefined));
+		await expect(title).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
+	});
+
 	test('Artifacts ownership uses navigation tabs and updates the localized results panel', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');

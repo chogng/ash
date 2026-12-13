@@ -97,6 +97,18 @@
 	line-height: 1.5;
 }
 
+.ash-sessions-window .ash-sessions-catalog-title {
+	margin: 0;
+	font-size: var(--ash-fontSize-catalogTitle);
+	font-weight: var(--ash-fontWeight-medium);
+	line-height: 32px;
+}
+
+.ash-sessions-window[data-page-title-font="ash-serif"]
+	.ash-sessions-catalog-title {
+	font-family: "Ash Serif", "Ash Serif SC", serif;
+}
+
 .ash-sessions-window[data-interface-font="system"] {
 	--ash-font-family: var(--ash-system-font-family);
 }

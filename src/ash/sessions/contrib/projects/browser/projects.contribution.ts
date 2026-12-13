@@ -130,7 +130,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 						: [
 							projects.getAccessibleContent(),
 							...Array.from(focused?.closest('.ash-projects')?.querySelectorAll<HTMLElement>(
-								'.ash-projects-detail-content, .ash-projects-empty:not([hidden])',
+								'.ash-projects-detail-content, .ash-projects-home:not([hidden]) .ash-projects-empty',
 							) ?? [], item => item.innerText),
 						].filter(Boolean).join('\n'),
 				() => focused.focus(),

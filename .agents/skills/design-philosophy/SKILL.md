@@ -215,10 +215,10 @@ Padding, margin, and gap come from the **spacing ramp** (0, 2, 4, 6, 8, 10, 12, 
 - **Serves:** *Room to breathe* (2), *Sameness signals sameness* (6).
 
 <a id="type-ramp"></a>
-### The type ramp - roles and two weights, not free sizes
+### The type ramp
 
-Text styles are **roles**, not arbitrary sizes: `heading1–3`, `body1–2`, `label1–3`. There are exactly **two weights** - `regular` (400) and `semiBold` (600). There is no medium (500). "Strong" is not a bigger size; it is the *same role token at `semiBold`*.
-- **Decision rule:** choose the role by the text's **rank in the hierarchy**, not by eyeballing a size. A heading that looks weak is *"the wrong type role"* or *"missing the semiBold weight,"* not *"bump the font to 14."* A `500` anywhere is **off the ramp**.
+Choose a [type role and its weight](../../../.github/instructions/design-tokens.instructions.md#font-weight--font-weight) by the text's place in the hierarchy. Check the role before changing a heading that looks too light. A catalog title and a section heading have different purposes.
+
 - **Serves:** *One thing leads* (4), *Sameness signals sameness* (6).
 
 <a id="icon-sizes"></a>
@@ -297,8 +297,7 @@ Lead with the **role / tier / ramp**, not the number - then name the principle s
 | "this IDE menu corner is too sharp" | "this **overlay** should be on the **Outer** radius tier" | 5 · Elevation |
 | "add 2px of padding" | "this content is **off the spacing ramp** / needs ramp breathing room" | 2 · Room to breathe |
 | "make this 14px" | "this should use the **`label1` / `body1` type role**" | 4 · One thing leads |
-| "the title looks thin" | "the heading is **missing the `semiBold` weight**" | 4 · One thing leads |
-| "font-weight 500 here" | "**500 is off the ramp** - snap to `semiBold` (600)" | 6 · Sameness |
+| "the title looks thin" | "check the title's role and the font face used for this language" | 4 · One thing leads |
 | "shrink this icon a touch" | "this icon should be the **compact (12px) size + `*Compact` glyph**" | 4 · One thing leads |
 | "this icon is 14px" | "this icon has no scoped size exception - use **base (16px)** or **compact (12px)**" | 6 · Sameness |
 | "this ordinary border is too thick" | "standard borders are **one stroke (1px)** - this should/shouldn't have one; preserve thicker focus/semantic strokes" | 1 · Quiet at rest |

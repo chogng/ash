@@ -154,6 +154,28 @@ export const SessionsConfiguration = Object.freeze({
 			},
 		},
 	}),
+	pageTitleFontFamily: configurationRegistry.registerConfiguration<'ash-serif' | 'interface'>({
+		key: 'sessions.pageTitleFontFamily',
+		defaultValue: 'ash-serif',
+		scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'string', enum: ['ash-serif', 'interface'] },
+		parse(value: unknown) {
+			if (value === 'ash-serif' || value === 'interface') return value;
+			throw new TypeError(localize('sessions.pageTitleFontFamily.invalid', 'Choose Ash Serif or Follow interface font.'));
+		},
+		setting: {
+			included: false,
+			valueType: 'select',
+			get title() { return localize('sessions.pageTitleFontFamily.title', 'Page title font'); },
+			get description() { return localize('sessions.pageTitleFontFamily.description', 'Applies to the titles on the Projects and Artifacts home pages.'); },
+			get options() {
+				return [
+					{ value: 'ash-serif', label: 'Ash Serif' },
+					{ value: 'interface', label: localize('sessions.pageTitleFontFamily.interface', 'Follow interface font') },
+				] as const;
+			},
+		},
+	}),
 	backgroundColor: configurationRegistry.registerConfiguration<SessionsBackgroundColor>({
 		key: 'sessions.backgroundColor',
 		defaultValue: 'warm',

@@ -283,28 +283,11 @@ Scale (px): `0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 40` → `--ash-spaci
 
 ### Font size & weight
 
-Generic UI ramp — pair a **size** token with a **weight** token ("Strong" = matching size token + `semiBold`, never a separate size):
-
-| px | Size var | Weight |
-|----|----------|--------|
-| 26 | `--ash-fontSize-heading1` | semiBold |
-| 18 | `--ash-fontSize-heading2` | semiBold |
-| 13 | `--ash-fontSize-heading3` | semiBold |
-| 13 | `--ash-fontSize-body1` | regular |
-| 11 | `--ash-fontSize-body2` | regular |
-| 12 | `--ash-fontSize-label1` | regular |
-| 11 | `--ash-fontSize-label2` | regular |
-| 10 | `--ash-fontSize-label3` | regular |
-
-Generic weights: `--ash-fontWeight-regular` (400), `--ash-fontWeight-semiBold` (600).
+Use the [shared typography tokens](../../../.github/instructions/design-tokens.instructions.md#font-size--font-size) to pair each text role with its weight. Check the host's role assignments before changing the typography of a shared control.
 
 **Deprecated** — `--ash-bodyFontSize` (13) → `--ash-fontSize-body1`, `--ash-bodyFontSize-small` (12) → `--ash-fontSize-label1`, `--ash-bodyFontSize-xSmall` (11) → `--ash-fontSize-body2`.
 
 The legacy Agents-specific `--ash-agents-fontSize-*` and `--ash-agents-fontWeight-*` tokens are also deprecated; use the matching generic tokens.
-
-- **No medium (500).** `font-weight: 500` is off the ramp — snap to `semiBold`. Likewise `700`/`bold` → round to the nearer of 400/600.
-- **"Strong" is not a separate size.** "Body 1 Strong" = the matching `--ash-fontSize-*` size token + `semiBold`. Never add a strong *size*.
-- `normal` ≡ 400 → `regular`. Leave `inherit`, `lighter`, `bolder`, `var()`/`calc()` untouched.
 
 ### Lxicon size — icon `font-size`
 

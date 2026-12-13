@@ -32,8 +32,7 @@ Describe the design rather than leading with a number. Name the feeling, surface
 | "Change this gray." | "This surface uses the wrong theme role and disappears in high contrast." |
 | "The ring shows on click." | "The focus cue should follow keyboard intent, not pointer activation." |
 | "The transition is slow." | "This routine action feels delayed; keep the state change immediate." |
-| "The title looks thin." | "The heading is missing the semibold weight." |
-| "Use weight 500 here." | "This weight is off the type scale; use the regular or semibold role." |
+| "The title looks thin." | "Check the heading role and which face rendered the text." |
 | "This border is too thick." | "Standard borders use the one registered stroke; preserve thicker focus and semantic strokes." |
 | "The command center has a box around it." | "Chrome should be quiet at rest and reveal on hover." |
 | "The list is cut off at the bottom." | "The surface is missing its scroll-shadow fade." |

@@ -55,15 +55,15 @@ Choose by purpose, even when two roles share a size:
 - **Body:** use primary body for reading and secondary body for supporting text.
 - **Labels:** use the section/tab, metadata, or badge role for compact identifying information.
 
-Headings use semibold; body and labels use regular. [Registrations](../../../../src/ash/platform/theme/common/sizes/baseSizes.ts) own sizes and weights; this ramp does not mandate restyling existing widgets.
+The [size registry](../../../../src/ash/platform/theme/common/sizes/baseSizes.ts) defines the available sizes and weights. Check the host's role assignments before restyling an existing widget.
 
 <a id="typography-emphasis"></a>
 <a id="typography-weight-guidance"></a>
 ## Weight and emphasis
 
-Use semibold to emphasize text without changing its role size. Ordinary text remains regular.
+Use the [weight assigned to the role](../../../../.github/instructions/design-tokens.instructions.md#font-weight--font-weight). A large catalog title can lead through its size and use a lighter weight than a compact section heading. Keep the original size when adding emphasis to body text.
 
-The shared UI ramp has no intermediate weight such as 500. Preserve inherited and relative weight expressions unless intentionally changing their behavior.
+Check rendered glyphs in each supported script. A requested weight may resolve to a different face or trigger synthetic bolding.
 
 ## Hierarchy in practice
 

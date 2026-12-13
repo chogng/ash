@@ -865,6 +865,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.deepEqual(groupKeys('appearance.group.accessibility'), ['sessions.reduceMotion']);
 	for (const [key, initialLabel, optionLabel, savedValue] of [
 		['sessions.interfaceFontFamily', 'Ash Sans', 'System font', 'system'],
+		['sessions.pageTitleFontFamily', 'Ash Serif', 'Follow interface font', 'interface'],
 		['chat.fontFamily', 'Follow interface font', 'Ash Sans SC', 'Ash Sans SC'],
 		['chat.editor.fontFamily', 'Use editor font', 'Ash Mono SC', 'Ash Mono SC'],
 		['sessions.backgroundColor', 'Warm', 'Cool', 'cool'],

@@ -7,7 +7,7 @@ The qualification comes from the repository's [design principles](../foundations
 ## What belongs here
 
 - The spacing ramp for padding, margins, gaps, and spacers
-- Named type roles and the regular/semibold weight pair, not every font default or platform fallback
+- Named type roles and their registered weights
 - Radius tiers chosen by surface role, including fully rounded shapes
 - The base and compact icon sizes, not individual glyphs
 - The standard boundary stroke, not every component's outline or scrollbar dimension

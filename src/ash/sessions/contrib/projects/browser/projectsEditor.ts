@@ -50,7 +50,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
 	private projectMaterials!: ProjectMaterials;
 	private projectActions!: ProjectsActions;
-	private emptyState!: HTMLElement;
+	private home!: HTMLElement;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
 	private retry!: Button;
@@ -90,11 +90,12 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 
 	public override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
+		const title = localize('projects.title', 'Projects');
 		// Projects restores its catalogue even when the previous window closed in a detail view.
 		this.domNode = h(document, 'section', {
 			className: 'ash-projects',
 			properties: { tabIndex: -1 },
-			attributes: { 'aria-label': localize('projects.title', 'Projects') },
+			attributes: { 'aria-label': title },
 		});
 		this.projectMaterials = this._register(
 			this.instantiationService.createInstance(ProjectMaterials, this.domNode, (message: string) => this.showError(message)),
@@ -123,8 +124,11 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		);
 		feedback.prepend(this.message);
 		this.body = h(document, 'div', { className: 'ash-projects-body' });
-		this.emptyState = this.createEmptyState(document);
-		main.append(feedback, this.emptyState, this.body);
+		this.home = h(document, 'div', { className: 'ash-projects-home', properties: { hidden: true } },
+			h(document, 'h1', { className: 'ash-sessions-catalog-title' }, title),
+			this.createEmptyState(document),
+		);
+		main.append(feedback, this.home, this.body);
 		this.domNode.append(main);
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
@@ -227,7 +231,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private createEmptyState(document: Document): HTMLElement {
-		const emptyState = h(document, 'div', { className: 'ash-projects-empty', properties: { hidden: true } },
+		const emptyState = h(document, 'div', { className: 'ash-projects-empty' },
 			h(document, 'div', { className: 'ash-projects-illustration', attributes: { 'aria-hidden': 'true' } },
 				h(document, 'span'), h(document, 'span'), h(document, 'span'),
 			),
@@ -374,7 +378,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.retry.element.hidden = !message;
 		this.retry.enabled = !state.loading && !state.busy;
 		this.body.setAttribute('aria-busy', String(hasSelection && state.loading));
-		this.emptyState.hidden = projectId !== undefined || loadingProject || !!state.selectedId;
+		this.home.hidden = projectId !== undefined || loadingProject || !!state.selectedId;
 		if (projectId !== undefined) {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
 			this.renderProject(projectId, project, state, data, detailsPhase);
