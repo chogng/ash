@@ -112,10 +112,9 @@ fn session_usage_returns_one_summary_per_local_day_and_rejects_bad_windows() {
         )
     };
     let hour = 3_600_000;
-    let empty = ash_protocol::ModelUsageSummary::default();
     assert_eq!(
         query(2, vec![0, 23 * hour, 48 * hour])["result"]["days"],
-        json!([empty, empty])
+        json!([[], []])
     );
     for (i, boundaries) in [
         vec![],

@@ -3238,6 +3238,8 @@ use ash_protocol::ModelToolOutputLimit;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelUsage;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::ModelUsageGroup;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelUsageSummary;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::ModelUsageTotal;
@@ -8057,12 +8059,14 @@ typescript_bindings! {
     ModelInputEstimate,
     ModelUsage,
     ModelUsageTotal,
+    ModelUsageGroup,
     ModelUsageSummary,
     ModelBillingEvidence,
     ModelBillingRecord,
     ModelBillingScope,
     ModelCostLineItem,
     ModelId,
+    ash_protocol::ProviderId,
     ModelInvocationId,
     ModelInvocationOutcome,
     ModelInvocationRecord,

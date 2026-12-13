@@ -625,6 +625,15 @@ export interface ModelUsageTotal {
 	readonly complete: boolean;
 }
 
+/** A historical invocation may have no recorded model or provider. */
+export interface ModelUsageGroup {
+	readonly provider: string | null;
+	readonly model: string | null;
+	readonly usage: ModelUsageSummary;
+}
+
+export type DailyModelUsage = readonly ModelUsageGroup[];
+
 export interface ModelUsageSummary {
 	readonly modelInvocations: number;
 	readonly inputTokens: ModelUsageTotal;

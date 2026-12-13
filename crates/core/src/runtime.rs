@@ -914,7 +914,7 @@ impl AgentRuntime for Runtime<'_> {
         &self,
         boundaries: &[u64],
         kind: Option<ash_protocol::SessionKind>,
-    ) -> Result<Vec<ash_protocol::ModelUsageSummary>, CoreError> {
+    ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError> {
         self.threads.daily_model_usage(boundaries, kind)
     }
 

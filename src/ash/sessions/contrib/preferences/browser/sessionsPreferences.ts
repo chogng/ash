@@ -151,7 +151,7 @@ interface SettingsCategory {
 }
 
 interface SettingsSection {
-	readonly title: string;
+	readonly title?: string;
 	readonly categories: readonly SettingsCategory[];
 }
 
@@ -647,11 +647,13 @@ export class SessionsPreferences extends Disposable {
 		for (const section of sections) {
 			const group = h(ownerDocument, 'div');
 			group.className = 'ash-sessions-settings-navigation-group';
-			group.setAttribute('role', 'group');
-			group.setAttribute('aria-label', section.title);
-			const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
-			title.setAttribute('aria-hidden', 'true');
-			group.append(title);
+			if (section.title) {
+				group.setAttribute('role', 'group');
+				group.setAttribute('aria-label', section.title);
+				const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
+				title.setAttribute('aria-hidden', 'true');
+				group.append(title);
+			}
 			navigationContent.append(group);
 			for (const category of section.categories) {
 				const index = buttons.length;
@@ -924,10 +926,13 @@ export class SessionsPreferences extends Disposable {
 		};
 
 		return [{
+			categories: [
+				{ id: 'profile', title: localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile'), icon: Lxicon.account, settings: [] },
+			],
+		}, {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings, settingGroups: generalGroups },
-				{ id: 'profile', title: localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile'), icon: Lxicon.account, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },

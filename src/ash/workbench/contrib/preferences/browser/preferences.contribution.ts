@@ -5,7 +5,7 @@ import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
 import { isSettingsEditorInput } from '../../../services/preferences/common/settingsEditorInput.js';
-import { profileUsageSection } from './profileUsage.js';
+import { profileUsageSection } from '../../chat/browser/profileUsage.js';
 import { SettingsEditor, SettingsEditorId } from './settingsEditor.js';
 import { isKeybindingsEditorInput } from '../../../services/preferences/browser/keybindingsEditorInput.js';
 import { KeybindingsEditor } from './keybindingsEditor.js';

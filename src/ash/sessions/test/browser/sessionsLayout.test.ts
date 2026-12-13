@@ -1167,16 +1167,67 @@ suite('sessions browser component', () => {
 
 	test('Profile token activity shows measured days, switches periods, and fits a narrow window', async function () {
 		const { page, info } = browserTests;
+		const sunday = await page.evaluate(() => new Date(2026, 11, 13, 23, 59).getTime());
+		await page.clock.install({ time: sunday });
 		await page.goto('/sessions.html?profileUsage&locale=zh-CN');
 		await page.getByRole('button', { name: '账户', exact: true }).click();
 		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: '个人资料', exact: true }).click();
 		const chart = settings.getByRole('slider', { name: 'Token 活动' });
+		await expect(settings.getByText('最近 365 天', { exact: true })).toBeVisible();
+		await expect(chart.locator('.ash-profile-cell')).toHaveCount(365);
+		await expect(chart).toHaveAttribute('aria-valuetext', /12月13日/);
+		await expect(chart.locator('.ash-profile-cell').first()).toHaveCSS('grid-row-start', '7');
+		await page.clock.fastForward(61_000);
+		await expect(chart).toHaveAttribute('aria-valuetext', /12月14日/);
+		await expect(chart.locator('.ash-profile-cell').first()).toHaveCSS('grid-row-start', '1');
+		await settings.locator('.ash-profile-activity').screenshot({ path: info.outputPath('sessions-profile-rolling.png'), scale: 'css' });
 		await chart.press('Home');
-		await expect(chart).toHaveAttribute('aria-valuetext', /1月1日.*未报告 Token 用量.*2 次模型调用/);
+		await expect(chart).toHaveAttribute('aria-valuetext', /未报告 Token 用量.*2 次模型调用/);
+		await expect(chart.locator('.ash-profile-cell').first()).toHaveCSS('background-image', /repeating-linear-gradient/);
+		await expect(chart.locator('.ash-profile-cell').nth(5)).toHaveCSS('background-image', 'none');
+		const reads = () => page.evaluate(() => window.ashSessionsIntegration.getUsageReads());
+		const previousReads = await reads();
+		const calls = settings.locator('.ash-profile-summary dd').nth(1);
+		const previousCalls = Number((await calls.innerText()).replaceAll(',', ''));
+		const models = settings.getByRole('table', { name: '按模型统计' });
+		const rows = models.locator('tbody tr');
+		await expect(rows).toHaveCount(3);
+		await expect(rows.locator('th')).toHaveText([/gpt-5.6.*openai/, /claude-sonnet-4-6.*anthropic/, '未知模型']);
+		await expect(rows.last().locator('td')).toHaveText(['2', '未报告', '未报告', '未报告']);
+		const modelCalls = () => rows.locator('td:first-of-type').evaluateAll(cells =>
+			cells.reduce((sum, cell) => sum + Number(cell.textContent?.replaceAll(',', '')), 0));
+		expect(await modelCalls()).toBe(previousCalls);
+		await settings.locator('.ash-profile-models').screenshot({ path: info.outputPath('sessions-profile-models.png'), scale: 'css' });
+		await page.evaluate(() => window.ashSessionsIntegration.recordModelUsage());
+		await expect(calls).toHaveText((previousCalls + 1).toLocaleString('zh-CN'));
+		expect(await reads()).toEqual([...previousReads, 2]);
+		expect(await modelCalls()).toBe(previousCalls + 1);
+		await expect(chart).toBeFocused();
+		await expect(chart).toHaveAttribute('aria-valuenow', '1');
+		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+		await expect.poll(reads).toEqual([...previousReads, 2, 365]);
+		const months = settings.locator('.ash-profile-months');
+		const visibleMonths = () => months.evaluate(row => {
+			const rect = row.getBoundingClientRect();
+			let right = rect.left;
+			let count = 0;
+			for (const label of row.children) {
+				if (getComputedStyle(label).visibility === 'hidden') continue;
+				const bounds = label.getBoundingClientRect();
+				if (bounds.left < right || bounds.right > rect.right + 1) return -1;
+				right = bounds.right;
+				count++;
+			}
+			return count;
+		});
+		await expect(months.getByText('1月', { exact: true })).toBeVisible();
+		const wideCount = await visibleMonths();
+		expect(wideCount).toBeGreaterThan(9);
 		await settings.getByRole('button', { name: '上一年', exact: true }).click();
 		await expect(chart).toHaveAttribute('aria-valuemax', /36[56]/);
+		await expect(rows).toHaveCount(2);
 		await settings.locator('.ash-profile-usage').screenshot({ path: info.outputPath('sessions-profile-usage.png'), scale: 'css' });
 		const cells = chart.locator('.ash-profile-cell');
 		const color = (index: number) => cells.nth(index).evaluate(element => getComputedStyle(element).backgroundColor);
@@ -1204,6 +1255,23 @@ suite('sessions browser component', () => {
 		await settings.getByRole('button', { name: '每天', exact: true }).click();
 		await expect(chart).toBeVisible();
 		expect(await chart.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+		await settings.getByRole('button', { name: '下一年', exact: true }).click();
+		await expect(chart).toHaveAttribute('aria-valuetext', /12月14日/);
+		await expect(chart.locator('.ash-profile-cell')).toHaveCount(365);
+		await expect.poll(visibleMonths).toBeGreaterThan(1);
+		expect(await visibleMonths()).toBeLessThan(wideCount);
+		await expect(rows).toHaveCount(3);
+		await expect(models.getByRole('columnheader')).toHaveCount(3);
+		expect(await models.evaluate(table => table.getBoundingClientRect().width <= table.parentElement!.clientWidth + 1)).toBe(true);
+		await settings.locator('.ash-profile-models').screenshot({ path: info.outputPath('sessions-profile-models-narrow.png'), scale: 'css' });
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect.poll(visibleMonths).toBe(wideCount);
+		const previousYear = settings.getByRole('button', { name: '上一年', exact: true });
+		await previousYear.click();
+		await expect(rows).toHaveCount(2);
+		await previousYear.click();
+		await expect(settings.locator('.ash-profile-models')).toContainText('这段时间没有模型调用记录。');
+		await expect(models).toHaveCount(0);
 	});
 
 	test('notification settings expose the existing automation preference in Chinese', async () => {
@@ -1496,6 +1564,12 @@ suite('sessions browser component', () => {
 			await expect(language.getByRole('combobox')).toBeVisible();
 			await expect(language.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
 			const wrap = settings.locator('[data-settings-item-id="sessions.diffEditor.wordWrap"]');
+			const editorWrap = settings.locator('[data-settings-item-id="sessions.editor.wordWrap"]').getByRole('switch');
+			await expect(settings.locator('[data-settings-item-id="sessions.diffEditor.viewMode"]').getByRole('combobox')).toHaveText('Automatic');
+			await expect(wrap.getByRole('switch')).not.toBeChecked();
+			await wrap.locator('.ash-switch-track').click();
+			await expect(wrap.getByRole('switch')).toBeChecked();
+			await expect(editorWrap).not.toBeChecked();
 			const separator = () => wrap.evaluate(element => {
 				const style = getComputedStyle(element, '::before');
 				return { width: style.borderTopWidth, color: style.borderTopColor, inset: style.left };
@@ -1520,7 +1594,7 @@ suite('sessions browser component', () => {
 			await search.fill('@id:workbench.locale');
 			await expect(language.getByRole('combobox')).toBeVisible();
 			await search.fill('@id:sessions.diffEditor.wordWrap');
-			await expect(wrap.getByRole('combobox')).toBeVisible();
+			await expect(wrap.getByRole('switch')).toBeChecked();
 			expect((await separator()).width).toBe('0px');
 		});
 
@@ -1553,7 +1627,7 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Profile', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
+				['Basics', ['General', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
 				['Assistant', ['Models', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],

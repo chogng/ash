@@ -485,11 +485,13 @@ test('Profile reads only the selected host and discards usage after its removal'
 	using context = fixture();
 	Object.assign(context.management, { active: { session: { providerId: 'remote' } } });
 	const boundaries = [0, 86_400_000];
-	const tokens = { reported: 0, complete: true };
-	const days = [{
-		modelInvocations: 0, inputTokens: tokens, outputTokens: tokens,
-		cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens,
-	}];
+	const tokens = { reported: 1, complete: true };
+	const days = [[{
+		provider: 'remote-provider', model: 'remote-model', usage: {
+			modelInvocations: 1, inputTokens: tokens, outputTokens: tokens,
+			cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens,
+		}
+	}]];
 	context.primaryHost.session.readDailyUsage = async () => assert.fail('unexpected primary usage query');
 	context.remoteHost.session.readDailyUsage = async dates => {
 		assert.deepEqual(dates, boundaries);

@@ -1,6 +1,7 @@
 import { URI } from '../../../../base/common/uri.js';
 import { createHash } from 'node:crypto';
 import { Emitter } from '../../../../base/common/event.js';
+import { decodeAppServerResult } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 import type { ServerNotification, SessionThreadReadResult, ToolOutputArtifact } from '../../../../../../.build/protocol/typescript/index.js';
 import type { ThreadTranscriptUpdateEnvelope } from '../../common/agent.js';
 import assert from 'node:assert/strict';
@@ -1215,4 +1216,18 @@ test('Session usage requests calendar boundaries and rejects incomplete day wind
 	} as unknown as AppServerProtocolClient;
 	await assert.rejects(createAppServerAgentSessionService(connection).readDailyUsage([0, 86_400_000]), /day count/);
 	assert.deepEqual(requests, [['session/usage', { dayBoundariesUnixMs: [0, 86_400_000] }]]);
+});
+
+test('Session usage requests retain model identity and incomplete reports through the wire decoder', async () => {
+	const zero = { reported: 0, complete: true };
+	const usage = {
+		modelInvocations: 1, inputTokens: { reported: 8, complete: true }, outputTokens: { reported: 0, complete: false },
+		cachedInputTokens: zero, cacheWriteInputTokens: zero, reasoningTokens: zero,
+	};
+	const days = [[{ provider: 'a', model: 'm', usage }, { provider: null, model: null, usage }], []];
+	const connection = {
+		request: async () => decodeAppServerResult('session/usage', { days }),
+	} as unknown as AppServerProtocolClient;
+	assert.deepEqual(await createAppServerAgentSessionService(connection).readDailyUsage([0, 86_400_000, 172_800_000]), days);
+	assert.throws(() => decodeAppServerResult('session/usage', { days: [[{ provider: 'a', model: 1, usage }]] }));
 });

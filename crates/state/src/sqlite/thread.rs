@@ -13,6 +13,7 @@ use ash_protocol::SessionId;
 use ash_protocol::SessionSource;
 use ash_protocol::ThreadId;
 use ash_thread_store::AppendBatchResult;
+use ash_thread_store::ModelUsageEvent;
 use ash_thread_store::ThreadCatalogRecord;
 use ash_thread_store::ThreadEventBatch;
 use ash_thread_store::ThreadStore;
@@ -61,10 +62,16 @@ impl SqliteThreadStore {
         .map_err(storage_error)?;
         ash_sqlite::Migrator::new(
             "thread-usage-index",
-            &[ash_sqlite::Migration::sql(
-                1,
-                include_str!("../../migrations/thread-usage-index/0001_model_usage.sql"),
-            )],
+            &[
+                ash_sqlite::Migration::sql(
+                    1,
+                    include_str!("../../migrations/thread-usage-index/0001_model_usage.sql"),
+                ),
+                ash_sqlite::Migration::sql(
+                    2,
+                    include_str!("../../migrations/thread-usage-index/0002_model_identity.sql"),
+                ),
+            ],
         )
         .run(&mut connection)
         .map_err(storage_error)?;
@@ -243,15 +250,12 @@ impl ThreadStore for SqliteThreadStore {
         &self,
         range: std::ops::Range<u64>,
         kind: Option<ash_protocol::SessionKind>,
-        visit: &mut dyn FnMut(
-            u64,
-            Option<&ash_protocol::ModelUsage>,
-        ) -> Result<(), ThreadStoreError>,
+        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), ThreadStoreError>,
     ) -> Result<(), ThreadStoreError> {
         let connection = self.catalog_connection()?;
         let mut statement = connection
             .prepare(
-                "SELECT completed_at_ms, usage_json FROM thread_usage_events AS usage
+                "SELECT completed_at_ms, usage_json, provider, model FROM thread_usage_events AS usage
                  WHERE completed_at_ms >= ?1 AND completed_at_ms < ?2
                  AND (?3 IS NULL OR EXISTS (
                     SELECT 1 FROM thread_catalog AS catalog WHERE catalog.thread_id = usage.thread_id
@@ -279,7 +283,22 @@ impl ThreadStore for SqliteThreadStore {
                 .map(serde_json::from_str)
                 .transpose()
                 .map_err(storage_error)?;
-            visit(time, usage.as_ref())?;
+            visit(ModelUsageEvent {
+                completed_at_ms: time,
+                provider: row
+                    .get::<_, Option<String>>(2)
+                    .map_err(storage_error)?
+                    .map(ash_protocol::ProviderId::new)
+                    .transpose()
+                    .map_err(storage_error)?,
+                model: row
+                    .get::<_, Option<String>>(3)
+                    .map_err(storage_error)?
+                    .map(ash_protocol::ModelId::new)
+                    .transpose()
+                    .map_err(storage_error)?,
+                usage,
+            })?;
         }
         Ok(())
     }

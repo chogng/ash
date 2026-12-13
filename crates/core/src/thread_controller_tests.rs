@@ -4391,6 +4391,10 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
     let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
     let day = 86_400_000;
     for label in ["first", "second"] {
+        let requested = ModelRef::new(
+            ProviderId::new(label).unwrap(),
+            ModelId::new("shared").unwrap(),
+        );
         let thread = create_thread(&threads, label);
         let turn = start_turn(&threads, &thread, label);
         for (time, input_tokens) in [
@@ -4403,7 +4407,7 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
                 .record_model_invocation(
                     &thread,
                     &turn,
-                    None,
+                    input_tokens.map(|_| &requested),
                     None,
                     ModelBillingScope::Unavailable,
                     input_tokens.map(|input| ModelUsage {
@@ -4422,10 +4426,18 @@ fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_rep
     let days = threads
         .daily_model_usage(&[0, day, 2 * day, 3 * day], None)
         .unwrap();
-    assert_eq!(days[0].input_tokens.reported, 14);
-    assert!(days[0].input_tokens.complete);
-    assert_eq!(days[1].input_tokens.reported, 8);
-    assert!(!days[1].input_tokens.complete);
-    assert_eq!(days[1].model_invocations, 4);
-    assert_eq!(days[2], ash_protocol::ModelUsageSummary::default());
+    assert_eq!(days[0].len(), 2);
+    assert_eq!(days[0][0].provider.as_ref().unwrap().as_str(), "first");
+    assert_eq!(days[0][1].provider.as_ref().unwrap().as_str(), "second");
+    for group in &days[0] {
+        assert_eq!(group.model.as_ref().unwrap().as_str(), "shared");
+        assert_eq!(group.usage.input_tokens.reported, 7);
+        assert!(group.usage.input_tokens.complete);
+    }
+    assert_eq!(days[1].len(), 3);
+    assert_eq!(days[1][0].model, None);
+    assert_eq!(days[1][0].usage.model_invocations, 2);
+    assert!(!days[1][0].usage.input_tokens.complete);
+    assert_eq!(days[1][1].usage.input_tokens.reported, 4);
+    assert!(days[2].is_empty());
 }

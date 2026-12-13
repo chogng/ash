@@ -42,7 +42,7 @@ export abstract class ManagementSnapshot<T> extends Disposable {
 		}
 	}
 
-	protected async refresh(): Promise<void> {
+	protected async refresh(read: (token: CancellationToken) => Promise<T> = this.read): Promise<void> {
 		if (!this.visible || !this.connected || this.isDisposed) return;
 		this.cancelRead();
 		const request = this.request = new CancellationTokenSource();
@@ -51,7 +51,7 @@ export abstract class ManagementSnapshot<T> extends Disposable {
 		this.changed.fire();
 		if (token.isCancellationRequested) return;
 		let result: ManagementSnapshotState<T>;
-		try { result = { kind: 'ready', value: await this.read(token) }; }
+		try { result = { kind: 'ready', value: await read(token) }; }
 		catch (error) { result = { kind: 'error', error }; }
 		if (token.isCancellationRequested) return;
 		this.request = undefined;

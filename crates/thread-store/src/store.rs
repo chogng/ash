@@ -319,6 +319,14 @@ impl ThreadExecutionBinding {
     }
 }
 
+/// A single indexed invocation, including records with missing usage or model identity.
+pub struct ModelUsageEvent {
+    pub completed_at_ms: u64,
+    pub provider: Option<ash_protocol::ProviderId>,
+    pub model: Option<ash_protocol::ModelId>,
+    pub usage: Option<ash_protocol::ModelUsage>,
+}
+
 /// Loads and atomically extends the authoritative event history for one Thread.
 ///
 /// Implementations must reject stale `expected_sequence` values. `append_batch` commits every
@@ -372,29 +380,41 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
         &self,
         range: std::ops::Range<u64>,
         kind: Option<ash_protocol::SessionKind>,
-        visit: &mut dyn FnMut(
-            u64,
-            Option<&ash_protocol::ModelUsage>,
-        ) -> Result<(), ThreadStoreError>,
+        visit: &mut dyn FnMut(ModelUsageEvent) -> Result<(), ThreadStoreError>,
     ) -> Result<(), ThreadStoreError> {
         for entry in self.list_catalog()? {
             if kind.is_some_and(|kind| kind != entry.kind) {
                 continue;
             }
             for stored in self.load(&entry.thread.thread_id)? {
-                let (time, usage) = match &stored.event {
+                let event = match stored.event {
                     ash_protocol::ThreadEvent::ModelInvocationRecorded { record, .. } => {
-                        (record.completed_at_unix_ms, record.usage.as_ref())
+                        ModelUsageEvent {
+                            completed_at_ms: record.completed_at_unix_ms,
+                            provider: record
+                                .requested_model
+                                .as_ref()
+                                .map(|model| model.provider.clone()),
+                            model: record
+                                .resolved_model
+                                .or_else(|| record.requested_model.map(|model| model.model)),
+                            usage: record.usage,
+                        }
                     }
-                    ash_protocol::ThreadEvent::ModelUsageRecorded { usage, .. } => (
-                        u64::try_from(stored.recorded_at.0)
-                            .map_err(|_| ThreadStoreError::Storage("invalid usage time".into()))?,
-                        usage.as_ref(),
-                    ),
+                    ash_protocol::ThreadEvent::ModelUsageRecorded { usage, .. } => {
+                        ModelUsageEvent {
+                            completed_at_ms: u64::try_from(stored.recorded_at.0).map_err(|_| {
+                                ThreadStoreError::Storage("invalid usage time".into())
+                            })?,
+                            provider: None,
+                            model: None,
+                            usage,
+                        }
+                    }
                     _ => continue,
                 };
-                if range.contains(&time) {
-                    visit(time, usage)?;
+                if range.contains(&event.completed_at_ms) {
+                    visit(event)?;
                 }
             }
         }

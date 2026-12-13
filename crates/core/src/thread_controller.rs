@@ -3289,7 +3289,7 @@ impl ThreadController {
         &self,
         boundaries: &[u64],
         kind: Option<SessionKind>,
-    ) -> Result<Vec<ash_protocol::ModelUsageSummary>, CoreError> {
+    ) -> Result<Vec<Vec<ash_protocol::ModelUsageGroup>>, CoreError> {
         // Use calendar boundaries supplied by the client, including 23- and 25-hour days.
         if !(2..=367).contains(&boundaries.len())
             || boundaries
@@ -3303,18 +3303,32 @@ impl ThreadController {
                 "invalid usage day boundaries".into(),
             ));
         }
-        let mut days = vec![ash_protocol::ModelUsageSummary::default(); boundaries.len() - 1];
+        let mut days = vec![BTreeMap::new(); boundaries.len() - 1];
         self.store.visit_model_usage(
             boundaries[0]..boundaries[days.len()],
             kind,
-            &mut |time, usage| {
-                let day = &mut days[boundaries.partition_point(|start| *start <= time) - 1];
-                *day = crate::model_usage::checked_record_usage(day, usage)
+            &mut |event| {
+                let index = boundaries.partition_point(|start| *start <= event.completed_at_ms) - 1;
+                let group = days[index]
+                    .entry((event.provider, event.model))
+                    .or_default();
+                *group = crate::model_usage::checked_record_usage(group, event.usage.as_ref())
                     .ok_or_else(|| ThreadStoreError::Storage("model usage overflow".into()))?;
                 Ok(())
             },
         )?;
-        Ok(days)
+        Ok(days
+            .into_iter()
+            .map(|day| {
+                day.into_iter()
+                    .map(|((provider, model), usage)| ash_protocol::ModelUsageGroup {
+                        provider,
+                        model,
+                        usage,
+                    })
+                    .collect()
+            })
+            .collect())
     }
 
     /// Reads a bounded catalog page and repairs damaged rows it encounters.

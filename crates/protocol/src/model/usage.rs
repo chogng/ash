@@ -97,3 +97,12 @@ pub struct ModelUsageSummary {
     pub cache_write_input_tokens: ModelUsageTotal,
     pub reasoning_tokens: ModelUsageTotal,
 }
+
+/// One day's calls to a provider and effective model. Older entries can lack either identity.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUsageGroup {
+    pub provider: Option<crate::ProviderId>,
+    pub model: Option<crate::ModelId>,
+    pub usage: ModelUsageSummary,
+}

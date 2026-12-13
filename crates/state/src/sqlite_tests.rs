@@ -3174,8 +3174,11 @@ fn model_usage_index_backfills_filters_and_follows_session_deletion() {
             completed_at_unix_ms: 20,
             time_context: None,
             tool_call_id: None,
-            requested_model: None,
-            resolved_model: None,
+            requested_model: Some(ash_protocol::ModelRef::new(
+                ash_protocol::ProviderId::new("test").unwrap(),
+                ash_protocol::ModelId::new("alias").unwrap(),
+            )),
+            resolved_model: Some(ash_protocol::ModelId::new("resolved").unwrap()),
             billing: None,
             timing: None,
             outcome: ash_protocol::ModelInvocationOutcome::Completed,
@@ -3206,8 +3209,10 @@ fn model_usage_index_backfills_filters_and_follows_session_deletion() {
     let read = |store: &SqliteThreadStore, range, kind| {
         let mut values = Vec::new();
         store
-            .visit_model_usage(range, kind, &mut |time, usage| {
-                values.push((time, usage.cloned()));
+            .visit_model_usage(range, kind, &mut |event| {
+                assert_eq!(event.provider.unwrap().as_str(), "test");
+                assert_eq!(event.model.unwrap().as_str(), "resolved");
+                values.push((event.completed_at_ms, event.usage));
                 Ok(())
             })
             .unwrap();

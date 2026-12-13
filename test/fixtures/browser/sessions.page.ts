@@ -41,6 +41,7 @@ import { WorkbenchThemesRegistry } from '../../../src/ash/workbench/common/theme
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 import { installDebugClientFixture } from '../../../src/ash/workbench/contrib/debug/test/common/debugClientFixture.js';
 import type { SkillDescriptor } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
+import type { ThreadUpdateEnvelope } from '../../../src/ash/platform/agentHost/common/agent.js';
 import type { ServerNotification } from '../../../.build/protocol/typescript/index.js';
 
 if (new URL(location.href).searchParams.get('locale') === 'zh-CN') {
@@ -157,24 +158,40 @@ globalThis.ashWebWorkbenchHost = {
 		github: { ...disconnectedApi.github, listAccounts: async () => [] },
 	}
 };
+const usageUpdates = new Emitter<ThreadUpdateEnvelope>();
+const usageReads: number[] = [];
+let extraCalls = 0;
 if (new URL(location.href).searchParams.has('profileUsage')) {
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
 		appServer: { ...disconnectedApi.appServer, getConnectionState: async () => 'ready' },
+		thread: { ...disconnectedApi.thread, onDidUpdateThread: usageUpdates.event },
 		session: {
 			...disconnectedApi.session,
 			list: async () => ({ sessions: [] }),
 			subscribeCatalog: async () => ({ sessions: [] }),
 			unsubscribeCatalog: async () => { },
-			readDailyUsage: async boundaries => boundaries.slice(0, -1).map((_, index) => {
-				const missing = index === 0 && new Date(boundaries[0]).getFullYear() === new Date().getFullYear();
-				const calls = index % 5 === 0 ? 0 : 1 + index * 13 % 16;
-				const count = (reported: number) => ({ reported, complete: !missing });
-				return {
-					modelInvocations: missing ? 2 : calls, inputTokens: count(calls * 1000), outputTokens: count(calls * 100),
-					cachedInputTokens: count(calls * 200), cacheWriteInputTokens: count(calls * 50), reasoningTokens: count(calls * 10),
-				};
-			}),
+			readDailyUsage: async boundaries => {
+				const count = boundaries.length - 1;
+				usageReads.push(count);
+				if (new Date(boundaries[count - 1]).getFullYear() < new Date().getFullYear() - 1) {
+					return Array.from({ length: count }, () => []);
+				}
+				const rolling = new Date(boundaries[count - 1]).getFullYear() === new Date().getFullYear();
+				return boundaries.slice(0, -1).map((_, index) => {
+					const day = rolling ? 365 - count + index : index;
+					const missing = day === 0 && rolling;
+					const calls = (day % 5 === 0 ? 0 : 1 + day * 13 % 16) + (rolling && day === 364 ? extraCalls : 0);
+					const tokens = (reported: number) => ({ reported, complete: !missing });
+					if (!missing && !calls) return [];
+					const provider = missing ? null : day % 3 ? 'openai' : 'anthropic';
+					const model = missing ? null : day % 3 ? 'gpt-5.6' : 'claude-sonnet-4-6';
+					return [{ provider, model, usage: {
+						modelInvocations: missing ? 2 : calls, inputTokens: tokens(calls * 1000), outputTokens: tokens(calls * 100),
+						cachedInputTokens: tokens(calls * 200), cacheWriteInputTokens: tokens(calls * 50), reasoningTokens: tokens(calls * 10),
+					} }];
+				});
+			},
 		},
 	} };
 }
@@ -781,6 +798,8 @@ declare global {
 	interface Window {
 		ashSessionsIntegration: {
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
+			recordModelUsage(): void;
+			getUsageReads(): readonly number[];
 			refreshProject(): void;
 			completeCustomizeDetails(): void;
 			setNativeGitHubEnabled(enabled: boolean): void;
@@ -806,6 +825,13 @@ declare global {
 
 window.ashSessionsIntegration = {
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
+	getUsageReads: () => usageReads,
+	recordModelUsage: () => {
+		extraCalls++;
+		for (const type of ['modelInvocationRecorded', 'modelUsageRecorded'] as const) {
+			usageUpdates.fire({ sessionId: 'profile', threadId: 'thread', durableSequence: extraCalls, update: { type: 'committed', event: { type } } });
+		}
+	},
 	refreshProject: () => projectChanges.fire(),
 	completeCustomizeDetails: () => completeCustomizeDetails(),
 	setNativeGitHubEnabled: enabled => setNativeGitHubEnabled(enabled),

@@ -399,6 +399,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	using windowContextView = new BrowserContextViewService(window.document.body);
 	services.registerInstance(IContextViewService, windowContextView);
 	services.registerSingleton(ContextMenus, () => services.createInstance(BrowserContextMenuService));
+	const { HoverService, IHoverService } = await import('../../../platform/hover/browser/hoverService.js');
+	services.registerSingleton(IHoverService, () => new HoverService(configuration, windowContextView, services.get(ContextMenus)));
 	services.registerInstance(AccessibleView, accessibleView);
 	services.registerInstance(IAppServerSkillApi, { onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
 	services.registerInstance(IExtensionManagementService, { onDidChangeInstalled: Event.None, listInstalled: async () => [], listEditorExtensions: async () => ({ extensions: [] }) } as unknown as IExtensionManagementService);
@@ -529,7 +531,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { ITrustedDomainService } = await import('../../../workbench/contrib/url/common/trustedDomainService.js');
 	const { TrustedDomainService } = await import('../../../workbench/contrib/url/browser/trustedDomainService.js');
 	services.registerSingleton(ITrustedDomainService, () => services.createInstance(TrustedDomainService));
-	services.registerInstance(IAgentSessionService, { listAgents: async () => ({ agents: [], diagnostics: [] }), readRoleCatalog: async () => ({ agents: [], diagnostics: [] }) } as unknown as IAgentSessionService);
+	services.registerInstance(IAgentSessionService, { onDidChangeSession: Event.None, onDidDeleteSession: Event.None, listAgents: async () => ({ agents: [], diagnostics: [] }), readRoleCatalog: async () => ({ agents: [], diagnostics: [] }) } as unknown as IAgentSessionService);
 	services.registerInstance(ITeamsManagementService, { teams: constObservable([]), refresh: async () => { } } as unknown as ITeamsManagementService);
 	services.registerInstance(ISessionsService, { onDidChange: Event.None, openThread: async () => { throw new Error('Unexpected team conversation navigation'); } } as unknown as ISessionsService);
 	const archived = [
@@ -825,6 +827,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ query: '' });
 	await configuration.updateValue('accessibility.verbosity.designCanvas', false);
 	const categoryButton = (id: string): HTMLButtonElement => window.document.querySelector<HTMLButtonElement>(`[data-settings-category-id="${id}"]`)!;
+	const profileGroup = categoryButton('profile').parentElement!;
+	assert.equal(profileGroup.parentElement?.firstElementChild, profileGroup);
+	assert.deepEqual([...profileGroup.children], [categoryButton('profile')]);
+	assert.equal(profileGroup.nextElementSibling, categoryButton('general').closest('[role="group"]'));
+	await preferences.open({ query: '@id:profile.usage' });
+	assert.ok(settingsPage()?.querySelector('.ash-profile-usage'));
+	categoryButton('profile').click();
+	assert.equal(categoryButton('profile').getAttribute('aria-current'), 'page');
+	assert.ok(settingsPage()?.querySelector('.ash-profile-usage'));
+	categoryButton('general').click();
 	assert.equal(categoryButton('worktree'), null, 'unsupported worktree management is not offered as an empty page');
 	assert.ok(categoryButton('archived-chats'));
 	assert.equal(categoryButton('models').textContent, 'Models');
@@ -1886,10 +1898,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		categoryButton('general').dispatchEvent(new window.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('storage'));
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-		assert.equal(window.document.activeElement, categoryButton('general'));
-		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('profile'));
 		assert.equal(categoryButton('profile').textContent, '个人资料');
+		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('general'));
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('appearance'));
 		await preferences.open({ section: 'memory' });

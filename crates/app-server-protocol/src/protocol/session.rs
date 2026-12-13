@@ -666,11 +666,11 @@ pub struct SessionUsageParams {
     pub day_boundaries_unix_ms: Vec<u64>,
 }
 
-/// One entry per requested day, including days without invocations.
+/// Per-model groups for each requested day. Days without invocations have an empty list.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionUsageResult {
-    pub days: Vec<ash_protocol::ModelUsageSummary>,
+    pub days: Vec<Vec<ash_protocol::ModelUsageGroup>>,
 }
 
 /// Omitted or null inclusions are unrestricted; an empty list matches nothing.
