@@ -16,7 +16,7 @@ import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { getChatCodeBlockCardAccessibilityHelp, getChatRequestAccessibilityHelp, getChatTableAccessibilityHelp } from '../../../../workbench/contrib/chat/browser/actions/chatAccessibilityHelp.js';
 import { getAshShareAccessibilityHelp } from '../browser/sessionsChatAccessibilityHelp.js';
-import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
+import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../../sessions/browser/views/sessionsListActions.js';
 import type { IChatListItem } from '../../../../workbench/contrib/chat/common/model/chatViewModel.js';
 import { IChatViewFactory, getChatBrowserAccessibilityHelp, type ICompactChatModel, type IChatViewSource } from '../browser/chatViewFactory.js';
 import { Disposable, DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -176,6 +176,7 @@ export function registerChatWorkspaceNavigation(): IDisposable {
 			return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type: AccessibleViewType.Help },
 				() => [
 					localize('sessions.chat.sidebarAccessibilityHelp', 'Use Up and Down Arrow to move through the Chat sidebar. Press Enter to open a chat. Use Right and Left Arrow to expand and collapse projects. On a project row, press Tab to reach New chat in this project. Press Shift+F10 to open row actions. Use New to start a draft, or open Projects from the navigation to manage projects.'),
+					getSessionsListNavigationHelp(),
 					getSessionsListGroupingHelp(),
 					getSessionsListAttentionHelp(),
 				].join('\n\n'),
@@ -302,6 +303,7 @@ function registerAshChatAccessibility(): void {
 						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
 						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'For a saved chat without a workspace, focus it in the sidebar and press Shift+F10, then choose Set Workspace. The input footer shows the bound folder. Once a folder is set, choose Continue in Code from the same menu to open the chat and its history in Code.')
 						+ '\n\n' + getChatDraftProjectPickerHelp()
+						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()
 						+ '\n\n' + getChatRequestAccessibilityHelp(true)
 						+ '\n\n' + localize('sessions.chat.ashResponseActionsHelp', 'Use Tab to reach the response toolbar, then use the arrow keys to move between actions. Copy Chat Link copies an address that opens the saved chat in Ash. Fork starts a new Ash chat through this response.')

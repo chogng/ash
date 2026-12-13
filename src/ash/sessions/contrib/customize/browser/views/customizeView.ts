@@ -15,7 +15,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../../pla
 import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
 import { setRegistryIcon } from '../../../../../workbench/contrib/extensions/browser/registryIcon.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
-import { SidebarTree } from '../../../../browser/parts/sidebar/sidebarTree.js';
+import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
+import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } from '../../../../browser/parts/sidebar/sidebarRenderers.js';
 import { CustomizeEditorPane } from '../customizeEditor.js';
 
 import '../media/customizeView.css';
@@ -47,7 +48,7 @@ function resourceTreeId(category: string, id: string): string {
 
 /** Projects the retained Customize editor's catalog into the Sessions sidebar. */
 export class CustomizeView extends ViewPane {
-	private readonly tree: SidebarTree<NavigationItem>;
+	private readonly tree: WorkbenchObjectTree<NavigationItem>;
 
 	constructor(
 		parent: HTMLElement,
@@ -65,38 +66,32 @@ export class CustomizeView extends ViewPane {
 		const root = h(document, 'nav', { className: 'ash-sessions-sidebar-links ash-customize-navigation', attributes: { 'aria-label': title } });
 		this.contentElement.append(root);
 		const activeWidget = () => editors.visibleEditorPanes.find(pane => pane instanceof CustomizeEditorPane)?.widget;
-		this.tree = this._register(new SidebarTree<NavigationItem>(root, {
+		this.tree = this._register(new WorkbenchObjectTree<NavigationItem>(root, {
 			configurationService,
 			ariaLabel: title,
-			getId: item => item.id,
-			equalElements: (left, right) => left.label === right.label
-				&& (left.kind !== 'resource' || right.kind !== 'resource' || (left.icon.id === right.icon.id && left.updateVersion === right.updateVersion)),
-			getLabel: item => item.label,
-			getTooltip: navigationLabel,
+			...sidebarNavigationRenderer<NavigationItem>(document, {
+				interactiveGroups: true,
+				getTooltip: navigationLabel,
+				getRowKind: item => item.kind === 'resource' ? 'child' : item.id === 'discover' ? undefined : 'group',
+				getIcon: item => item.kind === 'resource'
+					? item.icon
+					: item.id === 'discover' ? Lxicon.telescope : undefined,
+				decorateIcon: (item, fallback) => {
+					if (item.kind !== 'resource') return;
+					if (item.updateVersion) {
+						const badge = h(document, 'span', { className: 'ash-customize-update-badge', properties: { title: navigationLabel(item) } });
+						fallback.replaceWith(badge);
+						badge.append(fallback);
+					}
+					void item.loadIcon?.().then(src => {
+						if (!src) return;
+						const image = h(document, 'img', { attributes: { alt: '', draggable: 'false' } });
+						image.addEventListener('load', () => fallback.replaceWith(image), { once: true });
+						setRegistryIcon(image, src);
+					}).catch(() => undefined);
+				},
+			}),
 			accessibilityProvider: { getAriaLabel: navigationLabel },
-			getRowKind: item => item.kind === 'resource' ? 'child' : item.id === 'discover' ? undefined : 'group',
-			getIcon: item => item.kind === 'resource'
-				? item.icon
-				: item.id === 'discover' ? Lxicon.telescope : undefined,
-			decorateIcon: (item, fallback) => {
-				if (item.kind !== 'resource') return;
-				if (item.updateVersion) {
-					const badge = h(document, 'span', { className: 'ash-customize-update-badge', properties: { title: navigationLabel(item) } });
-					fallback.replaceWith(badge);
-					badge.append(fallback);
-				}
-				void item.loadIcon?.().then(src => {
-					if (!src) return;
-					const image = h(document, 'img', { attributes: { alt: '', draggable: 'false' } });
-					image.addEventListener('load', () => fallback.replaceWith(image), { once: true });
-					setRegistryIcon(image, src);
-				}).catch(() => undefined);
-			},
-			getAction: item => () => {
-				const editor = activeWidget();
-				if (item.kind === 'catalog') editor?.openSidebarCatalog(item.id);
-				else editor?.openSidebarResource(item.category, item.resourceId, () => this.focusItem(item.id, item.category));
-			},
 		}));
 		const hint = accessible.getOpenAriaHint(verbosity);
 		if (hint) this.tree.element.setAttribute('aria-description', hint);
@@ -106,19 +101,23 @@ export class CustomizeView extends ViewPane {
 		const syncSelection = (state = activeWidget()?.navigation.get()) => {
 			const selected = state?.selected && resourceTreeId(state.selected.category, state.selected.id);
 			const current = selected && this.tree.getVisibleElements().some(item => item.id === selected) ? selected : state?.current;
-			this.tree.setCurrent(current);
+			this.tree.setSelection(current ? [current] : []);
 		};
+		this._register(bindSidebarNavigation(root, this.tree, item => {
+			const editor = activeWidget();
+			if (item.kind === 'catalog') editor?.openSidebarCatalog(item.id);
+			else editor?.openSidebarResource(item.category, item.resourceId, () => this.focusItem(item.id, item.category));
+		}, syncSelection));
 		const collapseKey = (id: string) => `sessions.customize.sidebar.collapsed.${id}`;
 		this._register(this.tree.onDidChangeCollapseState(({ element, collapsed }) => {
 			storage.store(collapseKey(element.id), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
-			syncSelection();
 		}));
 
 		const discover: ObjectTreeElement<NavigationItem> = { element: { kind: 'catalog', id: 'discover', label: localize('customize.discover', 'Discover') } };
 		this._register(autorun(reader => {
 			const installed = pane.read(reader)?.navigationGroups.read(reader);
 			if (!installed) {
-				this.tree.updateRows([]);
+				this.tree.setChildren([]);
 				return;
 			}
 			const branches = installed.map(({ id, label, items, icon }): ObjectTreeElement<NavigationItem> => {
@@ -138,7 +137,8 @@ export class CustomizeView extends ViewPane {
 					})),
 				};
 			});
-			this.tree.updateRows([discover, ...branches]);
+			updateSidebarRows(this.tree, [discover, ...branches], (left, right) => left.label === right.label && left.kind === right.kind
+				&& (left.kind !== 'resource' || right.kind !== 'resource' || (left.icon.id === right.icon.id && left.updateVersion === right.updateVersion)));
 			if (!this.tree.focus) this.tree.setFocus('discover');
 			syncSelection();
 		}));

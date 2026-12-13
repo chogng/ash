@@ -8,6 +8,68 @@
 	background: var(--ash-sideBar-background);
 }
 
+.ash-sessions-list > .ash-sessions-list-navigation {
+	height: auto;
+	flex: 0 0 auto;
+	padding-inline: var(--ash-sessions-sidebar-row-inset);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-sessions-list-navigation .ash-list {
+	--ash-list-row-radius: var(--ash-cornerRadius-medium);
+	container-type: inline-size;
+}
+
+.ash-sessions-list-navigation .ash-list-row {
+	--ash-list-row-padding-start: var(--ash-sessions-sidebar-item-inset);
+	--ash-list-row-padding-end: var(--ash-sessions-sidebar-item-inset);
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	height: var(--ash-sessions-sidebar-row-height);
+	cursor: pointer;
+}
+
+.ash-sessions-list-navigation .ash-list-row > .ash-icon {
+	flex: 0 0 var(--ash-toolbar-actionSize);
+	justify-content: center;
+}
+
+.ash-session-shortcut-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-session-shortcut-keybinding {
+	margin-inline-start: auto;
+	visibility: hidden;
+}
+
+.ash-sessions-list-navigation
+	.ash-list:focus-visible:not(.pointer-focus)
+	> .focused {
+	outline: 1px solid var(--ash-list-style-list-focus-outline);
+	outline-offset: -1px;
+}
+
+.ash-sessions-list-navigation
+	.ash-list-row:hover
+	.ash-session-shortcut-keybinding,
+.ash-sessions-list-navigation
+	.ash-list:focus-visible:not(.pointer-focus)
+	> .focused
+	.ash-session-shortcut-keybinding {
+	visibility: visible;
+}
+
+@container (max-width: 190px) {
+	.ash-session-shortcut-keybinding {
+		display: none;
+	}
+}
+
 .ash-sessions-list-more {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);

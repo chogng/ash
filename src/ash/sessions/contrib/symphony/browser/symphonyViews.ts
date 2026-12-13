@@ -48,7 +48,8 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { selectionFromWorkspace } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { Menus } from '../../../browser/menus.js';
-import { SidebarTree } from '../../../browser/parts/sidebar/sidebarTree.js';
+import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
+import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } from '../../../browser/parts/sidebar/sidebarRenderers.js';
 import { accessibleIssues, boardStatus, SymphonyBoard } from './symphonyBoard.js';
 import { defaultDisplay, sameDisplay } from './symphonyDisplay.js';
 import { SymphonyDisplayMenu } from './symphonyDisplayMenu.js';
@@ -100,7 +101,7 @@ interface ProjectNavigationItem {
 }
 
 export class SymphonyProjectsView extends ViewPane {
-	private readonly tree: SidebarTree<ProjectNavigationItem>;
+	private readonly tree: WorkbenchObjectTree<ProjectNavigationItem>;
 	private readonly context: IContextKeyService;
 	private sortAction: SymphonyProjectActionViewItem | undefined;
 
@@ -188,19 +189,21 @@ export class SymphonyProjectsView extends ViewPane {
 		}));
 		this._register(autorun(reader => { canCreate.set(symphony.state.read(reader).canCreateProject); }));
 		this._register(autorun(reader => { sortOrder.set(symphony.sidebarPreferences.read(reader).sortOrder); }));
-		const tree = this.tree = this._register(new SidebarTree<ProjectNavigationItem>(navigation, {
+		const tree = this.tree = this._register(new WorkbenchObjectTree<ProjectNavigationItem>(navigation, {
 			configurationService: configuration,
 			ariaLabel: label,
-			getId: item => item.id,
-			equalElements: (left, right) => left.label === right.label && left.directory === right.directory && left.pinned === right.pinned,
-			getLabel: item => item.label,
-			getTooltip: item => item.directory,
-			getRowKind: item => isGroup(item) ? 'group' : undefined,
-			getGroupToolbar: item => item.id === projectsGroupId ? toolbar.element : undefined,
-			getItemToolbar: getProjectToolbar,
-			getIcon: item => item.pinned ? undefined : Lxicon.folder,
-			getAction: item => isGroup(item) ? undefined : () => symphony.selectProject(item.id),
+			...sidebarNavigationRenderer<ProjectNavigationItem>(document, {
+				getTooltip: item => item.directory,
+				getRowKind: item => isGroup(item) ? 'group' : undefined,
+				getGroupToolbar: item => item.id === projectsGroupId ? toolbar.element : undefined,
+				getItemToolbar: getProjectToolbar,
+				getIcon: item => item.pinned ? undefined : Lxicon.folder,
+			}),
 		}));
+		const syncSelection = (current = symphony.state.get().project?.id) => tree.setSelection(current ? [current] : []);
+		this._register(bindSidebarNavigation(navigation, tree, item => {
+			if (!isGroup(item)) symphony.selectProject(item.id);
+		}, syncSelection));
 		this._register(addDisposableListener(tree.element, 'keydown', event => {
 			if (event.target !== tree.element || event.key !== 'Tab' || event.shiftKey) return;
 			const item = tree.focus;
@@ -241,10 +244,11 @@ export class SymphonyProjectsView extends ViewPane {
 				}));
 			const pinned = projects.filter(({ element }) => element.pinned);
 			const group = projectsGroup.read(reader);
-			tree.updateRows([
+			updateSidebarRows<ProjectNavigationItem>(tree, [
 				...(pinned.length ? [{ element: pinnedGroup, children: pinned }] : []),
 				{ element: group, collapsible: group.collapsible, children: projects.filter(({ element }) => !element.pinned) },
-			]);
+			], (left, right) => left.label === right.label && left.directory === right.directory && left.pinned === right.pinned);
+			syncSelection();
 			const ids = new Set(projects.map(({ element }) => element.id));
 			for (const id of projectToolbars.keys()) {
 				if (!ids.has(id)) projectToolbars.deleteAndDispose(id);
@@ -253,7 +257,7 @@ export class SymphonyProjectsView extends ViewPane {
 		const selectedProject = derived(reader => symphony.state.read(reader).project?.id);
 		this._register(autorun(reader => {
 			const current = selectedProject.read(reader);
-			tree.setCurrent(current);
+			syncSelection(current);
 			if (current) tree.setFocus(current);
 		}));
 		const watching = this._register(new MutableDisposable());

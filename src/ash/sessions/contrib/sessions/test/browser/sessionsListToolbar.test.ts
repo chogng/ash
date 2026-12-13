@@ -29,6 +29,83 @@ suite('Sessions list toolbar', () => {
 		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
 		const createName = chinese ? '创建项目' : 'Create project';
 
+		test(`opens the matching draft above Projects when switching from Chat to Code (${locale})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			const list = page.locator('.ash-sessions-list:visible');
+			const chat = chinese ? '新聊天' : 'New Chat';
+			const session = chinese ? '新会话' : 'New Session';
+			for (const mode of ['chat', 'code']) {
+				if (mode === 'code') {
+					await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+				}
+				const navigation = list.locator('.ash-sessions-list-navigation').getByRole('listbox');
+				const create = navigation.getByRole('option', { name: mode === 'chat' ? chat : session, exact: true });
+				await expect(navigation.getByRole('option', { name: mode === 'chat' ? session : chat, exact: true })).toHaveCount(0);
+				await expect(list.locator('.ash-sessions-list-items').getByRole('treeitem', { name: mode === 'chat' ? chat : session, exact: true })).toHaveCount(0);
+				const shortcut = create.locator('.ash-keybinding-label');
+				await expect(shortcut).toBeHidden();
+				const binding = await shortcut.getAttribute('aria-label');
+				expect(binding).toBeTruthy();
+				await expect(create).toHaveAccessibleDescription(binding!);
+				await navigation.press('Alt+F1');
+				const help = page.getByRole('dialog').getByRole('textbox');
+				await expect(help).toHaveValue(chinese ? /新聊天.*新会话/ : /New Chat.*New Session/);
+				expect(await help.inputValue()).toContain(binding);
+				await page.keyboard.press('Escape');
+				await expect(navigation).toBeFocused();
+				await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
+				const icon = create.locator('[data-ash-icon-id="add"]');
+				await expect(icon).toBeVisible();
+				await expect(icon).toHaveCSS('font-size', '16px');
+				const projectIcon = list.locator('[data-project-id="search-project"] .ash-sessions-list-project-icon > .ash-icon:visible');
+				await expect(projectIcon).toHaveCSS('font-size', '18px');
+				await expect(page.locator('[data-action-id="sessions.newSession"] [data-ash-icon-id^="new-session"]')).toBeVisible();
+				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-section="projects"]').boundingBox())!.y);
+				const bounds = (await list.boundingBox())!;
+				await page.screenshot({
+					animations: 'disabled',
+					path: browser.info.outputPath(`new-${mode}-${locale}.png`),
+					clip: { x: 0, y: 0, width: bounds.x + bounds.width, height: bounds.y + 180 },
+				});
+				const label = create.locator('.ash-session-shortcut-label');
+				const resting = await label.boundingBox();
+				await create.hover();
+				await expect(shortcut).toBeVisible();
+				await expect(shortcut.locator('kbd').last()).toHaveText('N');
+				expect(await label.boundingBox()).toEqual(resting);
+				await page.mouse.move(0, 0);
+				await expect(shortcut).toBeHidden();
+				await navigation.press('ArrowDown');
+				await expect(list.locator('.ash-sessions-list-items :focus')).toHaveCount(1);
+				await page.keyboard.press('ArrowUp');
+				await expect(navigation).toBeFocused();
+				await expect(navigation).toHaveAttribute('aria-activedescendant', (await create.getAttribute('id'))!);
+				await expect(shortcut).toBeVisible();
+				await navigation.press('End');
+				await expect(list.locator('.ash-sessions-list-items :focus')).toHaveCount(1);
+				await page.keyboard.press('Home');
+				await expect(navigation).toBeFocused();
+				if (mode === 'chat') await navigation.press('Enter');
+				else await create.click();
+				const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox');
+				await expect(input).toBeFocused();
+				await navigation.press('ControlOrMeta+Alt+n');
+				await expect(input).toBeFocused();
+
+				// Constrain only the tree so a single fixture project can exercise scrolling.
+				const tree = list.locator('.ash-sessions-list-items');
+				await tree.evaluate(element => { element.style.maxHeight = '48px'; });
+				const viewport = tree.locator(':scope > .ash-scrollbar-viewport');
+				const before = await create.boundingBox();
+				await viewport.evaluate(element => { element.scrollTop = element.scrollHeight; });
+				await expect.poll(() => viewport.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+				expect(await create.boundingBox()).toEqual(before);
+				await tree.evaluate(element => element.style.removeProperty('max-height'));
+			}
+		});
+
 		test(`folds project rows from the heading toolbar (${locale})`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);

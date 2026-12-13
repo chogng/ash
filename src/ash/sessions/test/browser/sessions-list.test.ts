@@ -339,7 +339,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.equal(detailReads, 0);
 });
 
-test('Needs Attention reuses title bar alerts in the single sidebar tree', async () => {
+test('Needs Attention reuses title bar alerts in the sessions tree below navigation', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	using domLifetime = toDisposable(() => dom.window.close());
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'attention', flushInterval: 0 });
@@ -426,7 +426,11 @@ test('Needs Attention reuses title bar alerts in the single sidebar tree', async
 	assert.equal(attention()?.label, '需要处理');
 	assert.deepEqual(alertSessions(), ['chat', 'ci', 'waiting']);
 	assert.equal(tree()[0].id, 'pinned');
-	assert.equal(list.domNode.querySelectorAll('[role="tree"]').length, 1);
+	const trees = list.domNode.querySelectorAll('[role="tree"]');
+	assert.equal(trees.length, 1);
+	assert.ok(list.domNode.querySelector('.ash-sessions-list-navigation [role="listbox"]'));
+	assert.equal(row.closest('[role="tree"]'), trees[0]);
+	assert.ok(trees[0].querySelector('[data-section="pinned"]'));
 	assert.equal(list.domNode.querySelector('[data-parent-section="attention"][data-item="session:waiting"]'), row);
 	assert.equal(dom.window.document.activeElement, button);
 	button.click();
@@ -727,6 +731,12 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	assert.equal(refreshed[1], buttons[1]);
 	assert.equal(dom.window.document.activeElement, buttons[0]);
 	assert.equal(refreshed[0].textContent, 'Renamed (draft)');
+	const shortcuts = list.domNode.querySelector<HTMLElement>('[role="listbox"]')!;
+	shortcuts.focus();
+	const state = list.getViewState();
+	refreshed[0].focus();
+	list.restoreViewState(state);
+	assert.equal(dom.window.document.activeElement, shortcuts);
 	refreshed[0].click();
 	assert.deepEqual(opened, ['first']);
 	assert.equal(list.domNode.querySelector('input[type=search]'), null);

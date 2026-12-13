@@ -1118,6 +1118,9 @@
   "ash.sessions": {
     "openInAsh.workspaceUnavailable": "IDE 无法打开此会话的工作目录。",
     "sessions.list.moreSessions": "加载更多会话",
+    "sessions.list.navigationHelp": "在侧栏按 Home 可移到聊天模式的“新聊天”或代码模式的“新会话”。按 Enter 或空格键开始新草稿，按向下键进入列表。新建草稿的快捷键是 {0}。",
+    "sessions.list.newChat": "新聊天",
+    "sessions.list.newSession": "新会话",
     "sessions.list.moreChats": "加载更多聊天",
     "sessions.runtime.unavailable": "此连接不支持会话运行时 Provider。",
     "command.OpenChatAction": "打开聊天",

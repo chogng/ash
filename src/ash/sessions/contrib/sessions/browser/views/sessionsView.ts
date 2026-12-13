@@ -1,14 +1,17 @@
 import '../media/sessionsViewPane.css';
-import { getWindow, h } from '../../../../../base/browser/dom.js';
+import { getWindow, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { autorun } from '../../../../../base/common/observable.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
 import { localize } from '../../../../../nls.js';
 import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
 import { SessionsList, type SessionsListPresentation } from './sessionsList.js';
+import { getSessionsListNavigationHelp } from './sessionsListActions.js';
 import type { SessionsCatalogAccessibility } from './sessionsCatalogList.js';
 import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
 import { CHAT_WORKSPACE_NAVIGATION_ID } from '../../../../common/chatWorkspace.js';
@@ -32,6 +35,18 @@ export function registerSessionsNavigation(): IDisposable {
 		registrations.add(SessionsViewRegistry.registerViewContainer({ id, title, localizationKey: { bundle: 'ash', key }, location: ViewContainerLocation.Sidebar, order: 0 }));
 		registrations.add(SessionsViewRegistry.registerViews(id, [{ id: id + '.view', title, localizationKey: { bundle: 'ash', key }, ctorDescriptor, canToggleVisibility: false }]));
 	}
+	registrations.add(AccessibleViewRegistry.register({
+		type: AccessibleViewType.Help,
+		priority: 100,
+		name: 'sessionsNavigationShortcuts',
+		getProvider: (_accessor, target) => {
+			if (!isHTMLElement(target) || !target.closest('.ash-sessions-list-navigation')) return undefined;
+			const code = target.closest('.ash-sessions-list')?.getAttribute('data-mode') === 'code';
+			return new AccessibleContentProvider(code ? AccessibleViewProviderId.AgentSessions : AccessibleViewProviderId.SessionsChat,
+				{ type: AccessibleViewType.Help }, getSessionsListNavigationHelp, () => target.focus(),
+				code ? AccessibilityVerbositySettingId.AgentSessions : AccessibilityVerbositySettingId.Chat);
+		},
+	}));
 	return registrations;
 }
 

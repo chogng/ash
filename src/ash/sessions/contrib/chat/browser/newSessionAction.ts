@@ -1,3 +1,6 @@
+import { Keybinding, physicalKey } from '../../../../base/common/keybindings.js';
+import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
+import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { NEW_SESSION_ACTION_ID } from '../../../../workbench/contrib/sessions/common/chatConstants.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2 } from '../../../../platform/actions/common/actions.js';
@@ -27,7 +30,15 @@ export class NewChatInSessionsWindowAction extends Action2 {
 
 export class NewSessionFromNavigationAction extends Action2 {
 	constructor() {
-		super({ id: 'sessions.newSession', title: localize2('sessions.activity.new', 'New') });
+		super({
+			id: 'sessions.newSession',
+			title: localize2('sessions.activity.new', 'New'),
+			keybinding: {
+				weight: KeybindingWeight.SessionsContrib,
+				when: IsSessionsWindowContext.isEqualTo(true),
+				primary: Keybinding.single(physicalKey('KeyN', { primaryKey: true, altKey: true })),
+			},
+		});
 	}
 
 	override async run(accessor: ServicesAccessor): Promise<void> {

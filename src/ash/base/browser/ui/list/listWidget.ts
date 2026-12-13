@@ -8,7 +8,7 @@ import { disposableWindowTimeout } from '../../scheduler.js';
 import { rot } from '../../../common/numbers.js';
 import { isMacintosh } from '../../../common/platform.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import type { IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop, ListScrolling } from './list.js';
+import type { IListVirtualDelegate, IListRenderer, IKeyboardNavigationLabelProvider, ListAccessibilityProvider, ListDragAndDrop, ListScrolling } from './list.js';
 import { ListView, type ListViewOptions } from './listView.js';
 
 /** Host-provided CSS colors, resolved through the containing theme root. */
@@ -23,7 +23,7 @@ export interface IListStyles {
 	readonly treeInactiveIndentGuidesStroke: string | undefined;
 }
 
-export interface ListOptions<T> {
+export interface ListWidgetOptions<T> {
 	readonly styles?: IListStyles;
 	readonly ariaLabel?: string;
 	readonly role?: 'listbox' | 'tree';
@@ -40,13 +40,21 @@ export interface ListOptions<T> {
 	readonly acceptOnClick?: boolean;
 	readonly domFocusable?: boolean;
 	readonly getId?: (item: T) => string;
-	readonly getHeight?: (item: T) => number;
 	readonly dnd?: ListDragAndDrop<T>;
 	readonly accessibilityProvider?: ListAccessibilityProvider<T>;
+}
+
+export interface ListOptions<T> extends ListWidgetOptions<T> {
+	readonly getHeight?: (item: T) => number;
 	readonly renderItem: (item: T, index: number, row: HTMLDivElement) => HTMLElement | DocumentFragment;
 	readonly reuseRows?: boolean;
 	readonly updateItem?: (item: T, index: number, row: HTMLDivElement, rerender: boolean) => void;
 	readonly onDidRemoveRow?: (row: HTMLDivElement) => void;
+}
+
+interface ListRendererOptions<T> extends ListWidgetOptions<T> {
+	readonly virtualDelegate: IListVirtualDelegate<T>;
+	readonly renderers: readonly IListRenderer<T, any>[];
 }
 
 export interface ListActiveChangeEvent<T> {
@@ -108,10 +116,10 @@ export class List<T> extends Disposable {
 	readonly onDidScroll: Event<number>;
 	readonly onDidRenderRows: Event<void>;
 
-	constructor(container: HTMLElement, private readonly options: ListOptions<T>) {
+	constructor(container: HTMLElement, private readonly options: ListOptions<T> | ListRendererOptions<T>) {
 		super();
 		this.loopNavigation = options.loopNavigation ?? true;
-		this.view = this._register(new ListView(container, {
+		const viewOptions = {
 			ariaLabel: options.ariaLabel,
 			role: options.role,
 			scrolling: options.scrolling,
@@ -120,17 +128,26 @@ export class List<T> extends Disposable {
 			smoothScrolling: options.smoothScrolling,
 			domFocusable: options.domFocusable,
 			getId: options.getId,
-			get getHeight() { return options.getHeight; },
 			dnd: options.dnd,
 			getDragElements: (item, index) => this._selectionIndexes.includes(index) ? this.selection : [item],
 			accessibilityProvider: options.accessibilityProvider,
-			renderItem: (item, index, row) => {
+		} satisfies Omit<ListViewOptions<T>, 'renderItem'>;
+		this.view = this._register(new ListView<T>(container, 'virtualDelegate' in options ? {
+			...viewOptions,
+			renderers: options.renderers,
+			getHeight: (item: T) => options.virtualDelegate.getHeight(item),
+			getTemplateId: (item: T) => options.virtualDelegate.getTemplateId(item),
+			onDidRenderItem: (row: HTMLDivElement, index: number) => this.updateRowState(row, index),
+		} : {
+			...viewOptions,
+			get getHeight() { return options.getHeight; },
+			renderItem: (item: T, index: number, row: HTMLDivElement) => {
 				const contents = options.renderItem(item, index, row);
 				this.updateRowState(row, index);
 				return contents;
 			},
 			reuseRows: options.reuseRows,
-			updateItem: (item, index, row, rerender) => {
+			updateItem: (item: T, index: number, row: HTMLDivElement, rerender: boolean) => {
 				options.updateItem?.(item, index, row, rerender);
 				this.updateRowState(row, index);
 			},
@@ -489,7 +506,7 @@ export class List<T> extends Disposable {
 		row.classList.toggle('focused', focused);
 		row.classList.toggle('is-active', focused);
 		row.classList.toggle('selected', selected);
-		setAriaAttribute(row, 'selected', selected);
+		if (row.getAttribute('role') !== 'presentation') setAriaAttribute(row, 'selected', selected);
 	}
 
 	private emitFocus(browserEvent?: UIEvent): void {

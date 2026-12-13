@@ -54,7 +54,9 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import type { ProjectMemoryTarget } from '../../../projects/browser/projectMemoryDialog.js';
 import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { IProjectsViewService, type CatalogProjectAppearance, type ProjectSortOrder } from '../../../projects/browser/projectsViewService.js';
-import { SidebarTree } from '../../../../browser/parts/sidebar/sidebarTree.js';
+import { WorkbenchList, WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
+import { sidebarListStyles, trackPointerFocus } from '../../../../browser/parts/sidebar/sidebarRenderers.js';
+import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer } from './sessionsListRenderers.js';
 import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -69,6 +71,7 @@ import { ISessionProviderScopeService } from '../../../../../workbench/contrib/s
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { createConversationCopyMenu, createSessionItemActions, getSessionWorkspaceMenuState, sessionCopyOperations } from '../../../../browser/agentSessionsModel.js';
 import type { SessionsViewSelection } from '../../../../../workbench/services/sessions/browser/visibleSessions.js';
+import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { rowMoreAction, SessionListSection, SessionListTitle, type SessionListSectionKind } from '../sessionListSection.js';
@@ -142,6 +145,7 @@ export class SessionsList extends DomWidget {
 	private readonly manageProjectBots: Extract<SessionsListPresentation, { createProject: unknown; }>['manageProjectBots'] | undefined;
 	private readonly projectsView: Extract<SessionsListPresentation, { projectsOnly: true; }> | undefined;
 	private get projectsOnly(): boolean { return this.projectsView !== undefined; }
+	private readonly navigation: WorkbenchList<SessionShortcut> | undefined;
 	private readonly tree: SessionsListTree;
 	private readonly feedback = this._register(new SessionActionFeedback());
 	private readonly rowMenu = this._register(new MutableDisposable<DisposableStore>());
@@ -226,6 +230,7 @@ export class SessionsList extends DomWidget {
 		@IInstantiationService instantiation?: IInstantiationService,
 		@IConfigurationService configuration?: IConfigurationService,
 		@IAgentSessionActionsService private readonly sessionActions?: IAgentSessionActionsService,
+		@IKeybindingService keybindings?: IKeybindingService,
 	) {
 		super();
 		assertDefined(instantiation, 'Sessions list instantiation service');
@@ -253,6 +258,7 @@ export class SessionsList extends DomWidget {
 		this.domNode.tabIndex = -1;
 		this.domNode.dataset.mode = mode;
 		const config = configuration ?? this._register(new InMemoryConfigurationService());
+		const navigation = this.navigation = this.projectsOnly ? undefined : this.createNavigation(config, keybindings);
 		// Embedded Sessions shares Chat's viewport with the conversation history.
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, {
 			highlightRows: mode === 'code' || !!contributed,
@@ -290,7 +296,12 @@ export class SessionsList extends DomWidget {
 			}
 		}
 		this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
-		if (mode === 'code' || contributed) this.tree.setCurrent(undefined);
+		if (mode === 'code' || contributed) {
+			this._register(this.tree.onDidChangeSelection(({ browserEvent }) => {
+				if (browserEvent) this.syncTreeSelection();
+			}));
+			this._register(this.tree.onDidChangeCollapseState(() => this.syncTreeSelection()));
+		}
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
 			const fork = this.catalogForks.get(element);
 			if (fork) {
@@ -374,14 +385,25 @@ export class SessionsList extends DomWidget {
 		}
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
-		this._register(addDisposableListener(this.list, 'keydown', event => {
+		this._register(addDisposableListener(this.domNode, 'keydown', event => {
 			if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-			const buttons = [...this.list.querySelectorAll<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-actions button, .ash-sessions-list-more button)')]
+			// Handle only movement across the boundary between shortcuts and the tree.
+			const fromNavigation = navigation && event.target === navigation.element;
+			if (fromNavigation) {
+				const atEnd = navigation.activeIndex === navigation.items.length - 1;
+				if (event.key !== 'End' && !(atEnd && event.key === 'ArrowDown')) return;
+			}
+			const buttons = [...this.list.querySelectorAll<HTMLButtonElement>('button:not(:disabled, .ash-session-leading-icon button, .ash-sessions-list-actions button, .ash-sessions-list-more button)')]
 				.filter(button => !button.closest('[hidden]'));
 			const index = buttons.indexOf(ownerDocument.activeElement as HTMLButtonElement);
-			if (index < 0) return;
+			if (index < 0 && !fromNavigation) return;
 			event.preventDefault();
 			event.stopPropagation();
+			if (navigation && (event.key === 'Home' || (index === 0 && event.key === 'ArrowUp'))) {
+				navigation.setActiveIndex(event.key === 'Home' ? 0 : navigation.items.length - 1);
+				navigation.domFocus();
+				return;
+			}
 			const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
 			const button = buttons[next];
 			const row = button?.closest<HTMLElement>('[data-item], [data-section]');
@@ -587,11 +609,44 @@ export class SessionsList extends DomWidget {
 		}
 	}
 
+	private createNavigation(configurationService: IConfigurationService, keybindings: IKeybindingService | undefined) {
+		const container = h(this.domNode.ownerDocument, 'div', { className: 'ash-sessions-list-navigation' });
+		this.domNode.append(container);
+		const id = 'sessions.newSession';
+		const label = this.mode === 'code'
+			? localize({ bundle: 'ash.sessions', key: 'sessions.list.newSession' }, 'New Session')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.list.newChat' }, 'New Chat');
+		const navigation = this._register(new WorkbenchList<SessionShortcut>('SessionsNavigationList', container,
+			new SessionShortcutListDelegate(), [new SessionShortcutListRenderer(keybindings)], {
+			configurationService,
+			ariaLabel: this.mode === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'),
+			styles: sidebarListStyles,
+			scrolling: 'external',
+			openOnSingleClick: true,
+			selectionNavigation: false,
+			multipleSelectionSupport: false,
+			getId: item => item.id,
+			accessibilityProvider: { getAriaLabel: item => item.label },
+			keyboardNavigationLabelProvider: { getKeyboardNavigationLabel: item => item.label },
+		}));
+		this._register(trackPointerFocus(navigation.element));
+		this._register(navigation.onDidChangeSelection(({ items }) => {
+			if (items.length) navigation.setSelection([]);
+		}));
+		this._register(navigation.onDidOpen(({ element, browserEvent }) => {
+			if ('button' in browserEvent && (browserEvent.button !== 0 || browserEvent.type === 'dblclick')) return;
+			void this.commands.executeCommand(element.id).catch(error => this.notifications.error(toErrorMessage(error)));
+		}));
+		navigation.splice(0, 0, [{ id, label }]);
+		return navigation;
+	}
+
 	focus(): void {
 		const currentProject = this.projectsOnly && this.list.querySelector<HTMLButtonElement>('[aria-current="true"]');
 		const firstItem = currentProject || this.list.querySelector<HTMLButtonElement>('button:not(.ash-session-leading-icon button, .ash-sessions-list-more button)');
 		if (firstItem) firstItem.focus();
 		else if (this.listToolbar.getItemsLength()) this.listToolbar.focus();
+		else if (this.navigation) this.navigation.domFocus();
 		else this.domNode.focus();
 	}
 
@@ -601,6 +656,9 @@ export class SessionsList extends DomWidget {
 
 	public getViewState(): { readonly top: number; readonly focus: string | undefined; } {
 		const active = this.domNode.ownerDocument.activeElement;
+		if (this.navigation && active === this.navigation.element) {
+			return { top: this.tree.scrollTop, focus: this.navigation.activeItem?.id };
+		}
 		const item = [...this.items].find(([, item]) => item.domNode.contains(active));
 		const section = [...this.sections].find(([, section]) => section.button === active);
 		const focus = section ? `section:${section[0]}` : item?.[0];
@@ -618,7 +676,9 @@ export class SessionsList extends DomWidget {
 	public restoreViewState(state: ReturnType<SessionsList['getViewState']>): void {
 		this.render();
 		this.tree.scrollTop = state.top;
-		if (state.focus) {
+		if (state.focus && state.focus === this.navigation?.activeItem?.id) {
+			this.navigation.domFocus();
+		} else if (state.focus) {
 			const row = this.tree.model.getElement(state.focus);
 			if (row) this.tree.focusRow(row, true);
 		}
@@ -1836,7 +1896,7 @@ export class SessionsList extends DomWidget {
 
 	private syncTreeSelection(): void {
 		const current = this.catalog ? this.tree.getVisibleElements().find(element => element.classList.contains('selected')) : this.selectedNativeRow?.domNode;
-		this.tree.setCurrent(current ? SessionsListTree.id(current) : undefined);
+		this.tree.setSelection(current ? [SessionsListTree.id(current)] : []);
 	}
 
 }
@@ -2179,7 +2239,7 @@ class SessionListRowRenderer extends Disposable {
 }
 
 /** Shared tree renderer for the retained controls supplied by each session sidebar. */
-class SessionsListTree extends SidebarTree<HTMLElement> {
+class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
 	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
 	private readonly rowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
 
@@ -2191,21 +2251,23 @@ class SessionsListTree extends SidebarTree<HTMLElement> {
 		super(container, {
 			configurationService,
 			ariaLabel: title,
-			...(options.highlightRows ? {} : {
-				styles: {
-					...defaultListStyles,
-					listHoverBackground: 'transparent',
-					listActiveSelectionBackground: 'transparent',
-					listInactiveSelectionBackground: 'transparent',
-				}
-			}),
-			getId: SessionsListTree.id,
-			getLabel: SessionsListTree.getRowLabel,
+			styles: options.highlightRows ? sidebarListStyles : {
+				...defaultListStyles,
+				listHoverBackground: 'transparent',
+				listActiveSelectionBackground: 'transparent',
+				listInactiveSelectionBackground: 'transparent',
+			},
+			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
+			indent: 0,
+			defaultIndent: 0,
+			indentGuides: 'none',
+			reuseRows: true,
+			expandOnDoubleClick: false,
+			expandOnlyOnTwistieClick: true,
 			accessibilityProvider: {
 				getAriaLabel: SessionsListTree.getRowLabel,
 				isDisabled: element => element.classList.contains('ash-sessions-list-project-empty') || undefined,
 			},
-			keyboardNavigationLabelProvider: undefined,
 			scrolling: options.scrolling,
 			dnd,
 			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
@@ -2217,7 +2279,7 @@ class SessionsListTree extends SidebarTree<HTMLElement> {
 		});
 		this.dragAndDrop = dnd;
 		if (dnd) this._register(dnd);
-		this.element.classList.add('ash-sessions-list-tree');
+		this.element.classList.add('ash-sidebar-tree', 'ash-sessions-list-tree');
 		this.element.tabIndex = -1;
 		// The shared tree owns the indent outside the retained conversation button.
 		this._register(this.onPointer(({ element, browserEvent }) => {

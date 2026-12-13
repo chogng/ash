@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
 import { getSessionsChatInputLayoutHelp } from '../../../browser/chatPresentation.js';
-import { getSessionsListAttentionHelp, getSessionsListGroupingHelp } from '../../sessions/browser/views/sessionsListActions.js';
+import { getSessionsListAttentionHelp, getSessionsListGroupingHelp, getSessionsListNavigationHelp } from '../../sessions/browser/views/sessionsListActions.js';
 
 export function getAshShareAccessibilityHelp(): string {
 	return localize('sessions.chat.shareAccessibilityHelp', 'For a saved Ash chat, choose Share in the title bar to preview a read-only snapshot. Use Tab to reach Valid for and choose a duration, then choose Create Link. The same dialog shows the link. Choose Copy Link to copy it or press Escape to close the dialog. Choose Share again to copy the link or change its duration. To revoke a link, use Revoke Ash Share Link from the Command Palette.');
@@ -10,6 +10,7 @@ export function getAshShareAccessibilityHelp(): string {
 export function getSessionsChatAccessibilityHelp({ hasContextUsageMeter = true }: { readonly hasContextUsageMeter?: boolean; } = {}): string {
 	return [
 		localize('sessions.chat.tipCarouselHelp', 'In a new Code session, use Previous tip and Next tip to browse the tips above the input. Dismiss tip closes the card.'),
+		getSessionsListNavigationHelp(),
 		getSessionsListGroupingHelp(),
 		getSessionsListAttentionHelp(),
 		getAshShareAccessibilityHelp(),

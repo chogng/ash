@@ -49,6 +49,15 @@ export interface ListViewOptions<T> {
 	readonly onDidRemoveRow?: (row: HTMLDivElement) => void;
 }
 
+/** Template rows are returned to RowCache when they leave the viewport. */
+interface TemplateListViewOptions<T> extends Omit<ListViewOptions<T>, 'renderItem' | 'updateItem' | 'reuseRows' | 'onDidRemoveRow'> {
+	readonly renderers: readonly IListRenderer<T, any>[];
+	readonly getTemplateId: (item: T) => string;
+	readonly onDidRenderItem: (row: HTMLDivElement, index: number) => void;
+	readonly reuseRows?: never;
+	readonly updateItem?: never;
+}
+
 interface ListRow<T> {
 	readonly item: T;
 	readonly row: HTMLDivElement;
@@ -74,13 +83,13 @@ export class ListView<T> extends Disposable {
 	private readonly rangeMap = new RangeMap();
 	private readonly rowCache: RowCache<T>;
 	private readonly rowTemplates = new WeakMap<HTMLDivElement, IRow>();
-	private readonly renderer: IListRenderer<T, HTMLDivElement>;
+	private readonly renderers: Map<string, IListRenderer<T, any>>;
 	private readonly spliceable: CombinedSpliceable<{ readonly item: T; readonly id: string; }>;
 
 	readonly onDidScroll: Event<number> = this._onDidScroll.event;
 	readonly onDidRenderRows: Event<void> = this._onDidRenderRows.event;
 
-	constructor(container: HTMLElement, private readonly options: ListViewOptions<T>) {
+	constructor(container: HTMLElement, private readonly options: ListViewOptions<T> | TemplateListViewOptions<T>) {
 		super();
 		const ownerDocument = container.ownerDocument;
 		this.spliceable = new CombinedSpliceable([
@@ -105,17 +114,22 @@ export class ListView<T> extends Disposable {
 		this.element = h(ownerDocument, 'div');
 		this.element.className = 'ash-list';
 		this.element.id = `ash-list-${listSequence++}`;
-		this.renderer = {
-			templateId: 'row',
-			renderTemplate: container => container as HTMLDivElement,
-			renderElement: (item, index, row) => row.replaceChildren(options.renderItem(item, index, row)),
-			disposeElement: (_item, _index, row) => {
-				options.onDidRemoveRow?.(row);
-				row.replaceChildren();
-			},
-			disposeTemplate: row => row.replaceChildren(),
-		};
-		this.rowCache = this._register(new RowCache(new Map([[this.renderer.templateId, this.renderer]]), ownerDocument));
+		if ('renderers' in options) {
+			this.renderers = new Map(options.renderers.map(renderer => [renderer.templateId, renderer]));
+		} else {
+			const renderer: IListRenderer<T, HTMLDivElement> = {
+				templateId: 'row',
+				renderTemplate: container => container as HTMLDivElement,
+				renderElement: (item, index, row) => row.replaceChildren(options.renderItem(item, index, row)),
+				disposeElement: (_item, _index, row) => {
+					options.onDidRemoveRow?.(row);
+					row.replaceChildren();
+				},
+				disposeTemplate: row => row.replaceChildren(),
+			};
+			this.renderers = new Map([[renderer.templateId, renderer]]);
+		}
+		this.rowCache = this._register(new RowCache(this.renderers, ownerDocument));
 		setRole(this.element, options.role ?? 'listbox');
 		if (options.ariaLabel) setAriaAttribute(this.element, 'label', options.ariaLabel);
 		if (options.domFocusable === true) this.element.tabIndex = 0;
@@ -145,7 +159,7 @@ export class ListView<T> extends Disposable {
 			this.clearRetainedRows();
 		}));
 		if (this.scrollable) this._register(this.scrollable.onDidScroll(event => {
-			if (this.isVirtualized) this.renderRows('viewport');
+			if (this.isVirtualized) this.renderRows('scroll');
 			this._onDidScroll.fire(event.current.top);
 		}));
 		else this._register(addDisposableListener(this.element, 'scroll', () => this._onDidScroll.fire(this.element.scrollTop)));
@@ -245,7 +259,7 @@ export class ListView<T> extends Disposable {
 		const row = this.row(index) as HTMLDivElement | undefined;
 		if (item === undefined || !row) return;
 		if (this.options.reuseRows && this.options.updateItem) {
-			this.updateAccessibility(row, item);
+			this.updateAccessibility(row, item, index);
 			this.options.updateItem(item, index, row, true);
 			return;
 		}
@@ -262,7 +276,7 @@ export class ListView<T> extends Disposable {
 		});
 	}
 
-	private renderRows(reason: 'content' | 'viewport' = 'content'): void {
+	private renderRows(reason: 'content' | 'viewport' | 'scroll' = 'content'): void {
 		if (this.isVirtualized && this.element.style.position !== 'relative') this.element.style.position = 'relative';
 		const range = this.renderRange();
 		const rows: HTMLDivElement[] = [];
@@ -277,7 +291,7 @@ export class ListView<T> extends Disposable {
 			}
 			const existing = this.renderedRows.get(itemId) ?? cached;
 			// Scroll and resize change row visibility, not the content or state of attached rows.
-			if (reason === 'viewport' && !cached && existing?.item === item && existing.index === index) {
+			if (reason !== 'content' && !cached && existing?.item === item && existing.index === index) {
 				rows.push(existing.row);
 				continue;
 			}
@@ -286,7 +300,7 @@ export class ListView<T> extends Disposable {
 			if (existing?.item === item) {
 				row = existing.row;
 				if (existing.index !== index) row.dataset.index = String(index);
-				this.updateAccessibility(row, item);
+				this.updateAccessibility(row, item, index);
 				const draggable = this.options.dnd?.getDragURI(item) !== undefined;
 				if (row.draggable !== draggable) {
 					row.draggable = draggable;
@@ -317,7 +331,7 @@ export class ListView<T> extends Disposable {
 			if (this.options.reuseRows && this.options.getId) {
 				this.retainRenderedRow(itemId, rendered);
 			} else {
-				this.removeRenderedRow(itemId, rendered);
+				this.removeRenderedRow(itemId, rendered, reason === 'scroll');
 			}
 		}
 
@@ -348,21 +362,26 @@ export class ListView<T> extends Disposable {
 	}
 
 	private createRow(item: T, index: number, itemId: string): HTMLDivElement {
-		const template = this.rowCache.alloc(this.renderer.templateId).row;
+		const options = this.options;
+		const templated = 'renderers' in options;
+		const templateId = templated ? options.getTemplateId(item) : 'row';
+		const template = this.rowCache.alloc(templateId).row;
 		const row = template.domNode as HTMLDivElement;
 		this.rowTemplates.set(row, template);
-		row.className = 'ash-list-row';
+		if (templated) row.classList.add('ash-list-row');
+		else row.className = 'ash-list-row';
 		row.id = `${this.element.id}-item-${encodeURIComponent(itemId)}`;
 		row.dataset.index = String(index);
 		row.dataset.listId = itemId;
-		this.updateRowHeight(row, item, itemId);
-		row.draggable = this.options.dnd?.getDragURI(item) !== undefined;
-		if (row.draggable) {
-			row.classList.add(DndCssClasses.Draggable);
-		}
-		this.updateAccessibility(row, item, true);
 		try {
-			this.renderer.renderElement(item, index, row);
+			const height = templated ? this.measuredHeight(index) : undefined;
+			if (height !== undefined) row.style.height = `${height}px`;
+			else this.updateRowHeight(row, item, itemId);
+			row.draggable = options.dnd?.getDragURI(item) !== undefined;
+			row.classList.toggle(DndCssClasses.Draggable, row.draggable);
+			this.updateAccessibility(row, item, index, true);
+			this.renderers.get(templateId)!.renderElement(item, index, template.templateData, templated ? { height } : undefined);
+			if (templated) options.onDidRenderItem(row, index);
 		} catch (error) {
 			// A failed render never enters renderedRows, so release its element resources here.
 			this.releaseRow(row, item, index);
@@ -394,20 +413,29 @@ export class ListView<T> extends Disposable {
 		}
 	}
 
-	private updateMeasuredRowHeight(row: HTMLElement, index: number, top: number): void {
+	private measuredHeight(index: number, top = this.rangeMap.positionAt(index)): number {
 		const bottom = index + 1 === this.rangeMap.count ? this.rangeMap.size : this.rangeMap.positionAt(index + 1);
-		const height = `${bottom - top}px`;
+		return bottom - top;
+	}
+
+	private updateMeasuredRowHeight(row: HTMLElement, index: number, top: number): void {
+		const height = `${this.measuredHeight(index, top)}px`;
 		if (row.style.height !== height) row.style.height = height;
 	}
 
-	private removeRenderedRow(itemId: string, rendered: ListRow<T>): void {
-		this.releaseRow(rendered.row, rendered.item, rendered.index);
+	private removeRenderedRow(itemId: string, rendered: ListRow<T>, onScroll = false): void {
 		this.renderedRows.delete(itemId);
+		this.releaseRow(rendered.row, rendered.item, rendered.index, onScroll);
 	}
 
-	private releaseRow(row: HTMLDivElement, item: T, index: number): void {
-		this.renderer.disposeElement?.(item, index, row);
-		this.rowCache.release(this.rowTemplates.get(row)!);
+	private releaseRow(row: HTMLDivElement, item: T, index: number, onScroll = false): void {
+		const template = this.rowTemplates.get(row)!;
+		try {
+			this.renderers.get(template.templateId)!.disposeElement?.(item, index, template.templateData,
+				'renderers' in this.options ? { height: this.measuredHeight(index), onScroll } : undefined);
+		} finally {
+			this.rowCache.release(template);
+		}
 	}
 
 	private retainRenderedRow(itemId: string, rendered: ListRow<T>): void {
@@ -436,7 +464,7 @@ export class ListView<T> extends Disposable {
 		return { start, end };
 	}
 
-	private updateAccessibility(row: HTMLDivElement, item: T, resetSelection = false): void {
+	private updateAccessibility(row: HTMLDivElement, item: T, index: number, resetSelection = false): void {
 		const accessibility = this.options.accessibilityProvider;
 		const role = accessibility?.getRole?.(item) ?? (this.options.role === 'tree' ? 'treeitem' : 'option');
 		setRole(row, role);
@@ -444,8 +472,10 @@ export class ListView<T> extends Disposable {
 		if (role === 'presentation') setAriaAttribute(row, 'selected', undefined);
 		else if (resetSelection || !row.hasAttribute('aria-selected')) setAriaAttribute(row, 'selected', false);
 		this.setNumericAria(row, 'aria-level', accessibility?.getAriaLevel?.(item));
-		this.setNumericAria(row, 'aria-setsize', accessibility?.getAriaSetSize?.(item));
-		this.setNumericAria(row, 'aria-posinset', accessibility?.getAriaPosInSet?.(item));
+		// Only the mounted slice of a virtual list is visible to assistive technology.
+		const virtualOption = role === 'option' && this.isVirtualized;
+		this.setNumericAria(row, 'aria-setsize', accessibility?.getAriaSetSize?.(item) ?? (virtualOption ? this._items.length : undefined));
+		this.setNumericAria(row, 'aria-posinset', accessibility?.getAriaPosInSet?.(item) ?? (virtualOption ? index + 1 : undefined));
 		const expanded = accessibility?.isExpanded?.(item);
 		setAriaAttribute(row, 'expanded', expanded);
 		setAriaAttribute(row, 'checked', accessibility?.isChecked?.(item));

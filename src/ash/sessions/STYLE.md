@@ -152,7 +152,9 @@ Session 是工作上下文，Chat 是其中的一段对话。侧栏选择 Sessio
 
 ### 会话列表
 
-会话、「自定义」和 Symphony 共用 [SidebarTree](browser/parts/sidebar/sidebarTree.ts) 和 [SidebarGroup](browser/parts/sidebar/sidebarGroup.ts)。侧栏树负责节点展开、焦点和当前内容高亮，分组行负责标题、箭头和点击区。分组标题使用悬停底色和键盘焦点框。各页面提供节点、打开动作和需要保存的展开偏好，会话组的成员与顺序由会话组服务管理。点击分组行或按 Enter 切换展开状态，并执行该行的打开动作（如有）。可单独点击的箭头只切换展开状态。
+侧栏顶部的「新聊天」和「新会话」是独立的 [WorkbenchList](../platform/list/browser/listService.ts) 导航行，使用 16px 加号。下方列表滚动时，新建入口保持在原位。快捷键仅在悬停或键盘聚焦时显示，窄侧栏隐藏提示，读屏仍能获取快捷键。
+
+会话、「自定义」和 Symphony 使用 `WorkbenchObjectTree` 和 [SidebarGroup](browser/parts/sidebar/sidebarGroup.ts)。「自定义」和 Symphony 共用[分组导航渲染器](browser/parts/sidebar/sidebarRenderers.ts)。侧栏树负责节点展开、焦点和当前内容高亮，分组行负责标题、箭头和点击区。分组标题使用悬停底色和键盘焦点框。各页面提供节点、打开动作和需要保存的展开偏好，会话组的成员与顺序由会话组服务管理。点击分组行或按 Enter 切换展开状态，并执行该行的打开动作（如有）。可单独点击的箭头只切换展开状态。
 
 | 项目                           | 尺寸                                                |
 | ------------------------------ | --------------------------------------------------- |
