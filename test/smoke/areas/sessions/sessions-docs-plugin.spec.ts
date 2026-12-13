@@ -58,9 +58,9 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	await expect.poll(() => registry.installations(), { timeout: 45_000 }).toMatchObject([{ package: { id: registry.packageId, version: wordVersion }, state: 'installed' }]);
 	const [installed] = await registry.installations();
 	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
-	await expect(page.getByRole('treeitem', { name: 'Word', exact: true })).toBeVisible();
 	await expect(row.getByRole('button', { name: '安装 Word', exact: true })).toHaveCount(0);
-	await page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name: 'Word', exact: true }).click();
+	await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
+	await root.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true }).click();
 	await expect(root.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…', exact: true })).toHaveCount(0);
 	const info = root.getByRole('complementary', { name: '其他信息' });
@@ -91,7 +91,8 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	const restarted = await reloadWorkbench('quit');
 	const reopened = await restarted.workbench.openAgentsWindow(target.kind);
 	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
-	const installedWord = reopened.getByRole('treeitem', { name: 'Word', exact: true });
+	await new QuickAccess(reopened).runCommand('ash.extensions.manageLocal');
+	const installedWord = reopened.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true });
 	await installedWord.click();
 	const details = reopened.locator('.ash-customize-resource-details');
 	await expect(details.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
@@ -99,7 +100,6 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	await reopened.getByRole('menuitem', { name: '卸载', exact: true }).click();
 	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
 	await expect.poll(() => registry.installations()).toEqual([]);
-	await expect(installedWord).toHaveCount(0);
 	await expect(details.locator('.extension-connector').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await expect(details.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 
@@ -161,7 +161,8 @@ test('Signed Word connects to the confirmed running Word application without a f
 	await consent.getByRole('button', { name: '连接', exact: true }).click();
 	await expect(root).toBeHidden();
 	await customize.click();
-	await page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name: 'Word', exact: true }).click();
+	await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
+	await root.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true }).click();
 	await expect(status).toHaveText('连通');
 	await card.getByRole('button', { name: '断开', exact: true }).click();
 	await expect(status).toHaveText('待连接');

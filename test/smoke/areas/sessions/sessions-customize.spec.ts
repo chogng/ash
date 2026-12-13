@@ -123,9 +123,8 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 	await expect(settings).toHaveCount(0);
 	await expect(page.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
-	const customizeNavigation = page.getByRole('navigation', { name: 'Customize', exact: true });
-	await expect(customizeNavigation.getByRole('treeitem', { name: 'Plugins', exact: true })).toBeVisible();
-	await expect(customizeNavigation.getByRole('treeitem', { name: 'Connections', exact: true })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Customize', exact: true })).toHaveCount(0);
+	await expect(page.locator('.ash-customize').getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
 	await expect(page.locator('.ash-extensions-view-container')).toHaveCount(0);
 	expect(failures).toEqual([]);
 });
@@ -143,7 +142,7 @@ test.describe('Signed discovery catalog', () => {
 		const open = async () => {
 			const page = await workbench.openAgentsWindow(target.kind);
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			const discover = page.getByRole('navigation', { name: 'Customize', exact: true }).getByRole('treeitem', { name: 'Discover', exact: true });
+			const discover = page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true });
 			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			const root = page.locator('.ash-customize');
 			await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
@@ -235,8 +234,7 @@ test.describe('Signed Agent plugins', () => {
 			await detail.getByRole('button', { name: 'Install', exact: true }).click();
 			await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version }, state: 'installed' }]);
-			const navigation = page.getByRole('navigation', { name: 'Customize', exact: true });
-			await navigation.getByRole('treeitem', { name: 'Skills', exact: true }).click();
+			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 			await root.getByRole('button', { name: name.toLowerCase(), exact: true }).click();
 			await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
 			await expectRelease();
@@ -409,8 +407,7 @@ test.describe('Built-in Agent plugins', () => {
 	test('Built-in skill details use the release identity and keep the original invocation name', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
-		const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
-		await navigation.getByRole('treeitem', { name: '技能', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 		await page.getByRole('tabpanel', { name: '你的技能' }).getByRole('button', { name: 'create-instructions', exact: true }).press('Enter');
 		const detail = page.locator('.ash-customize-resource-details');
 		const info = detail.getByRole('complementary');
@@ -429,20 +426,11 @@ test.describe('Built-in Agent plugins', () => {
 	test('GitHub starts enabled in Customize and retains explicit disablement after restart', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, reloadWorkbench }) => {
 		const openPlugins = async (page: Page) => {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			const navigation = page.getByRole('navigation', { name: '自定义', exact: true });
-			const skillsGroup = navigation.getByRole('treeitem', { name: '技能', exact: true });
-			await skillsGroup.click();
-			await skillsGroup.press('ArrowRight');
-			await expect(navigation.getByRole('treeitem', { name: 'code-review', exact: true })).toBeVisible();
-			await expect(navigation.getByRole('treeitem', { name: 'github-workflow', exact: true })).toHaveCount(0);
+			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 			const installedSkills = page.getByRole('tabpanel', { name: '你的技能', exact: true });
 			await expect(installedSkills.getByRole('button', { name: 'code-review', exact: true })).toBeVisible();
 			await expect(installedSkills.getByRole('button', { name: 'github-workflow', exact: true })).toHaveCount(0);
-			const group = navigation.getByRole('treeitem', { name: '插件', exact: true });
-			await group.click();
-			await group.press('ArrowRight');
-			const item = navigation.getByRole('treeitem', { name: 'GitHub', exact: true });
-			await expect(item.locator('[data-ash-icon-id="github"]')).toBeVisible();
+			await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
 			const plugins = page.getByRole('tabpanel', { name: '你的插件', exact: true });
 			const row = plugins.getByRole('button', { name: 'GitHub', exact: true });
 			await expect(row).toHaveAccessibleDescription(/拉取请求/);
@@ -662,7 +650,7 @@ test.describe('Built-in Agent plugins', () => {
 		const restarted = await reloadWorkbench('quit');
 		page = await restarted.workbench.openAgentsWindow(target.kind);
 		const restartedRow = await openPlugins(page);
-		await page.getByRole('treeitem', { name: 'GitHub', exact: true }).click();
+		await restartedRow.click();
 		toggle = page.getByRole('switch', { name: '启用扩展' });
 		await expect(toggle).not.toBeChecked();
 		await toggle.press('Space');
@@ -737,7 +725,7 @@ test('Sessions Settings uses Chinese labels and localized Hooks controls', async
 	await search.press('Escape');
 	await expect(settings).toHaveCount(0);
 	await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
-	await page.getByRole('navigation', { name: '自定义', exact: true }).getByRole('button', { name: '连接', exact: true }).click();
+	await page.locator('.ash-customize').getByRole('tab', { name: '我的', exact: true }).click();
 	await page.getByRole('toolbar', { name: '自定义操作' }).getByRole('button', { name: '添加', exact: true }).press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/打开“添加”并选择“添加连接”/u);
 });

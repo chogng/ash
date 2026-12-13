@@ -36,15 +36,7 @@ async function openConnections(page: Page, agents: boolean): Promise<Locator> {
 		await commands.runCommand('sessions.open.customize');
 		const customize = page.locator('.ash-customize');
 		await showConnectionCatalog(page, true);
-		const connections = page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Connections', exact: true });
-		const yours = customize.getByRole('button', { name: 'Yours', exact: true });
-		await expect(connections.or(yours)).toBeVisible();
-		if (await connections.isVisible()) {
-			await connections.click();
-		} else {
-			await yours.click();
-			await customize.getByRole('tab', { name: 'Connectors', exact: true }).click();
-		}
+		await customize.getByRole('tab', { name: 'Yours', exact: true }).click();
 		return customize;
 	}
 	await commands.runCommand('ash.extensions.showInstalled');
@@ -60,7 +52,7 @@ function resourceDetails(page: Page, agents: boolean): Locator {
 
 async function showConnectionCatalog(page: Page, agents: boolean): Promise<void> {
 	if (!agents) return;
-	const back = page.getByRole('button', { name: 'Back to Connectors', exact: true });
+	const back = page.getByRole('button', { name: /^Back to (?:Yours|Connectors)$/ });
 	if (await back.isVisible()) await back.click();
 }
 
@@ -345,34 +337,11 @@ for (const window of ['Code', 'Agents']) {
 		await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 		if (window === 'Agents') {
 			await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
-			const skillsTree = page.getByRole('tree', { name: 'Customize', exact: true });
-			const skills = skillsTree.getByRole('treeitem', { name: 'Skills', exact: true });
-			const groupTitle = skills.getByText('Skills', { exact: true });
-			const installed = skillsTree.getByRole('treeitem', { name: 'skill-creator', exact: true });
-			await expect(installed).toBeVisible();
-			await groupTitle.click();
-			await expect(installed).toHaveCount(0);
-			await page.locator('.ash-customize').getByRole('heading', { name: 'Customize', exact: true }).hover();
-			await expect(skills).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(skills.locator('.ash-sidebar-group-chevron')).toBeHidden();
-			await expect.poll(() => skills.evaluate(row => {
-				const { outlineColor, outlineStyle } = getComputedStyle(row);
-				return outlineStyle !== 'none' && outlineColor !== 'rgba(0, 0, 0, 0)';
-			})).toBe(false);
-			await skillsTree.press('ArrowRight');
-			await expect(installed).toBeVisible();
-			await expect(skills).toHaveCSS('outline-style', 'solid');
-			await expect(skills).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
-			await groupTitle.click();
-			await expect(installed).toHaveCount(0);
-			await groupTitle.click();
-			await expect(installed).toBeVisible();
-			const skillName = await installed.getByText('skill-creator', { exact: true }).elementHandle();
+			await expect(page.getByRole('tree', { name: 'Customize', exact: true })).toHaveCount(0);
+			const skill = page.getByRole('tabpanel', { name: 'Your skills' }).getByRole('button', { name: 'skill-creator', exact: true });
+			await expect(skill).toBeVisible();
 			await page.locator('.ash-customize').getByRole('button', { name: 'Refresh', exact: true }).click();
 			await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
-			expect(await skillName?.evaluate(label => label.isConnected)).toBe(true);
-			await skillName?.dispose();
-			const skill = page.getByRole('region', { name: 'Your skills' }).getByRole('button', { name: 'skill-creator', exact: true });
 			await expect(skill).toHaveAccessibleDescription('Create and update Ash skills.');
 			await skill.click();
 		} else {

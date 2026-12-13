@@ -31,7 +31,7 @@ export interface CustomizeAddAction {
 export interface CustomizeSectionHost {
 	readonly document: Document;
 	readonly browse: CustomizeAddAction;
-	/** Share the pending catalog read with the sidebar when projecting related resources. */
+	/** Share the pending catalog read when projecting related resources. */
 	readInstalled(section: CustomizeSectionContribution): Promise<CustomizeCatalog>;
 	isVisible(): boolean;
 	refresh(): void;
@@ -40,7 +40,7 @@ export interface CustomizeSectionHost {
 	openInput(input: EditorInput): Promise<void>;
 }
 
-/** One instance per editor, shared by the sidebar and both collections. */
+/** One instance per editor, shared by both collections. */
 export interface CustomizeSection extends IDisposable {
 	readInstalled(sessionId: string | undefined): Promise<CustomizeCatalog>;
 	readDiscover(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog>;
@@ -53,10 +53,7 @@ export interface CustomizeSectionContribution {
 	readonly icon: Icon;
 	readonly title: string;
 	readonly description: string;
-	readonly sidebarOrder: number;
 	readonly installedLabel?: string;
-	/** Grouped sections show installed rows in the sidebar and the catalog from one read. */
-	readonly showInstalledInSidebar: boolean;
 	readonly sessionScoped?: boolean;
 	/** The unfiltered Discover page contains only profile-wide marketplace entries. */
 	readonly cacheDiscovery?: boolean;

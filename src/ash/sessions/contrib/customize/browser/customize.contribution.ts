@@ -6,38 +6,25 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
-import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsViewRegistry } from '../../../common/views.js';
 import { entryOpenOptions, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CustomizeEditorPane } from './customizeEditor.js';
-import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW } from './customizeWidget.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
 import { ACADEMY_PACKAGE_ID, isAcademyExtension } from '../../../../workbench/contrib/extensions/common/academyExtension.js';
 import { pluginsSection, registerEditorPlugin } from './customizePluginsSection.js';
 import { customizeSectionRegistry } from './customizeSectionRegistry.js';
 import { skillsSection } from './customizeSkillsSection.js';
-import { CustomizeView } from './views/customizeView.js';
 
 registerEditorPlugin({ id: ACADEMY_PACKAGE_ID, source: 'ash', matches: isAcademyExtension });
 customizeSectionRegistry.register(pluginsSection);
 customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);
-
-SessionsViewRegistry.registerViewContainer({
-	id: CUSTOMIZE_NAVIGATION_CONTAINER, title: localize('customize.title', 'Customize'), location: ViewContainerLocation.Sidebar, order: 8,
-});
-SessionsViewRegistry.registerViews(CUSTOMIZE_NAVIGATION_CONTAINER, [{
-	id: CUSTOMIZE_NAVIGATION_VIEW, title: localize('customize.title', 'Customize'),
-	ctorDescriptor: new SyncDescriptor(CustomizeView), canToggleVisibility: false,
-}]);
 
 registerEditorPane({
 	id: 'sessions.editor.customize', name: localize('customize.title', 'Customize'),
@@ -58,7 +45,6 @@ registerAction2(class OpenCustomize extends Action2 {
 		const editors = accessor.get(IEditorPart);
 		await entries.openEntry({
 			id: 'customize', agentWindowMode: 'current', activityContext: 'sessions.activity.customizeSelected', content: 'editor', showEditorTabs: false,
-			sidebarContainerId: CUSTOMIZE_NAVIGATION_CONTAINER,
 			restoreCommand: 'sessions.open.customize', focus: 'editor',
 			editorInput: {
 				resource: URI.from({ scheme: 'ash-customize', path: '/page' }), label: localize('customize.title', 'Customize'),

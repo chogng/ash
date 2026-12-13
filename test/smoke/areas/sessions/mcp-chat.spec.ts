@@ -29,7 +29,7 @@ const connected = { folder: 'demo', id: 'ash/connected-chat-example', title: 'Co
 
 async function details(page: Page, plugin: typeof reader) {
 	await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
-	await page.locator('.ash-customize-navigation').getByText(plugin.title, { exact: true }).click();
+	await page.locator('.ash-customize-grid').getByRole('button', { name: plugin.title, exact: true }).click();
 	return page.locator('.ash-customize-resource-details:visible').filter({ hasText: plugin.id });
 }
 
@@ -188,15 +188,14 @@ test.describe('Signed standalone MCP chat', () => {
 		const panel = (page: Page) => page.locator('.ash-customize-resource-details:visible');
 		await expect(page.getByText('Connected project', { exact: true })).toHaveCount(0);
 		await customize(page).click();
-		await page.locator('.ash-customize-navigation').getByText('Discover', { exact: true }).click();
+		await page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true }).click();
 		await page.locator('.ash-customize').getByRole('button', { name: connected.title, exact: true }).click();
 		await panel(page).getByRole('button', { name: 'Install', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(panel(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await newChat(page).click();
 		page = await continueEcho(workbench, application, page);
-		await customize(page).click();
-		await page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Plugins', exact: true }).click();
+		await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
 		await page.locator('.ash-customize-row').filter({ hasText: connected.title }).click();
 		await panel(page).getByRole('button', { name: 'More Actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();

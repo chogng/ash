@@ -24,9 +24,7 @@ interface NavigationItem {
 }
 
 interface NavigationRendererOptions<T> {
-	readonly interactiveGroups?: boolean;
 	readonly getIcon?: (item: T) => Icon | undefined;
-	readonly decorateIcon?: (item: T, icon: HTMLElement) => void;
 	readonly getTooltip?: (item: T) => string | undefined;
 	readonly getRowKind: (item: T) => 'group' | 'child' | undefined;
 	readonly getGroupToolbar?: (item: T) => HTMLElement | undefined;
@@ -35,7 +33,7 @@ interface NavigationRendererOptions<T> {
 
 /** Shared row layout for grouped navigation. Each view owns its tree and actions. */
 export function sidebarNavigationRenderer<T extends NavigationItem>(document: Document, options: NavigationRendererOptions<T>) {
-	const { getRowKind, getIcon, decorateIcon, getTooltip, getGroupToolbar, getItemToolbar } = options;
+	const { getRowKind, getIcon, getTooltip, getGroupToolbar, getItemToolbar } = options;
 	return {
 		styles: sidebarListStyles,
 		modelOptions: { identityProvider: { getId: item => item.id } },
@@ -70,7 +68,7 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 				const group = new SidebarGroup(document, label, 'trailing');
 				group.button.tabIndex = -1;
 				group.icon.classList.add('ash-tree-twistie');
-				group.setInteractive(node.collapsible || !!options.interactiveGroups);
+				group.setInteractive(node.collapsible);
 				const toolbar = getGroupToolbar?.(item);
 				if (toolbar) {
 					group.element.classList.add('ash-sidebar-group-with-toolbar');
@@ -81,8 +79,7 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 			const row = h(document, 'span', { className: 'ash-sidebar-tree-item' });
 			const icon = getIcon?.(item);
 			if (icon) {
-				const element = appendIcon(icon, row);
-				decorateIcon?.(item, element);
+				appendIcon(icon, row);
 			}
 			row.append(label);
 			const actions = getItemToolbar?.(item);

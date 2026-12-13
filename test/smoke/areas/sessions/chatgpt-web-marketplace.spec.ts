@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { Workbench } from '../../../automation/workbench.js';
 import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
 import { expect, test as base } from '../../../automation/test.js';
 
@@ -57,7 +58,7 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 	let page = await workbench.openAgentsWindow(target.kind, 'chat');
 	await expectUninstalled(page);
 	await customize(page).click();
-	await page.locator('.ash-customize-navigation').getByText('Discover', { exact: true }).click();
+	await page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true }).click();
 	await page.locator('.ash-customize').getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
 	await details(page).getByRole('button', { name: 'Install', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
@@ -222,8 +223,7 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 		await expect.poll(liveTabs).toBe(1);
 		await expect(group).toBeVisible({ timeout: 30000 });
 	}
-	await customize(page).click();
-	await page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Plugins', exact: true }).click();
+	await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
 	await page.locator('.ash-customize-row').filter({ hasText: 'ChatGPT Web' }).first().click();
 	await details(page).getByRole('button', { name: 'More Actions', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();

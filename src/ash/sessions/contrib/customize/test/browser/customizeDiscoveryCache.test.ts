@@ -24,8 +24,8 @@ test('Discover retains only localized display data when a page has a continuatio
 	services.registerInstance(IConfigurationService, configuration);
 	const cache = services.createInstance(CustomizeDiscoveryCache);
 	const section: CustomizeSectionContribution = {
-		id: 'plugins', label: 'Plugins', icon: Lxicon.extensions, title: '', description: '', sidebarOrder: 0,
-		showInstalledInSidebar: true, cacheDiscovery: true, create: () => assert.fail('unexpected section creation'),
+		id: 'plugins', label: 'Plugins', icon: Lxicon.extensions, title: '', description: '',
+		cacheDiscovery: true, create: () => assert.fail('unexpected section creation'),
 	};
 	const label = { id: 'example', name: 'Example', description: 'Tools' };
 	const live = { ...label, verified: true, installTarget: { id: 'example', version: '1' }, getInput: () => assert.fail('unexpected open') };

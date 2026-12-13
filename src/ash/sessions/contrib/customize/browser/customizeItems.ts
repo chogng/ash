@@ -1,4 +1,3 @@
-import type { IObservable } from '../../../../base/common/observable.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { type ExtensionsInstalledPackage, type ExtensionsPackageSummary, canUpdatePackage, findPackageInstallation } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
@@ -17,7 +16,6 @@ export interface CustomizeItem {
 	readonly metadata?: string;
 	readonly verified?: AshVerification;
 	readonly installTarget?: CustomizeInstallTarget;
-	readonly updateVersion?: IObservable<string | undefined>;
 	/** Resolve only when opened. The editor owns and disposes the resulting input. */
 	getInput(): EditorInput | Promise<EditorInput>;
 }

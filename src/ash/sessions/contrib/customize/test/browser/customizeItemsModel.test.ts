@@ -36,7 +36,7 @@ test('a restored page only handles clicks for its own read and never restores a 
 	assert.deepEqual(model.getItems('', false).map(entry => entry.name), ['Updated']);
 });
 
-test('the sidebar and catalog share a pending read and ignore late results from another session', async () => {
+test('related sections share pending reads only within the same session', async () => {
 	const first = promiseWithResolvers<CustomizeCatalog>();
 	const current = { items: [item('b', 'Beta')] };
 	let session = 'first';
@@ -51,24 +51,22 @@ test('the sidebar and catalog share a pending read and ignore late results from 
 		...Disposable.None,
 	};
 	const contribution: CustomizeSectionContribution = {
-		id: 'skills', label: 'Skills', title: 'Skills', description: '', icon: Lxicon.skill, sidebarOrder: 0,
-		showInstalledInSidebar: true, sessionScoped: true, create: () => section,
+		id: 'skills', label: 'Skills', title: 'Skills', description: '', icon: Lxicon.skill,
+		sessionScoped: true, create: () => section,
 	};
 	using model = new CustomizeItemsModel(() => section, () => session);
 	const pending = model.readInstalled(contribution);
 	assert.equal(model.readInstalled(contribution), pending);
 	session = 'second';
-	await model.readInstalled(contribution);
+	assert.equal(await model.readInstalled(contribution), current);
 	first.resolve({ items: [item('a', 'Alpha')] });
 	await pending;
 	assert.equal(reads, 2);
-	assert.equal(model.installedCatalogs.get().get('skills'), current);
 });
 
 test('Yours retains resources with matching IDs from different sections', async () => {
 	const sections = ['plugins', 'skills'].map(id => ({
 		id, label: id, title: id, description: '', icon: id === 'skills' ? Lxicon.skill : Lxicon.extensions,
-		sidebarOrder: 0, showInstalledInSidebar: true,
 		create: () => assert.fail('unexpected section construction'),
 	}));
 	using model = new CustomizeItemsModel(section => ({
@@ -79,5 +77,4 @@ test('Yours retains resources with matching IDs from different sections', async 
 	}), () => undefined);
 	model.setPage(await model.readAllInstalled(sections), false);
 	assert.deepEqual(model.getItems('', false).map(entry => [entry.name, entry.icon]), sections.map(section => [section.label, section.icon]));
-	assert.equal(model.installedCatalogs.get().get('skills')?.items[0]?.id, 'shared');
 });

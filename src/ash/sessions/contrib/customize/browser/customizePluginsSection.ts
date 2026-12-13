@@ -1,5 +1,4 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { derived, observableValue } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -43,9 +42,7 @@ export const pluginsSection: CustomizeSectionContribution = {
 	icon: Lxicon.extensions,
 	title: localize('customize.pluginsTitle', 'Make Ash your own'),
 	description: localize('customize.pluginsDescription', 'Explore plugins that add tools and capabilities to your workspace.'),
-	sidebarOrder: 10,
 	cacheDiscovery: true,
-	showInstalledInSidebar: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
 };
 
@@ -158,19 +155,6 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			const name = fromAsh && details ? details.displayName.trim() || id : id;
 			return { installation, name };
 		}));
-		// Share Discover's unfiltered read without delaying navigation while the registry is offline.
-		const updates = observableValue<ReadonlyMap<string, string>>(this, new Map());
-		if (installed.some(item => item.state === 'installed' && item.summary?.packageType !== 'skill')) {
-			void this.extensions.browse('', pluginBrowseOptions).then(snapshot => {
-				if (this.isDisposed) return;
-				const versions = new Map<string, string>();
-				for (const { id, version } of snapshot.packages) {
-					const target = getInstallTarget(installed, id, version);
-					if (target?.update) versions.set(target.update.installationId, version);
-				}
-				updates.set(versions, undefined);
-			}, () => undefined);
-		}
 		return {
 			note: [builtIn, registry, local]
 				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
@@ -180,22 +164,18 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					const companions = installed.filter(entry => item.registryIds?.includes(entry.package.id));
 					return companions.length ? {
 						...item,
-						updateVersion: derived(reader => {
-							const versions = updates.read(reader);
-							return companions.map(entry => versions.get(entry.installationId)).find(version => version !== undefined);
-						}),
 						skillOwners: [...item.skillOwners ?? [], ...skillOwners(...companions.map(registrySkillOwner))],
 					} : item;
 				}),
 				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
 					id: installation.installationId,
 					verified: ashPackageVerification(this.extensions, installation.package),
-					updateVersion: derived(reader => updates.read(reader).get(installation.installationId)),
 					icon: getRegistryPluginIcon(installation.package.id),
 					loadIcon: async () => {
 						const icon = await this.extensions.getPackageIcon(installation.package.id, installation.package.version);
 						if (icon || !installation.successorId) return icon;
-						const version = updates.get().get(installation.installationId);
+						const snapshot = await this.extensions.browse('', pluginBrowseOptions);
+						const version = snapshot.packages.find(entry => entry.id === installation.successorId)?.version;
 						return version ? this.extensions.getPackageIcon(installation.successorId, version) : undefined;
 					},
 					skillOwners: skillOwners(registrySkillOwner(installation)),

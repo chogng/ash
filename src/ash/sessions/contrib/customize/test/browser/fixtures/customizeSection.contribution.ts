@@ -42,8 +42,6 @@ customizeSectionRegistry.register({
 	icon: Lxicon.folder,
 	title: 'Template library',
 	description: 'Browse templates',
-	sidebarOrder: 15,
-	showInstalledInSidebar: true,
 	create: (_service, host) => {
 		const template: CustomizeItem = {
 			id: 'guide',

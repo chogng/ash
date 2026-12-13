@@ -482,10 +482,7 @@ let customizeDetailsRead: 'ready' | 'hold' | 'fail' = 'ready';
 window.addEventListener('pagehide', () => completeCustomizeDetails(), { once: true });
 // Synthetic catalogs exercise the real Sessions composition without using a personal profile.
 if (new URL(location.href).searchParams.has('customize')) {
-	const extraSkills = Number(new URL(location.href).searchParams.get('extraSkills') ?? 0);
-	const extraSkillCount = Number.isSafeInteger(extraSkills) ? Math.max(0, Math.min(extraSkills, 1000)) : 0;
-	const generatedSkills = Array.from({ length: extraSkillCount }, (_, index) => `skill-${String(index).padStart(4, '0')}`);
-	const skillNames = ['research-notes', 'code-review', 'writing-guide', ...generatedSkills];
+	const skillNames = ['research-notes', 'code-review', 'writing-guide'];
 	const catalog = { generation: 1, skills: skillNames.map((name): SkillDescriptor => ({
 		id: { source: name === 'code-review' ? 'builtin:skill-source:ash-release' : 'fixture', name },
 		sourceKind: name === 'code-review' ? 'builtIn' : 'user',
@@ -774,6 +771,17 @@ const themes = WorkbenchThemesRegistry.registerColorThemes([darkColorTheme, ligh
 window.addEventListener('pagehide', () => themes.dispose(), { once: true });
 const initialErrorHandler = errorHandler.getUnexpectedErrorHandler();
 const multiHost = new URL(location.href).searchParams.has('multiHost') ? installMultiHostSessionsFixture() : undefined;
+let openInstalledCatalog: (category: string) => Promise<void>;
+if (new URL(location.href).searchParams.has('customize')) {
+	registerWorkbenchServiceContribution({
+		service: createServiceIdentifier<object>('test.customizeCatalog'),
+		dependencies: [ICommandService],
+		install: ({ container }) => {
+			openInstalledCatalog = category => container.get(ICommandService).executeCommand<void>('sessions.open.customize', { category, collection: 'yours' });
+			return {};
+		},
+	});
+}
 let setWorkspaceFolderCount: (count: number) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.workspaceFolderCount'),
@@ -800,6 +808,7 @@ declare global {
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
 			refreshProject(): void;
+			openInstalledCatalog(category: string): Promise<void>;
 			completeCustomizeDetails(): void;
 			setNativeGitHubEnabled(enabled: boolean): void;
 			setCustomizeDetailsRead(mode: 'hold' | 'fail'): void;
@@ -834,6 +843,7 @@ window.ashSessionsIntegration = {
 	refreshProject: () => projectChanges.fire(),
 	completeCustomizeDetails: () => completeCustomizeDetails(),
 	setNativeGitHubEnabled: enabled => setNativeGitHubEnabled(enabled),
+	openInstalledCatalog: category => openInstalledCatalog(category),
 	setCustomizeDetailsRead: mode => { customizeDetailsRead = mode; },
 	errors, errorDetails, multiHost,
 	setUpdateState: value => { updateState = value; updateChanges.fire(value); },

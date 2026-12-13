@@ -14,8 +14,7 @@ suite('Region loading in the Sessions workbench', () => {
 			await page.goto(`/sessions.html?customize&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			const navigation = page.locator('.ash-customize-navigation');
-			const discover = navigation.getByRole('treeitem', { name: chinese ? '发现' : 'Discover', exact: true });
+			const discover = page.locator('.ash-customize').getByRole('tab', { name: chinese ? '插件' : 'Plugins', exact: true });
 			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			await expect(page.locator('.ash-customize-grid').getByRole('article')).toHaveCount(4);
 			const hold = () => page.evaluateHandle(() => {
@@ -33,7 +32,7 @@ suite('Region loading in the Sessions workbench', () => {
 			const gate = await hold();
 			const root = page.locator('.ash-customize');
 			try {
-				await navigation.getByRole('treeitem', { name: chinese ? '连接' : 'Connections', exact: true }).click();
+				await page.evaluate(() => window.ashSessionsIntegration.openInstalledCatalog('connectors'));
 				await expect(root.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'true');
 				await expect(root.getByRole('status')).toHaveText(chinese ? '正在加载资源…' : 'Loading resources…');
 				await expect(discover).toBeEnabled();

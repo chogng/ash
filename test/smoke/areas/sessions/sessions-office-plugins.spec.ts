@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { QuickAccess } from '../../../automation/quickaccess.js';
 import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
 import { expect, test as base } from '../../../automation/test.js';
 
@@ -25,7 +26,10 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 	const customize = page.locator('[data-action-id="sessions.open.customize"] button');
 	await customize.click();
 	const root = page.locator('.ash-customize');
-	const installed = (name: string) => page.getByRole('navigation', { name: '自定义' }).getByRole('treeitem', { name, exact: true });
+	const openInstalled = async (name: string) => {
+		await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
+		await root.locator('.ash-customize-grid').getByRole('button', { name, exact: true }).click();
+	};
 	await root.getByRole('tab', { name: '插件', exact: true }).click();
 	for (const plugin of plugins) {
 		const row = root.locator(`[data-resource-id="${plugin.id}/0.4.0"]`);
@@ -42,7 +46,7 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 		await root.getByRole('button', { name: '安装', exact: true }).click();
 		await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
 		// A fresh profile verifies the bundled interpreters and fetches locked wheels on install.
-		await expect(installed(plugin.name)).toBeVisible({ timeout: 45_000 });
+		await expect.poll(async () => (await registry.installations()).find(item => item.package.id === plugin.id)?.state, { timeout: 45_000 }).toBe('installed');
 		await root.getByRole('button', { name: '返回插件' }).click();
 	}
 	const installations = await registry.installations();
@@ -55,7 +59,7 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 
 	// Both packages use the same app-only tool name. The provider replies must stay package-scoped.
 	for (const { id, name, domain, application, fixture } of plugins) {
-		await installed(name).click();
+		await openInstalled(name);
 		const card = root.getByRole('tabpanel', { name: '概览' }).locator('.extension-connector');
 		await expect(card.locator('.extension-connector-name')).toHaveText(application, { timeout: 20000 });
 		const info = root.getByRole('complementary', { name: '其他信息' });
@@ -74,7 +78,7 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 			await consent.getByRole('button', { name: '连接', exact: true }).click();
 			await expect(root).toBeHidden();
 			await customize.click();
-			await installed(name).click();
+			await openInstalled(name);
 			await expect(card.locator('.extension-connector-account')).toHaveText('连通');
 			await card.getByRole('button', { name: '断开', exact: true }).click();
 			await expect(connect).toBeEnabled();
@@ -90,13 +94,13 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 		await expect(root.getByRole('tabpanel', { name: '技能', exact: true }).getByRole('button', { name: domain, exact: true })).toBeVisible();
 	}
 
-	for (const { name } of plugins) {
-		await installed(name).click();
+	for (const { id, name } of plugins) {
+		await openInstalled(name);
 		await expect(root.getByRole('button', { name: '连接', exact: true })).toBeEnabled({ enabled: process.platform === 'win32', timeout: 20000 });
 		await root.getByRole('button', { name: '更多操作', exact: true }).click();
 		await page.getByRole('menuitem', { name: '卸载', exact: true }).click();
 		await page.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
-		await expect(installed(name)).toHaveCount(0);
+		await expect.poll(async () => (await registry.installations()).some(item => item.package.id === id)).toBe(false);
 	}
 	await expect.poll(() => registry.installations()).toEqual([]);
 });

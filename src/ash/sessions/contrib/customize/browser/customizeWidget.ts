@@ -9,7 +9,6 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { derived, observableValue } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
@@ -47,9 +46,6 @@ import './customizeEditor.css';
 
 type Collection = 'yours' | 'discover' | 'allInstalled';
 type CatalogLocation = { readonly section: CustomizeSectionContribution; readonly collection: Collection; };
-type InstalledSelection = { readonly category: string; readonly id: string; };
-export const CUSTOMIZE_NAVIGATION_CONTAINER = 'sessions.customize.navigation';
-export const CUSTOMIZE_NAVIGATION_VIEW = CUSTOMIZE_NAVIGATION_CONTAINER + '.view';
 /** Renders the registered catalog sections and owns the navigation between catalog and details. */
 export class CustomizeWidget extends Disposable {
 	private root!: HTMLElement;
@@ -73,41 +69,19 @@ export class CustomizeWidget extends Disposable {
 	private more!: Button;
 	private retry!: Button;
 	private readonly sections = customizeSectionRegistry.all;
-	private readonly sidebarSections = [...this.sections].sort((a, b) => a.sidebarOrder - b.sidebarOrder);
 	private readonly sectionInstances = this._register(new DisposableMap<string, CustomizeSection>());
-	private readonly location = observableValue<CatalogLocation>(this, { section: this.sections[0]!, collection: 'discover' });
-	private get section(): CustomizeSectionContribution { return this.location.get().section; }
-	private get collection(): Collection { return this.location.get().collection; }
-	private get installedCategory(): string | undefined {
-		return this.collection === 'yours' && this.section.showInstalledInSidebar ? this.section.id : undefined;
-	}
-	private readonly installedSelection = observableValue<InstalledSelection | undefined>(this, undefined);
+	private location: CatalogLocation = { section: this.sections[0]!, collection: 'discover' };
+	private get section(): CustomizeSectionContribution { return this.location.section; }
+	private get collection(): Collection { return this.location.collection; }
 	private readonly discovery: CustomizeDiscoveryCache;
 	private readonly model = this._register(new CustomizeItemsModel(
 		section => this.getSection(section),
 		() => this.sessions.getActiveConversation()?.sessionId,
 	));
-	public readonly navigation = derived(reader => {
-		const { section, collection } = this.location.read(reader);
-		return {
-			current: collection === 'yours' ? section.id : 'discover',
-			selected: this.installedSelection.read(reader),
-		};
-	});
-	public readonly navigationGroups = derived(reader => {
-		const catalogs = this.model.installedCatalogs.read(reader);
-		return this.sidebarSections.map(section => ({
-			id: section.id,
-			label: section.installedLabel ?? section.label,
-			icon: section.icon,
-			items: section.showInstalledInSidebar ? (catalogs.get(section.id)?.items ?? []) : undefined,
-		}));
-	});
 	private request: CancellationTokenSource | undefined;
 	private shown = false;
 	private opening = false;
 	private readonly refresh = this._register(new RunOnceScheduler(() => { void this.load(); }, 200));
-	private readonly installedRefresh = this._register(new RunOnceScheduler(() => this.refreshInstalled(), 200));
 
 	constructor(
 		private readonly installedVersionsSectionId: string,
@@ -206,7 +180,6 @@ export class CustomizeWidget extends Disposable {
 			id: 'customize.refresh', label: refresh, tooltip: refresh, icon: Lxicon.refresh, enabled: true,
 			run: () => {
 				void this.load('refresh');
-				this.refreshInstalled();
 			},
 		}]);
 		this.message = h(document, 'p', {
@@ -262,39 +235,16 @@ export class CustomizeWidget extends Disposable {
 			return;
 		}
 		this.showCatalog(false);
-		this.location.set({ section, collection }, undefined);
+		this.location = { section, collection };
 		this.updateControls();
 		this.toolbar.reset(query);
 		void this.load();
 		if (focus) this.focus();
 	}
 
-	public openSidebarCatalog(target: string): void {
-		if (target === 'discover') {
-			this.openCatalog(this.section.id, 'discover', '', false);
-		} else if (this.section.id !== target || this.collection !== 'yours' || !this.details.hidden) {
-			this.openCatalog(target, 'yours', '', false);
-		}
-	}
-
-	public openSidebarResource(category: string, id: string, restoreFocus: () => boolean): void {
-		const item = this.model.installedCatalogs.get().get(category)?.items.find(candidate => candidate.id === id);
-		if (!item || !this.shown) {
-			return;
-		}
-		if (this.installedCategory !== category) {
-			this.openSidebarCatalog(category);
-		}
-		this.returnFocus = restoreFocus;
-		void this.showItemDetails(item).catch(error => {
-			if (!this.isDisposed && this.shown && !isCancellationError(error)) this.setMessage(String(error));
-		});
-	}
-
 	public clearInput(): void {
 		this.request?.dispose(true);
 		this.refresh.cancel();
-		this.installedRefresh.cancel();
 		this.showCatalog(false);
 	}
 	public focus(): void {
@@ -311,11 +261,9 @@ export class CustomizeWidget extends Disposable {
 		this.detailWidget?.setVisible(visible);
 		if (visible) {
 			void this.load();
-			this.refreshInstalled();
 		}
 		else {
 			this.refresh.cancel();
-			this.installedRefresh.cancel();
 			this.request?.dispose(true);
 		}
 	}
@@ -428,9 +376,6 @@ export class CustomizeWidget extends Disposable {
 				this.model.invalidateInstalled(section.id);
 				if (this.shown) {
 					this.refresh.schedule();
-					if (section.showInstalledInSidebar) {
-						this.installedRefresh.schedule();
-					}
 				}
 			},
 			showInstalled: () => {
@@ -447,19 +392,6 @@ export class CustomizeWidget extends Disposable {
 			openInput: input => this.openInput(input),
 		});
 		return this.sectionInstances.set(section.id, instance);
-	}
-
-	private refreshInstalled(): void {
-		if (!this.shown) return;
-		this.installedRefresh.cancel();
-		for (const section of this.sections) {
-			if (!section.showInstalledInSidebar) {
-				continue;
-			}
-			void this.model.readInstalled(section).catch(() => {
-				// The corresponding catalog reports its read failure and offers Retry.
-			});
-		}
 	}
 
 	private renderRows(): void {
@@ -554,7 +486,6 @@ export class CustomizeWidget extends Disposable {
 		if (this.details.hidden) return;
 		this.detailResources.clear();
 		this.detailWidget = undefined;
-		this.installedSelection.set(undefined, undefined);
 		this.details.hidden = true;
 		this.catalog.hidden = false;
 		const previous = this.returnFocus;
@@ -571,28 +502,23 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private async installResource(target: CustomizeInstallTarget, token: CancellationToken): Promise<void> {
-		const location = this.location.get();
+		const location = this.location;
 		const details = await this.extensions.get(target.id, target.version);
-		if (token.isCancellationRequested || !this.shown || this.location.get() !== location) return;
+		if (token.isCancellationRequested || !this.shown || this.location !== location) return;
 		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update);
 		if (result && this.shown && !this.isDisposed) {
-			this.refreshInstalled();
 			await this.load();
 		}
 	}
 
 	private async showItemDetails(item: CustomizeItem): Promise<void> {
-		const location = this.location.get();
+		const location = this.location;
 		const input = await item.getInput();
-		if (this.location.get() !== location || !this.shown || this.isDisposed) {
+		if (this.location !== location || !this.shown || this.isDisposed) {
 			input.dispose();
 			return;
 		}
-		const category = this.installedCategory;
-		if (category) {
-			this.installedSelection.set({ category, id: item.id }, undefined);
-		}
-		await this.openInput(input, category ? item.icon ?? this.section.icon : undefined);
+		await this.openInput(input, this.collection === 'discover' ? undefined : item.icon ?? this.section.icon);
 	}
 
 	private async run(action: () => Promise<unknown>): Promise<void> {
@@ -641,7 +567,7 @@ export class CustomizeWidget extends Disposable {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Choose Discover, an installed resource or Connections in the Customize sidebar. Use Left and Right Arrow on the tabs, then Enter to select. Yours lists installed resources and connections. The other tabs open each catalog. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between source filtering, Search, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Use Left and Right Arrow on the tabs, then Enter to select. Yours lists installed resources and connections. The other tabs open each catalog. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between source filtering, Search, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (
