@@ -18,6 +18,7 @@ use ash_core_plugins::InstallationState;
 use ash_core_plugins::ListInstalledRequest;
 use ash_core_plugins::LocalCapabilitySource;
 use ash_core_plugins::ReleaseCapabilityRequest;
+use ash_core_plugins::RuntimeKind;
 use ash_mcp::McpServerDefinition;
 use ash_mcp::McpServerTransport;
 use ash_rmcp_client::StdioServerCommand;
@@ -341,12 +342,46 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
             .iter()
             .filter(|(id, _)| !self.referenced_servers.contains(*id))
             .filter_map(|(id, server)| {
-                let mut runtime_lease = None;
+                let mut runtime_lease: Option<Box<dyn Send + Sync>> = None;
                 let transport = match &server.transport {
                     ExtensionsMcpTransport::Stdio {
                         executable,
                         args,
                         current_dir,
+                        managed: Some(source),
+                    } => {
+                        // A disabled runtime affects only its own server. Never
+                        // fall through to the legacy interpreter or a shebang.
+                        let launch = self
+                            .manager
+                            .mcp_launch(source)
+                            .map_err(|error| {
+                                log::warn!("Managed MCP {id} is unavailable: {error}");
+                            })
+                            .ok()?;
+                        let entry = launch
+                            .package_root()
+                            .join(executable.strip_prefix(current_dir).ok()?);
+                        let command = StdioServerCommand::new(launch.program());
+                        let command = match launch.kind() {
+                            RuntimeKind::Python => command.with_args(["-I", "-B", "-X", "utf8"]),
+                            RuntimeKind::Node => command
+                                .with_arg("--no-global-search-paths")
+                                .with_env("NODE_OPTIONS", "")
+                                .with_env("NODE_PATH", ""),
+                        };
+                        let command = command
+                            .with_arg(entry)
+                            .with_args(args)
+                            .with_current_dir(launch.package_root());
+                        runtime_lease = Some(Box::new(launch));
+                        Ok(McpServerTransport::Stdio(command))
+                    }
+                    ExtensionsMcpTransport::Stdio {
+                        executable,
+                        args,
+                        current_dir,
+                        managed: None,
                     } if executable.extension().is_some_and(|ext| ext == "py") => {
                         // Windows cannot execute a shebang. Never fall back to a file
                         // association or an interpreter chosen by the plugin.
@@ -369,6 +404,7 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                         executable,
                         args,
                         current_dir,
+                        managed: None,
                     } if id.as_str().ends_with(":mcp:document-provider")
                         && executable.extension().is_some_and(|ext| ext == "cjs") =>
                     {

@@ -182,6 +182,52 @@ fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
 }
 
 #[test]
+fn managed_node_uses_a_private_package_and_cannot_fall_back_to_a_legacy_launcher() {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering;
+
+    let root = tempfile::tempdir().unwrap();
+    let enabled = Arc::new(AtomicBool::new(true));
+    let flag = Arc::clone(&enabled);
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(Registry)))
+            .unwrap()
+            .with_mcp_interpreters(move |kind| {
+                assert_eq!(kind, ash_core_plugins::RuntimeKind::Node);
+                flag.load(Ordering::SeqCst)
+                    .then(|| ash_core_plugins::McpInterpreter {
+                        path: std::env::current_exe().unwrap(),
+                        version: "24.0.0".into(),
+                        lease: Box::new(()),
+                    })
+            }),
+    );
+    manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.managed@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let sources = manager
+        .local_capability_sources(CapabilityKind::Mcp)
+        .unwrap();
+    let catalog =
+        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false)
+            .unwrap();
+    let servers = catalog.provider().standalone_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
+        panic!("expected stdio")
+    };
+    let dir = command.current_dir().unwrap();
+    assert_ne!(dir, sources[0].package_root());
+    assert!(dir.join("server/module.mjs").is_file());
+    assert_eq!(command.program(), std::env::current_exe().unwrap());
+    enabled.store(false, Ordering::SeqCst);
+    assert!(catalog.provider().standalone_servers().unwrap().is_empty());
+}
+
+#[test]
 fn document_provider_requires_a_same_package_stdio_binding() {
     let root = tempfile::tempdir().unwrap();
     let registry: Arc<dyn ExtensionSource> = Arc::new(Registry);
@@ -509,7 +555,12 @@ impl Payload {
                 "connectors/document-provider.json",
                 br#"{"schemaVersion":1,"id":"document-provider","displayName":"Sample writer","authentication":"none","mcpServer":"document-provider"}"#,
             );
-        } else if !writer && id != "marketplace.standalone" && id != "marketplace.reader" {
+        } else if !writer
+            && !matches!(
+                id.as_str(),
+                "marketplace.standalone" | "marketplace.reader" | "marketplace.managed"
+            )
+        {
             let connector: &[u8] = match id.as_str() {
                 "marketplace.echo" => br#"{"schemaVersion":1,"id":"chat-session","displayName":"Echo","description":"Example account","mcpServer":"chat-session"}"#,
                 "marketplace.broken" => br#"{"schemaVersion":1,"id":"github","displayName":"Broken","mcpServer":"missing"}"#,
@@ -523,7 +574,10 @@ impl Payload {
                 connector,
             );
         }
-        if id == "marketplace.reader" {
+        if id == "marketplace.managed" {
+            add(CapabilityKind::Mcp, "mcp/module.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/module.mjs","runtime":{"type":"node","version":">=20","dependencies":[]}}"#);
+            files.push(("server/module.mjs", b"// test module"));
+        } else if id == "marketplace.reader" {
             add(CapabilityKind::Mcp, "mcp/reader.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/reader.py","args":[]}"#);
             files.push(("server/reader.py", b"#!/usr/bin/env python3\n"));
         } else if id == "marketplace.remote-writer" {

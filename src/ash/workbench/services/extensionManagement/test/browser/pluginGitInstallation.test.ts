@@ -45,6 +45,8 @@ function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }
 			assert.ok(copies.every(path => !path.includes('/.git/')));
 			return { id: 'example/plugin', version: '1.0.0', digest: 'digest', command: { revision: 8, activationGeneration: 1, disposition: 'updated' } };
 		},
+		installArchive: unused,
+		exportArchive: unused,
 		enable: unused,
 		disable: unused,
 		grant: unused,

@@ -13,6 +13,7 @@ import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
+import { mountPluginUpload } from './customizePluginUpload.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
 // Editor packages explicitly offered in the Agent Window use the same refreshed index as plugins.
@@ -68,7 +69,10 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 
 	public getAddActions(): readonly CustomizeAddAction[] {
 		return [
-			this.host.browse,
+			{
+				id: 'uploadPlugin', label: localize('customize.uploadPlugin', 'Upload plugin'), icon: Lxicon.exportTray,
+				run: () => this.host.openAddPage((container, signal) => mountPluginUpload(container, signal, this.plugins, this.host)),
+			},
 			{
 				id: 'local', label: localize('customize.installLocal', 'Install from workspace'), icon: Lxicon.folder,
 				run: async () => { await this.commands.executeCommand('ash.extensions.installLocal'); },

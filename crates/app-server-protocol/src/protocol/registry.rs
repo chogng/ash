@@ -2299,6 +2299,14 @@ use crate::protocol::plugins::PluginCommandResultDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::plugins::PluginDirectoryAccessDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::plugins::PluginExportArchiveParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::plugins::PluginExportArchiveResult;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::plugins::PluginInstallArchiveParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::plugins::PluginInstallArchiveResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::plugins::PluginInstallLocalParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::plugins::PluginInstallLocalResult;
@@ -4876,6 +4884,16 @@ client_methods! {
         response: PluginInstallLocalResult,
         serialization: GlobalExclusive,
     },
+    PluginInstallArchive => "plugin/installArchive" {
+        params: PluginInstallArchiveParams,
+        response: PluginInstallArchiveResult,
+        serialization: GlobalExclusive,
+    },
+    PluginExportArchive => "plugin/exportArchive" {
+        params: PluginExportArchiveParams,
+        response: PluginExportArchiveResult,
+        serialization: GlobalSharedRead,
+    },
     ExtensionsSources => "extensions/sources/list" {
         params: EmptyParams,
         response: ExtensionsSourcesResult,
@@ -7281,6 +7299,10 @@ typescript_bindings! {
     PluginPackageDto,
     PluginPermissionDto,
     PluginDirectoryAccessDto,
+    PluginExportArchiveParams,
+    PluginExportArchiveResult,
+    PluginInstallArchiveParams,
+    PluginInstallArchiveResult,
     PluginInstallLocalParams,
     PluginInstallLocalResult,
     PluginListResult,

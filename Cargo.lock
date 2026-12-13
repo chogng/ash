@@ -1489,16 +1489,19 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "futures",
  "roxmltree",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "tokio",
  "tough",
  "url",
+ "zip",
 ]
 
 [[package]]

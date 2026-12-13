@@ -107,6 +107,13 @@ impl ArtifactStore {
         Ok(root)
     }
 
+    pub fn export_archive(&self, digest: &str) -> Result<Vec<u8>, ArtifactError> {
+        let root = self.object_path(digest)?;
+        self.require_existing(&root)?;
+        crate::plugin_bundle_archive::export(&root, PackageLayout::Extension, digest)
+            .map_err(|_| ArtifactError::Untrusted)
+    }
+
     fn object_path(&self, digest: &str) -> Result<PathBuf, ArtifactError> {
         let digest = PluginPackageDigest::new(digest).map_err(|_| ArtifactError::Storage)?;
         let component = digest

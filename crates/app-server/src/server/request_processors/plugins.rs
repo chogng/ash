@@ -6,6 +6,10 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsDeveloperDt
 use ash_app_server_protocol::protocol::plugins::PluginCommandDispositionDto;
 use ash_app_server_protocol::protocol::plugins::PluginCommandResultDto;
 use ash_app_server_protocol::protocol::plugins::PluginDirectoryAccessDto;
+use ash_app_server_protocol::protocol::plugins::PluginExportArchiveParams;
+use ash_app_server_protocol::protocol::plugins::PluginExportArchiveResult;
+use ash_app_server_protocol::protocol::plugins::PluginInstallArchiveParams;
+use ash_app_server_protocol::protocol::plugins::PluginInstallArchiveResult;
 use ash_app_server_protocol::protocol::plugins::PluginInstallLocalParams;
 use ash_app_server_protocol::protocol::plugins::PluginInstallLocalResult;
 use ash_app_server_protocol::protocol::plugins::PluginListResult;
@@ -14,6 +18,7 @@ use ash_app_server_protocol::protocol::plugins::PluginPackageCommandParams;
 use ash_app_server_protocol::protocol::plugins::PluginPackageDto;
 use ash_app_server_protocol::protocol::plugins::PluginPermissionDto;
 use ash_core_plugins::LocalPluginPackage;
+use ash_core_plugins::MAX_ARCHIVE_BYTES;
 use ash_core_plugins::PluginAuthorityCommand;
 use ash_core_plugins::PluginAuthorityCommandId;
 use ash_core_plugins::PluginAuthorityCommandRequest;
@@ -25,6 +30,8 @@ use ash_plugin::PluginErrorKind;
 use ash_plugin::PluginPackageDigest;
 use ash_plugin::PluginVersion;
 use ash_utils_plugins::PluginPackageId;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use std::path::Component;
 use std::path::Path;
@@ -185,11 +192,79 @@ impl<'a> PluginRequestProcessor<'a> {
                 },
             )
             .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))??;
-        result(&PluginInstallLocalResult {
-            id: installed.package.id.as_str().to_owned(),
-            version: installed.package.version.to_string(),
-            digest: installed.package.digest.as_str().to_owned(),
-            command: plugin_command_result(installed.command),
+        result(&install_result(installed))
+    }
+
+    pub(super) fn plugin_install_archive(
+        &self,
+        params: &Value,
+        install_offline: impl FnOnce(
+            ash_core_plugins::PluginArchive,
+        ) -> Result<ash_core_plugins::InstalledPackage, RpcError>,
+    ) -> Result<Value, RpcError> {
+        let params: PluginInstallArchiveParams = decode(params)?;
+        if params.data_base64.len() as u64 > MAX_ARCHIVE_BYTES.div_ceil(3) * 4 {
+            return Err(invalid_params());
+        }
+        let bytes = STANDARD
+            .decode(params.data_base64)
+            .map_err(|_| invalid_params())?;
+        let previous = params
+            .previous_digest
+            .map(PluginPackageDigest::new)
+            .transpose()
+            .map_err(|_| invalid_params())?;
+        let command = PluginAuthorityCommandId::new(params.command_id).map_err(plugin_error)?;
+        let archive = ash_core_plugins::PluginArchive::unpack(&bytes).map_err(plugin_error)?;
+        drop(bytes);
+        let response = if let Some(package) = archive.local_package().map_err(plugin_error)? {
+            let authority = self.plugin_authority()?;
+            let installed = match previous {
+                Some(previous) => {
+                    authority.update_local(command, params.expected_revision, &package, previous)
+                }
+                None => authority.install_local(command, params.expected_revision, &package),
+            }
+            .map_err(plugin_error)?;
+            PluginInstallArchiveResult::Local {
+                installation: install_result(installed),
+            }
+        } else {
+            // Updating a local package must never install an unrelated registry release.
+            if previous.is_some() {
+                return Err(invalid_params());
+            }
+            let installed = install_offline(archive)?;
+            PluginInstallArchiveResult::Registry {
+                installation: Box::new(super::extension_packages_projection::installed_package(
+                    installed,
+                )),
+            }
+        };
+        result(&response)
+    }
+
+    pub(super) fn plugin_export_archive(
+        &self,
+        params: &Value,
+        registry: Option<&ash_core_plugins::ExtensionPackageManager>,
+    ) -> Result<Value, RpcError> {
+        let bytes = match decode(params)? {
+            PluginExportArchiveParams::Local {
+                id,
+                version,
+                digest,
+            } => self
+                .plugin_authority()?
+                .export_archive(&package_ref(id, version, digest)?)
+                .map_err(plugin_error)?,
+            PluginExportArchiveParams::Registry { installation_id } => registry
+                .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?
+                .export_archive(&installation_id)
+                .map_err(super::extension_packages_operations::extension_packages_error)?,
+        };
+        result(&PluginExportArchiveResult {
+            data_base64: STANDARD.encode(bytes),
         })
     }
 
@@ -244,6 +319,15 @@ impl<'a> PluginRequestProcessor<'a> {
         self.plugins
             .as_ref()
             .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))
+    }
+}
+
+fn install_result(installed: ash_core_plugins::PluginInstallResult) -> PluginInstallLocalResult {
+    PluginInstallLocalResult {
+        id: installed.package.id.as_str().to_owned(),
+        version: installed.package.version.to_string(),
+        digest: installed.package.digest.as_str().to_owned(),
+        command: plugin_command_result(installed.command),
     }
 }
 

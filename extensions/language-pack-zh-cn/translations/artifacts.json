@@ -356,7 +356,7 @@
     "providerUnavailable": "文档不可用。请从插件重新连接。",
     "providerMissing": "本地文档提供程序不可用。",
     "providerConsent": "连接 {1} 中的“{0}”？",
-    "providerConsentDetail": "此聊天可以读取未保存的正文，并直接在应用中修改文档。正文可能会发送给所选模型。连接后将替换此窗口当前的文档连接。",
+    "providerConsentDetail": "此聊天可以直接在应用中读取和编辑文档，包括尚未保存的更改。文档内容可能会发送给所选模型。连接后将替换此窗口当前的文档连接。",
     "providerConfirm": "连接",
     "docxProtected": "请选择同一个可编辑段落内的普通文本。域、图形和修订将保留原样。",
     "docxChanged": "文件已在 Ash 外部更改。请重新加载或另存副本。",

@@ -7,6 +7,7 @@ use tempfile::tempdir;
 
 use crate::LocalPluginPackage;
 use crate::PluginActivationAuthority;
+use crate::PluginArchive;
 use crate::PluginAuthorityCommand;
 use crate::PluginAuthorityCommandId;
 use crate::PluginAuthorityCommandRequest;
@@ -48,6 +49,83 @@ fn request(
         expected_revision: authority.snapshot().revision(),
         command,
     }
+}
+
+#[test]
+fn archive_install_and_update_are_bound_to_the_selected_package_without_transferring_grants() {
+    let profile = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let authority = PluginActivationAuthority::open(profile.path()).unwrap();
+    let command = |name| PluginAuthorityCommandId::new(name).unwrap();
+    let archive = |id, version| {
+        let store = tempdir().unwrap();
+        let publisher = PluginActivationAuthority::open(store.path()).unwrap();
+        let installed = publisher
+            .install_local(command("publish"), 0, &package(source.path(), id, version))
+            .unwrap();
+        publisher.export_archive(&installed.package).unwrap()
+    };
+    let first = archive("acme/review", "1.0.0");
+    let upload = PluginArchive::unpack(&first).unwrap();
+    let installed = authority
+        .install_local(
+            command("upload"),
+            0,
+            &upload.local_package().unwrap().unwrap(),
+        )
+        .unwrap()
+        .package;
+    assert_eq!(
+        authority.snapshot().installed(),
+        std::slice::from_ref(&installed)
+    );
+    assert!(authority.snapshot().enabled().is_empty());
+    assert!(authority.snapshot().granted().is_empty());
+    authority
+        .apply(request(
+            &authority,
+            "enable",
+            PluginAuthorityCommand::Enable {
+                package: installed.clone(),
+            },
+        ))
+        .unwrap();
+    authority
+        .apply(request(
+            &authority,
+            "grant",
+            PluginAuthorityCommand::Grant {
+                package: installed.clone(),
+            },
+        ))
+        .unwrap();
+    let update = |bytes: &[u8]| {
+        let archive = PluginArchive::unpack(bytes)?;
+        authority.update_local(
+            command("update"),
+            3,
+            &archive.local_package()?.unwrap(),
+            installed.digest.clone(),
+        )
+    };
+    assert!(update(b"invalid").is_err());
+    assert!(update(&archive("acme/other", "2.0.0")).is_err());
+    assert!(update(&first).is_err());
+    assert!(update(&archive("acme/review", "0.9.0")).is_err());
+    assert_eq!(
+        authority.snapshot().enabled(),
+        std::slice::from_ref(&installed)
+    );
+    let second = archive("acme/review", "2.0.0");
+    let upgraded = update(&second).unwrap();
+    assert_eq!(
+        update(&second).unwrap().command.disposition,
+        PluginAuthorityDisposition::Replayed
+    );
+    assert_eq!(authority.snapshot().installed(), &[upgraded.package]);
+    assert!(authority.snapshot().enabled().is_empty());
+    assert!(authority.snapshot().granted().is_empty());
+    assert!(authority.export_archive(&installed).is_err());
 }
 
 #[test]

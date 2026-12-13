@@ -95,7 +95,7 @@ export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
 	readonly description: string;
 	readonly overview?: string;
 	readonly license: string;
-	readonly source: 'official' | 'thirdParty';
+	readonly source: 'official' | 'thirdParty' | 'offline';
 	readonly upstream: {
 		readonly registry: 'officialMcp';
 		readonly name: string;

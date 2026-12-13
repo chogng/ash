@@ -21,6 +21,10 @@ pub(crate) struct Store {
 }
 
 impl Store {
+    pub(crate) fn runtime_root(&self) -> PathBuf {
+        self.root.join("mcp-runtimes")
+    }
+
     /// Historical registry payloads can still be removed, but never become Ash packages merely
     /// because a new registry uses their former source ID. This marker was part of their digest.
     pub(crate) fn is_retired_package(
@@ -74,6 +78,15 @@ impl Store {
             id: opaque_id("art", &[&package.digest]),
             package,
         })
+    }
+
+    pub(crate) fn export_archive(
+        &self,
+        package: &PackageRef,
+    ) -> Result<Vec<u8>, ExtensionsClientError> {
+        self.artifacts
+            .export_archive(&package.digest)
+            .map_err(Into::into)
     }
 
     pub(crate) fn read_package_file(

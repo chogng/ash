@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use crate::ConnectorMcpRuntimeError;
 use ash_core_plugins::LocalCapabilitySource;
+use ash_core_plugins::McpDefinition;
 use ash_mcp::McpServerTransport;
 use ash_rmcp_client::BearerToken;
 use ash_rmcp_client::StdioServerCommand;
@@ -22,6 +23,7 @@ pub(super) enum ExtensionsMcpTransport {
         executable: PathBuf,
         args: Vec<String>,
         current_dir: PathBuf,
+        managed: Option<Box<LocalCapabilitySource>>,
     },
     StreamableHttp {
         url: String,
@@ -38,7 +40,11 @@ impl ExtensionsMcpTransport {
                 executable,
                 args,
                 current_dir,
+                managed,
             } => {
+                if managed.is_some() {
+                    return Err(runtime_error("A managed MCP requires its private runtime"));
+                }
                 if credential.is_some() {
                     return Err(runtime_error(
                         "Extensions stdio MCP does not declare a credential injection slot",
@@ -66,38 +72,23 @@ impl ExtensionsMcpTransport {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "transport", rename_all = "camelCase", deny_unknown_fields)]
-enum ExtensionsMcpDefinition {
-    Stdio {
-        #[serde(rename = "schemaVersion")]
-        schema_version: u32,
-        command: String,
-        #[serde(default)]
-        args: Vec<String>,
-    },
-    Http {
-        #[serde(rename = "schemaVersion")]
-        schema_version: u32,
-        url: String,
-    },
-}
-
 pub(super) fn parse_transport(
     source: &LocalCapabilitySource,
 ) -> Result<ExtensionsMcpTransport, String> {
-    let definition: ExtensionsMcpDefinition = read_json(source.host_path())?;
+    let definition: McpDefinition = read_json(source.host_path())?;
     match definition {
-        ExtensionsMcpDefinition::Stdio {
+        McpDefinition::Stdio {
             schema_version: 1,
             command,
             args,
+            runtime,
         } => Ok(ExtensionsMcpTransport::Stdio {
             executable: resolve_executable(source.package_root(), &command)?,
             args: validate_args(args)?,
             current_dir: source.package_root().to_path_buf(),
+            managed: runtime.map(|_| Box::new(source.clone())),
         }),
-        ExtensionsMcpDefinition::Http {
+        McpDefinition::Http {
             schema_version: 1,
             url,
         } => {

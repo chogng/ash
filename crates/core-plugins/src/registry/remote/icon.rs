@@ -1,6 +1,6 @@
 // Keep the distribution's icon profile identical across publishers and consumers.
 // Only geometry and literal colors can reach a standalone browser image.
-pub(super) fn valid_icon(bytes: &[u8]) -> bool {
+pub(in crate::registry) fn valid_icon(bytes: &[u8]) -> bool {
     if bytes.len() > 64 * 1024 {
         return false;
     }

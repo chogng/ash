@@ -96,6 +96,7 @@ fn package_source(value: PackageSource) -> ExtensionsPackageSourceDto {
     match value {
         PackageSource::Official => ExtensionsPackageSourceDto::Official,
         PackageSource::ThirdParty => ExtensionsPackageSourceDto::ThirdParty,
+        PackageSource::Offline => ExtensionsPackageSourceDto::Offline,
     }
 }
 

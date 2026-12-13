@@ -913,6 +913,71 @@ impl ExtensionSource for FakeRegistry {
     }
 }
 
+#[test]
+fn managed_mcp_update_is_atomic_and_runtime_lives_until_the_last_user() {
+    let root = tempfile::tempdir().unwrap();
+    let open =
+        || ExtensionPackageManager::open(root.path(), providers(Arc::new(StdioRegistry))).unwrap();
+    let manager = open();
+    let original = manager
+        .install(InstallPackageRequest {
+            package_id: "demo-mcp@test".into(),
+            version: Some("1.0.0".into()),
+        })
+        .unwrap();
+    let update = || UpdatePackageRequest {
+        installation_id: original.installation_id.clone(),
+        version: Some("2.0.0".into()),
+    };
+    assert!(manager.update(update()).is_err());
+    assert_eq!(
+        manager.list_installed(ListInstalledRequest {}).unwrap(),
+        vec![original.clone()]
+    );
+    let resolve = |kind| {
+        assert_eq!(kind, crate::RuntimeKind::Node);
+        Some(crate::McpInterpreter {
+            path: std::env::current_exe().unwrap(),
+            version: "24.0.0".into(),
+            lease: Box::new(()),
+        })
+    };
+    let manager = manager.with_mcp_interpreters(resolve);
+    let updated = manager.update(update()).unwrap();
+    let source = manager
+        .local_capability_sources(CapabilityKind::Mcp)
+        .unwrap()
+        .remove(0);
+    let launch = manager.mcp_launch(&source).unwrap();
+    let private = launch.package_root().to_owned();
+    assert_ne!(private, source.package_root());
+    assert_eq!(
+        fs::read(private.join("server/demo.mjs")).unwrap(),
+        MCP_EXECUTABLE
+    );
+    assert_eq!(manager.mcp_launch(&source).unwrap().package_root(), private);
+    drop(launch);
+    drop(manager);
+    assert!(!private.exists());
+    let manager = open().with_mcp_interpreters(resolve);
+    let source = manager
+        .local_capability_sources(CapabilityKind::Mcp)
+        .unwrap()
+        .remove(0);
+    let launch = manager.mcp_launch(&source).unwrap();
+    let private = launch.package_root().to_owned();
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: updated.installation_id,
+            mode: UninstallMode::IfUnused,
+        })
+        .unwrap();
+    assert!(manager.mcp_launch(&source).is_err());
+    assert!(private.exists());
+    drop(launch);
+    assert!(!private.exists());
+}
+
 struct StdioRegistry;
 
 impl ExtensionSource for StdioRegistry {
@@ -932,26 +997,37 @@ impl ExtensionSource for StdioRegistry {
 
     fn download(
         &self,
-        _: DownloadPackageRequest,
+        request: DownloadPackageRequest,
     ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
-        Ok(Box::new(StdioPayload::new()))
+        Ok(Box::new(StdioPayload::new(
+            request.version.as_deref() == Some("2.0.0"),
+        )))
     }
 }
 
 struct StdioPayload {
+    definition: &'static [u8],
+    script: &'static str,
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
 }
 
 impl StdioPayload {
-    fn new() -> Self {
+    fn new(managed: bool) -> Self {
+        let (definition, script, version): (&[u8], _, _) = if managed {
+            (br#"{"schemaVersion":1,"transport":"stdio","command":"server/demo.mjs","runtime":{"type":"node","version":">=20","dependencies":[]}}"#, "server/demo.mjs", "2.0.0")
+        } else {
+            (MCP_DEFINITION, "server/demo", "1.0.0")
+        };
         Self {
+            definition,
+            script,
             package: PackageRef {
                 id: "demo-mcp".into(),
-                version: "1.0.0".into(),
+                version: version.into(),
                 digest: package_digest_files(&[
-                    ("mcp/package.json", MCP_DEFINITION),
-                    ("server/demo", MCP_EXECUTABLE),
+                    ("mcp/package.json", definition),
+                    (script, MCP_EXECUTABLE),
                 ]),
             },
             capabilities: vec![ExtensionPackageCapability {
@@ -979,15 +1055,15 @@ impl ExtensionPackagePayload for StdioPayload {
     }
 
     fn expected_size_bytes(&self) -> u64 {
-        (MCP_DEFINITION.len() + MCP_EXECUTABLE.len()) as u64
+        (self.definition.len() + MCP_EXECUTABLE.len()) as u64
     }
 
     fn copy_to(&self, destination: &Path) -> Result<(), ExtensionsClientError> {
         fs::create_dir(destination.join("mcp")).map_err(|_| ExtensionsClientError::storage())?;
         fs::create_dir(destination.join("server")).map_err(|_| ExtensionsClientError::storage())?;
-        fs::write(destination.join("mcp/package.json"), MCP_DEFINITION)
+        fs::write(destination.join("mcp/package.json"), self.definition)
             .map_err(|_| ExtensionsClientError::storage())?;
-        fs::write(destination.join("server/demo"), MCP_EXECUTABLE)
+        fs::write(destination.join(self.script), MCP_EXECUTABLE)
             .map_err(|_| ExtensionsClientError::storage())
     }
 }
@@ -1344,6 +1420,76 @@ fn legacy_installations_are_bound_once_without_guessing_between_multiple_sources
         reopened.list_installed(ListInstalledRequest {}).unwrap(),
         packages
     );
+}
+
+#[test]
+fn offline_archives_require_the_exact_catalog_contents_and_survive_repacking() {
+    use std::io::Cursor;
+    use std::io::Write;
+    use std::sync::LazyLock;
+
+    const FILE: &str = "skill/SKILL.md";
+    static CATALOG: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        serde_json::to_vec(&serde_json::json!([{
+            "sourceId": "test",
+            "digest": package_digest(FILE, SKILL_CONTENT),
+            "manifest": {
+                "schemaVersion": 2, "packageType": "plugin", "source": "official",
+                "id": "demo/review", "version": "1.2.0", "displayName": "Review",
+                "description": "Review a change.",
+                "capabilities": [{"kind":"skill", "id":"review", "path": FILE}]
+            },
+            "listing": {"description": {}, "overview": {}}
+        }]))
+        .unwrap()
+    });
+    let unpack = |contents: &[u8]| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(FILE, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(contents).unwrap();
+        crate::PluginArchive::unpack(&zip.finish().unwrap().into_inner()).unwrap()
+    };
+    let root = tempfile::tempdir().unwrap();
+    let open = || {
+        ExtensionPackageManager::open(root.path(), crate::ExtensionSources::new([]).unwrap())
+            .unwrap()
+    };
+    let manager = open();
+    assert!(manager.install_offline(unpack(SKILL_CONTENT)).is_err());
+    let manager = manager.with_offline_plugins(&CATALOG).unwrap();
+    assert!(manager.install_offline(unpack(b"changed")).is_err());
+    assert!(
+        manager
+            .list_installed(ListInstalledRequest {})
+            .unwrap()
+            .is_empty()
+    );
+    let installed = manager.install_offline(unpack(SKILL_CONTENT)).unwrap();
+    assert_eq!(installed.package.id, "demo.review@test");
+    assert_eq!(installed.capabilities[0].kind, CapabilityKind::Skill);
+    let bytes = manager.export_archive(&installed.installation_id).unwrap();
+    drop(manager);
+    let manager = open().with_offline_plugins(&CATALOG).unwrap();
+    let details = manager
+        .get(GetPackageRequest {
+            package_id: installed.package.id.clone(),
+            version: Some(installed.package.version.clone()),
+            force_refresh: false,
+        })
+        .unwrap();
+    assert_eq!(details.package, installed.package);
+    assert_eq!(details.source, crate::PackageSource::Offline);
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: installed.installation_id.clone(),
+            mode: UninstallMode::IfUnused,
+        })
+        .unwrap();
+    let reinstalled = manager
+        .install_offline(crate::PluginArchive::unpack(&bytes).unwrap())
+        .unwrap();
+    assert_eq!(reinstalled, installed);
 }
 
 #[test]

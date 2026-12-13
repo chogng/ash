@@ -1,0 +1,42 @@
+[
+  {
+    "sourceId": "ash",
+    "digest": "sha256:b521967412cbf995f5b3eca9141b73a49995ec99eab7a0b8ea9d0a7f500bba7f",
+    "manifest": {
+      "schemaVersion": 2,
+      "packageType": "plugin",
+      "source": "official",
+      "id": "ash/docs",
+      "version": "0.6.0",
+      "displayName": "Docs",
+      "description": "Edit an open Word document in Chat or create and revise local DOCX files.",
+      "capabilities": [
+        {
+          "kind": "connector",
+          "id": "document-provider",
+          "path": "connectors/word-app.json"
+        },
+        { "kind": "mcp", "id": "docs", "path": "mcp/docs.json" },
+        {
+          "kind": "mcp",
+          "id": "document-provider",
+          "path": "mcp/document-provider.json"
+        },
+        { "kind": "skill", "id": "docs", "path": "skills/docs" }
+      ],
+      "uiTargets": ["ide", "agents"],
+      "icon": "assets/icon.svg"
+    },
+    "listing": {
+      "developer": "Ash",
+      "updatedAt": "2026-12-13",
+      "description": {
+        "zh-CN": "在聊天中编辑 Word 正在打开的文档，或新建和修改本地 DOCX 副本。"
+      },
+      "overview": {
+        "en": "This offline package includes the Python dependencies for DOCX files. To edit an open document on Windows, bring it to the front in Microsoft Word, then connect and confirm the document name in Chat. Word controls saving and undo.",
+        "zh-CN": "此离线包已包含处理 DOCX 文件所需的 Python 依赖。在 Windows 桌面版 Word 中切到目标文档，在聊天中连接 Microsoft Word 并确认文档名。保存和撤销由 Word 控制。"
+      }
+    }
+  }
+]

@@ -4450,6 +4450,22 @@ impl AppServer {
             Some(ClientMethod::PluginInstallLocal) => self
                 .plugin_processor()
                 .plugin_install_local(&request.params),
+            Some(
+                method @ (ClientMethod::PluginInstallArchive | ClientMethod::PluginExportArchive),
+            ) => {
+                if !connection.allows_extension_source_configuration() {
+                    return Err(RpcError::new(-32000, AppServerErrorName::ResourceNotOwner));
+                }
+                if method == ClientMethod::PluginInstallArchive {
+                    self.plugin_processor()
+                        .plugin_install_archive(&request.params, |archive| {
+                            self.extension_packages_processor().install_offline(archive)
+                        })
+                } else {
+                    self.plugin_processor()
+                        .plugin_export_archive(&request.params, self.plugins_manager.as_deref())
+                }
+            }
             Some(ClientMethod::ExtensionsSources) => self
                 .extension_packages_processor()
                 .extension_sources(&request.params),

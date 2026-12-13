@@ -220,6 +220,16 @@ impl PluginPackageStore {
         Ok(package)
     }
 
+    pub fn export_archive(&self, installed: &InstalledPluginRef) -> Result<Vec<u8>, PluginError> {
+        let root = self.object_path(&installed.digest);
+        require_existing_store_path(&self.boundary, &root)?;
+        crate::plugin_bundle_archive::export(
+            &root,
+            crate::digest::PackageLayout::LocalPlugin,
+            installed.digest.as_str(),
+        )
+    }
+
     /// Loads one exact immutable package object for activation consumers.
     pub fn activate(
         &self,

@@ -296,7 +296,7 @@ export class CustomizeWidget extends Disposable {
 	public openSidebarCatalog(target: string): void {
 		if (target === 'discover') {
 			this.openCatalog(this.section.id, 'discover', '', false);
-		} else if (this.section.id !== target || this.collection !== 'yours' || this.detailWidget) {
+		} else if (this.section.id !== target || this.collection !== 'yours' || !this.details.hidden) {
 			this.openCatalog(target, 'yours', '', false);
 		}
 	}
@@ -322,7 +322,7 @@ export class CustomizeWidget extends Disposable {
 		this.showCatalog(false);
 	}
 	public focus(): void {
-		if (this.detailWidget) this.back.focus();
+		if (!this.details.hidden) this.back.focus();
 		else this.toolbar.focus();
 	}
 	public layout(dimension: IDimension): void {
@@ -458,6 +458,12 @@ export class CustomizeWidget extends Disposable {
 					this.openCatalog(section.id, 'yours', '', false);
 				}
 			},
+			openAddPage: mount => {
+				if (!isVisible()) { return; }
+				const signal = this.beginDetails();
+				this.returnFocus = () => { this.toolbar.focusAdd(); return true; };
+				this.detailResources.add(mount(this.detailHost, signal));
+			},
 			openInput: input => this.openInput(input),
 		});
 		return this.sectionInstances.set(section.id, instance);
@@ -519,16 +525,26 @@ export class CustomizeWidget extends Disposable {
 		this.message.classList.toggle('status-only', !visible);
 	}
 
+	private beginDetails(): AbortSignal {
+		if (this.details.hidden) { this.catalogScrollTop = this.catalog.scrollTop; }
+		this.detailResources.clear();
+		this.detailWidget = undefined;
+		const request = new AbortController();
+		this.detailResources.add(toDisposable(() => request.abort()));
+		this.catalog.hidden = true;
+		this.details.hidden = false;
+		this.back.label = this.section.label;
+		this.back.element.setAttribute('aria-label', localize('customize.backToCollection', 'Back to {0}', this.back.label));
+		this.back.focus();
+		return request.signal;
+	}
+
 	private async openInput(input: EditorInput, icon?: Icon): Promise<void> {
 		if (!this.shown || this.isDisposed) {
 			input.dispose();
 			return;
 		}
-		if (!this.detailWidget) {
-			this.catalogScrollTop = this.catalog.scrollTop;
-		}
-		this.detailResources.clear();
-		const request = new AbortController();
+		const signal = this.beginDetails();
 		const widget = this.instantiationService.createInstance(ExtensionDetailWidget, this.detailHost, {
 			target: ExtensionUiTarget.Agents,
 			tabLabel: localize('customize.detailTabs', 'Resource details'),
@@ -540,22 +556,13 @@ export class CustomizeWidget extends Disposable {
 			open: (next: EditorInput) => this.openInput(next),
 			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 		});
-		this.detailResources.add(toDisposable(() => request.abort()));
 		this.detailResources.add(input);
 		this.detailResources.add(widget);
 		this.detailWidget = widget;
-		this.catalog.hidden = true;
-		this.details.hidden = false;
-		this.back.label = this.section.label;
-		this.back.element.setAttribute(
-			'aria-label',
-			localize('customize.backToCollection', 'Back to {0}', this.back.label),
-		);
-		this.back.focus();
 		try {
-			await raceCancellationError(widget.setInput(input, request.signal), request.signal);
+			await raceCancellationError(widget.setInput(input, signal), signal);
 		} catch (error) {
-			if (request.signal.aborted || this.isDisposed || this.detailWidget !== widget) return;
+			if (signal.aborted || this.isDisposed || this.detailWidget !== widget) return;
 			this.showCatalog(this.shown);
 			this.message.hidden = false;
 			this.message.textContent = localize('customize.loadFailed', 'Could not load resources: {0}', String(error));
@@ -563,7 +570,7 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private showCatalog(restoreFocus = true): void {
-		if (!this.detailWidget) return;
+		if (this.details.hidden) return;
 		this.detailResources.clear();
 		this.detailWidget = undefined;
 		this.installedSelection.set(undefined, undefined);
@@ -611,7 +618,7 @@ export class CustomizeWidget extends Disposable {
 		if (this.opening) return;
 		this.opening = true;
 		const focused = this.root.ownerDocument.activeElement;
-		if (!this.detailWidget && focused instanceof HTMLElement && this.catalog.contains(focused)) {
+		if (this.details.hidden && focused instanceof HTMLElement && this.catalog.contains(focused)) {
 			this.returnFocus = {
 				element: focused,
 				resourceId: this.list.focusedId,
@@ -640,7 +647,7 @@ export class CustomizeWidget extends Disposable {
 							!this.shown ||
 							!focused ||
 							!this.root.contains(focused) ||
-							this.detailHost.contains(focused)
+							(this.detailWidget && this.detailHost.contains(focused))
 						)
 							return undefined;
 						return new AccessibleContentProvider(
@@ -648,12 +655,12 @@ export class CustomizeWidget extends Disposable {
 							{ type },
 							() =>
 								type === AccessibleViewType.View
-									? this.detailWidget
+									? !this.details.hidden
 										? this.details.innerText
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, Add offers catalog browsing and installation. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Choose Discover, an installed resource or Connections in the Customize sidebar. In Discover, use Left and Right Arrow on the category tabs, then Enter to select. When the sidebar is hidden, use the category tabs and switch between Yours and Discover here. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, source filtering, sorting and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Connectors, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

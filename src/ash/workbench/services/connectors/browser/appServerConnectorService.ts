@@ -33,10 +33,10 @@ export class AppServerConnectorService extends Disposable implements IConnectorS
 		if (connector && ('transferId' in request || 'id' in request || request.action === 'connect' || request.action === 'describe')) throw new Error('This operation requires a local provider');
 		const serverId = 'serverId' in target ? target.serverId : target.connector.mcpServerId;
 		if (!serverId || connector && (!connector.enabled || connector.state.status !== 'connected')) throw new Error('Chat connector is disconnected');
-		const input = JSON.stringify({
+		const input = {
 			...(connector && { connectorId: connector.id, connectionGeneration: connector.connectionGeneration }),
 			packageDigest, request,
-		});
+		};
 		const result = await this.api.requestChatSession(serverId, input, signal);
 		signal.throwIfAborted();
 		return validateJsonValue(JSON.parse(result), { maxDepth: 8, maxCollectionSize: 4096, maxNodes: 32768, maxStringLength: 262144 });

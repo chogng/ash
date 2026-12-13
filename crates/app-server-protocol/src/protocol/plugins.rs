@@ -1,6 +1,7 @@
 use crate::JsonSchema;
 use crate::TS;
 use crate::protocol::extension_packages::ExtensionsDeveloperDto;
+use crate::protocol::extension_packages::ExtensionsInstalledPackageDto;
 use crate::protocol::extension_packages::ExtensionsUiTargetDto;
 use serde::Deserialize;
 use serde::Serialize;
@@ -78,6 +79,50 @@ pub struct PluginInstallLocalParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub replace_development_digest: Option<String>,
+}
+
+/// A local package supplied by the user. Updates target an exact installed digest.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PluginInstallArchiveParams {
+    pub command_id: String,
+    #[ts(type = "number")]
+    pub expected_revision: u64,
+    pub data_base64: String,
+    pub previous_digest: Option<String>,
+}
+
+/// Uploaded package contents determine which authority owns the installation.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "source", rename_all = "camelCase")]
+pub enum PluginInstallArchiveResult {
+    Local {
+        installation: PluginInstallLocalResult,
+    },
+    Registry {
+        installation: Box<ExtensionsInstalledPackageDto>,
+    },
+}
+
+/// Only installed package contents can be exported, never a caller-selected path.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "source", rename_all = "camelCase", deny_unknown_fields)]
+pub enum PluginExportArchiveParams {
+    Local {
+        id: String,
+        version: String,
+        digest: String,
+    },
+    Registry {
+        #[serde(rename = "installationId")]
+        installation_id: String,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginExportArchiveResult {
+    pub data_base64: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

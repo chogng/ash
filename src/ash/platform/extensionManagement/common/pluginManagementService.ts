@@ -1,5 +1,5 @@
 import type { Event } from '../../../base/common/event.js';
-import type { ExtensionReleaseMetadata, ExtensionUiTarget } from './extensionManagementService.js';
+import type { ExtensionReleaseMetadata, ExtensionsInstalledPackage, ExtensionUiTarget } from './extensionManagementService.js';
 import type { IWorkspaceFolder } from '../../workspace/common/workspace.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
@@ -47,6 +47,9 @@ export interface IPluginManagementService {
 	list(): Promise<PluginCatalogView>;
 	/** Path is relative to the selected authorized directory; installation does not activate it. */
 	installLocal(path: string, revision: number, development?: DevelopmentPluginSource): Promise<PluginInstallation>;
+	/** Supplying the previous digest requires a newer version of that same plugin. */
+	installArchive(bytes: Uint8Array<ArrayBuffer>, revision: number, previousDigest?: string): Promise<PluginInstallation | ExtensionsInstalledPackage>;
+	exportArchive(target: PluginInstallation | { readonly installationId: string; }): Promise<Uint8Array<ArrayBuffer>>;
 	/** App-owned source materialization; the package authority still owns installation and grants. */
 	installFromGit(
 		folder: IWorkspaceFolder,

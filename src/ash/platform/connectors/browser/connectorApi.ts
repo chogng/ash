@@ -3,6 +3,7 @@ import { URI } from '../../../base/common/uri.js';
 import { raceCancellationError, timeout } from '../../../base/common/async.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
+import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { UnavailableOperation } from '../../agentHost/browser/disconnectedAppServer.js';
 import type { IConnectorApi } from '../common/connectorApi.js';
 import type { IClipboardService } from '../../clipboard/common/clipboardService.js';
@@ -33,19 +34,41 @@ export function createDisconnectedConnectorApi(unavailable: UnavailableOperation
 export function createAppServerConnectorApi(connection: AppServerProtocolClient, hostServices: BrowserConnectorHostServices): IConnectorApi {
 	return {
 		list: () => appServerRequest(connection, 'connector/list', {}),
-		async requestChatSession(serverId, inputJson, signal) {
-			// A new account can be visible before its MCP server. Only poll readiness, never replay a turn.
-			for (const delay of [0, 100, 250, 500, 1000, 1500]) {
-				if (delay) await raceCancellationError(timeout(delay), signal);
+		async requestChatSession(serverId, input, signal) {
+			const inputJson = JSON.stringify(input);
+			const status = async () => {
 				signal.throwIfAborted();
 				const catalog = await raceCancellationError(appServerRequest(connection, 'mcp/server/status', {}), signal);
-				const server = catalog.servers.find(item => item.id === serverId);
+				return catalog.servers.find(item => item.id === serverId);
+			};
+			const invoke = async (catalogGeneration: number) => {
+				signal.throwIfAborted();
+				const result = await raceCancellationError(appServerRequest(connection, 'mcp/chatProvider', {
+					serverId, catalogGeneration, inputJson,
+				}), signal);
+				return result.outputJson;
+			};
+			// The first document provider may wait for bundled interpreters to be
+			// verified and extracted before its MCP server enters the catalog.
+			const setup = input.request.action === 'describe' || input.request.action === 'connect';
+			const delays = [0, 100, 250, 500, 1000, 1500];
+			const discoveryDeadline = Date.now() + 30_000;
+			for (let attempt = 0; ; attempt++) {
+				if (attempt >= delays.length && (input.request.action !== 'describe' || Date.now() >= discoveryDeadline)) break;
+				const delay = delays[attempt] ?? 2000;
+				if (delay) await raceCancellationError(timeout(delay), signal);
+				const server = await status();
 				if (server?.state.status === 'connected') {
-					signal.throwIfAborted();
-					const result = await raceCancellationError(appServerRequest(connection, 'mcp/chatProvider', {
-						serverId, catalogGeneration: server.catalogGeneration, inputJson,
-					}), signal);
-					return result.outputJson;
+					try {
+						return await invoke(server.catalogGeneration);
+					} catch (error) {
+						// Installing a second plugin can retire the provider during discovery or
+						// before confirmation. Only these two steps can start on a new instance.
+						if (!setup || !(error instanceof AppServerRemoteError) || error.errorName !== 'McpRuntimeUnavailable') throw error;
+						const current = await status();
+						if (current?.state.status !== 'connected' || current.catalogGeneration === server.catalogGeneration) throw error;
+						return invoke(current.catalogGeneration);
+					}
 				}
 				if (server?.state.status === 'unavailable') break;
 			}

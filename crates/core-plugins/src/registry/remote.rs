@@ -36,6 +36,7 @@ use ash_plugin_materialization::PackageFileStats;
 
 mod cache;
 mod icon;
+pub(super) use icon::valid_icon;
 mod transport;
 
 use cache::cache_repository;

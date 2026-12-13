@@ -223,6 +223,7 @@ pub struct ExtensionsPackageDetailsDto {
 pub enum ExtensionsPackageSourceDto {
     Official,
     ThirdParty,
+    Offline,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

@@ -906,6 +906,15 @@ class PackageTests(unittest.TestCase):
                 build_code_package(runtime_output, output, cli_binary, "11" * 32)
 
     def test_host_provided_runtime_package_omits_standalone_node(self) -> None:
+        def stage_tools(package: Path, target: str) -> None:
+            self.assertEqual(target, "aarch64-apple-darwin")
+            tools = package / "ash-resources/agent-tools"
+            tools.mkdir()
+            (tools / "fixture").write_bytes(b"managed runtime")
+
+        self.enterContext(
+            patch("build.lib.agent_tools.stage_agent_tools", side_effect=stage_tools)
+        )
         generated_protocol = load_protocol_metadata(self.package_sources)
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -972,6 +981,7 @@ class PackageTests(unittest.TestCase):
                     "url": "https://example.com/catalog.json",
                     "sha256": "f" * 64,
                 },
+                bundle_agent_tools=True,
             )
 
             metadata = json.loads(
@@ -980,6 +990,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(
                 {"kind": "hostProvidedNode"}, metadata["javascriptRuntime"]
             )
+            self.assertIn("ash-resources/agent-tools/fixture", metadata["files"])
             self.assertEqual(generated_protocol, metadata["protocol"])
             self.assertEqual(
                 generated_protocol,

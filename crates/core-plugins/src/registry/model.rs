@@ -90,6 +90,8 @@ pub struct PackageSummary {
 pub enum PackageSource {
     Official,
     ThirdParty,
+    /// Installed from a product-pinned offline archive. Never a publisher claim.
+    Offline,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -199,6 +199,29 @@ Registry record 转换成固定版本 package，经审核后写入 signed catalo
 digest 验证的 Extensions target。catalog 中可选的 `upstream` 字段保留精确 Registry record 和
 repository 链接用于展示与审计，但不会让 Renderer 绕过 Core Plugins 直接下载或执行上游内容。
 
+### 本地 MCP 的 Python 和 Node.js 环境
+
+每个 stdio MCP 可以在签名定义中单独声明 `runtime`。App Server 通过
+`with_mcp_interpreters` 提供当前配置下已验证的解释器、版本和租约。
+安装或更新时，Core Plugins 检查解释器版本和锁定的直接、间接依赖。
+省略 `runtime.dependencySource` 或设为 `registry` 时，缺少的 wheel 和 npm 压缩包
+分别从 `files.pythonhosted.org` 和 `registry.npmjs.org` 下载。
+下载不跟随重定向。校验 SHA-256 后，归档按摘要缓存在配置目录的
+`extensions-manager/mcp-runtimes/` 下。
+
+设为 `bundled` 时，安装、更新和重启都只读取已验证插件中的
+`mcp-dependencies/<sha256>.whl` 或 `mcp-dependencies/<sha256>.tgz`。
+宿主按当前平台选择归档，逐个检查摘要并使用相同的解包限制。缺少归档或摘要不匹配会失败，
+不会读取下载缓存或访问公共仓库。离线安装仍需要宿主提供受管解释器和可信的插件分发渠道。
+所有入口准备成功后才提交安装状态。
+
+每个入口使用独立的临时目录。Python 用受管解释器创建不含 pip 的虚拟环境。
+Node.js 使用包的私有副本和独立的 `node_modules`，支持扁平的依赖树。
+准备环境时不运行插件、不构建源码，也不执行安装脚本。启动时重新取得解释器租约，
+重启后仅使用已校验的本地归档重建环境。解释器停用或缓存损坏时，该入口停止提供服务，
+不会改用系统解释器。卸载后，最后一个持有环境的服务释放时清理临时目录，保留可复用的归档。
+安装本身不授予工具调用权限。未声明 `runtime` 的入口沿用原有的启动方式。
+
 ## 插件标识与 provider
 
 共享 `PluginId`、`ExtensionSourceId` 和 `PluginPackageId` 由 `ash-utils-plugins` 定义与校验；

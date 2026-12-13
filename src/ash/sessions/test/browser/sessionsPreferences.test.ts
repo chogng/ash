@@ -410,7 +410,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	});
 	services.registerInstance(IPluginManagementService, {
 		onDidChange: Event.None, list: async () => ({ revision: 0, activationGeneration: 0, packages: [] }),
-		installLocal: unsupportedExtensionAction, installFromGit: unsupportedExtensionAction, enable: unsupportedExtensionAction, disable: unsupportedExtensionAction,
+		installLocal: unsupportedExtensionAction, installArchive: unsupportedExtensionAction, exportArchive: unsupportedExtensionAction,
+		installFromGit: unsupportedExtensionAction, enable: unsupportedExtensionAction, disable: unsupportedExtensionAction,
 		grant: unsupportedExtensionAction, revokeGrant: unsupportedExtensionAction, uninstall: unsupportedExtensionAction,
 	});
 	const commandRegistry = new CommandRegistry();

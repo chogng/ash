@@ -68,6 +68,10 @@ pub enum PluginAuthorityCommand {
         previous: PluginPackageDigest,
         package: InstalledPluginRef,
     },
+    Update {
+        previous: PluginPackageDigest,
+        package: InstalledPluginRef,
+    },
     Enable {
         package: InstalledPluginRef,
     },
@@ -441,7 +445,37 @@ impl PluginActivationAuthority {
         expected_revision: u64,
         package: &LocalPluginPackage,
     ) -> Result<PluginInstallResult, PluginError> {
-        self.install_validated(command_id, expected_revision, package, None)
+        self.install_validated(command_id, expected_revision, package, |package| {
+            PluginAuthorityCommand::Install { package }
+        })
+    }
+
+    /// Only the selected installed object is eligible for export. No user state,
+    /// activation records, or grants live in the package tree.
+    pub fn export_archive(&self, package: &InstalledPluginRef) -> Result<Vec<u8>, PluginError> {
+        let _lifecycle =
+            self.inner.package_lifecycle.lock().map_err(|_| {
+                authority_unavailable("Plugin package lifecycle lock is unavailable")
+            })?;
+        if !self.snapshot().installed().contains(package) {
+            return Err(authority_error(
+                PluginErrorKind::SourceUnavailable,
+                "Plugin is not installed",
+            ));
+        }
+        self.inner.store.export_archive(package)
+    }
+
+    pub fn update_local(
+        &self,
+        command_id: PluginAuthorityCommandId,
+        expected_revision: u64,
+        package: &LocalPluginPackage,
+        previous: PluginPackageDigest,
+    ) -> Result<PluginInstallResult, PluginError> {
+        self.install_validated(command_id, expected_revision, package, |package| {
+            PluginAuthorityCommand::Update { previous, package }
+        })
     }
 
     /// Swap only the development snapshot selected by the caller. The new bytes
@@ -453,7 +487,9 @@ impl PluginActivationAuthority {
         package: &LocalPluginPackage,
         previous: PluginPackageDigest,
     ) -> Result<PluginInstallResult, PluginError> {
-        self.install_validated(command_id, expected_revision, package, Some(previous))
+        self.install_validated(command_id, expected_revision, package, |package| {
+            PluginAuthorityCommand::ReplaceDevelopment { previous, package }
+        })
     }
 
     fn install_validated(
@@ -461,25 +497,23 @@ impl PluginActivationAuthority {
         command_id: PluginAuthorityCommandId,
         expected_revision: u64,
         package: &LocalPluginPackage,
-        previous: Option<PluginPackageDigest>,
+        command: impl FnOnce(InstalledPluginRef) -> PluginAuthorityCommand,
     ) -> Result<PluginInstallResult, PluginError> {
         let package_lifecycle =
             self.inner.package_lifecycle.lock().map_err(|_| {
                 authority_unavailable("Plugin package lifecycle lock is unavailable")
             })?;
         let installed = self.inner.store.install_local(package)?;
+        let action = command(installed.clone());
+        let previous = match &action {
+            PluginAuthorityCommand::ReplaceDevelopment { previous, .. }
+            | PluginAuthorityCommand::Update { previous, .. } => Some(previous.clone()),
+            _ => None,
+        };
         let command = self.apply(PluginAuthorityCommandRequest {
             command_id,
             expected_revision,
-            command: match &previous {
-                Some(digest) => PluginAuthorityCommand::ReplaceDevelopment {
-                    previous: digest.clone(),
-                    package: installed.clone(),
-                },
-                None => PluginAuthorityCommand::Install {
-                    package: installed.clone(),
-                },
-            },
+            command: action,
         });
         drop(package_lifecycle);
         let command = match command {
@@ -849,24 +883,39 @@ fn apply_command(
 ) -> Result<(), PluginError> {
     match command {
         PluginAuthorityCommand::Install { package }
+        | PluginAuthorityCommand::Update { package, .. }
         | PluginAuthorityCommand::ReplaceDevelopment { package, .. } => {
             validate_author_api_admission(store, package)?;
             let key = InstalledKey::from_package(package);
-            if let PluginAuthorityCommand::ReplaceDevelopment { previous, .. } = command {
+            if let PluginAuthorityCommand::ReplaceDevelopment { previous, .. }
+            | PluginAuthorityCommand::Update { previous, .. } = command
+            {
                 let prior = installed
                     .values()
                     .find(|item| item.id == package.id && &item.digest == previous)
                     .ok_or_else(|| {
                         authority_error(
                             PluginErrorKind::PackageConflict,
-                            "Development source no longer matches its previous installation",
+                            "Plugin no longer matches its previous installation",
                         )
                     })?;
                 let prior_key = InstalledKey::from_package(prior);
+                if matches!(command, PluginAuthorityCommand::Update { .. })
+                    && !package
+                        .version
+                        .as_semver()
+                        .cmp_precedence(prior.version.as_semver())
+                        .is_gt()
+                {
+                    return Err(authority_error(
+                        PluginErrorKind::PackageConflict,
+                        "A Plugin update requires a newer version",
+                    ));
+                }
                 if revoked.get(&prior_key) == Some(prior) {
                     return Err(authority_error(
                         PluginErrorKind::PackageRevoked,
-                        "A revoked development package cannot be replaced",
+                        "A revoked Plugin package cannot be replaced",
                     ));
                 }
                 if prior == package {
@@ -875,7 +924,7 @@ fn apply_command(
                 if prior_key != key && installed.contains_key(&key) {
                     return Err(authority_error(
                         PluginErrorKind::PackageConflict,
-                        "The requested development version is already installed separately",
+                        "The requested Plugin version is already installed separately",
                     ));
                 }
                 if enabled.get(&prior.id) == Some(prior) {

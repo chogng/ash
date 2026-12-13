@@ -1,3 +1,4 @@
+import type { IAction } from '../../../../base/common/actions.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -97,6 +98,7 @@ export interface ExtensionDetails {
 	readonly resources?: readonly ExtensionDetailResource[];
 	readonly tabs?: readonly ExtensionDetailTab[];
 	readonly actions?: readonly ExtensionDetailAction[];
+	readonly secondaryActions?: readonly IAction[];
 	readonly enablement?: ExtensionDetailEnablement;
 	readonly status?: string;
 }

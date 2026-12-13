@@ -61,7 +61,7 @@ test('connector chat binds package and account generation, excludes account data
 			calls++;
 			assert.equal(server, 'server');
 			assert.equal(signal, controller.signal);
-			assert.deepEqual(JSON.parse(input), { connectorId: 'account', connectionGeneration: 2, packageDigest: 'package', request });
+			assert.deepEqual(input, { connectorId: 'account', connectionGeneration: 2, packageDigest: 'package', request });
 			return '[]';
 		},
 	};

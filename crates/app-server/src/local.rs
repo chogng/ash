@@ -411,13 +411,7 @@ impl AppServerOptions {
         self,
         providers: ash_core_plugins::ExtensionSources,
     ) -> Result<Self, OpenAppServerError> {
-        let manager = Arc::new(
-            ash_core_plugins::ExtensionPackageManager::open(
-                self.profile_root.join("extensions-manager"),
-                providers,
-            )
-            .map_err(|error| OpenAppServerError(error.to_string()))?,
-        );
+        let manager = Arc::new(open_plugin_manager(&self.profile_root, providers)?);
         let client: Arc<dyn ash_core_plugins::ExtensionPackageService> = manager.clone();
         Ok(Self {
             plugin_package_service: Some(client),
@@ -1364,13 +1358,7 @@ impl LocalProfileRuntime {
             ));
         }
         let providers = extension_packages_providers(&config)?;
-        let manager = Arc::new(
-            ash_core_plugins::ExtensionPackageManager::open(
-                self.profile_root.join("extensions-manager"),
-                providers,
-            )
-            .map_err(|error| OpenAppServerError(error.to_string()))?,
-        );
+        let manager = Arc::new(open_plugin_manager(&self.profile_root, providers)?);
         let watcher = crate::server::extension_packages_runtime::ExtensionsChangeWatcher::start(
             &manager,
             Arc::clone(&self.updates),
@@ -1382,6 +1370,36 @@ impl LocalProfileRuntime {
         });
         Ok(manager)
     }
+}
+
+fn open_plugin_manager(
+    profile: &std::path::Path,
+    providers: ash_core_plugins::ExtensionSources,
+) -> Result<ash_core_plugins::ExtensionPackageManager, OpenAppServerError> {
+    let home = profile.to_owned();
+    let manager = ash_core_plugins::ExtensionPackageManager::open(
+        profile.join("extensions-manager"),
+        providers,
+    )
+    .and_then(|manager| {
+        manager.with_offline_plugins(include_bytes!(
+            "../../../resources/product-services/offline-plugins.json"
+        ))
+    })
+    .map_err(|error| OpenAppServerError(error.to_string()))?;
+    Ok(manager.with_mcp_interpreters(move |kind| {
+        let name = match kind {
+            ash_core_plugins::RuntimeKind::Python => "python",
+            ash_core_plugins::RuntimeKind::Node => "node",
+        };
+        let tool = ash_package_store::tools::Tool::for_host(&home, name)?;
+        let interpreter = ash_package_store::tools::resolve(&home, name).ok()?;
+        Some(ash_core_plugins::McpInterpreter {
+            path: interpreter.path,
+            version: tool.release().version.clone(),
+            lease: Box::new(interpreter.lease),
+        })
+    }))
 }
 
 /// Device-side model and remote codebase adapters installed before directory activation.

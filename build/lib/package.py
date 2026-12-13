@@ -95,6 +95,7 @@ def build_package_directory(
     *,
     pdf_worker_binary: Path,
     github_mcp_binary: Path,
+    bundle_agent_tools: bool = False,
 ) -> None:
     if git_extension_binary is None:
         raise RuntimeError("Git extension executable is required in product packages")
@@ -249,6 +250,7 @@ def build_package_directory(
                 "sourceRoot": str(repository_root),
                 "version": version,
                 "buildProfile": build_profile,
+                "bundleAgentTools": bundle_agent_tools,
                 "electronVersion": electron_version,
                 "protocol": protocol_metadata
                 if protocol_metadata is not None
@@ -444,6 +446,13 @@ def assemble_package(staging: Path, inputs: dict) -> None:
             "sourceArchiveSha256": bubblewrap["archiveSha256"],
             "version": bubblewrap["version"],
         }
+
+    # Development Desktop launches this package directly, without the release
+    # assembly step that normally provides the managed interpreters.
+    if options["bundleAgentTools"]:
+        from build.lib.agent_tools import stage_agent_tools
+
+        stage_agent_tools(staging, target)
 
     # Component and package identities describe the same staged executable bytes.
     files = package_files(staging)

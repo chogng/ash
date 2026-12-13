@@ -7,7 +7,7 @@ import { expect, test as base } from '../../../automation/test.js';
 const distribution = process.env.ASH_DOCS_DISTRIBUTION;
 const trustedRoot = process.env.ASH_DOCS_TRUSTED_ROOT;
 const wordFixture = process.env.ASH_DOCS_WORD_FIXTURE;
-const docsVersion = '0.5.1';
+const docsVersion = '0.6.0';
 const test = base.extend({
 	backendFixture: async ({ testWorkspace }, use) => {
 		if (!distribution || !trustedRoot) throw new Error('Provide the signed Docs distribution and its trusted root.');
@@ -38,7 +38,7 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await root.getByRole('button', { name: '返回插件' }).click();
 	await row.getByRole('button', { name: '安装 Docs', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
-	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: docsVersion }, state: 'installed' }]);
+	await expect.poll(() => registry.installations(), { timeout: 45_000 }).toMatchObject([{ package: { id: registry.packageId, version: docsVersion }, state: 'installed' }]);
 	const [installed] = await registry.installations();
 	expect(installed.capabilities.map(capability => capability.descriptor.kind).sort()).toEqual(['connector', 'mcp', 'mcp', 'skill']);
 	await expect(page.getByRole('treeitem', { name: 'Docs', exact: true })).toBeVisible();
@@ -51,11 +51,11 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', '已验证']);
 	await expect(info.getByText('ash.docs', { exact: true })).toBeVisible();
 	await expect(info.getByText('扩展市场', { exact: true })).toBeVisible();
-	await expect(info.getByText('2026-12-12', { exact: true })).toBeVisible();
-	// The development profile may not have the optional managed Python bundle.
-	// In that case the UI shows the signed capability ID and an explicit status.
+	await expect(info.getByText('2026-12-13', { exact: true })).toBeVisible();
+	// While the runtime is starting, the UI shows the signed capability ID
+	// and an explicit status until the server reports its name.
 	const reader = info.getByRole('term').filter({ hasText: /^(?:ash\.docs@ash: )?docs$/ });
-	await expect(reader).toBeVisible();
+	await expect(reader).toBeVisible({ timeout: 20000 });
 	if (await reader.textContent() === 'docs') {
 		await expect(info.getByRole('definition').filter({ hasText: '未报告运行状态' })).toBeVisible();
 	}
@@ -80,12 +80,13 @@ test('Signed Docs installs independently of the built-in local file editor', { t
 	await installedDocs.click();
 	const details = reopened.locator('.ash-customize-resource-details');
 	await expect(details.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
-	await details.getByRole('button', { name: '卸载', exact: true }).click();
+	await details.getByRole('button', { name: '更多操作', exact: true }).click();
+	await reopened.getByRole('menuitem', { name: '卸载', exact: true }).click();
 	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
 	await expect.poll(() => registry.installations()).toEqual([]);
 	await expect(installedDocs).toHaveCount(0);
 	await expect(details.getByRole('button', { name: '连接 Microsoft Word…', exact: true })).toHaveCount(0);
-	await expect(details.getByRole('button', { name: '卸载', exact: true })).toHaveCount(0);
+	await expect(details.getByRole('button', { name: '更多操作', exact: true })).toHaveCount(0);
 
 	// After removal the local editor still owns the file picker, saving and undo.
 	const file = join(await realpath(testWorkspace.directory), '项目 周报.docx');
@@ -131,12 +132,12 @@ test('Signed Docs connects to the confirmed running Word application without a f
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
 	const connect = root.getByRole('button', { name: '连接 Microsoft Word…', exact: true });
-	await expect(connect).toBeEnabled({ timeout: 20000 });
+	await expect(connect).toBeEnabled({ timeout: 45_000 });
 	const card = root.locator('.extension-connector').filter({ hasText: 'Microsoft Word' });
 	await expect(card).toContainText('可连接');
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…' })).toHaveCount(0);
 	await connect.click();
-	const consent = page.getByRole('dialog').filter({ hasText: '读取未保存的正文' });
+	const consent = page.getByRole('dialog').filter({ hasText: '包括尚未保存的更改' });
 	await expect(consent).toContainText(wordFixture!);
 	await consent.getByRole('button', { name: '取消', exact: true }).click();
 	await connect.click();

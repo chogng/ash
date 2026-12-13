@@ -1,4 +1,6 @@
 import { installAgentPluginFromRepository } from './agentPluginRepositoryService.js';
+import { installedPackage } from './appServerExtensionManagementService.js';
+import { decodeBase64, encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
@@ -9,7 +11,7 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { canceled } from '../../../../base/common/errors.js';
 import type { IWorkspaceFolder } from '../../../../platform/workspace/common/workspace.js';
-import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { type ExtensionsInstalledPackage, ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 
 export class AppServerPluginManagementService extends Disposable implements IPluginManagementService {
 	private readonly _onDidChange = this._register(new Emitter<number>());
@@ -52,6 +54,24 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 		});
 		this.announceChange(result.command);
 		return { id: result.id, version: result.version, digest: result.digest };
+	}
+
+	async installArchive(bytes: Uint8Array<ArrayBuffer>, expectedRevision: number, previousDigest?: string): Promise<PluginInstallation | ExtensionsInstalledPackage> {
+		const result = await this.api.installArchive({
+			commandId: `desktop-plugin-upload-${crypto.randomUUID()}`, expectedRevision,
+			dataBase64: encodeBase64(VSBuffer.wrap(bytes)), previousDigest: previousDigest ?? null,
+		});
+		if (result.source === 'registry') { return installedPackage(result.installation); }
+		const { command, id, version, digest } = result.installation;
+		this.announceChange(command);
+		return { id, version, digest };
+	}
+
+	async exportArchive(target: PluginInstallation | { readonly installationId: string; }): Promise<Uint8Array<ArrayBuffer>> {
+		const result = await this.api.exportArchive('installationId' in target
+			? { source: 'registry', installationId: target.installationId }
+			: { source: 'local', id: target.id, version: target.version, digest: target.digest });
+		return decodeBase64(result.dataBase64).buffer;
 	}
 
 	async installFromGit(

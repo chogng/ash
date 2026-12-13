@@ -10,6 +10,7 @@ use std::fs;
 use std::fs::File;
 use std::fs::Metadata;
 use std::io::Read;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -72,6 +73,16 @@ pub(super) fn scan_and_digest(
     root: &Path,
     layout: PackageLayout,
 ) -> Result<ScannedPackage, PluginError> {
+    scan(root, layout, None)
+}
+
+/// Write the very bytes being hashed, so a concurrent file change cannot substitute
+/// different contents between verification and export.
+pub(super) fn scan(
+    root: &Path,
+    layout: PackageLayout,
+    mut archive: Option<&mut crate::plugin_bundle_archive::PackageWriter>,
+) -> Result<ScannedPackage, PluginError> {
     let domain: &[u8] = match layout {
         PackageLayout::LocalPlugin => b"ash-plugin-package-v1\0",
         PackageLayout::Extension => b"marketplace-package-v1\0",
@@ -89,11 +100,16 @@ pub(super) fn scan_and_digest(
         update_length(&mut hasher, file.relative.len() as u64);
         hasher.update(file.relative.as_bytes());
         update_length(&mut hasher, file.metadata.len());
-        if matches!(layout, PackageLayout::LocalPlugin) && file.relative == PLUGIN_MANIFEST_PATH {
-            hash_file(&mut hasher, file, Some(manifest_bytes.insert(Vec::new())))?;
+        let capture = if let Some(writer) = archive.as_deref_mut() {
+            Some(writer.start_file(&file.relative, &file.metadata)?)
+        } else if matches!(layout, PackageLayout::LocalPlugin)
+            && file.relative == PLUGIN_MANIFEST_PATH
+        {
+            Some(manifest_bytes.insert(Vec::new()) as &mut dyn Write)
         } else {
-            hash_file(&mut hasher, file, None)?;
-        }
+            None
+        };
+        hash_file(&mut hasher, file, capture)?;
     }
     Ok(ScannedPackage {
         digest: PluginPackageDigest::from_hasher(hasher),
@@ -172,7 +188,7 @@ fn walk_directory(
 fn hash_file(
     hasher: &mut Sha256,
     scanned: &ScannedFile,
-    mut capture: Option<&mut Vec<u8>>,
+    mut capture: Option<&mut dyn Write>,
 ) -> Result<(), PluginError> {
     let mut file = File::open(&scanned.absolute).map_err(|_| {
         source_unavailable(format!(
@@ -213,7 +229,9 @@ fn hash_file(
         }
         hasher.update(&buffer[..count]);
         if let Some(captured) = &mut capture {
-            captured.extend_from_slice(&buffer[..count]);
+            captured
+                .write_all(&buffer[..count])
+                .map_err(|_| source_unavailable("cannot write Plugin archive"))?;
         }
     }
     let observed_metadata = fs::symlink_metadata(&scanned.absolute).map_err(|_| {

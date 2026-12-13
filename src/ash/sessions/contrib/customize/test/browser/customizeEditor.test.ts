@@ -25,6 +25,39 @@ suite('Customize page', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('plugin upload accepts one archive, reports failures and restores Add on Back', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const add = root.getByRole('button', { name: 'Add', exact: true });
+		await add.click();
+		const menu = page.locator('.ash-customize-add-menu');
+		await expect(menu.getByRole('menuitem')).toHaveText(['Upload plugin', 'Install from workspace', 'Install from Git repository']);
+		await menu.getByRole('menuitem', { name: 'Upload plugin' }).press('Enter');
+		const back = root.getByRole('button', { name: 'Back to Plugins' });
+		await expect(back).toBeFocused();
+		const drop = root.getByRole('button', { name: /Drop a plugin/ });
+		await back.press('Tab');
+		await expect(drop).toBeFocused();
+		await expect(root).toContainText('.ash-plugin/plugin.json');
+		await page.screenshot({ path: browser.info.outputPath('plugin-upload.png') });
+		const [picker] = await Promise.all([page.waitForEvent('filechooser'), drop.press('Enter')]);
+		expect(picker.isMultiple()).toBe(false);
+		await picker.setFiles({ name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('other') });
+		await expect(root.getByRole('status')).toContainText('Choose one');
+		await drop.evaluate(element => {
+			const dataTransfer = new DataTransfer();
+			dataTransfer.items.add(new File(['invalid'], 'broken.zip'));
+			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+		});
+		await expect(root.getByRole('status')).toContainText('Could not install broken.zip');
+		await expect(drop).toBeEnabled();
+		await page.setViewportSize({ width: 650, height: 650 });
+		expect(await drop.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+		await back.click();
+		await expect(add).toBeFocused();
+		await expect(root.locator('.ash-customize-row')).toHaveCount(4);
+	});
+
 	test('opens Discover by default and supports filtering and sorting installed skills', async () => {
 		const { page } = browser;
 		const entry = page
@@ -352,11 +385,30 @@ suite('Customize page', () => {
 			await expect(root.locator('.extension-detail-info dd').last()).toHaveText('Built-in');
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
 			await expect(root.locator('.extension-actions button')).toHaveCount(0);
+			const more = root.getByRole('button', { name: 'More Actions', exact: true });
+			await expect(more).toBeVisible();
+			const toggleBox = (await root.getByRole('switch').boundingBox())!;
+			const moreBox = (await more.boundingBox())!;
+			expect(moreBox.x).toBeGreaterThanOrEqual(toggleBox.x + toggleBox.width);
+			expect(moreBox.y + moreBox.height / 2).toBeCloseTo(toggleBox.y + toggleBox.height / 2, 0);
+			await more.press('Enter');
+			await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['Update', 'Export', 'Uninstall']);
+			await expect(page.getByRole('menuitem', { name: 'Update' })).toBeEnabled();
+			await expect(page.getByRole('menuitem', { name: 'Uninstall' })).toBeDisabled();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
 			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
 			const card = root.locator('.extension-connector');
 			await expect(card.locator('.extension-connector-name')).toHaveText('GitHub');
 			await expect(card.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
-			if (!enabled) { await expect(card).toContainText('Enable the plugin to use its tools.'); }
+			if (!enabled) {
+				await expect(card).toContainText('Enable the plugin to use its tools.');
+				await more.click();
+				await page.getByRole('menuitem', { name: 'Update', exact: true }).click();
+				const review = page.getByRole('dialog', { name: 'Update', exact: true });
+				await expect(review).toContainText('ash.github@ash');
+				await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+			}
 		});
 	}
 
@@ -530,7 +582,7 @@ suite('Customize page', () => {
 		const nav = customizeNavigation(page);
 		const pick = page.locator('.ash-customize').getByRole('button', { name: 'Connect Local Word Document…', exact: true });
 		await nav.getByRole('treeitem', { name: 'marketplace.docs@other', exact: true }).click();
-		await expect(page.locator('.ash-customize').getByRole('button', { name: 'Uninstall', exact: true })).toBeVisible();
+		await expect(page.locator('.ash-customize').getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
 		await nav.getByRole('treeitem', { name: 'Docs', exact: true }).click();
 		await expect(page.locator('.ash-customize').getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();

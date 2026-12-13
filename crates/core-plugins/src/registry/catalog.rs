@@ -29,6 +29,108 @@ pub(crate) struct Catalog {
     expires: Instant,
 }
 
+/// Product-owned release metadata for archives whose manifest is shipped
+/// separately. Nothing inside the upload selects its publisher or capabilities.
+pub(crate) struct OfflineRelease {
+    package: PackageRef,
+    manifest: CatalogManifest,
+    listing: PackageListing,
+}
+
+impl OfflineRelease {
+    pub(crate) fn catalog(bytes: &[u8]) -> Result<BTreeMap<String, Self>, ExtensionsClientError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Entry {
+            source_id: ash_utils_plugins::ExtensionSourceId,
+            digest: String,
+            manifest: CatalogManifest,
+            listing: PackageListing,
+        }
+        let entries: Vec<Entry> = serde_json::from_slice(bytes)
+            .map_err(|_| ExtensionsClientError::package_untrusted())?;
+        let mut catalog = BTreeMap::new();
+        for Entry {
+            source_id,
+            digest,
+            manifest,
+            listing,
+        } in entries
+        {
+            validate_manifest(&manifest)?;
+            if manifest.package_type != PackageType::Plugin
+                || manifest
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap.kind == CatalogCapabilityKind::Executable)
+            {
+                return Err(ExtensionsClientError::package_untrusted());
+            }
+            ash_plugin::PluginPackageDigest::new(&digest)
+                .map_err(|_| ExtensionsClientError::package_untrusted())?;
+            let id = ash_utils_plugins::PluginId::new(
+                crate::registry::client::plugin_name(&manifest.id),
+                source_id,
+            )
+            .map_err(|_| ExtensionsClientError::package_untrusted())?;
+            let package = PackageRef {
+                id: id.to_string(),
+                version: manifest.version.to_string(),
+                digest: digest.clone(),
+            };
+            if catalog
+                .insert(
+                    digest,
+                    Self {
+                        package,
+                        manifest,
+                        listing,
+                    },
+                )
+                .is_some()
+            {
+                return Err(ExtensionsClientError::package_untrusted());
+            }
+        }
+        Ok(catalog)
+    }
+
+    pub(crate) fn matches(&self, package: &PackageRef) -> bool {
+        &self.package == package
+    }
+
+    pub(crate) fn payload(&self, contents: RemoteBundle) -> ExtensionsDownloadedPackage {
+        ExtensionsDownloadedPackage {
+            summary: self
+                .manifest
+                .summary(Some(&self.listing), self.manifest.icon.is_some()),
+            package: self.package.clone(),
+            capabilities: self.manifest.install_capabilities(),
+            contents,
+        }
+    }
+
+    pub(crate) fn details(&self) -> PackageDetails {
+        // A product pin authenticates the contents, not a registry signature.
+        let mut details = self
+            .manifest
+            .details(self.package.clone(), Some(&self.listing), |_| false);
+        details.source = PackageSource::Offline;
+        details
+    }
+
+    pub(crate) fn icon(
+        &self,
+        store: &crate::extension_packages_store::Store,
+    ) -> Result<Option<Vec<u8>>, ExtensionsClientError> {
+        let Some(path) = &self.manifest.icon else {
+            return Ok(None);
+        };
+        let bytes = store.read_package_file(&self.package, path)?;
+        Ok(crate::registry::remote::valid_icon(&bytes).then_some(bytes))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Release {
     pub manifest: CatalogManifest,
@@ -191,7 +293,7 @@ impl ExtensionsDownloadedPackage {
         Ok(Self {
             summary: release.summary(),
             package,
-            capabilities: release.install_capabilities(),
+            capabilities: release.manifest.install_capabilities(),
             contents,
         })
     }
@@ -389,62 +491,70 @@ impl Release {
     }
 
     fn summary(&self) -> PackageSummary {
-        PackageSummary {
-            has_icon: self.target.has_icon(),
-            id: self.manifest.id.clone(),
-            version: self.manifest.version.to_string(),
-            package_type: self.manifest.package_type.as_str().to_owned(),
-            display_name: self.manifest.display_name.clone(),
-            description: self.manifest.description.clone(),
-            localized_descriptions: self
-                .listing
-                .as_ref()
-                .map(|listing| listing.description.clone()),
-            ui_targets: self.manifest.ui_targets.clone(),
-        }
+        self.manifest
+            .summary(self.listing.as_ref(), self.target.has_icon())
     }
 
     pub(super) fn details(&self, config: &RemoteExtensionsConfig) -> PackageDetails {
-        let listing = self.listing.as_ref();
+        self.manifest.details(
+            self.target.package().clone(),
+            self.listing.as_ref(),
+            |name| config.verifies_developer(&self.manifest.id, name),
+        )
+    }
+}
+
+impl CatalogManifest {
+    fn summary(&self, listing: Option<&PackageListing>, has_icon: bool) -> PackageSummary {
+        PackageSummary {
+            has_icon,
+            id: self.id.clone(),
+            version: self.version.to_string(),
+            package_type: self.package_type.as_str().to_owned(),
+            display_name: self.display_name.clone(),
+            description: self.description.clone(),
+            localized_descriptions: listing.map(|listing| listing.description.clone()),
+            ui_targets: self.ui_targets.clone(),
+        }
+    }
+
+    fn details(
+        &self,
+        package: PackageRef,
+        listing: Option<&PackageListing>,
+        verified: impl FnOnce(&str) -> bool,
+    ) -> PackageDetails {
         let developer = listing
             .and_then(|listing| listing.developer.as_ref())
             .map(|name| PackageDeveloper {
                 name: name.clone(),
-                verified: config.verifies_developer(&self.manifest.id, name),
+                verified: verified(name),
             });
         PackageDetails {
             developer,
             updated_at: listing.and_then(|listing| listing.updated_at.clone()),
-            package: self.target.package().clone(),
-            package_type: self.manifest.package_type.as_str().to_owned(),
-            display_name: self.manifest.display_name.clone(),
-            description: self.manifest.description.clone(),
-            localized_descriptions: self
-                .listing
-                .as_ref()
-                .map(|listing| listing.description.clone()),
-            localized_overviews: self
-                .listing
-                .as_ref()
-                .map(|listing| listing.overview.clone()),
-            license: self.manifest.license.clone().unwrap_or_default(),
-            source: self.manifest.source,
+            package,
+            package_type: self.package_type.as_str().to_owned(),
+            display_name: self.display_name.clone(),
+            description: self.description.clone(),
+            localized_descriptions: listing.map(|listing| listing.description.clone()),
+            localized_overviews: listing.map(|listing| listing.overview.clone()),
+            license: self.license.clone().unwrap_or_default(),
+            source: self.source,
             upstream: self
-                .manifest
                 .upstream
                 .as_ref()
                 .map(CatalogUpstreamReference::public_reference),
             capabilities: self.available_capabilities(),
-            ui_targets: self.manifest.ui_targets.clone(),
+            ui_targets: self.ui_targets.clone(),
         }
     }
 
     fn available_capabilities(&self) -> Vec<AvailableCapability> {
-        self.manifest
-            .capabilities
+        self.capabilities
             .iter()
             .map(|capability| AvailableCapability {
-                kind: capability.public_kind(self.manifest.package_type),
+                kind: capability.public_kind(self.package_type),
                 id: capability.id.clone(),
                 contract_version: "1".into(),
                 permissions: Vec::new(),
@@ -454,15 +564,14 @@ impl Release {
     }
 
     fn install_capabilities(&self) -> Vec<ExtensionPackageCapability> {
-        self.manifest
-            .capabilities
+        self.capabilities
             .iter()
             .map(|capability| ExtensionPackageCapability {
-                kind: capability.public_kind(self.manifest.package_type),
+                kind: capability.public_kind(self.package_type),
                 id: capability.id.clone(),
                 path: capability.path.clone(),
                 runtime: capability.runtime.clone(),
-                language_ids: language_ids_for(&self.manifest, capability),
+                language_ids: language_ids_for(self, capability),
             })
             .collect()
     }
@@ -490,7 +599,8 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
     }) {
         return Err(ExtensionsClientError::package_untrusted());
     }
-    if !matches!(manifest.schema_version, 1 | 2)
+    if manifest.source == PackageSource::Offline
+        || !matches!(manifest.schema_version, 1 | 2)
         || manifest.icon.as_ref().is_some_and(|path| {
             manifest.schema_version != 2
                 || !path.ends_with(".svg")

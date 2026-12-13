@@ -495,6 +495,7 @@ class PrepareTests(unittest.TestCase):
             ):
                 publish.call_args.args[2](root / "staging")
             bundled = runtime_name == "host-provided-node"
+            self.assertEqual(bundled, assemble.call_args.kwargs["bundle_agent_tools"])
             for field, name in (
                 ("livekit_client_binary", "ash-livekit-client"),
                 ("voice_host_binary", "ash-voice-host"),

@@ -290,7 +290,7 @@ function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSu
 	};
 }
 
-function installedPackage({ summary, ...entry }: ExtensionsInstalledPackageDto): ExtensionsInstalledPackage {
+export function installedPackage({ summary, ...entry }: ExtensionsInstalledPackageDto): ExtensionsInstalledPackage {
 	if (!summary) return entry;
 	if (summary.id !== entry.package.id || summary.version !== entry.package.version) {
 		throw new Error('Extension summary does not match the installed package');

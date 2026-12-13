@@ -140,7 +140,7 @@ def build_desktop_runtime(
     try:
         excluded = {
             source / "bin": {spec.remote_server_name},
-            source / "ash-resources": {"node"},
+            source / "ash-resources": {"node", "agent-tools"},
             source / "ash-resources/licenses": {"node"},
         }
         for entry in source.iterdir():

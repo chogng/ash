@@ -54,6 +54,10 @@ fn verified_bundle_survives_cache_cleanup_only_as_a_published_artifact() {
     store
         .materialize::<ArtifactError>(&digest, stats(), |_| panic!("cache hit"))
         .unwrap();
+    let exported = store.export_archive(&digest).unwrap();
+    RemoteBundle::unpack(cache.path(), &exported, &digest, stats()).unwrap();
+    fs::write(store.verified_path(&digest, FILE).unwrap(), b"changed").unwrap();
+    assert_eq!(store.export_archive(&digest), Err(ArtifactError::Untrusted));
 }
 
 #[test]

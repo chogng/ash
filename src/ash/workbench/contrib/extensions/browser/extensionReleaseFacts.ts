@@ -4,7 +4,7 @@ import type { ExtensionReleaseMetadata, ExtensionUiTarget } from '../../../../pl
 import { ExtensionsInputSource, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import type { ExtensionDetailFacts } from './extensionDetails.js';
 
-type ReleaseSource = ExtensionsInputSource | 'user' | 'directory';
+type ReleaseSource = ExtensionsInputSource | 'user' | 'directory' | 'offline';
 
 function sourceLabel(source: ReleaseSource, registry: string | undefined): string {
 	switch (source) {
@@ -12,6 +12,8 @@ function sourceLabel(source: ReleaseSource, registry: string | undefined): strin
 			return localize({ bundle: 'ash.extensions', key: 'builtInFilter' }, 'Built-in');
 		case ExtensionsInputSource.Local:
 			return localize({ bundle: 'ash.extensions', key: 'localPlugin' }, 'Local plugin');
+		case 'offline':
+			return localize({ bundle: 'ash.extensions', key: 'detailOfflineSource' }, 'Offline package');
 		case ExtensionsInputSource.Registry:
 			return registry && registry !== 'ash'
 				? localize({ bundle: 'ash.extensions', key: 'detailRegistrySource' }, 'Marketplace ({0})', registry)
@@ -33,11 +35,12 @@ interface Release extends ExtensionReleaseMetadata {
 function releaseFacts(source: ReleaseSource, release: Release): ExtensionDetailFacts {
 	const { identifier, registry } = getPackageDisplayIdentity(release.id);
 	const author = release.author?.trim();
-	const developer = release.developer ?? (author ? { name: author, verified: source === ExtensionsInputSource.BuiltIn } : undefined);
+	const developer = source === 'offline' && release.developer ? { name: release.developer.name } :
+		release.developer ?? (author ? { name: author, verified: source === ExtensionsInputSource.BuiltIn } : undefined);
 	return { developer, identifier, version: release.version, updated: release.updatedAt, source: sourceLabel(source, registry) };
 }
 
-export function packageFacts(source: ExtensionsInputSource, release: Release & {
+export function packageFacts(source: ExtensionsInputSource | 'offline', release: Release & {
 	readonly version: string;
 	readonly uiTargets?: readonly ExtensionUiTarget[];
 	readonly license?: string;

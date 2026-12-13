@@ -18,6 +18,8 @@ import {
 	AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -75,6 +77,7 @@ export class ExtensionDetailWidget extends Disposable {
 	private readonly iconImage: HTMLImageElement;
 	private readonly actions: HTMLElement;
 	private readonly switchControl: Switch;
+	private readonly more: HTMLElement;
 	private readonly status: HTMLElement;
 	private readonly tabs: TabList<string>;
 	private readonly content: HTMLElement;
@@ -88,6 +91,7 @@ export class ExtensionDetailWidget extends Disposable {
 	private readonly renderedTabs = new Map<string, RenderedTab>();
 	private readonly inputResources = this._register(new DisposableStore());
 	private readonly actionResources = this._register(new DisposableStore());
+	private readonly moreToolbar = this._register(new MutableDisposable<WorkbenchToolBar>());
 	private readonly tabResources = this._register(new DisposableStore());
 	private readonly linkResources = this._register(new DisposableStore());
 	private readonly overviewWidgets = this._register(new DisposableStore());
@@ -108,6 +112,7 @@ export class ExtensionDetailWidget extends Disposable {
 		@IMarkdownRendererService private readonly markdownRenderer: IMarkdownRendererService,
 		@IOpenerService private readonly opener: IOpenerService,
 		@IContextKeyService contexts: IContextKeyService,
+		@IContextMenuService private readonly menus: IContextMenuService,
 	) {
 		super();
 		const document = this.document = container.ownerDocument;
@@ -150,6 +155,9 @@ export class ExtensionDetailWidget extends Disposable {
 		this.switchControl = this._register(new Switch(identityRow, defaultToggleStyles));
 		this.switchControl.element.classList.add('extension-detail-enablement');
 		this.switchControl.element.hidden = true;
+		this.more = h(document, 'div', { className: 'extension-detail-more' });
+		this.more.hidden = true;
+		identityRow.append(this.more);
 		this.status = h(document, 'p', { className: 'extension-detail-status', attributes: { role: 'status' } });
 		heading.append(this.status);
 		header.append(this.icon, heading);
@@ -202,6 +210,7 @@ export class ExtensionDetailWidget extends Disposable {
 		this.inputResources.clear();
 		this.replacementInput.clear();
 		this.actionResources.clear();
+		this.moreToolbar.clear();
 		this.tabResources.clear();
 		this.linkResources.clear();
 		this.overviewWidgets.clear();
@@ -273,7 +282,7 @@ export class ExtensionDetailWidget extends Disposable {
 				if (!isCurrent()) { return; }
 				this.generation++;
 				this.inputResources.clear();
-				this.update({ tabs: [], overviewWidgets: [], actions: [], enablement: undefined, status: message }, loadSignal);
+				this.update({ tabs: [], overviewWidgets: [], actions: [], secondaryActions: [], enablement: undefined, status: message }, loadSignal);
 			},
 		};
 		const refresh = () => {
@@ -350,6 +359,9 @@ export class ExtensionDetailWidget extends Disposable {
 		if (!previous || next.status !== previous.status) { this.status.textContent = next.status ?? ''; }
 		if (!previous || next.actions !== previous.actions || next.enablement !== previous.enablement) {
 			this.renderActions(next.actions ?? [], next.enablement);
+		}
+		if (!previous || next.secondaryActions !== previous.secondaryActions) {
+			this.renderSecondaryActions(next.secondaryActions);
 		}
 		this.scrollable.layout();
 	}
@@ -568,6 +580,28 @@ export class ExtensionDetailWidget extends Disposable {
 					if (!this.isDisposed && generation === this.generation) { this.status.textContent = errorMessage(error); }
 				});
 			}));
+		}
+	}
+
+	// The permission controls can resolve later. Keep the open menu and its
+	// focus anchor alive when only those controls change.
+	private renderSecondaryActions(secondary: ExtensionDetails['secondaryActions']): void {
+		this.moreToolbar.clear();
+		this.more.replaceChildren();
+		this.more.hidden = !secondary?.length;
+		if (secondary?.length) {
+			const toolbar = this.moreToolbar.value = new WorkbenchToolBar(this.more, this.menus, {
+				ariaLabel: localize({ bundle: 'ash.extensions', key: 'pluginActions' }, 'Plugin actions'),
+			});
+			const generation = this.generation;
+			toolbar.setActions([], secondary.map(action => ({
+				...action,
+				run: () => {
+					if (!this.isDisposed && generation === this.generation && action.enabled) {
+						return this.runAction(async () => action.run());
+					}
+				},
+			})));
 		}
 	}
 

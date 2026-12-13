@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
+import { exportArchive, SignedExtensionRegistry, zip } from '../../../automation/extensionRegistry.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { expect, test } from '../../../automation/test.js';
@@ -274,7 +274,8 @@ test.describe('Signed Agent plugins', () => {
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.1' }, state: 'installed' }]);
-		await details.getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await details.getByRole('button', { name: 'More Actions', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await expect(details.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
 	});
@@ -294,7 +295,8 @@ test.describe('Signed Agent plugins', () => {
 		await expect(connect).toBeEnabled();
 		await expect(card.locator('.extension-connector-account')).toHaveText('Disconnected');
 		await details.screenshot({ path: testInfo.outputPath('linear-installed.png') });
-		await details.getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await details.getByRole('button', { name: 'More Actions', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
 		await expect(connect).toBeDisabled();
@@ -302,8 +304,102 @@ test.describe('Signed Agent plugins', () => {
 	});
 });
 
+test.describe('Marketplace plugin actions', () => {
+	test.use({
+		backendFixture: async ({ testWorkspace }, use) => {
+			const registry = await SignedExtensionRegistry.createPlugin(resolve(testWorkspace.directory, 'plugin-registry'), 'notes', {
+				version: '1.0.0', displayName: 'Signed Notes', description: 'Organize notes.',
+				license: 'MIT', uiTargets: ['agents'], capabilities: [{ kind: 'skill', id: 'notes', path: 'skill/SKILL.md' }],
+			}, new Map([['skill/SKILL.md', Buffer.from('---\nname: notes\ndescription: Organize notes.\n---\n# Notes\n')]]), new Set());
+			try { await use(registry); } finally { await registry.close(); }
+		},
+	});
+
+	test('Export and uninstall a signed marketplace plugin', { tag: '@electron-app-server' }, async ({ application, target, workbench, backendFixture }, testInfo) => {
+		if (!('windows' in application)) { throw new Error('Expected Electron'); }
+		const registry = backendFixture as SignedExtensionRegistry;
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('button', { name: 'Signed Notes', exact: true }).click();
+		const details = root.locator('.ash-customize-resource-details:visible');
+		await details.getByRole('button', { name: 'Install', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
+		const more = details.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(details).toHaveAttribute('aria-busy', 'false');
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: 'Update', exact: true })).toBeEnabled();
+		await exportArchive(application, page, testInfo.outputPath('marketplace.zip'), page.getByRole('menuitem', { name: 'Export', exact: true }));
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
+		await expect.poll(() => registry.installations()).toEqual([]);
+		await expect(details.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+	});
+});
+
+test.describe('Offline Agent plugins', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'screenshot.globalShortcut': false } });
+
+	test('Offline plugin upload, export, update and uninstall in Customize', { tag: '@electron-app-server' }, async ({ application, target, workbench }, testInfo) => {
+		if (!('windows' in application)) { throw new Error('Expected Electron'); }
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const openUpload = async () => {
+			await root.getByRole('button', { name: '添加', exact: true }).click();
+			await page.getByRole('menuitem', { name: '上传插件' }).click();
+			await expect(root.getByRole('heading', { name: '上传插件' })).toBeVisible();
+		};
+		const archive = (version: string) => zip(new Map([
+			['.ash-plugin/plugin.json', Buffer.from(JSON.stringify({
+				schemaVersion: 1, id: 'acme/offline', version, displayName: 'Offline Notes',
+				description: 'Organize notes into decisions and next steps.', compatibility: { ash: '>=0.1.0' },
+				contributions: { skills: [{ id: 'offline-notes', path: 'skills/offline-notes' }] },
+			}))],
+			['skills/offline-notes/SKILL.md', Buffer.from([
+				'---', 'name: offline-notes', 'description: Organize meeting notes into decisions and next steps.', '---',
+				'Summarize the supplied notes in their original language. Group decisions, action items and open questions.',
+				'Include owners and deadlines only when stated in the notes.',
+			].join('\n'))],
+		]));
+		await openUpload();
+		const drop = root.getByRole('button', { name: /将插件拖到此处/ });
+		await page.screenshot({ path: testInfo.outputPath('upload-zh.png') });
+		await drop.evaluate((element, bytes) => {
+			const dataTransfer = new DataTransfer();
+			dataTransfer.items.add(new File([new Uint8Array(bytes)], 'notes.zip', { type: 'application/zip' }));
+			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+		}, [...archive('1.0.0')]);
+		const details = root.locator('.ash-customize-resource-details');
+		await expect(details.getByRole('heading', { name: 'Offline Notes' })).toBeVisible();
+		await expect(details.getByRole('switch')).not.toBeChecked();
+		const more = details.getByRole('button', { name: '更多操作', exact: true });
+		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
+		await more.click();
+		await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['更新', '导出', '卸载']);
+		await page.screenshot({ path: testInfo.outputPath('plugin-menu-zh.png') });
+		const path = testInfo.outputPath('exported.zip');
+		await exportArchive(application, page, path, menu('导出'));
+		await more.click();
+		const [chooser] = await Promise.all([page.waitForEvent('filechooser'), menu('更新').click()]);
+		await chooser.setFiles({ name: 'notes.plugin', mimeType: 'application/zip', buffer: archive('2.0.0') });
+		await expect(details.getByText('2.0.0', { exact: true })).toBeVisible();
+		await more.click();
+		await menu('卸载').click();
+		await page.getByRole('dialog').getByRole('button', { name: '卸载', exact: true }).click();
+		await expect(more).toBeHidden();
+		await root.getByRole('button', { name: '返回插件' }).click();
+		await openUpload();
+		const [picker] = await Promise.all([page.waitForEvent('filechooser'), drop.click()]);
+		await picker.setFiles(path);
+		await expect(details.getByText('1.0.0', { exact: true })).toBeVisible();
+		await expect(details.getByRole('switch')).not.toBeChecked();
+	});
+});
+
 test.describe('Built-in Agent plugins', () => {
-	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'screenshot.globalShortcut': false } });
 
 	test('Built-in skill details use the release identity and keep the original invocation name', { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind);
@@ -363,6 +459,14 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(page.locator('.extension-detail-icon [data-ash-icon-id="github"]')).toBeVisible();
 		const detail = page.locator('.ash-customize-resource-details');
 		await expect(detail.getByRole('heading', { name: 'GitHub', exact: true })).toHaveCount(1);
+		const more = detail.getByRole('button', { name: '更多操作', exact: true });
+		await more.click();
+		await expect(page.getByRole('menuitem', { name: '更新', exact: true })).toBeEnabled();
+		await expect(page.getByRole('menuitem', { name: '导出', exact: true })).toBeDisabled();
+		await expect(page.getByRole('menuitem', { name: '卸载', exact: true })).toBeDisabled();
+		await page.screenshot({ path: test.info().outputPath('github-more-zh.png') });
+		await page.keyboard.press('Escape');
+		await expect(more).toBeFocused();
 		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
 		await expect(info).toContainText('ash.github');

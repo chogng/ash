@@ -5,6 +5,7 @@ use crate::sources::source_provider;
 use ash_utils_plugins::ExtensionSourceId;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -46,6 +47,13 @@ use serde::Serialize;
 use crate::extension_packages_activation as activation;
 use crate::extension_packages_store::Store;
 use crate::extension_packages_store::opaque_id;
+use crate::mcp_runtime::Environment;
+use crate::mcp_runtime::McpInterpreter;
+use crate::mcp_runtime::McpLaunch;
+use crate::mcp_runtime::Preparation;
+use crate::mcp_runtime::Resolver;
+use crate::mcp_runtime::RuntimeKind;
+use crate::registry::catalog::OfflineRelease;
 
 /// Ash's local owner for installed Plugin packages and capability leases.
 ///
@@ -53,6 +61,8 @@ use crate::extension_packages_store::opaque_id;
 /// artifact storage, installation state, update/uninstall behavior, resource access, and leases
 /// remain local to the Ash profile.
 pub struct ExtensionPackageManager {
+    interpreters: Box<Resolver>,
+    offline: BTreeMap<String, OfflineRelease>,
     providers: Mutex<ExtensionSources>,
     store: Store,
     runtime: Mutex<RuntimeState>,
@@ -238,6 +248,7 @@ impl LocalCapabilitySource {
 
 #[derive(Default)]
 struct RuntimeState {
+    environments: BTreeMap<String, Arc<Environment>>,
     durable: DurableState,
     update_check: UpdateCheckState,
     leases: BTreeMap<String, LeaseRecord>,
@@ -255,6 +266,112 @@ enum InstallationOperation<'a> {
 }
 
 impl ExtensionPackageManager {
+    /// Only the host can supply detached release metadata. It must never be
+    /// taken from the uploaded archive, a workspace or user settings.
+    pub fn with_offline_plugins(
+        mut self,
+        catalog: &'static [u8],
+    ) -> Result<Self, ExtensionsClientError> {
+        self.offline = OfflineRelease::catalog(catalog)?;
+        Ok(self)
+    }
+
+    pub fn install_offline(
+        &self,
+        archive: crate::PluginArchive,
+    ) -> Result<InstalledPackage, ExtensionsClientError> {
+        let (digest, contents) = archive.into_bundle()?;
+        let release = self
+            .offline
+            .get(digest.as_str())
+            .ok_or_else(ExtensionsClientError::package_untrusted)?;
+        let payload = release.payload(contents);
+        self.install_downloaded(&payload, InstallationOperation::Install)
+    }
+
+    fn offline_release(&self, package: &PackageRef) -> Option<&OfflineRelease> {
+        self.offline
+            .get(&package.digest)
+            .filter(|release| release.matches(package))
+    }
+
+    fn installed_release(
+        &self,
+        id: &str,
+        version: &str,
+    ) -> Result<Option<PackageRef>, ExtensionsClientError> {
+        Ok(self
+            .lock_runtime()?
+            .durable
+            .installations
+            .values()
+            .find(|record| {
+                record.package.id == id
+                    && record.package.version == version
+                    && record.state == InstallationState::Installed
+            })
+            .map(|record| record.package.clone()))
+    }
+
+    /// Only product composition supplies interpreters. Other embeddings fail closed
+    /// on managed definitions, without searching the user's PATH.
+    pub fn with_mcp_interpreters(
+        mut self,
+        resolve: impl Fn(RuntimeKind) -> Option<McpInterpreter> + Send + Sync + 'static,
+    ) -> Self {
+        self.interpreters = Box::new(resolve);
+        self
+    }
+
+    /// Rebind to the currently enabled interpreter. After a restart only locally
+    /// verified archives may be used to recreate a private environment.
+    pub fn mcp_launch(
+        &self,
+        source: &LocalCapabilitySource,
+    ) -> Result<McpLaunch, ExtensionsClientError> {
+        let cached = {
+            let state = self.lock_runtime()?;
+            self.validate_local_source(&state.durable, source)?;
+            state.environments.get(&source.capability.id).cloned()
+        };
+        if source.kind != CapabilityKind::Mcp {
+            return Err(capability_not_found());
+        }
+        let crate::McpDefinition::Stdio {
+            schema_version: 1,
+            command,
+            runtime: Some(lock),
+            ..
+        } = activation::parse_mcp(&self.store, &source.package, &source.relative_path)?
+        else {
+            return Err(capability_not_found());
+        };
+        lock.validate(&command)
+            .map_err(crate::mcp_runtime::invalid)?;
+        let interpreter = lock.interpreter(&self.interpreters)?;
+        let environment = if let Some(environment) = cached.filter(|env| env.matches(&interpreter))
+        {
+            environment
+        } else {
+            let environment = lock.prepare(
+                &self.store.runtime_root(),
+                source.package_root(),
+                &interpreter,
+                Preparation::Offline,
+            )?;
+            let mut state = self.lock_runtime()?;
+            self.validate_local_source(&state.durable, source)?;
+            state
+                .environments
+                .insert(source.capability.id.clone(), Arc::clone(&environment));
+            environment
+        };
+        Ok(McpLaunch {
+            environment,
+            _lease: interpreter.lease,
+        })
+    }
+
     fn source_providers(&self) -> Result<ExtensionSources, ExtensionsClientError> {
         self.providers
             .lock()
@@ -387,9 +504,12 @@ impl ExtensionPackageManager {
             .as_nanos()
             .to_string();
         Ok(Self {
+            interpreters: Box::new(|_| None),
+            offline: BTreeMap::new(),
             providers: Mutex::new(providers),
             store,
             runtime: Mutex::new(RuntimeState {
+                environments: BTreeMap::new(),
                 durable,
                 update_check: UpdateCheckState::default(),
                 leases: BTreeMap::new(),
@@ -772,11 +892,42 @@ impl ExtensionPackageManager {
             state: InstallationState::Installed,
             capabilities,
         };
+        let mut locks = Vec::new();
         for capability in &mut installation.capabilities {
-            capability.descriptor =
+            let (descriptor, lock) =
                 activation::descriptor(&self.store, &installation.package, capability)?;
+            if let Some(lock) = lock {
+                let interpreter = lock.interpreter(&self.interpreters)?;
+                locks.push((descriptor.reference.id.clone(), lock, interpreter));
+            }
+            capability.descriptor = descriptor;
+        }
+        // Prepare outside the state lock. Any failure leaves the previous version active.
+        let mut environments = BTreeMap::new();
+        for (id, lock, interpreter) in locks {
+            let package = self.store.verified_package_root(&installation.package)?;
+            let environment = lock.prepare(
+                &self.store.runtime_root(),
+                &package,
+                &interpreter,
+                Preparation::Install,
+            )?;
+            environments.insert(id, environment);
         }
         let mut runtime = self.lock_runtime()?;
+        // Online and bundled variants of the same release can differ by their
+        // dependency files. A second install must not activate both variants.
+        if matches!(operation, InstallationOperation::Install)
+            && runtime.durable.installations.values().any(|current| {
+                current.package.id == installation.package.id
+                    && current.package.version == installation.package.version
+                    && current.package.digest != installation.package.digest
+                    && (self.offline_release(&current.package).is_some()
+                        || self.offline_release(&installation.package).is_some())
+            })
+        {
+            return Err(installation_in_use());
+        }
         // Revalidate and retire the old installation in the same transaction that publishes
         // its replacement. Downloading or materializing bytes alone never reinstalls a package.
         if let InstallationOperation::Update(expected) = &operation {
@@ -828,6 +979,7 @@ impl ExtensionPackageManager {
         }
         self.store.write_state(&durable)?;
         runtime.durable = durable;
+        runtime.environments.extend(environments);
         publish_change(&mut runtime)?;
         Ok(installation.public())
     }
@@ -860,6 +1012,22 @@ impl ExtensionPackageManager {
                 true,
             )
         })
+    }
+
+    /// Exports verified payload files only. Registry signatures and runtime authority
+    /// cannot be transferred through a user-provided archive.
+    pub fn export_archive(&self, installation_id: &str) -> Result<Vec<u8>, ExtensionsClientError> {
+        let package = self
+            .lock_runtime()?
+            .durable
+            .installations
+            .get(installation_id)
+            .filter(|record| record.state == InstallationState::Installed)
+            .ok_or_else(installation_not_found)?
+            .package
+            .clone();
+        self.ensure_supported_package(&package)?;
+        self.store.export_archive(&package)
     }
 
     fn ensure_supported_package(&self, package: &PackageRef) -> Result<(), ExtensionsClientError> {
@@ -994,21 +1162,21 @@ impl ExtensionPackageService for ExtensionPackageManager {
         version: &str,
     ) -> Result<Option<crate::ResourceContent>, ExtensionsClientError> {
         use base64::Engine;
-        let installed = self
-            .lock_runtime()?
-            .durable
-            .installations
-            .values()
-            .find(|record| record.package.id == id && record.package.version == version)
-            .map(|record| record.package.clone());
-        let bytes = self
-            .source_providers()?
-            .icon(id, version, &|digest, path| {
-                let package = installed
-                    .as_ref()
-                    .filter(|package| package.digest == digest)?;
-                self.store.read_package_file(package, path).ok()
-            })?;
+        let installed = self.installed_release(id, version)?;
+        let bytes = if let Some(release) = installed
+            .as_ref()
+            .and_then(|package| self.offline_release(package))
+        {
+            release.icon(&self.store)?
+        } else {
+            self.source_providers()?
+                .icon(id, version, &|digest, path| {
+                    let package = installed
+                        .as_ref()
+                        .filter(|package| package.digest == digest)?;
+                    self.store.read_package_file(package, path).ok()
+                })?
+        };
         Ok(bytes.map(|bytes| crate::ResourceContent {
             media_type: "image/svg+xml".into(),
             data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
@@ -1016,6 +1184,13 @@ impl ExtensionPackageService for ExtensionPackageManager {
     }
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+        if let Some(version) = request.version.as_deref()
+            && !self.offline.is_empty()
+            && let Some(package) = self.installed_release(&request.package_id, version)?
+            && let Some(release) = self.offline_release(&package)
+        {
+            return Ok(release.details());
+        }
         self.source_providers()?.get(request)
     }
 
@@ -1258,6 +1433,14 @@ fn update_time() -> Result<u64, ExtensionsClientError> {
 }
 
 fn publish_change(runtime: &mut RuntimeState) -> Result<(), ExtensionsClientError> {
+    runtime.environments.retain(|id, _| {
+        runtime.durable.installations.values().any(|installation| {
+            installation
+                .capabilities
+                .iter()
+                .any(|capability| &capability.descriptor.reference.id == id)
+        })
+    });
     runtime.generation = runtime
         .generation
         .checked_add(1)

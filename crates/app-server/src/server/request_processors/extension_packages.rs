@@ -674,6 +674,22 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         result(&extension_packages_projection::artifact_handle(artifact))
     }
 
+    pub(super) fn install_offline(
+        &self,
+        archive: ash_core_plugins::PluginArchive,
+    ) -> Result<ash_core_plugins::InstalledPackage, RpcError> {
+        let _change = self.updates.lock_extension_packages_change();
+        let installed = self
+            .plugins_manager
+            .as_ref()
+            .ok_or_else(|| RpcError::new(-32040, AppServerErrorName::PluginsUnavailable))?
+            .install_offline(archive)
+            .map_err(extension_packages_error)?;
+        self.reconcile_extension_packages_consumers();
+        self.publish_committed_extension_packages_change();
+        Ok(installed)
+    }
+
     pub(super) fn extension_packages_install(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ExtensionsInstallParams = decode(params)?;
         let _change = self.updates.lock_extension_packages_change();

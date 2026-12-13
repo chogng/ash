@@ -23,12 +23,14 @@ use crate::extension_packages_store::Store;
 use crate::extension_packages_store::opaque_id;
 use crate::manager::CapabilityRecord;
 use crate::manager::InstallationRecord;
+use crate::mcp_runtime::RuntimeLock;
 
 pub(crate) fn descriptor(
     store: &Store,
     package: &PackageRef,
     record: &CapabilityRecord,
-) -> Result<CapabilityDescriptor, ExtensionsClientError> {
+) -> Result<(CapabilityDescriptor, Option<RuntimeLock>), ExtensionsClientError> {
+    let mut lock = None;
     let (permissions, authentication_provider) = match record.descriptor.kind {
         CapabilityKind::Mcp => {
             let definition = parse_mcp(store, package, &record.path)?;
@@ -42,8 +44,21 @@ pub(crate) fn descriptor(
                     .into_iter()
                     .collect(),
                 McpDefinition::Stdio {
-                    schema_version: 1, ..
-                } => Vec::new(),
+                    schema_version: 1,
+                    runtime,
+                    command,
+                    args,
+                } => {
+                    if let Some(runtime) = runtime {
+                        validate_mcp_command(&command, &args)?;
+                        runtime
+                            .validate(&command)
+                            .map_err(crate::mcp_runtime::invalid)?;
+                        store.read_package_file(package, &command)?;
+                        lock = Some(runtime);
+                    }
+                    Vec::new()
+                }
                 _ => return Err(unsupported()),
             };
             (host, None)
@@ -62,7 +77,7 @@ pub(crate) fn descriptor(
     let mut descriptor = record.descriptor.clone();
     descriptor.permissions = permissions;
     descriptor.authentication_provider = authentication_provider;
-    Ok(descriptor)
+    Ok((descriptor, lock))
 }
 
 pub(crate) fn acquire_spec(
@@ -82,6 +97,7 @@ pub(crate) fn acquire_spec(
                     schema_version: 1,
                     command,
                     args,
+                    ..
                 } => {
                     validate_mcp_command(&command, &args)?;
                     store.read_package_file(&installation.package, &command)?;
@@ -212,6 +228,7 @@ pub(crate) fn open_resource(
                 schema_version: 1,
                 command,
                 args,
+                ..
             } = parse_mcp(store, &installation.package, &capability.path)?
             else {
                 return Err(resource_not_found());
@@ -264,7 +281,7 @@ fn validate_mcp_command(command: &str, args: &[String]) -> Result<(), Extensions
 
 #[derive(Deserialize)]
 #[serde(tag = "transport", rename_all = "camelCase", deny_unknown_fields)]
-enum McpDefinition {
+pub enum McpDefinition {
     Stdio {
         #[serde(rename = "schemaVersion")]
         schema_version: u32,
@@ -272,6 +289,8 @@ enum McpDefinition {
         command: String,
         #[serde(default, rename = "args")]
         args: Vec<String>,
+        #[serde(default)]
+        runtime: Option<RuntimeLock>,
     },
     Http {
         #[serde(rename = "schemaVersion")]
@@ -280,12 +299,15 @@ enum McpDefinition {
     },
 }
 
-fn parse_mcp(
+pub(crate) fn parse_mcp(
     store: &Store,
     package: &PackageRef,
     path: &str,
 ) -> Result<McpDefinition, ExtensionsClientError> {
     let bytes = store.read_package_file(package, path)?;
+    if bytes.len() > 64 * 1024 {
+        return Err(unsupported());
+    }
     serde_json::from_slice(&bytes).map_err(|_| unsupported())
 }
 

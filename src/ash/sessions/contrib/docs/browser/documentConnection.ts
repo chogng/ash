@@ -160,7 +160,7 @@ export class DocumentConnection extends Disposable {
 					const { confirmed } = await this.services.get(IDialogService).confirm({
 						custom: true,
 						message: localize({ bundle: 'ash.docs', key: 'providerConsent' }, 'Connect to “{0}” in {1}?', name, application),
-						detail: localize({ bundle: 'ash.docs', key: 'providerConsentDetail' }, 'This chat can read unsaved text and edit this document in the app. Text may be shared with the selected model. Connecting replaces the current document connection in this window.'),
+						detail: localize({ bundle: 'ash.docs', key: 'providerConsentDetail' }, 'This chat can read and edit the document in the app, including unsaved changes. Document content may be shared with the selected model. Connecting replaces the current document connection in this window.'),
 						primaryButton: localize({ bundle: 'ash.docs', key: 'providerConfirm' }, 'Connect'),
 					});
 					if (!confirmed || !isCurrent()) return;

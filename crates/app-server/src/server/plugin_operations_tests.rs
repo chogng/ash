@@ -12,6 +12,82 @@ use std::sync::Arc;
 use tempfile::tempdir;
 
 #[test]
+fn archive_requests_round_trip_only_installed_content_on_authorized_connections() {
+    let source = tempdir().unwrap();
+    let profile = tempdir().unwrap();
+    write_sdk_package(source.path());
+    let authority = PluginActivationAuthority::open(profile.path()).unwrap();
+    let installed = authority
+        .install_local(
+            PluginAuthorityCommandId::new("install").unwrap(),
+            0,
+            &LocalPluginPackage::load(source.path()).unwrap(),
+        )
+        .unwrap()
+        .package;
+    drop(authority);
+    let server = plugin_server(profile.path());
+    let params = serde_json::json!({"source":"local","id":"acme/sdk","version":"1.0.0","digest":installed.digest});
+    let mut client = initialized_connection(&server);
+    assert!(
+        call(
+            &server,
+            &mut client,
+            2,
+            "plugin/exportArchive",
+            params.clone()
+        )["error"]
+            .is_object()
+    );
+    let mut host = server.product_host_connection();
+    call(
+        &server,
+        &mut host,
+        1,
+        "initialize",
+        serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
+    );
+    let exported = call(&server, &mut host, 2, "plugin/exportArchive", params);
+    let archive = exported["result"]["dataBase64"].as_str().unwrap();
+    let target = tempdir().unwrap();
+    let other = plugin_server(target.path());
+    let mut browser = other.browser_connection();
+    call(
+        &other,
+        &mut browser,
+        1,
+        "initialize",
+        serde_json::json!({"clientInfo":{"name":"test","version":"1"},"capabilities":{}}),
+    );
+    let install = serde_json::json!({"commandId":"upload","expectedRevision":0,"dataBase64":archive,"previousDigest":null});
+    assert!(
+        call(
+            &server,
+            &mut client,
+            3,
+            "plugin/installArchive",
+            install.clone()
+        )["error"]
+            .is_object()
+    );
+    let result = call(&other, &mut browser, 2, "plugin/installArchive", install);
+    assert_eq!(result["result"]["source"], "local");
+    assert_eq!(
+        result["result"]["installation"]["digest"],
+        installed.digest.as_str()
+    );
+    let catalog = call(
+        &other,
+        &mut browser,
+        3,
+        "plugin/list",
+        serde_json::json!({}),
+    );
+    assert_eq!(catalog["result"]["packages"][0]["enabled"], false);
+    assert_eq!(catalog["result"]["packages"][0]["granted"], false);
+}
+
+#[test]
 fn declarative_extensions_are_manageable_without_becoming_effective_on_install() {
     let source = tempdir().unwrap();
     fs::create_dir_all(source.path().join(".ash-plugin")).unwrap();

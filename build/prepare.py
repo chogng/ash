@@ -538,6 +538,8 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
     ]
     if node:
         package_paths += [node.executable, node.license_file]
+    else:
+        package_paths.append(root / "crates/package-store/src/tool-releases.json")
     if spec.is_linux:
         package_paths += [root / "crates/vendor/bubblewrap"]
     if args.remote_runtime_bundle:
@@ -583,6 +585,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             node,
             bubblewrap,
             protocol_metadata=protocol,
+            bundle_agent_tools=args.javascript_runtime == "host-provided-node",
             pdf_worker_binary=binaries["ash-pdf-worker"],
             build_profile=PROFILE,
             windows_sandbox_binary=binaries.get("ash-windows-sandbox"),

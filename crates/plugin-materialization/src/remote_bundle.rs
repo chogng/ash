@@ -1,17 +1,65 @@
 use std::fs;
 use std::path::Path;
 
+use ash_plugin::PluginError;
+use ash_plugin::PluginErrorKind;
+use ash_plugin::PluginPackageDigest;
+use ash_utils_plugins::plugin_namespace::PLUGIN_MANIFEST_PATH;
 use tempfile::TempDir;
 
 use crate::ArtifactError;
+use crate::LocalPluginPackage;
 use crate::PackageFileStats;
 use crate::artifact::verify_payload;
 use crate::digest::MAX_PACKAGE_FILES;
 use crate::digest::MAX_PACKAGE_TOTAL_BYTES;
+use crate::digest::PackageLayout;
+use crate::digest::scan_and_digest;
 use crate::plugin_bundle_archive;
 use crate::snapshot::copy_package_tree;
 
-/// An unpacked, verified registry target. Its private staging tree lives as long
+/// The same bounded extraction backs both upload formats. A local manifest
+/// always selects the local authority, even when its contents are invalid.
+pub struct PluginArchive(TempDir);
+
+impl PluginArchive {
+    pub fn unpack(bytes: &[u8]) -> Result<Self, PluginError> {
+        let invalid = || PluginError::new(PluginErrorKind::PackageUnsafe, "invalid Plugin archive");
+        let staging = tempfile::tempdir().map_err(|_| invalid())?;
+        plugin_bundle_archive::extract(bytes, &staging.path().join("contents"))
+            .map_err(|_| invalid())?;
+        Ok(Self(staging))
+    }
+
+    pub fn local_package(&self) -> Result<Option<LocalPluginPackage>, PluginError> {
+        let root = self.0.path().join("contents");
+        if !root.join(PLUGIN_MANIFEST_PATH).try_exists().map_err(|_| {
+            PluginError::new(
+                PluginErrorKind::PackageUnsafe,
+                "cannot read Plugin manifest",
+            )
+        })? {
+            return Ok(None);
+        }
+        LocalPluginPackage::load(root).map(Some)
+    }
+
+    /// The caller must bind the digest to trusted, external release metadata
+    /// before the bundle can be handed to the installation manager.
+    pub fn into_bundle(self) -> Result<(PluginPackageDigest, RemoteBundle), ArtifactError> {
+        let scanned = scan_and_digest(&self.0.path().join("contents"), PackageLayout::Extension)
+            .map_err(|_| ArtifactError::Untrusted)?;
+        Ok((
+            scanned.digest,
+            RemoteBundle {
+                staging: self.0,
+                stats: scanned.stats,
+            },
+        ))
+    }
+}
+
+/// An unpacked registry target. Its private staging tree lives as long
 /// as the download and is never handed to a runtime.
 pub struct RemoteBundle {
     staging: TempDir,

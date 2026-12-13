@@ -7,14 +7,67 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
+use ash_plugin::PluginError;
+use ash_plugin::PluginErrorKind;
 use zip::ZipArchive;
+use zip::ZipWriter;
+use zip::write::SimpleFileOptions;
 
 use crate::ArtifactError;
 use crate::digest::MAX_PACKAGE_FILE_BYTES;
 use crate::digest::MAX_PACKAGE_FILES;
 use crate::digest::MAX_PACKAGE_TOTAL_BYTES;
+use crate::digest::PackageLayout;
 
 pub const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+
+fn archive_error() -> PluginError {
+    PluginError::new(PluginErrorKind::PackageUnsafe, "invalid Plugin archive")
+}
+
+pub(super) struct PackageWriter(ZipWriter<Cursor<Vec<u8>>>);
+
+impl PackageWriter {
+    pub(super) fn start_file(
+        &mut self,
+        path: &str,
+        metadata: &fs::Metadata,
+    ) -> Result<&mut dyn Write, PluginError> {
+        #[cfg(unix)]
+        let executable = {
+            use std::os::unix::fs::PermissionsExt;
+            metadata.permissions().mode() & 0o111 != 0
+        };
+        #[cfg(not(unix))]
+        let executable = {
+            let _ = metadata;
+            false
+        };
+        let options =
+            SimpleFileOptions::default().unix_permissions(if executable { 0o755 } else { 0o644 });
+        self.0
+            .start_file(path, options)
+            .map_err(|_| archive_error())?;
+        Ok(&mut self.0)
+    }
+}
+
+pub(super) fn export(
+    root: &Path,
+    layout: PackageLayout,
+    digest: &str,
+) -> Result<Vec<u8>, PluginError> {
+    let mut writer = PackageWriter(ZipWriter::new(Cursor::new(Vec::new())));
+    let scanned = crate::digest::scan(root, layout, Some(&mut writer))?;
+    if scanned.digest.as_str() != digest {
+        return Err(archive_error());
+    }
+    let bytes = writer.0.finish().map_err(|_| archive_error())?.into_inner();
+    if bytes.len() as u64 > MAX_ARCHIVE_BYTES {
+        return Err(archive_error());
+    }
+    Ok(bytes)
+}
 
 pub(crate) fn extract(bytes: &[u8], destination: &Path) -> Result<(), ArtifactError> {
     if bytes.len() as u64 > MAX_ARCHIVE_BYTES {
@@ -75,7 +128,7 @@ pub(crate) fn extract(bytes: &[u8], destination: &Path) -> Result<(), ArtifactEr
 }
 
 fn safe_path(name: &str) -> Result<PathBuf, ArtifactError> {
-    if name.is_empty() || name.contains('\\') || name.contains('\0') {
+    if name.is_empty() || name.contains(['\\', '\0', ':']) {
         return Err(ArtifactError::Untrusted);
     }
     let path = Path::new(name);

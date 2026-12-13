@@ -1,16 +1,18 @@
 import { extensionFeaturesRegistry } from './extensionFeatures.js';
 import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IGlobalExtensionEnablementService } from '../../../../platform/extensionManagement/common/extensionManagement.js';
 import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
+import { IPluginManagementService, type PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { toExtensionResourceURI } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
 import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -24,6 +26,8 @@ import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import { packageFacts, releaseMetadata } from './extensionReleaseFacts.js';
 import { changeExtensionPackage } from './extensionPackageActions.js';
+import { exportPluginArchive, installPluginArchive, pickPluginArchive } from './pluginArchive.js';
+import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
 import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
 import {
@@ -55,6 +59,7 @@ class PackageDetailsProviders {
 		@IExtensionApi private readonly editorExtensions: IExtensionApi,
 		@IOpenerService private readonly opener: IOpenerService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		this.localization = instantiation.createInstance(MainThreadLocalization);
 	}
@@ -115,6 +120,11 @@ class PackageDetailsProviders {
 		context.update({
 			facts, status: '', overview: plugin?.overview,
 			...(plugin ? { icon: { glyph: plugin.icon } } : {}),
+			secondaryActions: plugin && context.target === ExtensionUiTarget.Agents
+				? pluginMenu({
+					update: () => this.updateBuiltIn(context, extension.id),
+					unavailable: localize({ bundle: 'ash.extensions', key: 'pluginBundled' }, 'Built-in plugins are included with Ash and cannot be exported or uninstalled separately.'),
+				}) : undefined,
 		});
 		void this.loadPackageDocument(context, facts, { descriptor: extension, generation: catalog.generation, manifest });
 		if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
@@ -147,12 +157,55 @@ class PackageDetailsProviders {
 		}, this.input, context, this.instantiation);
 	}
 
+	private async updateBuiltIn(context: ExtensionDetailContext, id: string): Promise<void> {
+		const ids = builtInPluginRegistry.get(id)?.registryIds;
+		const packages = ids?.length ? await this.extensions.listInstalled() : [];
+		if (!context.isCurrent()) { return; }
+		const companion = packages.find(item => ids?.includes(item.package.id) && item.state === 'installed');
+		if (companion) {
+			await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, 'update', undefined, companion);
+			await context.refresh();
+			return;
+		}
+		context.showStatus(localize({ bundle: 'ash.extensions', key: 'pluginUpdateWithAsh' }, 'This plugin is updated with Ash.'));
+		await this.commands.executeCommand('update.checkForUpdate');
+	}
+
+	private async updateLocal(context: ExtensionDetailContext, plugin: PluginPackageView): Promise<void> {
+		const files = await pickPluginArchive(context.document, context.signal);
+		if (!files?.length || !context.isCurrent()) { return; }
+		if (plugin.enabled || plugin.granted) {
+			const review = await this.dialogs.confirm({
+				message: localize({ bundle: 'ash.extensions', key: 'pluginReplace' }, 'Update {0} from {1}?', plugin.displayName, files[0]!.name),
+				detail: localize({ bundle: 'ash.extensions', key: 'pluginReplaceNotice' }, 'The new version starts disabled and needs separate permission approval.'),
+				primaryButton: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'),
+			});
+			if (!review.confirmed || !context.isCurrent()) { return; }
+		}
+		const updated = await installPluginArchive(this.plugins, files, context.signal, plugin);
+		if (updated) { await context.refresh(updated); }
+	}
+
 	private async resolveLocal(context: ExtensionDetailContext): Promise<void> {
 		const { packages } = await this.plugins.list();
 		if (!context.isCurrent()) { return; }
 		const plugin = findInstalledPlugin(packages, this.input);
 		if (!plugin) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
 		const sections = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: plugin.digest }] }];
+		const canUninstall = !plugin.enabled && !plugin.granted;
+		const uninstall = async () => {
+			if (await uninstallAgentPlugin(plugin, this.plugins, this.dialogs)) {
+				context.dismiss(localize({ bundle: 'ash.extensions', key: 'uninstalled' }, 'Uninstalled'));
+			}
+		};
+		const actions: ExtensionDetailAction[] = [{
+			label: plugin.granted ? localize({ bundle: 'ash.extensions', key: 'revokeLocalExtension' }, 'Revoke permissions') : localize({ bundle: 'ash.extensions', key: 'grantLocalExtension' }, 'Grant permissions'),
+			enabled: plugin.granted || !plugin.revoked,
+			run: async () => { await reviewLocalExtensionPermissions(plugin, this.plugins, this.dialogs); await context.refresh(); },
+		}];
+		if (context.target === ExtensionUiTarget.IDE) {
+			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), enabled: canUninstall, run: uninstall });
+		}
 		context.update({
 			title: plugin.displayName,
 			description: plugin.description ?? this.input.summary.description,
@@ -165,14 +218,14 @@ class PackageDetailsProviders {
 					await this.setEnabled(target, checked);
 				},
 			},
-			actions: [{
-				label: plugin.granted ? localize({ bundle: 'ash.extensions', key: 'revokeLocalExtension' }, 'Revoke permissions') : localize({ bundle: 'ash.extensions', key: 'grantLocalExtension' }, 'Grant permissions'),
-				enabled: plugin.granted || !plugin.revoked,
-				run: async () => { await reviewLocalExtensionPermissions(plugin, this.plugins, this.dialogs); await context.refresh(); },
-			}, {
-				label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), enabled: !plugin.enabled && !plugin.granted,
-				run: async () => { if (await uninstallAgentPlugin(plugin, this.plugins, this.dialogs)) { context.dismiss(localize({ bundle: 'ash.extensions', key: 'uninstalled' }, 'Uninstalled')); } },
-			}],
+			actions,
+			secondaryActions: context.target === ExtensionUiTarget.Agents ? pluginMenu({
+				update: plugin.revoked ? undefined : () => this.updateLocal(context, plugin),
+				updateUnavailable: plugin.revoked ? localize({ bundle: 'ash.extensions', key: 'pluginRevoked' }, 'Revoked plugins cannot be updated.') : undefined,
+				export: () => exportPluginArchive(this.plugins, plugin, `${plugin.id}-${plugin.version}`, context.document, context.signal),
+				uninstall: canUninstall ? uninstall : undefined,
+				unavailable: localize({ bundle: 'ash.extensions', key: 'pluginInUse' }, 'Disable the plugin and revoke its permissions before uninstalling.'),
+			}) : undefined,
 			status: '',
 		});
 		await extensionFeaturesRegistry.resolve({ source: ExtensionsInputSource.Local, plugin }, this.input, context, this.instantiation, sections);
@@ -189,7 +242,7 @@ class PackageDetailsProviders {
 			return undefined;
 		});
 		if (!context.isCurrent()) { return; }
-		const facts = packageFacts(input.source, {
+		const facts = packageFacts(details?.source === 'offline' ? 'offline' : input.source, {
 			id: input.summary.id, version: input.summary.version,
 			uiTargets: details ? details.uiTargets : input.summary.uiTargets,
 			license: details?.license, developer: details?.developer, updatedAt: details?.updatedAt,
@@ -199,6 +252,7 @@ class PackageDetailsProviders {
 		const packageType = details?.packageType ?? input.summary.packageType;
 		const hasInstalled = installed.some(entry => entry.package.id === input.summary.id);
 		const actions: ExtensionDetailAction[] = [];
+		let secondaryActions: IAction[] | undefined;
 		const mutate = async (operation: 'install' | 'update' | 'uninstall') => {
 			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation);
 			if (result !== undefined && context.isCurrent()) {
@@ -209,7 +263,15 @@ class PackageDetailsProviders {
 				}
 			}
 		};
-		if (installation) {
+		if (installation && context.target === ExtensionUiTarget.Agents && packageType !== 'skill') {
+			const active = installation.state === 'installed';
+			secondaryActions = pluginMenu({
+				update: active ? () => mutate('update') : undefined,
+				export: active ? () => exportPluginArchive(this.plugins, installation, `${installation.package.id}-${installation.package.version}`, context.document, context.signal) : undefined,
+				uninstall: active ? () => mutate('uninstall') : undefined,
+				unavailable: localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending'),
+			});
+		} else if (installation) {
 			actions.push(
 				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
 				{ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), run: () => mutate('uninstall'), enabled: installation.state === 'installed' },
@@ -223,7 +285,7 @@ class PackageDetailsProviders {
 		context.update({
 			title: details?.displayName ?? input.summary.displayName, description, overview: details?.overview,
 			metadata: releaseMetadata(facts),
-			facts, sections, status, actions: [...actions],
+			facts, sections, status, actions: [...actions], secondaryActions,
 		});
 		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
 		let enabled = true;
@@ -355,6 +417,22 @@ class PackageDetailsProviders {
 
 function manifestString(value: unknown): string | undefined {
 	return typeof value === 'string' && !value.startsWith('%') ? value : undefined;
+}
+
+function pluginMenu(options: {
+	readonly update?: () => Promise<void>;
+	readonly updateUnavailable?: string;
+	readonly export?: () => Promise<void>;
+	readonly uninstall?: () => Promise<void>;
+	readonly unavailable: string;
+}): IAction[] {
+	return [
+		{ id: 'plugin.update', label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), icon: Lxicon.refresh, run: options.update, tooltip: options.updateUnavailable },
+		{ id: 'plugin.export', label: localize({ bundle: 'ash.extensions', key: 'exportPlugin' }, 'Export'), icon: Lxicon.downloadTray, run: options.export },
+		{ id: 'plugin.uninstall', label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), icon: Lxicon.trash, destructive: true, run: options.uninstall },
+	].map(action => ({
+		...action, enabled: !!action.run, tooltip: action.run ? '' : action.tooltip ?? options.unavailable, run: () => action.run?.(),
+	}));
 }
 
 export function registerExtensionPackageDetails(): void {

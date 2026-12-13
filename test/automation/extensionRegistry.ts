@@ -3,6 +3,17 @@ import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer, type Server } from 'node:https';
 import type { BackendFixture } from './test.js';
+import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+
+export async function exportArchive(application: ElectronApplication, page: Page, path: string, action: Locator): Promise<void> {
+	await application.evaluate(({ BrowserWindow }, { url, path }) => {
+		const owner = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === url);
+		if (!owner) throw new Error('Missing Agent Window');
+		owner.webContents.session.once('will-download', (_event, item) => item.setSavePath(path));
+	}, { url: page.url(), path });
+	await action.click();
+	await expect.poll(async () => (await readFile(path).catch(() => undefined))?.subarray(0, 4).toString('hex'), { timeout: 30000 }).toBe('504b0304');
+}
 
 interface Release {
 	readonly version: string;

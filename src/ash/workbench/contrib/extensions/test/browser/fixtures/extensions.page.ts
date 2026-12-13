@@ -476,6 +476,8 @@ const pluginApi: IPluginManagementApi = {
 		pluginRevision++;
 		return { id: plugin.id, version: plugin.version, digest: plugin.digest, command: { revision: pluginRevision, activationGeneration: 0, disposition: 'updated' } };
 	},
+	installArchive: async () => { throw new Error('Unexpected archive installation'); },
+	exportArchive: async () => { throw new Error('Unexpected archive export'); },
 	enable: params => mutatePlugin('pluginEnable', params),
 	disable: params => mutatePlugin('pluginDisable', params),
 	grant: params => mutatePlugin('pluginGrant', params),

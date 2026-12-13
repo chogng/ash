@@ -62,7 +62,7 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 	await details(page).getByRole('button', { name: 'Install', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.0' }, state: 'installed' }]);
-	await expect(details(page).getByRole('button', { name: 'Uninstall', exact: true })).toBeVisible();
+	await expect(details(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 
 	await newChat(page).click();
 	await newChat(page).click({ button: 'right' });
@@ -225,7 +225,8 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 	await customize(page).click();
 	await page.locator('.ash-customize-navigation').getByRole('treeitem', { name: 'Plugins', exact: true }).click();
 	await page.locator('.ash-customize-row').filter({ hasText: 'ChatGPT Web' }).first().click();
-	await details(page).getByRole('button', { name: 'Uninstall', exact: true }).click();
+	await details(page).getByRole('button', { name: 'More Actions', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
 	await expect(details(page).getByRole('button', { name: 'Install', exact: true })).toBeVisible();
 	await newChat(page).click();

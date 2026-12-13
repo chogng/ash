@@ -104,6 +104,10 @@ export class CustomizeToolbar extends Disposable {
 		this.searchItem.focus();
 	}
 
+	focusAdd(): void {
+		this.toolbar.focus(this.toolbar.getItemsLength() - 1);
+	}
+
 	reset(query: string): void {
 		this.source = undefined;
 		this.filter.checked = false;

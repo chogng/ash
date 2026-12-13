@@ -36,6 +36,7 @@ export interface CustomizeSectionHost {
 	isVisible(): boolean;
 	refresh(): void;
 	showInstalled(): void;
+	openAddPage(mount: (container: HTMLElement, signal: AbortSignal) => IDisposable): void;
 	openInput(input: EditorInput): Promise<void>;
 }
 
