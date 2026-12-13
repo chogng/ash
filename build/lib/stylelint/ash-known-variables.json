@@ -480,6 +480,7 @@
 		"--ash-font-family",
 		"--ash-font-family-monospace",
 		"--ash-icon-font-family",
+		"--ash-icon-font-size",
 		"--ash-icon-font-style",
 		"--ash-icon-font-weight",
 		"--ash-icon-label-icon-display",

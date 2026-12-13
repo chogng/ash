@@ -1,7 +1,6 @@
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
 import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
@@ -69,8 +68,6 @@ export class CustomizeWidget extends Disposable {
 	private list!: CustomizationListWidget;
 	private message!: HTMLElement;
 	private heading!: HTMLElement;
-	private count!: CountBadge;
-	private countContainer!: HTMLElement;
 	private hero!: HTMLElement;
 	private heroTitle!: HTMLElement;
 	private heroDescription!: HTMLElement;
@@ -217,16 +214,8 @@ export class CustomizeWidget extends Disposable {
 		this.hero.append(this.heroTitle, this.heroDescription);
 		this.panel.append(this.hero);
 		const header = h(document, 'div', { className: 'ash-customize-results-heading' });
-		const title = h(document, 'h2');
-		this.heading = h(document, 'span', { attributes: { id: 'ash-customize-results-title' } });
-		title.append(this.heading);
-		this.countContainer = h(document, 'span', { className: 'ash-customize-count' });
-		title.append(this.countContainer);
-		this.count = this._register(new CountBadge(this.countContainer, {
-			titleFormat: localize('customize.count', '{0} resources'),
-		}));
-		this.countContainer.hidden = true;
-		header.append(title);
+		this.heading = h(document, 'h2', { attributes: { id: 'ash-customize-results-title' } });
+		header.append(this.heading);
 		const refresh = localize('customize.refresh', 'Refresh');
 		const resultsToolbar = this._register(new WorkbenchToolBar(header, this.menus, { ariaLabel: refresh }));
 		resultsToolbar.setActions([{
@@ -396,7 +385,6 @@ export class CustomizeWidget extends Disposable {
 		if (this.model.resetIfChanged(this.section.id, this.collection === 'discover', this.toolbar.sourceId, this.toolbar.query)) {
 			append = false;
 			this.renderRows();
-			this.countContainer.hidden = true;
 		}
 		this.panel.setAttribute('aria-busy', 'true');
 		this.more.enabled = false;
@@ -490,7 +478,7 @@ export class CustomizeWidget extends Disposable {
 			const target = item.installTarget;
 			return {
 				id: item.id, icon: item.icon ?? this.section.icon, loadIcon: item.loadIcon, name: item.name,
-				description: item.description, metadata: item.metadata,
+				description: item.description, metadata: item.metadata, verified: item.verified,
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
 					id: target.update ? 'customize.updateResource' : 'customize.installResource',
@@ -503,8 +491,6 @@ export class CustomizeWidget extends Disposable {
 			};
 		}));
 		if (focused && !this.list.focusedId) this.toolbar.focus();
-		this.count.setCount(items.length);
-		this.countContainer.hidden = false;
 		const message = [
 			this.model.note,
 			items.length

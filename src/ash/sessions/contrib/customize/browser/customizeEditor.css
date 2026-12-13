@@ -238,16 +238,9 @@
 }
 
 .ash-customize-results-heading h2 {
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size80);
 	margin: 0;
 	font-size: var(--ash-fontSize-heading3);
 	font-weight: var(--ash-fontWeight-semiBold);
-}
-
-.ash-customize-count {
-	display: flex;
 }
 
 .ash-customize-message {
@@ -279,6 +272,10 @@ img.ash-customize-resource-icon {
 
 .ash-customize-grid {
 	--ash-border: var(--ash-sessions-page-separator);
+}
+
+.ash-customize .ash-customize-row {
+	--ash-button-border-radius: var(--ash-cornerRadius-xLarge);
 }
 
 .ash-customize-item:hover {

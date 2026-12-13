@@ -17,6 +17,8 @@ import {
 	getMarketplaceConnectorId,
 	getMarketplaceMcpServerId,
 } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
+import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
+import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import type { CustomizeItem } from './customizeItems.js';
 import { readMarketplace } from './customizeMarketplace.js';
@@ -98,6 +100,8 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
 				name: connector.displayName,
+				verified: owner ? ashPackageVerification(this.extensions, owner.package)
+					: Array.from(builtInPluginRegistry.all).some(plugin => plugin.id.startsWith('ash.') && plugin.account?.connectorId === connector.id),
 				loadIcon: owner?.summary?.hasIcon ? () => this.extensions.getPackageIcon(owner.package.id, owner.package.version) : undefined,
 				description: connector.description,
 				metadata: [
@@ -114,6 +118,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(id, {
 				id,
 				name: capability.id,
+				verified: ashPackageVerification(this.extensions, installation.package),
 				loadIcon: installation.summary?.hasIcon ? () => this.extensions.getPackageIcon(installation.package.id, installation.package.version) : undefined,
 				description: localize('customize.connectionFromPlugin', 'From {0}', installation.summary?.displayName ?? installation.package.id),
 				getInput: () => new ExtensionsCapabilityInput({

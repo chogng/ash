@@ -16,15 +16,26 @@ function outputs(root: string): IconOutputs {
 	};
 }
 
+async function createSources(root: string): Promise<void> {
+	await Promise.all(['16', '18'].map(size => mkdir(join(root, size), { recursive: true })));
+}
+
+async function writePair(root: string, file: string, svg: string): Promise<void> {
+	await Promise.all(['16', '18'].map(size => writeFile(join(root, size, file), svg)));
+}
+
 /** Models the resource toolchain publishing a font and its matching source fingerprints. */
 async function prepareFont(sourceDirectory: string, codepoints: Record<string, string>, color: Record<string, string> = {}): Promise<void> {
 	await generateIcons({ sourceDirectory, outputs: { manifestFile: join(sourceDirectory, 'manifest.json') } });
-	const sources: Record<string, string> = {};
-	for (const file of await readdir(sourceDirectory)) {
-		if (file.endsWith('.svg'))
-			sources[file.slice(0, -4)] = createHash('sha256')
-				.update((await readFile(join(sourceDirectory, file), 'utf8')).trim())
+	const sources: Record<string, Record<string, string>> = {};
+	for (const size of ['16', '18']) {
+		const hashes: Record<string, string> = {};
+		for (const file of await readdir(join(sourceDirectory, size))) {
+			hashes[file.slice(0, -4)] = createHash('sha256')
+				.update((await readFile(join(sourceDirectory, size, file), 'utf8')).trim())
 				.digest('hex');
+		}
+		sources[size] = hashes;
 	}
 	await mkdir(join(sourceDirectory, 'font'), { recursive: true });
 	await writeFile(join(sourceDirectory, 'font/manifest.json'), JSON.stringify({ codepoints, color, sources }));
@@ -35,13 +46,13 @@ test('the resource catalog tracks SVG changes and canonicalizes artwork without 
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const sourceDirectory = join(root, 'icons');
 	const catalog = { manifestFile: join(sourceDirectory, 'manifest.json') };
-	await mkdir(sourceDirectory);
-	await writeFile(join(sourceDirectory, 'add.svg'), addSvg);
+	await createSources(sourceDirectory);
+	await writePair(sourceDirectory, 'add.svg', addSvg);
 	const report = await generateIcons({ sourceDirectory, outputs: catalog });
 	assert.equal(report.sourceChanged, true);
-	assert.doesNotMatch(await readFile(join(sourceDirectory, 'add.svg'), 'utf8'), /\b(?:width|height)="16"/);
+	assert.doesNotMatch(await readFile(join(sourceDirectory, '16/add.svg'), 'utf8'), /\b(?:width|height)="16"/);
 	assert.equal((await checkIcons({ sourceDirectory, outputs: catalog })).count, 1);
-	await writeFile(join(sourceDirectory, 'close.svg'), addSvg.replace('black', 'red'));
+	await writePair(sourceDirectory, 'close.svg', addSvg.replace('black', 'red'));
 	await generateIcons({ sourceDirectory, outputs: catalog });
 	assert.deepEqual(
 		JSON.parse(await readFile(catalog.manifestFile, 'utf8')).icons.map(({ id, rendering }: { id: string; rendering: string; }) => ({ id, rendering })),
@@ -50,7 +61,9 @@ test('the resource catalog tracks SVG changes and canonicalizes artwork without 
 			{ id: 'close', rendering: 'multicolor' },
 		],
 	);
-	await unlink(join(sourceDirectory, 'close.svg'));
+	await unlink(join(sourceDirectory, '18/close.svg'));
+	await assert.rejects(checkIcons({ sourceDirectory, outputs: catalog }), /18\/close.svg/);
+	await unlink(join(sourceDirectory, '16/close.svg'));
 	assert.equal((await generateIcons({ sourceDirectory, outputs: catalog })).count, 1);
 });
 
@@ -58,10 +71,10 @@ test('the runtime library registers stable codepoints for both monochrome and co
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const sourceDirectory = join(root, 'icons');
-	await mkdir(sourceDirectory);
-	await writeFile(join(sourceDirectory, 'add.svg'), addSvg);
-	await writeFile(join(sourceDirectory, 'export.svg'), addSvg);
-	await writeFile(join(sourceDirectory, 'close.svg'), addSvg.replace('black', 'red'));
+	await createSources(sourceDirectory);
+	await writePair(sourceDirectory, 'add.svg', addSvg);
+	await writePair(sourceDirectory, 'export.svg', addSvg);
+	await writePair(sourceDirectory, 'close.svg', addSvg.replace('black', 'red'));
 	await prepareFont(sourceDirectory, { add: 'E004', export: 'E010', close: 'E020' }, { close: 'Fixed color' });
 	const generatedOutputs = outputs(root);
 	await generateIcons({ sourceDirectory, outputs: generatedOutputs });
@@ -81,21 +94,22 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const sourceDirectory = join(root, 'icons');
-	await mkdir(sourceDirectory);
-	await writeFile(join(sourceDirectory, 'add.svg'), addSvg);
+	await createSources(sourceDirectory);
+	await writePair(sourceDirectory, 'add.svg', addSvg);
 	const options = { sourceDirectory, outputs: outputs(root), sourceHandling: 'ignore' as const };
 	await assert.rejects(generateIcons(options), { code: 'ENOENT' });
 	await prepareFont(sourceDirectory, {});
 	await assert.rejects(generateIcons(options), /Missing icon font codepoint: add/);
 	await prepareFont(sourceDirectory, { add: 'E004' });
-	await writeFile(join(sourceDirectory, 'add.svg'), addSvg.replace('M2.5', 'M3.5'));
-	await assert.rejects(generateIcons(options), /Icon font is stale for 'add'/);
+	await writeFile(join(sourceDirectory, '18/add.svg'), addSvg.replace('M2.5', 'M3.5'));
+	await assert.rejects(generateIcons(options), /Icon font is stale for 'add' at 18px/);
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
 });
 
 test('product icon generation rejects linked or active SVG content', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	await writeFile(join(root, 'linked.svg'), '<svg viewBox="0 0 16 16"><a href="https://example.test"><path d="M0 0h1v1z"/></a></svg>');
+	await createSources(root);
+	await writePair(root, 'linked.svg', '<svg viewBox="0 0 16 16"><a href="https://example.test"><path d="M0 0h1v1z"/></a></svg>');
 	await assert.rejects(generateIcons({ sourceDirectory: root, outputs: { manifestFile: join(root, 'manifest.json') } }), /unsupported active or external content/);
 });

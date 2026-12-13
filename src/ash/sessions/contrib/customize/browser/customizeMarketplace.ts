@@ -5,6 +5,7 @@ import {
 	type ICustomizationMarketplaceService,
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import type { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget } from './customizeItems.js';
 import type { CustomizeCatalog, CustomizeDiscoveryQuery } from './customizeSectionRegistry.js';
@@ -26,6 +27,7 @@ export async function readMarketplace(
 			return {
 				id: getCustomizationMarketplaceResourceKey(resource),
 				name: resource.displayName,
+				verified: ashPackageVerification(extensions, { id: selectionId, version: resource.version }),
 				loadIcon: resource.hasIcon ? () => extensions.getPackageIcon(selectionId, resource.version) : undefined,
 				description: resource.description,
 				installTarget: getInstallTarget(installed, selectionId, resource.version),

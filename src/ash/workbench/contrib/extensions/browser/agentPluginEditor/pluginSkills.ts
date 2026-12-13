@@ -1,6 +1,5 @@
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { localize } from '../../../../../nls.js';
 import type { SkillDescriptor } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { ExtensionsInstalledPackage } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -9,6 +8,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IPromptsService } from '../../../chat/common/promptSyntax/service/promptsService.js';
 import { ExtensionsCapabilityInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 import { getSkillSummary } from '../extensionsActions.js';
+import { ashSkillVerification } from '../extensionReleaseFacts.js';
 import { CustomizationListWidget } from '../customizationListWidget.js';
 import type { BuiltInAgentPlugin } from './agentPluginItems.js';
 
@@ -72,10 +72,8 @@ export class PluginSkills extends Disposable {
 		const list = this.list.value ??= new CustomizationListWidget(this.panel, this.contextMenus);
 		list.setItems(skills.map(skill => ({
 			id: JSON.stringify(skill.id),
+			verified: ashSkillVerification(skill),
 			icon: Lxicon.skill, name: skill.name, description: getSkillSummary(skill),
-			metadata: skill.enabled
-				? localize({ bundle: 'ash.extensions', key: 'enabledState' }, 'Enabled')
-				: localize({ bundle: 'ash.extensions', key: 'disabledState' }, 'Disabled'),
 			open: () => {
 				const input = new ExtensionsCapabilityInput({ kind: 'skill', ...skill.id, sessionId: this.sessionId });
 				void this.open(input).catch(error => this.notifications.error(error));

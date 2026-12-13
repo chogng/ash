@@ -6,7 +6,7 @@ Product icon 是 renderer-independent semantic identity，不是某个 component
 的资源私有类型：
 
 ```text
-resources/icons/*.svg
+resources/icons/{16,18}/*.svg
   ├─ Desktop generator → monochrome/color WOFF2 glyphs → Lxicon catalog
   │                                                   → iconRegistry → span + ::before
   └─ Rust generator → private artwork → explicit semantic library
@@ -66,7 +66,7 @@ VS Code 的 `base/browser/ui/icons/iconSelectBox.ts` 是图标选择控件。Ash
 子树、原稿字符串或字体加载失败回退。固定颜色与透明度在资源构建侧编入 COLRv1/CPAL
 字体颜色层，前景色使用字体的 foreground palette index 继承客户端颜色。`src` 直接消费
 字体与码点目录，不生成或导入另一份内置 SVG 图库。产品图标主题同样只加载准备好的字体和字符映射。
-品牌花朵的唯一原稿是 `resources/icons/ash-mark.svg`；构建器将九片花瓣拆成独立字形，并输出字形码点与变换中心。
+品牌花朵的两份原稿位于 `resources/icons/{16,18}/ash-mark.svg`，花瓣 ID 和动画原点须一致；构建器将九片花瓣拆成独立字形，并输出字形码点与变换中心。
 标题栏沿用组件自己的逐瓣动画，运行时只叠放字体字形。原生光标从当前窗口的字体字形生成 PNG，保持主题前景色与热点，不读取 SVG。
 
 ## 4. 当前实现

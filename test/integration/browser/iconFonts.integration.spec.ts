@@ -29,7 +29,7 @@ test('the nine brand font layers preserve the complete glyph and staggered reduc
 		let sourceDifference = 0;
 		for (let index = 3; index < actual.length; index += 4) sourceDifference += Math.abs(actual[index]! - reference[index]!);
 		return { layers: difference / (512 * 512 * 255), source: sourceDifference / (512 * 512 * 255) };
-	}, readFileSync(new URL('../../../resources/icons/ash-mark.svg', import.meta.url), 'utf8'));
+	}, readFileSync(new URL('../../../resources/icons/16/ash-mark.svg', import.meta.url), 'utf8'));
 	expect(errors.layers).toBeLessThan(0.005);
 	expect(errors.source).toBeLessThan(0.01);
 	await button.hover();

@@ -446,9 +446,9 @@ test.describe('Built-in Agent plugins', () => {
 			const plugins = page.getByRole('region', { name: '你的插件', exact: true });
 			const row = plugins.getByRole('button', { name: 'GitHub', exact: true });
 			await expect(row).toHaveAccessibleDescription(/拉取请求/);
-			await expect(row).toHaveCSS('padding', '12px 40px 12px 12px');
+			await expect(row).toHaveCSS('padding', '12px 52px 12px 12px');
 			await expect(row).toHaveCSS('gap', '12px');
-			await expect(page.locator('.ash-customize-count')).toHaveText(String(await plugins.getByRole('article').count()));
+			await expect(plugins.getByRole('heading', { name: '你的插件', exact: true })).toBeVisible();
 			const icon = row.locator('[data-ash-icon-id="github"]');
 			await expect(icon).toHaveCSS('width', '32px');
 			await expect(icon).toHaveCSS('height', '32px');
@@ -686,7 +686,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(openWorkflow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 		await openWorkflow.hover();
 		await expect(openWorkflow).not.toHaveCSS('background-color', await workflow.evaluate(row => getComputedStyle(row).backgroundColor));
-		await expect(workflow.locator('.ash-customize-row-metadata')).toHaveText('已启用');
+		await expect(workflow.locator('.ash-customize-row-metadata')).toHaveCount(0);
 		await openWorkflow.click();
 		await expect(page.getByRole('heading', { name: 'github-workflow', exact: true })).toBeVisible();
 		const skillInfo = page.locator('.ash-customize-resource-details:visible .extension-detail-info');

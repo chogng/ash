@@ -49,8 +49,8 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 		resolve(repository, '.prettierrc.toml'),
 	];
 	const accepts = (path: string): boolean =>
-		isDirectSvgChild(path, sourceDirectory) ||
-		isDirectSvgChild(path, resolve(sourceDirectory, 'sessions')) ||
+		isDirectSvgChild(path, resolve(sourceDirectory, '16')) ||
+		isDirectSvgChild(path, resolve(sourceDirectory, '18')) ||
 		(samePath(dirname(resolve(path)), scripts) && extname(path) === '.py' && !basename(path).startsWith('test_')) ||
 		inputs.some(input => samePath(resolve(path), input));
 	const debounceMilliseconds = options.debounceMilliseconds ?? 50;

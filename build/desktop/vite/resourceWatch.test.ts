@@ -23,21 +23,21 @@ async function iconFixture(t: TestContext, minimal = false) {
 	await cp(join(repository, 'resources/icons'), sourceDirectory, { recursive: true });
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
-		const names = new Set(['add', 'code', 'projects', 'clockface']);
-		for (const file of await readdir(join(sourceDirectory, 'sessions'))) {
-			if (file.endsWith('.svg')) { names.add(file.slice(0, -4)); }
-		}
-		for (const file of await readdir(sourceDirectory)) {
-			if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, file)); }
+		const names = new Set(['add', 'code', 'projects', 'clockface', 'ellipsis']);
+		for (const size of ['16', '18']) {
+			for (const file of await readdir(join(sourceDirectory, size))) {
+				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, size, file)); }
+			}
 		}
 		const profilePath = join(sourceDirectory, 'font/sessions.json');
 		const profile = JSON.parse(await readFile(profilePath, 'utf8'));
 		for (const field of ['outlinedFills', 'outlineShapes', 'omitShapes', 'insetStrokes', 'sourceWidths', 'strokeWidths']) {
 			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.has(name)));
 		}
-		const opticalSizes: Record<string, { aliases?: Record<string, string>; centerlines?: Record<string, string>; }> = profile.opticalSizes;
+		const opticalSizes: Record<string, { aliases?: Record<string, string>; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
 		for (const optical of Object.values(opticalSizes)) {
 			optical.aliases = Object.fromEntries(Object.entries(optical.aliases ?? {}).filter(([name, target]) => names.has(name) && names.has(target)));
+			optical.filledPaths = Object.fromEntries(Object.entries(optical.filledPaths ?? {}).filter(([name]) => names.has(name)));
 			optical.centerlines = Object.fromEntries(Object.entries(optical.centerlines ?? {}).filter(([name]) => names.has(name)));
 		}
 		await writeFile(profilePath, JSON.stringify(profile));
@@ -75,7 +75,7 @@ test('all resource plugins remove subscriptions and cancel pending generation on
 	const plugins = [
 		{ create: localizationPlugin, path: join(repository, 'src/ash/feature.ts') },
 		{ create: browserExtensionsPlugin, path: join(browserExtensionRoots[0]!, 'package.json') },
-		{ create: productIconsPlugin, path: join(repository, 'resources/icons/close.svg') },
+		{ create: productIconsPlugin, path: join(repository, 'resources/icons/16/close.svg') },
 	];
 	for (const { create, path } of plugins) {
 		for (const middleware of [false, true]) {
@@ -154,7 +154,7 @@ test('failed resource preparation during a Vite restart keeps HTTP available and
 	await server.listen();
 	const httpServer = server.httpServer!;
 	const failed = once(events, 'failure');
-	const broken = join(fixture.sourceDirectory, 'broken.svg');
+	const broken = join(fixture.sourceDirectory, '16/ellipsis.svg');
 	await writeFile(broken, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="url(#gradient)" d="M2 2H14V14H2Z"/></svg>');
 	server.watcher.emit('all', 'change', broken);
 	assert.match(String((await failed)[0]), /gradients|external resources/);
@@ -220,7 +220,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	await server.listen();
 	// Initial discovery ignores existing files; wait for the source subscription
 	// before importing SVGs, even if the watcher's ready event already fired.
-	const subscribed = () => ['add.svg', 'code.svg', 'projects.svg', 'clockface.svg'].every(name => server.watcher.getWatched()[fixture.sourceDirectory]?.includes(name));
+	const subscribed = () => ['add.svg', 'code.svg', 'projects.svg', 'clockface.svg'].every(name => server.watcher.getWatched()[join(fixture.sourceDirectory, '16')]?.includes(name));
 	const watchDeadline = Date.now() + 10_000;
 	while (!subscribed() && Date.now() < watchDeadline) await delay(20);
 	assert.ok(subscribed(), 'The SVG source directory must be watched before imports');
@@ -232,17 +232,20 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 		...['lxicon.woff2', 'lxicon-variable.woff2'].map(name => join(fixture.fontDirectory, name)),
 	];
 	const contents = () => Promise.all(paths.map(path => readFile(path)));
-	const first = join(fixture.sourceDirectory, 'watch-first.svg');
-	const second = join(fixture.sourceDirectory, 'watch-second.svg');
+	const first = join(fixture.sourceDirectory, '16/watch-first.svg');
+	const second = join(fixture.sourceDirectory, '16/watch-second.svg');
 	const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="#000" d="M2 2H14V14H2Z"/></svg>';
 	const imported = nextReload();
-	await Promise.all([writeFile(first, svg), writeFile(second, svg.replace('fill="none"', 'fill="#e53c43"'))]);
+	const agentFirst = join(fixture.sourceDirectory, '18/watch-first.svg');
+	const agentSecond = join(fixture.sourceDirectory, '18/watch-second.svg');
+	const colored = svg.replace('fill="none"', 'fill="#e53c43"');
+	await Promise.all([writeFile(first, svg), writeFile(second, colored), writeFile(agentFirst, svg), writeFile(agentSecond, colored)]);
 	assert.deepEqual((await imported)[0], { type: 'full-reload' });
 	const manifest = JSON.parse(await readFile(paths[1]!, 'utf8'));
 	for (const [id, codepoint] of Object.entries(original.codepoints)) assert.equal(manifest.codepoints[id], codepoint);
 	assert.equal(parseInt(manifest.codepoints['watch-first'], 16), Math.max(...Object.values(original.codepoints).map(value => parseInt(String(value), 16))) + 1);
 	assert.equal(parseInt(manifest.codepoints['watch-second'], 16), parseInt(manifest.codepoints['watch-first'], 16) + 1);
-	assert.equal(manifest.color['watch-second'], 'Source solid colors or opacity');
+	assert.equal(manifest.color['16']['watch-second'], 'Source solid colors or opacity');
 	assert.match(await readFile(fixture.outputFile, 'utf8'), /watchFirst: registerLxicon\("watch-first", 0x[\da-f]+\)/);
 	const python = join(repository, '.build/product-icon-font/venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
 	const { stdout } = await execute(python, [
@@ -265,12 +268,12 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	const after = await contents();
 	assert.deepEqual(after[0], before[0], 'an outline-only edit keeps the catalog');
 	assert.notDeepEqual(after[3], before[3], 'the IDE face must rebuild even when the catalog stays unchanged');
-	assert.notDeepEqual(after[4], before[4], 'the Sessions face must rebuild as well');
+	assert.deepEqual(after[4], before[4], 'IDE edits must preserve the Sessions face');
 	const modified = await Promise.all(paths.map(async path => (await stat(path)).mtimeMs));
 	await plugin.config();
 	assert.deepEqual(await Promise.all(paths.map(async path => (await stat(path)).mtimeMs)), modified, 'a no-op build must not rewrite watched outputs');
 
-	const broken = join(fixture.sourceDirectory, 'watch-broken.svg');
+	const broken = agentFirst;
 	const failed = once(events, 'failure');
 	await writeFile(broken, svg.replace('fill="none"', 'fill="url(#gradient)"'));
 	assert.match(String((await failed)[0]), /gradients|external resources/);
@@ -278,19 +281,20 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.equal(reloads.length, 2, 'failed conversion must not refresh the renderer');
 
 	const recovered = nextReload();
-	await unlink(broken);
-	await unlink(second);
+	await Promise.all([writeFile(broken, svg), unlink(second), unlink(agentSecond)]);
 	await recovered;
 	assert.doesNotMatch(await readFile(fixture.outputFile, 'utf8'), /watchSecond/);
 	assert.equal(JSON.parse(await readFile(paths[1]!, 'utf8')).codepoints['watch-second'], manifest.codepoints['watch-second'], 'removed codepoints stay reserved');
 	assert.equal(reloads.length, 3);
 
 	const shared = await contents();
-	const override = join(fixture.sourceDirectory, 'sessions/ellipsis.svg');
+	const override = join(fixture.sourceDirectory, '18/ellipsis.svg');
 	const redrawn = nextReload();
 	await writeFile(override, svg);
 	await redrawn;
 	const updated = await contents();
-	assert.deepEqual(updated.slice(0, 4), shared.slice(0, 4), 'Sessions artwork preserves the catalog and IDE font');
+	assert.deepEqual(updated[0], shared[0]);
+	assert.deepEqual(updated[3], shared[3], 'Sessions artwork preserves the IDE font');
+	assert.notDeepEqual(updated[1], shared[1], 'the source fingerprints include Sessions artwork');
 	assert.notDeepEqual(updated[4], shared[4], 'Sessions artwork must rebuild the window font');
 });

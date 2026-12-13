@@ -132,7 +132,8 @@ class SvgFontTests(unittest.TestCase):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("{}")
-        artwork = source / "sample.svg"
+        (source / "18").mkdir()
+        artwork = source / "18/sample.svg"
         artwork.write_text("old")
         args = SimpleNamespace(source_directory=source, font_directory=self.root / "fonts",
                                typescript_file=self.root / "catalog.ts", out=self.root / "build")
@@ -140,7 +141,7 @@ class SvgFontTests(unittest.TestCase):
         conversions = []
 
         def convert(staged_source, media, typescript, _out):
-            content = (staged_source / "sample.svg").read_text()
+            content = (staged_source / "18/sample.svg").read_text()
             conversions.append(content)
             self.assertFalse(args.typescript_file.exists(), "the superseded result must never be published")
             media.mkdir()
@@ -188,7 +189,7 @@ class SvgFontTests(unittest.TestCase):
         ))
 
     def test_artifacts_font_preserves_both_card_outlines(self):
-        source = ROOT / "resources/icons/artifacts.svg"
+        source = ROOT / "resources/icons/16/artifacts.svg"
         profile = json.loads((ROOT / "resources/icons/font/sessions.json").read_text())
         # Sample the hollow centers and the straight edges of the front and back cards.
         self.assert_card_outlines(source, profile, (
@@ -304,7 +305,7 @@ class SvgFontTests(unittest.TestCase):
         manifest = self.manifest([{"id": "ring", "unicode": "E001", "source": source.name}])
         ide = build(manifest, self.root / "ide")
         sessions = self.sessions(source, {})
-        expected = math.pi * ((5 + 1.25 / 2) ** 2 - (5 - 1.25 / 2) ** 2)
+        expected = 2 * math.pi * 5 * (1.25 * 16 / 18)
         self.assertAlmostEqual(self.glyph_area(sessions, "ring"), expected, delta=0.4)
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual(build(manifest, self.root / "ide-again")["woff2Sha256"], ide["woff2Sha256"])
@@ -327,8 +328,10 @@ class SvgFontTests(unittest.TestCase):
     def test_sessions_offsets_filled_outline_but_keeps_solid_dot(self):
         source = self.svg('<path fill-rule="evenodd" d="M2 2H14V14H2Z M3 3H13V13H3Z"/><circle cx="8" cy="8" r="1"/>', "mixed")
         report = self.sessions(source, {"outlinedFills": {"mixed": [0]}})
-        # A 1px filled ring grows by 0.125px on each side. The solid dot is unchanged.
-        expected = 12.25 ** 2 - 9.75 ** 2 + math.pi
+        # The 16-unit source is rendered at 18px. Only the ring compensates for scale.
+        half_offset = (1.25 * 16 / 18 - 1) / 2
+        delta = 2 * round(half_offset * UPM / 16) * 16 / UPM
+        expected = (12 + delta) ** 2 - (10 - delta) ** 2 + math.pi
         self.assertAlmostEqual(self.glyph_area(report, "mixed"), expected, delta=0.1)
 
     def test_sessions_uses_a_fixed_css_stroke_across_optical_sizes(self):
@@ -351,14 +354,28 @@ class SvgFontTests(unittest.TestCase):
                     def glyph(name):
                         return instance["glyf"][substitutions.get(name, name)]
 
+                    if size in (16, 18):
+                        name = "verified-filled"
+                        expected = name if size == 18 else f"{name}.size16"
+                        self.assertEqual(substitutions.get(name, name), expected)
+                        # Sample across the rising arm of the knockout check. Scaling
+                        # the 16px drawing to 18px would widen the hole to 1.41px.
+                        glyphs = instance.getGlyphSet()
+                        x, y = (9, 8.25) if size == 16 else (10, 9.45)
+                        for distance in (-0.67, -0.58, 0, 0.58, 0.67):
+                            point = (x * UPM / size, (size - y - distance * math.sqrt(2)) * UPM / size)
+                            pen = PointInsidePen(glyphs, point)
+                            glyphs[expected].draw(pen)
+                            self.assertEqual(pen.getResult(), abs(distance) > 1.25 / 2)
+
                     # The briefcase sides and the clock circle span 13/16 em
                     # between centerlines. Their outside width adds one stroke.
                     for name in ("briefcase", "clockface"):
                         outline = glyph(name)
                         width = (outline.xMax - outline.xMin) * size / UPM
                         self.assertAlmostEqual(width - 13 * size / 16, 1.25, delta=1.5 * size / UPM, msg=name)
-                    # The plus uses custom centerlines at 12 and 18px.
-                    span = {12: 8, 18: 14}.get(size, 12 * size / 16)
+                    # The 18px plus has a 14px span, with dedicated 12px and 16px centerlines.
+                    span = {12: 8, 16: 12}.get(size, 14 * size / 18)
                     self.assertAlmostEqual((glyph("add").xMax - glyph("add").xMin) * size / UPM - span,
                                            1.25, delta=1.5 * size / UPM)
                     for name in ("add", "code", "projects", "clockface"):
@@ -406,7 +423,7 @@ class SvgFontTests(unittest.TestCase):
             sessions_names = set(sessions.getBestCmap().values())
             optical_names = {name for name in sessions.getGlyphOrder() if ".size" in name and ".paint" not in name}
             self.assertTrue(sessions_names | optical_names <= paints.keys())
-            for name in ("add", "add.size12", "add.size18", "briefcase.size24", "chevron-down-compact.size12"):
+            for name in ("add", "add.size12", "add.size16", "briefcase.size24", "chevron-down-compact.size12"):
                 with self.subTest(glyph=name):
                     paint = paints[name]
                     self.assertEqual(paint.Format, otTables.PaintFormat.PaintGlyph)
@@ -445,7 +462,7 @@ class SvgFontTests(unittest.TestCase):
     def test_sessions_can_use_outlines_in_place_of_solid_ui_shapes(self):
         source = self.svg('<circle cx="8" cy="8" r="5"/><path fill="#000" d="M1 1H2V2H1Z"/>', "solid")
         report = self.sessions(source, {"outlineShapes": {"solid": [0]}, "omitShapes": {"solid": [1]}})
-        expected = math.pi * ((5 + 1.25 / 2) ** 2 - (5 - 1.25 / 2) ** 2)
+        expected = 2 * math.pi * 5 * (1.25 * 16 / 18)
         self.assertAlmostEqual(self.glyph_area(report, "solid"), expected, delta=0.4)
 
 

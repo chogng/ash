@@ -51,7 +51,7 @@ test('plugin skills keep disabled entries, isolate sources and open the exact se
 		try {
 			await view.refresh();
 			assert.equal(panel.querySelectorAll('button:not([tabindex="-1"])').length, 1);
-			assert.equal(panel.querySelector('.ash-customize-row-metadata')?.textContent, 'Disabled');
+			assert.equal(panel.querySelector('.ash-customize-row-metadata'), null);
 			panel.querySelector<HTMLButtonElement>('[role="toolbar"] button')!.click();
 			assert.deepEqual(opened, { kind: 'skill', name: 'review', source, sessionId: 'active' });
 		} finally {

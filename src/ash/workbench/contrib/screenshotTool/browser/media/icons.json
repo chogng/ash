@@ -4,77 +4,77 @@
     {
       "id": "select",
       "unicode": "E04B",
-      "source": "../../../../../../../resources/icons/cursor.svg"
+      "source": "../../../../../../../resources/icons/16/cursor.svg"
     },
     {
       "id": "rectangle",
       "unicode": "E0F0",
-      "source": "../../../../../../../resources/icons/square.svg"
+      "source": "../../../../../../../resources/icons/16/square.svg"
     },
     {
       "id": "arrow",
       "unicode": "E011",
-      "source": "../../../../../../../resources/icons/arrow-right.svg"
+      "source": "../../../../../../../resources/icons/16/arrow-right.svg"
     },
     {
       "id": "pen",
       "unicode": "E0CC",
-      "source": "../../../../../../../resources/icons/pen.svg"
+      "source": "../../../../../../../resources/icons/16/pen.svg"
     },
     {
       "id": "text",
       "unicode": "E103",
-      "source": "../../../../../../../resources/icons/text-2.svg"
+      "source": "../../../../../../../resources/icons/16/text-2.svg"
     },
     {
       "id": "mosaic",
       "unicode": "E0A3",
-      "source": "../../../../../../../resources/icons/layout.svg"
+      "source": "../../../../../../../resources/icons/16/layout.svg"
     },
     {
       "id": "undo",
       "unicode": "E058",
-      "source": "../../../../../../../resources/icons/discard.svg"
+      "source": "../../../../../../../resources/icons/16/discard.svg"
     },
     {
       "id": "coordinates",
       "unicode": "E079",
-      "source": "../../../../../../../resources/icons/frame.svg"
+      "source": "../../../../../../../resources/icons/16/frame.svg"
     },
     {
       "id": "help",
       "unicode": "E0D4",
-      "source": "../../../../../../../resources/icons/question.svg"
+      "source": "../../../../../../../resources/icons/16/question.svg"
     },
     {
       "id": "retake",
       "unicode": "E0D9",
-      "source": "../../../../../../../resources/icons/refresh.svg"
+      "source": "../../../../../../../resources/icons/16/refresh.svg"
     },
     {
       "id": "cancel",
       "unicode": "E039",
-      "source": "../../../../../../../resources/icons/close.svg"
+      "source": "../../../../../../../resources/icons/16/close.svg"
     },
     {
       "id": "save",
       "unicode": "E0E2",
-      "source": "../../../../../../../resources/icons/save.svg"
+      "source": "../../../../../../../resources/icons/16/save.svg"
     },
     {
       "id": "copy",
       "unicode": "E042",
-      "source": "../../../../../../../resources/icons/copy.svg"
+      "source": "../../../../../../../resources/icons/16/copy.svg"
     },
     {
       "id": "attach",
       "unicode": "E02A",
-      "source": "../../../../../../../resources/icons/chat.svg"
+      "source": "../../../../../../../resources/icons/16/chat.svg"
     },
     {
       "id": "entire",
       "unicode": "E0E3",
-      "source": "../../../../../../../resources/icons/screen-full.svg"
+      "source": "../../../../../../../resources/icons/16/screen-full.svg"
     }
   ]
 }

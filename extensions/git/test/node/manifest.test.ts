@@ -16,7 +16,7 @@ test('Git SCM title contributions use compact product icons and the public histo
 			assert.ok(command, item.command);
 			const icon = (command as { icon?: string; }).icon;
 			assert.match(icon ?? '', /^\$\([a-z-]+\)$/u, `${item.command} has a product icon`);
-			assert.ok(existsSync(resolve('resources/icons', `${icon!.slice(2, -1)}.svg`)), `${item.command} icon exists`);
+			assert.ok(existsSync(resolve('resources/icons/16', `${icon!.slice(2, -1)}.svg`)), `${item.command} icon exists`);
 		}
 	}
 });

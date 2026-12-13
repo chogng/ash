@@ -22,7 +22,7 @@
 	align-items: center;
 	justify-content: center;
 	font-family: var(--ash-icon-font-family, "Ash UI Icons");
-	font-size: var(--ash-lxiconFontSize, 16px);
+	font-size: var(--ash-icon-font-size, var(--ash-lxiconFontSize, 16px));
 	font-weight: var(--ash-icon-font-weight, 400);
 	font-style: var(--ash-icon-font-style, normal);
 	font-synthesis: none;

@@ -1,5 +1,6 @@
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { observeIntersection } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -12,6 +13,7 @@ import { localize } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 
+import type { AshVerification } from './extensionReleaseFacts.js';
 import { setRegistryIcon } from './registryIcon.js';
 import './media/customizationListWidget.css';
 
@@ -22,6 +24,7 @@ interface CustomizationListItem {
 	readonly name: string;
 	readonly description: string;
 	readonly metadata?: string;
+	readonly verified?: AshVerification;
 	readonly open: () => void;
 	readonly action?: {
 		readonly id: string;
@@ -107,7 +110,28 @@ export class CustomizationListWidget extends Disposable {
 				content: element.scrollWidth > element.clientWidth ? value : '',
 			})));
 		};
-		line(content, 'ash-customize-row-name', item.name);
+		const title = h(doc, 'span', { className: 'ash-customize-row-title' });
+		content.append(title);
+		line(title, 'ash-customize-row-name', item.name);
+		const showVerified = () => {
+			const label = localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified');
+			const badge = appendIcon(Lxicon.verifiedFilled, title);
+			badge.classList.add('ash-customize-row-verified');
+			resources.add(getHoverDelegate().setupDelayedHover(badge, { content: label }));
+			main.setAttribute('aria-description', [description, label].filter(Boolean).join(' · '));
+		};
+		const verification = item.verified;
+		if (verification === true) {
+			showVerified();
+		} else if (verification) {
+			const observer = resources.add(observeIntersection(main, entry => {
+				if (!entry.isIntersecting || token.isCancellationRequested) { return; }
+				observer.dispose();
+				void verification().then(verified => {
+					if (verified && !token.isCancellationRequested) { showVerified(); }
+				}, () => { /* An unavailable release has no verified attribution. */ });
+			}));
+		}
 		if (item.description) { line(content, 'ash-customize-row-description', item.description); }
 		if (item.metadata) { line(main, 'ash-customize-row-metadata', item.metadata); }
 		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, { ariaLabel: item.name }));

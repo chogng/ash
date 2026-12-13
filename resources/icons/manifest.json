@@ -1,1899 +1,3036 @@
 {
-  "version": 1,
+  "version": 2,
   "icons": [
     {
       "id": "account",
-      "file": "account.svg",
+      "files": {
+        "16": "16/account.svg",
+        "18": "18/account.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "add",
-      "file": "add.svg",
+      "files": {
+        "16": "16/add.svg",
+        "18": "18/add.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "add-small",
-      "file": "add-small.svg",
+      "files": {
+        "16": "16/add-small.svg",
+        "18": "18/add-small.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "align-center",
-      "file": "align-center.svg",
+      "files": {
+        "16": "16/align-center.svg",
+        "18": "18/align-center.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "align-justified",
-      "file": "align-justified.svg",
+      "files": {
+        "16": "16/align-justified.svg",
+        "18": "18/align-justified.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "align-left",
-      "file": "align-left.svg",
+      "files": {
+        "16": "16/align-left.svg",
+        "18": "18/align-left.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "align-right",
-      "file": "align-right.svg",
+      "files": {
+        "16": "16/align-right.svg",
+        "18": "18/align-right.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "appearance",
-      "file": "appearance.svg",
+      "files": {
+        "16": "16/appearance.svg",
+        "18": "18/appearance.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "archive",
-      "file": "archive.svg",
+      "files": {
+        "16": "16/archive.svg",
+        "18": "18/archive.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-down",
-      "file": "arrow-down.svg",
+      "files": {
+        "16": "16/arrow-down.svg",
+        "18": "18/arrow-down.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-left",
-      "file": "arrow-left.svg",
+      "files": {
+        "16": "16/arrow-left.svg",
+        "18": "18/arrow-left.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-right",
-      "file": "arrow-right.svg",
+      "files": {
+        "16": "16/arrow-right.svg",
+        "18": "18/arrow-right.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-swap",
-      "file": "arrow-swap.svg",
+      "files": {
+        "16": "16/arrow-swap.svg",
+        "18": "18/arrow-swap.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-up",
-      "file": "arrow-up.svg",
+      "files": {
+        "16": "16/arrow-up.svg",
+        "18": "18/arrow-up.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "arrow-up-right",
-      "file": "arrow-up-right.svg",
+      "files": {
+        "16": "16/arrow-up-right.svg",
+        "18": "18/arrow-up-right.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "artifacts",
-      "file": "artifacts.svg",
+      "files": {
+        "16": "16/artifacts.svg",
+        "18": "18/artifacts.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "artifacts-filled",
-      "file": "artifacts-filled.svg",
+      "files": {
+        "16": "16/artifacts-filled.svg",
+        "18": "18/artifacts-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "ash-mark",
-      "file": "ash-mark.svg",
+      "files": {
+        "16": "16/ash-mark.svg",
+        "18": "18/ash-mark.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "ask",
-      "file": "ask.svg",
+      "files": {
+        "16": "16/ask.svg",
+        "18": "18/ask.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "ask-permission",
-      "file": "ask-permission.svg",
+      "files": {
+        "16": "16/ask-permission.svg",
+        "18": "18/ask-permission.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "beaker",
-      "file": "beaker.svg",
+      "files": {
+        "16": "16/beaker.svg",
+        "18": "18/beaker.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bell",
-      "file": "bell.svg",
+      "files": {
+        "16": "16/bell.svg",
+        "18": "18/bell.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bell-dot",
-      "file": "bell-dot.svg",
+      "files": {
+        "16": "16/bell-dot.svg",
+        "18": "18/bell-dot.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bell-slash",
-      "file": "bell-slash.svg",
+      "files": {
+        "16": "16/bell-slash.svg",
+        "18": "18/bell-slash.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bell-slash-dot",
-      "file": "bell-slash-dot.svg",
+      "files": {
+        "16": "16/bell-slash-dot.svg",
+        "18": "18/bell-slash-dot.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bold",
-      "file": "bold.svg",
+      "files": {
+        "16": "16/bold.svg",
+        "18": "18/bold.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "book",
-      "file": "book.svg",
+      "files": {
+        "16": "16/book.svg",
+        "18": "18/book.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "books",
-      "file": "books.svg",
+      "files": {
+        "16": "16/books.svg",
+        "18": "18/books.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bot",
-      "file": "bot.svg",
+      "files": {
+        "16": "16/bot.svg",
+        "18": "18/bot.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bracket",
-      "file": "bracket.svg",
+      "files": {
+        "16": "16/bracket.svg",
+        "18": "18/bracket.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "brain",
-      "file": "brain.svg",
+      "files": {
+        "16": "16/brain.svg",
+        "18": "18/brain.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "briefcase",
-      "file": "briefcase.svg",
+      "files": {
+        "16": "16/briefcase.svg",
+        "18": "18/briefcase.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "briefcase-filled",
-      "file": "briefcase-filled.svg",
+      "files": {
+        "16": "16/briefcase-filled.svg",
+        "18": "18/briefcase-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "browser-explore",
-      "file": "browser-explore.svg",
+      "files": {
+        "16": "16/browser-explore.svg",
+        "18": "18/browser-explore.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "browser-link",
-      "file": "browser-link.svg",
+      "files": {
+        "16": "16/browser-link.svg",
+        "18": "18/browser-link.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "bug",
-      "file": "bug.svg",
+      "files": {
+        "16": "16/bug.svg",
+        "18": "18/bug.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "calendar",
-      "file": "calendar.svg",
+      "files": {
+        "16": "16/calendar.svg",
+        "18": "18/calendar.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "case-sensitive",
-      "file": "case-sensitive.svg",
+      "files": {
+        "16": "16/case-sensitive.svg",
+        "18": "18/case-sensitive.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chart",
-      "file": "chart.svg",
+      "files": {
+        "16": "16/chart.svg",
+        "18": "18/chart.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat",
-      "file": "chat.svg",
+      "files": {
+        "16": "16/chat.svg",
+        "18": "18/chat.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-2",
-      "file": "chat-2.svg",
+      "files": {
+        "16": "16/chat-2.svg",
+        "18": "18/chat-2.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-2-filled",
-      "file": "chat-2-filled.svg",
+      "files": {
+        "16": "16/chat-2-filled.svg",
+        "18": "18/chat-2-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-3",
-      "file": "chat-3.svg",
+      "files": {
+        "16": "16/chat-3.svg",
+        "18": "18/chat-3.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-3-filled",
-      "file": "chat-3-filled.svg",
+      "files": {
+        "16": "16/chat-3-filled.svg",
+        "18": "18/chat-3-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-filled",
-      "file": "chat-filled.svg",
+      "files": {
+        "16": "16/chat-filled.svg",
+        "18": "18/chat-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chat-session",
-      "file": "chat-session.svg",
+      "files": {
+        "16": "16/chat-session.svg",
+        "18": "18/chat-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "check",
-      "file": "check.svg",
+      "files": {
+        "16": "16/check.svg",
+        "18": "18/check.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-down",
-      "file": "chevron-down.svg",
+      "files": {
+        "16": "16/chevron-down.svg",
+        "18": "18/chevron-down.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-down-compact",
-      "file": "chevron-down-compact.svg",
+      "files": {
+        "16": "16/chevron-down-compact.svg",
+        "18": "18/chevron-down-compact.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-left",
-      "file": "chevron-left.svg",
+      "files": {
+        "16": "16/chevron-left.svg",
+        "18": "18/chevron-left.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-left-compact",
-      "file": "chevron-left-compact.svg",
+      "files": {
+        "16": "16/chevron-left-compact.svg",
+        "18": "18/chevron-left-compact.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-right",
-      "file": "chevron-right.svg",
+      "files": {
+        "16": "16/chevron-right.svg",
+        "18": "18/chevron-right.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-right-compact",
-      "file": "chevron-right-compact.svg",
+      "files": {
+        "16": "16/chevron-right-compact.svg",
+        "18": "18/chevron-right-compact.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "chevron-up",
-      "file": "chevron-up.svg",
+      "files": {
+        "16": "16/chevron-up.svg",
+        "18": "18/chevron-up.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle",
-      "file": "circle.svg",
+      "files": {
+        "16": "16/circle.svg",
+        "18": "18/circle.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle-filled",
-      "file": "circle-filled.svg",
+      "files": {
+        "16": "16/circle-filled.svg",
+        "18": "18/circle-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle-large",
-      "file": "circle-large.svg",
+      "files": {
+        "16": "16/circle-large.svg",
+        "18": "18/circle-large.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle-large-filled",
-      "file": "circle-large-filled.svg",
+      "files": {
+        "16": "16/circle-large-filled.svg",
+        "18": "18/circle-large-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle-small",
-      "file": "circle-small.svg",
+      "files": {
+        "16": "16/circle-small.svg",
+        "18": "18/circle-small.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "circle-small-filled",
-      "file": "circle-small-filled.svg",
+      "files": {
+        "16": "16/circle-small-filled.svg",
+        "18": "18/circle-small-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "claude",
-      "file": "claude.svg",
+      "files": {
+        "16": "16/claude.svg",
+        "18": "18/claude.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "clear-all",
-      "file": "clear-all.svg",
+      "files": {
+        "16": "16/clear-all.svg",
+        "18": "18/clear-all.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "clockface",
-      "file": "clockface.svg",
+      "files": {
+        "16": "16/clockface.svg",
+        "18": "18/clockface.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "clockface-filled",
-      "file": "clockface-filled.svg",
+      "files": {
+        "16": "16/clockface-filled.svg",
+        "18": "18/clockface-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "close",
-      "file": "close.svg",
+      "files": {
+        "16": "16/close.svg",
+        "18": "18/close.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "cloud",
-      "file": "cloud.svg",
+      "files": {
+        "16": "16/cloud.svg",
+        "18": "18/cloud.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "code",
-      "file": "code.svg",
+      "files": {
+        "16": "16/code.svg",
+        "18": "18/code.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "code-review",
-      "file": "code-review.svg",
+      "files": {
+        "16": "16/code-review.svg",
+        "18": "18/code-review.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "collab",
-      "file": "collab.svg",
+      "files": {
+        "16": "16/collab.svg",
+        "18": "18/collab.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "collab-filled",
-      "file": "collab-filled.svg",
+      "files": {
+        "16": "16/collab-filled.svg",
+        "18": "18/collab-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "collapse-all",
-      "file": "collapse-all.svg",
+      "files": {
+        "16": "16/collapse-all.svg",
+        "18": "18/collapse-all.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "command",
-      "file": "command.svg",
+      "files": {
+        "16": "16/command.svg",
+        "18": "18/command.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "comment",
-      "file": "comment.svg",
+      "files": {
+        "16": "16/comment.svg",
+        "18": "18/comment.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "comment-discussion",
-      "file": "comment-discussion.svg",
+      "files": {
+        "16": "16/comment-discussion.svg",
+        "18": "18/comment-discussion.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "comment-session",
-      "file": "comment-session.svg",
+      "files": {
+        "16": "16/comment-session.svg",
+        "18": "18/comment-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "comment-session-filled",
-      "file": "comment-session-filled.svg",
+      "files": {
+        "16": "16/comment-session-filled.svg",
+        "18": "18/comment-session-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "community",
-      "file": "community.svg",
+      "files": {
+        "16": "16/community.svg",
+        "18": "18/community.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "connectors",
-      "file": "connectors.svg",
+      "files": {
+        "16": "16/connectors.svg",
+        "18": "18/connectors.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "copy",
-      "file": "copy.svg",
+      "files": {
+        "16": "16/copy.svg",
+        "18": "18/copy.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "copy-code",
-      "file": "copy-code.svg",
+      "files": {
+        "16": "16/copy-code.svg",
+        "18": "18/copy-code.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "cowork",
-      "file": "cowork.svg",
+      "files": {
+        "16": "16/cowork.svg",
+        "18": "18/cowork.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "csv",
-      "file": "csv.svg",
+      "files": {
+        "16": "16/csv.svg",
+        "18": "18/csv.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "csv-filled",
-      "file": "csv-filled.svg",
+      "files": {
+        "16": "16/csv-filled.svg",
+        "18": "18/csv-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "csv-green",
-      "file": "csv-green.svg",
+      "files": {
+        "16": "16/csv-green.svg",
+        "18": "18/csv-green.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "csv-letter",
-      "file": "csv-letter.svg",
+      "files": {
+        "16": "16/csv-letter.svg",
+        "18": "18/csv-letter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "csv-letter-filled",
-      "file": "csv-letter-filled.svg",
+      "files": {
+        "16": "16/csv-letter-filled.svg",
+        "18": "18/csv-letter-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "cursor",
-      "file": "cursor.svg",
+      "files": {
+        "16": "16/cursor.svg",
+        "18": "18/cursor.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "cursor-2",
-      "file": "cursor-2.svg",
+      "files": {
+        "16": "16/cursor-2.svg",
+        "18": "18/cursor-2.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "cursor-filled",
-      "file": "cursor-filled.svg",
+      "files": {
+        "16": "16/cursor-filled.svg",
+        "18": "18/cursor-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "dashboard",
-      "file": "dashboard.svg",
+      "files": {
+        "16": "16/dashboard.svg",
+        "18": "18/dashboard.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "data",
-      "file": "data.svg",
+      "files": {
+        "16": "16/data.svg",
+        "18": "18/data.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "database",
-      "file": "database.svg",
+      "files": {
+        "16": "16/database.svg",
+        "18": "18/database.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "database-flat",
-      "file": "database-flat.svg",
+      "files": {
+        "16": "16/database-flat.svg",
+        "18": "18/database-flat.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "debug",
-      "file": "debug.svg",
+      "files": {
+        "16": "16/debug.svg",
+        "18": "18/debug.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "debug-alt",
-      "file": "debug-alt.svg",
+      "files": {
+        "16": "16/debug-alt.svg",
+        "18": "18/debug-alt.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "debug-disconnect",
-      "file": "debug-disconnect.svg",
+      "files": {
+        "16": "16/debug-disconnect.svg",
+        "18": "18/debug-disconnect.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "debug-pause",
-      "file": "debug-pause.svg",
+      "files": {
+        "16": "16/debug-pause.svg",
+        "18": "18/debug-pause.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "debug-start",
-      "file": "debug-start.svg",
+      "files": {
+        "16": "16/debug-start.svg",
+        "18": "18/debug-start.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "deepseek",
-      "file": "deepseek.svg",
+      "files": {
+        "16": "16/deepseek.svg",
+        "18": "18/deepseek.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "design",
-      "file": "design.svg",
+      "files": {
+        "16": "16/design.svg",
+        "18": "18/design.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "desktop",
-      "file": "desktop.svg",
+      "files": {
+        "16": "16/desktop.svg",
+        "18": "18/desktop.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "device-mobile",
-      "file": "device-mobile.svg",
+      "files": {
+        "16": "16/device-mobile.svg",
+        "18": "18/device-mobile.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diagnostics",
-      "file": "diagnostics.svg",
+      "files": {
+        "16": "16/diagnostics.svg",
+        "18": "18/diagnostics.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-added",
-      "file": "diff-added.svg",
+      "files": {
+        "16": "16/diff-added.svg",
+        "18": "18/diff-added.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-changes",
-      "file": "diff-changes.svg",
+      "files": {
+        "16": "16/diff-changes.svg",
+        "18": "18/diff-changes.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-line-add",
-      "file": "diff-line-add.svg",
+      "files": {
+        "16": "16/diff-line-add.svg",
+        "18": "18/diff-line-add.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-line-delete",
-      "file": "diff-line-delete.svg",
+      "files": {
+        "16": "16/diff-line-delete.svg",
+        "18": "18/diff-line-delete.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-multiple-1",
-      "file": "diff-multiple-1.svg",
+      "files": {
+        "16": "16/diff-multiple-1.svg",
+        "18": "18/diff-multiple-1.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "diff-multiple-2",
-      "file": "diff-multiple-2.svg",
+      "files": {
+        "16": "16/diff-multiple-2.svg",
+        "18": "18/diff-multiple-2.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "discard",
-      "file": "discard.svg",
+      "files": {
+        "16": "16/discard.svg",
+        "18": "18/discard.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "discard-alt",
-      "file": "discard-alt.svg",
+      "files": {
+        "16": "16/discard-alt.svg",
+        "18": "18/discard-alt.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "docs",
-      "file": "docs.svg",
+      "files": {
+        "16": "16/docs.svg",
+        "18": "18/docs.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "docx",
-      "file": "docx.svg",
+      "files": {
+        "16": "16/docx.svg",
+        "18": "18/docx.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "docx-blue",
-      "file": "docx-blue.svg",
+      "files": {
+        "16": "16/docx-blue.svg",
+        "18": "18/docx-blue.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "docx-filled",
-      "file": "docx-filled.svg",
+      "files": {
+        "16": "16/docx-filled.svg",
+        "18": "18/docx-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "download",
-      "file": "download.svg",
+      "files": {
+        "16": "16/download.svg",
+        "18": "18/download.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "download-box",
-      "file": "download-box.svg",
+      "files": {
+        "16": "16/download-box.svg",
+        "18": "18/download-box.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "download-file",
-      "file": "download-file.svg",
+      "files": {
+        "16": "16/download-file.svg",
+        "18": "18/download-file.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "download-tray",
-      "file": "download-tray.svg",
+      "files": {
+        "16": "16/download-tray.svg",
+        "18": "18/download-tray.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "dropdown",
-      "file": "dropdown.svg",
+      "files": {
+        "16": "16/dropdown.svg",
+        "18": "18/dropdown.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "edit",
-      "file": "edit.svg",
+      "files": {
+        "16": "16/edit.svg",
+        "18": "18/edit.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "edit-line",
-      "file": "edit-line.svg",
+      "files": {
+        "16": "16/edit-line.svg",
+        "18": "18/edit-line.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "edit-squiggle",
-      "file": "edit-squiggle.svg",
+      "files": {
+        "16": "16/edit-squiggle.svg",
+        "18": "18/edit-squiggle.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "edit-write",
-      "file": "edit-write.svg",
+      "files": {
+        "16": "16/edit-write.svg",
+        "18": "18/edit-write.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "ellipsis",
-      "file": "ellipsis.svg",
+      "files": {
+        "16": "16/ellipsis.svg",
+        "18": "18/ellipsis.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "enter",
-      "file": "enter.svg",
+      "files": {
+        "16": "16/enter.svg",
+        "18": "18/enter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "eraser",
-      "file": "eraser.svg",
+      "files": {
+        "16": "16/eraser.svg",
+        "18": "18/eraser.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "error",
-      "file": "error.svg",
+      "files": {
+        "16": "16/error.svg",
+        "18": "18/error.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "error-small",
-      "file": "error-small.svg",
+      "files": {
+        "16": "16/error-small.svg",
+        "18": "18/error-small.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "export",
-      "file": "export.svg",
+      "files": {
+        "16": "16/export.svg",
+        "18": "18/export.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "export-tray",
-      "file": "export-tray.svg",
+      "files": {
+        "16": "16/export-tray.svg",
+        "18": "18/export-tray.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "extensions",
-      "file": "extensions.svg",
+      "files": {
+        "16": "16/extensions.svg",
+        "18": "18/extensions.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "eye",
-      "file": "eye.svg",
+      "files": {
+        "16": "16/eye.svg",
+        "18": "18/eye.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "eye-filled",
-      "file": "eye-filled.svg",
+      "files": {
+        "16": "16/eye-filled.svg",
+        "18": "18/eye-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "file",
-      "file": "file.svg",
+      "files": {
+        "16": "16/file.svg",
+        "18": "18/file.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "file-code",
-      "file": "file-code.svg",
+      "files": {
+        "16": "16/file-code.svg",
+        "18": "18/file-code.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "file-downloaded",
-      "file": "file-downloaded.svg",
+      "files": {
+        "16": "16/file-downloaded.svg",
+        "18": "18/file-downloaded.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "file-text",
-      "file": "file-text.svg",
+      "files": {
+        "16": "16/file-text.svg",
+        "18": "18/file-text.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "files",
-      "file": "files.svg",
+      "files": {
+        "16": "16/files.svg",
+        "18": "18/files.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "filter",
-      "file": "filter.svg",
+      "files": {
+        "16": "16/filter.svg",
+        "18": "18/filter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "find-next",
-      "file": "find-next.svg",
+      "files": {
+        "16": "16/find-next.svg",
+        "18": "18/find-next.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "find-previous",
-      "file": "find-previous.svg",
+      "files": {
+        "16": "16/find-previous.svg",
+        "18": "18/find-previous.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "fold",
-      "file": "fold.svg",
+      "files": {
+        "16": "16/fold.svg",
+        "18": "18/fold.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "folder",
-      "file": "folder.svg",
+      "files": {
+        "16": "16/folder.svg",
+        "18": "18/folder.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "folder-downloaded",
-      "file": "folder-downloaded.svg",
+      "files": {
+        "16": "16/folder-downloaded.svg",
+        "18": "18/folder-downloaded.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "folder-opened",
-      "file": "folder-opened.svg",
+      "files": {
+        "16": "16/folder-opened.svg",
+        "18": "18/folder-opened.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "folders",
-      "file": "folders.svg",
+      "files": {
+        "16": "16/folders.svg",
+        "18": "18/folders.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "follow",
-      "file": "follow.svg",
+      "files": {
+        "16": "16/follow.svg",
+        "18": "18/follow.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "font",
-      "file": "font.svg",
+      "files": {
+        "16": "16/font.svg",
+        "18": "18/font.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "fork",
-      "file": "fork.svg",
+      "files": {
+        "16": "16/fork.svg",
+        "18": "18/fork.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "frame",
-      "file": "frame.svg",
+      "files": {
+        "16": "16/frame.svg",
+        "18": "18/frame.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "gear",
-      "file": "gear.svg",
+      "files": {
+        "16": "16/gear.svg",
+        "18": "18/gear.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "gemini",
-      "file": "gemini.svg",
+      "files": {
+        "16": "16/gemini.svg",
+        "18": "18/gemini.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "git",
-      "file": "git.svg",
+      "files": {
+        "16": "16/git.svg",
+        "18": "18/git.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-branch",
-      "file": "git-branch.svg",
+      "files": {
+        "16": "16/git-branch.svg",
+        "18": "18/git-branch.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-branch-changes",
-      "file": "git-branch-changes.svg",
+      "files": {
+        "16": "16/git-branch-changes.svg",
+        "18": "18/git-branch-changes.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-commit",
-      "file": "git-commit.svg",
+      "files": {
+        "16": "16/git-commit.svg",
+        "18": "18/git-commit.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-compare",
-      "file": "git-compare.svg",
+      "files": {
+        "16": "16/git-compare.svg",
+        "18": "18/git-compare.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request",
-      "file": "git-pull-request.svg",
+      "files": {
+        "16": "16/git-pull-request.svg",
+        "18": "18/git-pull-request.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request-closed",
-      "file": "git-pull-request-closed.svg",
+      "files": {
+        "16": "16/git-pull-request-closed.svg",
+        "18": "18/git-pull-request-closed.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request-comment",
-      "file": "git-pull-request-comment.svg",
+      "files": {
+        "16": "16/git-pull-request-comment.svg",
+        "18": "18/git-pull-request-comment.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request-done",
-      "file": "git-pull-request-done.svg",
+      "files": {
+        "16": "16/git-pull-request-done.svg",
+        "18": "18/git-pull-request-done.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request-draft",
-      "file": "git-pull-request-draft.svg",
+      "files": {
+        "16": "16/git-pull-request-draft.svg",
+        "18": "18/git-pull-request-draft.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "git-pull-request-error",
-      "file": "git-pull-request-error.svg",
+      "files": {
+        "16": "16/git-pull-request-error.svg",
+        "18": "18/git-pull-request-error.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "github",
-      "file": "github.svg",
+      "files": {
+        "16": "16/github.svg",
+        "18": "18/github.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "github-alt",
-      "file": "github-alt.svg",
+      "files": {
+        "16": "16/github-alt.svg",
+        "18": "18/github-alt.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "global",
-      "file": "global.svg",
+      "files": {
+        "16": "16/global.svg",
+        "18": "18/global.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "go-to-file",
-      "file": "go-to-file.svg",
+      "files": {
+        "16": "16/go-to-file.svg",
+        "18": "18/go-to-file.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "grok",
-      "file": "grok.svg",
+      "files": {
+        "16": "16/grok.svg",
+        "18": "18/grok.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "hand",
-      "file": "hand.svg",
+      "files": {
+        "16": "16/hand.svg",
+        "18": "18/hand.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "heading-1",
-      "file": "heading-1.svg",
+      "files": {
+        "16": "16/heading-1.svg",
+        "18": "18/heading-1.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "heading-2",
-      "file": "heading-2.svg",
+      "files": {
+        "16": "16/heading-2.svg",
+        "18": "18/heading-2.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "heading-3",
-      "file": "heading-3.svg",
+      "files": {
+        "16": "16/heading-3.svg",
+        "18": "18/heading-3.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "history",
-      "file": "history.svg",
+      "files": {
+        "16": "16/history.svg",
+        "18": "18/history.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "home",
-      "file": "home.svg",
+      "files": {
+        "16": "16/home.svg",
+        "18": "18/home.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "home-filled",
-      "file": "home-filled.svg",
+      "files": {
+        "16": "16/home-filled.svg",
+        "18": "18/home-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "hook",
-      "file": "hook.svg",
+      "files": {
+        "16": "16/hook.svg",
+        "18": "18/hook.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "human-review",
-      "file": "human-review.svg",
+      "files": {
+        "16": "16/human-review.svg",
+        "18": "18/human-review.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "image",
-      "file": "image.svg",
+      "files": {
+        "16": "16/image.svg",
+        "18": "18/image.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "image-filled",
-      "file": "image-filled.svg",
+      "files": {
+        "16": "16/image-filled.svg",
+        "18": "18/image-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "image-simple",
-      "file": "image-simple.svg",
+      "files": {
+        "16": "16/image-simple.svg",
+        "18": "18/image-simple.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "images",
-      "file": "images.svg",
+      "files": {
+        "16": "16/images.svg",
+        "18": "18/images.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "in-progress",
-      "file": "in-progress.svg",
+      "files": {
+        "16": "16/in-progress.svg",
+        "18": "18/in-progress.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "in-review",
-      "file": "in-review.svg",
+      "files": {
+        "16": "16/in-review.svg",
+        "18": "18/in-review.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "inbox",
-      "file": "inbox.svg",
+      "files": {
+        "16": "16/inbox.svg",
+        "18": "18/inbox.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "info",
-      "file": "info.svg",
+      "files": {
+        "16": "16/info.svg",
+        "18": "18/info.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "inspect",
-      "file": "inspect.svg",
+      "files": {
+        "16": "16/inspect.svg",
+        "18": "18/inspect.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "issue-draft",
-      "file": "issue-draft.svg",
+      "files": {
+        "16": "16/issue-draft.svg",
+        "18": "18/issue-draft.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "issue-reopened",
-      "file": "issue-reopened.svg",
+      "files": {
+        "16": "16/issue-reopened.svg",
+        "18": "18/issue-reopened.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "issues",
-      "file": "issues.svg",
+      "files": {
+        "16": "16/issues.svg",
+        "18": "18/issues.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "italic",
-      "file": "italic.svg",
+      "files": {
+        "16": "16/italic.svg",
+        "18": "18/italic.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "italics",
-      "file": "italics.svg",
+      "files": {
+        "16": "16/italics.svg",
+        "18": "18/italics.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "kanban",
-      "file": "kanban.svg",
+      "files": {
+        "16": "16/kanban.svg",
+        "18": "18/kanban.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "kanban-filled",
-      "file": "kanban-filled.svg",
+      "files": {
+        "16": "16/kanban-filled.svg",
+        "18": "18/kanban-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "kebab-vertical",
-      "file": "kebab-vertical.svg",
+      "files": {
+        "16": "16/kebab-vertical.svg",
+        "18": "18/kebab-vertical.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "keyboard-tab",
-      "file": "keyboard-tab.svg",
+      "files": {
+        "16": "16/keyboard-tab.svg",
+        "18": "18/keyboard-tab.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "language-server",
-      "file": "language-server.svg",
+      "files": {
+        "16": "16/language-server.svg",
+        "18": "18/language-server.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layers",
-      "file": "layers.svg",
+      "files": {
+        "16": "16/layers.svg",
+        "18": "18/layers.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout",
-      "file": "layout.svg",
+      "files": {
+        "16": "16/layout.svg",
+        "18": "18/layout.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-grid",
-      "file": "layout-grid.svg",
+      "files": {
+        "16": "16/layout-grid.svg",
+        "18": "18/layout-grid.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-panel",
-      "file": "layout-panel.svg",
+      "files": {
+        "16": "16/layout-panel.svg",
+        "18": "18/layout-panel.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-panel-off",
-      "file": "layout-panel-off.svg",
+      "files": {
+        "16": "16/layout-panel-off.svg",
+        "18": "18/layout-panel-off.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "layout-sidebar-left",
-      "file": "layout-sidebar-left.svg",
+      "files": {
+        "16": "16/layout-sidebar-left.svg",
+        "18": "18/layout-sidebar-left.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-left-dock",
-      "file": "layout-sidebar-left-dock.svg",
+      "files": {
+        "16": "16/layout-sidebar-left-dock.svg",
+        "18": "18/layout-sidebar-left-dock.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-left-off",
-      "file": "layout-sidebar-left-off.svg",
+      "files": {
+        "16": "16/layout-sidebar-left-off.svg",
+        "18": "18/layout-sidebar-left-off.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "layout-sidebar-left-off-session",
-      "file": "layout-sidebar-left-off-session.svg",
+      "files": {
+        "16": "16/layout-sidebar-left-off-session.svg",
+        "18": "18/layout-sidebar-left-off-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-left-session",
-      "file": "layout-sidebar-left-session.svg",
+      "files": {
+        "16": "16/layout-sidebar-left-session.svg",
+        "18": "18/layout-sidebar-left-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-right",
-      "file": "layout-sidebar-right.svg",
+      "files": {
+        "16": "16/layout-sidebar-right.svg",
+        "18": "18/layout-sidebar-right.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-right-off",
-      "file": "layout-sidebar-right-off.svg",
+      "files": {
+        "16": "16/layout-sidebar-right-off.svg",
+        "18": "18/layout-sidebar-right-off.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "layout-sidebar-right-off-session",
-      "file": "layout-sidebar-right-off-session.svg",
+      "files": {
+        "16": "16/layout-sidebar-right-off-session.svg",
+        "18": "18/layout-sidebar-right-off-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "layout-sidebar-right-session",
-      "file": "layout-sidebar-right-session.svg",
+      "files": {
+        "16": "16/layout-sidebar-right-session.svg",
+        "18": "18/layout-sidebar-right-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "legend",
-      "file": "legend.svg",
+      "files": {
+        "16": "16/legend.svg",
+        "18": "18/legend.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "letter-b",
-      "file": "letter-b.svg",
+      "files": {
+        "16": "16/letter-b.svg",
+        "18": "18/letter-b.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "letter-h",
-      "file": "letter-h.svg",
+      "files": {
+        "16": "16/letter-h.svg",
+        "18": "18/letter-h.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "letter-t",
-      "file": "letter-t.svg",
+      "files": {
+        "16": "16/letter-t.svg",
+        "18": "18/letter-t.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "library",
-      "file": "library.svg",
+      "files": {
+        "16": "16/library.svg",
+        "18": "18/library.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "library-filled",
-      "file": "library-filled.svg",
+      "files": {
+        "16": "16/library-filled.svg",
+        "18": "18/library-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "lightning",
-      "file": "lightning.svg",
+      "files": {
+        "16": "16/lightning.svg",
+        "18": "18/lightning.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "lightning-filled",
-      "file": "lightning-filled.svg",
+      "files": {
+        "16": "16/lightning-filled.svg",
+        "18": "18/lightning-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "linear",
-      "file": "linear.svg",
+      "files": {
+        "16": "16/linear.svg",
+        "18": "18/linear.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "link",
-      "file": "link.svg",
+      "files": {
+        "16": "16/link.svg",
+        "18": "18/link.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "link-external",
-      "file": "link-external.svg",
+      "files": {
+        "16": "16/link-external.svg",
+        "18": "18/link-external.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "list-filter",
-      "file": "list-filter.svg",
+      "files": {
+        "16": "16/list-filter.svg",
+        "18": "18/list-filter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "list-ordered",
-      "file": "list-ordered.svg",
+      "files": {
+        "16": "16/list-ordered.svg",
+        "18": "18/list-ordered.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "list-unordered",
-      "file": "list-unordered.svg",
+      "files": {
+        "16": "16/list-unordered.svg",
+        "18": "18/list-unordered.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "local",
-      "file": "local.svg",
+      "files": {
+        "16": "16/local.svg",
+        "18": "18/local.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "lock",
-      "file": "lock.svg",
+      "files": {
+        "16": "16/lock.svg",
+        "18": "18/lock.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "map",
-      "file": "map.svg",
+      "files": {
+        "16": "16/map.svg",
+        "18": "18/map.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "map-filled",
-      "file": "map-filled.svg",
+      "files": {
+        "16": "16/map-filled.svg",
+        "18": "18/map-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "map-vertical",
-      "file": "map-vertical.svg",
+      "files": {
+        "16": "16/map-vertical.svg",
+        "18": "18/map-vertical.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "map-vertical-filled",
-      "file": "map-vertical-filled.svg",
+      "files": {
+        "16": "16/map-vertical-filled.svg",
+        "18": "18/map-vertical-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "markdown",
-      "file": "markdown.svg",
+      "files": {
+        "16": "16/markdown.svg",
+        "18": "18/markdown.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "markdown-filled",
-      "file": "markdown-filled.svg",
+      "files": {
+        "16": "16/markdown-filled.svg",
+        "18": "18/markdown-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "maximize",
-      "file": "maximize.svg",
+      "files": {
+        "16": "16/maximize.svg",
+        "18": "18/maximize.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "menu",
-      "file": "menu.svg",
+      "files": {
+        "16": "16/menu.svg",
+        "18": "18/menu.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "menu-submenu",
-      "file": "menu-submenu.svg",
+      "files": {
+        "16": "16/menu-submenu.svg",
+        "18": "18/menu-submenu.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "mic",
-      "file": "mic.svg",
+      "files": {
+        "16": "16/mic.svg",
+        "18": "18/mic.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "mic-filled",
-      "file": "mic-filled.svg",
+      "files": {
+        "16": "16/mic-filled.svg",
+        "18": "18/mic-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "minimize",
-      "file": "minimize.svg",
+      "files": {
+        "16": "16/minimize.svg",
+        "18": "18/minimize.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "model",
-      "file": "model.svg",
+      "files": {
+        "16": "16/model.svg",
+        "18": "18/model.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "model-filled",
-      "file": "model-filled.svg",
+      "files": {
+        "16": "16/model-filled.svg",
+        "18": "18/model-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "mosaic",
-      "file": "mosaic.svg",
+      "files": {
+        "16": "16/mosaic.svg",
+        "18": "18/mosaic.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "motion",
-      "file": "motion.svg",
+      "files": {
+        "16": "16/motion.svg",
+        "18": "18/motion.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "mute",
-      "file": "mute.svg",
+      "files": {
+        "16": "16/mute.svg",
+        "18": "18/mute.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "new-file",
-      "file": "new-file.svg",
+      "files": {
+        "16": "16/new-file.svg",
+        "18": "18/new-file.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "new-folder",
-      "file": "new-folder.svg",
+      "files": {
+        "16": "16/new-folder.svg",
+        "18": "18/new-folder.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "new-session",
-      "file": "new-session.svg",
+      "files": {
+        "16": "16/new-session.svg",
+        "18": "18/new-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "new-session-filled",
-      "file": "new-session-filled.svg",
+      "files": {
+        "16": "16/new-session-filled.svg",
+        "18": "18/new-session-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "note",
-      "file": "note.svg",
+      "files": {
+        "16": "16/note.svg",
+        "18": "18/note.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "open-in-product",
-      "file": "open-in-product.svg",
+      "files": {
+        "16": "16/open-in-product.svg",
+        "18": "18/open-in-product.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "open-in-window",
-      "file": "open-in-window.svg",
+      "files": {
+        "16": "16/open-in-window.svg",
+        "18": "18/open-in-window.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "open-preview",
-      "file": "open-preview.svg",
+      "files": {
+        "16": "16/open-preview.svg",
+        "18": "18/open-preview.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "openai",
-      "file": "openai.svg",
+      "files": {
+        "16": "16/openai.svg",
+        "18": "18/openai.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "origin",
-      "file": "origin.svg",
+      "files": {
+        "16": "16/origin.svg",
+        "18": "18/origin.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "paintbrush",
-      "file": "paintbrush.svg",
+      "files": {
+        "16": "16/paintbrush.svg",
+        "18": "18/paintbrush.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "paperclip",
-      "file": "paperclip.svg",
+      "files": {
+        "16": "16/paperclip.svg",
+        "18": "18/paperclip.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "parameters",
-      "file": "parameters.svg",
+      "files": {
+        "16": "16/parameters.svg",
+        "18": "18/parameters.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pass",
-      "file": "pass.svg",
+      "files": {
+        "16": "16/pass.svg",
+        "18": "18/pass.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pass-filled",
-      "file": "pass-filled.svg",
+      "files": {
+        "16": "16/pass-filled.svg",
+        "18": "18/pass-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "paste",
-      "file": "paste.svg",
+      "files": {
+        "16": "16/paste.svg",
+        "18": "18/paste.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pause",
-      "file": "pause.svg",
+      "files": {
+        "16": "16/pause.svg",
+        "18": "18/pause.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pdf",
-      "file": "pdf.svg",
+      "files": {
+        "16": "16/pdf.svg",
+        "18": "18/pdf.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pdf-filled",
-      "file": "pdf-filled.svg",
+      "files": {
+        "16": "16/pdf-filled.svg",
+        "18": "18/pdf-filled.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "pdf-red",
-      "file": "pdf-red.svg",
+      "files": {
+        "16": "16/pdf-red.svg",
+        "18": "18/pdf-red.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "pen",
-      "file": "pen.svg",
+      "files": {
+        "16": "16/pen.svg",
+        "18": "18/pen.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "personalization",
-      "file": "personalization.svg",
+      "files": {
+        "16": "16/personalization.svg",
+        "18": "18/personalization.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pin",
-      "file": "pin.svg",
+      "files": {
+        "16": "16/pin.svg",
+        "18": "18/pin.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pin-filled",
-      "file": "pin-filled.svg",
+      "files": {
+        "16": "16/pin-filled.svg",
+        "18": "18/pin-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "pinned",
-      "file": "pinned.svg",
+      "files": {
+        "16": "16/pinned.svg",
+        "18": "18/pinned.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "plan",
-      "file": "plan.svg",
+      "files": {
+        "16": "16/plan.svg",
+        "18": "18/plan.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "play",
-      "file": "play.svg",
+      "files": {
+        "16": "16/play.svg",
+        "18": "18/play.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "plug",
-      "file": "plug.svg",
+      "files": {
+        "16": "16/plug.svg",
+        "18": "18/plug.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "plugin",
-      "file": "plugin.svg",
+      "files": {
+        "16": "16/plugin.svg",
+        "18": "18/plugin.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "preserve-case",
-      "file": "preserve-case.svg",
+      "files": {
+        "16": "16/preserve-case.svg",
+        "18": "18/preserve-case.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "preview",
-      "file": "preview.svg",
+      "files": {
+        "16": "16/preview.svg",
+        "18": "18/preview.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "primitive-square",
-      "file": "primitive-square.svg",
+      "files": {
+        "16": "16/primitive-square.svg",
+        "18": "18/primitive-square.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "primitive-square-filled",
-      "file": "primitive-square-filled.svg",
+      "files": {
+        "16": "16/primitive-square-filled.svg",
+        "18": "18/primitive-square-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "progress",
-      "file": "progress.svg",
+      "files": {
+        "16": "16/progress.svg",
+        "18": "18/progress.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "prohibit",
-      "file": "prohibit.svg",
+      "files": {
+        "16": "16/prohibit.svg",
+        "18": "18/prohibit.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "projects",
-      "file": "projects.svg",
+      "files": {
+        "16": "16/projects.svg",
+        "18": "18/projects.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "projects-filled",
-      "file": "projects-filled.svg",
+      "files": {
+        "16": "16/projects-filled.svg",
+        "18": "18/projects-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "question",
-      "file": "question.svg",
+      "files": {
+        "16": "16/question.svg",
+        "18": "18/question.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "quote",
-      "file": "quote.svg",
+      "files": {
+        "16": "16/quote.svg",
+        "18": "18/quote.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "quotes",
-      "file": "quotes.svg",
+      "files": {
+        "16": "16/quotes.svg",
+        "18": "18/quotes.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "rail-session",
-      "file": "rail-session.svg",
+      "files": {
+        "16": "16/rail-session.svg",
+        "18": "18/rail-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "record-keys",
-      "file": "record-keys.svg",
+      "files": {
+        "16": "16/record-keys.svg",
+        "18": "18/record-keys.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "redo",
-      "file": "redo.svg",
+      "files": {
+        "16": "16/redo.svg",
+        "18": "18/redo.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "refresh",
-      "file": "refresh.svg",
+      "files": {
+        "16": "16/refresh.svg",
+        "18": "18/refresh.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "regex",
-      "file": "regex.svg",
+      "files": {
+        "16": "16/regex.svg",
+        "18": "18/regex.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "remote",
-      "file": "remote.svg",
+      "files": {
+        "16": "16/remote.svg",
+        "18": "18/remote.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "remove",
-      "file": "remove.svg",
+      "files": {
+        "16": "16/remove.svg",
+        "18": "18/remove.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "remove-small",
-      "file": "remove-small.svg",
+      "files": {
+        "16": "16/remove-small.svg",
+        "18": "18/remove-small.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "replace-match",
-      "file": "replace-match.svg",
+      "files": {
+        "16": "16/replace-match.svg",
+        "18": "18/replace-match.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "replace-matches",
-      "file": "replace-matches.svg",
+      "files": {
+        "16": "16/replace-matches.svg",
+        "18": "18/replace-matches.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "repo-fetch",
-      "file": "repo-fetch.svg",
+      "files": {
+        "16": "16/repo-fetch.svg",
+        "18": "18/repo-fetch.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "repo-pull",
-      "file": "repo-pull.svg",
+      "files": {
+        "16": "16/repo-pull.svg",
+        "18": "18/repo-pull.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "repo-push",
-      "file": "repo-push.svg",
+      "files": {
+        "16": "16/repo-push.svg",
+        "18": "18/repo-push.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "right-panel-show",
-      "file": "right-panel-show.svg",
+      "files": {
+        "16": "16/right-panel-show.svg",
+        "18": "18/right-panel-show.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "rocket",
-      "file": "rocket.svg",
+      "files": {
+        "16": "16/rocket.svg",
+        "18": "18/rocket.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "rss",
-      "file": "rss.svg",
+      "files": {
+        "16": "16/rss.svg",
+        "18": "18/rss.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sandbox",
-      "file": "sandbox.svg",
+      "files": {
+        "16": "16/sandbox.svg",
+        "18": "18/sandbox.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "save",
-      "file": "save.svg",
+      "files": {
+        "16": "16/save.svg",
+        "18": "18/save.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "screen-full",
-      "file": "screen-full.svg",
+      "files": {
+        "16": "16/screen-full.svg",
+        "18": "18/screen-full.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "screen-normal",
-      "file": "screen-normal.svg",
+      "files": {
+        "16": "16/screen-normal.svg",
+        "18": "18/screen-normal.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "search",
-      "file": "search.svg",
+      "files": {
+        "16": "16/search.svg",
+        "18": "18/search.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "search-selection",
-      "file": "search-selection.svg",
+      "files": {
+        "16": "16/search-selection.svg",
+        "18": "18/search-selection.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "settings",
-      "file": "settings.svg",
+      "files": {
+        "16": "16/settings.svg",
+        "18": "18/settings.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "shape",
-      "file": "shape.svg",
+      "files": {
+        "16": "16/shape.svg",
+        "18": "18/shape.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "share",
-      "file": "share.svg",
+      "files": {
+        "16": "16/share.svg",
+        "18": "18/share.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sheets",
-      "file": "sheets.svg",
+      "files": {
+        "16": "16/sheets.svg",
+        "18": "18/sheets.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sign-out",
-      "file": "sign-out.svg",
+      "files": {
+        "16": "16/sign-out.svg",
+        "18": "18/sign-out.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "skill",
-      "file": "skill.svg",
+      "files": {
+        "16": "16/skill.svg",
+        "18": "18/skill.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "slides",
-      "file": "slides.svg",
+      "files": {
+        "16": "16/slides.svg",
+        "18": "18/slides.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "snapshot",
-      "file": "snapshot.svg",
+      "files": {
+        "16": "16/snapshot.svg",
+        "18": "18/snapshot.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sort",
-      "file": "sort.svg",
+      "files": {
+        "16": "16/sort.svg",
+        "18": "18/sort.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sort-precedence",
-      "file": "sort-precedence.svg",
+      "files": {
+        "16": "16/sort-precedence.svg",
+        "18": "18/sort-precedence.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "source-control",
-      "file": "source-control.svg",
+      "files": {
+        "16": "16/source-control.svg",
+        "18": "18/source-control.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sparkle",
-      "file": "sparkle.svg",
+      "files": {
+        "16": "16/sparkle.svg",
+        "18": "18/sparkle.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sparkle-filled",
-      "file": "sparkle-filled.svg",
+      "files": {
+        "16": "16/sparkle-filled.svg",
+        "18": "18/sparkle-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "split-horizontal",
-      "file": "split-horizontal.svg",
+      "files": {
+        "16": "16/split-horizontal.svg",
+        "18": "18/split-horizontal.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "split-page",
-      "file": "split-page.svg",
+      "files": {
+        "16": "16/split-page.svg",
+        "18": "18/split-page.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "split-vertical",
-      "file": "split-vertical.svg",
+      "files": {
+        "16": "16/split-vertical.svg",
+        "18": "18/split-vertical.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "square",
-      "file": "square.svg",
+      "files": {
+        "16": "16/square.svg",
+        "18": "18/square.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "star",
-      "file": "star.svg",
+      "files": {
+        "16": "16/star.svg",
+        "18": "18/star.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "star-filled",
-      "file": "star-filled.svg",
+      "files": {
+        "16": "16/star-filled.svg",
+        "18": "18/star-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "stop-circle",
-      "file": "stop-circle.svg",
+      "files": {
+        "16": "16/stop-circle.svg",
+        "18": "18/stop-circle.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "straw",
-      "file": "straw.svg",
+      "files": {
+        "16": "16/straw.svg",
+        "18": "18/straw.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "strikethrough",
-      "file": "strikethrough.svg",
+      "files": {
+        "16": "16/strikethrough.svg",
+        "18": "18/strikethrough.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "summary",
-      "file": "summary.svg",
+      "files": {
+        "16": "16/summary.svg",
+        "18": "18/summary.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "swarm",
-      "file": "swarm.svg",
+      "files": {
+        "16": "16/swarm.svg",
+        "18": "18/swarm.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "symbol-color",
-      "file": "symbol-color.svg",
+      "files": {
+        "16": "16/symbol-color.svg",
+        "18": "18/symbol-color.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "symbol-color-filled",
-      "file": "symbol-color-filled.svg",
+      "files": {
+        "16": "16/symbol-color-filled.svg",
+        "18": "18/symbol-color-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "symbol-method",
-      "file": "symbol-method.svg",
+      "files": {
+        "16": "16/symbol-method.svg",
+        "18": "18/symbol-method.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "symbol-property",
-      "file": "symbol-property.svg",
+      "files": {
+        "16": "16/symbol-property.svg",
+        "18": "18/symbol-property.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "sync",
-      "file": "sync.svg",
+      "files": {
+        "16": "16/sync.svg",
+        "18": "18/sync.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "tag",
-      "file": "tag.svg",
+      "files": {
+        "16": "16/tag.svg",
+        "18": "18/tag.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "target",
-      "file": "target.svg",
+      "files": {
+        "16": "16/target.svg",
+        "18": "18/target.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "telescope",
-      "file": "telescope.svg",
+      "files": {
+        "16": "16/telescope.svg",
+        "18": "18/telescope.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal",
-      "file": "terminal.svg",
+      "files": {
+        "16": "16/terminal.svg",
+        "18": "18/terminal.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal-cmd",
-      "file": "terminal-cmd.svg",
+      "files": {
+        "16": "16/terminal-cmd.svg",
+        "18": "18/terminal-cmd.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal-git-bash",
-      "file": "terminal-git-bash.svg",
+      "files": {
+        "16": "16/terminal-git-bash.svg",
+        "18": "18/terminal-git-bash.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal-powershell",
-      "file": "terminal-powershell.svg",
+      "files": {
+        "16": "16/terminal-powershell.svg",
+        "18": "18/terminal-powershell.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal-session",
-      "file": "terminal-session.svg",
+      "files": {
+        "16": "16/terminal-session.svg",
+        "18": "18/terminal-session.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "terminal-ubuntu",
-      "file": "terminal-ubuntu.svg",
+      "files": {
+        "16": "16/terminal-ubuntu.svg",
+        "18": "18/terminal-ubuntu.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "text",
-      "file": "text.svg",
+      "files": {
+        "16": "16/text.svg",
+        "18": "18/text.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "thumbsdown",
-      "file": "thumbsdown.svg",
+      "files": {
+        "16": "16/thumbsdown.svg",
+        "18": "18/thumbsdown.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "thumbsdown-filled",
-      "file": "thumbsdown-filled.svg",
+      "files": {
+        "16": "16/thumbsdown-filled.svg",
+        "18": "18/thumbsdown-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "thumbsup",
-      "file": "thumbsup.svg",
+      "files": {
+        "16": "16/thumbsup.svg",
+        "18": "18/thumbsup.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "thumbsup-filled",
-      "file": "thumbsup-filled.svg",
+      "files": {
+        "16": "16/thumbsup-filled.svg",
+        "18": "18/thumbsup-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "translate",
-      "file": "translate.svg",
+      "files": {
+        "16": "16/translate.svg",
+        "18": "18/translate.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "trash",
-      "file": "trash.svg",
+      "files": {
+        "16": "16/trash.svg",
+        "18": "18/trash.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "trash-flat",
-      "file": "trash-flat.svg",
+      "files": {
+        "16": "16/trash-flat.svg",
+        "18": "18/trash-flat.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "txt-letter",
-      "file": "txt-letter.svg",
+      "files": {
+        "16": "16/txt-letter.svg",
+        "18": "18/txt-letter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "txt-letter-filled",
-      "file": "txt-letter-filled.svg",
+      "files": {
+        "16": "16/txt-letter-filled.svg",
+        "18": "18/txt-letter-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "typography",
-      "file": "typography.svg",
+      "files": {
+        "16": "16/typography.svg",
+        "18": "18/typography.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "underline",
-      "file": "underline.svg",
+      "files": {
+        "16": "16/underline.svg",
+        "18": "18/underline.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "unfold",
-      "file": "unfold.svg",
+      "files": {
+        "16": "16/unfold.svg",
+        "18": "18/unfold.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "unlimited",
-      "file": "unlimited.svg",
+      "files": {
+        "16": "16/unlimited.svg",
+        "18": "18/unlimited.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "unmute",
-      "file": "unmute.svg",
+      "files": {
+        "16": "16/unmute.svg",
+        "18": "18/unmute.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "unpin",
-      "file": "unpin.svg",
+      "files": {
+        "16": "16/unpin.svg",
+        "18": "18/unpin.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "verified",
-      "file": "verified.svg",
+      "files": {
+        "16": "16/verified.svg",
+        "18": "18/verified.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "verified-filled",
-      "file": "verified-filled.svg",
+      "files": {
+        "16": "16/verified-filled.svg",
+        "18": "18/verified-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "voice-mode",
-      "file": "voice-mode.svg",
+      "files": {
+        "16": "16/voice-mode.svg",
+        "18": "18/voice-mode.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "warning",
-      "file": "warning.svg",
+      "files": {
+        "16": "16/warning.svg",
+        "18": "18/warning.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "website",
-      "file": "website.svg",
+      "files": {
+        "16": "16/website.svg",
+        "18": "18/website.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "whiteboard",
-      "file": "whiteboard.svg",
+      "files": {
+        "16": "16/whiteboard.svg",
+        "18": "18/whiteboard.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "whitespace",
-      "file": "whitespace.svg",
+      "files": {
+        "16": "16/whitespace.svg",
+        "18": "18/whitespace.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "whitespace-filled",
-      "file": "whitespace-filled.svg",
+      "files": {
+        "16": "16/whitespace-filled.svg",
+        "18": "18/whitespace-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "whole-word",
-      "file": "whole-word.svg",
+      "files": {
+        "16": "16/whole-word.svg",
+        "18": "18/whole-word.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "workspace-trusted",
-      "file": "workspace-trusted.svg",
+      "files": {
+        "16": "16/workspace-trusted.svg",
+        "18": "18/workspace-trusted.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "workspace-unknown",
-      "file": "workspace-unknown.svg",
+      "files": {
+        "16": "16/workspace-unknown.svg",
+        "18": "18/workspace-unknown.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "workspace-untrusted",
-      "file": "workspace-untrusted.svg",
+      "files": {
+        "16": "16/workspace-untrusted.svg",
+        "18": "18/workspace-untrusted.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "worktree",
-      "file": "worktree.svg",
+      "files": {
+        "16": "16/worktree.svg",
+        "18": "18/worktree.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "write",
-      "file": "write.svg",
+      "files": {
+        "16": "16/write.svg",
+        "18": "18/write.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "xls-green",
-      "file": "xls-green.svg",
+      "files": {
+        "16": "16/xls-green.svg",
+        "18": "18/xls-green.svg"
+      },
       "rendering": "multicolor"
     },
     {
       "id": "xls-letter",
-      "file": "xls-letter.svg",
+      "files": {
+        "16": "16/xls-letter.svg",
+        "18": "18/xls-letter.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "xls-letter-filled",
-      "file": "xls-letter-filled.svg",
+      "files": {
+        "16": "16/xls-letter-filled.svg",
+        "18": "18/xls-letter-filled.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "zoom-in",
-      "file": "zoom-in.svg",
+      "files": {
+        "16": "16/zoom-in.svg",
+        "18": "18/zoom-in.svg"
+      },
       "rendering": "symbolic"
     },
     {
       "id": "zoom-out",
-      "file": "zoom-out.svg",
+      "files": {
+        "16": "16/zoom-out.svg",
+        "18": "18/zoom-out.svg"
+      },
       "rendering": "symbolic"
     }
   ]

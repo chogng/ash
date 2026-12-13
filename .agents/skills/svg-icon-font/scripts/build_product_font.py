@@ -34,8 +34,8 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    artwork = sorted(path for path in source.iterdir() if path.is_file() and path.suffix.lower() == ".svg")
-    return artwork + sorted((source / "sessions").glob("*.svg")) + [source / name for name in (
+    artwork = [path for size in ("16", "18") for path in sorted((source / size).glob("*.svg"))]
+    return artwork + [source / name for name in (
         "font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html")]
 
 
@@ -124,66 +124,77 @@ def compile_fonts(source, media, typescript, out):
     table = json.loads(manifest.read_text())
     codepoints = table["codepoints"]
     next_codepoint = max(int(value, 16) for value in codepoints.values()) + 1
-    sources = sorted(source.glob("*.svg"))
+    sources = sorted((source / "16").glob("*.svg"))
     for icon_source in sources:
         if icon_source.stem not in codepoints:
             codepoints[icon_source.stem] = f"{next_codepoint:04X}"
             next_codepoint += 1
-    glyphs = [{"id": source.stem, "unicode": codepoints[source.stem], "source": str(source)} for source in sources]
-    layers = {}
-    if (source / "ash-mark.svg").exists():
-        root = ET.parse(source / "ash-mark.svg").getroot()
-        directory = out / "layers"
-        directory.mkdir()
-        petals = []
-        for element in root.iter():
-            name = element.get("id", "")
-            if not name.startswith("petal-"):
+
+    def face(size):
+        nonlocal next_codepoint
+        directory = source / size
+        sources = sorted(directory.glob("*.svg"))
+        glyphs = [{"id": path.stem, "unicode": codepoints[path.stem], "source": str(path)} for path in sources]
+        layers = {}
+        if (directory / "ash-mark.svg").exists():
+            root = ET.parse(directory / "ash-mark.svg").getroot()
+            directory = out / f"layers-{size}"
+            directory.mkdir()
+            petals = []
+            for element in root.iter():
+                name = element.get("id", "")
+                if not name.startswith("petal-"):
+                    continue
+                glyph_id = f"ash-mark-{name}"
+                if glyph_id not in codepoints:
+                    codepoints[glyph_id] = f"{next_codepoint:04X}"
+                    next_codepoint += 1
+                artwork = deepcopy(root)
+                for parent in artwork.iter():
+                    for child in list(parent):
+                        if child.tag.endswith("}path") and child.get("id") != name:
+                            parent.remove(child)
+                path = directory / f"{glyph_id}.svg"
+                path.write_text(ET.tostring(artwork, encoding="unicode"))
+                _, _, viewbox, outline = normalize_svg(path)
+                glyph = make_glyph(viewbox, outline)
+                glyph.recalcBounds(None)
+                origin = [(glyph.xMin + glyph.xMax) / (2 * UPM), 1 - (glyph.yMin + glyph.yMax) / (2 * UPM)]
+                petals.append({"id": name, "glyph": glyph_id, "origin": origin})
+                glyphs.append({"id": glyph_id, "unicode": codepoints[glyph_id], "source": str(path)})
+            if len(petals) != 9:
+                raise ValueError("The animated Ash mark requires its nine named petal paths")
+            layers["ash-mark"] = petals
+        temporary = out / f"manifest-{size}.json"
+        temporary.write_text(json.dumps({"family": table["family"], "glyphs": glyphs}, indent=2) + "\n")
+        colors = {}
+        for icon_source in sources:
+            # Most imports are opaque foreground icons. Avoid expanding all their
+            # strokes twice just to establish that they need no color table.
+            attributes = [dict(element.attrib) for element in ET.parse(icon_source).iter()]
+            for values in attributes:
+                for declaration in values.pop("style", "").split(";"):
+                    if declaration.strip():
+                        key, value = declaration.split(":", 1)
+                        values[key.strip()] = value.strip()
+            needs_layers = any(
+                key in {"fill", "stroke"} and PAINT_ALIASES.get(value.lower(), value.lower()) not in {"none", "#000"}
+                or key in {"opacity", "fill-opacity", "stroke-opacity"} and float(value) != 1
+                for values in attributes for key, value in values.items())
+            if not needs_layers:
                 continue
-            glyph_id = f"ash-mark-{name}"
-            if glyph_id not in codepoints:
-                codepoints[glyph_id] = f"{next_codepoint:04X}"
-                next_codepoint += 1
-            artwork = deepcopy(root)
-            for parent in artwork.iter():
-                for child in list(parent):
-                    if child.tag.endswith("}path") and child.get("id") != name:
-                        parent.remove(child)
-            path = directory / f"{glyph_id}.svg"
-            path.write_text(ET.tostring(artwork, encoding="unicode"))
-            _, _, viewbox, outline = normalize_svg(path)
-            glyph = make_glyph(viewbox, outline)
-            glyph.recalcBounds(None)
-            origin = [(glyph.xMin + glyph.xMax) / (2 * UPM), 1 - (glyph.yMin + glyph.yMax) / (2 * UPM)]
-            petals.append({"id": name, "glyph": glyph_id, "origin": origin})
-            glyphs.append({"id": glyph_id, "unicode": codepoints[glyph_id], "source": str(path)})
-        if len(petals) != 9:
-            raise ValueError("The animated Ash mark requires its nine named petal paths")
-        layers["ash-mark"] = petals
-    temporary = out / "manifest.json"
-    temporary.write_text(json.dumps({"family": table["family"], "glyphs": glyphs}, indent=2) + "\n")
-    colors = {}
-    for icon_source in sources:
-        # Most imports are opaque foreground icons. Avoid expanding all their
-        # strokes twice just to establish that they need no color table.
-        attributes = [dict(element.attrib) for element in ET.parse(icon_source).iter()]
-        for values in attributes:
-            for declaration in values.pop("style", "").split(";"):
-                if declaration.strip():
-                    key, value = declaration.split(":", 1)
-                    values[key.strip()] = value.strip()
-        needs_layers = any(
-            key in {"fill", "stroke"} and PAINT_ALIASES.get(value.lower(), value.lower()) not in {"none", "#000"}
-            or key in {"opacity", "fill-opacity", "stroke-opacity"} and float(value) != 1
-            for values in attributes for key, value in values.items())
-        if not needs_layers:
-            continue
-        _, _, _, paint_layers = normalize_svg(icon_source, preserve_paints=True)
-        if any(PAINT_ALIASES.get(paint.lower(), paint.lower()) != "#000" or opacity != 1 for _, paint, opacity in paint_layers):
-            colors[icon_source.stem] = COLOR_GLYPHS.get(icon_source.stem, "Source solid colors or opacity")
-    report = build(temporary, out / "static", colors)
+            _, _, _, paint_layers = normalize_svg(icon_source, preserve_paints=True)
+            if any(PAINT_ALIASES.get(paint.lower(), paint.lower()) != "#000" or opacity != 1 for _, paint, opacity in paint_layers):
+                colors[icon_source.stem] = COLOR_GLYPHS.get(icon_source.stem, "Source solid colors or opacity")
+        return temporary, layers, colors
+
+    ide, layers, colors = face("16")
+    agent, agent_layers, agent_colors = face("18")
+    if layers != agent_layers:
+        raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
+    report = build(ide, out / "static", colors)
     sessions_profile = source / "font/sessions.json"
-    sessions = build_sessions(temporary, sessions_profile, out / "sessions", colors)
+    sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors)
 
     def sidebar_weights(size):
         destination = out / f"variable-{size}"
@@ -202,13 +213,15 @@ def compile_fonts(source, media, typescript, out):
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
-    table.update({"codepoints": codepoints, "color": colors, "layers": layers, "sources": {source.stem: hashlib.sha256(source.read_text().strip().encode()).hexdigest() for source in sources}})
+    hashes = {size: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
+                     for path in sorted((source / size).glob("*.svg"))} for size in ("16", "18")}
+    table.update({"codepoints": codepoints, "color": {"16": colors, "18": agent_colors}, "layers": layers, "sources": hashes})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report["woff2"], media / "lxicon.woff2")
     shutil.copy2(sessions_font, media / "lxicon-variable.woff2")
     generate(source, typescript)
-    return {"glyphs": len(glyphs), "colorGlyphs": len(colors), "sessions": coverage}
+    return {"glyphs": len(sources), "colorGlyphs": len(colors.keys() | agent_colors.keys()), "sessions": coverage}
 
 
 def publish(path, content):

@@ -11,6 +11,7 @@ import { MainThreadLocalization } from '../../../../workbench/api/browser/mainTh
 import { getBuiltInAgentPlugin, getRegistryPluginIcon } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/agentPluginItems.js';
 import { builtInSkillOwner, localSkillOwner, registrySkillOwner, type PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/builtInPluginRegistry.js';
+import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
@@ -111,6 +112,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				return {
 					id: `${summary.id}/${summary.version}`,
 					name: summary.displayName,
+					verified: ashPackageVerification(this.extensions, summary),
 					icon: getRegistryPluginIcon(summary.id),
 					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
 					description: summary.description,
@@ -186,6 +188,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				}),
 				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
 					id: installation.installationId,
+					verified: ashPackageVerification(this.extensions, installation.package),
 					updateVersion: derived(reader => updates.read(reader).get(installation.installationId)),
 					icon: getRegistryPluginIcon(installation.package.id),
 					loadIcon: async () => {
@@ -267,6 +270,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			items.push({
 				id: `builtIn/${extension.id}`,
 				icon: plugin.icon,
+				verified: extension.id.startsWith('ash.'),
 				// Only the full official identity is superseded by the bundled integration.
 				registryIds: builtInPluginRegistry.get(extension.id)?.registryIds,
 				skillOwners: skillOwners(builtInSkillOwner(plugin)),

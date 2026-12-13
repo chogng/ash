@@ -1,6 +1,7 @@
+import { createSingleCallFunction } from '../../../../base/common/functional.js';
 import { localize } from '../../../../nls.js';
 import type { SkillDescriptor, SkillPackageRelease } from '../../../../platform/agentHost/common/appServerApi.js';
-import type { ExtensionReleaseMetadata, ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { ExtensionReleaseMetadata, ExtensionsPackageRef, ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { ExtensionsInputSource, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import type { ExtensionDetailFacts } from './extensionDetails.js';
 
@@ -77,6 +78,36 @@ export function skillFacts(skill: SkillDescriptor, owner?: SkillPackageRelease):
 		case 'user':
 			return releaseFacts(skill.sourceKind, { ...release, id: name });
 	}
+}
+
+export type AshVerification = boolean | (() => Promise<boolean>);
+
+function verifiedAsh(developer: ExtensionDetailFacts['developer']): boolean {
+	return developer?.verified === true && developer.name === 'Ash';
+}
+
+// Summaries omit signed developer data. Resolve it only for displayed candidates and
+// share the read across re-renders of the same catalog entry.
+export function ashPackageVerification(
+	extensions: Pick<IExtensionManagementService, 'get'>,
+	pkg: Pick<ExtensionsPackageRef, 'id' | 'version'> & Partial<Pick<ExtensionsPackageRef, 'digest'>>,
+): AshVerification {
+	const { id, version, digest } = pkg;
+	if (!id.endsWith('@ash')) { return false; }
+	return createSingleCallFunction(async () => {
+		const details = await extensions.get(id, version);
+		return details.source !== 'offline' && details.package.id === id && details.package.version === version
+			&& (digest === undefined || details.package.digest === digest) && verifiedAsh(details.developer);
+	});
+}
+
+export function ashSkillVerification(skill: SkillDescriptor): AshVerification {
+	if (skill.sourceKind === 'builtIn') {
+		return skill.id.source === 'builtin:skill-source:ash-release' && (!skill.metadata?.author || verifiedAsh(skillFacts(skill).developer));
+	}
+	const owner = skill.package;
+	if (skill.sourceKind !== 'extensions' || !owner?.id.endsWith('@ash')) { return false; }
+	return createSingleCallFunction(async () => verifiedAsh(skillFacts(skill, await owner.loadRelease()).developer));
 }
 
 export function releaseMetadata(facts: ExtensionDetailFacts): string {

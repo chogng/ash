@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import type { SkillDescriptor } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { packageFacts, releaseMetadata, skillFacts } from '../../browser/extensionReleaseFacts.js';
+import { ashPackageVerification, ashSkillVerification, packageFacts, releaseMetadata, skillFacts } from '../../browser/extensionReleaseFacts.js';
 import { ExtensionsInputSource } from '../../common/extensionsInput.js';
 
 const skill: SkillDescriptor = {
@@ -10,6 +10,41 @@ const skill: SkillDescriptor = {
 	package: { id: 'ash.docs@team', loadRelease: async () => assert.fail('formatting must not fetch a release') },
 };
 const release = { developer: { name: 'Ash', verified: true }, version: '1.2.0', updatedAt: '2026-12-12' };
+
+test('Ash publisher verification is lazy and bound to the signed release and installed digest', async () => {
+	const pkg = { id: 'ash.docs@ash', version: release.version, digest: 'a'.repeat(64) };
+	const listing = {
+		package: pkg, developer: release.developer, source: 'official' as const, packageType: 'plugin',
+		displayName: 'Docs', description: '', license: 'MIT', upstream: null, capabilities: [],
+	};
+	let reads = 0;
+	const extensions = { get: async () => { reads++; return listing; } };
+	const verify = ashPackageVerification(extensions, pkg);
+	assert.equal(ashPackageVerification(extensions, { ...pkg, id: 'ash.docs@other' }), false);
+	assert.equal(reads, 0);
+	assert.ok(typeof verify === 'function');
+	assert.deepEqual(await Promise.all([verify(), verify()]), [true, true]);
+	assert.equal(reads, 1);
+	for (const invalid of [
+		{ source: 'offline' as const },
+		{ developer: { name: 'Ash', verified: false } },
+		{ developer: { name: 'Other', verified: true } },
+		{ package: { ...pkg, digest: 'b'.repeat(64) } },
+		{ package: { ...pkg, version: '1.1.0' } },
+	]) {
+		const check = ashPackageVerification({ get: async () => ({ ...listing, ...invalid }) }, pkg);
+		assert.ok(typeof check === 'function');
+		assert.equal(await check(), false);
+	}
+});
+
+test('Ash publisher icons exclude self-declared authors and mismatched skill authors', async () => {
+	const owner = { id: 'ash.docs@ash', loadRelease: async () => release };
+	const other = ashSkillVerification({ ...skill, package: owner, metadata: { author: 'Someone else' } });
+	assert.ok(typeof other === 'function');
+	assert.equal(await other(), false);
+	assert.equal(ashSkillVerification({ ...skill, package: owner, sourceKind: 'plugin', metadata: { author: 'Ash' } }), false);
+});
 
 test('A packaged skill without its own metadata shares the package identity and registry label', () => {
 	const facts = skillFacts(skill, release);

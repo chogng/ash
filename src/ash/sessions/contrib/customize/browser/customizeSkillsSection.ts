@@ -7,6 +7,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { belongsToPlugin } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import { getSkillSummary } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
+import { ashSkillVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import { readMarketplace } from './customizeMarketplace.js';
 import { pluginsSection } from './customizePluginsSection.js';
@@ -52,6 +53,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 			items: standalone.map(skill => ({
 				id: JSON.stringify(skill.id),
 				name: skill.name,
+				verified: ashSkillVerification(skill),
 				description: getSkillSummary(skill),
 				getInput: () => new ExtensionsCapabilityInput({
 					kind: 'skill', source: skill.id.source, name: skill.id.name, sessionId,

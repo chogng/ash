@@ -25,7 +25,9 @@ from build_font import SVG_NS, build as build_static, read_manifest
 
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 DEFINITIONS = {"defs", "mask", "clipPath"}
-BASE_SIZE = 16
+BASE_SIZE = 18
+# The variable sidebar masters and per-icon stroke overrides use a 16-unit em.
+DESIGN_UNITS = 16
 
 
 def design_stroke_width(profile, size):
@@ -34,7 +36,7 @@ def design_stroke_width(profile, size):
     width = profile["strokeWidth"]
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError("Sessions stroke width must be a finite positive number")
-    return width * BASE_SIZE / size
+    return width * DESIGN_UNITS / size
 
 
 def prepare_svg(path, profile, size=None):
@@ -44,7 +46,7 @@ def prepare_svg(path, profile, size=None):
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError(f"{path}: Sessions stroke width must be a finite positive number")
     viewbox = [float(value) for value in root.attrib["viewBox"].replace(",", " ").split()]
-    scale = max(viewbox[2:]) / BASE_SIZE
+    scale = max(viewbox[2:]) / DESIGN_UNITS
     outlined = set(profile.get("outlinedFills", {}).get(path.stem, []))
     hollow = set(profile.get("outlineShapes", {}).get(path.stem, []))
     omitted = set(profile.get("omitShapes", {}).get(path.stem, []))
@@ -52,6 +54,11 @@ def prepare_svg(path, profile, size=None):
     source_width = profile.get("sourceWidths", {}).get(path.stem, 1)
     found, hollowed, removed = set(), set(), set()
     changed = {"strokes": 0, "filledOutlines": 0, "outlineShapes": 0, "omittedShapes": 0}
+    # Solid icons need a complete silhouette, including any negative space.
+    if optical and path.stem in optical.get("filledPaths", {}):
+        root = ET.Element(f"{{{SVG_NS}}}svg", {"viewBox": f"0 0 {size} {size}"})
+        ET.SubElement(root, f"{{{SVG_NS}}}path", {"d": optical["filledPaths"][path.stem], "fill-rule": "evenodd"})
+        return ET.tostring(root, encoding="unicode"), changed
     native_path = optical and optical.get("centerlines", {}).get(path.stem)
     if native_path:
         root = ET.Element(f"{{{SVG_NS}}}svg", {"viewBox": f"0 0 {size} {size}", "fill": "none"})
@@ -125,11 +132,6 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
     for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths"):
         if set(profile.get(field, {})) - known:
             raise ValueError(f"Unknown Sessions glyphs in {field}")
-    # Window-specific artwork keeps the shared semantic ID and codepoint.
-    overrides = {path.stem: path for path in (profile_path.parent.parent / "sessions").glob("*.svg")}
-    if overrides.keys() - known:
-        raise ValueError(f"Unknown Sessions SVGs: {overrides.keys() - known}")
-    sources = [(name, codepoint, overrides.get(name, path)) for name, codepoint, path in sources]
     prepared = out / "sources"
     prepared.mkdir(parents=True, exist_ok=True)
     glyphs, changes = [], {}
@@ -146,8 +148,11 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
             raise ValueError(f"Invalid Sessions optical size: {key}")
         aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
-        selected = set(aliases) | set(aliases.values()) | centerlines
-        if selected - known or selected & set(color_glyphs) or centerlines & set(aliases):
+        fills = set(optical.get("filledPaths", {}))
+        drawings = centerlines | fills
+        selected = set(aliases) | set(aliases.values()) | drawings
+        if (selected - known or selected & set(color_glyphs) or centerlines & fills
+                or drawings & (set(aliases) | set(profile.get("strokeWidths", {})))):
             raise ValueError(f"Invalid Sessions artwork for {size}px")
         directory = prepared / key
         directory.mkdir(exist_ok=True)
@@ -155,7 +160,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
         for name, _, path in sources:
             if name in profile.get("strokeWidths", {}) or name in aliases:
                 continue
-            if name not in centerlines and not any(changes[name].values()):
+            if name not in drawings and not any(changes[name].values()):
                 continue
             artwork, _ = prepare_svg(path, profile, size)
             variant = f"{name}.size{size}"
