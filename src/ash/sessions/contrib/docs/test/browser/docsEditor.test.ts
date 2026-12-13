@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { DeferredPromise } from '../../../../../base/common/async.js';
-import { Event } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
@@ -301,8 +301,11 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	const caller = { sessionId: 'word-session', threadId: 'word-thread' };
 	let releases = 0, acquisitions = 0, calls = 0, consent = false, server = 'server', disconnected = 0;
 	let text = 'Unsaved text';
+	const changes = lifetime.add(new Emitter<void>());
 	const extensions = {
-		onDidChangeInstalled: Event.None,
+		onDidChangeInstalled: changes.event,
+		listInstalled: async () => [installation],
+		listEditorExtensions: async () => ({ extensions: [{ installationId: installation.installationId, enabled: false }] }),
 		acquireCapability: async () => ({
 			lease: { id: String(++acquisitions), capability: { id: 'app' }, installationId: 'docs-install' },
 			spec: { kind: 'connector', contractVersion: '1', authenticationProvider: null, mcp: { id: server } },
@@ -415,6 +418,11 @@ test('an installed document provider binds unsaved text to one Chat without a na
 	server = 'server';
 	await (await action())!.run(() => true);
 	assert.equal(disconnected, 2);
+	await assert.rejects(read());
+	await (await action())!.run(() => true);
+	changes.fire();
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.equal(disconnected, 3);
 	await assert.rejects(read());
 	assert.equal(releases, acquisitions);
 });

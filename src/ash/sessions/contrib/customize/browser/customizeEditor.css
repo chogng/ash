@@ -291,6 +291,30 @@ img.ash-customize-resource-icon {
 	line-height: inherit;
 }
 
+.ash-customize-row-actions [data-action-id="customize.updateResource"] {
+	--ash-customize-update-ink: var(--ash-button-primaryForeground);
+}
+
+.ash-customize-row-actions
+	[data-action-id="customize.updateResource"]
+	> .ash-button {
+	border-radius: var(--ash-cornerRadius-circle);
+	color: var(--ash-customize-update-ink);
+	background: var(--ash-accent-background);
+	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+}
+
+.ash-customize-row-actions
+	[data-action-id="customize.updateResource"]
+	> .ash-button:enabled:hover {
+	background: color-mix(
+		in srgb,
+		var(--ash-accent-background) 86%,
+		var(--ash-foreground)
+	);
+}
+
 .ash-customize-row-description {
 	color: var(--ash-description-foreground);
 }

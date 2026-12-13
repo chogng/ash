@@ -154,6 +154,7 @@
     "installMessage": "{0} {1} {2}？",
     "installReview": "{0}\n来源：{1}\n{2}\n此包中的所有能力将一起安装。",
     "update": "更新",
+    "noNewerRelease": "{0} 暂无更新的稳定版本。",
     "showInstalled": "显示已安装版本",
     "manageSources": "管理扩展来源",
     "addSource": "添加 Ash 开放源…",

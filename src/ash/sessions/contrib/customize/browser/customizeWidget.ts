@@ -493,8 +493,11 @@ export class CustomizeWidget extends Disposable {
 				description: item.description, metadata: item.metadata,
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
-					id: 'customize.installResource', icon: Lxicon.add,
-					label: localize('customize.installResource', 'Install {0}', item.name),
+					id: target.update ? 'customize.updateResource' : 'customize.installResource',
+					icon: target.update ? Lxicon.sync : Lxicon.add,
+					label: target.update
+						? localize('customize.updateResource', 'Update {0} to {1}', item.name, target.version)
+						: localize('customize.installResource', 'Install {0}', item.name),
 					run: (token: CancellationToken) => this.run(() => this.installResource(target, token)),
 				},
 			};
@@ -593,7 +596,7 @@ export class CustomizeWidget extends Disposable {
 		const location = this.location.get();
 		const details = await this.extensions.get(target.id, target.version);
 		if (token.isCancellationRequested || !this.shown || this.location.get() !== location) return;
-		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, 'install', details);
+		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update);
 		if (result && this.shown && !this.isDisposed) {
 			this.refreshInstalled();
 			await this.load();

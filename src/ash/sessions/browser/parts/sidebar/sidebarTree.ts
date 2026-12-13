@@ -15,6 +15,7 @@ interface SidebarTreeOptions<T> extends Omit<WorkbenchObjectTreeOptions<T>, 'mod
 	readonly equalElements?: (left: T, right: T) => boolean;
 	readonly getLabel: (item: T) => string;
 	readonly getIcon?: (item: T) => Icon | undefined;
+	readonly decorateIcon?: (item: T, icon: HTMLElement) => void;
 	readonly getTooltip?: (item: T) => string | undefined;
 	readonly getRowKind?: (item: T) => 'group' | 'child' | undefined;
 	readonly getGroupToolbar?: (item: T) => HTMLElement | undefined;
@@ -30,7 +31,7 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 	private readonly equalElements: (left: T, right: T) => boolean;
 
 	constructor(container: HTMLElement, options: SidebarTreeOptions<T>) {
-		const { getId, equalElements = Object.is, getLabel, getIcon, getTooltip, getRowKind, getGroupToolbar, getItemToolbar, getAction, renderElement, ...treeOptions } = options;
+		const { getId, equalElements = Object.is, getLabel, getIcon, decorateIcon, getTooltip, getRowKind, getGroupToolbar, getItemToolbar, getAction, renderElement, ...treeOptions } = options;
 		const document = container.ownerDocument;
 		super(container, {
 			styles: {
@@ -83,7 +84,10 @@ export class SidebarTree<T> extends WorkbenchObjectTree<T> {
 				}
 				const row = h(document, 'span', { className: 'ash-sidebar-tree-item' });
 				const icon = getIcon?.(item);
-				if (icon) appendIcon(icon, row);
+				if (icon) {
+					const element = appendIcon(icon, row);
+					decorateIcon?.(item, element);
+				}
 				row.append(label);
 				const actions = getItemToolbar?.(item);
 				if (actions) {

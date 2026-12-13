@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { IExtensionManagementService, ExtensionsInstalledPackage, ExtensionsPackageDetails } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { type IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { INotificationService } from '../../../../platform/notification/common/notification.js';
 
 /** Package review and mutations share the same exact-version confirmation in rows and editor. */
@@ -16,7 +16,16 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 		await service.uninstall(installation.installationId);
 		return null;
 	}
-	if (operation === 'update' && installation) { details = await service.get(installation.package.id, undefined, { forceRefresh: true }); }
+	if (operation === 'update' && installation) {
+		const id = installation.successorId ?? installation.package.id;
+		if (!details || details.package.id !== id || details.package.version === installation.package.version) {
+			details = await service.get(id, undefined, { forceRefresh: true });
+		}
+		if (details.package.id !== id || !isNewerStableVersion(details.package.version, installation.package.version)) {
+			notifications.info(localize({ bundle: 'ash.extensions', key: 'noNewerRelease' }, 'No newer stable version is available for {0}.', details.displayName));
+			return undefined;
+		}
+	}
 	if (!details) { return undefined; }
 	const label = operation === 'install' ? localize({ bundle: 'ash.extensions', key: 'install' }, 'Install') : localize({ bundle: 'ash.extensions', key: 'update' }, 'Update');
 	const review = await dialogs.confirm({

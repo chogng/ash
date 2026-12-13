@@ -370,12 +370,14 @@ suite('Customize page', () => {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			const nav = customizeNavigation(page);
 			const root = page.locator('.ash-customize');
-			await expect(nav.getByRole('treeitem', { name: 'GitHub', exact: true })).toHaveCount(1);
+			const github = nav.getByRole('treeitem', { name: enabled ? 'GitHub' : 'GitHub, update available to 1.1.1', exact: true });
+			await expect(github).toHaveCount(1);
+			await expect(github.locator('.ash-customize-update-badge')).toHaveCount(enabled ? 0 : 1);
 			await expect(nav.getByRole('treeitem', { name: 'marketplace.github@ash' })).toHaveCount(0);
 			await expect(nav.getByRole('treeitem', { name: 'code-review', exact: true })).toHaveCount(1);
 			const grid = root.getByRole('tabpanel', { name: 'Plugins' });
 			const native = grid.getByRole('article').filter({ hasText: 'Native GitHub tools' });
-			await expect(native.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
+			await expect(native.locator(enabled ? '[data-ash-icon-id="arrow-right"]' : '[data-ash-icon-id="sync"]')).toBeVisible();
 			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
 			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);
 			if (enabled) await page.screenshot({ path: browser.info.outputPath('github-discovery.png') });
@@ -384,7 +386,7 @@ suite('Customize page', () => {
 			await expect(root.locator('.extension-info-verified')).toHaveText('Verified');
 			await expect(root.locator('.extension-detail-info dd').last()).toHaveText('Built-in');
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
-			await expect(root.locator('.extension-actions button')).toHaveCount(0);
+			await expect(root.locator('.extension-actions button')).toHaveCount(enabled ? 0 : 1);
 			const more = root.getByRole('button', { name: 'More Actions', exact: true });
 			await expect(more).toBeVisible();
 			const toggleBox = (await root.getByRole('switch').boundingBox())!;
@@ -589,6 +591,18 @@ suite('Customize page', () => {
 		await nav.getByRole('treeitem', { name: 'Docs', exact: true }).click();
 		await expect(page.locator('.ash-customize').getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
+		const root = page.locator('.ash-customize');
+		await expect(root.getByRole('button', { name: 'Show installed versions' })).toHaveCount(0);
+		const toggle = root.getByRole('switch', { name: 'Enable extension' });
+		await expect(toggle).toBeChecked();
+		await root.locator('.extension-connector-tools summary').click();
+		await expect(root.locator('.extension-connector-tools div')).toHaveText('docs_read');
+		await toggle.press('Space');
+		await expect(root.locator('.extension-connector-account')).toHaveText('Disabled');
+		await expect(toggle).not.toBeChecked();
+		await toggle.press('Space');
+		await expect(root.locator('.extension-connector-account')).toHaveText('Unavailable');
+		await expect(toggle).toBeChecked();
 		await expect(page.locator('body')).not.toHaveAttribute('data-docs-picked', 'true');
 		await expect(page.locator('body')).not.toHaveAttribute('data-docs-released', 'true');
 	});
@@ -1229,6 +1243,26 @@ suite('Customize page', () => {
 		await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
 	});
 
+	test('updates from the installed plugin when its original release is offline', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&upgradeDocs');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const docs = customizeNavigation(page).getByRole('treeitem', { name: 'Docs, update available to 0.6.0', exact: true });
+		await docs.click();
+		const root = page.locator('.ash-customize');
+		await expect(root).toContainText('0.2.0');
+		await expect(docs.locator('.ash-customize-update-badge .ash-icon')).toBeVisible();
+		await root.getByRole('button', { name: 'Update', exact: true }).click();
+		const review = page.getByRole('dialog', { name: 'Update', exact: true });
+		await expect(review).toContainText('0.6.0');
+		await review.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(root).toContainText('0.6.0');
+		await expect(root).toContainText('ash.docs');
+		await expect(customizeNavigation(page).locator('.ash-customize-update-badge')).toHaveCount(0);
+		await expect(root.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+	});
+
 	test('package actions install connectors and plugins from Discover and then offer the details action', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
@@ -1245,6 +1279,39 @@ suite('Customize page', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`upgrades a renamed plugin in place in ${locale}`, async () => {
+			const { page } = browser;
+			const chinese = locale === 'zh-CN';
+			await page.goto('/sessions.html?customize&upgradeDocs&registryArtwork&locale=' + locale);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const nav = page.locator('.ash-customize-navigation');
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), chinese ? 'ash-light' : 'ash-dark');
+			const docs = nav.getByRole('treeitem', { name: chinese ? 'Docs，可更新到 0.6.0' : 'Docs, update available to 0.6.0', exact: true });
+			const badge = docs.locator('.ash-customize-update-badge');
+			await expect(badge.locator('img')).toBeVisible();
+			expect(await badge.evaluate(element => getComputedStyle(element, '::after').width)).toBe('6px');
+			expect(await badge.evaluate(element => getComputedStyle(element, '::after').borderColor)).toBe('rgb(255, 255, 255)');
+			const toolbar = page.locator('.ash-customize').getByRole('toolbar', { name: 'Docs', exact: true });
+			const update = toolbar.getByRole('button', { name: chinese ? '将 Docs 更新到 0.6.0' : 'Update Docs to 0.6.0', exact: true });
+			await expect(update.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'sync');
+			await expect(update).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(update.locator('.ash-icon')).toHaveCSS('color', 'rgb(255, 255, 255)');
+			await page.screenshot({ path: browser.info.outputPath(`plugin-update-${locale}.png`) });
+			const label = chinese ? '更新' : 'Update';
+			const review = page.getByRole('dialog', { name: label, exact: true });
+			await update.click();
+			await expect(review).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(review).toHaveCount(0);
+			await expect(badge).toBeVisible();
+			await update.click();
+			await review.getByRole('button', { name: label, exact: true }).click();
+			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
+			await expect(nav.getByRole('treeitem', { name: 'Docs', exact: true })).toHaveCount(1);
+			await expect(nav.locator('.ash-customize-update-badge')).toHaveCount(0);
+		});
+
 		test(`installs a skill and returns focus to its details row in ${locale}`, async () => {
 			const { page } = browser;
 			const chinese = locale === 'zh-CN';

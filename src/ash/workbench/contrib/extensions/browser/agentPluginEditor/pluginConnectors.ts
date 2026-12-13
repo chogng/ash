@@ -25,7 +25,7 @@ export interface PluginAccount {
 	readonly run?: () => Promise<unknown>;
 }
 
-type PluginToolSource = { readonly kind: 'capability' | 'mcp'; readonly id: string; };
+type PluginToolSource = { readonly kind: 'preview'; readonly names: readonly string[]; } | { readonly kind: 'capability' | 'mcp'; readonly id: string; };
 
 export interface PluginConnector {
 	readonly name: string;
@@ -112,7 +112,7 @@ export class PluginConnectors extends Disposable {
 		if (item.tools) {
 			const names = h(doc, 'dd', { className: 'extension-connector-tools' });
 			details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools')), names);
-			if (item.enabled) {
+			if (item.enabled || item.tools.kind === 'preview') {
 				this.showTools(names, item.tools);
 			} else {
 				names.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
@@ -164,19 +164,13 @@ export class PluginConnectors extends Disposable {
 
 	private showTools(container: HTMLElement, source: PluginToolSource): void {
 		const unavailable = localize({ bundle: 'ash.extensions', key: 'pluginToolsUnavailable' }, 'Tools unavailable');
-		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
-		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
 		const doc = container.ownerDocument;
 		const count = h(doc, 'span');
 		const summary = h(doc, 'summary', count);
 		appendIcon(Lxicon.chevronRightCompact, summary);
 		const list = h(doc, 'div');
 		const details = h(doc, 'details', summary, list);
-		const render = () => {
-			const set = [...this.tools.toolSets.get()].find(set => source.kind === 'capability'
-				? set.kind === 'capability' && set.id === source.id
-				: set.kind === 'source' && set.source === 'mcp' && set.sourceId === source.id);
-			const names = set ? [...set.getTools()].map(tool => tool.id) : [];
+		const show = (names: string[]) => {
 			if (!names.length) { container.textContent = unavailable; return; }
 			count.textContent = names.length === 1
 				? localize({ bundle: 'ash.extensions', key: 'pluginToolCountOne' }, '{0} tool', names.length)
@@ -184,8 +178,21 @@ export class PluginConnectors extends Disposable {
 			list.textContent = names.sort().join(', ');
 			if (details.parentElement !== container) { container.replaceChildren(details); }
 		};
+		if (source.kind === 'preview') {
+			show([...source.names]);
+			return;
+		}
+		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
+		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
+		const render = () => {
+			if (this.isDisposed) { return; }
+			const set = [...this.tools.toolSets.get()].find(set => source.kind === 'capability'
+				? set.kind === 'capability' && set.id === source.id
+				: set.kind === 'source' && set.source === 'mcp' && set.sourceId === source.id);
+			show(set ? [...set.getTools()].map(tool => tool.id) : []);
+		};
 		this._register(this.tools.onDidChangeTools(render));
-		void this.tools.refresh().catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
+		void this.tools.refresh().then(render).catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
 	}
 
 	private addAddress(details: HTMLElement, url: string, heading: string, label: string, hint?: string): void {

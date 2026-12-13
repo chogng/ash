@@ -1,3 +1,30 @@
 .ash-customize-navigation.ash-sessions-sidebar-links {
 	overflow: hidden;
 }
+
+.ash-customize-navigation .ash-sidebar-tree-item img {
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-lxiconFontSize);
+	object-fit: contain;
+}
+
+.ash-customize-update-badge {
+	position: relative;
+	display: inline-flex;
+	justify-content: center;
+	flex: 0 0 var(--ash-toolbar-actionSize);
+}
+
+.ash-customize-update-badge::after {
+	content: "";
+	position: absolute;
+	box-sizing: content-box;
+	inset-block-start: calc(-1 * var(--ash-spacing-size20));
+	inset-inline-end: 0;
+	inline-size: var(--ash-spacing-size60);
+	block-size: var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-circle);
+	border: var(--ash-strokeThickness) solid var(--ash-button-primaryForeground);
+	background: var(--ash-contrastBorder, var(--ash-accent-background));
+	pointer-events: none;
+}

@@ -10,6 +10,7 @@ use ash_skills_extension::DynamicSkillSourceSnapshot;
 /// Projects installed Extensions Skill capabilities into the shared Skill runtime.
 pub(super) struct ExtensionsSkillSourceProvider {
     manager: Arc<ExtensionPackageManager>,
+    policy: Option<Arc<ash_core_plugins::EditorExtensionPolicy>>,
     state: Mutex<ProjectionState>,
 }
 
@@ -20,9 +21,13 @@ struct ProjectionState {
 }
 
 impl ExtensionsSkillSourceProvider {
-    pub(super) fn new(manager: Arc<ExtensionPackageManager>) -> Self {
+    pub(super) fn new(
+        manager: Arc<ExtensionPackageManager>,
+        policy: Option<Arc<ash_core_plugins::EditorExtensionPolicy>>,
+    ) -> Self {
         Self {
             manager,
+            policy,
             state: Mutex::new(ProjectionState::default()),
         }
     }
@@ -30,10 +35,13 @@ impl ExtensionsSkillSourceProvider {
 
 impl DynamicSkillSourceProvider for ExtensionsSkillSourceProvider {
     fn snapshot(&self) -> Result<DynamicSkillSourceSnapshot, String> {
-        let sources = self
+        let mut sources = self
             .manager
             .local_capability_sources(CapabilityKind::Skill)
             .map_err(|error| error.to_string())?;
+        if let Some(policy) = &self.policy {
+            sources.retain(|source| policy.is_extension_enabled(&source.package().id));
+        }
         let fingerprint = sources
             .iter()
             .map(|source| {

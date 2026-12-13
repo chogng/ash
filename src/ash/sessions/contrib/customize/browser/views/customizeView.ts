@@ -13,6 +13,7 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
+import { setRegistryIcon } from '../../../../../workbench/contrib/extensions/browser/registryIcon.js';
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { SidebarTree } from '../../../../browser/parts/sidebar/sidebarTree.js';
 import { CustomizeEditorPane } from '../customizeEditor.js';
@@ -29,8 +30,16 @@ type NavigationItem = {
 	readonly id: string;
 	readonly category: string;
 	readonly resourceId: string;
+	readonly updateVersion?: string;
+	readonly loadIcon?: () => Promise<string | undefined>;
 	readonly label: string;
 };
+
+function navigationLabel(item: NavigationItem): string {
+	return item.kind === 'resource' && item.updateVersion
+		? localize('customize.updateAvailable', '{0}, update available to {1}', item.label, item.updateVersion)
+		: item.label;
+}
 
 function resourceTreeId(category: string, id: string): string {
 	return `${category}:${id}`;
@@ -61,12 +70,28 @@ export class CustomizeView extends ViewPane {
 			ariaLabel: title,
 			getId: item => item.id,
 			equalElements: (left, right) => left.label === right.label
-				&& (left.kind !== 'resource' || right.kind !== 'resource' || left.icon.id === right.icon.id),
+				&& (left.kind !== 'resource' || right.kind !== 'resource' || (left.icon.id === right.icon.id && left.updateVersion === right.updateVersion)),
 			getLabel: item => item.label,
+			getTooltip: navigationLabel,
+			accessibilityProvider: { getAriaLabel: navigationLabel },
 			getRowKind: item => item.kind === 'resource' ? 'child' : item.id === 'discover' ? undefined : 'group',
 			getIcon: item => item.kind === 'resource'
 				? item.icon
 				: item.id === 'discover' ? Lxicon.telescope : undefined,
+			decorateIcon: (item, fallback) => {
+				if (item.kind !== 'resource') return;
+				if (item.updateVersion) {
+					const badge = h(document, 'span', { className: 'ash-customize-update-badge', properties: { title: navigationLabel(item) } });
+					fallback.replaceWith(badge);
+					badge.append(fallback);
+				}
+				void item.loadIcon?.().then(src => {
+					if (!src) return;
+					const image = h(document, 'img', { attributes: { alt: '', draggable: 'false' } });
+					image.addEventListener('load', () => fallback.replaceWith(image), { once: true });
+					setRegistryIcon(image, src);
+				}).catch(() => undefined);
+			},
 			getAction: item => () => {
 				const editor = activeWidget();
 				if (item.kind === 'catalog') editor?.openSidebarCatalog(item.id);
@@ -106,7 +131,10 @@ export class CustomizeView extends ViewPane {
 					collapsed: storage.getBoolean(collapseKey(id), StorageScope.PROFILE, false)
 						? ObjectTreeElementCollapseState.Collapsed : ObjectTreeElementCollapseState.Expanded,
 					children: [...items].sort((left, right) => left.name.localeCompare(right.name)).map(item => ({
-						element: { kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name, icon: item.icon ?? icon },
+						element: {
+							kind: 'resource', id: resourceTreeId(id, item.id), category: id, resourceId: item.id, label: item.name,
+							icon: item.icon ?? icon, loadIcon: item.loadIcon, updateVersion: item.updateVersion?.read(reader),
+						},
 					})),
 				};
 			});

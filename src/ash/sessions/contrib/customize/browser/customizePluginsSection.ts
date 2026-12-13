@@ -1,4 +1,5 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { derived, observableValue } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -24,6 +25,7 @@ interface EditorPlugin {
 }
 
 const editorPlugins: EditorPlugin[] = [];
+const pluginBrowseOptions = { packageType: 'plugin', limit: 200 };
 
 export function registerEditorPlugin(plugin: EditorPlugin): void {
 	if (editorPlugins.some(item => item.id === plugin.id)) { throw new Error(`Duplicate editor plugin: ${plugin.id}`); }
@@ -85,9 +87,8 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 	}
 
 	public async readDiscover({ query, forceRefresh }: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		const options = { packageType: 'plugin', limit: 200 };
 		const [snapshot, builtIn] = await Promise.all([
-			forceRefresh ? this.extensions.refreshBrowse(query, options) : this.extensions.browse(query, options),
+			forceRefresh ? this.extensions.refreshBrowse(query, pluginBrowseOptions) : this.extensions.browse(query, pluginBrowseOptions),
 			this.readBuiltInPlugins().catch(() => []),
 		]);
 		const extras = await Promise.all(editorPlugins
@@ -103,20 +104,25 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			});
 		}
 		return {
-			items: packages.map(summary => builtIn.find(item => item.registryIds?.includes(summary.id)) ?? ({
-				id: `${summary.id}/${summary.version}`,
-				name: summary.displayName,
-				icon: getRegistryPluginIcon(summary.id),
-				loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
-				description: summary.description,
-				installTarget: getInstallTarget(snapshot.installed, summary.id, summary.version),
-				getInput: () => new ExtensionsInput(
-					summary,
-					snapshot.installed.find(
-						item => item.package.id === summary.id && item.package.version === summary.version,
-					)?.installationId,
-				),
-			})),
+			items: packages.map(summary => {
+				const native = builtIn.find(item => item.registryIds?.includes(summary.id));
+				const installTarget = getInstallTarget(snapshot.installed, summary.id, summary.version);
+				if (native) return installTarget?.update ? { ...native, installTarget } : native;
+				return {
+					id: `${summary.id}/${summary.version}`,
+					name: summary.displayName,
+					icon: getRegistryPluginIcon(summary.id),
+					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
+					description: summary.description,
+					installTarget,
+					getInput: () => new ExtensionsInput(
+						summary,
+						snapshot.installed.find(
+							item => item.package.id === summary.id && item.package.version === summary.version,
+						)?.installationId,
+					),
+				};
+			}),
 			note: snapshot.unavailableSources.join(' · '),
 		};
 	}
@@ -149,6 +155,19 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			const name = fromAsh && details ? details.displayName.trim() || id : id;
 			return { installation, name };
 		}));
+		// Share Discover's unfiltered read without delaying navigation while the registry is offline.
+		const updates = observableValue<ReadonlyMap<string, string>>(this, new Map());
+		if (installed.some(item => item.state === 'installed' && item.summary?.packageType !== 'skill')) {
+			void this.extensions.browse('', pluginBrowseOptions).then(snapshot => {
+				if (this.isDisposed) return;
+				const versions = new Map<string, string>();
+				for (const { id, version } of snapshot.packages) {
+					const target = getInstallTarget(installed, id, version);
+					if (target?.update) versions.set(target.update.installationId, version);
+				}
+				updates.set(versions, undefined);
+			}, () => undefined);
+		}
 		return {
 			note: [builtIn, registry, local]
 				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
@@ -156,12 +175,25 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			items: [
 				...nativePlugins.map(item => {
 					const companions = installed.filter(entry => item.registryIds?.includes(entry.package.id));
-					return companions.length ? { ...item, skillOwners: [...item.skillOwners ?? [], ...skillOwners(...companions.map(registrySkillOwner))] } : item;
+					return companions.length ? {
+						...item,
+						updateVersion: derived(reader => {
+							const versions = updates.read(reader);
+							return companions.map(entry => versions.get(entry.installationId)).find(version => version !== undefined);
+						}),
+						skillOwners: [...item.skillOwners ?? [], ...skillOwners(...companions.map(registrySkillOwner))],
+					} : item;
 				}),
 				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
 					id: installation.installationId,
+					updateVersion: derived(reader => updates.read(reader).get(installation.installationId)),
 					icon: getRegistryPluginIcon(installation.package.id),
-					loadIcon: () => this.extensions.getPackageIcon(installation.package.id, installation.package.version),
+					loadIcon: async () => {
+						const icon = await this.extensions.getPackageIcon(installation.package.id, installation.package.version);
+						if (icon || !installation.successorId) return icon;
+						const version = updates.get().get(installation.installationId);
+						return version ? this.extensions.getPackageIcon(installation.successorId, version) : undefined;
+					},
 					skillOwners: skillOwners(registrySkillOwner(installation)),
 					name,
 					description: installation.summary?.description || (name === installation.package.id

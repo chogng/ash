@@ -650,7 +650,7 @@ impl ExtensionPackageManager {
             }
             let candidate = match self.get(GetPackageRequest {
                 force_refresh: false,
-                package_id: installation.package.id.clone(),
+                package_id: update_id(&installation.package.id).to_owned(),
                 version: None,
             }) {
                 Ok(details) => details.package,
@@ -993,7 +993,7 @@ impl ExtensionPackageManager {
             return Err(installation_in_use());
         }
         let downloaded = self.source_providers()?.download(DownloadPackageRequest {
-            package_id: installation.package.id.clone(),
+            package_id: update_id(&installation.package.id).to_owned(),
             version,
         })?;
         self.install_downloaded(
@@ -1383,6 +1383,22 @@ fn find_capability<'a>(
                 .map(|capability| (installation, capability))
         })
         .ok_or_else(capability_not_found)
+}
+
+/// Only these publisher changes were released by the official registry.
+/// The original identity remains authoritative for leases, grants and uninstall.
+pub fn plugin_successor(id: &str) -> Option<&'static str> {
+    match id {
+        "marketplace.docs@ash" => Some("ash.docs@ash"),
+        "marketplace.linear@ash" => Some("ash.linear@ash"),
+        "marketplace.chatgpt-web@ash" => Some("ash.chatgpt-web@ash"),
+        "marketplace.github@ash" => Some("ash.github@ash"),
+        _ => None,
+    }
+}
+
+pub(crate) fn update_id(id: &str) -> &str {
+    plugin_successor(id).unwrap_or(id)
 }
 
 fn installation_id(package: &PackageRef) -> String {

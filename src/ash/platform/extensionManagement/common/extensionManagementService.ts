@@ -108,6 +108,7 @@ export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
 }
 
 export interface ExtensionsInstalledPackage {
+	readonly successorId?: string;
 	readonly summary?: ExtensionsPackageSummary;
 	readonly installationId: string;
 	readonly package: ExtensionsPackageRef;
@@ -258,3 +259,30 @@ export interface IExtensionManagementService {
 }
 
 export const IExtensionManagementService = createServiceIdentifier<IExtensionManagementService>('extensionManagementService');
+
+/** Prefer the active installation under the current identity over a retiring predecessor. */
+export function findPackageInstallation(installed: readonly ExtensionsInstalledPackage[], id: string): ExtensionsInstalledPackage | undefined {
+	const exact = installed.filter(item => item.package.id === id);
+	const active = exact.filter(item => item.state === 'installed');
+	return active.reduce<ExtensionsInstalledPackage | undefined>((best, item) =>
+		!best || isNewerStableVersion(item.package.version, best.package.version) ? item : best, undefined) ?? exact[0]
+		?? installed.find(item => item.successorId === id && item.state === 'installed')
+		?? installed.find(item => item.successorId === id);
+}
+
+export function canUpdatePackage(current: ExtensionsInstalledPackage, id: string, version: string): boolean {
+	return current.state === 'installed' && (current.successorId ?? current.package.id) === id
+		&& isNewerStableVersion(version, current.package.version);
+}
+
+export function isNewerStableVersion(candidate: string, installed: string): boolean {
+	const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[\w.-]+)?(?:\+[\w.-]+)?$/u;
+	const next = semver.exec(candidate);
+	const current = semver.exec(installed);
+	if (!next || !current || next[4]) return false;
+	for (let index = 1; index <= 3; index++) {
+		const difference = BigInt(next[index]) - BigInt(current[index]);
+		if (difference !== 0n) return difference > 0n;
+	}
+	return current[4] !== undefined;
+}

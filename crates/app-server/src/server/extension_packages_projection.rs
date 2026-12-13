@@ -121,6 +121,7 @@ pub(super) fn artifact_handle(value: ArtifactHandle) -> ExtensionsArtifactHandle
 
 pub(super) fn installed_package(value: InstalledPackage) -> ExtensionsInstalledPackageDto {
     ExtensionsInstalledPackageDto {
+        successor_id: ash_core_plugins::plugin_successor(&value.package.id).map(str::to_owned),
         summary: value.summary.map(package_summary),
         installation_id: value.installation_id,
         package: package_ref(value.package),

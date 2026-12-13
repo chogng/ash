@@ -601,6 +601,7 @@ pub struct LocalConnectorRuntime {
     base_definitions: Vec<connectors::ConnectorDefinition>,
     base_mcp: Arc<dyn ConnectorMcpRuntimeProvider>,
     apps: Arc<AppRegistry>,
+    package_policy: Option<Arc<ash_core_plugins::EditorExtensionPolicy>>,
     plugin_authority: Option<PluginActivationAuthority>,
     plugin_activation_generation: Option<u64>,
     plugins_manager: Option<Arc<ash_core_plugins::ExtensionPackageManager>>,
@@ -631,6 +632,7 @@ impl LocalConnectorRuntime {
             base_definitions,
             base_mcp: mcp,
             apps: Arc::default(),
+            package_policy: None,
             plugin_authority: None,
             plugin_activation_generation: None,
             plugins_manager: None,
@@ -742,6 +744,7 @@ impl LocalConnectorRuntime {
                 .collect(),
             base_mcp: mcp,
             apps: Arc::default(),
+            package_policy: None,
             plugin_authority: Some(plugin_authority),
             plugin_activation_generation: Some(snapshot.activation().generation()),
             plugins_manager: None,
@@ -754,12 +757,14 @@ impl LocalConnectorRuntime {
     fn bind_sources(
         &mut self,
         tools_home: &std::path::Path,
+        policy: &Arc<ash_core_plugins::EditorExtensionPolicy>,
         apps: Arc<AppRegistry>,
         manager: Option<&Arc<ash_core_plugins::ExtensionPackageManager>>,
         product_connector_ids: BTreeSet<connectors::ConnectorId>,
     ) -> Result<(), OpenAppServerError> {
         self.tools_home = Some(tools_home.to_owned());
         self.apps = apps;
+        self.package_policy = Some(Arc::clone(policy));
         self.plugins_manager = manager.cloned();
         self.product_connector_ids = product_connector_ids;
         if self.apps.remotes().next().is_none() && self.plugins_manager.is_none() {
@@ -820,7 +825,13 @@ impl LocalConnectorRuntime {
                             ash_package_store::tools::resolve(home.as_deref()?, "python").ok()?;
                         Some((python.path, Box::new(python.lease)))
                     },
-                    |package| self.apps.accepts_package(package),
+                    |package| {
+                        self.apps.accepts_package(package)
+                            && self
+                                .package_policy
+                                .as_ref()
+                                .is_some_and(|policy| policy.is_extension_enabled(package))
+                    },
                     |id| {
                         self.product_connector_ids.contains(id)
                             || self
@@ -1325,7 +1336,13 @@ impl LocalProfileRuntime {
                 Arc::clone(&self.secrets),
             )?,
         };
-        runtime.bind_sources(&self.profile_root, apps, manager, product_connector_ids)?;
+        runtime.bind_sources(
+            &self.profile_root,
+            &self.editor_extension_policy,
+            apps,
+            manager,
+            product_connector_ids,
+        )?;
         let watcher = crate::server::connector_runtime::ConnectorWatcher::start(
             runtime.service.authority(),
             Arc::clone(&self.updates),
@@ -1754,6 +1771,7 @@ pub fn open_app_server_with_codebase_providers(
         };
         runtime.bind_sources(
             state_runtime.profile_root(),
+            &editor_extension_policy,
             apps,
             plugins_manager.as_ref(),
             product_connector_ids,
@@ -2157,7 +2175,8 @@ pub fn open_app_server_with_codebase_providers(
     // Subscribe before the initial tool snapshot so a policy change while opening
     // a directory cannot be lost. Each directory reuses its existing config watcher.
     let apps = &connector_runtime.apps;
-    let built_in_tool_changes = (!apps.is_empty()).then(|| editor_extension_policy.subscribe());
+    let built_in_tool_changes = (!apps.is_empty() || plugins_manager.is_some())
+        .then(|| editor_extension_policy.subscribe());
     let accounts = crate::ash_apps::accounts(apps, github_oauth.as_ref(), &editor_extension_policy);
     let github_api = github_extension.as_ref().map(|runtime| {
         runtime.provider(
@@ -2836,6 +2855,7 @@ impl ToolConfigWatcher {
                         && updates.changes.try_recv().is_ok()
                     {
                         while updates.changes.try_recv().is_ok() {}
+                        extension_packages_dirty |= extension_packages_changes.is_some();
                         let enabled = apps.enabled(&updates.policy);
                         if enabled != enabled_apps {
                             plugin_dirty |= apps.remotes().next().is_some();

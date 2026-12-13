@@ -313,6 +313,10 @@ pub enum ExtensionsInstallationStateDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsInstalledPackageDto {
+    /// Official replacement when the publisher changed the package identifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub successor_id: Option<String>,
     /// Catalog presentation bound to the installed release, available offline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

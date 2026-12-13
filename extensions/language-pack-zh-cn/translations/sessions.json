@@ -980,6 +980,8 @@
     "customize.removing": "等待移除",
     "customize.localPlugin": "本地插件",
     "customize.installResource": "安装 {0}",
+    "customize.updateResource": "将 {0} 更新到 {1}",
+    "customize.updateAvailable": "{0}，可更新到 {1}",
     "customize.count": "{0} 个资源",
     "customize.noMatches": "没有匹配的资源，请尝试其他搜索。",
     "customize.empty": "这里还没有内容。发现资源或使用“添加”开始。",

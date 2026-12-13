@@ -110,7 +110,7 @@ impl EditorExtensionPolicy {
             .expect("editor policy poisoned")
             .durable
             .disabled_extensions
-            .contains(id)
+            .contains(crate::manager::update_id(id))
     }
 
     /// Persists enablement for a product-registered built-in runtime; executable admission remains with its host.
@@ -220,7 +220,7 @@ impl EditorExtensionPolicy {
     }
 
     pub fn open(path: PathBuf) -> Result<Self, EditorExtensionPolicyError> {
-        let durable = match std::fs::read(&path) {
+        let mut durable = match std::fs::read(&path) {
             Ok(bytes) if bytes.len() <= 4 * 1024 * 1024 => {
                 let value: serde_json::Value = serde_json::from_slice(&bytes)
                     .map_err(|_| EditorExtensionPolicyError::Storage)?;
@@ -274,6 +274,13 @@ impl EditorExtensionPolicy {
             },
             _ => return Err(EditorExtensionPolicyError::Storage),
         };
+        // Enablement follows the plugin across publisher changes. Execution grants
+        // remain bound to the original capability and digest.
+        durable.disabled_extensions = durable
+            .disabled_extensions
+            .into_iter()
+            .map(|id| crate::manager::update_id(&id).to_owned())
+            .collect();
         if durable.schema_version != 2
             || durable.revision == 0
             || durable.revision > 9_007_199_254_740_991
@@ -351,7 +358,10 @@ impl EditorExtensionPolicy {
         });
         EditorExtensionPolicySnapshot {
             revision: state.durable.revision,
-            enabled: !state.durable.disabled_extensions.contains(&package.id),
+            enabled: !state
+                .durable
+                .disabled_extensions
+                .contains(crate::manager::update_id(&package.id)),
             granted: record.is_some_and(|record| record.granted),
         }
     }
@@ -392,23 +402,23 @@ impl EditorExtensionPolicy {
             record.contract_version = CONTRACT_VERSION;
             record.granted = false;
         }
+        let id = crate::manager::update_id(&package.id);
         match action {
             EditorExtensionPolicyAction::Enable => {
-                next.disabled_extensions.remove(&package.id);
+                next.disabled_extensions.remove(id);
             }
             EditorExtensionPolicyAction::Disable => {
-                if next.disabled_extensions.len() >= 1024
-                    && !next.disabled_extensions.contains(&package.id)
+                if next.disabled_extensions.len() >= 1024 && !next.disabled_extensions.contains(id)
                 {
                     return Err(EditorExtensionPolicyError::Storage);
                 }
-                next.disabled_extensions.insert(package.id.clone());
+                next.disabled_extensions.insert(id.to_owned());
             }
             EditorExtensionPolicyAction::Grant => record.granted = true,
             EditorExtensionPolicyAction::Revoke => record.granted = false,
         }
         let granted = record.granted;
-        let enabled = !next.disabled_extensions.contains(&package.id);
+        let enabled = !next.disabled_extensions.contains(id);
         let revision = self.commit(&mut state, next)?;
         Ok(EditorExtensionPolicySnapshot {
             revision,

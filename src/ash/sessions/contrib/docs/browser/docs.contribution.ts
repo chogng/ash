@@ -33,7 +33,7 @@ import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.j
 import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat/common/model/chatMarkdownRichContent.js';
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
-import { registerLocalPluginConnection } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
+import { registerLocalPluginConnection, registerPluginToolPreview } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
 import { CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -42,6 +42,16 @@ import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
 registerLocalPluginConnection(DOCUMENT_PROVIDER_CAPABILITY, documentConnectorAction);
+registerPluginToolPreview('ash.docs@ash', {
+	version: '0.6.0', connector: DOCUMENT_PROVIDER_CAPABILITY,
+	servers: new Map([
+		['docs', ['docs_read', 'docs_create', 'docs_edit_copy']],
+		[DOCUMENT_PROVIDER_CAPABILITY, ['document_provider']],
+	]),
+});
+registerPluginToolPreview('marketplace.docs@ash', {
+	version: '0.2.0', connector: 'word-app', servers: new Map([['docs', ['docs_read']]]),
+});
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
 registerSingleton(IDocumentConnection, DocumentConnection, InstantiationType.Delayed);

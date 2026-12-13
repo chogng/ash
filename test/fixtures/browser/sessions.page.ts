@@ -483,7 +483,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
 			hasIcon: withArtwork && id === 'ash.github@ash',
 			...(id === 'ash.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
-			id, version: '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
+			id, version: nativeGitHub && id === 'ash.github@ash' ? '1.1.1' : '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
 	}
 	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
@@ -515,6 +515,15 @@ if (new URL(location.href).searchParams.has('customize')) {
 			...nativeAccount ? [] : [{ reference: { id: 'mcp:fixture.mcp' }, kind: 'mcp' as const, id: 'fixture.mcp', contractVersion: '1', permissions: [], authenticationProvider: null }],
 		],
 	}] : [];
+	const upgradeDocs = new URL(location.href).searchParams.has('upgradeDocs');
+	if (upgradeDocs) {
+		summaries.unshift({ id: 'ash.docs@ash', version: '0.6.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit documents' });
+		installed.push({
+			installationId: 'old-docs', package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
+			summary: { id: 'marketplace.docs@ash', version: '0.2.0', displayName: 'Docs', packageType: 'plugin', description: 'Old Docs' },
+			successorId: 'ash.docs@ash', state: 'installed', capabilities: [],
+		});
+	}
 	const docsPlugin = new URL(location.href).searchParams.has('docsPlugin');
 	if (docsPlugin) {
 		const { FileDialogService } = await import('../../../src/ash/workbench/services/dialogs/browser/fileDialogService.js');
@@ -525,10 +534,13 @@ if (new URL(location.href).searchParams.has('customize')) {
 			return undefined;
 		};
 		for (const id of ['marketplace.docs@ash', 'marketplace.docs@other']) {
-			summaries.push({ id, version: '0.1.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit Word files.' });
+			summaries.push({ id, version: '0.2.0', packageType: 'plugin', displayName: 'Docs', description: 'Edit Word files.' });
 			installed.push({
-				installationId: 'installed:' + id, package: { id, version: '0.1.0', digest: 'a'.repeat(64) }, state: 'installed',
-				capabilities: [{ reference: { id: 'picker:' + id }, kind: 'connector', id: 'local-docx', contractVersion: '1', permissions: [], authenticationProvider: null }],
+				installationId: 'installed:' + id, package: { id, version: '0.2.0', digest: 'a'.repeat(64) }, state: 'installed',
+				capabilities: [
+					{ reference: { id: 'picker:' + id }, kind: 'connector', id: 'word-app', contractVersion: '1', permissions: [], authenticationProvider: null },
+					{ reference: { id: 'mcp:' + id }, kind: 'mcp', id: 'docs', contractVersion: '1', permissions: [], authenticationProvider: null },
+				],
 			});
 		}
 	}
@@ -540,6 +552,11 @@ if (new URL(location.href).searchParams.has('customize')) {
 			});
 		}
 	}
+	const policy = {
+		revision: 1,
+		extensions: installed.filter(item => item.package.id.startsWith('marketplace.docs@')).map(({ installationId, package: pkg }) =>
+			({ installationId, package: pkg, enabled: true, granted: false, entrypoint: null })),
+	};
 	const extensionChanges = new Emitter<ServerNotification>();
 	window.addEventListener('pagehide', () => extensionChanges.dispose(), { once: true });
 	const serverEvents = globalThis.ashWebWorkbenchHost!.api.events;
@@ -587,7 +604,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0' ? {
+			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0')
+				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.6.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [
@@ -611,6 +629,16 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (leaseId === 'library') { document.body.dataset.libraryReleased = 'true'; }
 				if (leaseId === 'docs-picker') document.body.dataset.docsReleased = 'true';
 			},
+			update: async ({ installationId, version }) => {
+				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.6.0') throw new Error('Unexpected upgrade');
+				const result = {
+					installationId: 'new-docs', package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
+					summary: summaries[0], state: 'installed' as const, capabilities: [],
+				};
+				installed.splice(0, 1, result);
+				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: 3 } });
+				return result;
+			},
 			install: async ({ packageId, version }) => {
 				if (new URL(location.href).searchParams.has('installFails')) throw new Error('Synthetic installation failure');
 				if (installed.some(item => item.package.id === packageId)) throw new Error('Duplicate installation');
@@ -622,7 +650,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: 1 + installed.length } });
 				return result;
 			},
-			editorExtensions: async () => ({ revision: 1, extensions: [] }),
+			editorExtensions: async () => policy,
+			setEditorExtensionPolicy: async ({ installationId, expectedRevision, action }) => {
+				const item = policy.extensions.find(value => value.installationId === installationId);
+				if (!item || expectedRevision !== policy.revision) throw new Error('Stale policy');
+				item.enabled = action === 'enable';
+				policy.revision++;
+				return policy;
+			},
 			sources: async () => ({ revision: 1, sources: [{ id: 'Ash fixtures', kind: 'ash', enabled: true, productOwned: true }] }),
 			search: async ({ query, packageType }) => ({ unavailableSources: [], packages: summaries.filter(item =>
 				(!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase())) }),
@@ -632,7 +667,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 				return { packages: matches.slice(cursor ? 2 : 0, cursor ? 4 : 2), total: BigInt(matches.length), nextCursor: !cursor && matches.length > 2 ? 'page-two' : null };
 			},
 			get: async ({ packageId }) => {
-				const summary = summaries.find(item => item.id === packageId)!;
+				const summary = summaries.find(item => item.id === packageId);
+				if (!summary) throw new Error('Release unavailable');
 				return { ...summary,
 					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false } }),
 					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),

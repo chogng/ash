@@ -11,7 +11,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IGlobalExtensionEnablementService } from '../../../../platform/extensionManagement/common/extensionManagement.js';
-import { ExtensionUiTarget, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { canUpdatePackage, type ExtensionsInstalledPackage, ExtensionUiTarget, findPackageInstallation, IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService, type PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { toExtensionResourceURI } from '../../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
 import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
@@ -126,6 +126,13 @@ class PackageDetailsProviders {
 					unavailable: localize({ bundle: 'ash.extensions', key: 'pluginBundled' }, 'Built-in plugins are included with Ash and cannot be exported or uninstalled separately.'),
 				}) : undefined,
 		});
+		if (plugin && context.target === ExtensionUiTarget.Agents) {
+			void this.findCompanion(extension.id).then(companion => {
+				if (companion && context.isCurrent()) {
+					this.showAvailableUpdate(context, companion, [], () => this.updateBuiltIn(context, extension.id));
+				}
+			}, () => undefined);
+		}
 		void this.loadPackageDocument(context, facts, { descriptor: extension, generation: catalog.generation, manifest });
 		if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
 			const catalog = await this.extensions.listBuiltInProviders();
@@ -157,11 +164,28 @@ class PackageDetailsProviders {
 		}, this.input, context, this.instantiation);
 	}
 
-	private async updateBuiltIn(context: ExtensionDetailContext, id: string): Promise<void> {
+	private async findCompanion(id: string): Promise<ExtensionsInstalledPackage | undefined> {
 		const ids = builtInPluginRegistry.get(id)?.registryIds;
-		const packages = ids?.length ? await this.extensions.listInstalled() : [];
+		if (!ids?.length) return undefined;
+		const packages = await this.extensions.listInstalled();
+		return packages.find(item => ids.includes(item.package.id) && item.state === 'installed');
+	}
+
+	private showAvailableUpdate(context: ExtensionDetailContext, installation: ExtensionsInstalledPackage, actions: readonly ExtensionDetailAction[], run: () => Promise<void>): void {
+		// A slow registry must not block the installed plugin's connectors or skills.
+		void this.extensions.get(installation.successorId ?? installation.package.id).then(latest => {
+			if (!context.isCurrent() || !canUpdatePackage(installation, latest.package.id, latest.package.version)) return;
+			context.update({
+				actions: [...actions, {
+					label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run, primary: true,
+				}]
+			});
+		}, () => undefined);
+	}
+
+	private async updateBuiltIn(context: ExtensionDetailContext, id: string): Promise<void> {
+		const companion = await this.findCompanion(id);
 		if (!context.isCurrent()) { return; }
-		const companion = packages.find(item => ids?.includes(item.package.id) && item.state === 'installed');
 		if (companion) {
 			await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, 'update', undefined, companion);
 			await context.refresh();
@@ -250,14 +274,16 @@ class PackageDetailsProviders {
 		const sections: ExtensionDetailSection[] = [{ rows: [{ label: localize({ bundle: 'ash.extensions', key: 'detailDigest' }, 'Package digest'), value: installation?.package.digest ?? '' }] }];
 		const description = details?.description ?? input.summary.description;
 		const packageType = details?.packageType ?? input.summary.packageType;
-		const hasInstalled = installed.some(entry => entry.package.id === input.summary.id);
+		const current = findPackageInstallation(installed, input.summary.id);
+		const hasInstalled = !!current;
+		const upgrade = !installation && current && details && canUpdatePackage(current, details.package.id, details.package.version) ? current : undefined;
 		const actions: ExtensionDetailAction[] = [];
 		let secondaryActions: IAction[] | undefined;
 		const mutate = async (operation: 'install' | 'update' | 'uninstall') => {
-			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation);
+			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation ?? upgrade);
 			if (result !== undefined && context.isCurrent()) {
 				if (result) {
-					await context.refresh(new ExtensionsInput({ ...input.summary, version: result.package.version }, result.installationId));
+					await context.refresh(new ExtensionsInput(result.summary ?? { ...input.summary, id: result.package.id, version: result.package.version }, result.installationId));
 				} else {
 					await context.refresh();
 				}
@@ -276,6 +302,8 @@ class PackageDetailsProviders {
 				{ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), enabled: installation.state === 'installed', primary: true },
 				{ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), run: () => mutate('uninstall'), enabled: installation.state === 'installed' },
 			);
+		} else if (upgrade) {
+			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), run: () => mutate('update'), primary: true });
 		} else if (!hasInstalled) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'), run: () => mutate('install'), enabled: !!details, primary: true });
 		}
@@ -313,7 +341,10 @@ class PackageDetailsProviders {
 				}
 			}
 		}
-		if (hasInstalled) {
+		if (installation?.state === 'installed' && context.target === ExtensionUiTarget.Agents && packageType !== 'skill') {
+			this.showAvailableUpdate(context, installation, actions, () => mutate('update'));
+		}
+		if (hasInstalled && !upgrade && (!installation || context.target !== ExtensionUiTarget.Agents)) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'showInstalled' }, 'Show installed versions'), run: () => context.openInstalledVersions(input.summary.id) });
 			context.update({ actions });
 		}

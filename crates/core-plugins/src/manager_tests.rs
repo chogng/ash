@@ -1155,6 +1155,64 @@ fn providers(provider: Arc<dyn ExtensionSource>) -> crate::ExtensionSources {
     .unwrap()
 }
 
+#[test]
+fn official_plugin_rename_replaces_the_installed_release_without_matching_other_sources() {
+    struct Renamed;
+    impl ExtensionSource for Renamed {
+        fn search(
+            &self,
+            request: SearchPackagesRequest,
+        ) -> Result<SearchPackagesResult, ExtensionsClientError> {
+            FakeRegistry.search(request)
+        }
+
+        fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+            let id = request.package_id.clone();
+            let mut details = FakeRegistry.get(request)?;
+            details.package.id = id;
+            Ok(details)
+        }
+
+        fn download(
+            &self,
+            request: DownloadPackageRequest,
+        ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
+            let mut payload = FakePayload::new(request.version.as_deref().unwrap());
+            payload.package.id = request.package_id;
+            Ok(Box::new(payload))
+        }
+    }
+
+    assert_eq!(crate::plugin_successor("marketplace.docs@other"), None);
+    let root = tempfile::tempdir().unwrap();
+    let sources = crate::ExtensionSources::new([(
+        ash_utils_plugins::ExtensionSourceId::new("ash").unwrap(),
+        Arc::new(Renamed) as Arc<dyn ExtensionSource>,
+    )])
+    .unwrap();
+    let manager = ExtensionPackageManager::open(root.path(), sources).unwrap();
+    let old = manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.docs@ash".into(),
+            version: Some("1.0.0".into()),
+        })
+        .unwrap();
+    let check = manager.check_for_updates().unwrap();
+    assert_eq!(check.available[0].current, old.package);
+    assert_eq!(check.available[0].available.id, "ash.docs@ash");
+    let new = manager
+        .update(UpdatePackageRequest {
+            installation_id: old.installation_id,
+            version: Some("2.0.0".into()),
+        })
+        .unwrap();
+    assert_eq!(new.package, check.available[0].available);
+    assert_eq!(
+        manager.list_installed(ListInstalledRequest {}).unwrap(),
+        vec![new]
+    );
+}
+
 struct VersionProvider(&'static str);
 
 impl ExtensionSource for VersionProvider {

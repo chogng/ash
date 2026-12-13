@@ -52,7 +52,7 @@ import { ExtensionsInput, ExtensionsCapabilityInput, type ExtensionsCapabilityTa
 import { URI } from '../../../../base/common/uri.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
-import { ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { canUpdatePackage, ExtensionUiTarget, findPackageInstallation } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { appendLabelIcon } from '../../../../base/browser/ui/iconlabel/iconLabels.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -213,10 +213,11 @@ class ExtensionsContent extends Disposable {
 		}
 		const footer = h(mainWindow.document, 'div'); footer.className = 'extension-footer';
 		const actions = h(mainWindow.document, 'div'); actions.className = 'extension-row-actions';
-		if (!item.source && !item.installation && !this.installed.some(entry => entry.package.id === item.summary.id)) {
+		const current = findPackageInstallation(this.installed, item.summary.id);
+		if (!item.source && !item.installation && (!current || canUpdatePackage(current, item.summary.id, item.summary.version))) {
 			const install = resources.add(new Button(actions, {
 				...defaultButtonStyles,
-				label: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'),
+				label: current ? localize({ bundle: 'ash.extensions', key: 'update' }, 'Update') : localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'),
 				presentation: 'primary',
 				size: 'small',
 				enabled: !this.working,
@@ -225,7 +226,7 @@ class ExtensionsContent extends Disposable {
 				event.stopPropagation(); void this.run(async () => {
 					if (this.working) { return; }
 					this.working = true; install.enabled = false;
-					try { const details = await this.extensionManagement.get(item.summary.id, item.summary.version); await changeExtensionPackage(this.extensionManagement, this.dialogs, this.notifications, 'install', details); }
+					try { const details = await this.extensionManagement.get(item.summary.id, item.summary.version); await changeExtensionPackage(this.extensionManagement, this.dialogs, this.notifications, current ? 'update' : 'install', details, current); }
 					finally { this.working = false; if (!this.isDisposed) { await this.load(); } }
 				});
 			}));

@@ -24,6 +24,21 @@ interface LocalPluginConnection {
 type LocalConnectionProvider = (accessor: ServicesAccessor, installation: ExtensionsInstalledPackage) => Promise<LocalPluginConnection | undefined>;
 const localConnections = new Map<string, LocalConnectionProvider>();
 
+interface ToolPreview {
+	readonly version: string;
+	readonly connector: string;
+	readonly servers: ReadonlyMap<string, readonly string[]>;
+}
+
+const toolPreviews = new Map<string, ToolPreview[]>();
+
+/** Static release metadata only. Previewing a package must never acquire or run it. */
+export function registerPluginToolPreview(packageId: string, preview: ToolPreview): void {
+	const releases = toolPreviews.get(packageId) ?? [];
+	releases.push(preview);
+	toolPreviews.set(packageId, releases);
+}
+
 /** The provider owns the connector contract and verifies its binding to the installed package. */
 export function registerLocalPluginConnection(capabilityId: string, create: LocalConnectionProvider): void {
 	if (localConnections.has(capabilityId)) { throw new Error(`Duplicate local connection: ${capabilityId}`); }
@@ -60,10 +75,16 @@ export class PluginConnections {
 			? await this.readPackageConnections(installation, ids, context) : undefined;
 		if (!context.isCurrent()) { return undefined; }
 		if (!ids.length && !live?.section) { return undefined; }
-		const cards = ids.map((id): PluginConnector => live?.cards.get(getMarketplaceConnectorId(source.package.id, id)) ?? {
-			name: ids.length === 1 ? details?.displayName ?? input.summary.displayName : id,
-			icon: getRegistryPluginIcon(source.package.id), enabled: false,
-			account: { kind: 'preview', status: previewStatus(installation, pkg.enabled) },
+		const previews = toolPreviews.get(source.package.id);
+		const cards = ids.map((id): PluginConnector => {
+			const preview = previews?.find(entry => entry.version === source.package.version && entry.connector === id);
+			const names = preview && source.capabilities.flatMap(item => item.kind === 'mcp' ? preview.servers.get(item.id) ?? [] : []);
+			const card = live?.cards.get(getMarketplaceConnectorId(source.package.id, id)) ?? {
+				name: ids.length === 1 ? details?.displayName ?? input.summary.displayName : id,
+				icon: getRegistryPluginIcon(source.package.id), enabled: false,
+				account: { kind: 'preview' as const, status: previewStatus(installation, pkg.enabled) },
+			};
+			return names?.length && !card.tools ? { ...card, tools: { kind: 'preview', names } } : card;
 		});
 		return { section: live?.section, overview: cards.length ? this.connectorWidget(cards, source.package) : undefined };
 	}

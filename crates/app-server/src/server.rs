@@ -1990,9 +1990,10 @@ impl AppServer {
     ) -> Self {
         self._extension_packages_watcher = watcher;
         let source: Arc<dyn ash_skills_extension::DynamicSkillSourceProvider> = Arc::new(
-            extension_packages_skill_sources::ExtensionsSkillSourceProvider::new(Arc::clone(
-                &manager,
-            )),
+            extension_packages_skill_sources::ExtensionsSkillSourceProvider::new(
+                Arc::clone(&manager),
+                self.editor_extension_policy.clone(),
+            ),
         );
         self.extension_packages_skill_sources = Some(source);
         let extension_source: Arc<dyn ash_external_ext::packages::DynamicExtensionSourceProvider> =
@@ -2574,12 +2575,19 @@ impl AppServer {
         self.editor_extension_policy = Some(policy);
         self.rebind_language_extension_watcher();
         if let Some(manager) = &self.plugins_manager {
+            self.extension_packages_skill_sources = Some(Arc::new(
+                extension_packages_skill_sources::ExtensionsSkillSourceProvider::new(
+                    Arc::clone(manager),
+                    self.editor_extension_policy.clone(),
+                ),
+            ));
             self.extension_packages_extension_sources = Some(Arc::new(
                 extension_packages_extension_sources::ExtensionsExtensionSourceProvider::new(
                     Arc::clone(manager),
                     self.editor_extension_policy.clone(),
                 ),
             ));
+            self.rebind_dynamic_skill_sources();
             self.rebind_dynamic_extension_sources();
             self.extension_packages_processor()
                 .reconcile_extension_packages_consumers();

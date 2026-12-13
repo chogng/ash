@@ -94,11 +94,13 @@ export class DocumentConnection extends Disposable {
 		this._register(extensions.onDidChangeInstalled(() => {
 			const current = this.binding;
 			if (!current) return;
-			void extensions.listInstalled().then(installed => {
-				if (this.binding === current && !installed.some(item => item.state === 'installed'
-					&& item.installationId === current.provider.installation.installationId
-					&& item.package.digest === current.provider.installation.package.digest
-					&& item.capabilities.some(cap => cap.reference.id === current.provider.connector))) {
+			void Promise.all([extensions.listInstalled(), extensions.listEditorExtensions()]).then(([installed, policy]) => {
+				const { installationId, package: pkg } = current.provider.installation;
+				const enabled = !policy.extensions.some(item => item.installationId === installationId && !item.enabled);
+				const present = installed.some(item => item.state === 'installed'
+					&& item.installationId === installationId && item.package.digest === pkg.digest
+					&& item.capabilities.some(cap => cap.reference.id === current.provider.connector));
+				if (this.binding === current && (!present || !enabled)) {
 					void this.disconnect();
 				}
 			}, () => { if (this.binding === current) void this.disconnect(); });
