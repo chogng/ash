@@ -685,6 +685,31 @@ suite('terminal browser component', () => {
 		})).toBeUndefined();
 	});
 
+	test('terminal ignores drags starting in unused rows but keeps output selectable', async () => {
+		const { page } = browserTests;
+		await page.goto('/terminal.html?input&clipboard');
+		await page.waitForFunction(() => Boolean(window.ashTerminalClipboardIntegration));
+		await expect(page.locator('.xterm-rows > div').first()).toContainText('retained screen');
+		const bounds = (await page.locator('.xterm-screen').boundingBox())!;
+		const { cols, rows } = await page.evaluate(() => window.ashTerminalInputIntegration.dimensions());
+		const drag = async (start: number, end: number) => {
+			await page.mouse.move(bounds.x + 1, bounds.y + bounds.height * (start + 0.5) / rows);
+			await page.mouse.down();
+			await page.mouse.move(bounds.x + bounds.width * 8 / cols, bounds.y + bounds.height * (end + 0.5) / rows);
+			await page.mouse.up();
+			return page.evaluate(() => window.ashTerminalClipboardIntegration.selection());
+		};
+		expect(await drag(0, 0)).toBe('retained');
+		await page.evaluate(() => window.ashTerminalClipboardIntegration.command('workbench.action.terminal.copySelection'));
+		expect(await page.evaluate(() => window.ashTerminalClipboardIntegration.copied)).toEqual(['retained']);
+		expect(await drag(3, 6)).toBe('');
+		await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+
+		await page.evaluate(() => window.ashTerminalInputIntegration.feed('\x1b[5;1Hbelowrow\x1b[2;1H'));
+		await expect(page.locator('.xterm-rows > div').nth(4)).toContainText('belowrow');
+		expect(await drag(4, 4)).toBe('belowrow');
+	});
+
 	test('terminal context prefers the user selection over unrelated output', async function () {
 		const { page } = browserTests;
 

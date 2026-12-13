@@ -19,7 +19,7 @@ import { IThemeService } from '../../../../../platform/theme/common/themeService
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { ITerminalConfigurationService } from '../terminal.js';
 import type { ITerminalDimensions, ITerminalScreenHost, IXtermTerminal } from '../terminal.js';
-import { getWindow, h } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { TerminalResizeDebouncer } from '../terminalResizeDebouncer.js';
@@ -196,6 +196,7 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 		terminal.loadAddon(this.shellIntegration);
 		terminal.loadAddon(this.decorationAddon);
 		terminal.loadAddon(this.markNavigationAddon);
+		this._register(this.onDidOpen(() => this.registerSelectionGuard(terminal)));
 		if (!restored) {
 			terminal.open(this.element);
 			this.opened = true;
@@ -438,6 +439,28 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 			rows: Math.min(512, Math.max(1, this.terminal?.rows ?? 24)),
 			cols: Math.min(512, Math.max(1, this.terminal?.cols ?? 80)),
 		};
+	}
+
+	private registerSelectionGuard(terminal: Terminal): void {
+		const screen = terminal.screenElement!;
+		// Stop empty-grid presses before they reach xterm's selection listener on the parent.
+		this._register(addDisposableListener(screen, 'mousedown', event => {
+			if (event.button !== 0 || event.shiftKey || event.altKey || terminal.modes.mouseTrackingMode !== 'none') return;
+			const buffer = terminal.buffer.active;
+			if (buffer.type !== 'normal') return;
+			const rect = screen.getBoundingClientRect();
+			if (!rect.height) return;
+			const row = buffer.viewportY + Math.floor((event.clientY - rect.top) * terminal.rows / rect.height);
+			if (row <= buffer.baseY + buffer.cursorY) return;
+			// Cursor addressing can leave real output below the prompt.
+			for (let line = row; line < buffer.length; line++) {
+				if (buffer.getLine(line)?.translateToString(true)) return;
+			}
+			event.preventDefault();
+			event.stopPropagation();
+			terminal.clearSelection();
+			terminal.focus();
+		}));
 	}
 
 	private registerAlternateScrollMode(terminal: Terminal): void {
