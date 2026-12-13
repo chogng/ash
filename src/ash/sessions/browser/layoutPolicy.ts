@@ -1,5 +1,5 @@
 export const sessionsPartIds = ['titlebar', 'sidebar', 'sessions', 'editor', 'auxiliarybar'] as const;
-export type SessionsPartId = (typeof sessionsPartIds)[number] | 'window-edge-activitybar' | 'customview';
+export type SessionsPartId = (typeof sessionsPartIds)[number] | 'window-edge-activitybar' | 'customview' | 'agentSidebar';
 
 export interface IPartSizeDefaults {
 	readonly sideBarSize: number;

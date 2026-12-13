@@ -108,9 +108,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private readonly chatConversation = derived(reader =>
 		!this.customViews.activeCustomView.read(reader) && isChatConversationEntry(this.activeEntry.read(reader)));
 	private readonly visibility = new Map<string, EntryVisibility>();
-	private readonly sidebarsByWindowMode = new Map<AgentWindowMode, string>();
-	private entrySidebarId: string | undefined;
-	private appliedCustomViewSidebarId: string | undefined;
+	private workspaceSidebarId: string | undefined;
+	private pageSidebarId: string | undefined;
+	private appliedCustomView: string | undefined;
 	private readonly editorEntries = new Map<string, ActiveEntry>();
 	private readonly activeBrowserKey = observableValue<string | undefined>(this, undefined);
 	public readonly conversationBrowserContext = derived(reader => {
@@ -523,9 +523,12 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				});
 			}
 		}));
+		this._register(layout.onDidChangePartVisibility(({ partId }) => {
+			if (partId !== 'sidebar' || !this.activeEntry.get()?.inlineNavigationWhenCollapsed || this.customViews.activeCustomView.get()) return;
+			void this.runOperation(async () => { await this.openPageNavigation(); }).catch(() => { /* runOperation reports the failure. */ });
+		}));
 		let showingCoveringEditor = false;
 		let covered: {
-			readonly sidebarId: string | undefined;
 			readonly restoreFocus: () => boolean;
 			readonly closeEditor: () => Promise<void>;
 		} | undefined;
@@ -544,19 +547,15 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 						await previous?.closeEditor();
 						covered = undefined;
 						if (this.isDisposed) return;
-						this.appliedCustomViewSidebarId = descriptor?.sidebarContainerId;
 						if (editorInput) {
-							const sidebarId = previous ? previous.sidebarId
-								: this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id ?? this.entrySidebarId;
 							const editor = await (this.editor as EditorParts).openCoveringPage(
 								editorInput, () => this.activeEntry.get()?.showEditorTabs !== false,
 							);
-							covered = { sidebarId, restoreFocus: previous?.restoreFocus ?? restoreFocus, closeEditor: editor.close };
-							await this.panes.openPaneComposite(descriptor.sidebarContainerId, ViewContainerLocation.Sidebar, false, { reveal: false });
+							covered = { restoreFocus: previous?.restoreFocus ?? restoreFocus, closeEditor: editor.close };
+							await this.openPageNavigation();
 							if (!opening?.preserveFocus && opening === this.customViews.activeCustomViewOpen.get()) editor.pane.focus();
 						} else {
-							const sidebarId = descriptor?.sidebarContainerId ?? previous?.sidebarId ?? this.entrySidebarId;
-							await this.panes.openPaneComposite(sidebarId, ViewContainerLocation.Sidebar, false, { reveal: false });
+							await this.openPageNavigation();
 							if (!opening && !this.customViews.activeCustomViewOpen.get() && previous && !previous.restoreFocus()) {
 								this.layout.focus();
 							}
@@ -570,12 +569,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				});
 				return;
 			}
-			if (descriptor?.sidebarContainerId === this.appliedCustomViewSidebarId) { return; }
+			if (descriptor?.id === this.appliedCustomView) { return; }
 			// Closing a Custom View can leave the underlying entry selected without opening it again.
 			void this.runOperation(async () => {
-				const sidebarVisible = this.layout.isPartRequested('sidebar');
-				await this.openEntrySidebar(false);
-				if (!this.isDisposed) { this.setVisible('sidebar', sidebarVisible); }
+				await this.openPageNavigation();
 			}).catch(() => { /* runOperation reports the failure. */ });
 		}));
 		const newDraftVisible = NewSessionDraftVisibleContext.bindTo(this.contextKeys);
@@ -720,21 +717,13 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const mode = entry.agentWindowMode === 'current' ? (retainedMode === 'code' ? 'code' : 'chat')
 					: entry.agentWindowMode ?? (entry.content === 'documents' ? 'code' : 'chat');
 				this.conversation.setChatSource(entry.chatSource);
-				const visibleSidebar = this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id;
-				if (previousEntry && visibleSidebar && visibleSidebar !== this.appliedCustomViewSidebarId) {
-					// Only Chat and Code supply workspace navigation. A feature sidebar stays scoped to its entry.
-					const usesWorkspaceNavigation = (isChatConversationEntry(previousEntry) && !previousEntry.sidebarOwner)
-						|| previousEntry.content === 'documents';
-					if (usesWorkspaceNavigation || previousEntry.sidebarContainerId === undefined) {
-						this.sidebarsByWindowMode.set(previousEntry.agentWindowMode === 'code' ? 'code' : 'chat', visibleSidebar);
-					}
-				}
-				const sameWindowMode = previousEntry && (previousEntry.agentWindowMode ?? 'chat') === mode;
-				const defaultNavigation = this.viewDescriptors.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id;
-				this.entrySidebarId = entry.sidebarContainerId
-					?? (mode === 'code' ? CODE_NAVIGATION_CONTAINER_ID : undefined)
-					?? (sameWindowMode ? this.sidebarsByWindowMode.get(mode) : undefined)
-					?? defaultNavigation
+				const navigation = entry.sidebarContainerId;
+				const pageNavigation = navigation && this.viewDescriptors.getViewContainerById(navigation)?.location === ViewContainerLocation.AgentSidebar;
+				this.pageSidebarId = pageNavigation ? navigation : undefined;
+				this.workspaceSidebarId = mode === 'code' ? CODE_NAVIGATION_CONTAINER_ID
+					: (!pageNavigation && navigation ? navigation : undefined)
+					?? (previousEntry?.agentWindowMode === 'chat' ? this.workspaceSidebarId : undefined)
+					?? this.viewDescriptors.getDefaultViewContainer(ViewContainerLocation.Sidebar)?.id
 					?? SESSIONS_NAVIGATION_CONTAINER_ID;
 				const context = entry.browserContext?.get();
 				const follow = this.configuration.getValue<boolean>(BROWSER_FOLLOWS_SESSION_SETTING) ?? true;
@@ -786,7 +775,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.conversation === 'visible');
 					this.layout.setAuxiliaryBarDocked(productEditor && entry.detailsContainerId !== undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
-					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
+					this.setEditorVisible(productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).area.hasContent) {
 						this.showEmptyEditorGroup();
 					}
@@ -796,11 +785,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					}
 				});
 				const focus = options?.focus ?? entry.focus ?? (entry.content === 'conversation' ? 'conversation' : 'editor');
-				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
-				// Keep the workspace sidebar attached while only the central page changes.
-				const sidebar = await this.openEntrySidebar(focusSidebar);
-				if (this.isDisposed) { return; }
-				this.setVisible('sidebar', sidebarVisible);
+				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && !this.customViews.activeCustomView.get();
+				const sidebar = await this.openPageNavigation();
+				if (this.isDisposed) return;
 				if (detailsContainerId) {
 					const details = await this.views.openViewContainer(detailsContainerId);
 					if (this.isDisposed) { return; }
@@ -842,7 +829,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					else if (this.layout.isPartVisible('editor')) editorParts.focusDocuments();
 					else this.layout.focus();
 				}
-				else if (!sidebarVisible) { this.layout.focus(); }
+				else if (!sidebarVisible && !this.pageSidebarId) { this.layout.focus(); }
 				else if (focusSidebar) { sidebar?.focus(); }
 			} finally { this.isChangingContent = false; }
 		});
@@ -850,18 +837,32 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		return operation;
 	}
 
-	private openEntrySidebar(reopen: boolean): ReturnType<IViewsService['openViewContainer']> {
-		if (this.entrySidebarId === undefined) { return Promise.resolve(null); }
+	private async openPageNavigation(): ReturnType<IViewsService['openViewContainer']> {
 		const customView = this.customViews.activeCustomView.get();
-		const customViewSidebarId = customView?.sidebarContainerId;
-		const sidebarId = customViewSidebarId ?? this.entrySidebarId;
-		this.appliedCustomViewSidebarId = customViewSidebarId;
-		if (customView?.editorInput) {
-			return this.panes.openPaneComposite(sidebarId, ViewContainerLocation.Sidebar, false, { reveal: false }).then(view => view ?? null);
+		this.appliedCustomView = customView?.id;
+		let primary = this.workspaceSidebarId;
+		let secondary = this.pageSidebarId;
+		if (customView) {
+			const navigation = customView.sidebarContainerId;
+			secondary = undefined;
+			if (navigation) {
+				const location = this.viewDescriptors.getViewContainerById(navigation)?.location;
+				if (location === ViewContainerLocation.Sidebar) primary = navigation;
+				else if (location === ViewContainerLocation.AgentSidebar) secondary = navigation;
+			}
+		} else if (this.activeEntry.get()?.inlineNavigationWhenCollapsed && !this.layout.isPartRequested('sidebar')) {
+			secondary = undefined;
 		}
-		return reopen || this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id !== sidebarId
-			? this.views.openViewContainer(sidebarId, false)
-			: Promise.resolve(null);
+		if (!secondary) this.layout.hidePart('agentSidebar');
+
+		// Keep the workspace selection intact while a covering page borrows the primary sidebar.
+		const sidebar = primary && this.views.getVisibleViewContainer(ViewContainerLocation.Sidebar)?.id !== primary
+			? await this.panes.openPaneComposite(primary, ViewContainerLocation.Sidebar, false, { reveal: false })
+			: this.panes.getActivePaneComposite(ViewContainerLocation.Sidebar);
+		if (!secondary || this.isDisposed) return sidebar ?? null;
+		const active = this.views.getVisibleViewContainer(ViewContainerLocation.AgentSidebar);
+		if (active?.id === secondary) return this.panes.getActivePaneComposite(ViewContainerLocation.AgentSidebar) ?? null;
+		return await this.views.openViewContainer(secondary, false) ?? sidebar ?? null;
 	}
 
 	public async replaceEditorResource(sourceGroupId: number, input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void> {
@@ -922,9 +923,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		});
 	}
 
-	private setVisible(id: 'sidebar' | 'editor', visible: boolean): void {
-		if (visible) { this.layout.showPart(id); }
-		else { this.layout.hidePart(id); }
+	private setEditorVisible(visible: boolean): void {
+		if (visible) { this.layout.showPart('editor'); }
+		else { this.layout.hidePart('editor'); }
 	}
 
 	private saveVisibility(): void {

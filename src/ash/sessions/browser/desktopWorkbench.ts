@@ -239,6 +239,7 @@ function createSessionsWorkbenchGridDescriptor(
 		children: [
 			...(views.has('window-edge-activitybar') ? [leaf('window-edge-activitybar', requiredView(views, 'window-edge-activitybar').minimumWidth, false)] : []),
 			leaf('sidebar', state.sidebar.width, state.sidebar.visible),
+			...(views.has('agentSidebar') ? [leaf('agentSidebar', 240, false)] : []),
 			leaf('sessions', sessionsWidth, !editorPrimary, editorPrimary ? LayoutPriority.Normal : SESSIONS_LAYOUT_PRIORITY),
 			...(views.has('customview') ? [leaf('customview', sessionsWidth, false, SESSIONS_LAYOUT_PRIORITY)] : []),
 			leaf(
@@ -357,6 +358,7 @@ export class DesktopWorkbenchLayout
 	private sidebarWidth: number;
 	private sidebarOverlay?: SidebarOverlay;
 	private sidebarSuppressed = false;
+	private pageNavigationRequested = false;
 	private narrowConversation = false;
 	private responsiveLayout = false;
 	private readonly unavailableParts = new Set<SessionsPartId>();
@@ -716,6 +718,8 @@ export class DesktopWorkbenchLayout
 			this.responsiveLayout = true;
 			this.partUpdateDepth++;
 			try {
+				const navigation = this.views.get('agentSidebar');
+				if (navigation) this.setViewVisible(navigation, this.pageNavigationRequested);
 				this.layoutTools(dimension);
 				this.layoutSidebar(dimension);
 				this.compositionChanged.fire();
@@ -774,7 +778,7 @@ export class DesktopWorkbenchLayout
 	}
 
 	private availableSidebarWidth(windowWidth: number): number {
-		const centerWidth = (['sessions', 'editor', 'auxiliarybar', 'customview'] as const)
+		const centerWidth = (['agentSidebar', 'sessions', 'editor', 'auxiliarybar', 'customview'] as const)
 			.filter(id => this.isPartVisible(id) && !(this.auxiliaryBarDocked && id === 'auxiliarybar'))
 			.reduce((width, id) => width + this.view(id).minimumWidth, 0);
 		return windowWidth - this.activityBarWidth - centerWidth;
@@ -830,7 +834,8 @@ export class DesktopWorkbenchLayout
 		const sidebar = wanted('sidebar') ? this.view('sidebar').minimumWidth : 0;
 		const details = !this.auxiliaryBarDocked && wanted('auxiliarybar') ? this.view('auxiliarybar').part.minimumWidth : 0;
 		const conversationView = this.view('sessions');
-		const workspaceWidth = dimension.width - this.activityBarWidth;
+		const workspaceWidth = dimension.width - this.activityBarWidth
+			- (this.isPartVisible('agentSidebar') ? this.view('agentSidebar').minimumWidth : 0);
 		const toolPane = this.contextKeys.getValue(ChatConversationPageContext.key) === true
 			|| this.contextKeys.getValue(SessionsCodeEditorContext.key) === true;
 		const showEditor = wanted('editor') && (area.hasContent || toolPane || this.primaryPart === 'editor' || !wanted('sessions'));
@@ -1096,6 +1101,10 @@ export class DesktopWorkbenchLayout
 	}
 
 	private updatePartVisibility(partId: SessionsPartId, visible: boolean): void {
+		if (partId === 'agentSidebar') {
+			if (this.pageNavigationRequested !== visible) this.updateParts(() => { this.pageNavigationRequested = visible; });
+			return;
+		}
 		if (partId === 'window-edge-activitybar') {
 			this.setViewVisible(this.view(partId), visible);
 			return;

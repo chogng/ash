@@ -9,7 +9,7 @@ interface ICustomViewOptions {
 	readonly id: string;
 	/** Restores the workspace beneath this page without dismissing the Custom View. */
 	readonly entryCommand?: string;
-	/** Navigation shown in the window sidebar while this page is active. */
+	/** The registered container location determines whether navigation replaces or accompanies the workspace list. */
 	readonly sidebarContainerId?: string;
 	/** Temporarily hides the window-edge or sidebar-side Activity Bar. */
 	readonly hideActivityBarRail?: true;

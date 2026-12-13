@@ -99,6 +99,8 @@ export class SidebarPart extends PaneCompositePart {
 			this.bottomCompositeBarDomNode.className = 'ash-sidebar-composite-bar-bottom';
 			this.bottomCompositeBarDomNode.hidden = true;
 			this.domNode.append(this.bottomCompositeBarDomNode);
+		}
+		if (location === ViewContainerLocation.Sidebar || options.compositeBarVisible === false) {
 			this.activeTitleDomNode = h(container.ownerDocument, 'span');
 			this.activeTitleDomNode.className = 'ash-sidebar-title-label';
 			this.titleContentDomNode.replaceChildren(this.activeTitleDomNode);

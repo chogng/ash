@@ -36,8 +36,10 @@ export interface IAgentWindowEntry {
 	readonly prepareSession?: () => Promise<boolean>;
 	/** Places the ordinary Chat view beside this editor and sets its initial visibility. */
 	readonly conversation?: 'visible' | 'optional';
-	/** Overrides workspace navigation; omission uses the workspace sidebar or its registered default. */
+	/** Sidebar containers select the mode list. AgentSidebar containers add navigation beside that list. */
 	readonly sidebarContainerId?: string;
+	/** The editor supplies inline navigation when the user collapses the workspace sidebar. */
+	readonly inlineNavigationWhenCollapsed?: boolean;
 	readonly showEditorTabs?: boolean;
 	/** An editor entry docks this view container in its EditorPart. */
 	readonly detailsContainerId?: string;

@@ -150,13 +150,13 @@
 	color: var(--ash-success-foreground);
 }
 
-.ash-sessions-window .ash-workbench-sidebar {
+.ash-sessions-window :is(.ash-workbench-sidebar, .ash-workbench-agentSidebar) {
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size40);
 }
 
 .ash-sessions-window,
-.ash-sessions-window .ash-workbench-sidebar {
+.ash-sessions-window :is(.ash-workbench-sidebar, .ash-workbench-agentSidebar) {
 	--ash-sessions-sidebar-row-height: calc(
 		var(--ash-toolbar-actionSize) + 2 *
 			var(--ash-sessions-sidebar-item-inset)
