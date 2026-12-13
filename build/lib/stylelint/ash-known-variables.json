@@ -226,6 +226,7 @@
 		"--ash-multiDiffEditor-headerBackground",
 		"--ash-muted-foreground",
 		"--ash-panel-background",
+		"--ash-panel-border",
 		"--ash-panelTitle-connectedTabsBorder",
 		"--ash-quickInput-background",
 		"--ash-sash-hoverBackground",

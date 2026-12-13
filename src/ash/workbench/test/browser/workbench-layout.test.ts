@@ -930,6 +930,7 @@ test('Panel position commands preserve visibility, both axis sizes, focus and sc
 	] as const) {
 		await commands.executeCommand(`workbench.action.positionPanel${suffix}`);
 		assert.equal(harness.layout.getPanelPosition(), position);
+		assert.equal(input.parentElement!.classList.contains(suffix.toLowerCase()), true);
 		assert.equal(positionMenu().find(action => action.checked)?.id, `workbench.action.positionPanel${suffix}`);
 		assert.equal(dom.window.document.activeElement, input);
 		assert.equal(harness.layout.isPartVisible('panel'), true);

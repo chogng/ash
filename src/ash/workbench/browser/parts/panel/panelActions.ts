@@ -93,7 +93,7 @@ registerAction2(class ToggleMaximizedPanelAction extends Action2 {
 		super({
 			id: 'workbench.action.toggleMaximizedPanel',
 			title: localize2({ bundle: 'ash.actions', key: 'maximizePanel' }, 'Maximize Panel'),
-			precondition: ContextKeyExpr.not(IsSessionsWindowContext.key),
+			precondition: WorkbenchEditorToolsAvailable,
 			tooltip: localize2({ bundle: 'ash.actions', key: 'maximizePanel' }, 'Maximize Panel'),
 			icon: Lxicon.screenFull,
 			toggled: {
@@ -104,7 +104,7 @@ registerAction2(class ToggleMaximizedPanelAction extends Action2 {
 			},
 			menu: {
 				id: MenuId.PanelTitle,
-				when: ContextKeyExpr.not(IsSessionsWindowContext.key),
+				when: WorkbenchEditorToolsAvailable,
 				group: 'navigation',
 				order: 40,
 			},
@@ -132,7 +132,7 @@ MenusRegistry.appendMenuItem(MenuId.PanelTitle, {
 const panelPositionMenu = MenuId.for('PanelPositionMenu');
 MenusRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
 	submenu: panelPositionMenu, title: localize2('positionPanel', 'Panel Position'),
-	when: ContextKeyExpr.and(ContextKeyExpr.equals('viewContainerLocation', 'panel'), ContextKeyExpr.not(IsSessionsWindowContext.key)), group: '3_layout',
+	when: ContextKeyExpr.and(ContextKeyExpr.equals('viewContainerLocation', 'panel'), WorkbenchEditorToolsAvailable), group: '3_layout',
 });
 for (const [position, suffix, title] of [
 	[Position.LEFT, 'Left', localize2('positionPanelLeft', 'Move Panel Left')],
@@ -144,13 +144,19 @@ for (const [position, suffix, title] of [
 		constructor() {
 			super({
 				id: `workbench.action.positionPanel${suffix}`, title, f1: true,
-				precondition: ContextKeyExpr.not(IsSessionsWindowContext.key),
+				precondition: WorkbenchEditorToolsAvailable,
 				toggled: PanelPositionContext.isEqualTo(positionToString(position)),
 				menu: { id: panelPositionMenu, group: 'position', order: position },
 			});
 		}
 		override run(accessor: ServicesAccessor): void {
-			accessor.get(IWorkbenchLayoutService).setPanelPosition(position);
+			const layout = accessor.get(IWorkbenchLayoutService);
+			layout.setPanelPosition(position);
+			// The command palette can release focus before the moved view receives it.
+			const document = layout.mainContainer.ownerDocument;
+			if (document.activeElement === document.body && layout.isPartVisible('panel')) {
+				accessor.get(IPaneCompositePartService).getActivePaneComposite(ViewContainerLocation.Panel)?.focus();
+			}
 		}
 	});
 }

@@ -127,7 +127,7 @@ properties[TerminalSettingId.DefaultLocation] = {
 		get description() { return localize('terminal.config.defaultLocation.description', 'Choose where new terminals open.'); },
 		get options() {
 			return [
-				{ value: TerminalLocationConfigValue.TerminalView, label: localize('terminal.config.defaultLocation.view', 'Bottom panel') },
+				{ value: TerminalLocationConfigValue.TerminalView, label: localize('terminal.config.defaultLocation.view', 'Panel') },
 				{ value: TerminalLocationConfigValue.Editor, label: localize('terminal.config.defaultLocation.editor', 'Editor tab') },
 			];
 		},
