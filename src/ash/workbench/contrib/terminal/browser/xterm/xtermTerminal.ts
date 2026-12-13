@@ -47,6 +47,7 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 	private readonly lineData = new LineDataEventAddon();
 	private readonly widgets = this._register(new TerminalWidgetManager());
 	readonly element: HTMLDivElement;
+	private readonly windowListeners = this._register(new DisposableStore());
 	private terminal: Terminal | undefined;
 	private fitAddon: FitAddon | undefined;
 	private initialization: Promise<void> | undefined;
@@ -126,17 +127,32 @@ export class XtermTerminal extends Disposable implements IXtermTerminal {
 				if (this.terminal) this.terminal.options.theme = terminalTheme(this.themeService.getColorTheme(), instance.target);
 			}));
 		}
-		// Fitting can flush pending xterm writes and initialize contributions that
-		// observe this same element. Do it outside ResizeObserver delivery so those
-		// observers receive their first notification without a depth-loop error.
-		const fit = this._register(new AnimationFrameScheduler(getWindow(this.element), () => this.fit()));
-		this._register(observeResize(this.element, () => fit.schedule()));
+		this.observeWindow();
 		this._register(configuration.onConfigChanged(() => {
 			if (!this.terminal) return;
 			this.terminal.options = this.screenOptions();
 			if (this.opened) updateTerminalFontRendering(this.terminal, this.configuration.config.fontRendering);
 			this.fit();
 		}));
+	}
+
+	attachToElement(container: HTMLElement): void {
+		const changedWindow = this.element.ownerDocument !== container.ownerDocument;
+		container.append(this.element);
+		if (!changedWindow) return;
+		// An already open xterm rebinds its renderer to the new window on open.
+		// The source window can close before its next animation frame.
+		if (this.opened) this.raw.open(this.element);
+		this.observeWindow();
+	}
+
+	private observeWindow(): void {
+		this.windowListeners.clear();
+		// Fitting can flush pending xterm writes and initialize contributions that
+		// observe this same element. Do it outside ResizeObserver delivery so those
+		// observers receive their first notification without a depth-loop error.
+		const fit = this.windowListeners.add(new AnimationFrameScheduler(getWindow(this.element), () => this.fit()));
+		this.windowListeners.add(observeResize(this.element, () => fit.schedule()));
 	}
 
 	public get raw(): Terminal {

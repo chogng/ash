@@ -3672,6 +3672,10 @@ test('Panel position commands rotate the actual Grid, retain focus and restore b
 			await commands.executeCommand(`workbench.action.positionPanel${suffix}`);
 			assert.equal(harness.layout.getPanelPosition(), position);
 			assert.equal(context.getValue('panelPosition'), suffix.toLowerCase());
+			assert.deepEqual(
+				['left', 'right', 'top', 'bottom'].filter(side => panel.classList.contains(side)),
+				[suffix.toLowerCase()],
+			);
 			assert.equal(
 				menus
 					.getMenuActions(MenuId.for('PanelPositionMenu'))

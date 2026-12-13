@@ -3,7 +3,8 @@ import { EditorCloseDiscards, EditorInputCapabilities, type IResourceEditorInput
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
-import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
+import { PART_GRID_CLASS } from './partGridClass.js';
+import { addDisposableListener, getWindow, isElement } from '../../../../base/browser/dom.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import { Emitter, Event } from '../../../../base/common/event.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -69,6 +70,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	private readonly auxiliaryCreatedEmitter = this._register(new Emitter<IEditorPart>());
 	private readonly partWindows = new Map<IEditorPart, IAuxiliaryWindow>();
 	private readonly embedded = new Map<IEditorPart, { readonly accepts: (input: IResourceEditorInput) => boolean; readonly reveal: () => void; }>();
+	private readonly gridFocusListeners = this._register(new DisposableMap<Document, DisposableStore>());
 	private readonly windowParts = new Map<IEditorPart, () => IEditorPart>();
 	private readonly auxiliary = this._register(new DisposableMap<IEditorPart, AuxiliaryEditorPart>());
 	private readonly partListeners = this._register(new DisposableMap<IEditorPart, DisposableStore>());
@@ -113,11 +115,37 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 
 	/** The window owner handles close and persistence. Register its groups for ordinary editor commands. */
 	registerWindowEditorPart(part: IEditorPart, getDefaultPart: () => IEditorPart): IDisposable {
+		const document = part.domNode.ownerDocument;
 		this.windowParts.set(part, getDefaultPart);
 		this.registerPart(part, undefined, true);
+		if (!this.gridFocusListeners.has(document)) {
+			// A sash belongs to the grid, but overlays such as Quick Input retain the last focused editor.
+			const listeners = this.gridFocusListeners.set(document, new DisposableStore());
+			const activate = (event: globalThis.Event) => {
+				const target = event.target;
+				if (!isElement(target)) return;
+				const grid = target.closest(`.${PART_GRID_CLASS}`);
+				if (!grid) return;
+				let fallback: (() => IEditorPart) | undefined;
+				for (const [candidate, getDefault] of this.windowParts) {
+					if (candidate.domNode.ownerDocument !== document) continue;
+					if (candidate.domNode.contains(target)) {
+						this.setActivePart(candidate);
+						return;
+					}
+					if (!fallback && grid.contains(candidate.domNode)) fallback = getDefault;
+				}
+				if (fallback) this.setActivePart(fallback());
+			};
+			listeners.add(addDisposableListener(document, 'focusin', activate, true));
+			listeners.add(addDisposableListener(document, 'pointerdown', activate, true));
+		}
 		for (const group of part.groups) this.editorChangeEmitter.fire({ kind: 'groupAdded', group: group.getEditorState() });
 		return toDisposable(() => {
 			this.windowParts.delete(part);
+			if (![...this.windowParts.keys()].some(other => other.domNode.ownerDocument === document)) {
+				this.gridFocusListeners.deleteAndDispose(document);
+			}
 			this.partListeners.deleteAndDispose(part);
 			if (this._activePart === part) this.setActivePart(this.mainPart);
 			for (const group of part.groups) this.editorChangeEmitter.fire({ kind: 'groupRemoved', groupId: group.id });

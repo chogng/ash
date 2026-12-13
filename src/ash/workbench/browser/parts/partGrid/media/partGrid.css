@@ -1,0 +1,25 @@
+.ash-part-grid {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	min-width: 0;
+}
+
+.ash-part-grid .ash-workbench-editor,
+.ash-part-grid > .ash-part-grid-split,
+.ash-part-grid-split > .ash-split-view {
+	width: 100%;
+	height: 100%;
+}
+
+.ash-part-grid .ash-part-grid-edge-drop {
+	position: absolute;
+	z-index: 19;
+	border: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	background: color-mix(in srgb, var(--ash-focusBorder) 18%, transparent);
+	pointer-events: none;
+}
+
+.ash-part-grid [data-part-grid-edge] .ash-part-grid-top-strip {
+	cursor: grab;
+}

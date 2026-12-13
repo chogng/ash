@@ -10,7 +10,7 @@ import { IEditorPartsService } from '../../../browser/parts/editor/editorParts.j
 import { isWindowCommandContext } from '../../../common/windowCommandContext.js';
 import { ITerminalEditorService, ITerminalService } from '../../terminal/browser/terminal.js';
 import { TerminalEditorInput } from '../../terminal/browser/terminalEditorInput.js';
-import { chatWindowEdges, ChatWindowLayoutMode, ChatWindowTerminalPosition, type ChatWindowEdge } from '../common/chatWindowLayout.js';
+import { ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
 import { IChatWindowService, type IChatWindow } from './chatWindow.js';
 import { CanToggleChatWindowConversationContext, InChatWindowContext } from './chatWindowContextKeys.js';
 
@@ -27,13 +27,6 @@ export function getTerminalPositionAction(position: ChatWindowTerminalPosition) 
 			return { id, title: localize2({ bundle: 'ash.workbench', key: 'chatWindow.terminalUnderEditor' }, 'Terminal Under Editor') };
 	}
 }
-
-const edgeCommands: Record<ChatWindowEdge, () => ReturnType<typeof localize2>> = {
-	left: () => localize2({ bundle: 'ash.workbench', key: 'chatWindow.moveLeft' }, 'Move Editor to Left Window Edge'),
-	right: () => localize2({ bundle: 'ash.workbench', key: 'chatWindow.moveRight' }, 'Move Editor to Right Window Edge'),
-	top: () => localize2({ bundle: 'ash.workbench', key: 'chatWindow.moveTop' }, 'Move Editor to Top Window Edge'),
-	bottom: () => localize2({ bundle: 'ash.workbench', key: 'chatWindow.moveBottom' }, 'Move Editor to Bottom Window Edge'),
-};
 
 export function getChatWindowActions() {
 	return {
@@ -82,10 +75,6 @@ export function registerChatWindowLayoutActions(): void {
 		id: 'workbench.action.chatWindow.toggleConversation',
 		title: localize2({ bundle: 'ash.workbench', key: 'chatWindow.toggleConversation' }, 'Toggle Chat'),
 	}, (_accessor, window) => window.toggleConversation(), CanToggleChatWindowConversationContext.isEqualTo(true));
-	for (const edge of chatWindowEdges) {
-		register({ id: `workbench.action.chatWindow.moveEditor.${edge}`, title: edgeCommands[edge]() },
-			(_accessor, window) => window.moveEditorToEdge(edge));
-	}
 	for (const position of terminalPositions) {
 		register(getTerminalPositionAction(position), (_accessor, window) => window.setTerminalPosition(position));
 	}

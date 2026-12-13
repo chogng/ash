@@ -38,12 +38,13 @@ import type { IChatWindow, IChatWindowContent, IChatWindowOpenOptions, IChatWind
 import { ChatWindowGrid } from './chatWindowGrid.js';
 import { bindChatWindowContext, CanToggleChatWindowConversationContext } from './chatWindowContextKeys.js';
 import { getChatWindowActions, getTerminalPositionAction, terminalPositions } from './chatWindowLayoutActions.js';
-import { getChatWindowEditorTransfers, moveChatWindowEditors } from './chatWindowEditors.js';
+import { movePartEditors } from '../../../browser/parts/partGrid/partGrid.js';
+import { getChatWindowEditorTransfers } from './chatWindowEditors.js';
 import { InFlightOperations } from './chatWindowOpening.js';
 import { ChatWindowEditorInput } from './chatWindowParts.js';
 import { ChatWindowPartFactory } from './chatWindowPartFactory.js';
 import { ChatWindowsRestoration } from './chatWindowsRestoration.js';
-import { type ChatWindowEdge, type ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
+import { type ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
 import type { IStoredChatWindow } from '../common/chatWindowState.js';
 
 function defaultChatWindowTitle(): string {
@@ -266,12 +267,13 @@ class ChatWindow extends Disposable implements IChatWindow {
 			this._register(editors.registerWindowEditorPart(this.chatPart, () => this.mainPart));
 			this._register(editors.registerWindowEditorPart(this.mainPart, () => this.mainPart));
 			this._register(editors.registerWindowEditorPart(this.terminalsPart, () => this.mainPart));
-			this.grid = this._register(new ChatWindowGrid(window.container, this.chatPart, this.mainPart, this.terminalsPart));
+			this.grid = this._register(new ChatWindowGrid(window.container, this.chatPart, this.mainPart, this.terminalsPart, context));
 			this.partFactory = this._register(new ChatWindowPartFactory(
-				this.grid, editors, context, this.mainPart, acceptsDocument,
+				this.grid.partGrid, editors, context, this.mainPart, acceptsDocument,
 				() => !this.closing,
 				() => this.closeWhenEmpty(), error => notifications.error(String(error)),
 			));
+			this.grid.partGrid.setPartFactory(this.partFactory);
 			const canToggle = CanToggleChatWindowConversationContext.bindTo(context);
 			this._register(this.grid.onDidChangeLayout(() => {
 				canToggle.set(this.grid.canToggleConversation);
@@ -331,17 +333,8 @@ class ChatWindow extends Disposable implements IChatWindow {
 		this.grid.toggleConversation();
 	}
 
-	async moveEditorToEdge(edge: ChatWindowEdge): Promise<void> {
-		const group = this.editors.activeGroup;
-		const input = group.activeInput;
-		if (input && this.partFactory.canMoveFrom(group)) {
-			const inputs = group.selectedInputs.includes(input) ? group.selectedInputs : [input];
-			await this.partFactory.moveEditorsIntoNewPart(edge, group, inputs);
-		}
-	}
-
 	private get transferableParts(): readonly IEditorPart[] {
-		return [this.mainPart, this.terminalsPart, ...this.partFactory.parts];
+		return [this.mainPart, this.terminalsPart, ...this.grid.partGrid.createdParts];
 	}
 
 	finishOpening(): boolean {
@@ -364,7 +357,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 			sizes: this.grid.sizes,
 			editors: this.mainPart.saveWorkingSet('chatWindow.editors'),
 			terminals: this.terminalsPart.saveWorkingSet('chatWindow.terminals'),
-			createdParts: this.partFactory.save(),
+			createdParts: this.grid.partGrid.createState(part => part.saveWorkingSet('chatWindow.edge')),
 		};
 	}
 
@@ -377,12 +370,10 @@ class ChatWindow extends Disposable implements IChatWindow {
 		if (this.isDisposed) return;
 		// Terminal visibility belongs to the window's outer split, not its single editor group.
 		this.terminalsPart.setGroupVisible(this.terminalsPart.activeGroup.id, true);
-		for (const saved of state.createdParts) {
-			const part = this.partFactory.createPart(saved.edge, saved.size);
-			try { await part.applyWorkingSet(saved.editors, { preserveFocus: true }); }
-			finally { this.partFactory.removeIfEmpty(part); }
-			if (this.isDisposed) return;
-		}
+		await this.grid.partGrid.restore(state.createdParts, async (part, editors) => {
+			await part.applyWorkingSet(editors, { preserveFocus: true });
+		});
+		if (this.isDisposed) return;
 		if (state.sizes) this.grid.restoreSizes(state.sizes);
 		this.grid.setInputOnly(state.inputOnly);
 	}
@@ -418,7 +409,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 			await this.editors.whenReadyForWindowEditorReturn();
 			if (this.isDisposed) return false;
 			const transfers = this.getTransfers();
-			await moveChatWindowEditors(transfers);
+			await movePartEditors(transfers);
 			const groups = [...new Set(transfers.map(entry => entry.target))];
 			for (const group of groups) this.editors.setGroupVisible(group.id, true);
 			if (groups[0]) this.editors.revealReturnedEditors(groups[0]);
@@ -426,7 +417,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 			return true;
 		} finally {
 			this.closing = false;
-			for (const part of this.partFactory.parts) this.partFactory.removeIfEmpty(part);
+			for (const part of this.grid.partGrid.createdParts) this.partFactory.removeIfEmpty(part);
 			this.closeWhenEmpty();
 		}
 	}

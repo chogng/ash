@@ -8,7 +8,3 @@ export const enum ChatWindowTerminalPosition {
 	UnderChat = 'underChat',
 	UnderEditor = 'underEditor',
 }
-
-export type ChatWindowEdge = 'left' | 'right' | 'top' | 'bottom';
-
-export const chatWindowEdges: readonly ChatWindowEdge[] = ['left', 'right', 'top', 'bottom'];

@@ -16,7 +16,8 @@ import { isRecord } from '../../../base/common/types.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { Part } from '../../../workbench/browser/part.js';
-import { NoWorkbenchPartFrameInsets, WorkbenchPartView, type WorkbenchPartFrameInsets } from '../../../workbench/browser/workbenchPartView.js';
+import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../../workbench/browser/parts/partGrid/partGridGap.js';
+import { WorkbenchPartView } from '../../../workbench/browser/workbenchPartView.js';
 import { SessionsConfiguration, type SessionsLayoutStyle } from '../../common/configuration.js';
 import type { DesktopEditorTool } from '../../common/contextkeys.js';
 import { EditorHasMultipleToolsContext } from '../menus.js';
@@ -110,7 +111,7 @@ class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISeri
 	public override get element(): HTMLElement { return this.container; }
 	public focus(): void { this.editor.focus(); }
 
-	public override setFrameInsets(insets: WorkbenchPartFrameInsets): void {
+	public override setFrameInsets(insets: IGridEdgeInsets): void {
 		super.setFrameInsets(insets);
 		// The chat composer offsets its padding by the actual symmetric frame inset.
 		this.container.style.setProperty('--ash-sessions-editor-tool-inset', `${insets.left}px`);
@@ -214,9 +215,9 @@ export class EditorArea extends Part {
 		this.visibleInGrid = visible;
 	}
 
-	private toolFrameInsets(tool: DesktopEditorTool): WorkbenchPartFrameInsets {
+	private toolFrameInsets(tool: DesktopEditorTool): IGridEdgeInsets {
 		const modern = this.configuration.getValue<SessionsLayoutStyle>(SessionsConfiguration.layoutStyle) === 'modern';
-		return modern && !(tool === 'files' && this.hasProductPage) ? modernToolFrameInsets : NoWorkbenchPartFrameInsets;
+		return modern && !(tool === 'files' && this.hasProductPage) ? modernToolFrameInsets : NO_GRID_EDGE_INSETS;
 	}
 
 	private setGrid(grid: SerializableGrid<ToolPartView>): void {

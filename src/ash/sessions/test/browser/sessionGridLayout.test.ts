@@ -323,3 +323,31 @@ test('invalid stored geometry falls back to a usable conversation without mounti
 function storedIds(node: { type: string; data?: { id: string; }; children?: readonly Parameters<typeof storedIds>[0][]; }): string[] {
 	return node.type === 'leaf' ? [node.data!.id] : node.children!.flatMap(storedIds);
 }
+
+test('Session grid gaps divide interior edges and disappear when maximized or flat', () => {
+	const browser = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent']);
+	const { document } = browser.window;
+	try {
+		const first = new TestView(document);
+		const second = new TestView(document);
+		using layout = new SessionGridLayout(document.body, first);
+		layout.layout(1000, 700);
+		layout.reconcile([{ id: 'first', view: first }, { id: 'second', view: second }], 'first');
+		layout.setGap(5);
+		assert.equal(first.bounds!.left, 0);
+		assert.equal(second.bounds!.left - first.bounds!.width, 5);
+		assert.equal(second.bounds!.left + second.bounds!.width, 1000);
+		assert.ok(layout.element.querySelector('.ash-sash-inset'));
+		layout.toggleMaximized('first');
+		assert.equal(first.bounds!.width, 1000);
+		layout.toggleMaximized('first');
+		assert.equal(second.bounds!.left - first.bounds!.width, 5);
+		layout.setGap(0);
+		assert.equal(second.bounds!.left, first.bounds!.width);
+		assert.equal(layout.element.querySelector('.ash-sash-inset'), null);
+	} finally {
+		getWindowById(1)?.disposables.dispose();
+		browser.window.close();
+	}
+});

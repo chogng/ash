@@ -2,12 +2,12 @@ import type { IDimension } from '../../base/browser/dom.js';
 import { Orientation, Sash, SashState, type IHorizontalSashLayoutProvider, type IVerticalSashLayoutProvider } from '../../base/browser/ui/sash/sash.js';
 import { Disposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import type { Part } from '../../workbench/browser/part.js';
-import { NoWorkbenchPartFrameInsets, type WorkbenchPartFrameInsets } from '../../workbench/browser/workbenchPartView.js';
+import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import type { SessionsDetailsPosition } from '../common/configuration.js';
 
 interface IDockedAuxiliaryBarHost {
 	getTopInset(): number;
-	setEditorContentInsets(insets: WorkbenchPartFrameInsets): void;
+	setEditorContentInsets(insets: IGridEdgeInsets): void;
 	setEditorContentVisible(visible: boolean): void;
 	setSize(size: number, vertical: boolean): void;
 	commitSize(size: number, vertical: boolean): void;
@@ -139,7 +139,7 @@ export class DockedAuxiliaryBarController extends Disposable {
 				part.setVisible(visible);
 				if (visible) part.layout(this.size);
 			}
-			this.host.setEditorContentInsets(split ? { ...NoWorkbenchPartFrameInsets, [position]: size } : NoWorkbenchPartFrameInsets);
+			this.host.setEditorContentInsets(split ? { ...NO_GRID_EDGE_INSETS, [position]: size } : NO_GRID_EDGE_INSETS);
 			this.host.setEditorContentVisible(!visible || editorVisible);
 			for (const [sash, enabled] of [[this.sideSash, split && !vertical], [this.horizontalSash, split && vertical]] as const) {
 				sash.element.hidden = !enabled;

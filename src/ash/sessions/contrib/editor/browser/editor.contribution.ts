@@ -1,3 +1,4 @@
+import '../../../../workbench/browser/parts/partGrid/partGridActions.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { runWithBufferedEvents } from '../../../../base/common/event.js';

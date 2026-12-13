@@ -1,3 +1,4 @@
+import { PART_GRID_TOP_STRIP_CLASS } from './partGridClass.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
 import './media/editorTitleControl.css';
 import { DragAndDropObserver } from '../../../../base/browser/dnd.js';
@@ -85,7 +86,7 @@ export class EditorTitleControl extends Disposable {
 		this.domNode.className = 'ash-editor-title-control';
 		container.append(this.domNode);
 		this.headerElement = h(ownerDocument, 'div');
-		this.headerElement.className = 'ash-editor-tabs-and-actions';
+		this.headerElement.className = `ash-editor-tabs-and-actions ${PART_GRID_TOP_STRIP_CLASS}`;
 		this.domNode.append(this.headerElement);
 		if (viewOptions.showHeader || viewOptions.menuIds?.tabsBarAddTab) {
 			this.tabStrip = h(ownerDocument, 'div', { className: 'ash-editor-tab-strip' });

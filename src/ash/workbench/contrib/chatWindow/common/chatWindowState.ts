@@ -1,13 +1,10 @@
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../services/editor/common/editorWorkingSet.js';
-import { chatWindowEdges, ChatWindowLayoutMode, ChatWindowTerminalPosition, type ChatWindowEdge } from './chatWindowLayout.js';
+import { partGridEdges, type IPartGridCellState } from '../../../common/partGrid.js';
+import { ChatWindowLayoutMode, ChatWindowTerminalPosition } from './chatWindowLayout.js';
 
-interface IStoredChatWindowPart {
-	readonly edge: ChatWindowEdge;
-	readonly size: number;
-	readonly editors: EditorWorkingSet;
-}
+type IStoredChatWindowPart = IPartGridCellState<EditorWorkingSet>;
 
 export interface IStoredChatWindow {
 	readonly chats: readonly string[];
@@ -57,12 +54,21 @@ export function readChatWindowState(raw: string | undefined): readonly IStoredCh
 
 function readCreatedParts(value: unknown): readonly IStoredChatWindowPart[] {
 	if (!Array.isArray(value)) return [];
-	return value.flatMap(part => {
-		if (!isRecord(part) || !chatWindowEdges.some(edge => edge === part.edge) || !isSize(part.size)) return [];
+	const parts: IStoredChatWindowPart[] = [];
+	const indices = new Map<number, number>();
+	for (const [index, part] of value.entries()) {
+		if (!isRecord(part) || !isSize(part.size)) continue;
+		const edge = partGridEdges.find(candidate => candidate === part.edge);
+		if (!edge) continue;
 		try {
-			return [{ edge: part.edge as ChatWindowEdge, size: part.size, editors: parseEditorWorkingSet(part.editors as EditorWorkingSet, 0) }];
-		} catch { return []; }
-	});
+			const editors = parseEditorWorkingSet(part.editors as EditorWorkingSet, 0);
+			// Only already restored cells can be parents. Invalid or skipped parents fall back to a window edge.
+			const reference = typeof part.reference === 'number' ? indices.get(part.reference) : undefined;
+			indices.set(index, parts.length);
+			parts.push({ edge, size: part.size, reference, editors });
+		} catch { /* Skip this cell without discarding the remaining editors. */ }
+	}
+	return parts;
 }
 
 function isSize(value: unknown): value is number {

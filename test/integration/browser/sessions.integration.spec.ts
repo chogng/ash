@@ -714,37 +714,6 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('.ash-sessions-chat-view:visible .ash-sessions-native-chat-input')).toBeVisible();
 	});
 
-test('Sessions owns shared panel placement across window layouts', async ({ page }) => {
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	const quick = new QuickAccess(page);
-	await quick.runCommand('workbench.action.togglePanel');
-	const panel = page.locator('[data-part="panel"]');
-	await expect(panel).toBeVisible();
-	for (const layout of ['flat', 'modern']) {
-		await page.evaluate(
-			layout => window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', layout),
-			layout,
-		);
-		for (const [position, suffix, edge] of [
-			['left', 'Left', 'right'],
-			['right', 'Right', 'left'],
-			['top', 'Top', 'bottom'],
-			['bottom', 'Bottom', 'top'],
-		] as const) {
-			await quick.runCommand(`workbench.action.positionPanel${suffix}`);
-			await expect(page.locator('.ash-sessions-workbench-layout')).toHaveAttribute(
-				'data-panel-position',
-				position,
-			);
-			await expect(panel).toBeVisible();
-			await expect(panel).toHaveCSS(`border-${edge}-width`, '1px');
-			const bounds = await panel.boundingBox();
-			expect(bounds!.width).toBeGreaterThan(0);
-			expect(bounds!.height).toBeGreaterThan(0);
-		}
-	}
-});
-
 test('Code defaults stay in document groups after opening the Trace editor', async ({ page }) => {
 	await new QuickAccess(page).runCommand('sessions.trace.import');
 	await expect(page.locator('.ash-agent-trace')).toBeVisible();

@@ -424,7 +424,7 @@ export class TerminalInstance extends Disposable implements ITerminalInstance {
 	public attachToElement(container: HTMLElement): void {
 		this.assertNotDisposed();
 		if (this.screen) {
-			container.append(this.screen.element);
+			this.screen.attachToElement(container);
 			return;
 		}
 		const screen = this._register(this.instantiationService.createInstance(XtermTerminal, container, this));

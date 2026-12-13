@@ -1,3 +1,4 @@
+import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from './parts/partGrid/partGridGap.js';
 import { h } from '../../base/browser/dom.js';
 import { Dimension } from '../../base/browser/dom.js';
 import { type IPositionedRectangle } from '../../base/browser/geometry.js';
@@ -6,20 +7,6 @@ import type { WorkbenchPartId } from '../services/layout/browser/layoutService.j
 import type { Part } from './part.js';
 import type { IBoundarySashes } from '../../base/browser/ui/sash/sash.js';
 import type { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
-
-export interface WorkbenchPartFrameInsets {
-	readonly top: number;
-	readonly right: number;
-	readonly bottom: number;
-	readonly left: number;
-}
-
-export const NoWorkbenchPartFrameInsets: WorkbenchPartFrameInsets = {
-	top: 0,
-	right: 0,
-	bottom: 0,
-	left: 0,
-};
 
 export interface WorkbenchPartViewOptions {
 	/** Whether the hosting Grid may snap this Part closed through its Sash. */
@@ -31,7 +18,7 @@ export interface WorkbenchPartViewOptions {
 export class WorkbenchPartView<TPartId extends string = WorkbenchPartId> {
 	readonly frame: HTMLDivElement;
 	readonly snap: boolean;
-	private frameInsets = NoWorkbenchPartFrameInsets;
+	private frameInsets = NO_GRID_EDGE_INSETS;
 
 	constructor(
 		readonly partId: TPartId,
@@ -98,7 +85,7 @@ export class WorkbenchPartView<TPartId extends string = WorkbenchPartId> {
 		this.part.setBoundarySashes(sashes);
 	}
 
-	setFrameInsets(insets: WorkbenchPartFrameInsets): void {
+	setFrameInsets(insets: IGridEdgeInsets): void {
 		if (
 			this.frameInsets.top === insets.top &&
 			this.frameInsets.right === insets.right &&

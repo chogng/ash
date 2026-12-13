@@ -1331,7 +1331,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 		test.setTimeout(90000);
 		const zh = locale === 'zh-CN';
 		const page = workbench.page;
-		const layout = page.locator('[data-panel-position]');
+		const editors = page.locator('[data-part="editor"]:visible');
 		const panelPart = page.locator('[data-part="panel"]');
 		const commands = new QuickAccess(page);
 		await commands.runCommand('workbench.action.terminal.focus');
@@ -1371,10 +1371,8 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 				: { left: 'Move Panel Left', right: 'Move Panel Right', top: 'Move Panel to Top', bottom: 'Move Panel to Bottom' };
 			await expect(option.locator('.ash-quick-pick-row-label')).toHaveText(titles[position]);
 			await option.click();
-			await expect(layout).toHaveAttribute('data-panel-position', position);
-			await expect(layout).toHaveAttribute('data-panel-visible', 'true');
-			await expect(layout).toHaveAttribute('data-panel-maximized', 'false');
-			await expect(panelPart).toHaveClass(new RegExp(`\\b${position}\\b`, 'u'));
+			await expect(panelPart).toBeVisible();
+			await expect(panelPart).toContainClass(position);
 			await expect(sash()).toHaveAttribute('aria-orientation', horizontal ? 'vertical' : 'horizontal');
 			const panel = (await panelPart.boundingBox())!;
 			if (style === 'flat') {
@@ -1385,7 +1383,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 			} else {
 				await expect(panelPart).toHaveCSS('border-width', '1px');
 			}
-			const centers = await page.locator('[data-part="editor"]:visible').evaluateAll(nodes => nodes.map(node => {
+			const centers = await editors.evaluateAll(nodes => nodes.map(node => {
 				const rect = node.getBoundingClientRect();
 				return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 			}));
@@ -1412,7 +1410,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 		await expect(input()).toBeFocused();
 		const restoredPanel = (await page.locator('[data-part="panel"]').boundingBox())!;
 		await commands.runCommand('workbench.action.toggleMaximizedPanel');
-		await expect(layout).toHaveAttribute('data-panel-maximized', 'true');
+		await expect(editors).toHaveCount(0);
 		if (style === 'flat') await expect(panelPart).toHaveCSS('border-left-width', '0px');
 		await expect(panes).toHaveCount(2);
 		await expect.poll(async () => (await page.locator('[data-part="panel"]').boundingBox())!.width).toBeGreaterThan(restoredPanel.width + 20);
@@ -1421,7 +1419,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 		await expect.poll(async () => Math.abs((await page.locator('[data-part="panel"]').boundingBox())!.width - restoredPanel.width)).toBeLessThan(2);
 		await expect.poll(async () => Math.abs(await share(false) - ratio)).toBeLessThan(0.03);
 		await commands.runCommand('workbench.action.closePanel');
-		await expect(layout).toHaveAttribute('data-panel-visible', 'false');
+		await expect(panelPart).toBeHidden();
 		await expect(panes).toHaveCount(0);
 		await commands.runCommand('workbench.action.terminal.focus');
 		await expect(panes).toHaveCount(2);
@@ -1431,7 +1429,7 @@ for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel pos
 		await commands.runCommand('workbench.action.reloadWindow');
 		await loaded;
 		await workbench.waitForReady();
-		await expect(page.locator('[data-panel-position]')).toHaveAttribute('data-panel-position', 'right');
+		await expect(panelPart).toContainClass('right');
 		await expect(panes).toHaveCount(2);
 		await expect.poll(() => panes.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-instance-id')))).toEqual(ids);
 		await expect(sash()).toHaveAttribute('aria-orientation', 'horizontal');

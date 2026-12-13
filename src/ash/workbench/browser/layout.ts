@@ -36,7 +36,7 @@ import {
 } from '../services/layout/browser/layoutService.js';
 import type { Part } from './part.js';
 import { ChatHostPart } from './parts/chat/chatHostPart.js';
-import { updatePanelLayout } from './parts/panel/panelLayout.js';
+import { gridGapSashPresentation } from './parts/partGrid/partGridGap.js';
 import { WorkbenchPartView } from './workbenchPartView.js';
 import {
 	IAuxiliaryWindowService,
@@ -298,6 +298,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 				}),
 			);
 		}
+		this.view('panel').part.domNode.classList.add(positionToString(this.panelPosition));
 		const initialState = this.stateModel.state;
 		this.setChatEditorRestoreWidth(initialState.chat.visible && initialState.chat.editorHidden ? initialState.chat.width : undefined);
 		this.installGrid(initialState, this.initialDimension, !this.isEditorHiddenByChat());
@@ -341,7 +342,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 	setLayoutStyle(style: WorkbenchLayoutStyle): void {
 		if (this.layoutStyle === style) return;
 		this.layoutStyle = style;
-		this.grid.sashPresentation = style === 'modern' ? { type: 'inset', gap: PART_GUTTER_SIZE } : undefined;
+		this.grid.sashPresentation = gridGapSashPresentation(style === 'modern' ? PART_GUTTER_SIZE : 0);
 		this.projectPartFrameInsets();
 		if (this.grid.width > 0 && this.grid.height > 0) {
 			this.layout(new Dimension(this.grid.width, this.grid.height));
@@ -374,12 +375,18 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		this.showPart('panel');
 		if (this.panelPosition === position) return;
 		const state = this.state;
-		this.panelPosition = position;
+		this.updatePanelPosition(position);
 		if (this.panelSizeBeforeMaximize !== undefined)
 			this.panelSizeBeforeMaximize = isHorizontal(position) ? state.panel.height : state.panel.width;
 		this.rebuildGrid({ ...state, panel: { ...state.panel, position } });
 		this.saveState();
 		this.panelPositionEmitter.fire(positionToString(position));
+	}
+
+	private updatePanelPosition(position: Position): void {
+		if (this.panelPosition === position) return;
+		this.view('panel').part.domNode.classList.replace(positionToString(this.panelPosition), positionToString(position));
+		this.panelPosition = position;
 	}
 
 	private panelDimension(size: number): Dimension {
@@ -446,7 +453,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			),
 			{ fromJSON: data => this.view(parseWorkbenchPartId(data)) },
 			{
-				sashPresentation: this.layoutStyle === 'modern' ? { type: 'inset', gap: PART_GUTTER_SIZE } : undefined,
+				sashPresentation: gridGapSashPresentation(this.layoutStyle === 'modern' ? PART_GUTTER_SIZE : 0),
 				edgeSnapping: true,
 			},
 		);
@@ -738,7 +745,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		const previousPosition = this.panelPosition;
 		const wasAuxiliaryBarMaximized = this.isAuxiliaryBarMaximized();
 		const editorHiddenByChat = this.views.has('chat') && state.chat.visible && state.chat.editorHidden;
-		this.panelPosition = state.panel.position;
+		this.updatePanelPosition(state.panel.position);
 		this.panelRestoredWidth = state.panel.width;
 		this.panelRestoredHeight = state.panel.height;
 		this.panelSizeBeforeMaximize = undefined;
@@ -837,12 +844,11 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			bottom: 0,
 			left: this.sideBarLocation === 'right' ? metrics.windowLeftEdgeInset : metrics.partGutterHalf,
 		});
-		updatePanelLayout(this.domNode, this.view('panel').part.domNode, {
-			position: this.panelPosition,
-			visible: panelVisible,
-			maximized: this.panelFillsEditorArea(panelVisible, editorVisible),
-			flat: this.layoutStyle === 'flat',
-		});
+		const panel = this.view('panel');
+		panel.part.domNode.classList.toggle(
+			'has-separator',
+			this.layoutStyle === 'flat' && !this.panelFillsEditorArea(panelVisible, editorVisible),
+		);
 		const panelLeft = panelVisible && this.panelPosition === Position.LEFT;
 		const panelRight = panelVisible && this.panelPosition === Position.RIGHT;
 		const panelTop = panelVisible && this.panelPosition === Position.TOP;
@@ -860,7 +866,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			bottom: panelBottom ? metrics.partGutterHalf : 0,
 			left: panelLeft || (!chatOnRight && chatVisible) ? metrics.partGutterHalf : centralInsets.left,
 		});
-		this.view('panel').setFrameInsets({
+		panel.setFrameInsets({
 			top: panelBottom ? metrics.partGutterHalf : 0,
 			right: panelLeft ? metrics.partGutterHalf : centralInsets.right,
 			bottom: panelTop ? metrics.partGutterHalf : 0,

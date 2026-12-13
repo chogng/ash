@@ -1,3 +1,4 @@
+import { PART_GRID_CLASS } from '../../partGridClass.js';
 import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
 import { createTestMenuToolbarServices } from '../../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import { testWorkbenchHostServices } from '../../../../../test/common/workbenchHostTestServices.js';
@@ -3887,6 +3888,38 @@ for (const closeEmptyGroups of [true, false]) {
 		}
 	});
 }
+
+test('Part grid chrome targets its default editor while overlays preserve the last active part', () => {
+	using services = createTestEditorServices();
+	const document = browserEnvironment.window.document;
+	using main = createEditorPart(document.body, {}, services);
+	using windows = new TestAuxiliaryWindowService();
+	using accessibility = new AccessibilityService({ root: document.body, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService) });
+	using parts = services.createInstance(EditorParts, main, windows, undefined, accessibility, services.get(IStorageService));
+	using popup = new TestAuxiliaryWindow();
+	const owner = popup.container.ownerDocument;
+	const grid = owner.createElement('div');
+	grid.classList.add(PART_GRID_CLASS);
+	popup.container.append(grid);
+	using primary = createEditorPart(grid, {}, services);
+	using other = createEditorPart(grid, {}, services);
+	using first = parts.registerWindowEditorPart(primary, () => primary);
+	using second = parts.registerWindowEditorPart(other, () => other);
+	const sash = owner.createElement('button');
+	grid.append(sash);
+	const overlay = owner.createElement('input');
+	popup.container.append(overlay);
+	other.domNode.tabIndex = -1;
+	other.domNode.focus();
+	assert.equal(parts.activePart, other);
+	overlay.focus();
+	assert.equal(parts.activePart, other);
+	sash.focus();
+	assert.equal(parts.activePart, primary);
+	first.dispose();
+	other.domNode.dispatchEvent(new owner.defaultView!.MouseEvent('pointerdown', { bubbles: true }));
+	assert.equal(parts.activePart, other);
+});
 
 test('embedded editor cards route reviews separately and retain document tabs in their groups', async () => {
 	using services = createTestEditorServices();

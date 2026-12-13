@@ -7,7 +7,7 @@ import type { Workbench } from '../../../automation/workbench.js';
 
 test.use({ electronWindowMode: 'active', electronUserSettings: { 'workbench.locale': 'en' } });
 
-const edgeSelector = (edge: string) => `[data-chat-window-edge="${edge}"]`;
+const edgeSelector = (edge: string) => `[data-part-grid-edge="${edge}"]`;
 
 async function bounds(locator: Locator) {
 	await expect(locator).toBeVisible();
@@ -15,7 +15,7 @@ async function bounds(locator: Locator) {
 }
 
 async function dragTabToEdge(page: Page, tab: Locator, edge: 'left' | 'right' | 'top' | 'bottom') {
-	const grid = page.locator('.ash-chat-window-grid');
+	const grid = page.locator('.ash-part-grid');
 	const { x, y, width, height } = await bounds(grid);
 	const point = {
 		left: { x: 5, y: height / 2 },
@@ -29,7 +29,7 @@ async function dragTabToEdge(page: Page, tab: Locator, edge: 'left' | 'right' | 
 	try {
 		await page.mouse.move(x + point.x, y + point.y, { steps: 16 });
 		await page.mouse.move(x + point.x, y + point.y);
-		await expect(grid.locator(`.ash-chat-window-edge-drop[data-edge="${edge}"]`)).toBeVisible();
+		await expect(grid.locator(`.ash-part-grid-edge-drop[data-edge="${edge}"]`)).toBeVisible();
 	} finally {
 		await page.mouse.up();
 	}
@@ -195,7 +195,7 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	expect(Math.abs((await bounds(terminal)).width - (await bounds(chat)).width)).toBeLessThan(6);
 	expect((await bounds(editorTab)).x).toBeGreaterThan((await bounds(terminal)).x + (await bounds(terminal)).width - 6);
 	await setTerminalPosition(popup, 'Terminal Across Window');
-	const grid = popup.locator('.ash-chat-window-grid');
+	const grid = popup.locator('.ash-part-grid');
 	await expect.poll(async () => Math.abs((await bounds(terminal)).width - (await bounds(grid)).width)).toBeLessThan(6);
 	await setTerminalPosition(popup, 'Terminal Under Editor');
 	await expect.poll(async () => (await bounds(terminal)).x - (await bounds(chat)).x).toBeGreaterThan(100);
@@ -217,6 +217,17 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	await popup.keyboard.press('Enter');
 	await expect(edgeTab('right')).toBeVisible();
 	await expect(popup.locator(edgeSelector('bottom'))).toHaveCount(0);
+	await edgeTab('right').click();
+	await commands.runCommand('workbench.action.movePartLeft');
+	await expect(edgeTab('left')).toBeVisible();
+	await commands.runCommand('workbench.action.movePartRight');
+	await expect(edgeTab('right')).toBeVisible();
+	await popup.locator(edgeSelector('right')).getByRole('button', { name: 'Split Right', exact: true }).click();
+	await expect(edgeTab('right')).toHaveCount(2);
+	await edgeTab('right').last().click();
+	await commands.runCommand('workbench.action.moveEditorIntoNewPartBelow');
+	await expect(edgeTab('bottom')).toBeVisible();
+	await expect(edgeTab('right')).toHaveCount(1);
 
 	await popup.getByRole('button', { name: 'Toggle Chat Window Split Layout', exact: true }).click();
 	const sash = popup.getByRole('separator', { name: 'Resize Chat' });
@@ -245,7 +256,12 @@ test('restores chat window edge editors, input-only layout, and terminal positio
 	const restored = await waitForRestoredChatWindow(application);
 	await expect(restored.locator('.ash-chat-window-body').getByRole('tab')).toHaveCount(3);
 	const documentTab = restored.getByRole('tab', { name: /chat-window\.txt/ });
-	await expect(documentTab).toHaveCount(2);
+	await expect(documentTab).toHaveCount(3);
+	const upper = await bounds(restored.locator(edgeSelector('right')));
+	const lower = await bounds(restored.locator(edgeSelector('bottom')));
+	expect(lower.x).toBeCloseTo(upper.x, 0);
+	expect(lower.width).toBeCloseTo(upper.width, 0);
+	expect(lower.y).toBeCloseTo(upper.y + upper.height, 0);
 	await expect(restored.locator(edgeSelector('right')).getByRole('tab', { name: /chat-window\.txt/ })).toBeVisible();
 	await expect(restored.getByRole('button', { name: '显示聊天区域', exact: true })).toBeVisible();
 	await expect(restored.locator(chats)).toContainText('Second restored draft');
@@ -300,7 +316,9 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 		await original.dispose();
 	}
 
-	await dragTabToEdge(popup, popup.getByRole('tab', { name: /detached-editor\.txt/ }).last(), 'right');
+	await popup.getByRole('tab', { name: /detached-editor\.txt/ }).last().click();
+	await new QuickAccess(popup).runCommand('workbench.action.moveEditorIntoNewPartRight');
+	await expect(popup.locator(edgeSelector('right')).getByRole('tab', { name: /detached-editor\.txt/ })).toBeVisible();
 	await popup.getByRole('button', { name: 'New Terminal in Chat Window', exact: true }).click();
 	const terminalRows = '.ash-terminal-editor:visible .xterm-rows';
 	const prompt = /[$#%>❯]\s*$/u;
@@ -314,7 +332,7 @@ test('restores the detached window after its last chat tab closes', { tag: ['@el
 	await expect(edge.getByRole('tab', { name: /detached-editor\.txt/ })).toBeVisible();
 	const defaultEdgeWidth = (await bounds(edge)).width;
 	const defaultTerminalHeight = (await bounds(terminal)).height;
-	const edgeSeparator = popup.locator('.ash-chat-window-edge-split > .ash-split-view > [role="separator"]');
+	const edgeSeparator = popup.locator('.ash-part-grid-edge-split > .ash-split-view > [role="separator"]');
 	const terminalSeparator = popup.locator('.ash-chat-window-terminal-split > .ash-split-view > [role="separator"]');
 	for (let index = 0; index < 5; index++) {
 		await edgeSeparator.press('ArrowLeft');

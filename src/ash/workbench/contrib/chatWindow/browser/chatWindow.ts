@@ -5,7 +5,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { AuxiliaryWindowOpenOptions, IAuxiliaryWindow } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import type { ChatWindowEdge, ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
+import type { ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
 
 export const IChatWindowService = createDecorator<IChatWindowService>('chatWindowService');
 
@@ -58,7 +58,6 @@ export interface IChatWindow {
 	readonly terminalPosition: ChatWindowTerminalPosition;
 	setTerminalPosition(position: ChatWindowTerminalPosition): void;
 	toggleConversation(): void;
-	moveEditorToEdge(edge: ChatWindowEdge): Promise<void>;
 	/** Releases the popup when its retained view or host is being disposed. */
 	close(): boolean;
 }

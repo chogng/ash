@@ -37,7 +37,7 @@ import type { IOpenAgentsWindowOptions } from '../../../platform/native/common/n
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { observeSessionsChatWidth } from '../../common/configuration.js';
+import { observeSessionsChatWidth, SessionsConfiguration } from '../../common/configuration.js';
 import type {
 	ISessionsConversationService,
 	SessionsConversationKind,
@@ -169,6 +169,11 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			),
 		);
 		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
+		const updateGap = () => this.grid.setGap(configurationService.getValue(SessionsConfiguration.layoutStyle) === 'modern' ? 4 : 0);
+		updateGap();
+		this._register(configurationService.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(SessionsConfiguration.layoutStyle)) updateGap();
+		}));
 		this._register(bindSessionGridLayoutStorage(storageService, this.grid));
 		this._register(this.chatWindows.registerProvider(new SessionsChatWindowProvider(
 			this.entries, view => view.currentSelection, view => this.getChatWindowContent(view),

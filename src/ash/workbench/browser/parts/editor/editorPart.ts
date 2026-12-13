@@ -19,7 +19,7 @@ import { Emitter, Event, PauseableEmitter } from '../../../../base/common/event.
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { addDisposableListener, computeScreenAwareSize, Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { type IPositionedRectangle } from '../../../../base/browser/geometry.js';
-import { NoWorkbenchPartFrameInsets, type WorkbenchPartFrameInsets } from '../../workbenchPartView.js';
+import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
 import { Direction, SerializableGrid, Sizing, type GridDescriptor, type ISerializableView as ISerializableGridView } from '../../../../base/browser/ui/grid/grid.js';
 import { DisposableMap, Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { rot } from '../../../../base/common/numbers.js';
@@ -219,7 +219,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private _activeGroup: EditorGroupView;
 	private readonly tabDragAndDrop: EditorTabDragAndDropController;
 	private dimension = Dimension.Zero;
-	private contentInsets = NoWorkbenchPartFrameInsets;
+	private contentInsets = NO_GRID_EDGE_INSETS;
 	private editorContentVisible = true;
 	private readonly saveAsResource: ((defaultName: string) => Promise<URI | undefined>) | undefined;
 	private readonly replaceEditorResource: ((source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput) => Promise<void>) | undefined;
@@ -969,10 +969,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	public setContentRightInset(inset: number): void {
-		this.setContentInsets({ ...NoWorkbenchPartFrameInsets, right: inset });
+		this.setContentInsets({ ...NO_GRID_EDGE_INSETS, right: inset });
 	}
 
-	protected setContentInsets(insets: WorkbenchPartFrameInsets): void {
+	protected setContentInsets(insets: IGridEdgeInsets): void {
 		const { top, right, bottom, left } = this.contentInsets;
 		if (top === insets.top && right === insets.right && bottom === insets.bottom && left === insets.left) {
 			return;
@@ -1000,10 +1000,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		};
 		const singleGroup = visibleGroups.length === 1;
 		for (const host of this._groups) {
-			host.group.setContentInsets(singleGroup ? insets : NoWorkbenchPartFrameInsets);
+			host.group.setContentInsets(singleGroup ? insets : NO_GRID_EDGE_INSETS);
 			host.group.setEditorContentVisible(this.editorContentVisible && this.editorGrid.isViewVisible(host.view));
 		}
-		const gridInsets = visibleGroups.length > 1 ? insets : NoWorkbenchPartFrameInsets;
+		const gridInsets = visibleGroups.length > 1 ? insets : NO_GRID_EDGE_INSETS;
 		this.editorGrid.element.style.left = gridInsets.left ? `${gridInsets.left}px` : '';
 		this.editorGrid.element.style.top = gridInsets.top ? `${gridInsets.top}px` : '';
 		this.editorGrid.layout(this.dimension.width - gridInsets.left - gridInsets.right, this.dimension.height - gridInsets.top - gridInsets.bottom);

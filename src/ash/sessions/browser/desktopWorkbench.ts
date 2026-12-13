@@ -28,7 +28,8 @@ import type { Part } from '../../workbench/browser/part.js';
 import { AgentsPartCard, applyAgentsPartCardFrame } from '../../workbench/browser/parts/sessions/agentsPartCard.js';
 import { EDITOR_PART_DEFAULT_WIDTH, EDITOR_PART_MINIMUM_WIDTH } from '../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js';
-import { NoWorkbenchPartFrameInsets, WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
+import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
+import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
 import { sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
 import { ChatConversationPageContext, AgentWindowModeContext } from '../common/contextkeys.js';
@@ -551,7 +552,7 @@ export class DesktopWorkbenchLayout
 		const updateAuxiliaryFrame = () => {
 			const height = this.titlebarHeight;
 			auxiliary.frame.style.setProperty('--ash-sessions-titlebar-height', `${height}px`);
-			auxiliary.setFrameInsets({ ...NoWorkbenchPartFrameInsets, top: height });
+			auxiliary.setFrameInsets({ ...NO_GRID_EDGE_INSETS, top: height });
 		};
 		updateAuxiliaryFrame();
 		this._register(requiredPart(parts, 'editor').onDidChangeConstraints(() => {

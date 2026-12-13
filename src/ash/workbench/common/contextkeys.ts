@@ -133,6 +133,8 @@ export const ActiveEditorGroupLockedContext = new RawContextKey<boolean>('active
 export const EditorPartMultipleEditorGroupsContext = new RawContextKey<boolean>('editorPartMultipleEditorGroups', false);
 export const EditorPartSupportsGroupSplittingContext = new RawContextKey<boolean>('editorPartSupportsGroupSplitting', false);
 /** Whether the containing EditorPart temporarily displays one maximized group. */
+export const EditorPartMovableContext = new RawContextKey<boolean>('editorPartMovable', false);
+export const EditorPartInPartGridContext = new RawContextKey<boolean>('editorPartInPartGrid', false);
 export const EditorPartMaximizedEditorGroupContext = new RawContextKey<boolean>('editorPartMaximizedEditorGroup', false);
 
 /** Whether any Workbench editor is open. */

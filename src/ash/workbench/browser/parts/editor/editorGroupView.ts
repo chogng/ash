@@ -21,7 +21,7 @@ import type { IWorkingCopyService } from '../../../services/workingCopy/common/w
 import type { IDiffService } from '../../../services/diff/common/diffService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
-import { NoWorkbenchPartFrameInsets, type WorkbenchPartFrameInsets } from '../../workbenchPartView.js';
+import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
 import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { ICollabApi } from '../../../../platform/collab/common/collabApi.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
@@ -185,7 +185,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private ordinaryContent: Element | undefined;
 	private groupDimension: IDimension = Dimension.Zero;
 	private dimension: IDimension = Dimension.Zero;
-	private contentInsets = NoWorkbenchPartFrameInsets;
+	private contentInsets = NO_GRID_EDGE_INSETS;
 	private contentVisible = true;
 	private openSequence = 0;
 	private pendingOpenSequence: number | undefined;
@@ -1040,7 +1040,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return this.domNode.contains(element) || !!this.titleControl.tabStrip?.contains(element);
 	}
 
-	public setContentInsets(insets: WorkbenchPartFrameInsets): void {
+	public setContentInsets(insets: IGridEdgeInsets): void {
 		const { top, right, bottom, left } = this.contentInsets;
 		if (top === insets.top && right === insets.right && bottom === insets.bottom && left === insets.left) {
 			return;

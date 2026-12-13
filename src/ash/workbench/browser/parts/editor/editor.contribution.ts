@@ -1,3 +1,4 @@
+import '../partGrid/partGridActions.js';
 import { EditorPanes } from '../../editor.js';
 import { binaryDiffEditorDescriptor } from './binaryDiffEditor.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';

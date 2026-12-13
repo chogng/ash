@@ -1976,7 +1976,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await page.evaluate(() => window.ashTerminalGroupsIntegration.clearWrites());
 		for (const [position, suffix, horizontal] of [['left', 'Left', false], ['top', 'Top', true], ['right', 'Right', false], ['bottom', 'Bottom', true]] as const) {
 			await command(`workbench.action.positionPanel${suffix}`);
-			await expect(page.locator('.ash-workbench-layout')).toHaveAttribute('data-panel-position', position);
+			await expect(page.locator('[data-part="panel"]')).toContainClass(position);
 			await expect(sash).toHaveAttribute('aria-orientation', horizontal ? 'vertical' : 'horizontal');
 			const panel = (await page.locator('[data-part="panel"]').boundingBox())!;
 			const editor = (await page.locator('[data-part="editor"]').boundingBox())!;
