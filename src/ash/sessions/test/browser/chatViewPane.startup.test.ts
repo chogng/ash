@@ -182,6 +182,7 @@ class PendingSessionService implements ISessionsManagementService {
 	private _activeUntitledSessionId: string | undefined;
 
 	readonly onDidChange = this._onDidChange.event;
+	readonly onDidDeleteSession = Event.None;
 	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
 	readonly sessions: readonly ISession[] = [];
 	readonly active: IActiveSessionThread | undefined = undefined;
@@ -227,6 +228,7 @@ class PendingSessionService implements ISessionsManagementService {
 	setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); }
 	setUntitledSessionWorkspace(): void { throw new Error('Unexpected workspace edit'); }
 	async resolveUntitledSessionWorkspace(): Promise<undefined> { return undefined; }
+	invalidatePreparedThread(): void { throw new Error('Unexpected missing thread'); }
 	cancelUntitledSessionPreparation(): void { throw new Error('Unexpected preparation cancellation'); }
 	materializeUntitledSession(_untitledSessionId: string): Promise<IActiveSessionThread> { return Promise.reject(new Error('Backend is unavailable')); }
 	promoteUntitledSession(_untitledSessionId: string, _active: IActiveSessionThread): void { }

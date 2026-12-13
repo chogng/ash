@@ -99,6 +99,22 @@ export class VisibleSessions {
 		return { index, wasActive, replacement };
 	}
 
+	/** A deleted Session can occupy multiple slots. Prefer the nearest surviving slot to its left. */
+	removeUnavailable(matches: (reference: SessionsViewReference) => boolean, catalogUnavailable: boolean, tx: ITransaction): boolean {
+		const preferred = this.preferred;
+		const activeRemoved = !!preferred && matches(preferred);
+		const index = this.references.findIndex(reference => visibilityKey(reference) === visibilityKey(preferred));
+		const remaining = this.references.filter(reference => !matches(reference));
+		if (remaining.length === this.references.length) return false;
+		if (activeRemoved) {
+			const visible = (reference: SessionsViewReference) => !matches(reference) && this.resolve(reference) !== undefined;
+			this.preferred = this.references.slice(0, index).reverse().find(visible) ?? remaining.find(visible);
+		}
+		this.references = remaining;
+		this.publish(catalogUnavailable, tx);
+		return activeRemoved;
+	}
+
 	publish(catalogUnavailable: boolean, tx?: ITransaction): void {
 		const visibleSelections: SessionsViewSelection[] = [];
 		let activeSelection: SessionsViewSelection | undefined;

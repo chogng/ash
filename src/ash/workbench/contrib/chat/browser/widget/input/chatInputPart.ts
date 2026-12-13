@@ -1812,13 +1812,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				generation = nextGeneration;
 				return;
 			}
-			const promoted = wasUntitled && model.threadId !== undefined && generation === nextGeneration;
-			if (promoted && this.ownsDraftStorage) {
-				// Promotion consumes the untitled identity without creating another composer.
+			const transfer = wasUntitled && model.threadId !== undefined && generation === nextGeneration
+				|| !wasUntitled && model.threadId === undefined && model.keepInputOnDraftRecovery;
+			if (transfer && this.ownsDraftStorage) {
+				// Promotion and missing-thread recovery retain the live input, including pending attachments.
 				pendingDrafts.delete(identity);
 				hasWritten = true;
 				storage.write(identity, undefined);
-			} else if (!promoted) {
+			} else if (!transfer) {
 				save();
 				restoring = true;
 				this.setInputValue('');
@@ -1827,7 +1828,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			generation = nextGeneration;
 			wasUntitled = model.threadId === undefined;
 			identity = nextIdentity;
-			if (!promoted && this.ownsDraftStorage) restore();
+			if (!transfer && this.ownsDraftStorage) restore();
 			restoring = false;
 			save();
 		}));

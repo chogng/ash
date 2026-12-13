@@ -167,6 +167,29 @@ test('lists only addressable roles from the current host with their exact source
 	assert.deepEqual(roles.map(bot => bot.role), definitions.slice(0, 3).map(({ name, source }) => ({ type: 'exact', name, source })));
 });
 
+test('only the missing prepared thread is retired and retry retains the original composer', async () => {
+	const fake = sessionHost([]);
+	const commands: string[] = [];
+	fake.host.session.create = async request => {
+		commands.push(request.commandId);
+		return { session: { ...session(request.commandId, request.commandId), kind: 'chat' }, agentTree: { roots: [] } };
+	};
+	using management = createManagement(fake);
+	await management.initialize();
+	const draft = management.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat' });
+	const id = draft.untitledSessionId;
+	const prepare = () => management.materializeUntitledSession(id, undefined, { deferCatalog: true });
+	const first = await prepare();
+	assert.equal(await prepare(), first);
+	management.invalidatePreparedThread(id, first);
+	const second = await prepare();
+	assert.notEqual(second.threadId, first.threadId);
+	management.invalidatePreparedThread(id, first);
+	assert.equal(await prepare(), second);
+	assert.equal(commands.length, 2);
+	assert.equal(management.untitledSessions[0].untitledSessionId, id);
+});
+
 test('native Chat retries a saved draft through the shared catalog without changing Code selection', async () => {
 	const chat = { ...session('saved-chat', 'saved-root'), kind: 'chat' } as const;
 	const fake = sessionHost([session('code', 'code-root'), chat]);
@@ -691,17 +714,20 @@ test('Session invalidations stay on their provider and release every notificatio
 	const changes: { sessionId: string; detailChanged: boolean; }[] = [];
 	const otherChanges: { sessionId: string; detailChanged: boolean; }[] = [];
 	using changed = provider.onDidChangeSession(event => changes.push(event));
+	const deletions: string[] = [];
+	using deleted = provider.onDidDeleteSession(id => deletions.push(id));
 	using otherChanged = otherProvider.onDidChangeSession(event => otherChanges.push(event));
 	assert.equal(first.notificationListenerCount, 2);
 	first.emit({ method: 'session/changed', params: { sessionId: 'same', agentTreeChanged: true } });
 	first.emit({ method: 'session/deleted', params: { sessionId: 'same' } });
-	assert.deepEqual(changes, [{ sessionId: 'same', detailChanged: true }, { sessionId: 'same', detailChanged: false }]);
+	assert.deepEqual(changes, [{ sessionId: 'same', detailChanged: true }]);
+	assert.deepEqual(deletions, ['same']);
 	assert.deepEqual(otherChanges, []);
 	provider.dispose();
 	assert.equal(first.notificationListenerCount, 0);
 	assert.equal(first.connectionListeners.size, 0);
 	first.emit({ method: 'session/changed', params: { sessionId: 'same', agentTreeChanged: false } });
-	assert.equal(changes.length, 2);
+	assert.equal(changes.length, 1);
 	otherProvider.dispose();
 	assert.equal(second.notificationListenerCount, 0);
 });
@@ -1445,6 +1471,28 @@ test('catalog invalidation refreshes a background Session without loading its co
 
 	assert.equal(fake.subscribeCount, 1);
 	assert.equal(service.sessions[1]?.chats[0]?.title, 'Renamed Thread');
+});
+
+test('the delete response and provider broadcast retire an identity once, even if already unlisted', async () => {
+	const fake = sessionHost([session('first', 'one'), session('second', 'two')]);
+	using service = createManagement(fake);
+	await service.initialize();
+	const deleted: string[] = [];
+	using listener = service.onDidDeleteSession(id => deleted.push(id));
+	fake.host.session.delete = async ({ sessionId }) => {
+		fake.emit({ method: 'session/deleted', params: { sessionId } });
+	};
+	await service.deleteSession('second');
+	fake.emit({ method: 'session/deleted', params: { sessionId: 'second' } });
+	assert.deepEqual(deleted, ['second']);
+	assert.equal(service.active?.threadId, 'one');
+	assert.equal(service.getSession('second'), undefined);
+	fake.sessions.length = 0;
+	fake.emit({ method: 'session/changed', params: { sessionId: 'first', agentTreeChanged: false } });
+	await waitFor(() => service.getSession('first') === undefined);
+	assert.deepEqual(deleted, ['second']);
+	fake.emit({ method: 'session/deleted', params: { sessionId: 'first' } });
+	assert.deepEqual(deleted, ['second', 'first']);
 });
 
 test('session/deleted removes an unselected Session from the catalog', async () => {

@@ -89,6 +89,7 @@ export interface IChatWidgetModel extends IDisposable {
 	readonly onDidChangePresentation?: Event<ChatStreamingResponseUpdate | void>;
 	readonly onDidChangeComposer: Event<void>;
 	readonly composerGeneration: number;
+	readonly keepInputOnDraftRecovery?: boolean;
 	readonly sessionId: SessionId | undefined;
 	readonly threadId: ThreadId | undefined;
 	readonly backgroundShellSource?: IBackgroundShellSource;

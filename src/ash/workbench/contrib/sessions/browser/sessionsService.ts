@@ -34,10 +34,12 @@ export interface ISessionsService {
 	readonly canNavigateBack: boolean;
 	readonly canNavigateForward: boolean;
 	readonly recentSessions: readonly SessionRecencyEntry[];
-	readonly chatSelection: IObservable<StoredChatSelection | undefined>;
+	readonly chatSelection: IObservable<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>;
 	getChatSelection(reader?: IReader): SessionsViewSelection | undefined;
 	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
 	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void;
+	/** Retire a confirmed missing thread only if the window is still displaying it. */
+	recoverMissingThread(sessionId: SessionId, threadId: ThreadId, model?: ModelRef): boolean;
 	selectChatThread(sessionId: SessionId, threadId: ThreadId): void;
 	setChatModelPreference(preference: SessionsChatModelPreference): void;
 	getLastViewedAt(entry: SessionRecencyEntry, reader?: IReader): number | undefined;

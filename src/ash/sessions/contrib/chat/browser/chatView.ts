@@ -11,6 +11,7 @@ import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandl
 import { SessionInfoRail } from '../../../browser/parts/sessionInfoRail.js';
 import type { ISessionsConversationPane } from '../../../browser/parts/sessionView.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionContext } from '../../../services/sessions/browser/sessionContext.js';
 import { NewChatInSessionWidget } from './newChatInSessionWidget.js';
 import { NewChatWidget } from './newChatWidget.js';
@@ -51,7 +52,11 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 				selection.kind === 'session' ? selection.active.session.sessionId : undefined,
 				selection.kind === 'untitled' ? selection.session.providerId : undefined,
 			));
-			const model = scope.createInstance(options.model ?? ChatWidgetModel, chatService, { selection, requestHandler: options.requestHandler }, sessions);
+			const view = scope.getOptional(ISessionsService);
+			const model = scope.createInstance(options.model ?? ChatWidgetModel, chatService, {
+				selection, requestHandler: options.requestHandler,
+				recoverMissingThread: view?.recoverMissingThread.bind(view),
+			}, sessions);
 			try {
 				scope.registerInstance(ISessionContext, model);
 				const log = scope.getOptional(ILogService);

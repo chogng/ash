@@ -10,7 +10,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/common/utils.js';
 import type { AppServerConnectionState } from '../../common/appServerApi.js';
 import { AppServerRemoteError } from '../../common/appServerError.js';
-import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError } from '../../common/agentService.js';
+import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentThreadNotFoundError } from '../../common/agentService.js';
 import type { AppServerProtocolClient } from '../../browser/appServerProtocolClient.js';
 import { createAppServerAgentHostInputCompletionService, createAppServerAgentThreadService, createAppServerAgentSessionService, createAppServerAgentTurnService } from '../../browser/appServerAgentService.js';
 
@@ -267,6 +267,16 @@ test('Tool result previews stay scoped to their durable Item and page reads use 
 		{ method: 'session/thread/read', params: { ...identity, history } },
 		{ method: 'session/thread/toolResult/text/read', params: { ...identity, source: preview, offset: 0 } },
 	]);
+});
+
+test('Only a missing thread invalidates reads and subscriptions', async () => {
+	let failure = new AppServerRemoteError(-32011, 'ThreadNotFound', { kind: 'ThreadNotFound' });
+	const service = createAppServerAgentThreadService({ request: async () => { throw failure; } } as unknown as AppServerProtocolClient);
+	const target = { sessionId: 'session', threadId: 'thread' };
+	await assert.rejects(service.read(target), AgentThreadNotFoundError);
+	await assert.rejects(service.subscribe({ ...target, afterSequence: 0 }), AgentThreadNotFoundError);
+	failure = new AppServerRemoteError(-32011, 'CoreOperationFailed', { kind: 'CoreOperationFailed' });
+	await assert.rejects(service.read(target), error => error === failure);
 });
 
 test('Thread reads translate a rejected older anchor without reclassifying a latest read', async () => {

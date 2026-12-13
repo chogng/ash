@@ -14,6 +14,8 @@ export class AppServerRemoteError extends Error {
 
 function appServerErrorMessage(kind: AppServerErrorName, message: string): string {
 	switch (kind) {
+		case 'ThreadNotFound':
+			return localize('appServer.threadNotFound', 'The requested history is no longer available.');
 		case 'ServerShuttingDown':
 			return localize('appServer.shuttingDown', 'App Server is stopping. Wait for it to finish, then reconnect.');
 		case 'GitWorktreePathTooLong':

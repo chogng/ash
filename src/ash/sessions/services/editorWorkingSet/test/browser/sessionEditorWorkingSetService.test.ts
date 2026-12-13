@@ -9,7 +9,7 @@ import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
 import { DeferredPromise, raceCancellationError } from '../../../../../base/common/async.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { observableValue } from '../../../../../base/common/observable.js';
@@ -535,6 +535,7 @@ class TestEditors extends Disposable {
 class TestCatalog extends Disposable {
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
+	public readonly onDidDeleteSession = Event.None;
 	public readonly materializedSessions = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>(this, new Map());
 	public sessions: readonly ISession[] = ['a', 'b', 'c'].map(id => ({ sessionId: id, kind: 'code' as const, title: id, status: 'active', nextApprovalMode: 'manual', chats: [{ threadId: `${id}-thread`, status: 'active', origin: { type: 'root' } }] }));
 	public untitledSessions: readonly IUntitledChatSession[] = [];

@@ -329,6 +329,7 @@ const backgroundSession: ISession = { providerId: 'host', source: 'automation', 
 const management = {
 	sessions: [backgroundSession], untitledSessions: drafts, state: 'ready', materializedSessions: observableValue('materialized', new Map()),
 	onDidChange: sessionChanged.event,
+	onDidDeleteSession: Event.None,
 	get active() { return active; },
 	get activeUntitledSession() { return drafts.find(draft => draft.untitledSessionId === activeDraft); },
 	initialize: async () => { },

@@ -86,7 +86,7 @@ test('Sessions owns its New Session command and routes explicit provider choices
 	const created: Array<string | undefined> = [];
 	const viewService: ISessionsService = {
 		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
-		openChatDraft() { }, selectChatThread() { }, setChatModelPreference() { },
+		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
 		getLastViewedAt: () => undefined,
 		markVisibleThreadViewed() { },

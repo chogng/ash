@@ -80,6 +80,7 @@ pub enum AppServerErrorName {
     AlreadyInitialized,
     CommandConflict,
     CoreOperationFailed,
+    ThreadNotFound,
     CallOperationFailed,
     ChannelInvalid,
     ChannelDenied,

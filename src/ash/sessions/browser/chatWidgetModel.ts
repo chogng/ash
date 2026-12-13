@@ -4,7 +4,7 @@ import { SessionsRunCodeReviewCommandId } from '../common/configuration.js';
 import { SessionModelSelection } from '../../workbench/contrib/sessions/browser/chat/sessionModelSelection.js';
 import { findLastIdx } from '../../base/common/arraysFind.js';
 import { equals } from '../../base/common/arrays.js';
-import { ChatHistoryAnchorError, ChatRequestQueueKind, isTaskSlashCommand } from '../../workbench/services/chat/common/chatService.js';
+import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand } from '../../workbench/services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../workbench/contrib/chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../workbench/services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../base/common/async.js';
@@ -93,6 +93,7 @@ export interface IChatWidgetRequestHandler {
 
 interface IChatWidgetModelOptions {
 	readonly selection: ChatWidgetSelection;
+	readonly recoverMissingThread?: (sessionId: SessionId, threadId: ThreadId) => boolean;
 	readonly requestHandler?: IChatWidgetRequestHandler;
 	readonly discoverAgentChoices?: boolean;
 }
@@ -106,6 +107,7 @@ interface IChatWidgetModelOptions {
 export class ChatWidgetModel extends Disposable {
 	protected readonly chatService: IChatService;
 	private readonly sessionService: ISessionsManagementService;
+	private readonly recoverThread: IChatWidgetModelOptions['recoverMissingThread'];
 	private readonly _onDidChange = this._register(new Emitter<ChatStreamingResponseUpdate | void>());
 	private readonly historyBindingFinished = this._register(new Emitter<SessionHistoryBindingDiagnostic>());
 	readonly onDidFinishHistoryBinding = this.historyBindingFinished.event;
@@ -213,11 +215,12 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
+	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
 		super();
 		this.chatService = chatService;
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
 		this.sessionService = sessionService;
+		this.recoverThread = recoverMissingThread;
 		this.selection = selection;
 		this.requests = requestHandler;
 		this.agentChoices = discoverAgentChoices ? [] : undefined;
@@ -1014,7 +1017,14 @@ export class ChatWidgetModel extends Disposable {
 			if (draft) {
 				active = await this.sessionService.materializeUntitledSession(draft.untitledSessionId, operation.signal, { deferCatalog: true });
 				this.requireCurrentOperation(operation);
-				thread = (await this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 })).thread;
+				try {
+					thread = (await this.chatService.readThread(active.session.sessionId, active.threadId, { type: 'latest', turnLimit: 1 })).thread;
+				} catch (error) {
+					if (error instanceof ChatThreadNotFoundError) {
+						this.sessionService.invalidatePreparedThread(draft.untitledSessionId, active);
+					}
+					throw error;
+				}
 				if (thread.turns.length > 0) {
 					if (!backgroundDraftId) await this.commitDraft(draft, operation.generation, async () => active);
 					throw new Error(localize('sessions.chat.backgroundSend.alreadyStarted', 'This session already has a request. Open it from the session list to continue.'));
@@ -1941,9 +1951,14 @@ export class ChatWidgetModel extends Disposable {
 		}
 	}
 
+	protected recoverMissingThread(): boolean {
+		return !!this.sessionId && !!this.threadId && !!this.recoverThread?.(this.sessionId, this.threadId);
+	}
+
 	private setHistoryError(error: unknown, kind: IChatSessionHistoryStatus['kind']): void {
 		const active = this.activeSession;
 		if (!active || isCancellationError(error)) return;
+		if (error instanceof ChatThreadNotFoundError && this.recoverMissingThread()) return;
 		const generation = this.generation;
 		let recovery: Promise<void> | undefined;
 		const chat = active.session.kind === 'chat';

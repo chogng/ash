@@ -1,7 +1,7 @@
 import type { ICommandService } from '../../../platform/commands/common/commands.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ChatAIDisabledSettingId } from '../../../platform/chat/common/chatSettings.js';
-import { ChatRequestQueueKind } from '../../../workbench/services/chat/common/chatService.js';
+import { ChatRequestQueueKind, ChatThreadNotFoundError } from '../../../workbench/services/chat/common/chatService.js';
 import { observableFromEvent, observableValue } from '../../../base/common/observable.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { ContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -362,6 +362,25 @@ function creationDraftFixture(kind: ChatCreationKind = 'docs') {
 	const model = open({ kind: 'untitled', session: draft });
 	return { ...f, model, open, sessions, draft, get backgroundSends() { return backgroundSends; } };
 }
+
+test('a missing prepared thread leaves the first request unsent and preserves its draft for manual retry', async () => {
+	const f = creationDraftFixture(); using resources = f.resources;
+	await f.model.initialize();
+	const invalidated: string[] = [];
+	f.sessions.invalidatePreparedThread = (id, active) => {
+		assert.equal(id, f.draft.untitledSessionId);
+		invalidated.push(active.threadId);
+	};
+	const read = f.threadApi.read;
+	f.threadApi.read = async () => { throw new ChatThreadNotFoundError(); };
+	await assert.rejects(f.model.send('Write a guide'), ChatThreadNotFoundError);
+	assert.deepEqual(invalidated, ['A']);
+	assert.equal(f.model.untitledSessionId, f.draft.untitledSessionId);
+	assert.equal(f.starts.length, 0);
+	f.threadApi.read = read;
+	await f.model.send('Write a guide');
+	assert.equal(f.starts.length, 1);
+});
 
 function creationHistory(status: Turn['status'] = 'completed', kind = 'docs', replies?: readonly Extract<ThreadItem, { type: 'agentMessage'; }>[]): ThreadRead {
 	const base = messageHistory('A', 3, 'Unused');
@@ -942,6 +961,35 @@ test('invalid attachment positions explain recovery in Chinese', async () => {
 	} finally {
 		resetNlsResolver();
 	}
+});
+
+test('Code keeps transient subscription failures retryable and only recovers a confirmed missing thread', async () => {
+	let offline = true;
+	const f = fixture('Code', async threadId => {
+		if (threadId === 'B' && offline) throw new Error('Offline');
+		return { ...snapshot(threadId), updates: [] };
+	});
+	using resources = f.resources;
+	await f.model.initialize();
+	const missing: string[][] = [];
+	using model = new ChatWidgetModel(f.chat, {
+		selection: { kind: 'session', active: { session: f.session, threadId: 'B' } },
+		recoverMissingThread: (sessionId, threadId) => {
+			missing.push([sessionId, threadId]);
+			return true;
+		},
+	}, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	await model.initialize();
+	assert.equal(model.historyStatus?.kind, 'history');
+	assert.deepEqual(missing, []);
+	offline = false;
+	await model.historyStatus!.action.run();
+	assert.equal(model.historyStatus, undefined);
+	f.threadApi.read = async () => { throw new ChatThreadNotFoundError(); };
+	f.updates.fire({ sessionId: 'session', threadId: 'B', durableSequence: 2, update: { type: 'committed', event: { type: 'turnCompleted', turnId: 'turn-B' } } });
+	await waitFor(() => missing.length > 0 || model.historyStatus !== undefined);
+	assert.deepEqual(missing, [['session', 'B']]);
+	assert.equal(model.historyStatus, undefined);
 });
 
 test('Code reports history subscription and reconciliation separately without conversation data', async () => {

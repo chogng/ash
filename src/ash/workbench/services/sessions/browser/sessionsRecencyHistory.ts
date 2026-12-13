@@ -46,6 +46,28 @@ export class SessionsRecencyHistory {
 			return;
 		}
 		this.history = [entry, ...this.history.filter(candidate => visitKey(candidate) !== key)].slice(0, limit);
+		this.save();
+	}
+
+	remove(sessionId: SessionId, threadId?: ThreadId): void {
+		const kept = this.history.filter(entry => 'kind' in entry || entry.sessionId !== sessionId
+			|| threadId !== undefined && entry.threadId !== threadId);
+		if (kept.length !== this.history.length) {
+			this.history = kept;
+			this.save();
+		}
+		// A thread may have been viewed without opening it explicitly, or have aged out of the MRU.
+		if (threadId !== undefined) {
+			this.storage.remove(viewedPrefix + getRecencyEntryKey({ sessionId, threadId }), StorageScope.WORKSPACE);
+		} else {
+			const prefix = `${viewedPrefix}[${JSON.stringify(sessionId)},`;
+			for (const key of this.storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
+				if (key.startsWith(prefix)) this.storage.remove(key, StorageScope.WORKSPACE);
+			}
+		}
+	}
+
+	private save(): void {
 		this.storage.store(this.key, JSON.stringify(this.history), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	}
 

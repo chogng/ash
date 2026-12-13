@@ -68,6 +68,8 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 	readonly onDidChangeCatalog = this._onDidChangeCatalog.event;
 	private readonly _onDidChangeSession = this._register(new Emitter<{ sessionId: SessionId; detailChanged: boolean; }>());
 	readonly onDidChangeSession = this._onDidChangeSession.event;
+	private readonly _onDidDeleteSession = this._register(new Emitter<SessionId>());
+	readonly onDidDeleteSession = this._onDidDeleteSession.event;
 	readonly onDidChangeDevContainerAvailability: Event<void> = (listener, thisArgs, disposables) => {
 		const stream = this.agentConnection.events?.subscribe(event => {
 			if (event.method === 'extensions/changed') listener.call(thisArgs);
@@ -121,7 +123,7 @@ export class AppServerSessionsProvider extends Disposable implements IAgentHostS
 		}));
 		this._register(sessionApi.onDidDeleteSession(sessionId => {
 			this.pruneGitBranches(new Set(), sessionId);
-			this._onDidChangeSession.fire({ sessionId, detailChanged: false });
+			this._onDidDeleteSession.fire(sessionId);
 		}));
 		const gitEvents = agentConnection.events?.subscribe(({ method, params }) => {
 			if (method === 'git/statusChanged') {

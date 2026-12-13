@@ -89,6 +89,28 @@ test('page entries share Back and Forward with Custom Views and await replay wit
 	assert.equal(custom.activeCustomView.get()?.id, 'automations', 'Explicitly returning to the covered page is a visit');
 });
 
+test('a missing compact thread recovers its input and preferences once without taking over Code', async () => {
+	using sessions = new FakeSessionService([session('code', 'root')]);
+	using storage = createTestStorage();
+	const model = { provider: 'fixture', model: 'saved' };
+	const missing = { kind: 'thread', sessionId: 'gone', threadId: 'missing', model, effort: 'high' } as const;
+	writeNewChatDraftState(storage, { text: 'not sent', contexts: [] }, 'ash-chat:missing');
+	using view = createView(sessions, storage);
+	await view.initialize();
+	await view.restoreChatSelection(missing);
+	const recovered = view.chatSelection.get();
+	assert.ok(recovered?.kind === 'draft');
+	assert.deepEqual(recovered.model, model);
+	assert.equal(recovered.effort, 'high');
+	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${recovered.id}`)?.text, 'not sent');
+	assert.equal(selectionId(view.activeSelection), 'session:code:root');
+	assert.equal(view.recoverMissingThread('gone', 'missing'), false);
+	assert.equal(view.chatSelection.get(), recovered);
+	using restored = createView(sessions, storage);
+	await restored.restoreChatSelection();
+	assert.deepEqual(restored.chatSelection.get(), { kind: 'draft', id: recovered.id, model, effort: 'high' });
+});
+
 test('the compact Sessions slot restores a legacy Ash draft and persists its promoted Thread without moving Code', async () => {
 	const model = { provider: 'fixture', model: 'saved' };
 	const compact = { ...session('compact', 'root'), kind: 'chat' } as const;
@@ -404,6 +426,123 @@ test('a side Thread retains its source slot and restores both slots from workspa
 	assert.deepEqual(restored.visibleSelections.map(selectionId), ['session:session:source']);
 });
 
+test('deletion retires every slot and visit for a session and activates the nearest surviving left pane', async () => {
+	const target = session('target', 'main');
+	using sessions = new FakeSessionService([session('first', 'root'), session('left', 'root'), {
+		...target, chats: [...target.chats, { threadId: 'side', origin: { type: 'root' }, status: 'active' }],
+	}, session('right', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	await view.openThread('left', 'root', { sideBySide: true });
+	await view.openThread('target', 'main', { sideBySide: true });
+	await view.openThread('target', 'side', { sideBySide: true });
+	await view.openThread('right', 'root', { sideBySide: true });
+	await view.openThread('target', 'side');
+	assert.ok(view.getLastViewedAt({ sessionId: 'target', threadId: 'side' }));
+	await sessions.deleteSession('target');
+	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:first:root', 'session:left:root', 'session:right:root']);
+	assert.equal(selectionId(view.activeSelection), 'session:left:root');
+	assert.equal(sessions.active?.session.sessionId, 'left');
+	assert.equal(view.getLastViewedAt({ sessionId: 'target', threadId: 'main' }), undefined);
+	assert.equal(view.getLastViewedAt({ sessionId: 'target', threadId: 'side' }), undefined);
+	assert.ok(view.getLastViewedAt({ sessionId: 'right', threadId: 'root' }));
+	assert.ok(!view.recentSessions.some(entry => entry.sessionId === 'target'));
+	await view.openPreviousSession();
+	assert.equal(selectionId(view.activeSelection), 'session:right:root');
+	await view.openNextSession();
+	assert.equal(selectionId(view.activeSelection), 'session:left:root');
+	using restored = createView(sessions, storage);
+	await restored.initialize();
+	assert.equal(selectionId(restored.activeSelection), 'session:left:root');
+	assert.ok(!restored.recentSessions.some(entry => entry.sessionId === 'target'));
+});
+
+test('deleting the last visible session opens a draft without uncovering a custom view', async () => {
+	using sessions = new FakeSessionService([session('first', 'root'), session('unopened', 'root')]);
+	using storage = createTestStorage();
+	using custom = new CustomViewService(undefined, new NullLoggerService(), storage);
+	using registration = custom.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
+	using view = createView(sessions, storage, custom);
+	await view.initialize();
+	custom.showCustomView('automations');
+	await sessions.deleteSession('first');
+	assert.equal(view.activeSelection?.kind, 'untitled');
+	assert.equal(view.visibleSelections.length, 1);
+	assert.equal(custom.activeCustomView.get()?.id, 'automations');
+	await view.reopenLastClosedItem();
+	assert.equal(view.activeSelection?.kind, 'untitled');
+});
+
+test('confirmed compact deletion recovers the draft without a mounted chat or changing Code', async () => {
+	using sessions = new FakeSessionService([session('code', 'root'), { ...session('chat', 'message'), kind: 'chat' }]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	view.selectChatThread('chat', 'message');
+	writeNewChatDraftState(storage, { text: 'unsent', contexts: [] }, 'ash-chat:message');
+	await sessions.deleteSession('chat');
+	const draft = view.chatSelection.get();
+	assert.ok(draft?.kind === 'draft');
+	assert.equal(draft.recoveredFromThreadId, 'message');
+	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${draft.id}`)?.text, 'unsent');
+	assert.equal(selectionId(view.activeSelection), 'session:code:root');
+	assert.equal(sessions.active?.session.sessionId, 'code');
+	assert.ok(!storage.get('sessions.chat.ashSelection', StorageScope.WORKSPACE)?.includes('message'));
+});
+
+test('a late catalog miss cannot supersede another Chat selection', async () => {
+	const gate = new DeferredPromise<void>();
+	const lookup = new DeferredPromise<void>();
+	using sessions = new class extends FakeSessionService {
+		async resolveSessions() { await lookup.complete(); await gate.p; }
+	}([{ ...session('old', 'first'), kind: 'chat' }, { ...session('new', 'second'), kind: 'chat' }]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	view.selectChatThread('old', 'first');
+	using mounted = autorun(reader => { view.getChatSelection(reader); });
+	sessions.removeSession('old');
+	await lookup.p;
+	view.selectChatThread('new', 'second');
+	await gate.complete();
+	await Promise.resolve();
+	assert.equal(selectionId(view.getChatSelection()), 'session:new:second');
+	assert.equal(sessions.untitledSessions.length, 0);
+});
+
+test('an offline compact catalog keeps the selected identity and the draft until reconnect', async () => {
+	using sessions = new FakeSessionService([{ ...session('chat', 'root'), kind: 'chat' }]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	view.selectChatThread('chat', 'root');
+	const reference = view.chatSelection.get();
+	sessions.primaryCatalogReady = false;
+	sessions.removeSession('chat');
+	await Promise.resolve();
+	assert.equal(view.chatSelection.get(), reference);
+	assert.equal(sessions.untitledSessions.length, 0);
+});
+
+test('a thread read miss removes just that thread and preserves its sibling and recent visit', async () => {
+	const root = session('shared', 'main');
+	using sessions = new FakeSessionService([{ ...root, chats: [...root.chats, { threadId: 'side', origin: { type: 'root' }, status: 'active' }] }]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	await view.openSession('shared', 'main');
+	await view.openThread('shared', 'side', { sideBySide: true });
+	assert.equal(view.recoverMissingThread('shared', 'side'), true);
+	assert.equal(view.recoverMissingThread('shared', 'side'), false);
+	assert.deepEqual(view.visibleSelections.map(selectionId), ['session:shared:main']);
+	assert.equal(sessions.active?.threadId, 'main');
+	assert.deepEqual(view.recentSessions.map(entry => entry.threadId), ['main']);
+	assert.equal(view.canNavigateBack, false);
+	await view.reopenLastClosedItem();
+	assert.equal(selectionId(view.activeSelection), 'session:shared:main');
+});
+
 test('Sessions view navigation skips references that are no longer available', async () => {
 	using sessions = new FakeSessionService([session('session-1', 'thread-1'), session('session-2', 'thread-2')]);
 	using storage = createTestStorage();
@@ -436,7 +575,7 @@ test('Back skips a Session removed while its history entry is opening', async ()
 
 	const back = view.openPreviousSession();
 	assert.equal(reveals, 1);
-	sessions.removeSession('removed');
+	await sessions.deleteSession('removed');
 	await reveal.complete();
 	await back;
 
@@ -1028,8 +1167,10 @@ class FakeSessionService implements ISessionsManagementService {
 	readonly pendingArchives = constObservable<ReadonlySet<string>>(new Set());
 	completeBackgroundSend(): never { throw new Error('Unexpected background send'); }
 	readonly navigationRevision = 0;
-	readonly primaryCatalogReady = true;
+	primaryCatalogReady = true;
 	private readonly _onDidChange = new Emitter<void>();
+	private readonly deleted = new Emitter<string>();
+	readonly onDidDeleteSession = this.deleted.event;
 	private _sessions: readonly ISession[];
 	private _active: IActiveSessionThread | undefined;
 	private _untitledSessions: readonly IUntitledChatSession[] = [];
@@ -1074,10 +1215,10 @@ class FakeSessionService implements ISessionsManagementService {
 	}
 	async interruptThread(): Promise<void> { }
 
-	createUntitledSession(title = 'New session'): IUntitledChatSession {
-		const draft = { untitledSessionId: `untitled-${this.nextUntitledId++}`, title, model: undefined, agent: undefined, workspace: { type: 'current' as const } };
+	createUntitledSession(...[title = 'New session', , , activate = true, , options]: Parameters<ISessionsManagementService['createUntitledSession']>): IUntitledChatSession {
+		const draft = { untitledSessionId: `untitled-${this.nextUntitledId++}`, title, kind: options?.kind, model: undefined, agent: undefined, workspace: { type: 'current' as const } };
 		this._untitledSessions = [draft, ...this._untitledSessions];
-		this.activeUntitledSessionId = draft.untitledSessionId;
+		if (activate) this.activeUntitledSessionId = draft.untitledSessionId;
 		this._onDidChange.fire();
 		return draft;
 	}
@@ -1109,6 +1250,7 @@ class FakeSessionService implements ISessionsManagementService {
 	setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); }
 	setUntitledSessionWorkspace(): void { throw new Error('Unexpected workspace edit'); }
 	async resolveUntitledSessionWorkspace(): Promise<undefined> { return undefined; }
+	invalidatePreparedThread(): void { throw new Error('Unexpected missing thread'); }
 	cancelUntitledSessionPreparation(): void { throw new Error('Unexpected preparation cancellation'); }
 	async materializeUntitledSession(_untitledSessionId: string): Promise<IActiveSessionThread> {
 		const id = this.nextMaterializedId++;
@@ -1128,7 +1270,12 @@ class FakeSessionService implements ISessionsManagementService {
 	async stopSession(): Promise<void> { }
 	async archiveSession(): Promise<void> { }
 	async renameSession(): Promise<never> { throw new Error('Unexpected rename'); }
-	async deleteSession(): Promise<void> { throw new Error('Unexpected deletion'); }
+	async deleteSession(sessionId: string): Promise<void> {
+		this._sessions = this._sessions.filter(session => session.sessionId !== sessionId);
+		if (this._active?.session.sessionId === sessionId) this._active = undefined;
+		this.deleted.fire(sessionId);
+		this._onDidChange.fire();
+	}
 	async unarchiveSession(): Promise<void> { }
 	async setModel(): Promise<void> { }
 	async setNextApprovalMode(_sessionId: SessionId, _approvalMode: ApprovalMode): Promise<void> { }
@@ -1139,7 +1286,7 @@ class FakeSessionService implements ISessionsManagementService {
 		this._onDidChange.fire();
 	}
 
-	dispose(): void { this._onDidChange.dispose(); }
+	dispose(): void { this.deleted.dispose(); this._onDidChange.dispose(); }
 	[Symbol.dispose](): void { this.dispose(); }
 }
 

@@ -145,7 +145,7 @@ test('Sessions layout commands resolve the current window and release its contex
 	let activeSelection: ISessionsService['activeSelection'];
 	const sessions: ISessionsService = {
 		chatSelection: constObservable(undefined), getChatSelection: () => undefined, async restoreChatSelection() { },
-		openChatDraft() { }, selectChatThread() { }, setChatModelPreference() { },
+		openChatDraft() { }, recoverMissingThread: () => false, selectChatThread() { }, setChatModelPreference() { },
 		navigationRevision: 0,
 		getLastViewedAt: () => undefined,
 		markVisibleThreadViewed() { },

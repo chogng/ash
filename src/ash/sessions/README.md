@@ -529,11 +529,13 @@ or voice session can start.
    closing a view does not archive its durable Session, and draft materialization
    preserves its view and composer in place.
 
-After `session/catalog/subscribe`, App Server sends `session/changed` and
-`session/deleted` to that connection as catalog invalidations. The provider
-reads the affected Session through `session/catalog/read`, which reads only its
-indexed SQLite catalog rows. The backend marks Agent tree changes in the
-notification; management loads full Session details when opened or when that
+After `session/catalog/subscribe`, the provider handles `session/changed` by reading
+the affected Session through `session/catalog/read`, which reads only its indexed
+SQLite catalog rows. A `session/deleted` notification confirms permanent deletion.
+Management reports it once to the window so SessionsService can retire its slots
+and history even when the row was outside the loaded page. A partial catalog
+alone never confirms deletion. The backend marks Agent tree changes in the
+notification. Management loads full Session details when opened or when that
 tree changes. It never compares a Session
 sequence because no such sequence exists.
 Durable sequence and gap handling belong to the Thread-backed Chat runtime and

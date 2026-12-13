@@ -3455,6 +3455,26 @@ fn session_delete_permanently_removes_an_archived_session() {
     assert!(notifications[0].contains(session_id));
     assert!(listed["result"]["sessions"].as_array().unwrap().is_empty());
     assert_eq!(missing["error"]["message"], "CoreOperationFailed");
+    for (id, method, params) in [
+        (
+            7,
+            "session/thread/read",
+            serde_json::json!({"sessionId":session_id,"threadId":session_id}),
+        ),
+        (
+            8,
+            "session/thread/subscribe",
+            serde_json::json!({"sessionId":session_id,"threadId":session_id,"afterSequence":0,
+                "history":{"type":"latest","turnLimit":1}}),
+        ),
+    ] {
+        let response = call(
+            &server,
+            &mut connection,
+            serde_json::json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+        );
+        assert_eq!(response["error"]["message"], "ThreadNotFound", "{response}");
+    }
 }
 
 #[test]

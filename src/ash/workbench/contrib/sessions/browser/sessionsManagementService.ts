@@ -46,7 +46,7 @@ import { backendSession, projectSession } from '../common/sessionIdentity.js';
 export class SessionsManagementService extends Disposable implements ISessionsManagementService {
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	// A late page may still contain an identity removed after that read began.
-	private readonly removedFromGeneration = new Set<SessionId>();
+	private readonly removedFromGeneration = new Map<SessionId, 'unlisted' | 'deleted'>();
 	private readonly byId = new Map<SessionId, ISession>();
 	private snapshot: readonly ISession[] | undefined;
 	private get _sessions(): readonly ISession[] { return this.snapshot ??= Array.from(this.byId.values()); }
@@ -76,6 +76,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		readonly promise: Promise<IActiveSessionThread>;
 		readonly cancellation: CancellationTokenSource;
 		readonly deferCatalog: boolean;
+		prepared?: IActiveSessionThread;
 		waiters: number;
 		settled: boolean;
 	}>();
@@ -88,6 +89,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private readonly threadRequestHandlers = new Set<IThreadRequestHandler>();
 
 	readonly onDidChange = this._onDidChange.event;
+	private readonly _onDidDeleteSession = this._register(new Emitter<SessionId>());
+	readonly onDidDeleteSession = this._onDidDeleteSession.event;
 	readonly materializedSessions = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly sideThread?: true; }>>(this, new Map());
 
 	private readonly providerListeners = new Map<ISessionsProvider, DisposableStore>();
@@ -158,6 +161,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			this.pendingRefreshes.add(identity);
 			if (detailChanged) this.pendingDetailRefreshes.add(identity);
 			if (this._state !== 'loading') this.scheduleRefresh(identity);
+		}));
+		if (provider.onDidDeleteSession) listeners.add(provider.onDidDeleteSession(id => {
+			const sessionId = sessionIdentity(provider.id, id, this.defaultProviderId);
+			if (this.byId.get(sessionId)?.agentTree) void this.unsubscribe(sessionId).catch(error => this.setError(error));
+			this.acceptSessionDeletion(sessionId);
 		}));
 		if (provider.connectionStatus) listeners.add(provider.connectionStatus.onDidChange(status => {
 			if (!this.initializePromise) return;
@@ -709,7 +717,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			entry = { promise: creating, cancellation, deferCatalog: options?.deferCatalog === true, waiters: 0, settled: false };
 			this.materializations.set(untitledSessionId, entry);
 			const owned = entry;
-			void creating.then(() => { owned.settled = true; cancellation.dispose(); }, () => {
+			void creating.then(active => { owned.prepared = active; owned.settled = true; cancellation.dispose(); }, () => {
 				owned.settled = true;
 				cancellation.dispose();
 				if (this.materializations.get(untitledSessionId) === owned) this.materializations.delete(untitledSessionId);
@@ -743,6 +751,16 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (wasActive || active.session.kind !== 'chat' && !this._active && !this.activeUntitledSession) this._active = active;
 		if (this.pendingCreations === 0) this.setState('ready');
 		else this._onDidChange.fire();
+	}
+
+	invalidatePreparedThread(untitledSessionId: string, missing: IActiveSessionThread): void {
+		const entry = this.materializations.get(untitledSessionId);
+		if (!entry?.deferCatalog || entry.prepared !== missing) return;
+		// A retry needs a new creation command, but the composer and its draft keep their identity.
+		this.materializations.delete(untitledSessionId);
+		this._untitledSessions = this._untitledSessions.map(draft => draft.untitledSessionId === untitledSessionId
+			? { ...draft, creationId: createUuid() } : draft);
+		this._onDidChange.fire();
 	}
 
 	public cancelUntitledSessionPreparation(untitledSessionId: string): void {
@@ -928,13 +946,26 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const provider = this.owner(sessionId);
 		await provider.deleteSession(backendSession(session, this.defaultProviderId));
 		this.assertCurrentProvider(provider);
-		this.removeSession(sessionId);
-		if (this._active?.session.sessionId === sessionId) {
+		this.acceptSessionDeletion(sessionId);
+	}
+
+	private acceptSessionDeletion(sessionId: SessionId): void {
+		// The deleting window can receive the broadcast before the command completes.
+		if (this.removedFromGeneration.get(sessionId) === 'deleted') return;
+		this.pendingRefreshes.delete(sessionId);
+		this.pendingDetailRefreshes.delete(sessionId);
+		this.removeSession(sessionId, 'deleted');
+		const promoted = this.materializedSessions.get();
+		const remaining = new Map([...promoted].filter(([, thread]) => thread.sessionId !== sessionId));
+		if (remaining.size !== promoted.size) this.materializedSessions.set(remaining, undefined);
+		const activeRemoved = this._active?.session.sessionId === sessionId;
+		if (activeRemoved) {
 			this._active = this.firstActiveThread();
 			this.restoreSelection();
-			if (this._active && !this._active.session.agentTree) void this.hydrateSession(this._active.session.sessionId).catch(error => this.setError(error));
 		}
+		this._onDidDeleteSession.fire(sessionId);
 		this._onDidChange.fire();
+		if (activeRemoved && !this.activeUntitledSession && this._active && !this._active.session.agentTree) void this.hydrateSession(this._active.session.sessionId).catch(error => this.setError(error));
 	}
 
 	async setModel(model: ModelRef): Promise<void> {
@@ -1192,7 +1223,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				}
 				if (this.removedFromGeneration.has(sessionId) || sameSession(current, refreshed)) continue;
 				if (refreshed) this.replaceSession(refreshed);
-				else this.removeSession(sessionId);
+				else this.removeSession(sessionId, 'unlisted');
 				const refreshedActive = this._active?.session.sessionId === sessionId;
 				if (refreshedActive && this._active) {
 					this._active = refreshed?.status === 'active' ? activeThread(refreshed, this._active.threadId) ?? this.firstActiveThread() : this.firstActiveThread();
@@ -1259,8 +1290,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		return session?.status === 'active' ? session : undefined;
 	}
 
-	private removeSession(id: SessionId): void {
-		this.removedFromGeneration.add(id);
+	private removeSession(id: SessionId, reason: 'unlisted' | 'deleted'): void {
+		this.removedFromGeneration.set(id, reason);
 		this.byId.delete(id);
 		this.snapshot = undefined;
 	}

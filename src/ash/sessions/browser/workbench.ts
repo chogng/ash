@@ -1939,13 +1939,6 @@ export abstract class Workbench extends Disposable {
 		publishWorkspaceReady();
 		await agentWindow.restore();
 		if (this.isDisposed) return;
-		const revision = view.navigationRevision;
-		void this.sessionsPart.content.didActiveCodeHistoryFail().then(failed => {
-			// A late history failure must not replace a conversation the user chose meanwhile.
-			if (failed && !this.isDisposed && revision === view.navigationRevision) {
-				view.openNewSession(undefined, { source: 'restore' });
-			}
-		}).catch(error => this.logService.error('Failed to restore Code conversation', error));
 		this.lifecycleService.phase = LifecyclePhase.Restored;
 		await contributions.workspaceRestored();
 		if (this.isDisposed) return;

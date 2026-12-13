@@ -64,6 +64,9 @@ const ashChatViewSource = {
 
 /** Binds the compact Chat view to the native selection. */
 class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel {
+	private transferringInput = false;
+	get keepInputOnDraftRecovery(): boolean { return this.transferringInput; }
+
 	constructor(
 		@ISessionsService private readonly view: ISessionsService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
@@ -81,13 +84,21 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		this._register(autorun(reader => {
 			const selection = view.getChatSelection(reader);
 			const reference = view.chatSelection.read(reader);
+			this.transferringInput = reference?.kind === 'draft' && !!this.threadId && reference.recoveredFromThreadId === this.threadId;
 			if (selection) this.bindSelection(selection);
 			if (reference !== previous && reference?.kind === 'thread' && this.threadId === reference.threadId) {
 				this.restoreThreadModel(reference.model, reference.effort);
 			}
 			previous = reference;
 			this.notifyModelChoicesChanged();
+			this.transferringInput = false;
 		}));
+	}
+
+	protected override recoverMissingThread(): boolean {
+		const reference = this.view.chatSelection.get();
+		if (reference?.kind !== 'thread' || reference.sessionId !== this.sessionId || reference.threadId !== this.threadId) return false;
+		return this.view.recoverMissingThread(reference.sessionId, reference.threadId, this.selectedModel);
 	}
 
 	override async selectModel(model: ModelRef): Promise<void> {

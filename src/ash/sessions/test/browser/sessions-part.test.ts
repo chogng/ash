@@ -159,6 +159,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		pendingArchives: observableValue<ReadonlySet<string>>('pending archives', new Set()),
 		navigationRevision: 0,
 		onDidChange: onDidChange.event,
+		onDidDeleteSession: Event.None,
 		materializedSessions: observableValue('materialized drafts', new Map()),
 		get sessions() { return catalog; },
 		active: undefined,
@@ -206,6 +207,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		setUntitledChatProject(): never { throw new Error('Unexpected draft project edit'); },
 		setUntitledSessionWorkspace() { throw new Error('Unexpected workspace edit'); },
 		async resolveUntitledSessionWorkspace() { return undefined; },
+		invalidatePreparedThread() { throw new Error('Unexpected missing thread'); },
 		cancelUntitledSessionPreparation() { throw new Error('Unexpected preparation cancellation'); },
 		async materializeUntitledSession() {
 			throw new Error('Session creation is unavailable');
@@ -743,6 +745,17 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	// Three displaced sessions exceed the cache. The least recently viewed one is rebuilt.
 	assert.notEqual(show(secondSession), secondSlot);
 	assert.notEqual(show(firstSession), firstSlot);
+	content.updateVisibleSessions([firstSession, secondSession], firstSession);
+	content.focus();
+	const secondInput = part.domNode.querySelectorAll('.ash-sessions-chat-slot')[1]?.querySelector('.ash-chat-input-part');
+	content.updateVisibleSessions([secondSession], secondSession);
+	assert.ok(secondInput?.contains(dom.window.document.activeElement));
+	const outside = dom.window.document.createElement('button');
+	dom.window.document.body.append(outside);
+	outside.focus();
+	content.updateVisibleSessions([thirdSession], thirdSession);
+	assert.equal(dom.window.document.activeElement, outside);
+	outside.remove();
 	part.dispose();
 	assert.equal(content.isDisposed, true);
 	assert.equal(part.domNode.isConnected, false);

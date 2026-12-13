@@ -31,6 +31,8 @@ export interface ISessionsManagementService {
 	/** Changes on explicit selection, including leaving and returning to the same Thread. */
 	readonly navigationRevision: number;
 	readonly onDidChange: Event<void>;
+	/** A provider confirmed deletion. Missing rows in a partial catalog do not fire this event. */
+	readonly onDidDeleteSession: Event<SessionId>;
 	readonly sessions: readonly ISession[];
 	getSession?(id: SessionId): ISession | undefined;
 	/** Resolve stored identities before treating a partial catalog as evidence of deletion. */
@@ -82,6 +84,7 @@ export interface ISessionsManagementService {
 	/** Organization and first send share one creation; creating a durable identity does not submit a request. */
 	materializeUntitledSession(untitledSessionId: string, signal?: AbortSignal, options?: { readonly deferCatalog: true; }): Promise<IActiveSessionThread>;
 	cancelUntitledSessionPreparation(untitledSessionId: string): void;
+	invalidatePreparedThread(untitledSessionId: string, missing: IActiveSessionThread): void;
 	promoteUntitledSession(untitledSessionId: string, active: IActiveSessionThread): void;
 	/** Publishes the sent Session and re-arms the same composer for a different Session. */
 	completeBackgroundSend(untitledSessionId: string, active: IActiveSessionThread): void;

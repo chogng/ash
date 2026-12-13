@@ -469,6 +469,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const replaced = this.mainKeys.length === 1 && selections.length === 1 && selections[0].kind === 'session' ? this.mainKeys[0] : undefined;
 		this.mainKeys = selections.map(sessionViewSelectionKey);
 		const desired = new Set(this.mainKeys);
+		const focused = this.content.ownerDocument.activeElement;
+		const transferFocus = this.agentViewsVisible && this.activeAgentView?.element.contains(focused)
+			&& !desired.has(sessionViewSelectionKey(this.activeAgentView.currentSelection));
 		const removed: AgentSessionView[] = [];
 		for (const [key, view] of this.recentViews) {
 			if (!this.canRetainView(view)) {
@@ -550,6 +553,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		for (const view of removed) {
 			this.detachedViews.get(view)?.mount.close();
 			view.dispose();
+		}
+		if (transferFocus && this.activeAgentView && !this.detachedViews.has(this.activeAgentView)) {
+			this.activeAgentView.focus();
 		}
 	}
 

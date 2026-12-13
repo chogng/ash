@@ -61,6 +61,8 @@ export interface ISessionsProvider extends IDisposable {
 	/** The catalog and its detail subscriptions must be read again; selection remains frontend-owned. */
 	readonly onDidChangeCatalog: Event<void>;
 	readonly onDidChangeSession: Event<{ sessionId: SessionId; detailChanged: boolean; }>;
+	/** Permanent deletion, independent of catalog paging or connection state. */
+	readonly onDidDeleteSession?: Event<SessionId>;
 	list(): Promise<readonly ISession[]>;
 	listPage?(page: SessionCatalogPage): Promise<ISessionsPage>;
 	listByIds?(ids: readonly SessionId[]): Promise<readonly ISession[]>;

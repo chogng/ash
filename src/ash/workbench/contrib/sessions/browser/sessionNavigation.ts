@@ -32,15 +32,11 @@ export class SessionsNavigation<T> {
 		return true;
 	}
 
-	remove(key: string): void {
-		const index = this.entries.findIndex(entry => this.key(entry) === key);
-		if (index < 0) {
-			return;
-		}
-		this.entries.splice(index, 1);
-		if (index <= this.index) {
-			this.index--;
-		}
+	removeWhere(matches: (entry: T) => boolean): void {
+		const current = this.current;
+		this.entries = this.entries.filter(entry => !matches(entry));
+		this.index = current === undefined ? -1 : this.entries.indexOf(current);
+		if (this.index < 0) this.index = this.entries.length - 1;
 	}
 
 	restorePreviousVisits(entries: readonly T[], current: T): boolean {
@@ -82,24 +78,29 @@ export class SessionsNavigation<T> {
 		if (target === undefined) {
 			return;
 		}
-		let origin = this.index;
+		const previous = this.current!;
+		const originKey = this.key(previous);
+		const restoreOrigin = () => {
+			const index = this.entries.findIndex(entry => this.key(entry) === originKey);
+			this.index = index < 0 ? this.entries.length - 1 : index;
+		};
 		this.navigating = true;
 		try {
 			while (target !== undefined) {
 				this.index = target;
-				if (await this.open(this.entries[target]!, this.entries[origin]!)) {
+				const destination = this.entries[target]!;
+				const key = this.key(destination);
+				if (await this.open(destination, previous)) {
 					return;
 				}
 				// A destination can disappear between recording the visit and reopening it.
-				this.entries.splice(target, 1);
-				if (target < origin) {
-					origin--;
-				}
-				this.index = origin;
+				// Deletion can also shift the cursor while the open is awaiting a provider.
+				this.removeWhere(entry => this.key(entry) === key);
+				restoreOrigin();
 				target = this.find(direction);
 			}
 		} catch (error) {
-			this.index = origin;
+			restoreOrigin();
 			throw error;
 		} finally {
 			this.navigating = false;

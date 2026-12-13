@@ -2003,7 +2003,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .thread_updates_after(&params.thread_id, replay_after)
-            .map_err(core_error)?;
+            .map_err(|error| thread_read_error(&params.thread_id, error))?;
         let delivered_sequence = updates
             .last()
             .map_or(sequence, |update| update.durable_sequence.max(sequence));
@@ -2125,7 +2125,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 if matches!(error, core_api::CoreError::InvalidInput(_)) {
                     RpcError::new(-32602, AppServerErrorName::InvalidParams)
                 } else {
-                    core_error(error)
+                    thread_read_error(thread_id, error)
                 }
             })?;
         if page.thread.session_id != *session_id {
@@ -2187,7 +2187,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
             .context
             .agent_runtime()
             .read_thread(thread_id)
-            .map_err(core_error)?;
+            .map_err(|error| thread_read_error(thread_id, error))?;
         if thread.session_id != *session_id {
             return Err(RpcError::new(
                 -32010,
@@ -3358,6 +3358,16 @@ fn rewrite_phase_command_id(
         operation_id.as_str()
     ))
     .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))
+}
+
+fn thread_read_error(thread_id: &ash_protocol::ThreadId, error: core_api::CoreError) -> RpcError {
+    // A missing history cursor or related resource must not invalidate the thread.
+    let missing = matches!(&error, core_api::CoreError::NotFound(id) if id == thread_id.as_str());
+    let mut rpc = core_error(error);
+    if missing {
+        rpc.message = AppServerErrorName::ThreadNotFound;
+    }
+    rpc
 }
 
 fn history_window(

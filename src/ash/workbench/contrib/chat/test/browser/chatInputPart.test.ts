@@ -1897,6 +1897,29 @@ test('persistent Chat drafts retire consumed attachments when an untitled compos
 	assert.equal(await part.captureDraft(), undefined);
 });
 
+test('missing thread recovery keeps live input and an attachment that is still resolving', async () => {
+	using changes = new Emitter<void>();
+	const model = { threadId: 'missing' as string | undefined, untitledSessionId: 'recovered', composerGeneration: 1, keepInputOnDraftRecovery: false, onDidChange: changes.event };
+	const drafts = new Map<string, Parameters<IChatDraftStorage['write']>[1]>();
+	const content = new DeferredPromise<{ name: string; content: string; }>();
+	using part = inputPart(sharedNotifications);
+	const save = part.bindDraftStorage(model as IChatWidgetModel, {
+		read: id => drafts.get(id), write: (id, draft) => { drafts.set(id, draft); }, flush: async () => { },
+	}, AshEvent.None);
+	edit(part, 'Keep these notes');
+	part.addContext({ id: 'slow', kind: 'file', name: 'notes.txt', resolve: () => content.p });
+	const beforeRecovery = part.element.querySelector('textarea')!.value;
+	model.threadId = undefined;
+	model.composerGeneration++;
+	model.keepInputOnDraftRecovery = true;
+	changes.fire();
+	await content.complete({ name: 'notes.txt', content: 'Still here' });
+	await save();
+	assert.equal(drafts.get('missing'), undefined);
+	assert.equal(drafts.get('untitled:recovered')?.text, beforeRecovery);
+	assert.equal(drafts.get('untitled:recovered')?.contexts[0]?.content, 'Still here');
+});
+
 test('switching back to a thread restores its draft while an attachment is still being saved', async () => {
 	using changes = new Emitter<void>();
 	const model = { threadId: 'first', composerGeneration: 0, onDidChange: changes.event };

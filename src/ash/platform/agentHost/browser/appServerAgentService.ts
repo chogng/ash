@@ -20,7 +20,7 @@ import { createAppServerResourceApi, readAppServerResource } from './appServerAp
 import { Event } from '../../../base/common/event.js';
 import type { AgentSession, AgentExecutionNode, SessionListResult, SessionResult, SessionThreadResult } from '../common/agent.js';
 import { AppServerRemoteError } from '../common/appServerError.js';
-import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentWireLogCaptureUnavailableError, AgentQueueConflictError } from '../common/agentService.js';
+import { AgentThreadHistoryAnchorError, AgentThreadHistoryConflictError, AgentThreadNotFoundError, AgentWireLogCaptureUnavailableError, AgentQueueConflictError } from '../common/agentService.js';
 import type {
 	AgentResponse as AgentResponseDto,
 	ContentPart as ContentPartDto,
@@ -617,7 +617,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 		},
 		read: async (params) => {
 			try {
-				const result = await appServerRequest(connection, 'session/thread/read', params);
+				const result = await appServerRequest(connection, 'session/thread/read', params).catch(translateThreadReadError);
 				return toThreadRead(result, remoteHost);
 			} catch (error) {
 				if (params.history?.type === 'before' && error instanceof AppServerRemoteError && error.errorName === 'InvalidParams') {
@@ -642,7 +642,7 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 			return result.value;
 		},
 		subscribe: async (params) => {
-			const result = await appServerRequest(connection, 'session/thread/subscribe', params);
+			const result = await appServerRequest(connection, 'session/thread/subscribe', params).catch(translateThreadReadError);
 			return { ...toThreadRead(result, remoteHost), updates: result.updates.map(toThreadUpdate) };
 		},
 		unsubscribe: (params) => voidResult(appServerRequest(connection, 'session/thread/unsubscribe', params))
@@ -962,6 +962,13 @@ function toThreadUpdateValue(update: ThreadUpdateEnvelopeDto['update']): ThreadU
 				text: update.text
 			};
 	}
+}
+
+function translateThreadReadError(error: unknown): never {
+	if (error instanceof AppServerRemoteError && error.errorName === 'ThreadNotFound') {
+		throw new AgentThreadNotFoundError(error.message, { cause: error });
+	}
+	throw error;
 }
 
 function toThreadRead(result: SessionThreadReadResultDto, remoteHost?: string | { readonly authority: string; }): ThreadRead {

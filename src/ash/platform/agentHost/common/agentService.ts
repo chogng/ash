@@ -278,6 +278,9 @@ export class AgentThreadHistoryConflictError extends Error {
 /** The requested pagination anchor is unavailable in the current Thread history. */
 export class AgentThreadHistoryAnchorError extends Error { }
 
+/** The requested thread itself is absent, independent of any history cursor. */
+export class AgentThreadNotFoundError extends Error { }
+
 /** The displayed queue revision is stale or has already entered delivery. */
 export class AgentQueueConflictError extends Error { }
 

@@ -1,10 +1,10 @@
 import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference, StoredChatSelection } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { canceled, isCancellationError } from '../../../../base/common/errors.js';
+import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { equals } from '../../../../base/common/objects.js';
 import { localize } from '../../../../nls.js';
-import { autorun, observableFromEvent, observableValue, transaction, type IObservable, type IReader } from '../../../../base/common/observable.js';
+import { autorun, observableSignalFromEvent, observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
@@ -23,6 +23,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import { VisibleSessions, referenceForSelection, referenceKey, type SessionSlotPlacement, type SessionsSelection, type SessionsViewReference, type SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 
 type SessionPlacement = SessionSlotPlacement | 'focus';
+type ChatThreadSelection = Extract<StoredChatSelection, { kind: 'thread'; }>;
 
 type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; readonly id: string; readonly state?: string; readonly coveredVisit?: string; } | { readonly kind: 'entry'; readonly id: string; readonly open: () => Promise<void>; }) & { readonly reveal?: () => Promise<void>; };
 
@@ -46,8 +47,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private conversationNavigation: (() => Promise<void>) | undefined;
 	private initialized = false;
 	private readonly storedState: ISessionGridState | undefined;
-	private readonly compactSelection = observableValue<StoredChatSelection | undefined>(this, undefined);
-	readonly chatSelection: IObservable<StoredChatSelection | undefined> = this.compactSelection;
+	private readonly compactSelection = observableValue<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>(this, undefined);
+	readonly chatSelection: ISessionsService['chatSelection'] = this.compactSelection;
+	private checkingChat: ChatThreadSelection | undefined;
 	private readonly chatCatalog;
 
 	private readonly threadOpenFinished = this._register(new Emitter<{
@@ -73,12 +75,11 @@ export class SessionsService extends Disposable implements ISessionsService {
 		super();
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
-		this.chatCatalog = observableFromEvent(this, sessionService.onDidChange, () => ({
-			sessions: sessionService.sessions, drafts: sessionService.untitledSessions,
-		}));
+		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
 		this.recency = new SessionsRecencyHistory(storage, storageMode);
 		this.storedState = storedState;
 		this._register(storage.onWillSaveState(() => this.saveState()));
+		this._register(sessionService.onDidDeleteSession(id => this.forgetSession(id)));
 		this._register(sessionService.onDidChange(() => this.syncFromSessionService()));
 		this.syncFromSessionService();
 		this._register(autorun(reader => {
@@ -122,15 +123,16 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	getChatSelection(reader?: IReader): SessionsViewSelection | undefined {
 		const reference = this.chatSelection.read(reader);
-		const { sessions, drafts } = this.chatCatalog.read(reader);
+		this.chatCatalog.read(reader);
 		if (reference?.kind === 'draft') {
-			const session = drafts.find(draft => draft.untitledSessionId === reference.id);
+			const session = this.sessionService.untitledSessions.find(draft => draft.untitledSessionId === reference.id);
 			return session ? { kind: 'untitled', session } : undefined;
 		}
 		if (reference?.kind === 'thread') {
-			const session = sessions.find(candidate => candidate.sessionId === reference.sessionId && candidate.kind === 'chat'
-				&& candidate.backendSessionId === undefined && candidate.status === 'active');
-			if (session?.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) {
+			const session = this.sessionService.getSession ? this.sessionService.getSession(reference.sessionId)
+				: this.sessionService.sessions.find(candidate => candidate.sessionId === reference.sessionId);
+			if (session?.kind === 'chat' && session.backendSessionId === undefined && session.status === 'active'
+				&& session.chats.some(chat => chat.threadId === reference.threadId && chat.status === 'active')) {
 				return { kind: 'session', active: { session, threadId: reference.threadId } };
 			}
 		}
@@ -156,16 +158,32 @@ export class SessionsService extends Disposable implements ISessionsService {
 				workspace: { type: 'current' }, model: reference.model, reasoningEffortSelection: reference.effort, agent: undefined,
 			});
 		} else {
-			this.openChatDraft();
+			this.createChatDraft(reference?.model, undefined, reference);
 		}
 	}
 
 	openChatDraft(model?: ModelRef, prepare?: (draftId: string) => void): void {
+		this.createChatDraft(model, prepare);
+	}
+
+	private createChatDraft(model?: ModelRef, prepare?: (draftId: string) => void, recoverFrom?: ChatThreadSelection): void {
+		if (recoverFrom && this.chatSelection.get() !== recoverFrom) return;
 		const draft = this.sessionService.createUntitledSession('', { type: 'current' }, LOCAL_AGENT_HOST_PROVIDER_ID, false, undefined, { kind: 'chat' });
 		try {
 			if (model) this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model);
+			if (recoverFrom?.effort) this.sessionService.setUntitledSessionReasoningEffort(draft.untitledSessionId, recoverFrom.effort);
+			if (recoverFrom) {
+				// Startup can precede creation of the live composer.
+				try {
+					const input = readNewChatDraftState(this.storage, `ash-chat:${recoverFrom.threadId}`);
+					if (input) writeNewChatDraftState(this.storage, input, `ash-chat:untitled:${draft.untitledSessionId}`);
+				} catch (error) {
+					// Keep the original stored input if unreadable, and still let the live composer transfer.
+					onUnexpectedError(error);
+				}
+			}
 			prepare?.(draft.untitledSessionId);
-			this.setChatSelection({ kind: 'draft', id: draft.untitledSessionId, model });
+			this.setChatSelection({ kind: 'draft', id: draft.untitledSessionId, model, effort: recoverFrom?.effort }, recoverFrom?.threadId);
 		} catch (error) {
 			this.sessionService.discardUntitledSession(draft.untitledSessionId);
 			throw error;
@@ -180,13 +198,17 @@ export class SessionsService extends Disposable implements ISessionsService {
 
 	setChatModelPreference(preference: SessionsChatModelPreference): void {
 		const current = this.chatSelection.get();
-		if (current) this.setChatSelection({ ...current, model: preference.model, effort: preference.effort });
+		if (current) {
+			const { recoveredFromThreadId: _source, ...selection } = current;
+			this.setChatSelection({ ...selection, model: preference.model, effort: preference.effort });
+		}
 	}
 
-	private setChatSelection(selection: StoredChatSelection): void {
+	private setChatSelection(selection: StoredChatSelection, recoveredFromThreadId?: ThreadId): void {
 		const previous = this.chatSelection.get();
 		saveChatSelection(this.storage, selection);
-		this.compactSelection.set(selection, undefined);
+		// Only a live input needs the transfer source. Never persist the invalidated identity.
+		this.compactSelection.set(recoveredFromThreadId ? { ...selection, recoveredFromThreadId } : selection, undefined);
 		if (previous?.kind === 'draft' && (selection.kind !== 'draft' || selection.id !== previous.id)) {
 			this.sessionService.discardUntitledSession(previous.id);
 		}
@@ -356,7 +378,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		this.sessionService.discardUntitledSession(draftId, { onlyIfParked: true });
 		if (!this.sessionService.untitledSessions.some(session => session.untitledSessionId === draftId)) {
-			this.navigation.remove(key);
+			this.navigation.removeWhere(entry => navigationKey(entry) === key);
 		}
 	}
 
@@ -412,6 +434,55 @@ export class SessionsService extends Disposable implements ISessionsService {
 		await navigate();
 	}
 
+	recoverMissingThread(sessionId: SessionId, threadId: ThreadId, model?: ModelRef): boolean {
+		const chat = this.chatSelection.get();
+		if (!(chat?.kind === 'thread' && chat.sessionId === sessionId && chat.threadId === threadId)
+			&& !this.slots.find(entry => entry.kind === 'session' && entry.sessionId === sessionId && entry.threadId === threadId)) return false;
+		this.forgetSession(sessionId, threadId, model);
+		return true;
+	}
+
+	private forgetSession(sessionId: SessionId, threadId?: ThreadId, model?: ModelRef): void {
+		const matches = (entry: NavigationEntry) => entry.kind === 'session' && entry.sessionId === sessionId
+			&& (threadId === undefined || entry.threadId === threadId);
+		const chat = this.chatSelection.get();
+		const closed = this.closedItems.lastClosedItem;
+		if (closed && matches(closed.reference)) this.closedItems.clear(closed);
+		this.recency.remove(sessionId, threadId);
+		const currentVisit = this.navigation.current;
+		this.navigation.removeWhere(matches);
+		transaction(tx => {
+			if (!this.slots.removeUnavailable(matches, this.catalogUnavailable, tx)) return;
+			const fallback = this.activeSelection;
+			if (fallback) {
+				const reference = referenceForSelection(fallback);
+				this.updateManagementSelection(reference);
+				if (currentVisit && matches(currentVisit)) this.navigation.recordOpened({ ...reference, reveal: this.conversationNavigation });
+			} else if (!this.slots.hasSlots) {
+				this.openNewSession(undefined, { source: 'restore' });
+			}
+		});
+		if (chat?.kind === 'thread' && chat.sessionId === sessionId && (threadId === undefined || chat.threadId === threadId)) {
+			this.createChatDraft(chat.model ?? model, undefined, chat);
+		}
+		this.saveState();
+		this._onDidChange.fire();
+	}
+
+	private async checkChatSelection(reference: ChatThreadSelection): Promise<void> {
+		this.checkingChat = reference;
+		try {
+			// Let the catalog observable settle, then resolve rows outside the loaded page.
+			await Promise.resolve();
+			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.getChatSelection()) return;
+			await this.sessionService.resolveSessions?.([reference.sessionId]);
+			if (this.isDisposed || this.chatSelection.get() !== reference || !this.sessionService.primaryCatalogReady || this.getChatSelection()) return;
+			this.createChatDraft(reference.model, undefined, reference);
+		} finally {
+			if (this.checkingChat === reference) this.checkingChat = undefined;
+		}
+	}
+
 	private syncFromSessionService(): void {
 		if (this.closeDrafts.size) {
 			const live = new Set(this.sessionService.untitledSessions.map(draft => draft.untitledSessionId));
@@ -424,6 +495,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const chat = this.chatSelection.get();
 		const promoted = chat?.kind === 'draft' ? this.sessionService.materializedSessions.get().get(chat.id) : undefined;
 		if (promoted) this.setChatSelection({ kind: 'thread', sessionId: promoted.sessionId, threadId: promoted.threadId, model: chat?.model, effort: chat?.effort });
+		if (chat?.kind === 'thread' && this.initialized && this.sessionService.primaryCatalogReady && this.checkingChat !== chat && !this.getChatSelection()) {
+			void this.checkChatSelection(chat).catch(onUnexpectedError);
+		}
 		if (this.sessionService.sessions.length && !this.storage.getBoolean(WELCOME_COMPLETE_KEY, StorageScope.PROFILE, false)) {
 			this.storage.store(WELCOME_COMPLETE_KEY, true, StorageScope.PROFILE, StorageTarget.USER);
 		}
