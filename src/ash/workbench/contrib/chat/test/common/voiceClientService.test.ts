@@ -112,7 +112,8 @@ test('Voice client materializes the original Untitled source once without submit
 
 test('Voice permission denial restores the idle state before materializing an Untitled source', async () => {
 	const permission = new DeferredPromise<void>();
-	using voice = Object.assign(new Voice(), { requestMicrophoneAccess: () => permission.p });
+	const requested = new DeferredPromise<void>();
+	using voice = Object.assign(new Voice(), { requestMicrophoneAccess: () => { void requested.complete(); return permission.p; } });
 	let prepared = false;
 	using client = new VoiceSessionController(async () => { }, error => { throw error; }, async () => {
 		prepared = true;
@@ -121,6 +122,8 @@ test('Voice permission denial restores the idle state before materializing an Un
 	client.setSource(undefined, 'draft');
 	const start = client.connect(gesture);
 	const denied = assert.rejects(start, /microphone denied/u);
+	assert.equal(client.isConnecting, false);
+	await requested.p;
 	assert.equal(client.isConnecting, true);
 	await permission.error(new Error('microphone denied'));
 	await denied;

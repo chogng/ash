@@ -81,12 +81,37 @@ test('Chat bounded history response comparison uses the same decoded content and
 	} finally { await cdp.detach(); }
 });
 
-for (const locale of ['en', 'zh-CN']) for (const cowork of [false, true]) {
-	test(`${cowork ? 'Cowork' : 'Chat'} Voice mute and push to talk preserve the composer in ${locale}`, async ({ page }) => {
-		await page.goto(`/chatTranscript.html?locale=${locale}`); await page.evaluate(cowork => window.ashChatTranscriptIntegration.showChatApp(true, cowork), cowork);
+for (const locale of ['en', 'zh-CN']) {
+	test(`Cowork inline voice controls preserve editor focus and the draft in ${locale}`, async ({ page }) => {
+		await page.goto(`/chatTranscript.html?sessions&locale=${locale}`);
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, true));
+		const chat = page.locator('#app-chat');
+		const draft = chat.locator('.stanza-editor-input');
+		const voice = chat.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true });
+		const choices = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项' });
+		await draft.focus();
+		await voice.click();
+		await expect(choices).toBeFocused();
+		await choices.press('Escape');
+		await expect(draft).toBeFocused();
+		await voice.click();
+		await choices.press('Enter');
+		const stop = chat.getByRole('button', { name: locale === 'en' ? 'Stop voice chat' : '停止语音聊天', exact: true });
+		await expect(stop).toBeVisible();
+		await expect(draft).toBeFocused();
+		await page.keyboard.insertText('Private draft');
+		await stop.click();
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.voiceState())).toEqual(['start', 'stop']);
+		await expect(draft).toBeFocused();
+		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.chatDraft())).toBe('Private draft');
+		expect(await page.evaluate(() => window.ashChatTranscriptIntegration.chatMessages())).toEqual([]);
+	});
+
+	test(`Chat Voice mute and push to talk preserve the composer in ${locale}`, async ({ page }) => {
+		await page.goto(`/chatTranscript.html?locale=${locale}`); await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, false));
 		const chat = page.locator('#app-chat'); await chat.getByRole('button', { name: locale === 'en' ? 'Voice chat' : '语音聊天', exact: true }).click();
 		const choices = page.getByRole('combobox', { name: locale === 'en' ? 'Voice chat options' : '语音聊天选项' }); await choices.fill('marin'); await choices.press('Enter');
-		const draft = chat.locator(cowork ? '.stanza-editor-input' : '.ash-chat-input-part textarea'); if (cowork) { await draft.focus(); await page.keyboard.insertText('Private draft'); } else await draft.fill('Private draft');
+		const draft = chat.locator('.ash-chat-input-part textarea'); await draft.fill('Private draft');
 		const controls = chat.locator('.ash-agents-voice'); await controls.getByRole('button', { name: locale === 'en' ? 'Mute microphone' : '静音麦克风', exact: true }).click();
 		await controls.getByRole('button', { name: locale === 'en' ? 'Use push to talk' : '使用按住说话', exact: true }).click();
 		const held = controls.getByRole('button', { name: locale === 'en' ? 'Hold to speak' : '按住说话', exact: true }); await expect(held).toBeDisabled();

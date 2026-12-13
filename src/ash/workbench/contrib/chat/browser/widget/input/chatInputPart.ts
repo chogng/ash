@@ -41,7 +41,7 @@ import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
+import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
 import { ChatChangesPill } from './chatChangesPill.js';
@@ -2073,7 +2073,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		} else if (!recording && showIdleVoice) {
 			const label = voice?.isActive ? localize('chat.voice.stop', 'Stop voice chat') : localize('chat.input.voice', 'Voice chat');
 			const enabled = voice?.isActive === true || this.toolbarState.voiceAvailable && (!this.speechToText.isBusy || this.dictationSession.isActive);
-			trailingActions.push(new ChatInputAction('ash.chat.input.voice', label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
+			trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, this.toolbarState.voiceAvailable || voice?.isActive ? label : localize('chat.input.voiceUnavailable', 'Voice chat is unavailable'), Lxicon.voiceMode, enabled, 'voice', () => this.toggleVoiceInput()));
 		}
 		if (this.toolbarState.canInterrupt) {
 			const label = this.state.interruptKind === 'reply' ? localize('chat.input.stopReply', 'Stop') : localize('chat.input.stopTask', 'Stop task');
@@ -2087,10 +2087,10 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 						const connecting = this.toolbarState.voiceConnecting;
 						const label = connecting ? localize('chat.voice.cancel', 'Cancel') : localize('chat.voice.stopLabel', 'Stop');
 						const tooltip = connecting ? localize('chat.voice.cancelConnection', 'Cancel voice connection') : localize('chat.voice.stop', 'Stop voice chat');
-						trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', label, tooltip, undefined, true, 'voice-session', stop));
+						trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, tooltip, undefined, true, 'voice-session', stop));
 					} else {
 						const label = localize('chat.voice.stop', 'Stop voice chat');
-						trailingActions.push(new ChatInputAction('ash.chat.input.voiceStop', label, label, Lxicon.primitiveSquareFilled, true, 'voice', stop));
+						trailingActions.push(new ChatInputAction(CHAT_INPUT_VOICE_ACTION_ID, label, label, Lxicon.primitiveSquareFilled, true, 'voice', stop));
 					}
 				}
 			} else {

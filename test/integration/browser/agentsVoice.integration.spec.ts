@@ -70,9 +70,23 @@ test('Closing and reopening voice does not let a late acquisition release the ne
 
 test('Voice introduction is profile-owned and opening the window never starts media', async ({ page }) => {
 	await page.goto('/agentsVoice.html');
-	const firstPopupPromise = page.waitForEvent('popup');
-	await page.getByRole('button', { name: 'Open voice window' }).click();
-	const first = await firstPopupPromise;
+	// Chromium emulates focus on every Playwright page. Give the popup exclusive
+	// focus for onboarding, which selects its host by the active document.
+	async function openVoiceWindow() {
+		await page.evaluate(() => {
+			Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+		});
+		try {
+			const opened = page.waitForEvent('popup');
+			await page.getByRole('button', { name: 'Open voice window' }).click();
+			const popup = await opened;
+			await expect(popup.getByRole('button', { name: 'Open Chat', exact: true })).toBeFocused();
+			return popup;
+		} finally {
+			await page.evaluate(() => Reflect.deleteProperty(document, 'hasFocus'));
+		}
+	}
+	const first = await openVoiceWindow();
 	await first.getByRole('button', { name: 'Got it' }).click();
 	await expect(first.locator('.ash-agents-voice-introduction')).toBeHidden();
 	await first.getByRole('button', { name: 'Chats', exact: true }).click();
@@ -80,9 +94,7 @@ test('Voice introduction is profile-owned and opening the window never starts me
 	await page.getByRole('combobox', { name: 'Chats' }).press('Enter');
 	await expect.poll(() => page.evaluate(() => window.ashAgentsVoice.navigations())).toEqual(['second/second-thread']);
 	await first.getByRole('button', { name: 'Close window' }).click();
-	const secondPopupPromise = page.waitForEvent('popup');
-	await page.getByRole('button', { name: 'Open voice window' }).click();
-	const second = await secondPopupPromise;
+	const second = await openVoiceWindow();
 	await expect(second.locator('.ash-agents-voice-introduction')).toBeHidden();
 	expect(await page.evaluate(() => window.ashAgentsVoice.controls())).toEqual([]);
 	await second.getByRole('button', { name: 'Close window' }).click();

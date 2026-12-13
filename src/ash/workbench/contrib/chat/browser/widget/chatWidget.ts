@@ -402,7 +402,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 					return undefined;
 				},
 				toggle: () => this.runVoice(() => {
-					if (voiceClient.isActive) return voiceClient.disconnect();
+					if (voiceClient.hasRequest) return voiceClient.disconnect();
 					return this.startVoiceConversation();
 				}),
 				interrupt: () => this.runVoice(() => voiceClient.stopSpeaking()),
@@ -512,7 +512,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.findController.clear();
 		}));
 		this._register((this.model.onDidChangePresentation ?? this.model.onDidChange)(update => {
-			if (this.model.inputState.aiDisabled && voiceClient?.isActive) void this.runVoice(() => voiceClient.disconnect());
+			if (this.model.inputState.aiDisabled && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
 			if (!update || !this.listWidget.tryQueueStreamingResponse(update)) this.render();
 		}));
 		if (voiceClient) this._register(voiceClient.onDidChange(() => { if (!this.isDisposed) this.render(); }));
@@ -603,7 +603,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (wasVisible && !visible) this.hidden.fire();
 		if (!visible && this.model.voice?.isActive) void this.runVoice(() => this.model.voice!.stop());
 		const voiceClient = this.voiceSessionController;
-		if (!visible && voiceClient?.isActive) void this.runVoice(() => voiceClient.disconnect());
+		if (!visible && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
 		this.syncRecapPresence(visible);
 		this.input.setVisible(visible && !this.readOnlyBanner.visible);
 		if (visible) {

@@ -4,13 +4,20 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('chatSettings browser component', () => {
 	const browserTests = useBrowserTests();
-	test('Missing voice provider shows a single setup instruction in Chinese', async () => {
+	test('Clicking voice without a provider keeps the editor focused and the voice button in place', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatTranscript.html?sessions&noVoiceProvider&locale=zh-CN');
-		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, false));
-		await page.locator('#app-chat').getByRole('button', { name: '语音聊天', exact: true }).press('Enter');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, true));
+		const chat = page.locator('#app-chat');
+		const input = chat.locator('.stanza-editor-input');
+		const voice = chat.getByRole('button', { name: '语音聊天', exact: true });
+		await input.focus();
+		const button = await voice.elementHandle();
+		await voice.click();
 		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.state().notifications))
 			.toContain('请在模型设置中添加语音服务的 API 密钥。');
+		await expect(input).toBeFocused();
+		expect(await button?.evaluate(node => node.isConnected)).toBe(true);
 	});
 
 	test('Agent Window voice opens options without an introduction', async () => {
@@ -18,10 +25,13 @@ suite('chatSettings browser component', () => {
 		await page.goto('/chatTranscript.html?sessions&voiceOnboarding&locale=zh-CN');
 		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, false));
 		const chat = page.locator('#app-chat');
-		await chat.getByRole('button', { name: '语音聊天', exact: true }).press('Enter');
+		const voice = chat.getByRole('button', { name: '语音聊天', exact: true });
+		await voice.press('Enter');
 		await expect(page.getByRole('combobox', { name: '语音聊天选项', exact: true })).toBeVisible();
+		await expect(voice).toBeVisible();
 		await expect(chat.locator('.ash-agents-voice-introduction')).toHaveCount(0);
 		await page.keyboard.press('Escape');
+		await expect(voice).toBeFocused();
 		await page.evaluate(() => window.ashChatTranscriptIntegration.showVoiceIntroduction());
 		await expect(chat.locator('.ash-agents-voice-introduction')).toHaveCount(0);
 	});

@@ -94,6 +94,9 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 
 type ChatInputToolbarPresentation = 'attach' | 'mode' | 'model' | 'mic' | 'dictation-cancel' | 'dictation-finish' | 'voice' | 'voice-session' | 'send' | 'interrupt';
 
+// The toolbar uses this identity to retain keyboard focus across Start, Cancel and Stop.
+export const CHAT_INPUT_VOICE_ACTION_ID = 'ash.chat.input.voice';
+
 export class ChatInputAction implements IAction {
 	constructor(
 		readonly id: string,
@@ -124,6 +127,12 @@ export class ChatInputButtonViewItem extends ButtonActionViewItem {
 		this.button.toggleClassName('ash-chat-input-action', true);
 		this.button.toggleClassName(`ash-chat-input-${presentation}-action`, true);
 		this.button.toggleClassName('disabled', !this.action.enabled);
+		if (this.action.id === CHAT_INPUT_VOICE_ACTION_ID) {
+			// Keep the caret in the editor when clicking a control that can change during connection.
+			this._register(addDisposableListener(this.button.element, 'mousedown', event => {
+				if (event.button === 0) event.preventDefault();
+			}));
+		}
 		if (presentation === 'voice-session') {
 			const document = container.ownerDocument;
 			const dots = h(document, 'span', { className: 'ash-chat-input-voice-connecting-dots', attributes: { 'aria-hidden': 'true' } });

@@ -5,6 +5,7 @@ import { Event, Emitter } from '../../../src/ash/base/common/event.js';
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { h } from '../../../src/ash/base/browser/dom.js';
+import { setARIAContainer } from '../../../src/ash/base/browser/ui/aria/aria.js';
 import { setNlsMessages } from '../../../src/ash/nls.js';
 import { IAgentVoiceService, type IAgentVoiceService as AgentVoiceService } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { type AgentVoiceSessionState, type ThreadTranscriptSnapshot, type ThreadTranscriptUpdateEnvelope } from '../../../src/ash/platform/agentHost/common/agent.js';
@@ -15,6 +16,7 @@ import { IContextKeyService, ContextKeyService } from '../../../src/ash/platform
 import { IConfigurationService } from '../../../src/ash/platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../src/ash/platform/configuration/common/inMemoryConfigurationService.js';
 import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
+import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { TestThemeService } from '../../../src/ash/platform/theme/test/common/testThemeService.js';
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
@@ -31,8 +33,11 @@ import { INotificationService } from '../../../src/ash/platform/notification/com
 import { TestNotificationService } from './notificationFixture.js';
 import { CommandService } from '../../../src/ash/workbench/services/commands/common/commandService.js';
 import { AccessibleViewRegistry } from '../../../src/ash/platform/accessibility/browser/accessibleViewRegistry.js';
-import { AccessibleViewType } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
+import { AccessibleViewType, IAccessibleViewService } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
 import { IAgentsVoiceWindowService } from '../../../src/ash/workbench/contrib/agentsVoice/common/agentsVoice.js';
+import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
+import { TestHostService } from '../../../src/ash/workbench/services/host/test/browser/testHostService.js';
+import { registerTestVoiceInputServices } from '../../../src/ash/workbench/test/common/testDictationServices.js';
 
 const parameters = new URLSearchParams(location.search);
 if (parameters.get('locale') === 'zh-CN') { setNlsMessages('zh-CN', chineseCatalog.bundles); document.documentElement.lang = 'zh-CN'; }
@@ -45,6 +50,7 @@ const root = h(document, 'main');
 root.className = 'ash-workbench';
 root.style.cssText = 'height:100vh;position:relative';
 document.body.append(root);
+resources.add(setARIAContainer(root));
 const theme = resources.add(new TestThemeService(({ dark: darkColorTheme, hcDark: highContrastDarkColorTheme, hcLight: highContrastLightColorTheme } as const)[parameters.get('theme') as 'dark'] ?? lightColorTheme));
 // Auxiliary windows mirror this stylesheet and share the Workbench root class.
 resources.add(bindTestColorTheme(theme, root, '.ash-workbench'));
@@ -78,6 +84,10 @@ const voice: AgentVoiceService = {
 	interrupt: async () => { controls.push('interrupt'); }, rejectTask: async () => { },
 };
 services.registerInstance(IAgentVoiceService, voice);
+services.registerInstance(IHostService, new TestHostService());
+services.registerInstance(IOpenerService, { open: async () => false } as unknown as IOpenerService);
+services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
+registerTestVoiceInputServices(services, false);
 const navigations: string[] = [];
 services.registerInstance(IChatSessionNavigationService, {
 	createNewConversation: () => { throw new Error('Unexpected draft creation'); },

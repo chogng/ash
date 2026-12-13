@@ -32,6 +32,8 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 	private target: AgentVoiceSource | undefined;
 	private targetIdentity: string | undefined;
 	private active: AgentVoiceSource | undefined;
+	// Provider lookup and the picker are cancellable before there is a connection to display.
+	private selecting: AbortController | undefined;
 	private controller: AbortController | undefined;
 	private epoch: number | undefined;
 	private readonly handled = new Set<string>();
@@ -56,6 +58,7 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 				}
 				this.connectedPreviously = owned && voice.state?.state === 'connected';
 				if (!voice.isAvailable || !this.stopping && owned && voice.state && ['ended', 'failed'].includes(voice.state.state)) {
+					this.selecting?.abort(); this.selecting = undefined;
 					this.controller?.abort(); this.controller = undefined; this.active = undefined; this.resource = undefined; this.pendingTasks = [];
 				}
 				if (owned && voice.state?.mediaEpoch !== this.epoch) { this.epoch = voice.state?.mediaEpoch; this.handled.clear(); }
@@ -72,6 +75,7 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 	}
 
 	public get isAvailable(): boolean { return !this.isDisposed && !this.stopping && (!!this.target || !!this.prepare) && this.voice?.isAvailable === true && (!this.voice.state || ['ended', 'failed'].includes(this.voice.state.state) || this.voice.state.resourceId === this.resource); }
+	public get hasRequest(): boolean { return !!this.selecting || !!this.controller; }
 	public get isActive(): boolean { return !!this.controller && (!this.resource || !!this.stopping || this.voice?.state?.resourceId === this.resource && !['ended', 'failed'].includes(this.voice.state.state)); }
 	public get isConnecting(): boolean { return this.isActive && !this.stopping && !this.isConnected; }
 	public get isConnected(): boolean { return this.isActive && this.voice?.state?.state === 'connected' && this.voice.state.resourceId === this.resource && sameSource(this.voice.state, this.active); }
@@ -88,16 +92,16 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 		if (sameSource(source, this.target) && identity === this.targetIdentity) return;
 		this.targetIdentity = identity;
 		this.target = source ? { ...source } : undefined;
-		if (this.controller && this.preparing !== this.controller && !this.active || this.active && !sameSource(source, this.active)) void this.disconnect().catch(this.onError);
+		if (this.selecting || this.controller && this.preparing !== this.controller && !this.active || this.active && !sameSource(source, this.active)) void this.disconnect().catch(this.onError);
 	}
 
 	public async connect(window: Window & typeof globalThis, select?: (connections: readonly AgentVoiceConnectionChoice[], signal: AbortSignal) => Promise<AgentVoiceSelection | undefined>): Promise<void> {
 		if (!window?.navigator.userActivation?.isActive) throw new Error(localize('chat.voice.userAction', 'Start voice chat from a user action.'));
 		if (!this.isAvailable || !this.voice) throw new Error(localize('chat.voice.unavailable', 'Voice chat is unavailable in this host.'));
-		if (this.controller) return;
+		if (this.hasRequest) return;
 		const originalTarget = this.target ? { ...this.target } : undefined; const originalIdentity = this.targetIdentity; const controller = new AbortController();
 		let starting: Promise<AgentVoiceSessionState> | undefined;
-		this.active = undefined; this.controller = controller; this.changed.fire();
+		this.selecting = controller;
 		try {
 			const connections = await this.voice.getOptions();
 			if (controller.signal.aborted || this.isDisposed || !sameSource(originalTarget, this.target) || originalIdentity !== this.targetIdentity) throw canceled();
@@ -112,6 +116,10 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 			const model = connection.models.find(candidate => candidate.modelId === connection.defaultModel);
 			const selection = select ? await select(eligible, controller.signal) : { connectionId: connection.connectionId, modelId: connection.defaultModel, ...(model ? { voice: model.defaultVoice } : {}) };
 			if (!selection || controller.signal.aborted || this.isDisposed || originalIdentity !== this.targetIdentity) throw canceled();
+			this.selecting = undefined;
+			this.controller = controller;
+			this.changed.fire();
+			if (controller.signal.aborted) throw canceled();
 			await this.voice.requestMicrophoneAccess?.();
 			if (controller.signal.aborted || this.isDisposed || originalIdentity !== this.targetIdentity) throw canceled();
 			this.preparing = controller;
@@ -126,11 +134,25 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 			this.resource = status.resourceId; this.epoch = status.mediaEpoch; this.connectedPreviously = status.state === 'connected'; this.handled.clear();
 			const pending = this.pendingTasks; this.pendingTasks = [];
 			for (const request of pending) this.acceptTask(request);
-		} catch (error) { if (this.controller === controller) { this.controller = undefined; this.active = undefined; this.resource = undefined; this.pendingTasks = []; } throw controller.signal.aborted ? canceled() : error; }
-		finally { if (this.starting === starting) this.starting = undefined; this.changed.fire(); }
+		} catch (error) {
+			if (this.controller === controller) {
+				this.controller = undefined;
+				this.active = undefined;
+				this.resource = undefined;
+				this.pendingTasks = [];
+				this.changed.fire();
+			}
+			throw controller.signal.aborted ? canceled() : error;
+		} finally {
+			if (this.selecting === controller) this.selecting = undefined;
+			if (this.starting === starting) this.starting = undefined;
+		}
+		this.changed.fire();
 	}
 
 	public async disconnect(): Promise<void> {
+		this.selecting?.abort();
+		this.selecting = undefined;
 		if (this.stopping) return this.stopping;
 		const controller = this.controller;
 		if (!controller) return;
