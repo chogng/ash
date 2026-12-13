@@ -13,16 +13,6 @@ use serde::Serialize;
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SymphonyConfigureParams {
-    pub command_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub project_id: Option<SymphonyProjectId>,
-    pub path: String,
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonySubmitParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -31,12 +21,7 @@ pub struct SymphonySubmitParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub project_id: Option<SymphonyProjectId>,
-    #[serde(default)]
-    #[ts(optional)]
-    pub workflow_id: Option<String>,
-    #[serde(default)]
-    #[ts(optional)]
-    pub directory: Option<String>,
+    pub directory: String,
     pub title: String,
     pub prompt: String,
     #[serde(default)]
@@ -65,9 +50,7 @@ pub struct SymphonyIssueSettingsUpdateParams {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SymphonyEnableParams {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub project_id: Option<SymphonyProjectId>,
+    pub project_id: SymphonyProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub automation: Option<ash_protocol::SymphonyAutomation>,

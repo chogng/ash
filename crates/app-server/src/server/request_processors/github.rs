@@ -119,17 +119,20 @@ use ash_async_utils::CancellationToken;
 
 /// Session references use the authoritative thread catalog and reference store.
 pub(super) struct GitHubSessionRequestProcessor<'a> {
+    symphony: Option<&'a ash_symphony::Store>,
     threads: &'a ash_core::ThreadController,
     thread_pull_requests: &'a Option<Arc<ash_state::SqliteThreadStore>>,
     updates: &'a super::UpdateBroker,
 }
 impl<'a> GitHubSessionRequestProcessor<'a> {
     pub(super) fn new(
+        symphony: Option<&'a ash_symphony::Store>,
         threads: &'a ash_core::ThreadController,
         thread_pull_requests: &'a Option<Arc<ash_state::SqliteThreadStore>>,
         updates: &'a super::UpdateBroker,
     ) -> Self {
         Self {
+            symphony,
             threads,
             thread_pull_requests,
             updates,
@@ -284,6 +287,12 @@ impl<'a> GitHubSessionRequestProcessor<'a> {
                 }
                 .map_err(storage_error)?;
                 if changed {
+                    if method == ClientMethod::GitHubSessionPullRequestAttach
+                        && let Some(store) = self.symphony
+                        && let Err(error) = store.refresh_review(&session_id)
+                    {
+                        eprintln!("Symphony review refresh failed: {error}");
+                    }
                     self.updates.publish_session_changed(&session_id);
                 }
                 result(&())

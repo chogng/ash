@@ -801,6 +801,7 @@ impl AppServer {
     }
     fn session_github_processor(&self) -> github_processor::GitHubSessionRequestProcessor<'_> {
         github_processor::GitHubSessionRequestProcessor::new(
+            self.symphony.as_deref(),
             &self.threads,
             &self.history_store,
             &self.updates,
@@ -4218,9 +4219,6 @@ impl AppServer {
                 .memories_processor()
                 .memory_delete(connection, &request.params),
             Some(ClientMethod::SymphonyRead) => self.symphony_processor().symphony_read(),
-            Some(ClientMethod::SymphonyConfigure) => self
-                .symphony_processor()
-                .symphony_configure(connection, &request.params),
             Some(ClientMethod::SymphonySubmit) => self
                 .symphony_processor()
                 .symphony_submit(connection, &request.params),

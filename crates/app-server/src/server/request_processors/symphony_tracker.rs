@@ -57,7 +57,7 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
                 // GitHub treats commas as separators. The scheduler still checks
                 // every selected name, including names the API cannot express.
                 let labels: Vec<_> = workflow
-                    .pull_labels()
+                    .required_labels
                     .iter()
                     .filter(|name| !name.contains(','))
                     .cloned()

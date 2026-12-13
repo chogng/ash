@@ -275,13 +275,13 @@ fn repository_credentials() -> Arc<Credentials> {
 #[test]
 fn github_symphony_uses_the_shared_executor_without_directory_issue_services() {
     let directory = tempfile::tempdir().unwrap();
-    let workflow_path = directory.path().join("WORKFLOW.md");
-    std::fs::write(
-        &workflow_path,
-        "---\ntracker:\n  kind: github\n  provider:\n    repo: team/repo\n---\n{{ issue.title }}",
-    )
-    .unwrap();
-    let workflow = ash_symphony::Workflow::load(&workflow_path).unwrap();
+    let store = ash_symphony::Store::open(&directory.path().join("schedule.db")).unwrap();
+    store
+        .request_repository_pull(directory.path(), "team/repo", None, vec![])
+        .unwrap();
+    let workflow = store
+        .workflow(&store.board().unwrap().workflows[0].id)
+        .unwrap();
     let http = Arc::new(RepositoryHttp::default());
     let server = server()
         .with_github_http(repository_credentials(), http.clone())

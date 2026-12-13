@@ -82,6 +82,32 @@
 	overflow-wrap: anywhere;
 }
 
+:is(
+	.ash-configuration-setting-copy,
+	.ash-settings-field-copy
+).ash-settings-field-with-help {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: var(--ash-spacing-size80);
+}
+
+.ash-settings-field-with-help > .ash-button {
+	grid-column: 2;
+	grid-row: 1 / span 2;
+	align-self: center;
+	color: var(--ash-description-foreground);
+}
+
+.ash-settings-field-with-help > .ash-button:hover {
+	background: transparent;
+}
+
+.ash-settings-field-hint {
+	display: block;
+	white-space: pre-line;
+	text-align: center;
+}
+
 /* Service form controls share the same compact field height. */
 .ash-settings-section .ash-settings-field-row > .ash-input-box-field,
 .ash-settings-section

@@ -484,9 +484,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		const pullFrom = async (project: SymphonyProject, source?: ReturnType<typeof pullSources>[number]): Promise<void> => {
 			const record = project.projectRecord;
 			if (this.symphony.state.get().project?.id !== project.id) return;
-			const pulled = source?.workflow && !source.workflow.builtin
-				? await this.symphony.pull(record, { workflowId: source.workflow.id })
-				: await dialogs.pullIssues(host(), record, source?.label, defaultDirectory(), source?.workflow);
+			const pulled = await dialogs.pullIssues(host(), record, source?.label, defaultDirectory(), source?.workflow);
 			if (pulled && this.visible.get() && this.symphony.state.get().project?.id === project.id) filter.value = '';
 		};
 		const pull = this._register(new Button(firstIssueActions, {
@@ -662,9 +660,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 				const label = pulling ? pullingIssuesLabel : pullIssuesLabel;
 				if (pull.label !== label) pull.label = label;
 				pull.enabled = !state.loading && !pulling;
-				if (sources.length > 1) pull.element.setAttribute('aria-haspopup', 'menu');
-				else if (!sources[0]?.workflow || sources[0].workflow.builtin) pull.element.setAttribute('aria-haspopup', 'dialog');
-				else pull.element.removeAttribute('aria-haspopup');
+				pull.element.setAttribute('aria-haspopup', sources.length > 1 ? 'menu' : 'dialog');
 			}
 			let message = '';
 			if (firstIssue) message = noIssuesLabel;
@@ -691,7 +687,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			approve.hidden = !item?.pendingPlanTurnId;
 			approve.enabled = !state.loading && !!item && state.messages.some(message => message.role === 'assistant');
 			resume.hidden = !item || !['paused', 'completed'].includes(item.status)
-				|| (fromTracker && (item.stage === 'done' || (item.stage === 'inReview' && !item.pendingPlanTurnId && !workflow?.builtin)));
+				|| (fromTracker && item.stage === 'done');
 			resume.label = item?.pendingPlanTurnId ? localize('symphony.replan', 'Revise plan') : item?.stage === 'todo' ? localize('symphony.dispatchIssue', 'Dispatch issue') : localize('symphony.resume', 'Resume');
 			complete.hidden = !item || !!item.pendingPlanTurnId || item.stage === 'done'
 				|| (workflow?.planFirst === true && item.status !== 'completed')

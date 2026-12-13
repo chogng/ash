@@ -37,6 +37,7 @@ import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dia
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { AnchorAlignment, ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -1268,7 +1269,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				case 'details': return [field.label, ...field.lines].join('\n');
 				case 'breakdown': return [field.label, field.total, ...field.entries.map(entry => this.breakdownValue(entry))].filter(Boolean).join('\n');
 				case 'action': return field.hidden ? '' : [field.label, field.description, field.actionLabel].filter(Boolean).join(': ');
-				case 'text': return [`${field.label}: ${field.value}`, field.validationMessage].filter(Boolean).join('\n');
+				case 'text': return [`${field.label}: ${field.value}`, field.help?.content, field.validationMessage].filter(Boolean).join('\n');
 				case 'select': return `${field.label}: ${field.options.find(option => option.value === field.value)?.label ?? ''}`;
 				case 'tabs': return `${field.label}: ${field.options.find(option => option.id === field.value)?.label ?? ''}`;
 				case 'headingMenu': return field.hidden ? '' : [field.label, ...field.actions.map(action => action.label)].join('\n');
@@ -1474,6 +1475,23 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					} else {
 						copy.prepend(label);
 					}
+					const descriptions = [container.getAttribute('aria-describedby')];
+					if (field.help) {
+						const { label, content } = field.help;
+						const hint = h(copy.ownerDocument, 'span', { attributes: { id: generateUuid() }, properties: { hidden: true } }, content);
+						copy.append(hint);
+						descriptions.push(hint.id);
+						if (copy !== container) copy.classList.add('ash-settings-field-with-help');
+						const help = this._register(new Button(copy, {
+							...defaultButtonStyles, label, icon: Lxicon.question, iconOnly: true, presentation: 'quiet',
+							onClick: () => hover.show(),
+						}));
+						help.element.setAttribute('aria-describedby', hint.id);
+						const hover = this._register(getHoverDelegate().setupHover({
+							target: help.element, delay: 'instant', gap: 2,
+							content: h(copy.ownerDocument, 'span', { className: 'ash-settings-field-hint' }, content),
+						}));
+					}
 					if (field.multiline) container.classList.add('ash-settings-multiline-field');
 					const input = this._register(new InputBox<boolean>(container, {
 						flexibleHeight: field.multiline,
@@ -1487,8 +1505,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					}));
 					input.inputElement.id = `settingsField-${generateUuid()}`;
 					label.htmlFor = input.inputElement.id;
-					const descriptionId = container.getAttribute('aria-describedby');
-					if (descriptionId) input.inputElement.setAttribute('aria-describedby', descriptionId);
+					const descriptionIds = descriptions.filter(Boolean).join(' ');
+					if (descriptionIds) input.inputElement.setAttribute('aria-describedby', descriptionIds);
 					const acceptValue = (value: string): void => {
 						const current = this.fields.get(field.id);
 						if (current?.kind === 'text' && current.enabled && (current.value !== value || current.validationMessage || current.commitOnChange && current.onEdit)) {

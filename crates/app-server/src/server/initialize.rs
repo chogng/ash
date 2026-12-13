@@ -350,7 +350,7 @@ impl AppServer {
         if self.symphony.is_some() {
             capabilities.contracts.insert(
                 "symphony".into(),
-                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 3 },
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 4 },
             );
         }
         if self.symphony_projects.is_some() && connection.allows_product_host_capabilities() {

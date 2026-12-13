@@ -138,20 +138,47 @@ impl GitHub {
         head_branch: &str,
         base_branch: &str,
     ) -> crate::Result<PullRequestFollowUp> {
+        self.observe_pull_request(
+            repository,
+            number,
+            Some((head_repository, head_branch, base_branch)),
+        )
+        .await
+    }
+
+    /// Read-only review of a linked PR, including drafts. It can request repairs,
+    /// but never evaluates merge permissions or returns a merge method.
+    pub async fn pull_request_feedback(
+        &self,
+        repository: &Repository,
+        number: u64,
+    ) -> crate::Result<PullRequestFollowUp> {
+        self.observe_pull_request(repository, number, None).await
+    }
+
+    async fn observe_pull_request(
+        &self,
+        repository: &Repository,
+        number: u64,
+        merge_target: Option<(&str, &str, &str)>,
+    ) -> crate::Result<PullRequestFollowUp> {
+        self.validate_authorization()?;
         let matches_target = |pr: &crate::PullRequest| {
             pr.number == number
                 && pr.state == "open"
                 && pr.merged_at.is_none()
-                && pr.head.name == head_branch
-                && pr.base.name == base_branch
-                && pr
-                    .head
-                    .repo
-                    .as_ref()
-                    .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(head_repository))
-                && pr.base.repo.as_ref().is_some_and(|repo| {
-                    repo.full_name
-                        .eq_ignore_ascii_case(&format!("{}/{}", repository.owner, repository.name))
+                && merge_target.is_none_or(|(head_repository, head_branch, base_branch)| {
+                    pr.head.name == head_branch
+                        && pr.base.name == base_branch
+                        && pr.head.repo.as_ref().is_some_and(|repo| {
+                            repo.full_name.eq_ignore_ascii_case(head_repository)
+                        })
+                        && pr.base.repo.as_ref().is_some_and(|repo| {
+                            repo.full_name.eq_ignore_ascii_case(&format!(
+                                "{}/{}",
+                                repository.owner, repository.name
+                            ))
+                        })
                 })
         };
         let pr = self.pull_request(repository, number).await?;
@@ -163,7 +190,7 @@ impl GitHub {
             head: head.clone(),
             reason: reason.to_owned(),
         };
-        if pr.draft {
+        if pr.draft && merge_target.is_some() {
             return Ok(wait("Pull request is a draft"));
         }
         let checks = self.pull_request_checks(repository, number, head).await?;
@@ -247,20 +274,27 @@ impl GitHub {
         if !matches_target(&after) {
             return Ok(PullRequestFollowUp::Closed);
         }
-        if &after.head.sha != head || after.base.sha != pr.base.sha || after.draft {
+        if after.head != pr.head || after.base != pr.base || after.draft != pr.draft {
             return Ok(PullRequestFollowUp::Waiting);
         }
         let conflicts =
             after.mergeable == Some(false) || after.mergeable_state.as_deref() == Some("dirty");
         let behind = after.mergeable_state.as_deref() == Some("behind");
-        if failure.is_some() || !feedback.is_empty() || !reviews.is_empty() || conflicts || behind {
-            let context = serde_json::json!({"pullRequest":pr.html_url,"headCommit":head,"headBranch":head_branch,
-                "baseBranch":base_branch,"baseCommit":after.base.sha,"mergeConflicts":conflicts,"behind":behind,
+        if failure.is_some()
+            || !feedback.is_empty()
+            || !reviews.is_empty()
+            || (merge_target.is_some() && (conflicts || behind))
+        {
+            let context = serde_json::json!({"pullRequest":pr.html_url,"headCommit":head,"headBranch":pr.head.name,
+                "baseBranch":pr.base.name,"baseCommit":after.base.sha,"mergeConflicts":conflicts,"behind":behind,
                 "checks":failure,"reviewThreads":feedback,"changesRequested":reviews.into_iter().take(5).collect::<Vec<_>>()}).to_string();
             return Ok(PullRequestFollowUp::Failed {
                 head: head.clone(),
                 context,
             });
+        }
+        if merge_target.is_none() {
+            return Ok(PullRequestFollowUp::Waiting);
         }
         if matches!(
             checks.status,

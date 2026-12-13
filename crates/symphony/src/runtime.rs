@@ -1,15 +1,14 @@
 use crate::Issue;
 use crate::Job;
 use crate::Observation;
+use crate::Review;
 use crate::Store;
 use crate::Workflow;
 use crate::store::SchedulerSnapshot;
-use crate::store::WorkflowReload;
 use crate::store::active;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -25,6 +24,12 @@ pub trait Executor: Send + Sync + 'static {
         workflow: &Workflow,
         cancellation: &CancellationToken,
     ) -> Result<Vec<Issue>, String>;
+    fn review(
+        &self,
+        job: &Job,
+        workflow: &Workflow,
+        cancellation: &CancellationToken,
+    ) -> Result<Review, String>;
     fn advance(&self, job: &Job, cancellation: &CancellationToken) -> Result<Observation, String>;
     fn cleanup(&self, job: &Job, cancellation: &CancellationToken) -> Result<(), String>;
     fn changed(&self);
@@ -121,9 +126,9 @@ struct Scheduler {
     executor: Arc<dyn Executor>,
     cancellation: CancellationToken,
     polls: Workers<(Workflow, Result<Vec<Issue>, String>)>,
+    reviews: Workers<(Job, Result<Review, String>)>,
     executions: Workers<(Job, Result<Observation, String>)>,
     retry_at: BTreeMap<String, u64>,
-    next_reload: u64,
 }
 
 impl Scheduler {
@@ -137,9 +142,9 @@ impl Scheduler {
             executor,
             cancellation,
             polls: Workers::new(4),
+            reviews: Workers::new(4),
             executions: Workers::new(100),
             retry_at: BTreeMap::new(),
-            next_reload: 0,
         }
     }
 
@@ -156,18 +161,15 @@ impl Scheduler {
         // Runtime cancels IO before joining the coordinator.
         self.executions.join();
         self.polls.join();
+        self.reviews.join();
     }
 
     fn tick(&mut self, now: u64) -> Result<(), crate::Error> {
-        let reload = if now >= self.next_reload {
-            WorkflowReload::Due
-        } else {
-            WorkflowReload::Deferred
-        };
         // In-flight work must be reconciled even if a control paused the workflow.
         if self.polls.is_empty()
+            && self.reviews.is_empty()
             && self.executions.is_empty()
-            && !self.store.work_due(now, reload)?
+            && !self.store.work_due(now)?
         {
             return Ok(());
         }
@@ -180,10 +182,7 @@ impl Scheduler {
         } else {
             &before
         };
-        if reload == WorkflowReload::Due {
-            self.next_reload = now.saturating_add(2_000);
-        }
-        self.poll_workflows(inputs, reload, now);
+        self.poll_workflows(inputs, now);
         if let Err(error) = self.store.reserve(now) {
             self.executor.report_error(&error.to_string());
         }
@@ -214,6 +213,16 @@ impl Scheduler {
                 self.executor.report_error(&message);
             }
         }
+        for (job, result) in self.reviews.finished(self.executor.as_ref()) {
+            completed = true;
+            let review = result.unwrap_or_else(|error| {
+                self.executor.report_error(&error);
+                Review::Waiting
+            });
+            if let Err(error) = self.store.observe_review(&job, review, now) {
+                self.executor.report_error(&error.to_string());
+            }
+        }
         for (job, result) in self.executions.finished(self.executor.as_ref()) {
             completed = true;
             let saved = match result {
@@ -232,29 +241,11 @@ impl Scheduler {
         completed
     }
 
-    fn poll_workflows(&mut self, inputs: &SchedulerSnapshot, reload: WorkflowReload, now: u64) {
+    fn poll_workflows(&mut self, inputs: &SchedulerSnapshot, now: u64) {
         for plan in inputs.plans.values() {
             if self.cancellation.is_cancelled() {
                 break;
             }
-            let reloaded;
-            let plan = if reload == WorkflowReload::Due && !plan.workflow.builtin {
-                match self.store.reload(
-                    &plan.workflow,
-                    Workflow::load(Path::new(&plan.workflow.path)),
-                ) {
-                    Ok(current) => {
-                        reloaded = current;
-                        &reloaded
-                    }
-                    Err(error) => {
-                        self.executor.report_error(&error.to_string());
-                        continue;
-                    }
-                }
-            } else {
-                plan
-            };
             if !inputs.poll_due(plan, now) {
                 continue;
             }
@@ -284,6 +275,22 @@ impl Scheduler {
         for (id, job) in snapshot.jobs {
             if self.cancellation.is_cancelled() {
                 break;
+            }
+            if let Some(plan) = snapshot.plans.get(&job.workflow_id)
+                && job
+                    .review_due_at(plan, &snapshot.settings)
+                    .is_some_and(|at| at <= now)
+            {
+                let executor = Arc::clone(&self.executor);
+                let token = self.cancellation.clone();
+                let workflow = plan.workflow.clone();
+                if let Err(error) = self.reviews.try_start(&id, "ash-symphony-review", move || {
+                    let result = executor.review(&job, &workflow, &token);
+                    (job, result)
+                }) {
+                    self.executor.report_error(&error.to_string());
+                }
+                continue;
             }
             if (!active(job.status) && !job.cleanup_pending) || self.retry_at.contains_key(&id) {
                 continue;

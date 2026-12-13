@@ -4,7 +4,7 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { createServer, type ServerResponse } from 'node:http';
 import { basename, join } from 'node:path';
-import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test as base } from '../../../automation/test.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
@@ -32,8 +32,7 @@ const test = base.extend<{ symphonyModel: ModelFixture; }>({
 		finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 	},
 	backendConfiguration: async ({ symphonyModel }, use) => {
-		const hookRules = ['after-create', 'before-run', 'after-run', 'before-remove'].map(name => `\n[[execPolicy.rules]]\nid = "fixture-symphony-${name}"\nselector = { kind = "source", source = "user", source_id = "user:hook:symphony-${name}" }\neffect = { kind = "allow_unsandboxed" }\njustification = "Only fixture hook scripts in isolated temporary workspaces are permitted."\n`).join('');
-		await use(`schemaVersion = 10\n[agent.model]\nprovider = "custom-symphony-fixture"\nmodel = "gpt-6-luna"\n[connections.custom-symphony-fixture]\nprovider = "custom-symphony-fixture"\nconnection = "custom-symphony-fixture"\nbaseUrl = ${JSON.stringify(symphonyModel.url)}\n[connections.custom-symphony-fixture.custom]\nprotocol = "responses"\nname = "Symphony test model"\ncontextWindow = 272000\norder = 0\nmodel = "gpt-6-luna"\n${hookRules}`);
+		await use(`schemaVersion = 10\n[agent.model]\nprovider = "custom-symphony-fixture"\nmodel = "gpt-6-luna"\n[connections.custom-symphony-fixture]\nprovider = "custom-symphony-fixture"\nconnection = "custom-symphony-fixture"\nbaseUrl = ${JSON.stringify(symphonyModel.url)}\n[connections.custom-symphony-fixture.custom]\nprotocol = "responses"\nname = "Symphony test model"\ncontextWindow = 272000\norder = 0\nmodel = "gpt-6-luna"\n`);
 	},
 });
 
@@ -757,7 +756,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	try {
 		const snapshot = await connection.client.request(APP_SERVER_METHODS['symphony/read'], {});
 		const conversation = snapshot.conversations.find(item => item.title === 'Review the delivery');
-		expect(snapshot.workflows.find(workflow => workflow.id === conversation?.workflowId)?.builtin).toBe(true);
+		expect(snapshot.workflows.find(workflow => workflow.id === conversation?.workflowId)).toMatchObject({ tracker: 'local', planFirst: false });
 		const sessionId = conversation?.sessionId;
 		expect(sessionId).toBeTruthy();
 		await connection.client.request(APP_SERVER_METHODS['github/session/pullRequest/attach'], {
@@ -785,10 +784,12 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 	await expect(transcript.getByText('Symphony task finished', { exact: true })).toBeVisible();
 });
 
-test('Symphony settings apply issue rules before project creation and manage project workflows', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
+test('Symphony settings apply issue rules before project creation and offer only built-in workflows', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
+	await expect(name).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+,');
 	const settings = page.locator('.ash-sessions-settings');
 	const navigation = sessionsSettingsNavigation(settings);
@@ -798,6 +799,7 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	const sync = settings.getByRole('switch', { name: 'Automatic sync' });
 	const labels = settings.getByRole('switch', { name: 'Fetch labels automatically' });
 	const limit = settings.getByRole('spinbutton', { name: 'Maximum concurrent tasks' });
+	const rework = settings.getByRole('spinbutton', { name: 'Maximum rework rounds' });
 	const team = settings.getByRole('combobox', { name: 'Execution team' });
 	const confirmation = settings.getByRole('switch', { name: 'Require human confirmation before merging' });
 	const merge = settings.getByRole('switch', { name: 'Allow merging after tests pass' });
@@ -806,9 +808,12 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	await expect(initial).toHaveText('Every 5 minutes');
 	await expect(labels).toBeChecked();
 	await expect(settings.getByRole('textbox', { name: 'Filter by labels' })).toHaveCount(0);
-	await expect(settings.getByRole('switch', { name: 'Dispatch automatically' })).toBeChecked();
+	await expect(settings.getByRole('switch', { name: 'Assign issues automatically' })).toBeChecked();
 	await expect(team).toHaveText('Software development team');
 	await expect(limit).toHaveValue('3');
+	await expect(rework).toHaveValue('3');
+	await expect(rework).toHaveAccessibleDescription(/Choose 0–10 rounds. Set to 0 to turn off automatic rework\./);
+	await expect(settings.getByRole('button', { name: 'About rework rounds' })).toBeVisible();
 	await expect(settings.getByRole('switch', { name: 'Independent code review' })).toBeChecked();
 	await expect(merge).toBeChecked();
 	await expect(confirmation).toBeChecked();
@@ -822,6 +827,11 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	await sync.press('Space');
 	await expect(initial).toBeEnabled();
 	await expect(initial).toHaveText('Every 15 minutes');
+	await rework.fill('11');
+	await rework.press('Enter');
+	await expect(settings.getByText('Enter a whole number from 0 to 10.')).toBeVisible();
+	await rework.fill('0');
+	await rework.press('Enter');
 	await limit.fill('33');
 	await limit.press('Enter');
 	await expect(settings.getByText('Enter a whole number from 1 to 32.')).toBeVisible();
@@ -838,17 +848,21 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	try {
 		await expect.poll(async () => (await linked.client.request(APP_SERVER_METHODS['symphony/read'], {})).issueSettings).toMatchObject({
 			autoSync: true, intervalMinutes: 15, autoFetchLabels: false, maxConcurrentAgents: 2, teamId: null,
-			independentReview: true, mergeAfterTests: false, confirmBeforeMerge: true
+			independentReview: true, maxReworkRounds: 0, mergeAfterTests: false, confirmBeforeMerge: true
 		});
 	} finally { await linked.close(); }
 	const search = navigation.getByRole('searchbox', { name: 'Search settings' });
+	await search.fill('@id:sessions.symphony.maxReworkRounds');
+	await expect(rework).toBeVisible();
+	await expect(rework).toHaveValue('0');
+	await expect(merge).toHaveCount(0);
+	await expect(limit).toHaveCount(0);
 	await search.fill('@id:sessions.symphony.autoFetchLabels');
 	await expect(labels).toBeVisible();
 	await expect(labels).not.toBeChecked();
 	await expect(sync).toHaveCount(0);
 	await search.clear();
 	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
-	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Release tools');
 	await name.press('Enter');
 	const monitor = page.locator('.ash-symphony-monitor');
@@ -869,32 +883,11 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	await expect(labels).not.toBeChecked();
 	await expect(category).toHaveAttribute('aria-current', 'page');
 	await expect(limit).toHaveValue('2');
+	await expect(rework).toHaveValue('0');
 	await expect(merge).not.toBeChecked();
-	const path = join(testWorkspace.directory, 'release.md');
-	await writeFile(path, '---\ntracker:\n  kind: local\n---\nCheck {{ issue.title }}');
-	await settings.getByRole('button', { name: 'Add workflow file to Release tools' }).click();
-	const add = page.getByRole('dialog', { name: 'Add workflow file' });
-	await add.getByRole('textbox', { name: 'Markdown file' }).fill(path);
-	await add.getByRole('button', { name: 'Add and activate' }).click();
-	await expect(add).toHaveCount(0);
-	const configure = settings.getByRole('button', { name: /Configure .*release\.md in Release tools/ });
-	await expect(configure).toBeVisible();
-	const node = await settings.locator('[data-settings-tree-item-id*=".workflow."]').getAttribute('data-settings-tree-item-id');
-	expect(node).toBeTruthy();
-	await search.fill('@id:' + node);
-	await expect(configure).toBeVisible();
-	await expect(initial).toHaveCount(0);
-	await search.clear();
-	await navigation.getByRole('button', { name: 'General', exact: true }).click();
-	await category.click();
-	await expect(initial).toHaveText('Every 15 minutes');
-	await configure.click();
-	const workflow = page.getByRole('dialog', { name: 'Workflow settings' });
-	await workflow.getByRole('combobox', { name: 'Dispatch', exact: true }).click();
-	await page.getByRole('option', { name: 'Dispatch paused' }).click();
-	await workflow.getByRole('button', { name: 'Save changes' }).click();
-	await expect(workflow).toHaveCount(0);
-	await expect(settings.getByText(/^Dispatch paused · /)).toBeVisible();
+	await expect(settings.getByText('Release tools', { exact: true })).toHaveCount(0);
+	await expect(settings.getByText('Markdown workflows')).toHaveCount(0);
+	await expect(settings.getByRole('button', { name: /Add workflow file/ })).toHaveCount(0);
 	await settings.screenshot({ path: test.info().outputPath('symphony-settings.png') });
 	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
 	await monitor.getByRole('button', { name: 'New issue', exact: true }).click();
@@ -902,7 +895,7 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	const picker = issue.getByRole('combobox', { name: 'Workflow' });
 	await expect(picker).toHaveText('Project maintenance');
 	await picker.click();
-	await expect(page.getByRole('option', { name: /release\.md/ })).toHaveAttribute('aria-disabled', 'true');
+	await expect(page.getByRole('option')).toHaveText(['Project maintenance', 'Feature development']);
 	await page.getByRole('option', { name: 'Project maintenance' }).click();
 	await expect(issue).toContainText('Dispatch starts implementation.');
 	await picker.click();
@@ -914,12 +907,9 @@ test('Symphony settings apply issue rules before project creation and manage pro
 	await page.keyboard.press('ControlOrMeta+,');
 	await category.click();
 	await expect(initial).toHaveText('Every 15 minutes');
-	await settings.getByRole('button', { name: /Open .*release\.md/ }).click();
-	await expect(settings).toHaveCount(0);
-	await expect(page.getByRole('tab', { name: /release\.md/ })).toBeVisible();
 });
 
-test('Symphony keeps development behind plan approval and runs a selected project workflow', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
+test('Symphony keeps feature development behind plan approval', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace, symphonyModel }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
@@ -949,32 +939,6 @@ test('Symphony keeps development behind plan approval and runs a selected projec
 	await expect(details).toContainText('Run finished', { timeout: 30_000 });
 	await details.getByRole('button', { name: 'Complete', exact: true }).click();
 	await expect(monitor.getByRole('list', { name: 'Done' })).toContainText('Plan export');
-	const path = join(testWorkspace.directory, 'checks.md');
-	await writeFile(path, '---\ntracker:\n  kind: local\n---\nReview fixture {{ issue.title }}');
-	await page.keyboard.press('ControlOrMeta+,');
-	const preferences = page.locator('.ash-sessions-settings');
-	const navigation = sessionsSettingsNavigation(preferences);
-	await navigation.getByRole('button', { name: 'Symphony', exact: true }).click();
-	await preferences.getByRole('button', { name: 'Add workflow file to Products' }).click();
-	const add = page.getByRole('dialog', { name: 'Add workflow file' });
-	await add.getByRole('textbox', { name: 'Markdown file' }).fill(path);
-	await add.getByRole('button', { name: 'Add and activate' }).click();
-	await expect(add).toHaveCount(0);
-	await navigation.getByRole('button', { name: 'Return to App', exact: true }).click();
-	await newIssue.click();
-	await dialog.getByRole('textbox', { name: 'Issue title' }).fill('Export button');
-	await dialog.getByRole('combobox', { name: 'Workflow' }).click();
-	await page.getByRole('option', { name: /checks\.md/ }).click();
-	await dialog.getByRole('button', { name: 'Create and dispatch' }).click();
-	await expect(details).toContainText('Review fixture Export button', { timeout: 30_000 });
-	await expect(details).toContainText('checks.md');
-	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
-	try {
-		const snapshot = await connection.client.request(APP_SERVER_METHODS['symphony/read'], {});
-		const workflow = snapshot.workflows.find(item => item.path.endsWith('checks.md'))!;
-		expect(workflow.builtin).toBe(false);
-		expect(snapshot.conversations.find(item => item.title === 'Export button')).toMatchObject({ workflowId: workflow.id, projectId: workflow.projectId });
-	} finally { await connection.close(); }
 });
 
 test('Symphony keeps saved repository labels editable when automatic fetching is off', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
@@ -1015,14 +979,10 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 	const secondary = join(testWorkspace.directory, 'second-project');
 	await mkdir(primary);
 	await mkdir(secondary);
-	const standalone = join(testWorkspace.directory, 'STANDALONE.md');
-	const localWorkflow = '---\ntracker:\n  kind: local\n---\n{{ issue.description }}\n';
-	await writeFile(standalone, localWorkflow);
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
-		const snapshot = await connection.client.request(APP_SERVER_METHODS['symphony/configure'], { commandId: 'standalone-workflow', path: standalone });
 		await connection.client.request(APP_SERVER_METHODS['symphony/submit'], {
-			commandId: 'standalone-task', workflowId: snapshot.workflows[0]!.id, title: 'Standalone task', prompt: '', mode: 'backlog',
+			commandId: 'standalone-task', directory: testWorkspace.directory, title: 'Standalone task', prompt: '', mode: 'backlog',
 		});
 	} finally { await connection.close(); }
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
@@ -1124,9 +1084,9 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 		const snapshot = await linked.client.request(APP_SERVER_METHODS['symphony/read'], {});
 		const github = snapshot.workflows.filter(source => source.tracker === 'github');
 		expect(github).toHaveLength(1);
-		expect(github[0]).toMatchObject({ builtin: true, repository: 'ash-fixture/delivery', requiredLabels: [], autoDispatch: true, customAutomation: false });
+		expect(github[0]).toMatchObject({ repository: 'ash-fixture/delivery', requiredLabels: [], autoDispatch: true, customAutomation: false });
 		const task = snapshot.conversations.find(item => item.title === 'First project task')!;
-		expect(snapshot.workflows.find(source => source.id === task.workflowId)).toMatchObject({ builtin: true, tracker: 'local' });
+		expect(snapshot.workflows.find(source => source.id === task.workflowId)).toMatchObject({ tracker: 'local' });
 		await addProjectFolder(linked.client, 'first-project', testWorkspace.directory);
 	} finally { await linked.close(); }
 	await expect(standaloneTask).toBeVisible();
@@ -1140,12 +1100,21 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 	const preferences = page.locator('.ash-sessions-settings');
 	await sessionsSettingsNavigation(preferences).getByRole('button', { name: 'Symphony', exact: true }).click();
 	const configure = preferences.getByRole('button', { name: 'Configure ash-fixture/delivery in first-project' });
+	await expect(configure).toBeVisible();
+	await expect(preferences.getByText('second-project', { exact: true })).toHaveCount(0);
+	const node = await preferences.locator('[data-settings-tree-item-id*=".workflow."]').getAttribute('data-settings-tree-item-id');
+	expect(node).toBeTruthy();
+	const search = sessionsSettingsNavigation(preferences).getByRole('searchbox', { name: 'Search settings' });
+	await search.fill('@id:' + node);
+	await expect(configure).toBeVisible();
+	await expect(preferences.getByRole('combobox', { name: 'Sync interval' })).toHaveCount(0);
+	await search.clear();
 	await configure.click();
-	const settings = page.getByRole('dialog', { name: 'Workflow settings' });
+	const settings = page.getByRole('dialog', { name: 'Repository settings' });
 	await expect(settings.getByRole('combobox', { name: 'Sync and dispatch' })).toHaveText('Use Symphony settings');
 	await settings.getByRole('combobox', { name: 'Sync and dispatch' }).click();
 	await page.getByRole('option', { name: 'Customize for this source' }).click();
-	await expect(settings.getByRole('combobox', { name: 'After sync' })).toHaveText('Dispatch automatically');
+	await expect(settings.getByRole('combobox', { name: 'After sync' })).toHaveText('Assign issues automatically');
 	await settings.getByRole('combobox', { name: 'After sync' }).click();
 	await page.getByRole('option', { name: 'Keep in To do' }).click();
 	await settings.getByRole('button', { name: 'Save changes' }).click();
@@ -1159,11 +1128,7 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 });
 
 test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves cumulative conversation totals', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
-	const workflow = join(testWorkspace.directory, 'WORKFLOW.md');
-	const workspaceRoot = join(testWorkspace.directory, 'symphony-workspaces');
-	const hookLog = join(testWorkspace.directory, 'symphony-hooks.log');
-	const quotedLog = `'${hookLog.replaceAll("'", "'\\''")}'`;
-	await writeFile(workflow, `---\ntracker:\n  kind: local\nworkspace:\n  root: ${JSON.stringify(workspaceRoot)}\nagent:\n  max_concurrent_agents: 2\nhooks:\n  after_create: printf 'after_create\\n' >> ${quotedLog}\n  before_run: printf 'before_run\\n' >> ${quotedLog}\n  after_run: printf 'after_run\\n' >> ${quotedLog}\n  before_remove: printf 'before_remove\\n' >> ${quotedLog}\n---\n{{ issue.description }}\n`);
+	await writeFile(join(testWorkspace.directory, 'WORKFLOW.md'), 'This file must not control Symphony.');
 	let page = await workbench.openAgentsWindow(target.kind, 'code');
 	await page.locator('[data-action-id="sessions.activity.more"] button').click();
 	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
@@ -1174,13 +1139,11 @@ test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves c
 	await name.fill('Concurrent workflows');
 	await name.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Concurrent workflows', exact: true })).toBeVisible();
-	// Exercise existing file-backed jobs through the scheduler without restoring file import in the board.
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
 		await addProjectFolder(connection.client, 'Concurrent workflows', testWorkspace.directory);
-		const snapshot = await connection.client.request(APP_SERVER_METHODS['symphony/configure'], { commandId: 'configure-hooks', path: workflow });
 		const submit = async (title: string, prompt: string) => {
-			await connection.client.request(APP_SERVER_METHODS['symphony/submit'], { commandId: prompt, workflowId: snapshot.workflows[0]!.id, title, prompt });
+			await connection.client.request(APP_SERVER_METHODS['symphony/submit'], { commandId: prompt, directory: testWorkspace.directory, title, prompt });
 			await board().getByRole('button', { name: new RegExp(title) }).click();
 		};
 		await submit('Slow task', 'symphony-slow');
@@ -1224,18 +1187,14 @@ test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves c
 		await expect(page.locator('.ash-symphony-monitor')).toContainText('30 tokens');
 		expect(symphonyModel.requests.length).toBe(calls);
 		await expect(page.getByRole('button', { name: /Open dashboard|Open in VS Code|View changes|Commit/ })).toHaveCount(0);
-		const beforeCleanup = await readdir(workspaceRoot);
+		expect(symphonyModel.requests.every(text => !text.includes('This file must not control Symphony.'))).toBe(true);
 		await submit('Cleanup task', 'symphony-cleanup');
 		await expect.poll(() => symphonyModel.held.length).toBe(2);
-		await expect.poll(async () => (await readdir(workspaceRoot)).length).toBe(beforeCleanup.length + 1);
 		await page.locator('.ash-symphony-monitor').getByRole('button', { name: 'Complete', exact: true }).click();
 		await expect(board().getByRole('list', { name: 'Done', exact: true }).getByRole('button', { name: /Cleanup task/ })).toBeVisible();
-		await expect.poll(() => readdir(workspaceRoot)).toEqual(beforeCleanup);
-		const events = (await readFile(hookLog, 'utf8')).trim().split('\n');
-		expect(events.filter(event => event === 'after_create')).toHaveLength(3);
-		expect(events.filter(event => event === 'before_run')).toHaveLength(5);
-		expect(events.filter(event => event === 'after_run')).toHaveLength(5);
-		expect(events.filter(event => event === 'before_remove')).toHaveLength(1);
+		const snapshot = await connection.client.request(APP_SERVER_METHODS['symphony/read'], {});
+		expect(snapshot.workflows).toHaveLength(1);
+		expect(snapshot.workflows[0]).toMatchObject({ tracker: 'local', planFirst: false });
 	} finally { await connection.close(); }
 });
 
@@ -1340,9 +1299,44 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	const labels = execution.getByRole('switch', { name: '自动拉取标签' });
 	await expect(labels).toBeChecked();
 	await expect(execution.getByText('选择要拉取的 Issue 时，自动获取仓库的全部标签。')).toBeVisible();
-	await expect(execution.getByRole('switch', { name: '自动派发' })).toBeChecked();
+	await expect(execution.getByRole('switch', { name: '自动指派 Issue' })).toBeChecked();
+	await expect(execution.getByText('将待处理的 Issue 自动指派给智能体。')).toBeVisible();
 	await expect(execution.getByRole('combobox', { name: '执行团队' })).toHaveText('软件开发团队');
 	await expect(execution.getByRole('spinbutton', { name: '最大并发任务' })).toHaveValue('3');
+	const rework = execution.getByRole('spinbutton', { name: '最大返工轮数' });
+	await expect(rework).toHaveValue('3');
+	const reworkHelp = execution.getByRole('button', { name: '关于返工轮数', exact: true });
+	const range = '可设置 0 到 10 轮。\n设为 0 可关闭自动返工。';
+	const tooltip = page.getByRole('tooltip').filter({ hasText: range });
+	await expect(execution.getByText(range, { exact: true })).toBeHidden();
+	await expect(rework).toHaveAccessibleDescription(/可设置 0 到 10 轮。\s+设为 0 可关闭自动返工。/);
+	await execution.getByRole('switch', { name: '合并前人工确认' }).scrollIntoViewIfNeeded();
+	await reworkHelp.hover();
+	await expect(tooltip).toBeVisible();
+	await expect(reworkHelp).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	const description = execution.getByText('每个 Issue 因审查意见或检查失败而自动返工的上限。', { exact: true });
+	await expect(reworkHelp).toHaveCSS('color', await description.evaluate(element => getComputedStyle(element).color));
+	expect(await tooltip.innerText()).toBe(range);
+	const helpBounds = (await reworkHelp.boundingBox())!;
+	const tooltipBounds = (await tooltip.boundingBox())!;
+	const inputBounds = (await rework.boundingBox())!;
+	const inputGap = inputBounds.x - (helpBounds.x + helpBounds.width);
+	expect(inputGap).toBeGreaterThanOrEqual(0);
+	expect(inputGap).toBeLessThanOrEqual(8);
+	expect(Math.abs(tooltipBounds.x + tooltipBounds.width / 2 - (helpBounds.x + helpBounds.width / 2))).toBeLessThanOrEqual(1);
+	expect(Math.abs(helpBounds.y + helpBounds.height / 2 - (inputBounds.y + inputBounds.height / 2))).toBeLessThanOrEqual(1);
+	await execution.screenshot({ path: test.info().outputPath('symphony-rework-help-zh-cn.png') });
+	await rework.hover();
+	await expect(tooltip).toBeHidden();
+	await rework.focus();
+	await page.keyboard.press('Shift+Tab');
+	await expect(reworkHelp).toBeFocused();
+	await expect(tooltip).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(tooltip).toBeHidden();
+	await expect(reworkHelp).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(rework).toBeFocused();
 	for (const label of ['独立代码审查', '测试通过后允许合并', '合并前人工确认']) {
 		await expect(execution.getByRole('switch', { name: label })).toBeChecked();
 	}
@@ -1350,7 +1344,9 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await sessionsSettingsNavigation(execution).getByRole('button', { name: '工作树', exact: true }).click();
 	await execution.screenshot({ path: test.info().outputPath('worktrees-settings-zh-cn.png') });
 	await sessionsSettingsNavigation(execution).getByRole('button', { name: '交响曲', exact: true }).click();
-	await expect(execution.getByRole('button', { name: '为 交响曲示例 添加工作流文件' })).toBeVisible();
+	await expect(execution.getByRole('switch', { name: '自动指派 Issue' })).toBeVisible();
+	await expect(execution.getByText('交响曲示例', { exact: true })).toHaveCount(0);
+	await expect(execution.getByRole('button', { name: /添加工作流文件/ })).toHaveCount(0);
 	await sessionsSettingsNavigation(execution).getByRole('button', { name: '环境', exact: true }).click();
 	const approval = execution.getByRole('combobox', { name: '默认审批模式' });
 	await expect(approval).toBeVisible(); await approval.focus(); await page.keyboard.press('Alt+F1');

@@ -2,7 +2,6 @@ use super::RpcError;
 use super::decode;
 use super::result;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
-use ash_app_server_protocol::protocol::symphony::SymphonyConfigureParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyControlParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyEnableParams;
 use ash_app_server_protocol::protocol::symphony::SymphonyIssueSettingsUpdateParams;
@@ -92,22 +91,6 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         })
     }
 
-    pub(super) fn symphony_configure(
-        &self,
-        connection: &super::ConnectionState,
-        params: &Value,
-    ) -> Result<Value, RpcError> {
-        let params: SymphonyConfigureParams = decode(params)?;
-        self.projects
-            .validate_dispatch_owner(connection, params.project_id.as_ref())?;
-        let workflow = ash_symphony::Workflow::load(Path::new(&params.path)).map_err(error)?;
-        self.symphony_store()?
-            .configure(&params.command_id, params.project_id.as_ref(), workflow)
-            .map_err(error)?;
-        self.updates.publish_symphony_changed();
-        self.symphony_read()
-    }
-
     pub(super) fn symphony_submit(
         &self,
         connection: &super::ConnectionState,
@@ -117,38 +100,19 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
         self.projects
             .validate_dispatch_owner(connection, params.project_id.as_ref())?;
         let store = self.symphony_store()?;
-        let mode = params.mode.unwrap_or_default();
-        let id = match (&params.workflow_id, &params.directory, params.template) {
-            (Some(workflow_id), None, None) => store.submit(
+        let id = store
+            .submit(
                 &params.command_id,
                 params.project_id.as_ref(),
-                workflow_id,
+                Path::new(&params.directory),
+                params
+                    .template
+                    .unwrap_or(ash_protocol::SymphonyTemplate::Maintenance),
                 &params.title,
                 &params.prompt,
-                mode,
-            ),
-            (None, Some(directory), None) => store.submit_builtin(
-                &params.command_id,
-                params.project_id.as_ref(),
-                Path::new(directory),
-                &params.title,
-                &params.prompt,
-                mode,
-            ),
-            (None, Some(directory), Some(template)) => store.submit_template(
-                &params.command_id,
-                params.project_id.as_ref(),
-                Path::new(directory),
-                template,
-                &params.title,
-                &params.prompt,
-                mode,
-            ),
-            _ => Err(ash_symphony::Error::Invalid(
-                "select a workflow or a task directory".into(),
-            )),
-        }
-        .map_err(error)?;
+                params.mode.unwrap_or_default(),
+            )
+            .map_err(error)?;
         self.updates.publish_symphony_changed();
         let (job, stage) = store.board_job(&id).map_err(error)?;
         result(&self.symphony_conversation(&job, stage, None))
@@ -193,26 +157,17 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
     ) -> Result<Value, RpcError> {
         let params: SymphonyEnableParams = decode(params)?;
         let store = self.symphony_store()?;
-        match (&params.project_id, &params.automation) {
-            (Some(project), options) => {
-                self.projects
-                    .validate_dispatch_owner(connection, Some(project))?;
-                store.configure_automation(
-                    &params.command_id,
-                    project,
-                    &params.workflow_id,
-                    params.enabled,
-                    options.as_ref(),
-                )
-            }
-            (None, None) => {
-                store.set_enabled(&params.command_id, &params.workflow_id, params.enabled)
-            }
-            _ => Err(ash_symphony::Error::Invalid(
-                "automation requires its project".into(),
-            )),
-        }
-        .map_err(error)?;
+        self.projects
+            .validate_dispatch_owner(connection, Some(&params.project_id))?;
+        store
+            .configure_automation(
+                &params.command_id,
+                &params.project_id,
+                &params.workflow_id,
+                params.enabled,
+                params.automation.as_ref(),
+            )
+            .map_err(error)?;
         self.updates.publish_symphony_changed();
         Ok(Value::Null)
     }

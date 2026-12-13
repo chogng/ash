@@ -7,8 +7,6 @@ use ash_protocol::SymphonyTemplate;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -159,19 +157,14 @@ pub struct Hooks {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Workflow {
     pub id: String,
-    pub path: String,
     pub directory: String,
-    #[serde(default)]
-    pub(crate) builtin: bool,
     pub tracker: Tracker,
     #[serde(default)]
     pub(crate) auto_dispatch: bool,
     #[serde(default)]
     pub(crate) periodic: bool,
     #[serde(default)]
-    pub plan_first: bool,
-    #[serde(default)]
-    pub run_once: bool,
+    pub(crate) plan_first: bool,
     #[serde(default)]
     pub(crate) max_retries: Option<u32>,
     pub active_states: Vec<String>,
@@ -190,6 +183,7 @@ pub struct Workflow {
     pub hooks: Hooks,
     pub prompt: String,
     pub digest: String,
+    /// Set only for workflows that create and clean up their own issue directories.
     #[serde(default)]
     pub workspace_root: Option<String>,
     #[serde(default)]
@@ -272,6 +266,33 @@ struct Definition {
 #[serde(default)]
 struct Workspace {
     root: Option<String>,
+    isolation: Option<Isolation>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Isolation {
+    Worktree,
+    Directory,
+}
+
+impl Workspace {
+    fn resolve(self, directory: &Path, github: bool) -> Result<Option<String>, Error> {
+        match (self.isolation, self.root) {
+            (Some(Isolation::Worktree), Some(_)) => Err(Error::Invalid(
+                "workspace.root cannot be used with workspace.isolation: worktree".into(),
+            )),
+            (Some(Isolation::Worktree), None) => Ok(None),
+            (_, Some(root)) => resolve_root(&root, directory).map(Some),
+            (None, None) if !github => Ok(None),
+            _ => Ok(Some(
+                std::env::temp_dir()
+                    .join("symphony_workspaces")
+                    .to_string_lossy()
+                    .into_owned(),
+            )),
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -308,8 +329,6 @@ impl Default for Polling {
 #[derive(Deserialize)]
 #[serde(default)]
 struct Agent {
-    plan_first: bool,
-    run_once: bool,
     max_retries: Option<u32>,
     max_concurrent_agents: u32,
     max_concurrent_agents_by_state: BTreeMap<String, u32>,
@@ -320,8 +339,6 @@ struct Agent {
 impl Default for Agent {
     fn default() -> Self {
         Self {
-            plan_first: false,
-            run_once: false,
             max_retries: None,
             max_concurrent_agents: 10,
             max_concurrent_agents_by_state: BTreeMap::new(),
@@ -339,20 +356,6 @@ pub fn identity(value: &str) -> String {
 }
 
 impl Workflow {
-    pub fn load(path: &Path) -> Result<Self, Error> {
-        if !path.is_absolute() {
-            return Err(Error::Invalid("select an absolute WORKFLOW.md path".into()));
-        }
-        let path = path
-            .canonicalize()
-            .map_err(|_| Error::Invalid("workflow file is unavailable".into()))?;
-        let source = read_source(&path)?;
-        let directory = path
-            .parent()
-            .ok_or_else(|| Error::Invalid("workflow file has no parent directory".into()))?;
-        Self::parse(&source, &path, directory, false)
-    }
-
     pub(crate) fn builtin_local(
         directory: &Path,
         template: SymphonyTemplate,
@@ -366,55 +369,35 @@ impl Workflow {
         if !directory.is_dir() {
             return Err(Error::Invalid("task directory is not a directory".into()));
         }
-        let source = match template {
-            SymphonyTemplate::Maintenance => include_str!("../workflows/maintenance.md"),
-            SymphonyTemplate::Development => include_str!("../workflows/development.md"),
-        };
-        let mut workflow = Self::parse(source, &directory, &directory, true)?;
-        workflow.prompt.push_str("\n\n");
-        workflow
-            .prompt
-            .push_str(include_str!("../workflows/review.md"));
-        if template == SymphonyTemplate::Development {
-            workflow.id = identity(&format!("builtin-development:{}", workflow.directory));
-        }
-        Ok(workflow)
+        Self::from_template(&directory, template)
+    }
+
+    pub(crate) fn from_template(
+        directory: &Path,
+        template: SymphonyTemplate,
+    ) -> Result<Self, Error> {
+        Self::parse(include_str!("../WORKFLOW.md"), directory, template)
     }
 
     pub(crate) fn builtin_github(directory: &Path, repository: &str) -> Result<Self, Error> {
+        Self::builtin_local(directory, SymphonyTemplate::Maintenance)?.with_repository(repository)
+    }
+
+    pub(crate) fn with_repository(mut self, repository: &str) -> Result<Self, Error> {
         let repo = repository.to_ascii_lowercase();
-        let mut workflow = Self::builtin_local(directory, SymphonyTemplate::Maintenance)?;
-        workflow.id = identity(&format!("builtin-github:{repo}:{}", workflow.directory));
-        workflow.tracker = Tracker::github(repo)?;
-        workflow.active_states = vec!["open".into()];
-        Ok(workflow)
-    }
-
-    /// Built-in pulls have a source checkout but no clone hook. Use the normal
-    /// isolated Thread worktree unless the workflow manages its own directory.
-    pub fn uses_issue_workspace(&self) -> bool {
-        self.workspace_root.is_some() || (!self.builtin && !matches!(self.tracker, Tracker::Local))
-    }
-
-    /// File workflows need the full tracker snapshot to reconcile work that no
-    /// longer matches a dispatch label. Built-in pulls select labels at the source.
-    pub fn pull_labels(&self) -> &[String] {
-        if self.builtin {
-            &self.required_labels
-        } else {
-            &[]
-        }
+        self.id = identity(&format!("builtin-github:{repo}:{}", self.directory));
+        self.tracker = Tracker::github(repo)?;
+        self.active_states = vec!["open".into()];
+        Ok(self)
     }
 
     pub(crate) fn automation(&self) -> Option<SymphonyAutomation> {
-        (self.builtin && matches!(self.tracker, Tracker::Github { .. })).then(|| {
-            SymphonyAutomation {
-                interval_minutes: self
-                    .periodic
-                    .then_some((self.poll_interval_ms / 60_000) as u32),
-                auto_dispatch: self.auto_dispatch,
-                max_concurrent_agents: self.max_concurrent_agents,
-            }
+        matches!(self.tracker, Tracker::Github { .. }).then(|| SymphonyAutomation {
+            interval_minutes: self
+                .periodic
+                .then_some((self.poll_interval_ms / 60_000) as u32),
+            auto_dispatch: self.auto_dispatch,
+            max_concurrent_agents: self.max_concurrent_agents,
         })
     }
 
@@ -461,7 +444,11 @@ impl Workflow {
         Ok(())
     }
 
-    fn parse(source: &str, path: &Path, directory: &Path, builtin: bool) -> Result<Self, Error> {
+    pub(crate) fn parse(
+        source: &str,
+        directory: &Path,
+        template: SymphonyTemplate,
+    ) -> Result<Self, Error> {
         let normalized = source.replace("\r\n", "\n");
         let (yaml, prompt) = frontmatter(&normalized);
         let definition: Definition = if yaml.trim().is_empty() {
@@ -506,27 +493,26 @@ impl Workflow {
                 "hook timeout or state concurrency limit is invalid".into(),
             ));
         }
-        let prompt = if prompt.trim().is_empty() {
-            "Work on {{ issue.identifier }}: {{ issue.title }}\n{{ issue.description }}".into()
-        } else {
-            prompt.trim().to_owned()
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err(Error::Invalid("workflow instructions are empty".into()));
+        }
+        let path = directory.to_string_lossy().into_owned();
+        // The selected issue type owns the approval gate, even when the instructions change.
+        let (id, plan_first) = match template {
+            SymphonyTemplate::Maintenance => (identity(&format!("builtin-local:{path}")), false),
+            SymphonyTemplate::Development => {
+                (identity(&format!("builtin-development:{path}")), true)
+            }
         };
-        let path = path.to_string_lossy().into_owned();
         let github = matches!(tracker, Tracker::Github { .. });
         Ok(Self {
-            id: if builtin {
-                identity(&format!("builtin-local:{path}"))
-            } else {
-                identity(&path)
-            },
-            directory: directory.to_string_lossy().into_owned(),
-            path,
-            builtin,
+            id,
+            directory: path,
             tracker,
             auto_dispatch: options.auto_dispatch,
-            periodic: github && !builtin,
-            plan_first: agent.plan_first,
-            run_once: agent.run_once,
+            periodic: github,
+            plan_first,
             max_retries: agent.max_retries,
             active_states: if options.active_states.is_empty() {
                 if github {
@@ -562,13 +548,9 @@ impl Workflow {
             stall_timeout_ms: u64::try_from(definition.codex.stall_timeout_ms).unwrap_or(0),
             approval_mode: agent.approval_mode,
             hooks: definition.hooks,
-            prompt,
+            prompt: prompt.to_owned(),
             digest: identity(source),
-            workspace_root: definition
-                .workspace
-                .root
-                .map(|root| resolve_root(&root, directory))
-                .transpose()?,
+            workspace_root: definition.workspace.resolve(directory, github)?,
             codex: definition.codex,
         })
     }
@@ -601,15 +583,25 @@ impl Workflow {
         !issue.local && contains(&self.review_states, &issue.state)
     }
 
-    pub fn render(&self, issue: &Issue, attempt: Option<u32>) -> Result<String, Error> {
-        self.render_stage(issue, attempt, false, &SymphonyIssueSettings::default())
+    #[cfg(test)]
+    pub(crate) fn render(&self, issue: &Issue, attempt: Option<u32>) -> Result<String, Error> {
+        self.render_stage(
+            issue,
+            attempt,
+            1,
+            false,
+            None,
+            &SymphonyIssueSettings::default(),
+        )
     }
 
     pub(crate) fn render_stage(
         &self,
         issue: &Issue,
         attempt: Option<u32>,
+        turn: u32,
         planning: bool,
+        feedback: Option<&str>,
         settings: &SymphonyIssueSettings,
     ) -> Result<String, Error> {
         let template = liquid::ParserBuilder::with_stdlib()
@@ -626,12 +618,18 @@ impl Workflow {
                 .map(|(id, state)| serde_json::json!({"id": id, "state": state}))
                 .collect::<Vec<_>>(),
         )?;
-        let mut context = serde_json::json!({"issue":issue,"attempt":attempt,"planning":planning});
-        if self.builtin {
-            context["independent_review"] = settings.independent_review.into();
-            context["merge_after_tests"] = settings.merge_after_tests.into();
-            context["confirm_before_merge"] = settings.confirm_before_merge.into();
-        }
+        let context = serde_json::json!({
+            "issue": issue,
+            "attempt": attempt,
+            "turn": turn,
+            "max_turns": self.max_turns,
+            "plan_first": self.plan_first,
+            "planning": planning,
+            "feedback": feedback,
+            "independent_review": settings.independent_review,
+            "merge_after_tests": settings.merge_after_tests,
+            "confirm_before_merge": settings.confirm_before_merge,
+        });
         let globals = liquid::to_object(&context)
             .map_err(|_| Error::Invalid("workflow template context is invalid".into()))?;
         template
@@ -683,26 +681,6 @@ fn contains(values: &[String], value: &str) -> bool {
     values
         .iter()
         .any(|entry| entry.trim().eq_ignore_ascii_case(value.trim()))
-}
-
-fn read_source(path: &Path) -> Result<String, Error> {
-    let file =
-        File::open(path).map_err(|_| Error::Invalid("workflow file is unavailable".into()))?;
-    if !file
-        .metadata()
-        .map_err(|_| Error::Invalid("workflow metadata is unavailable".into()))?
-        .is_file()
-    {
-        return Err(Error::Invalid("workflow must be a regular file".into()));
-    }
-    let mut source = String::new();
-    file.take(262_145)
-        .read_to_string(&mut source)
-        .map_err(|_| Error::Invalid("workflow must be UTF-8".into()))?;
-    if source.len() > 262_144 {
-        return Err(Error::Invalid("workflow exceeds 256 KiB".into()));
-    }
-    Ok(source)
 }
 
 fn frontmatter(source: &str) -> (&str, &str) {

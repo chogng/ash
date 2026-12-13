@@ -318,6 +318,11 @@
 	);
 }
 
+.ash-sessions-settings-page
+	.ash-configuration-setting:has(> .ash-settings-field-with-help) {
+	column-gap: var(--ash-spacing-size40);
+}
+
 .ash-sessions-settings-page .ash-settings-configured-marker {
 	display: none;
 }

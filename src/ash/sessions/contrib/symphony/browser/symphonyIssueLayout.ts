@@ -3,7 +3,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { SymphonyConversation, SymphonyDisplayOptions, SymphonyGrouping, SymphonyOrdering, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
-import { issueColumn, pathName, type SymphonyProject } from './symphonyService.js';
+import { issueColumn, type SymphonyProject } from './symphonyService.js';
 
 export interface SymphonyIssueView {
 	readonly scope: 'active' | 'backlog' | 'all';
@@ -33,7 +33,6 @@ const stages = [
 const collator = safeIntl.Collator(getNLSLanguage(), { numeric: true, sensitivity: 'base' });
 
 export function workflowLabel(workflow: SymphonyWorkflow): string {
-	if (!workflow.builtin) return pathName(workflow.path);
 	return workflow.planFirst ? localize('symphony.development', 'Feature development') : localize('symphony.maintenance', 'Project maintenance');
 }
 

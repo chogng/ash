@@ -249,6 +249,14 @@ fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
                 .unwrap(),
             PullRequestFollowUp::Closed
         );
+        let feedback = runtime
+            .block_on(client.pull_request_feedback(&repo, 7))
+            .unwrap();
+        if approved {
+            assert_eq!(feedback, PullRequestFollowUp::Waiting);
+        } else {
+            assert!(matches!(feedback, PullRequestFollowUp::Failed { .. }));
+        }
         let outcome = runtime
             .block_on(client.agent_merge_follow_up(&repo, 7, "team/repo", "topic", "main"))
             .unwrap();

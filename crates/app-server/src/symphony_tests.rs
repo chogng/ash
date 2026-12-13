@@ -4,7 +4,6 @@ use ash_async_utils::CancellationSource;
 use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonyTaskStatus;
 use ash_symphony::Store;
-use ash_symphony::Workflow;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,6 +58,21 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
         update(6, "autoDispatch", json!(false)),
     );
     assert!(paused.get("error").is_none(), "{paused}");
+    let saved = call(
+        &server,
+        &mut second,
+        update(9, "maxReworkRounds", json!(10)),
+    );
+    assert!(saved.get("error").is_none(), "{saved}");
+    assert!(
+        call(
+            &server,
+            &mut first,
+            update(10, "maxReworkRounds", json!(11))
+        )
+        .get("error")
+        .is_some()
+    );
     let read = call(
         &server,
         &mut first,
@@ -70,6 +84,7 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
     assert_eq!(settings["intervalMinutes"], 15);
     assert_eq!(settings["autoDispatch"], false);
     assert_eq!(settings["maxConcurrentAgents"], 3);
+    assert_eq!(settings["maxReworkRounds"], 10);
     assert_eq!(settings["teamId"], "team:builtin:software-development");
     assert_eq!(read["result"]["workflows"], json!([]));
 }
@@ -98,7 +113,7 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
     );
     let source = &read["result"]["workflows"][0];
     assert_eq!(source["repository"], "owner/repo");
-    assert_eq!(source["builtin"], true);
+    assert_eq!(source["tracker"], "github");
     assert_eq!(source["requiredLabels"], json!(["enhancement"]));
     let again = call(
         &server,
@@ -118,13 +133,7 @@ fn symphony_pull_accepts_one_source_and_shares_the_builtin_tracker() {
 fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let root = tempfile::tempdir().unwrap();
     let profile = tempfile::tempdir().unwrap();
-    let path = root.path().join("WORKFLOW.md");
-    std::fs::write(
-        &path,
-        "---\ntracker:\n  kind: local\n---\n{{ issue.description }}",
-    )
-    .unwrap();
-    let workflow = Workflow::load(&path).unwrap();
+    std::fs::write(root.path().join("WORKFLOW.md"), "External instructions").unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
     let server = super::directory_test_server(profile.path(), root.path())
         .with_symphony_store(Arc::clone(&store));
@@ -132,16 +141,16 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
     let mut second = server.connection();
     super::initialize_directory_test_connection(&server, &mut first);
     super::initialize_directory_test_connection(&server, &mut second);
-    let configured = call(
+    let external = call(
         &server,
         &mut first,
-        json!({"jsonrpc":"2.0","id":2,"method":"symphony/configure","params":{"commandId":"configure","path":path}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"symphony/submit","params":{"commandId":"external","workflowId":"external","title":"Hello","prompt":"Say hello"}}),
     );
-    assert!(configured.get("error").is_none(), "{configured}");
+    assert!(external.get("error").is_some());
     let submitted = call(
         &server,
         &mut first,
-        json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","workflowId":workflow.id,"title":"Hello","prompt":"Say hello"}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"symphony/submit","params":{"commandId":"submit","directory":root.path(),"title":"Hello","prompt":"Say hello"}}),
     );
     assert!(submitted.get("error").is_none(), "{submitted}");
     let created = submitted["result"]["createdAtMs"].as_u64().unwrap();
@@ -201,7 +210,9 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
             .is_none()
     );
     assert_eq!(messages["result"]["messages"][0]["role"], "user");
-    assert_eq!(messages["result"]["messages"][0]["text"], "Say hello");
+    let prompt = messages["result"]["messages"][0]["text"].as_str().unwrap();
+    assert!(prompt.contains("Say hello"));
+    assert!(!prompt.contains("External instructions"));
     let board = call(
         &server,
         &mut second,
@@ -257,18 +268,13 @@ fn symphony_rpc_is_profile_shared_and_retry_uses_one_conversation_and_turn() {
 #[test]
 fn paused_reservation_never_starts_a_thread() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("WORKFLOW.md");
-    std::fs::write(&path, "{{ issue.title }}").unwrap();
-    let workflow = Workflow::load(&path).unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
-    store
-        .configure("configure", None, workflow.clone())
-        .unwrap();
     let id = store
         .submit(
             "submit",
             None,
-            &workflow.id,
+            root.path(),
+            ash_protocol::SymphonyTemplate::Maintenance,
             "Never start",
             "",
             ash_protocol::SymphonySubmitMode::Queue,

@@ -76,6 +76,7 @@ pub struct SymphonyIssueSettings {
     pub team_id: Option<crate::TeamId>,
     pub max_concurrent_agents: u32,
     pub independent_review: bool,
+    pub max_rework_rounds: u32,
     pub merge_after_tests: bool,
     pub confirm_before_merge: bool,
 }
@@ -90,6 +91,7 @@ impl Default for SymphonyIssueSettings {
             team_id: Some(crate::TeamId::new("team:builtin:software-development").unwrap()),
             max_concurrent_agents: 3,
             independent_review: true,
+            max_rework_rounds: 3,
             merge_after_tests: true,
             confirm_before_merge: true,
         }
@@ -112,6 +114,7 @@ pub enum SymphonyIssueSettingChange {
     TeamId(Option<crate::TeamId>),
     MaxConcurrentAgents(u32),
     IndependentReview(bool),
+    MaxReworkRounds(u32),
     MergeAfterTests(bool),
     ConfirmBeforeMerge(bool),
 }
@@ -129,10 +132,7 @@ pub struct SymphonyWorkflow {
     pub custom_automation: bool,
     pub required_labels: Vec<String>,
     pub id: String,
-    pub path: String,
     pub directory: String,
-    #[serde(default)]
-    pub builtin: bool,
     pub tracker: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

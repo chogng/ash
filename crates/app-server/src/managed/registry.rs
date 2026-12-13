@@ -782,6 +782,16 @@ impl ash_symphony::Executor for ProfileAppServerRegistry {
         Ok(issues)
     }
 
+    fn review(
+        &self,
+        job: &ash_symphony::Job,
+        workflow: &ash_symphony::Workflow,
+        cancellation: &ash_async_utils::CancellationToken,
+    ) -> Result<ash_symphony::Review, String> {
+        self.server_for(self.local_options(Path::new(&workflow.directory)))?
+            .review_symphony(job, workflow, cancellation)
+    }
+
     fn advance(
         &self,
         job: &ash_symphony::Job,

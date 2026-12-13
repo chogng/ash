@@ -284,7 +284,6 @@ use crate::protocol::session::SessionCatalogPageParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionListParams;
 #[cfg(any(test, feature = "export"))]
-use crate::protocol::symphony::SymphonyConfigureParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::symphony::SymphonyControlParams;
 #[cfg(any(test, feature = "export"))]
@@ -4121,7 +4120,6 @@ client_methods! {
     },
 
     SymphonyRead => "symphony/read" { params: EmptyParams, response: SymphonySnapshot, serialization: None, },
-    SymphonyConfigure => "symphony/configure" { params: SymphonyConfigureParams, response: SymphonySnapshot, serialization: None, },
     SymphonySubmit => "symphony/submit" { params: SymphonySubmitParams, response: SymphonyConversation, serialization: None, },
     SymphonyControl => "symphony/control" { params: SymphonyControlParams, response: (), serialization: None, },
     SymphonyIssueSettingsUpdate => "symphony/issueSettings/update" { params: SymphonyIssueSettingsUpdateParams, response: (), serialization: GlobalExclusive, },
@@ -8165,7 +8163,6 @@ typescript_bindings! {
     ProjectStatusDto,
     ProjectScopeDto,
     UnixMillis,
-    SymphonyConfigureParams,
     ash_protocol::SymphonyDisplayOptions,
     ash_protocol::SymphonyDisplayProperty,
     ash_protocol::SymphonyGrouping,

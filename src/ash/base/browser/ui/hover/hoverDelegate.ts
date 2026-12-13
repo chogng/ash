@@ -8,6 +8,8 @@ import { CancellationToken } from '../../../common/cancellation.js';
 export interface HoverDelegateSetupOptions {
 	readonly target: HTMLElement;
 	readonly content: HoverContent;
+	/** Explicit delay in milliseconds or a delay policy resolved by the host. */
+	readonly delay?: number | 'standard' | 'reduced' | 'instant';
 	readonly groupId?: string;
 	readonly persistence?: HoverPersistence;
 	readonly anchorAlignment?: AnchorAlignment;

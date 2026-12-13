@@ -1,20 +1,31 @@
 use crate::Error;
 use crate::Issue;
+use crate::Job;
 use crate::Observation;
 use crate::Store;
 use crate::Workflow;
-use crate::store::WorkflowReload;
 use ash_protocol::SymphonyBoardStage;
 use ash_protocol::SymphonyControl;
 use ash_protocol::SymphonyIssueSettingChange as Change;
 use ash_protocol::SymphonySubmitMode;
 use ash_protocol::SymphonyTaskStatus;
+use ash_protocol::SymphonyTemplate;
 use std::collections::BTreeMap;
 
 fn workflow(root: &tempfile::TempDir, options: &str) -> Workflow {
-    let path = root.path().join("WORKFLOW.md");
-    std::fs::write(&path, format!("---\n{options}\n---\n{{{{ issue.identifier }}}}: {{{{ issue.title }}}} (attempt {{{{ attempt }}}})")).unwrap();
-    Workflow::load(&path).unwrap()
+    let source = format!(
+        "---\n{options}\n---\n{{{{ issue.identifier }}}}: {{{{ issue.title }}}} (attempt {{{{ attempt }}}})"
+    );
+    Workflow::parse(&source, root.path(), SymphonyTemplate::Maintenance).unwrap()
+}
+
+fn seed(store: &Store, workflow: &Workflow) {
+    store
+        .mutate(|state| {
+            state.issue_settings.max_concurrent_agents = workflow.max_concurrent_agents;
+            super::save_workflow(state, workflow.clone())
+        })
+        .unwrap();
 }
 
 fn issue(id: &str, state: &str, priority: i64) -> Issue {
@@ -78,10 +89,11 @@ fn status_clock_survives_restart_and_worker_progress_while_in_the_same_column() 
     let path = root.path().join("store.db");
     let store = Store::open(&path).unwrap();
     let id = store
-        .submit_builtin(
+        .submit(
             "task",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Review",
             "",
             SymphonySubmitMode::Queue,
@@ -124,48 +136,38 @@ fn status_clock_survives_restart_and_worker_progress_while_in_the_same_column() 
 #[test]
 fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     let root = tempfile::tempdir().unwrap();
-    let configured = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo",
-    );
-    let github_file = root.path().join("CURRENT.md");
-    std::fs::write(
-        &github_file,
-        "---\ntracker:\n  kind: github\n  provider:\n    repo: owner/current\n---\n",
-    )
-    .unwrap();
-    let github = Workflow::load(&github_file).unwrap();
+    let configured = Workflow::builtin_github(root.path(), "owner/repo").unwrap();
+    let github = Workflow::builtin_github(root.path(), "owner/current").unwrap();
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
-    store
-        .configure("previous", None, configured.clone())
-        .unwrap();
+    seed(&store, &configured);
     let old_job = store
-        .submit(
+        .submit_task(
             "old",
             None,
-            &configured.id,
+            configured.clone(),
             "Previous issue",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
-    store.configure("current", None, github.clone()).unwrap();
+    seed(&store, &github);
     let github_job = store
-        .submit(
+        .submit_task(
             "github",
             None,
-            &github.id,
+            github.clone(),
             "GitHub issue",
             "",
             SymphonySubmitMode::Backlog,
         )
         .unwrap();
     let local_job = store
-        .submit_builtin(
+        .submit(
             "local",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Local issue",
             "",
             SymphonySubmitMode::Backlog,
@@ -215,7 +217,6 @@ fn v1_upgrade_removes_unsupported_records_and_keeps_supported_issues() {
     assert!(state["workflows"].get(&configured.id).is_none());
     assert!(state["jobs"].get(&old_job).is_none());
     assert!(state["commands"].get("old").is_none());
-    assert!(state["commands"].get("previous").is_none());
     assert!(state["commands"].get("github").is_some());
 }
 
@@ -226,10 +227,11 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     let store = Store::open(&db).unwrap();
     assert!(
         store
-            .submit_builtin(
+            .submit(
                 "invalid",
                 None,
                 root.path(),
+                SymphonyTemplate::Maintenance,
                 "",
                 "",
                 SymphonySubmitMode::Backlog
@@ -238,17 +240,17 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     );
     assert!(store.board().unwrap().workflows.is_empty());
     let id = store
-        .submit_builtin(
+        .submit(
             "first",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Review",
             "Check the report",
             SymphonySubmitMode::Backlog,
         )
         .unwrap();
     let builtin = store.board().unwrap().workflows.pop().unwrap();
-    assert!(builtin.builtin);
     assert_eq!(
         builtin.directory,
         root.path().canonicalize().unwrap().to_string_lossy()
@@ -256,19 +258,17 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
     assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Todo);
     assert!(!root.path().join("WORKFLOW.md").exists());
 
-    let custom = workflow(&root, "tracker:\n  kind: local");
-    store.configure("configure", None, custom.clone()).unwrap();
-    assert_ne!(builtin.id, custom.id);
-    store.set_enabled("pause", &builtin.id, false).unwrap();
+    std::fs::write(root.path().join("WORKFLOW.md"), "unrelated file").unwrap();
     drop(store);
 
     let store = Store::open(&db).unwrap();
     assert_eq!(
         store
-            .submit_builtin(
+            .submit(
                 "first",
                 None,
                 root.path(),
+                SymphonyTemplate::Maintenance,
                 "Review",
                 "Check the report",
                 SymphonySubmitMode::Backlog
@@ -277,25 +277,21 @@ fn builtin_workflow_creates_tasks_without_a_file_and_preserves_dispatch_state() 
         id
     );
     store
-        .submit_builtin(
+        .submit(
             "second",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Next",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
     let workflows = store.board().unwrap().workflows;
-    assert_eq!(workflows.len(), 2);
-    assert!(
-        !workflows
-            .iter()
-            .find(|workflow| workflow.builtin)
-            .unwrap()
-            .enabled
-    );
-    assert!(store.reserve(1).unwrap().is_empty());
+    assert_eq!(workflows.len(), 1);
+    assert_eq!(workflows[0].id, builtin.id);
+    assert_eq!(store.reserve(1).unwrap().len(), 1);
+    assert_eq!(store.job(&id).unwrap().status, SymphonyTaskStatus::Paused);
 }
 
 #[test]
@@ -304,12 +300,12 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
     let plan = workflow(&root, "tracker:\n  kind: local");
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     let id = store
-        .submit(
+        .submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "Review delivery",
             "",
             SymphonySubmitMode::Backlog,
@@ -321,10 +317,10 @@ fn backlog_waits_for_dispatch_and_a_finished_run_waits_for_acceptance() {
     assert!(store.reserve(0).unwrap().is_empty());
     assert_eq!(store.board_job(&id).unwrap().1, SymphonyBoardStage::Todo);
     assert!(matches!(
-        store.submit(
+        store.submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "Review delivery",
             "",
             SymphonySubmitMode::Queue
@@ -387,7 +383,7 @@ fn repository_pull_is_manual_durable_and_does_not_create_a_workflow_file() {
     let board = store.board().unwrap();
     assert_eq!(board.workflows.len(), 1);
     let source = &board.workflows[0];
-    assert!(source.builtin && source.pull_requested && !source.auto_dispatch);
+    assert!(source.pull_requested && !source.auto_dispatch);
     assert_eq!(source.repository.as_deref(), Some("owner/repo"));
     let workflow = store.workflow(&source.id).unwrap();
     let issues = vec![issue("owner/repo#1", "open", 1)];
@@ -428,33 +424,34 @@ fn issue_ownership_survives_reopen_and_shared_workflow_directories() {
     let db = root.path().join("catalog.db");
     let first = ash_protocol::SymphonyProjectId::new("first").unwrap();
     let second = ash_protocol::SymphonyProjectId::new("second").unwrap();
-    let tracker = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo]",
-    );
     let store = Store::open(&db).unwrap();
     store
-        .configure("import", Some(&first), tracker.clone())
+        .request_repository_pull(root.path(), "owner/repo", Some(&first), vec![])
+        .unwrap();
+    let tracker = store
+        .workflow(&store.board().unwrap().workflows[0].id)
         .unwrap();
     assert!(matches!(
-        store.configure("import", Some(&second), tracker.clone()),
+        store.request_repository_pull(root.path(), "owner/repo", Some(&second), vec![]),
         Err(Error::Conflict)
     ));
     let local = store
-        .submit_builtin(
+        .submit(
             "local",
             Some(&second),
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Shared",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
     assert!(matches!(
-        store.submit_builtin(
+        store.submit(
             "local",
             Some(&first),
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Shared",
             "",
             SymphonySubmitMode::Queue
@@ -463,18 +460,15 @@ fn issue_ownership_survives_reopen_and_shared_workflow_directories() {
     ));
     drop(store);
     let store = Store::open(&db).unwrap();
-    let original = issue("A", "Todo", 1);
+    let original = issue("A", "open", 1);
     store.ingest(&tracker, vec![original.clone()], 10).unwrap();
     store
-        .configure("reimport", Some(&second), tracker.clone())
-        .unwrap();
-    store
-        .ingest(&tracker, vec![original, issue("B", "Todo", 1)], 20)
+        .ingest(&tracker, vec![original, issue("B", "open", 1)], 20)
         .unwrap();
     let jobs = store.jobs().unwrap();
     assert_eq!(jobs.len(), 3);
     for job in jobs {
-        let expected = if job.issue.id == "A" { &first } else { &second };
+        let expected = if job.issue.local { &second } else { &first };
         assert_eq!(job.project_id.as_ref(), Some(expected));
     }
     assert_eq!(store.job(&local).unwrap().project_id, Some(second));
@@ -483,32 +477,33 @@ fn issue_ownership_survives_reopen_and_shared_workflow_directories() {
 #[test]
 fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses() {
     let root = tempfile::tempdir().unwrap();
-    let manual = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]",
-    );
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
-    store.configure("configure", None, manual.clone()).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
     store
-        .set_enabled("pause-workflow", &manual.id, false)
+        .update_issue_settings("manual", Change::AutoDispatch(false))
         .unwrap();
-    assert!(!store.work_due(100, WorkflowReload::Deferred).unwrap());
-    assert!(store.work_due(100, WorkflowReload::Due).unwrap());
-    store.request_pull(&manual.id, None, None).unwrap();
-    assert!(store.work_due(100, WorkflowReload::Deferred).unwrap());
+    store
+        .request_repository_pull(root.path(), "owner/repo", Some(&owner), vec![])
+        .unwrap();
+    let id = store.board().unwrap().workflows[0].id.clone();
+    store
+        .configure_automation("pause-workflow", &owner, &id, false, None)
+        .unwrap();
+    let manual = store.workflow(&id).unwrap();
+    assert!(store.work_due(100).unwrap());
     assert!(store.needs_host().unwrap());
     assert!(store.board().unwrap().workflows[0].pull_requested);
     drop(store);
 
     let store = Store::open(&db).unwrap();
-    let issues = vec![issue("MANUAL", "Todo", 1), issue("AUTO", "Todo", 2)];
+    let issues = vec![issue("MANUAL", "open", 1), issue("AUTO", "open", 2)];
     store.ingest(&manual, issues.clone(), 1000).unwrap();
     assert!(!store.board().unwrap().workflows[0].pull_requested);
     assert_eq!(store.jobs().unwrap().len(), 2);
     assert!(!store.needs_host().unwrap());
     store
-        .set_enabled("start-workflow", &manual.id, true)
+        .configure_automation("start-workflow", &owner, &id, true, None)
         .unwrap();
     assert!(store.reserve(1001).unwrap().is_empty());
     let manual_job = store
@@ -533,11 +528,10 @@ fn pulled_issues_wait_for_dispatch_and_auto_dispatch_preserves_explicit_pauses()
         .observe(&stopping, observation(SymphonyTaskStatus::Paused), 1003)
         .unwrap();
 
-    let automatic = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]\n  auto_dispatch: true",
-    );
-    store.reload(&manual, Ok(automatic.clone())).unwrap();
+    store
+        .update_issue_settings("auto", Change::AutoDispatch(true))
+        .unwrap();
+    let automatic = store.workflow(&id).unwrap();
     store.ingest(&automatic, issues, 1004).unwrap();
     let picked = store.reserve(1005).unwrap();
     assert_eq!(picked.len(), 1);
@@ -556,7 +550,7 @@ fn tracker_review_terminal_and_missing_issues_have_distinct_board_stages() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]\n  review_states: [Validation]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(&plan, vec![issue("ONE", "Todo", 1)], 0)
         .unwrap();
@@ -594,12 +588,12 @@ fn concurrent_open_preserves_existing_v1_symphony_state() {
         let plan = workflow(&directory, "agent:\n  max_concurrent_agents: 1");
         let job = legacy.then(|| {
             let store = Store::open(&path).unwrap();
-            store.configure("configure", None, plan.clone()).unwrap();
+            seed(&store, &plan);
             let id = store
-                .submit(
+                .submit_task(
                     "submit",
                     None,
-                    &plan.id,
+                    plan.clone(),
                     "saved",
                     "verify",
                     SymphonySubmitMode::Queue,
@@ -635,12 +629,12 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
     let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     let id = store
-        .submit(
+        .submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "First",
             "Instructions",
             SymphonySubmitMode::Queue,
@@ -648,10 +642,10 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
         .unwrap();
     assert_eq!(
         store
-            .submit(
+            .submit_task(
                 "submit",
                 None,
-                &plan.id,
+                plan.clone(),
                 "First",
                 "Instructions",
                 SymphonySubmitMode::Queue
@@ -660,10 +654,10 @@ fn reservations_survive_reopen_and_controls_win_over_old_observations() {
         id
     );
     assert!(matches!(
-        store.submit(
+        store.submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "Changed",
             "Instructions",
             SymphonySubmitMode::Queue
@@ -709,7 +703,7 @@ fn concurrency_state_limits_priority_and_blockers_are_enforced_before_io() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_concurrent_agents: 2\n  max_concurrent_agents_by_state:\n    Todo: 1",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     let mut blocked = issue("BLOCKED", "Todo", 0);
     blocked
         .blocked_by
@@ -756,7 +750,7 @@ fn failed_poll_does_not_retire_jobs_but_full_snapshot_reconciles_removals() {
         "tracker:\n  kind: github\n  auto_dispatch: true\n  provider:\n    repo: owner/repo",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(&plan, vec![issue("1", "open", 1)], 1000)
         .unwrap();
@@ -783,50 +777,48 @@ fn failed_poll_does_not_retire_jobs_but_full_snapshot_reconciles_removals() {
 }
 
 #[test]
-fn bad_reload_blocks_new_dispatch_without_changing_an_accepted_attempt() {
+fn reopening_refreshes_managed_instructions_only_for_future_attempts() {
     let root = tempfile::tempdir().unwrap();
-    let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
-    let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    let db = root.path().join("state.db");
+    let store = Store::open(&db).unwrap();
     store
-        .submit(
-            "first",
-            None,
-            &plan.id,
-            "First",
-            "",
-            SymphonySubmitMode::Queue,
-        )
+        .update_issue_settings("limit", Change::MaxConcurrentAgents(1))
+        .unwrap();
+    for title in ["First", "Second"] {
+        store
+            .submit(
+                title,
+                None,
+                root.path(),
+                SymphonyTemplate::Maintenance,
+                title,
+                "",
+                SymphonySubmitMode::Queue,
+            )
+            .unwrap();
+    }
+    store
+        .mutate(|state| {
+            state.workflows.values_mut().next().unwrap().workflow.prompt =
+                "Previous template".into();
+            Ok(())
+        })
         .unwrap();
     let first = store.reserve(1000).unwrap().remove(0);
-    store
-        .submit(
-            "second",
-            None,
-            &plan.id,
-            "Second",
-            "",
-            SymphonySubmitMode::Queue,
-        )
-        .unwrap();
-    store
-        .reload(&plan, Err(Error::Invalid("bad YAML".into())))
-        .unwrap();
+    assert_eq!(
+        first.invocation.as_ref().unwrap().prompt,
+        "Previous template"
+    );
+    drop(store);
+    std::fs::write(root.path().join("WORKFLOW.md"), "External instructions").unwrap();
+    let store = Store::open(&db).unwrap();
+    assert_eq!(store.job(&first.id).unwrap(), first);
+    assert!(store.reserve(1500).unwrap().is_empty());
     store
         .observe(&first, observation(SymphonyTaskStatus::Completed), 2000)
         .unwrap();
-    assert!(store.reserve(2000).unwrap().is_empty());
-    assert!(
-        store.board().unwrap().workflows[0]
-            .error
-            .as_ref()
-            .unwrap()
-            .contains("bad YAML")
-    );
-    let revised = workflow(&root, "agent:\n  max_concurrent_agents: 2");
-    store.reload(&plan, Ok(revised)).unwrap();
-    assert_eq!(store.reserve(3000).unwrap().len(), 1);
-    assert!(first.invocation.unwrap().prompt.contains("attempt "));
+    let next = store.reserve(3000).unwrap().remove(0);
+    assert!(next.invocation.unwrap().prompt.starts_with("Maintain ASH-"));
 }
 
 #[test]
@@ -837,23 +829,23 @@ fn invalid_template_in_one_workflow_does_not_starve_another() {
     let other = tempfile::tempdir().unwrap();
     let good = workflow(&other, "");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("bad", None, bad.clone()).unwrap();
-    store.configure("good", None, good.clone()).unwrap();
+    seed(&store, &bad);
+    seed(&store, &good);
     store
-        .submit(
+        .submit_task(
             "bad-job",
             None,
-            &bad.id,
+            bad.clone(),
             "Bad",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
     store
-        .submit(
+        .submit_task(
             "good-job",
             None,
-            &good.id,
+            good.clone(),
             "Good",
             "",
             SymphonySubmitMode::Queue,
@@ -873,20 +865,20 @@ fn invalid_template_in_one_workflow_does_not_starve_another() {
 }
 
 #[test]
-fn continuation_batches_keep_the_thread_and_failure_backoff_resets_after_success() {
+fn stale_observations_cannot_restart_an_issue_waiting_for_review() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(
         &root,
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_turns: 2",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(&plan, vec![issue("1", "In Progress", 1)], 0)
         .unwrap();
     let first = store.reserve(0).unwrap().remove(0);
     store
-        .observe(&first, observation(SymphonyTaskStatus::Completed), 1)
+        .observe(&first, observation(SymphonyTaskStatus::Pending), 1)
         .unwrap();
     let second = store.reserve(1001).unwrap().remove(0);
     assert_eq!((second.attempt, second.turn_number), (1, 2));
@@ -897,12 +889,11 @@ fn continuation_batches_keep_the_thread_and_failure_backoff_resets_after_success
     store
         .observe(&second, observation(SymphonyTaskStatus::Completed), 1002)
         .unwrap();
-    let next = store.reserve(2002).unwrap().remove(0);
-    assert_eq!((next.attempt, next.turn_number), (2, 1));
-    store
-        .observe(&next, observation(SymphonyTaskStatus::Retrying), 2003)
-        .unwrap();
-    assert_eq!(store.job(&first.id).unwrap().retry_at, 22003);
+    assert!(store.reserve(u64::MAX).unwrap().is_empty());
+    assert_eq!(
+        store.board_job(&first.id).unwrap().1,
+        SymphonyBoardStage::InReview
+    );
 }
 
 #[test]
@@ -911,6 +902,14 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         started: std::sync::mpsc::Sender<&'static str>,
     }
     impl crate::Executor for Waiting {
+        fn review(
+            &self,
+            _: &Job,
+            _: &Workflow,
+            _: &ash_async_utils::CancellationToken,
+        ) -> Result<crate::Review, String> {
+            Ok(crate::Review::Detached)
+        }
         fn poll(
             &self,
             _: &Workflow,
@@ -951,12 +950,12 @@ fn shutdown_cancels_and_joins_tracker_and_execution_io() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  active_states: [Todo, In Progress]",
     );
     let store = std::sync::Arc::new(Store::open(&root.path().join("state.db")).unwrap());
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
-        .submit(
+        .submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "Shutdown",
             "",
             SymphonySubmitMode::Queue,
@@ -984,12 +983,12 @@ fn progress_timeout_resets_on_core_events_and_excludes_interactive_waits() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "codex:\n  stall_timeout_ms: 1000");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
-        .submit(
+        .submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "Progress",
             "",
             SymphonySubmitMode::Queue,
@@ -1010,22 +1009,22 @@ fn idempotency_fingerprints_distinguish_delimiters_inside_user_text() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
-        .submit(
+        .submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "a:b",
             "c",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
     assert!(matches!(
-        store.submit(
+        store.submit_task(
             "submit",
             None,
-            &plan.id,
+            plan.clone(),
             "a",
             "b:c",
             SymphonySubmitMode::Queue
@@ -1037,9 +1036,21 @@ fn idempotency_fingerprints_distinguish_delimiters_inside_user_text() {
 #[test]
 fn github_workflow_renders_first_and_follow_up_attempts() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("WORKFLOW.md");
-    std::fs::write(&path, "---\ntracker:\n  kind: github\n  provider:\n    repo: owner/repo\nworkspace:\n  root: ~/code/symphony-workspaces\nhooks:\n  before_remove: echo workspace.before_remove\ncodex:\n  command: codex app-server -c model=gpt-5.5\n---\nReview {{ issue.identifier }}\n{% if attempt %}Follow-up attempt #{{ attempt }}{% endif %}").unwrap();
-    let plan = Workflow::load(&path).unwrap();
+    let source = r#"---
+tracker:
+  kind: github
+  provider:
+    repo: owner/repo
+workspace:
+  root: ~/code/symphony-workspaces
+hooks:
+  before_remove: echo workspace.before_remove
+codex:
+  command: codex app-server -c model=gpt-5.5
+---
+Review {{ issue.identifier }}
+{% if attempt %}Follow-up attempt #{{ attempt }}{% endif %}"#;
+    let plan = Workflow::parse(source, root.path(), SymphonyTemplate::Maintenance).unwrap();
     assert!(
         plan.hooks
             .before_remove
@@ -1107,7 +1118,7 @@ fn dispatch_normalizes_states_and_priorities_and_rejects_terminal_or_unroutable_
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, Done]\nagent:\n  max_concurrent_agents: 3\n  max_concurrent_agents_by_state:\n    ' TODO ': 1",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     let mut unknown_priority = issue("ZERO", "Todo", 0);
     unknown_priority.created_at = String::new();
     let mut unroutable = issue("UNROUTABLE", "Todo", 1);
@@ -1131,20 +1142,19 @@ fn dispatch_normalizes_states_and_priorities_and_rejects_terminal_or_unroutable_
 }
 
 #[test]
-fn continuation_uses_guidance_and_failure_after_clean_exit_uses_twenty_second_backoff() {
+fn continuation_uses_guidance_and_failure_restarts_with_retry_context() {
     let root = tempfile::tempdir().unwrap();
-    let plan = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_turns: 2",
-    );
+    let mut plan = Workflow::builtin_github(root.path(), "owner/repo").unwrap();
+    plan.auto_dispatch = true;
+    plan.max_turns = 2;
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
-        .ingest(&plan, vec![issue("ONE", "In Progress", 1)], 0)
+        .ingest(&plan, vec![issue("ONE", "open", 1)], 0)
         .unwrap();
     let first = store.reserve(0).unwrap().remove(0);
     store
-        .observe(&first, observation(SymphonyTaskStatus::Completed), 1)
+        .observe(&first, observation(SymphonyTaskStatus::Pending), 1)
         .unwrap();
     let second = store.reserve(1).unwrap().remove(0);
     assert!(
@@ -1164,10 +1174,10 @@ fn continuation_uses_guidance_and_failure_after_clean_exit_uses_twenty_second_ba
             .contains("Issue ONE")
     );
     store
-        .observe(&second, observation(SymphonyTaskStatus::Completed), 2)
+        .observe(&second, observation(SymphonyTaskStatus::Retrying), 2)
         .unwrap();
-    assert!(store.reserve(1001).unwrap().is_empty());
-    let next = store.reserve(1002).unwrap().remove(0);
+    assert!(store.reserve(10001).unwrap().is_empty());
+    let next = store.reserve(10002).unwrap().remove(0);
     assert!(
         next.invocation
             .as_ref()
@@ -1176,9 +1186,9 @@ fn continuation_uses_guidance_and_failure_after_clean_exit_uses_twenty_second_ba
             .contains("attempt 1")
     );
     store
-        .observe(&next, observation(SymphonyTaskStatus::Retrying), 1003)
+        .observe(&next, observation(SymphonyTaskStatus::Retrying), 10003)
         .unwrap();
-    assert_eq!(store.job(&next.id).unwrap().retry_at, 21003);
+    assert_eq!(store.job(&next.id).unwrap().retry_at, 30003);
 }
 
 #[test]
@@ -1189,7 +1199,7 @@ fn id_refresh_stops_a_terminal_issue_without_retiring_other_claims() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(
             &plan,
@@ -1214,12 +1224,12 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
     let root = tempfile::tempdir().unwrap();
     let plan = workflow(&root, "agent:\n  max_concurrent_agents: 1");
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     let retry_id = store
-        .submit(
+        .submit_task(
             "first",
             None,
-            &plan.id,
+            plan.clone(),
             "First",
             "",
             SymphonySubmitMode::Queue,
@@ -1230,10 +1240,10 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
         .observe(&first, observation(SymphonyTaskStatus::Retrying), 1)
         .unwrap();
     store
-        .submit(
+        .submit_task(
             "second",
             None,
-            &plan.id,
+            plan.clone(),
             "Second",
             "",
             SymphonySubmitMode::Queue,
@@ -1241,10 +1251,10 @@ fn a_retry_without_a_slot_increments_backoff_but_new_pending_work_does_not() {
         .unwrap();
     let second = store.reserve(2).unwrap().remove(0);
     let pending_id = store
-        .submit(
+        .submit_task(
             "third",
             None,
-            &plan.id,
+            plan.clone(),
             "Third",
             "",
             SymphonySubmitMode::Queue,
@@ -1274,7 +1284,7 @@ fn blockers_discovered_before_dispatch_release_the_claim_without_removing_the_wo
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(&plan, vec![issue("ONE", "Todo", 1)], 0)
         .unwrap();
@@ -1296,7 +1306,7 @@ fn continuation_keeps_its_worker_slot_when_a_higher_priority_issue_arrives() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\n  active_states: [Todo, In Progress]\nagent:\n  max_concurrent_agents: 1\n  max_turns: 2",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store.configure("configure", None, plan.clone()).unwrap();
+    seed(&store, &plan);
     store
         .ingest(&plan, vec![issue("RUNNING", "In Progress", 4)], 0)
         .unwrap();
@@ -1309,7 +1319,7 @@ fn continuation_keeps_its_worker_slot_when_a_higher_priority_issue_arrives() {
         )
         .unwrap();
     store
-        .observe(&first, observation(SymphonyTaskStatus::Completed), 1)
+        .observe(&first, observation(SymphonyTaskStatus::Pending), 1)
         .unwrap();
     store
         .ingest(
@@ -1330,28 +1340,29 @@ fn idle_schedule_tracks_local_and_external_commits_and_retry_deadlines() {
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
     let writer = Store::open(&path).unwrap();
-    assert!(!store.work_due(10, WorkflowReload::Due).unwrap());
+    assert!(!store.work_due(10).unwrap());
     assert!(!store.needs_host().unwrap());
     writer
-        .submit_builtin(
+        .submit(
             "external",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Run",
             "",
             SymphonySubmitMode::Queue,
         )
         .unwrap();
     assert!(store.needs_host().unwrap());
-    assert!(store.work_due(10, WorkflowReload::Deferred).unwrap());
+    assert!(store.work_due(10).unwrap());
     let job = store.reserve(10).unwrap().pop().unwrap();
     store
         .observe(&job, observation(SymphonyTaskStatus::Retrying), 20)
         .unwrap();
     let retry_at = store.job(&job.id).unwrap().retry_at;
     assert!(retry_at > 20);
-    assert!(!store.work_due(retry_at - 1, WorkflowReload::Due).unwrap());
-    assert!(store.work_due(retry_at, WorkflowReload::Deferred).unwrap());
+    assert!(!store.work_due(retry_at - 1).unwrap());
+    assert!(store.work_due(retry_at).unwrap());
 }
 
 #[test]
@@ -1362,9 +1373,7 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
         "tracker:\n  kind: github\n  provider:\n    repo: owner/repo",
     );
     let store = Store::open(&root.path().join("state.db")).unwrap();
-    store
-        .configure("configure", None, workflow.clone())
-        .unwrap();
+    seed(&store, &workflow);
     let initial = store.scheduler_snapshot().unwrap();
     store.ingest(&workflow, vec![], 100).unwrap();
     let polled = store.scheduler_snapshot().unwrap();
@@ -1382,7 +1391,16 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
         .unwrap();
     let failed = store.scheduler_snapshot().unwrap();
     assert!(failed.changed_since(&polled));
-    store.set_enabled("pause", &workflow.id, false).unwrap();
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    store
+        .request_pull(&workflow.id, Some(&owner), None)
+        .unwrap();
+    store
+        .ingest(&store.workflow(&workflow.id).unwrap(), vec![], 300)
+        .unwrap();
+    store
+        .configure_automation("pause", &owner, &workflow.id, false, None)
+        .unwrap();
     let paused = store.scheduler_snapshot().unwrap();
     assert!(paused.changed_since(&failed));
     assert!(!paused.poll_due(&paused.plans[&workflow.id], u64::MAX));
@@ -1390,6 +1408,86 @@ fn scheduler_ignores_poll_timestamps_but_observes_controls_and_errors() {
     let requested = store.scheduler_snapshot().unwrap();
     assert!(requested.changed_since(&paused));
     assert!(requested.poll_due(&requested.plans[&workflow.id], 201));
+}
+
+#[test]
+fn scheduler_pulls_and_dispatches_a_matching_issue_without_a_client() {
+    use ash_async_utils::CancellationToken;
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    struct Repository(mpsc::Sender<crate::Job>);
+    impl crate::Executor for Repository {
+        fn review(
+            &self,
+            _: &Job,
+            _: &Workflow,
+            _: &ash_async_utils::CancellationToken,
+        ) -> Result<crate::Review, String> {
+            Ok(feedback(1))
+        }
+        fn poll(&self, source: &Workflow, _: &CancellationToken) -> Result<Vec<Issue>, String> {
+            assert_eq!(source.required_labels, ["ready"]);
+            let mut ready = issue("owner/repo#1", "open", 1);
+            ready.labels.push("ready".into());
+            Ok(vec![ready, issue("owner/repo#2", "open", 1)])
+        }
+        fn advance(&self, job: &crate::Job, _: &CancellationToken) -> Result<Observation, String> {
+            self.0.send(job.clone()).unwrap();
+            Ok(Observation {
+                session_id: Some(ash_protocol::SessionId::new("session").unwrap()),
+                thread_id: Some(ash_protocol::ThreadId::new("thread").unwrap()),
+                ..observation(SymphonyTaskStatus::Completed)
+            })
+        }
+        fn cleanup(&self, _: &crate::Job, _: &CancellationToken) -> Result<(), String> {
+            panic!("active issues keep their working directory")
+        }
+        fn changed(&self) {}
+        fn report_error(&self, error: &str) {
+            panic!("{error}")
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("schedule.db");
+    let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
+    let initial = Store::open(&path).unwrap();
+    initial
+        .request_repository_pull(
+            root.path(),
+            "owner/repo",
+            Some(&owner),
+            vec!["ready".into()],
+        )
+        .unwrap();
+    // Finish the initial pull so only a scheduled poll can discover the issue.
+    let source = initial.board().unwrap().workflows.remove(0);
+    let workflow = initial.workflow(&source.id).unwrap();
+    initial.ingest(&workflow, vec![], 100).unwrap();
+    assert!(!initial.work_due(101).unwrap());
+    drop(initial);
+
+    let store = Arc::new(Store::open(&path).unwrap());
+    let (sender, receiver) = mpsc::channel();
+    let runtime = crate::Runtime::start(store.clone(), Arc::new(Repository(sender))).unwrap();
+    let job = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    let repair = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(runtime);
+    assert_eq!(repair.id, job.id);
+    assert_eq!(repair.attempt, job.attempt + 1);
+    assert_eq!(repair.rework_key(), Some("revision-1"));
+    assert_eq!(repair.thread_id.unwrap().as_str(), "thread");
+    assert_eq!(job.project_id.as_ref(), Some(&owner));
+    assert_eq!(job.issue.id, "owner/repo#1");
+    assert!(
+        job.invocation
+            .unwrap()
+            .prompt
+            .starts_with("Maintain owner/repo#1")
+    );
+    assert_eq!(store.jobs().unwrap().len(), 1);
 }
 
 #[test]
@@ -1404,6 +1502,14 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
         changed: mpsc::Sender<()>,
     }
     impl crate::Executor for Uncertain {
+        fn review(
+            &self,
+            _: &Job,
+            _: &Workflow,
+            _: &ash_async_utils::CancellationToken,
+        ) -> Result<crate::Review, String> {
+            Ok(crate::Review::Detached)
+        }
         fn poll(&self, _: &Workflow, _: &CancellationToken) -> Result<Vec<Issue>, String> {
             panic!("local jobs do not poll a tracker")
         }
@@ -1425,10 +1531,11 @@ fn runtime_reconciles_an_uncertain_delivery_with_the_same_attempt_after_restart(
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&root.path().join("state.db")).unwrap());
     let id = store
-        .submit_builtin(
+        .submit(
             "submit",
             None,
             root.path(),
+            SymphonyTemplate::Maintenance,
             "Replay",
             "",
             SymphonySubmitMode::Queue,
@@ -1467,11 +1574,11 @@ fn plan_gate_survives_restart_and_only_approves_the_latest_turn_once() {
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
     let id = store
-        .submit_template(
+        .submit(
             "new",
             None,
             root.path(),
-            ash_protocol::SymphonyTemplate::Development,
+            SymphonyTemplate::Development,
             "Export",
             "Support CSV",
             SymphonySubmitMode::Queue,
@@ -1479,14 +1586,12 @@ fn plan_gate_survives_restart_and_only_approves_the_latest_turn_once() {
         .unwrap();
     let planning = store.reserve(1).unwrap().remove(0);
     assert!(planning.planning());
-    assert!(
-        planning
-            .invocation
-            .as_ref()
-            .unwrap()
-            .prompt
-            .contains("Break the work")
-    );
+    let prompt = &planning.invocation.as_ref().unwrap().prompt;
+    assert!(prompt.starts_with("Develop ASH-"));
+    assert!(prompt.contains("Break the work into ordered tasks"));
+    assert!(!prompt.contains("Implement the approved plan"));
+    assert!(!prompt.contains("other than the implementer"));
+    assert!(!prompt.contains("merge"));
     let finish_plan = |turn: &str| Observation {
         turn_id: Some(ash_protocol::TurnId::new(turn).unwrap()),
         ..observation(SymphonyTaskStatus::Completed)
@@ -1516,14 +1621,12 @@ fn plan_gate_survives_restart_and_only_approves_the_latest_turn_once() {
     store.approve_plan("approve", &id, &second).unwrap();
     let implementation = store.reserve(6).unwrap().remove(0);
     assert!(!implementation.planning());
-    assert!(
-        implementation
-            .invocation
-            .as_ref()
-            .unwrap()
-            .prompt
-            .contains("Implement the approved plan")
-    );
+    let prompt = &implementation.invocation.as_ref().unwrap().prompt;
+    assert!(prompt.contains("Implement the approved plan"));
+    assert!(prompt.contains("other than the implementer"));
+    assert!(prompt.contains("explicit human confirmation"));
+    assert!(!prompt.contains("Break the work"));
+    assert!(!prompt.contains("reproduce the problem"));
     store.approve_plan("approve", &id, &second).unwrap();
     assert!(store.reserve(7).unwrap().is_empty());
     store
@@ -1547,16 +1650,17 @@ fn one_workflow_can_plan_local_and_tracker_tasks_and_reject_changed_scope() {
     let root = tempfile::tempdir().unwrap();
     let db = root.path().join("state.db");
     let store = Store::open(&db).unwrap();
-    let source = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/repo\n  auto_dispatch: true\nagent:\n  plan_first: true\n  run_once: true",
-    );
-    store.configure("import", None, source.clone()).unwrap();
+    let mut source = Workflow::builtin_local(root.path(), SymphonyTemplate::Development)
+        .unwrap()
+        .with_repository("owner/repo")
+        .unwrap();
+    source.auto_dispatch = true;
+    seed(&store, &source);
     let local = store
-        .submit(
+        .submit_task(
             "local",
             None,
-            &source.id,
+            source.clone(),
             "Local request",
             "",
             SymphonySubmitMode::Queue,
@@ -1641,8 +1745,8 @@ fn inline_polling_is_independent_from_dispatch_and_drops_stale_responses() {
         Some(&settings)
     );
     assert!(store.needs_host().unwrap());
-    assert!(!store.work_due(300099, WorkflowReload::Deferred).unwrap());
-    assert!(store.work_due(300100, WorkflowReload::Deferred).unwrap());
+    assert!(!store.work_due(300099).unwrap());
+    assert!(store.work_due(300100).unwrap());
     assert!(store.reserve(300100).unwrap().is_empty());
     settings.auto_dispatch = true;
     settings.interval_minutes = None;
@@ -1753,12 +1857,6 @@ fn issue_defaults_apply_before_first_sync_and_keep_explicit_overrides() {
 #[test]
 fn repository_label_changes_are_isolated_and_invalidate_earlier_polls() {
     let root = tempfile::tempdir().unwrap();
-    let mut file = workflow(
-        &root,
-        "tracker:\n  kind: github\n  provider:\n    repo: owner/one",
-    );
-    file.required_labels = vec!["documentation".into()];
-    assert!(file.pull_labels().is_empty());
     let db = root.path().join("issues.db");
     let owner = ash_protocol::SymphonyProjectId::new("project").unwrap();
     let store = Store::open(&db).unwrap();
@@ -1783,7 +1881,7 @@ fn repository_label_changes_are_isolated_and_invalidate_earlier_polls() {
     };
     let id = &source("owner/one").id;
     let before = store.workflow(id).unwrap();
-    assert_eq!(before.pull_labels(), ["documentation"]);
+    assert_eq!(before.required_labels, ["documentation"]);
     for labels in [
         vec![" ".into()],
         vec!["invalid".into(); 33],
@@ -1799,7 +1897,10 @@ fn repository_label_changes_are_isolated_and_invalidate_earlier_polls() {
     store
         .request_pull(id, Some(&owner), Some(vec![localized_label.clone()]))
         .unwrap();
-    assert_eq!(store.workflow(id).unwrap().pull_labels(), [localized_label]);
+    assert_eq!(
+        store.workflow(id).unwrap().required_labels,
+        [localized_label]
+    );
     store
         .request_pull(id, Some(&owner), Some(vec!["backend".into()]))
         .unwrap();
@@ -1867,10 +1968,11 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
         let folder = root.path().join(child);
         std::fs::create_dir(&folder).unwrap();
         store
-            .submit_builtin(
+            .submit(
                 child,
                 None,
                 &folder,
+                SymphonyTemplate::Maintenance,
                 "Fix",
                 "Check",
                 SymphonySubmitMode::Queue,
@@ -1884,6 +1986,9 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     assert_eq!(jobs.len(), 1);
     let first = &jobs[0];
     let original = first.invocation.as_ref().unwrap();
+    assert!(original.prompt.starts_with("Maintain ASH-"));
+    assert!(original.prompt.contains("reproduce the problem"));
+    assert!(!original.prompt.contains("approved plan"));
     assert!(original.prompt.contains("other than the implementer"));
     assert!(
         original
@@ -1912,5 +2017,209 @@ fn local_issues_share_a_limit_and_freeze_the_team_and_review_instructions() {
     let next = reopened.reserve(4).unwrap().remove(0).invocation.unwrap();
     assert!(!next.prompt.contains("other than the implementer"));
     assert!(next.prompt.contains("Leave merging to the user"));
-    assert_eq!(next.issue_settings.unwrap().team_id, None);
+    assert_eq!(next.issue_settings.team_id, None);
+}
+
+#[test]
+fn local_work_only_continues_an_active_plan_step_and_stops_at_the_batch_limit() {
+    use ash_protocol::PlanStepStatus::*;
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    let id = store
+        .submit(
+            "new",
+            None,
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Repair",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let plan = |status| ash_protocol::PlanUpdate {
+        explanation: None,
+        steps: vec![ash_protocol::PlanStep {
+            step: "Check all formats".into(),
+            status,
+        }],
+    };
+    for turn in 1..=3 {
+        let job = store.reserve(10).unwrap().remove(0);
+        assert_eq!(job.turn_number, turn);
+        assert_eq!(job.after_turn(None), SymphonyTaskStatus::Completed);
+        assert_eq!(
+            job.after_turn(Some(&plan(Completed))),
+            SymphonyTaskStatus::Completed
+        );
+        assert_eq!(
+            job.after_turn(Some(&plan(Pending))),
+            SymphonyTaskStatus::Paused
+        );
+        let status = job.after_turn(Some(&plan(InProgress)));
+        if turn < 3 {
+            assert_eq!(status, SymphonyTaskStatus::Pending);
+        } else {
+            assert_eq!(status, SymphonyTaskStatus::Paused);
+        }
+        store.observe(&job, observation(status), 10).unwrap();
+    }
+    assert_eq!(
+        store.board_job(&id).unwrap().1,
+        SymphonyBoardStage::Attention
+    );
+    assert!(store.reserve(u64::MAX).unwrap().is_empty());
+    assert!(!store.needs_host().unwrap());
+}
+
+fn review_job(store: &Store, directory: &std::path::Path) -> Job {
+    let id = store
+        .submit(
+            "new",
+            None,
+            directory,
+            SymphonyTemplate::Maintenance,
+            "Repair",
+            "Check exports",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let first = store.reserve(1).unwrap().remove(0);
+    store
+        .prepared(
+            &first,
+            ash_protocol::SessionId::new("session").unwrap(),
+            ash_protocol::ThreadId::new("thread").unwrap(),
+        )
+        .unwrap();
+    store
+        .observe(&first, observation(SymphonyTaskStatus::Completed), 2)
+        .unwrap();
+    store.job(&id).unwrap()
+}
+
+fn feedback(index: u32) -> crate::Review {
+    crate::Review::Changes {
+        key: format!("revision-{index}"),
+        context: format!("CI failed on {index} {{{{ issue.title }}}}"),
+    }
+}
+
+#[test]
+fn review_feedback_is_durable_bounded_and_reuses_the_original_session() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let mut job = review_job(&store, root.path());
+    store
+        .observe_review(&job, crate::Review::Waiting, 10)
+        .unwrap();
+    assert!(!store.work_due(300009).unwrap());
+    assert!(store.work_due(300010).unwrap());
+    let mut now = 300010;
+    for index in 1..=3 {
+        job = store.job(&job.id).unwrap();
+        store.observe_review(&job, feedback(index), now).unwrap();
+        store.observe_review(&job, feedback(index), now).unwrap();
+        let reopened = Store::open(&path).unwrap();
+        let mut jobs = reopened.reserve(now).unwrap();
+        assert_eq!(jobs.len(), 1);
+        let repair = jobs.remove(0);
+        assert_eq!(repair.session_id, job.session_id);
+        assert_eq!(repair.thread_id, job.thread_id);
+        assert_eq!(repair.turn_number, 1);
+        assert!(reopened.rework_enabled(&repair).unwrap());
+        assert!(
+            repair
+                .invocation
+                .as_ref()
+                .unwrap()
+                .prompt
+                .contains(&format!("CI failed on {index} {{{{ issue.title }}}}"))
+        );
+        reopened
+            .observe(&repair, observation(SymphonyTaskStatus::Completed), now + 1)
+            .unwrap();
+        job = reopened.job(&repair.id).unwrap();
+        assert!(job.rework_key().is_none());
+        reopened
+            .observe_review(&job, feedback(index), now + 2)
+            .unwrap();
+        assert!(reopened.reserve(u64::MAX).unwrap().is_empty());
+        now += 300002;
+    }
+    job = store.job(&job.id).unwrap();
+    store.observe_review(&job, feedback(4), now).unwrap();
+    assert_eq!(
+        store.board_job(&job.id).unwrap().1,
+        SymphonyBoardStage::Attention
+    );
+    assert!(!store.needs_host().unwrap());
+}
+
+#[test]
+fn rework_settings_apply_to_existing_issues_and_survive_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state.db");
+    let store = Store::open(&path).unwrap();
+    let job = review_job(&store, root.path());
+    store
+        .update_issue_settings("disable", Change::MaxReworkRounds(0))
+        .unwrap();
+    store.observe_review(&job, feedback(1), 10).unwrap();
+    assert!(!store.needs_host().unwrap());
+    assert_eq!(
+        store.job(&job.id).unwrap().status,
+        SymphonyTaskStatus::Completed
+    );
+
+    store
+        .update_issue_settings("enable", Change::MaxReworkRounds(1))
+        .unwrap();
+    drop(store);
+    let store = Store::open(&path).unwrap();
+    assert!(store.work_due(11).unwrap());
+    store.observe_review(&job, feedback(1), 11).unwrap();
+    let repair = store.reserve(11).unwrap().remove(0);
+    assert!(store.rework_enabled(&repair).unwrap());
+    store
+        .observe(&repair, observation(SymphonyTaskStatus::Completed), 12)
+        .unwrap();
+    let completed = store.job(&job.id).unwrap();
+    store.observe_review(&completed, feedback(2), 13).unwrap();
+    let paused = store.job(&job.id).unwrap();
+    assert_eq!(paused.status, SymphonyTaskStatus::Paused);
+    assert_eq!(paused.error.as_deref(), Some("symphony.reworkLimit"));
+    assert!(!store.needs_host().unwrap());
+}
+
+#[test]
+fn detached_links_and_operators_win_over_outstanding_review_checks() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    let job = review_job(&store, root.path());
+    store
+        .observe_review(&job, crate::Review::Detached, 10)
+        .unwrap();
+    assert!(!store.needs_host().unwrap());
+    store
+        .refresh_review(job.session_id.as_ref().unwrap())
+        .unwrap();
+    assert!(store.work_due(11).unwrap());
+    store
+        .update_issue_settings("off", Change::AutoDispatch(false))
+        .unwrap();
+    store.observe_review(&job, feedback(1), 11).unwrap();
+    assert!(!store.needs_host().unwrap());
+    store
+        .update_issue_settings("on", Change::AutoDispatch(true))
+        .unwrap();
+    store
+        .control("pause", &job.id, SymphonyControl::Pause)
+        .unwrap();
+    store.observe_review(&job, feedback(2), 12).unwrap();
+    assert!(store.reserve(u64::MAX).unwrap().is_empty());
+    assert_eq!(
+        store.job(&job.id).unwrap().status,
+        SymphonyTaskStatus::Paused
+    );
 }

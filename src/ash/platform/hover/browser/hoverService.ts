@@ -9,7 +9,7 @@ import { observeResize } from '../../../base/browser/observer.js';
 import type { IConfigurationService } from '../../configuration/common/configuration.js';
 import type { IContextMenuService } from '../../contextview/browser/contextView.js';
 import type { IContextViewService } from '../../contextview/browser/contextView.js';
-import { HoverConfiguration, type HoverDelayMode } from '../common/hoverService.js';
+import { HoverConfiguration } from '../common/hoverService.js';
 import { KeyChord, KeyCode, KeyMod } from '../../../base/common/keyCodes.js';
 import { localize, localize2 } from '../../../nls.js';
 import {
@@ -27,8 +27,6 @@ import { ILayoutService } from '../../layout/browser/layoutService.js';
 /** Caller-owned description of one target and its managed Hover content. */
 export interface HoverSetupOptions extends HoverDelegateSetupOptions {
 	readonly anchor?: HTMLElement;
-	/** Explicit delay in milliseconds, or a Workbench delay policy. */
-	readonly delay?: number | HoverDelayMode;
 	readonly setupKeyboardEvents?: boolean;
 	readonly dialogLabel?: string;
 }

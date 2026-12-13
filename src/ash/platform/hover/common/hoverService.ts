@@ -38,9 +38,6 @@ export const HoverConfiguration = Object.freeze({
 	}),
 });
 
-/** Selects the Workbench policy used before an automatic Hover is shown. */
-export type HoverDelayMode = 'standard' | 'reduced' | 'instant';
-
 function parseHoverDelay(value: unknown, key: string): number {
 	if (
 		typeof value !== 'number' ||

@@ -11,6 +11,7 @@ pub use runtime::now;
 pub use store::BoardSnapshot;
 pub use store::Job;
 pub use store::Observation;
+pub use store::Review;
 pub use store::Store;
 pub use workflow::Issue;
 pub use workflow::Tracker;
@@ -31,6 +32,3 @@ pub enum Error {
     #[error("workflow storage lock poisoned")]
     LockPoisoned,
 }
-
-#[cfg(test)]
-mod tests;

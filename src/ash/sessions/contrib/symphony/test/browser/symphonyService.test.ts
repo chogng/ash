@@ -10,10 +10,10 @@ import { computePullRequestIcon } from '../../../../../workbench/common/chatPull
 import { accessibleIssues } from '../../browser/symphonyBoard.js';
 import { defaultDisplay, displayPropertyLabels, readDisplay, sameDisplay } from '../../browser/symphonyDisplay.js';
 import { issueBlocks, layoutIssues } from '../../browser/symphonyIssueLayout.js';
-import { githubRepository, issueColumn, projectIssues, pullSources, SymphonyService } from '../../browser/symphonyService.js';
+import { configurableSources, githubRepository, issueColumn, projectIssues, pullSources, SymphonyService } from '../../browser/symphonyService.js';
 
-const workflow = (id: string, directory: string, builtin = false): SymphonyWorkflow => ({
-	id, directory, planFirst: false, path: builtin ? directory : `${directory}/${id}.md`, builtin, tracker: 'local',
+const workflow = (id: string, directory: string): SymphonyWorkflow => ({
+	id, directory, planFirst: false, tracker: 'local',
 	customAutomation: false, requiredLabels: [], enabled: true, autoDispatch: false, pullRequested: false, error: undefined,
 });
 const conversation = (id: string, workflowId = 'workflow'): SymphonyConversation => ({
@@ -25,7 +25,7 @@ const projectRecord = (id: string, name: string, ...directories: string[]): Symp
 	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
-	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, configure: async () => { }, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, updateIssueSetting: async () => { }, pull: async () => { } };
+	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, updateIssueSetting: async () => { }, pull: async () => { } };
 }
 
 suite('Built-in Symphony presentation', () => {
@@ -133,7 +133,7 @@ suite('Built-in Symphony presentation', () => {
 		let submissions = 0;
 		const issue = conversation('first');
 		const api = backend(async () => submissions
-			? { workflows: [workflow('workflow', '/canonical', true)], conversations: [issue] }
+			? { workflows: [workflow('workflow', '/canonical')], conversations: [issue] }
 			: { workflows: [], conversations: [] }, async () => ({ conversation: issue, description: '', messages: [] }), projects);
 		api.submit = async (_directory, _title, _prompt, _mode, owner) => { assert.equal(owner, project.id); submissions++; return issue; };
 		using service = new SymphonyService(api, storage);
@@ -176,7 +176,7 @@ suite('Built-in Symphony presentation', () => {
 		for (const url of ['https://github.com.example.org/ash/repo', 'https://gitlab.com/ash/repo', 'https://github.com/ash/repo/issues', 'https://github.com/../repo']) {
 			assert.equal(githubRepository(url), undefined);
 		}
-		const source = { ...workflow('git', '/shared', true), tracker: 'github' as const, repository: 'ash/repo' };
+		const source = { ...workflow('git', '/shared'), tracker: 'github' as const, repository: 'ash/repo' };
 		const one = { ...projectRecord('one', 'One', '/shared'), repositoryUrls: ['https://github.com/Ash/Repo', 'git@github.com:ASH/repo.git', 'https://github.com/ash/second'] };
 		const two = projectRecord('two', 'Two', '/shared');
 		const api = backend(async () => ({ workflows: [source], conversations: [] }), async () => assert.fail(), { list: async () => [one, two] });
@@ -192,17 +192,28 @@ suite('Built-in Symphony presentation', () => {
 		assert.deepEqual(projectIssues([...jobs, legacy], projects[1]), [jobs[1]]);
 	});
 
-	test('routes explicit workflow files to their owner and submits the selected workflow without attaching its directory', async () => {
-		const first = projectRecord('one', 'One');
-		const second = projectRecord('two', 'Two', '/templates');
-		const source = { ...workflow('development', '/templates'), projectId: first.id, planFirst: true };
+	test('only offers connected project repositories for sync settings', () => {
+		const record = { ...projectRecord('one', 'One', '/project'), repositoryUrls: ['https://github.com/ash/other'] };
+		const source = {
+			...workflow('repo', '/project'), projectId: record.id, tracker: 'github' as const, repository: 'ash/repo',
+			automation: { autoDispatch: true, maxConcurrentAgents: 3 },
+		};
+		const project = { id: 'project:one', projectRecord: record, directory: '/project', workflows: [workflow('local', '/project'), source] };
+		assert.deepEqual(configurableSources(project), [source]);
+		assert.deepEqual(pullSources(project), [{ label: 'ash/repo', workflow: source }, { label: 'ash/other', workflow: undefined }]);
+	});
+
+	test('submits built-in development to its project and approves the pending plan', async () => {
+		const first = projectRecord('one', 'One', '/project');
+		const second = projectRecord('two', 'Two', '/project');
+		const source = { ...workflow('development', '/project'), projectId: first.id, planFirst: true };
 		const issue = {
 			...conversation('new', source.id), projectId: first.id, stage: 'inReview' as const, status: 'paused' as const,
 			issueState: 'open', pendingPlanTurnId: 'plan-1'
 		};
 		const api = backend(async () => ({ workflows: [source], conversations: [issue] }), async () => ({ conversation: issue, description: '', messages: [] }), {
 			list: async () => [first, second],
-			addSourceFolder: async () => assert.fail('a workflow file owns its working directory'),
+			read: async () => first,
 		});
 		const commands: unknown[] = [];
 		api.submit = async (...args) => { commands.push(args); return issue; };
@@ -212,9 +223,10 @@ suite('Built-in Symphony presentation', () => {
 		await service.refresh();
 		assert.deepEqual(service.state.get().projects.map(p => p.workflows), [[source], []]);
 		assert.equal(issueColumn(issue), 'humanReview');
-		await service.submit({ workflowId: source.id }, 'Export', '', 'queue', first.id);
+		const target = { directory: source.directory, template: 'development' } as const;
+		await service.submit(target, 'Export', '', 'queue', first.id);
 		await service.control(issue.id, 'run', issue.pendingPlanTurnId);
-		assert.deepEqual(commands, [[{ workflowId: source.id }, 'Export', '', 'queue', first.id], [issue.id, 'run', 'plan-1']]);
+		assert.deepEqual(commands, [[target, 'Export', '', 'queue', first.id], [issue.id, 'run', 'plan-1']]);
 	});
 
 	test('groups workflows under saved projects and ignores legacy directory and workflow preferences', async () => {
@@ -229,9 +241,9 @@ suite('Built-in Symphony presentation', () => {
 			remove: (key: string) => stored.delete(key),
 		} as unknown as IStorageService;
 		const first = workflow('first', '/one/project');
-		const builtin = workflow('builtin', '/one/project', true);
+		const builtin = workflow('builtin', '/one/project');
 		const second = workflow('second', '/two/project');
-		const github = { ...workflow('github', '/one/project'), tracker: 'github' as const };
+		const github = { ...workflow('github', '/one/project'), projectId: 'one', repository: 'ash/repo', tracker: 'github' as const };
 		let snapshot: SymphonySnapshot = {
 			workflows: [first, builtin, second],
 			conversations: [conversation('one', first.id), conversation('local', builtin.id), conversation('two', second.id)],
@@ -269,7 +281,7 @@ suite('Built-in Symphony presentation', () => {
 		assert.deepEqual(currentIssues(), ['two']);
 		service.selectProject('project:one');
 		assert.equal(await service.pull(one, { workflowId: github.id }), true);
-		assert.deepEqual(service.state.get().project?.workflows.map(workflow => workflow.id), ['first', 'builtin', 'github']);
+		assert.deepEqual(service.state.get().project?.workflows.map(workflow => workflow.id), ['github', 'first', 'builtin']);
 
 		using reopened = new SymphonyService(api, storage);
 		await reopened.refresh();

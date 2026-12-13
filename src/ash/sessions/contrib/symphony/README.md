@@ -16,8 +16,8 @@ Selecting a team keeps the project's Bot roster intact. Returning to **Project B
 uses that roster. Projects without Bots can choose **Use Symphony settings**. The choice
 applies when an issue first runs. A retry keeps the original team and conversation.
 
-**New issue** offers Project maintenance, Feature development and imported Markdown
-workflows. Development starts in read-only Plan mode. Human review offers **Revise plan**
+**New issue** offers two modes of the same [built-in workflow](../../../../../crates/symphony/WORKFLOW.md),
+**Project maintenance** and **Feature development**. Development starts in read-only Plan mode. Human review offers **Revise plan**
 or **Approve plan and start**. The second action starts implementation in the same
 conversation. **Complete** accepts the implementation separately.
 
@@ -35,16 +35,13 @@ filter uses the parent relationship. Display settings do not affect scheduling.
 **Issue sync** sets the polling interval and controls automatic label discovery.
 **Task dispatch** controls automatic scheduling of synced issues, the default team
 and the shared task limit. **Review and merge** sets the independent review,
-testing and confirmation instructions in the built-in workflows. Creating an
+testing and confirmation instructions in the built-in workflow. Creating an
 issue locally still offers both **Add to backlog** and **Create and dispatch**.
 
-In **Settings → Symphony**, each project's **Add workflow file** action imports
-a Markdown file and uses its parent as the working directory. A GitHub workflow
-also accepts local tasks. The project can use multiple files in the same directory.
-Open local and SSH files from their rows to edit instructions and file-backed
-schedules. To override the schedule for a connected repository, choose
-**Configure → Customize for this source**. **Use Symphony settings** restores
-the shared schedule without changing the repository's label filter.
+**Settings → Symphony** lists projects with connected GitHub repositories.
+Choose **Configure → Customize for this source** to override the schedule for
+a repository. **Use Symphony settings** restores the shared schedule without
+changing the repository's label filter.
 
 For a built-in task, Ash fills the project folder when the
 window has one local root and otherwise asks for an execution folder. The first
@@ -60,7 +57,16 @@ execution history, and linked GitHub pull requests. Pull-request associations
 and checks come from the same Sessions service used by Code conversations.
 Selecting a pull request opens the shared GitHub review editor.
 
+The agent can continue an active plan step in the same session for up to three
+turns. Unfinished work without an active step or at the limit moves to Needs attention.
 Successful local execution moves the card to review. Complete records acceptance.
+
+With automatic sync and assignment enabled, Symphony watches linked PRs during
+review. A failed check, unresolved review thread or requested change can trigger
+a revision in the original session. In **Review and merge**, **Maximum rework rounds**
+limits automatic revisions per issue to 0–10 rounds (default 3). Set it to 0
+to disable automatic rework.
+Existing PR automations take precedence. Review polling does not merge a PR.
 For tracked work, Symphony follows the issue's state. A merged PR updates the
 PR status on the card. If the tracker also closes the issue, the next tracker
 poll moves the card to Done.

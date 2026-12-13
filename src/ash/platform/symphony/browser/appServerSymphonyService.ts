@@ -22,14 +22,6 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 		return this.client.capabilities?.contracts.symphonyProjects?.version === 6 ? this.catalog : undefined;
 	}
 	public async read(): Promise<SymphonySnapshot> { return snapshot(await this.client.request(APP_SERVER_METHODS['symphony/read'], {}).catch(explain)); }
-	public async configure(projectId: string, path: string): Promise<void> {
-		await this.client.request(APP_SERVER_METHODS['symphony/configure'], { commandId: generateUuid(), projectId, path }).catch(error => {
-			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
-				throw new Error(localize('symphony.invalidWorkflow', 'Check the workflow file path, YAML settings and Markdown template on the App Server host.'));
-			}
-			return explain(error);
-		});
-	}
 	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode?: SymphonySubmitMode, projectId?: string): Promise<SymphonyConversation> {
 		return conversation(await this.client.request(APP_SERVER_METHODS['symphony/submit'], { ...target, title, prompt, projectId, commandId: generateUuid(), ...(mode === 'backlog' ? { mode } : {}) }).catch(error => {
 			if (error instanceof AppServerRemoteError && error.errorName === 'SymphonyInvalid') {
@@ -50,10 +42,10 @@ export class AppServerSymphonyService extends Disposable implements ISymphonyBac
 			return explain(error);
 		});
 	}
-	public async enable(workflowId: string, enabled: boolean, settings?: { projectId: string; automation?: SymphonyAutomation; }): Promise<void> {
+	public async enable(workflowId: string, enabled: boolean, settings: { projectId: string; automation?: SymphonyAutomation; }): Promise<void> {
 		await this.client.request(APP_SERVER_METHODS['symphony/enable'], {
-			workflowId, enabled, commandId: generateUuid(), projectId: settings?.projectId,
-			automation: settings?.automation,
+			workflowId, enabled, commandId: generateUuid(), projectId: settings.projectId,
+			automation: settings.automation,
 		}).catch(explain);
 	}
 	public async pull(target: SymphonyPullTarget, projectId?: string): Promise<void> {
@@ -149,7 +141,7 @@ function snapshot(value: SnapshotDto): SymphonySnapshot {
 		const tracker = workflow.tracker;
 		if (tracker !== 'local' && tracker !== 'github') continue;
 		workflows.push({
-			...workflow, tracker, builtin: workflow.builtin ?? false, autoDispatch: workflow.autoDispatch ?? false,
+			...workflow, tracker, autoDispatch: workflow.autoDispatch ?? false,
 			pullRequested: workflow.pullRequested ?? false, error: workflow.error ?? undefined,
 		});
 	}
@@ -168,8 +160,16 @@ function conversation(value: ConversationDto): SymphonyConversation {
 		statusChangedAtMs: value.statusChangedAtMs, completedAtMs: value.completedAtMs,
 		labels: value.labels ?? [], priority: value.priority ?? undefined, sessionId: value.sessionId ?? undefined, threadId: value.threadId ?? undefined,
 		tokens: value.usage.inputTokens.reported + value.usage.outputTokens.reported, tokensComplete: value.usage.inputTokens.complete && value.usage.outputTokens.complete,
-		durationMs: value.durationMs, error: value.error ?? undefined
+		durationMs: value.durationMs, error: issueError(value.error)
 	};
+}
+
+function issueError(error: ConversationDto['error']): string | undefined {
+	switch (error) {
+		case 'symphony.planUnfinished': return localize('symphony.planUnfinished', 'The agent paused with unfinished steps. Review the plan in the session before resuming.');
+		case 'symphony.reworkLimit': return localize('symphony.reworkLimit', 'Automatic revisions have reached the limit. Review the pull request before resuming.');
+		default: return error ?? undefined;
+	}
 }
 
 function legacyStage(status: SymphonyConversation['status']): SymphonyConversation['stage'] {

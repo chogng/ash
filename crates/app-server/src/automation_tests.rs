@@ -762,6 +762,61 @@ fn open_follow_up_server(
     (server, store)
 }
 
+#[test]
+fn symphony_review_uses_linked_ci_evidence_and_never_merges() {
+    let profile = tempfile::tempdir().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let api = Arc::new(FollowUpApi::default());
+    let (server, _) = open_follow_up_server(profile.path(), directory.path(), api.clone());
+    let store = ash_symphony::Store::open(&profile.path().join("state.sqlite3")).unwrap();
+    let mut connection = server.connection();
+    super::initialize_directory_test_connection(&server, &mut connection);
+    let created = super::create_session(&server, &mut connection, 2, "issue-session");
+    let session = created["result"]["session"]["sessionId"].as_str().unwrap();
+    let thread = ash_protocol::ThreadId::new(session).unwrap();
+    let id = store
+        .submit(
+            "issue",
+            None,
+            directory.path(),
+            ash_protocol::SymphonyTemplate::Maintenance,
+            "Repair export",
+            "",
+            ash_protocol::SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let reserved = store.reserve(1).unwrap().remove(0);
+    store
+        .prepared(
+            &reserved,
+            ash_protocol::SessionId::new(session).unwrap(),
+            thread.clone(),
+        )
+        .unwrap();
+    let job = store.job(&id).unwrap();
+    let workflow = store.workflow(&job.workflow_id).unwrap();
+    let token = ash_async_utils::CancellationSource::new().token();
+    let read = || server.review_symphony(&job, &workflow, &token).unwrap();
+    assert!(matches!(read(), ash_symphony::Review::Detached));
+    let history = ash_state::SqliteThreadStore::open(profile.path().join("state.sqlite3")).unwrap();
+    let repo = github::Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    history.attach_pull_request(&thread, &repo, 7).unwrap();
+    let ash_symphony::Review::Changes { key, context } = read() else {
+        panic!("expected CI feedback")
+    };
+    assert!(context.contains("Compiler diagnostics"));
+    assert!(matches!(read(), ash_symphony::Review::Changes { key: next, .. } if next == key));
+    api.green.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(matches!(read(), ash_symphony::Review::Waiting));
+    api.green.store(false, std::sync::atomic::Ordering::SeqCst);
+    *api.before_checks.lock().unwrap() = Some(Box::new(move || {
+        history.detach_pull_request(&thread, &repo, 7).unwrap();
+    }));
+    assert!(!matches!(read(), ash_symphony::Review::Changes { .. }));
+    assert!(matches!(read(), ash_symphony::Review::Detached));
+    assert_eq!(api.merges.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
 fn artifact_follow_up_plan(
     server: &crate::AppServer,
     store: &AutomationStore,
