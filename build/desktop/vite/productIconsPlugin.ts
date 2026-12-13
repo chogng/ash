@@ -50,6 +50,7 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 	];
 	const accepts = (path: string): boolean =>
 		isDirectSvgChild(path, sourceDirectory) ||
+		isDirectSvgChild(path, resolve(sourceDirectory, 'sessions')) ||
 		(samePath(dirname(resolve(path)), scripts) && extname(path) === '.py' && !basename(path).startsWith('test_')) ||
 		inputs.some(input => samePath(resolve(path), input));
 	const debounceMilliseconds = options.debounceMilliseconds ?? 50;

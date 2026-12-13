@@ -125,6 +125,11 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
     for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths"):
         if set(profile.get(field, {})) - known:
             raise ValueError(f"Unknown Sessions glyphs in {field}")
+    # Window-specific artwork keeps the shared semantic ID and codepoint.
+    overrides = {path.stem: path for path in (profile_path.parent.parent / "sessions").glob("*.svg")}
+    if overrides.keys() - known:
+        raise ValueError(f"Unknown Sessions SVGs: {overrides.keys() - known}")
+    sources = [(name, codepoint, overrides.get(name, path)) for name, codepoint, path in sources]
     prepared = out / "sources"
     prepared.mkdir(parents=True, exist_ok=True)
     glyphs, changes = [], {}

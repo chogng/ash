@@ -32,7 +32,8 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    return sorted(path for path in source.iterdir() if path.is_file() and path.suffix.lower() == ".svg") + [source / name for name in (
+    artwork = sorted(path for path in source.iterdir() if path.is_file() and path.suffix.lower() == ".svg")
+    return artwork + sorted((source / "sessions").glob("*.svg")) + [source / name for name in (
         "font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html")]
 
 
