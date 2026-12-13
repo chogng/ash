@@ -45,12 +45,12 @@ export function trackChatInputPickerFocus(container: HTMLElement): IDisposable {
 	return resources;
 }
 
-/** Chat menus open above their trigger and remain separate Tab stops within a toolbar. */
+/** Chat menus open above their trigger by default and remain separate Tab stops within a toolbar. */
 export abstract class ChatInputPickerActionViewItem extends ActionWidgetDropdownActionViewItem {
 	private externalAnchor: HTMLElement | undefined;
 
 	constructor(action: IAction, options: Omit<IActionWidgetDropdownOptions, 'label' | 'ariaLabel' | 'labelRenderer'>, @IInstantiationService instantiationService: IInstantiationService) {
-		super(action, { ...options, getAnchor: () => this.getAnchorElement(), listOptions: { ...options.listOptions, anchorPosition: AnchorPosition.Above } }, instantiationService);
+		super(action, { ...options, getAnchor: () => this.getAnchorElement(), listOptions: { anchorPosition: AnchorPosition.Above, ...options.listOptions } }, instantiationService);
 	}
 
 	protected getAnchorElement(): HTMLElement {

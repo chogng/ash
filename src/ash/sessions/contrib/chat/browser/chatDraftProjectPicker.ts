@@ -1,4 +1,5 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
@@ -40,7 +41,7 @@ export interface ChatDraftProjectPickerSource {
 /** Owns project choices and the composer interaction for every compact Chat draft. */
 export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 	constructor(
-		footer: HTMLElement,
+		attachments: HTMLElement,
 		visible: IObservable<boolean>,
 		private readonly source: ChatDraftProjectPickerSource,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
@@ -83,6 +84,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 			tabLeavesPopup: true,
 			listOptions: {
 				ariaLabel: label,
+				anchorPosition: AnchorPosition.Below,
 				menuIconPlacement: 'leading-with-trailing-check',
 				showFilter: true,
 				focusFilterOnOpen: true,
@@ -90,7 +92,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 			},
 		}, instantiation);
 		const clearProject = localize('sessions.chat.projectPicker.clear', 'Clear project');
-		const pill = this._register(new ChatInputProjectPill(footer, clearProject, () => {
+		const pill = this._register(new ChatInputProjectPill(attachments, clearProject, () => {
 			if (this.action.enabled) this.choose(undefined);
 		}));
 		this.render(pill.element);
@@ -168,5 +170,5 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 }
 
 export function getChatDraftProjectPickerHelp(): string {
-	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker below the input or choose Add to project in the attachment menu. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the chat to the selected project.');
+	return localize('sessions.chat.projectPicker.help', 'In a new chat, use the project picker next to the attachment button or choose Add to project in the attachment menu. Use the arrow keys to choose a project and press Enter. Use Tab to reach Clear project and press Enter to remove it from the draft. Sending adds the chat to the selected project.');
 }

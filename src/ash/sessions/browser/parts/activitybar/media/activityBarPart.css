@@ -300,13 +300,11 @@
 	opacity: 0;
 }
 
-.ash-sessions-navigation-menu-row:is(:hover, :focus-within, .focused)
-	> .ash-sessions-navigation-menu-pin {
+.ash-sessions-navigation-menu-row.focused > .ash-sessions-navigation-menu-pin {
 	opacity: 1;
 }
 
-.ash-menu
-	.ash-sessions-navigation-menu-row:is(:hover, :focus-within, .focused) {
+.ash-menu .ash-sessions-navigation-menu-row.focused {
 	color: var(
 		--ash-menu-style-selection-foreground-color,
 		var(--ash-menu-selectionForeground)
@@ -318,7 +316,7 @@
 }
 
 .ash-menu
-	.ash-sessions-navigation-menu-row:is(:hover, :focus-within, .focused)
+	.ash-sessions-navigation-menu-row.focused
 	> :is(
 		.ash-sessions-navigation-menu-primary,
 		.ash-sessions-navigation-menu-pin

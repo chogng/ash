@@ -390,8 +390,8 @@ export class ProjectMaterials extends Disposable {
 				showUploadKeybinding: false,
 				host: { additionalActions },
 			}));
-			content.add(addButton.onDidClick(() => {
-				if (pickFiles && !model.busy && pendingAdd.get() === undefined) menu.show();
+			content.add(addButton.onDidClick(event => {
+				if (pickFiles && !model.busy && pendingAdd.get() === undefined) menu.show(event.detail === 0);
 			}));
 		}
 		const selectable = (model.rows ?? []).filter(row => row.kind === 'file' && (model.removeFiles || row.remove));

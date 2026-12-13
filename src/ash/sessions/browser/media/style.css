@@ -26,11 +26,13 @@
 	--ash-menu-divider-gap: var(--ash-spacing-size40);
 	--ash-sessions-soft-shadow: 0 2px 8px
 		color-mix(in srgb, var(--ash-sessions-inputShadow) 30%, transparent);
-	--ash-menu-divider-inset: var(--ash-spacing-size80);
+	--ash-menu-divider-inset: var(--ash-spacing-size160);
 	--ash-menu-trailing-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize-large);
 	--ash-menu-submenu-position: absolute;
-	--ash-menu-item-padding-inline: var(--ash-spacing-size120);
+	/* From the trigger edge to the outer border: 6px padding and 1px stroke. */
+	--ash-menu-submenu-gap: 7px;
+	--ash-menu-item-padding-inline: var(--ash-spacing-size80);
 	--ash-action-widget-pointer-focus-outline-color: var(
 		--ash-contrastBorder,
 		transparent
@@ -151,7 +153,7 @@
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window {
 	--ash-editor-tabs-edge-fade-width: var(--ash-spacing-size240);
-	--ash-menu-check-foreground: var(--ash-accent-foreground);
+	--ash-menu-check-foreground: var(--ash-description-foreground);
 	--ash-menu-destructive-selection-background: color-mix(
 		in srgb,
 		var(--ash-error-foreground) 10%,
@@ -323,10 +325,38 @@
 }
 
 .ash-sessions-window .ash-context-view-menu,
-.ash-sessions-window .ash-context-view > .ash-action-widget {
-	border-radius: var(--ash-cornerRadius-xxLarge);
+.ash-sessions-window .ash-context-view > .ash-action-widget,
+.ash-sessions-window .ash-context-view-default:has(> .ash-select-box-list) {
+	/* Follow the row corners around the menu's inset. */
+	border-radius: calc(
+		var(--ash-cornerRadius-large) + var(--ash-spacing-size60)
+	);
+	box-shadow: var(
+		--ash-menu-contrast-shadow,
+		0 2px 4px color-mix(in srgb, var(--ash-widget-shadow) 40%, transparent),
+		0 8px 24px color-mix(in srgb, var(--ash-widget-shadow) 60%, transparent)
+	);
 }
 
+.ash-sessions-window .ash-context-view-default:has(> .ash-select-box-list) {
+	color: var(--ash-menu-foreground);
+	background: var(--ash-menu-background);
+	border-color: var(--ash-contrastBorder, var(--ash-border));
+}
+
+.ash-sessions-window .ash-select-box-list.ash-list {
+	--ash-list-hoverBackground: var(--ash-menu-hoverBackground);
+	padding: var(--ash-menu-padding);
+	color: inherit;
+	background: inherit;
+}
+
+.ash-sessions-window .ash-select-box-option {
+	padding-inline: var(--ash-menu-item-padding-inline);
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-sessions-window .ash-select-box-list,
 .ash-sessions-window .ash-menu {
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-menu-padding: var(--ash-spacing-size60);
@@ -334,6 +364,13 @@
 		0px,
 		calc(var(--ash-menu-divider-inset) - var(--ash-menu-padding))
 	);
+}
+
+.ash-sessions-window .ash-select-box-option-separator-before::before {
+	inset-inline: var(--ash-menu-divider-margin);
+}
+
+.ash-sessions-window .ash-menu {
 	--ash-menu-divider-color: var(
 		--ash-contrastBorder,
 		var(--ash-menu-style-separator-color, var(--ash-border))
@@ -341,9 +378,43 @@
 	--ash-menu-submenu-inset: var(--ash-menu-trailing-inset);
 	--ash-menu-submenu-padding-end: calc(
 		var(--ash-menu-submenu-inset) + var(--ash-menu-trailing-icon-size) +
-			var(--ash-spacing-size20)
+			var(--ash-spacing-size100)
 	);
 	--ash-menu-min-width: 160px;
+}
+
+.ash-sessions-window
+	.ash-menu
+	> .ash-action-view-item
+	> .ash-button:where(:not(.ash-action-widget-detail-row)) {
+	column-gap: var(--ash-spacing-size100);
+}
+
+/* Keep the parent row highlighted while navigating its submenu. */
+.ash-sessions-window
+	.ash-menu:not(:has(> .focused))
+	> .ash-action-view-item
+	> .ash-submenu-trigger[aria-expanded="true"] {
+	color: var(
+		--ash-menu-style-selection-foreground-color,
+		var(--ash-menu-selectionForeground)
+	);
+	background: var(
+		--ash-menu-style-selection-background-color,
+		var(--ash-menu-selectionBackground)
+	);
+}
+
+.ash-sessions-window .ash-menu .ash-menu-keybinding {
+	padding-inline-start: var(--ash-spacing-size120);
+}
+
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-window
+	.ash-menu:not(.ash-canvas-editor-menu)
+	.ash-action-view-item:not(.focused)
+	:is(.ash-menu-keybinding, .ash-submenu-indicator) {
+	color: var(--ash-description-foreground);
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
@@ -472,14 +543,21 @@
 	border-color: var(--ash-contrastBorder, transparent);
 }
 
-.ash-sessions-window .ash-button-quiet:where(:not(:disabled):hover),
+/* Menu owns the highlighted row, including when a submenu has focus. */
+.ash-sessions-window
+	.ash-button-quiet:where(
+		:not(:disabled, .ash-menu > .ash-action-view-item > .ash-button):hover
+	),
 .ash-sessions-window
 	:where(.ash-dialog-form .ash-dialog-close)
 	.ash-action-label:where(:not(:disabled):hover) {
 	background: var(--ash-button-hoverBackground);
 }
 
-.ash-sessions-window .ash-button-quiet:where(:not(:disabled):active),
+.ash-sessions-window
+	.ash-button-quiet:where(
+		:not(:disabled, .ash-menu > .ash-action-view-item > .ash-button):active
+	),
 .ash-sessions-window
 	:where(.ash-dialog-form .ash-dialog-close)
 	.ash-action-label:where(:not(:disabled):active) {
@@ -490,7 +568,9 @@
 	:is(.ash-button-quiet, .ash-chat-input-picker-button)[aria-haspopup]:is(
 		:hover,
 		[aria-expanded="true"]
-	):not(:disabled, [aria-disabled="true"], [aria-readonly="true"]) {
+	):not(:disabled, [aria-disabled="true"], [aria-readonly="true"]):where(
+		:not(.ash-submenu-trigger)
+	) {
 	background-color: var(
 		--ash-popup-trigger-background,
 		var(--ash-toolbar-hoverBackground)

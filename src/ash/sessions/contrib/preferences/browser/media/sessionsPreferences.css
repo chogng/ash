@@ -453,35 +453,6 @@
 	--ash-select-style-select-background: var(--ash-toolbar-hoverBackground);
 }
 
-.ash-sessions-settings .ash-context-view-default:has(> .ash-select-box-list) {
-	color: var(--ash-menu-foreground);
-	background: var(--ash-menu-background);
-	border-color: var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-xxLarge);
-}
-
-:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-sessions-settings
-	.ash-context-view-default:has(> .ash-select-box-list) {
-	box-shadow: none;
-}
-
-.ash-sessions-settings .ash-select-box-list.ash-list {
-	--ash-list-rowHeight: var(--ash-spacing-size280);
-	--ash-list-hoverBackground: var(--ash-menu-hoverBackground);
-	padding: var(--ash-spacing-size60);
-	color: inherit;
-	background: inherit;
-}
-
-.ash-sessions-settings .ash-select-box-option {
-	padding-inline: var(
-		--ash-menu-item-padding-inline,
-		var(--ash-spacing-size120)
-	);
-	border-radius: var(--ash-cornerRadius-large);
-}
-
 .ash-sessions-settings-status {
 	margin: var(--ash-spacing-size120) 0 0;
 }

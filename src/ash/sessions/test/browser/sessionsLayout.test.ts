@@ -573,6 +573,28 @@ suite('sessions browser component', () => {
 		await expect(band).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	});
 
+	test('account menu keeps a single highlight when switching between pointer and keyboard', async () => {
+		const { page } = browserTests;
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		await accounts.click();
+		const menu = page.locator('.ash-sessions-account-menu');
+		const dock = menu.getByRole('menuitem', { name: 'Navigation Dock' });
+		const highlighted = () => menu.getByRole('menuitem').evaluateAll(rows =>
+			rows.filter(row => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)').map(row => row.getAttribute('aria-label')));
+		await expect(menu).toBeFocused();
+		expect(await highlighted()).toEqual([]);
+		await expect(menu.locator('..')).toHaveCSS('border-radius', '14px');
+		await expect(dock).toHaveCSS('column-gap', '10px');
+		await dock.hover();
+		await expect(dock).toBeFocused();
+		expect(await highlighted()).toEqual(['Navigation Dock']);
+		await page.keyboard.press('ArrowUp');
+		await expect(menu.getByRole('menuitem', { name: 'Account', exact: true })).toBeFocused();
+		expect(await highlighted()).toEqual(['Account']);
+		await page.keyboard.press('Escape');
+		await expect(accounts).toBeFocused();
+	});
+
 	test('sidebar preview keeps the account menu anchor and restores keyboard focus on Escape', async () => {
 		const { page } = browserTests;
 		const sidebar = page.locator('[data-part="sidebar"]');

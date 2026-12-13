@@ -41,7 +41,7 @@ import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
+import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
 import { ChatChangesPill } from './chatChangesPill.js';
@@ -200,8 +200,8 @@ export interface ChatInputPartOptions {
 	readonly useWorkbenchModelManagement?: boolean;
 	readonly chatModelSlider?: boolean;
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
-	/** Mounts host-owned controls at the start of the compact footer. */
-	readonly renderLeadingFooter?: (footer: HTMLElement) => IDisposable;
+	/** Mounts host controls beside the attachment button and in the compact footer. */
+	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => IDisposable;
 	/** Keep attachment and dictation or stop beside the editor and submit with Enter. */
 	readonly layout?: ChatInputLayout;
 	/** Keep the adaptive composer's controls below the editor, including short drafts. */
@@ -335,7 +335,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly attachContext = this._register(new MutableDisposable<AttachContextAction>());
 	private readonly attachMenu = this._register(new MutableDisposable<ChatInputAttachMenu>());
 	private readonly attachAction = this._register(new Action('ash.chat.input.attach', '', '', true, (target?: unknown) => {
-		this.openAttachMenu(target instanceof HTMLElement ? target : undefined);
+		this.openAttachMenu(target instanceof HTMLElement ? target : undefined, target !== 'pointer' || !this.options.attachMenuHost);
 	}));
 	public readonly attachmentModel = this._register(new ChatAttachmentModel());
 	private readonly inlineContext: ChatDynamicVariableModel;
@@ -542,6 +542,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			modelPickerPosition: options.modelPickerPosition,
 			layout: options.layout,
 			alwaysExpanded: options.alwaysExpanded,
+			renderCompactControls: options.renderCompactControls,
 			actionViewItemProvider: action => this.createToolbarViewItem(action, contextViewService),
 		}));
 		this.inputContainer = surface.form;
@@ -581,9 +582,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachmentToolbar = surface.attachmentToolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
-		if (surface.footer && options.renderLeadingFooter) {
-			this._register(options.renderLeadingFooter(surface.footer));
-		}
 		if (this.inputToolbar) {
 			this.pickerResponsiveLayout = this._register(new ChatInputPickerResponsiveLayout(this.inputToolbar.element));
 		}
@@ -1509,7 +1507,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.workspaceWidget?.show();
 	}
 
-	public openAttachMenu(anchor?: HTMLElement): void {
+	public openAttachMenu(anchor?: HTMLElement, selectFirstItem = true): void {
 		if (this.isDisposed || !this.visible) return;
 		const targetAnchor = anchor
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"] button')
@@ -1533,7 +1531,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			host: this.options.attachMenuHost,
 			focusInput: () => this.focus(),
 		});
-		this.attachMenu.value.show();
+		this.attachMenu.value.show(selectFirstItem);
 	}
 
 	public triggerUploadOrAddFiles(): void {
@@ -2737,6 +2735,10 @@ class ChatContextUsageActionViewItem extends ActionViewItem {
 }
 
 class ChatAttachContextActionViewItem extends ButtonActionViewItem {
+	protected override runAction(event?: MouseEvent | KeyboardEvent): unknown {
+		return this.runActionWithContext(this.action, event?.detail ? 'pointer' : this.button.element);
+	}
+
 	override render(container: HTMLElement): void {
 		super.render(container);
 		this.button.element.setAttribute('aria-haspopup', 'menu');

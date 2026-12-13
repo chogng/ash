@@ -56,6 +56,13 @@
 	margin-inline-start: var(--ash-spacing-size80);
 }
 
+.ash-chat-input-leading-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-actionBar-gap);
+	cursor: default;
+}
+
 .ash-chat-input-adaptive > .ash-chat-input-attachment-toolbar {
 	grid-area: attachments;
 	margin-inline-start: 0;

@@ -1,3 +1,9 @@
+.ash-chat-input-project-pill:not([hidden]) {
+	display: flex;
+	min-inline-size: 0;
+	max-inline-size: 32cqi;
+}
+
 .ash-chat-input-project-pill.has-project {
 	--ash-button-hoverBackground: transparent;
 	--ash-button-activeBackground: transparent;

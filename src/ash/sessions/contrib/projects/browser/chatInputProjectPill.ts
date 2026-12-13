@@ -14,13 +14,13 @@ export class ChatInputProjectPill extends Disposable {
 	private readonly remove: Button;
 	private projectIcon: HTMLElement | undefined;
 
-	constructor(footer: HTMLElement, clearLabel: string, clearProject: () => void) {
+	constructor(attachments: HTMLElement, clearLabel: string, clearProject: () => void) {
 		super();
-		this.element = h(footer.ownerDocument, 'div', {
-			className: 'ash-chat-input-workspace-slot ash-chat-input-project-pill',
+		this.element = h(attachments.ownerDocument, 'div', {
+			className: 'ash-chat-input-project-pill',
 			properties: { hidden: true },
 		});
-		footer.prepend(this.element);
+		attachments.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
 		this.remove = this._register(new Button(this.element, {
 			label: '', ariaLabel: clearLabel, title: clearLabel, size: 'small',

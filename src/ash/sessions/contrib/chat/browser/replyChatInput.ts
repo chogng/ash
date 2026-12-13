@@ -11,6 +11,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
+import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { ChatInputEditor } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditor.js';
 import type { ChatInputEditorOptions } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
@@ -36,7 +37,7 @@ interface ReplyChatInputOptions {
 	readonly explicitModelSelection?: true;
 	readonly useWorkbenchModelManagement?: true;
 	readonly persistentDraftScope?: string;
-	readonly createDraftPicker?: (footer: HTMLElement) => ReplyChatDraftPicker;
+	readonly createDraftPicker?: (hosts: ChatInputControlHosts) => ReplyChatDraftPicker;
 	readonly accessibilityHelp?: () => string;
 }
 
@@ -67,7 +68,7 @@ export class ReplyChatInputFactory {
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			chatModelSlider: true,
-			renderLeadingFooter: createDraftPicker && (footer => draftPicker = createDraftPicker(footer)),
+			renderCompactControls: createDraftPicker && (hosts => draftPicker = createDraftPicker(hosts)),
 			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },
 			inputLabel: options.inputLabel,
 			accessibilityHelp: options.accessibilityHelp,

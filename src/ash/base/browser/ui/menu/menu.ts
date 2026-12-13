@@ -11,7 +11,7 @@ import type { IKeybindingLabelStyles } from '../keybindinglabel/keybindinglabel.
 import { getActionForAltMode, type IAction, type IActionRunner, Separator, SubmenuAction } from '../../../common/actions.js';
 import { RunOnceScheduler } from '../../../common/async.js';
 import { onUnexpectedError } from '../../../common/errors.js';
-import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement } from '../../dom.js';
+import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement, getWindow } from '../../dom.js';
 import { isModifierKey } from '../../keyboardEvent.js';
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
@@ -443,6 +443,8 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 			const content = this.menu.getContainer();
 			const rowSelector = ':scope > .ash-action-view-item > .ash-button';
 			const alignBottom = this.options.submenuOptions?.submenuVerticalAlignment === 'bottom';
+			// The anchor is the row, so the host's gap includes its menu inset.
+			const gap = parseFloat(getWindow(content).getComputedStyle(this.button.element).getPropertyValue('--ash-menu-submenu-gap'));
 			const shown = this.contextView.show({
 				anchor: this.button.element,
 				content,
@@ -461,7 +463,7 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 				anchorPosition: (this.options.submenuOptions?.expandDirection?.horizontal ??
 					(this.options.submenuOptions?.anchorAlignment === AnchorAlignment.Right ? HorizontalDirection.Left : HorizontalDirection.Right)) === HorizontalDirection.Left
 					? AnchorPosition.Above : AnchorPosition.Below,
-				gap: 2,
+				gap: Number.isFinite(gap) ? gap : 2,
 				presentation: 'menu',
 				layer: this.submenuLayer,
 				focusRestore: ContextViewFocusRestore.None,

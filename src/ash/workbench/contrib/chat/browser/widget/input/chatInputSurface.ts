@@ -5,7 +5,7 @@ import { setAriaAttribute } from '../../../../../../base/browser/ui/aria/aria.js
 import type { IAction } from '../../../../../../base/common/actions.js';
 import type { IObservable } from '../../../../../../base/common/observable.js';
 import type { Icon } from '../../../../../../base/common/icon.js';
-import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import { SuggestController } from '../../../../../../editor/contrib/suggest/browser/suggestController.js';
 import { localize } from '../../../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../../../platform/actions/browser/toolbar.js';
@@ -18,12 +18,18 @@ import '../media/chat.css';
 export type ChatInputLayout = 'compact' | 'compact-without-footer';
 export type ChatInputModelPickerPosition = 'leading' | 'inline';
 
+export interface ChatInputControlHosts {
+	readonly attachments: HTMLElement;
+	readonly footer: HTMLElement;
+}
+
 interface ChatInputSurfaceOptions<T extends IChatInputEditor> {
 	readonly createEditor: (container: HTMLElement) => T;
 	readonly submit: () => void;
 	readonly modelPickerPosition: ChatInputModelPickerPosition;
 	readonly layout?: ChatInputLayout;
 	readonly alwaysExpanded?: IObservable<boolean>;
+	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => IDisposable;
 	readonly actionViewItemProvider: ActionViewItemProvider;
 }
 
@@ -71,6 +77,13 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 				ariaLabel: localize('chat.context.add', 'Add context'),
 				actionViewItemProvider,
 			}));
+			let attachments = this.attachmentToolbar.element;
+			if (this.footer && options.renderCompactControls) {
+				// Measure the attachment button and host controls together when deciding whether to wrap.
+				attachments = h(document, 'div', { className: 'ash-chat-input-leading-controls' }, attachments);
+				this.form.append(attachments);
+				this._register(options.renderCompactControls({ attachments, footer: this.footer }));
+			}
 			const inlineModelPicker = options.modelPickerPosition === 'inline';
 			this.inlineActionsToolbar = this._register(new WorkbenchToolBar(this.form, contextMenus, {
 				ariaLabel, actionViewItemProvider,
@@ -78,7 +91,7 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 			}));
 			this.inlineActionsToolbar.element.classList.add('ash-chat-input-toolbars');
 			this.form.classList.toggle('model-picker-inline', inlineModelPicker);
-			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, this.attachmentToolbar.element, options.alwaysExpanded));
+			this._register(installChatInputLayout(this.form, this.editor, this.inlineActionsToolbar.element, attachments, options.alwaysExpanded));
 		}
 		this._register(addDisposableListener(this.form, 'submit', event => {
 			event.preventDefault();

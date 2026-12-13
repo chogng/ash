@@ -75,7 +75,7 @@ export class ChatInputAttachMenu extends Disposable {
 		this.pluginService = instantiationService.getOptional(IPluginManagementService);
 	}
 
-	show(): void {
+	show(selectFirstItem = true): void {
 		if (this.openMenu.value) {
 			this.close();
 			return;
@@ -122,7 +122,7 @@ export class ChatInputAttachMenu extends Disposable {
 		});
 
 		if (shown) {
-			menu.focusFirst();
+			menu.focus(selectFirstItem);
 		}
 	}
 

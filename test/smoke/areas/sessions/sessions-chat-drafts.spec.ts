@@ -17,6 +17,33 @@ import { connectProfile } from './sessionProfileFixture.js';
 
 test.use({ video: 'on' });
 
+test('Chat keeps the unsent draft when selecting and clearing a project beside attachments', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
+	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	try {
+		const name = 'Research notes';
+		await connection.client.request(APP_SERVER_METHODS['project/create'], {
+			commandId: randomUUID(), projectId: randomUUID(), name, description: '', materials: [], scope: 'chat',
+		});
+		const page = await workbench.openAgentsWindow('electron', 'chat');
+		const draft = page.locator('.ash-native-chat-widget .ash-chat[data-untitled-session-id]');
+		const editor = new Editor(draft);
+		await editor.input.focus();
+		await editor.waitForTypeInEditor('Keep this draft');
+		const attachments = draft.locator('.ash-chat-input-container .ash-chat-input-attachment-toolbar');
+		const picker = attachments.getByRole('button', { name: 'Project', exact: true });
+		await picker.press('ArrowDown');
+		const menu = page.locator('.ash-context-view-below').filter({ has: page.getByRole('searchbox', { name: 'Project', exact: true }) });
+		await menu.getByRole('menuitemradio', { name, exact: true }).press('Enter');
+		await expect(attachments.getByRole('button', { name: `Project: ${name}`, exact: true })).toBeFocused();
+		await expect(draft.locator('.ash-chat-input-footer')).toBeHidden();
+		await attachments.getByRole('button', { name: 'Clear project', exact: true }).press('Enter');
+		await expect(picker).toBeFocused();
+		await editor.waitForEditorContents(text => text === 'Keep this draft');
+	} finally {
+		await connection.close();
+	}
+});
+
 test.extend({ openWorkspace: false })('Chat and Code restore their own drafts and window sizes together', { tag: ['@electron-app-server'] }, async ({ application, workbench, reloadWorkbench }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const chatPage = await workbench.openAgentsWindow('electron');

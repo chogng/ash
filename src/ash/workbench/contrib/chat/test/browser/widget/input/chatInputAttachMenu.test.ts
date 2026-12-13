@@ -242,6 +242,16 @@ suite('ChatInputAttachMenu', () => {
 		}
 	});
 
+	test('pointer opening leaves the rows idle until navigation starts', () => {
+		using f = createFixture();
+		f.menu.show(false);
+		const menu = f.popup()!;
+		assert.equal(f.document.activeElement, menu);
+		assert.equal(menu.querySelector('.focused'), null);
+		f.key('ArrowDown');
+		assert.equal(f.document.activeElement, menuItem(menu, 'Upload or add files'));
+	});
+
 	test('keyboard navigation opens a submenu and returns focus through both menu levels', async () => {
 		using f = createFixture();
 		f.menu.show();

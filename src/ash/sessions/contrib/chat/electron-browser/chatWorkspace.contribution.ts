@@ -54,7 +54,7 @@ const ashChatViewSource = {
 	advanceWelcomePhrase: false,
 	useWorkbenchModelManagement: true,
 	explicitModelSelection: true,
-	createDraftPicker: (instantiation, footer, visible, model) => instantiation.createInstance(AshChatComposerFooter, footer, visible, model),
+	createDraftPicker: (instantiation, hosts, visible, model) => instantiation.createInstance(AshChatComposerFooter, hosts, visible, model),
 	accessibility: {
 		focusContext: 'ashNativeChatFocused',
 		verbositySetting: AccessibilityVerbositySettingId.Chat,

@@ -3,17 +3,18 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
+import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from './chatDraftProjectPicker.js';
 import type { ReplyChatDraftPicker } from './replyChatInput.js';
 import { SessionWorkspaceStatus } from './sessionWorkspaceStatus.js';
 
-/** Adapts the current Ash draft and saved conversation to their footer controls. */
+/** Adapts the draft project picker and saved chat workspace status to the composer. */
 export class AshChatComposerFooter extends Disposable implements ReplyChatDraftPicker {
 	private readonly picker: ChatDraftProjectPicker;
 
 	constructor(
-		footer: HTMLElement,
+		hosts: ChatInputControlHosts,
 		visible: IObservable<boolean>,
 		model: IChatWidgetModel,
 		@ISessionsManagementService sessions: ISessionsManagementService,
@@ -30,8 +31,8 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 				project: draft.projectId ? { source: 'ash', id: draft.projectId } : undefined,
 			};
 		});
-		this._register(instantiation.createInstance(SessionWorkspaceStatus, footer, model));
-		this.picker = this._register(instantiation.createInstance(ChatDraftProjectPicker, footer, visible, {
+		this._register(instantiation.createInstance(SessionWorkspaceStatus, hosts.footer, model));
+		this.picker = this._register(instantiation.createInstance(ChatDraftProjectPicker, hosts.attachments, visible, {
 			state,
 			setProject: project => {
 				const current = state.get();

@@ -15,6 +15,7 @@ import { IContextMenuService, IContextViewService } from '../../../../platform/c
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { ChatWidget, type IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
+import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatWelcomeTitle } from './chatWelcomeTitle.js';
@@ -53,7 +54,7 @@ export interface IChatViewSource {
 	readonly explicitModelSelection?: true;
 	readonly textOnly?: true;
 	readonly advanceWelcomePhrase?: false;
-	readonly createDraftPicker?: (instantiation: IInstantiationService, footer: HTMLElement, visible: IObservable<boolean>, model: ICompactChatModel) => ReplyChatDraftPicker;
+	readonly createDraftPicker?: (instantiation: IInstantiationService, hosts: ChatInputControlHosts, visible: IObservable<boolean>, model: ICompactChatModel) => ReplyChatDraftPicker;
 	readonly accessibility: {
 		readonly focusContext: string;
 		readonly verbositySetting: AccessibilityVerbositySettingId;
@@ -158,7 +159,7 @@ class CompactChatWidgetFactory {
 							explicitModelSelection: options.explicitModelSelection,
 							useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 							persistentDraftScope: options.persistentDraftScope,
-							createDraftPicker: createDraftPicker && (footer => createDraftPicker(instantiation, footer, shown, model)),
+							createDraftPicker: createDraftPicker && (hosts => createDraftPicker(instantiation, hosts, shown, model)),
 							accessibilityHelp: options.textOnly ? getChatPromptStartersHelp : () => `${getChatPromptStartersHelp()}\n${getChatCreationHelp()}`,
 						});
 						if (!options.textOnly) owner.add(new ChatInputArtifactPill(input, model));

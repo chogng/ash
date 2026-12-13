@@ -553,6 +553,7 @@
 		"--ash-menu-style-selection-foreground-color",
 		"--ash-menu-style-separator-color",
 		"--ash-menu-style-shadow-color",
+		"--ash-menu-submenu-gap",
 		"--ash-menu-submenu-icon-size",
 		"--ash-menu-submenu-inset",
 		"--ash-menu-submenu-padding-end",
