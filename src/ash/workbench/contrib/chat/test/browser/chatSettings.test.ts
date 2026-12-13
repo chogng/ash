@@ -4,6 +4,28 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('chatSettings browser component', () => {
 	const browserTests = useBrowserTests();
+	test('Missing voice provider shows a single setup instruction in Chinese', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&noVoiceProvider&locale=zh-CN');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, false));
+		await page.locator('#app-chat').getByRole('button', { name: '语音聊天', exact: true }).press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.state().notifications))
+			.toContain('请在模型设置中添加语音服务的 API 密钥。');
+	});
+
+	test('Agent Window voice opens options without an introduction', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatTranscript.html?sessions&voiceOnboarding&locale=zh-CN');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showChatApp(true, false));
+		const chat = page.locator('#app-chat');
+		await chat.getByRole('button', { name: '语音聊天', exact: true }).press('Enter');
+		await expect(page.getByRole('combobox', { name: '语音聊天选项', exact: true })).toBeVisible();
+		await expect(chat.locator('.ash-agents-voice-introduction')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.evaluate(() => window.ashChatTranscriptIntegration.showVoiceIntroduction());
+		await expect(chat.locator('.ash-agents-voice-introduction')).toHaveCount(0);
+	});
+
 	for (const locale of ['en', 'zh-CN']) for (const cowork of [false, true]) for (const theme of ['light', 'dark', 'hcDark', 'hcLight']) {
 		test(`Voice introduction shares notices with notifications in ${locale} ${cowork ? 'Cowork' : 'Chat'} ${theme}`, async () => {
 			const { page } = browserTests;

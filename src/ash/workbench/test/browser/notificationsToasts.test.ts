@@ -451,7 +451,7 @@ suite('notifications browser component', () => {
 		await page.evaluate(() => window.ashNotificationsIntegration.extensionMessage(['Show Git Output', 'Retry']));
 		const toast = page.locator('.ash-notification');
 		await expect(toast.getByRole('img', { name: 'Error', exact: true })).toBeVisible();
-		await expect(toast.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', 'error');
+		await expect(toast.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', 'error-filled');
 		await expect(toast.locator('.ash-notification-source')).toHaveText('Source: Git');
 		await expect(toast.getByRole('button', { name: 'Show Git Output', exact: true })).toHaveClass(/ash-button-primary/);
 		await expect(toast.getByRole('button', { name: 'Retry', exact: true })).toHaveClass(/ash-button-secondary/);
@@ -492,7 +492,7 @@ suite('notifications browser component', () => {
 		await expect(toasts).toHaveCount(3);
 		for (const [index, id] of ['info', 'warning', 'error'].entries()) {
 			const toast = page.locator(`.ash-notification[data-severity="${id}"]`);
-			await expect(toast.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', id);
+			await expect(toast.locator('.ash-notification-severity .ash-icon')).toHaveAttribute('data-ash-icon-id', `${id}-filled`);
 			await expect(toast.getByRole('img')).toHaveAttribute('aria-label', ['信息', '警告', '错误'][index]);
 		}
 		const error = page.locator('.ash-notification[data-severity="error"]');

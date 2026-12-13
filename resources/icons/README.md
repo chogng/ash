@@ -1,8 +1,8 @@
 # Agent Window 的 18px 独立图稿
 
-[18/](18/) 中有 14 个图标使用 Agent Window 专用图稿。其余 365 个与 [16/](16/) 中的同名 SVG 共用相同的绘图内容。
+[18/](18/) 中有 20 个图标使用 Agent Window 专用图稿。其余 362 个与 [16/](16/) 中的同名 SVG 共用相同的绘图内容。
 
-## 18 × 18 画布（12 个）
+## 18 × 18 画布（18 个）
 
 - [`add`](18/add.svg)
 - [`check`](18/check.svg)
@@ -10,12 +10,18 @@
 - [`close`](18/close.svg)
 - [`diff-changes`](18/diff-changes.svg)
 - [`ellipsis`](18/ellipsis.svg)
+- [`error`](18/error.svg)
+- [`error-filled`](18/error-filled.svg)
+- [`info`](18/info.svg)
+- [`info-filled`](18/info-filled.svg)
 - [`menu`](18/menu.svg)
 - [`mic`](18/mic.svg)
 - [`search`](18/search.svg)
 - [`terminal`](18/terminal.svg)
 - [`verified-filled`](18/verified-filled.svg)
 - [`voice-mode`](18/voice-mode.svg)
+- [`warning`](18/warning.svg)
+- [`warning-filled`](18/warning-filled.svg)
 
 ## 24 × 24 画布（2 个）
 

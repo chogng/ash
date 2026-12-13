@@ -1026,6 +1026,14 @@
       "rendering": "symbolic"
     },
     {
+      "id": "error-filled",
+      "files": {
+        "16": "16/error-filled.svg",
+        "18": "18/error-filled.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "error-small",
       "files": {
         "16": "16/error-small.svg",
@@ -1486,6 +1494,14 @@
       "files": {
         "16": "16/info.svg",
         "18": "18/info.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "info-filled",
+      "files": {
+        "16": "16/info-filled.svg",
+        "18": "18/info-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2910,6 +2926,14 @@
       "files": {
         "16": "16/warning.svg",
         "18": "18/warning.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "warning-filled",
+      "files": {
+        "16": "16/warning-filled.svg",
+        "18": "18/warning-filled.svg"
       },
       "rendering": "symbolic"
     },

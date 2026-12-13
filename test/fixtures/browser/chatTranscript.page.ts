@@ -590,7 +590,7 @@ let chosenVoice: AgentVoiceSelection | undefined;
 const voiceControls: string[] = [];
 const voiceFixture: IAgentVoiceService = {
 	isAvailable: true, get state() { return voiceSession; }, onDidChange: voiceChanges.event, onDidRequestTask: voiceTasks.event,
-	getOptions: async () => [{
+	getOptions: async () => new URLSearchParams(location.search).has('noVoiceProvider') ? [] : [{
 		connectionId: 'fixture', name: 'Voice fixture', defaultModel: 'other-speech',
 		models: [
 			{ modelId: 'other-speech', defaultVoice: 'other-voice', voices: ['other-voice'] },

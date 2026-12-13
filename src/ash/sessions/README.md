@@ -147,19 +147,17 @@ Shared notices, introductions and tips live under
 `workbench/contrib/chat/browser/widget/input/`.
 `ChatInputPart` owns one `ChatInputNoticeHost` per composer. Input errors,
 feature introductions and tips claim that host in descending priority; model errors
-remain model-owned. `ChatInputOnboarding` owns introduction host selection, deferred
-creation and persistence. Dictation owns its card and microphone trial,
-which stops when the card loses its place. Visible composers register with the
-window's notice hub; hiding a composer releases its introduction and focus registration.
+remain model-owned. Visible composers register with the window's notice hub.
+Hiding a composer releases its focus registration.
 `ChatInputNotificationService` owns window-local notification ordering and dismissal,
 with composer identities preventing messages in one input from hiding another's notices.
 `ChatInputNotificationWidget` owns banner rendering and action lifetimes. Input state
 only projects failures into the service; replacing a conversation or disposing its
-composer retires those projections. The composer registers voice onboarding in its
-notice lane while the input is visible.
-Voice introductions retain the profile acknowledgement preference and share one
-service across Chat, Code and floating voice controls. Escape and hiding an input
-release their presentation without acknowledging it; Got it records acknowledgement.
+composer retires those projections.
+
+Only the IDE registers voice introduction hosts and exposes the introduction
+command. In the Agent Window, Chat, Code and floating voice controls skip the
+introduction without changing the profile's acknowledgement preference.
 
 ### Embedded Chat and Quick Chat
 

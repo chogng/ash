@@ -235,6 +235,8 @@
     "banner.focus": "聚焦横幅",
     "banner.background": "窗口横幅的背景色。",
     "banner.foreground": "窗口横幅的文字颜色。",
+    "notificationToast.errorIconForeground": "弹出通知中的错误图标颜色。",
+    "notificationToast.warningIconForeground": "弹出通知中的警告图标颜色。",
     "banner.iconForeground": "窗口横幅的图标颜色。",
     "editorGroup.dropHintBackground": "编辑器组拖放提示的背景色。",
     "editorGroup.dropHintForeground": "编辑器组拖放提示的文字和图标颜色。",

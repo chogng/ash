@@ -12,6 +12,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
 import {
 	AGENTS_VOICE_CONNECTED, AGENTS_VOICE_CONNECTING, AGENTS_VOICE_LISTENING, AGENTS_VOICE_MUTED,
@@ -63,7 +64,7 @@ registerAction2(class ShowVoiceIntroduction extends Action2 {
 		super({
 			id: 'agentsVoice.showIntroduction',
 			title: localize2('agentsVoice.command.introduction', 'Voice: Show Introduction'),
-			f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true),
+			f1: true, precondition: ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(true), ContextKeyExpr.not(IsSessionsWindowContext.key)),
 		});
 	}
 	run(accessor: ServicesAccessor): void {

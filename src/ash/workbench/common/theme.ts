@@ -2,7 +2,7 @@ import { localize } from '../../nls.js';
 import { Emitter, type Event } from '../../base/common/event.js';
 import { type IDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { registerColor } from '../../platform/theme/common/colorUtils.js';
-import { accentBackground, border, contrastBorder, descriptionForeground, foreground, selectionBackground } from '../../platform/theme/common/colors/baseColors.js';
+import { accentBackground, border, contrastBorder, descriptionForeground, errorForeground, foreground, selectionBackground, warningForeground } from '../../platform/theme/common/colors/baseColors.js';
 import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 
 const colorOwner = 'workbench.shell';
@@ -17,6 +17,8 @@ const workbenchBackground = color('workbench.background', '#1e1e1e', '#ffffff', 
 color('banner.background', '#263b50', '#e8f2fc', '#000000', '#ffffff', localize('banner.background', 'Background color of the window banner.'));
 alias('banner.foreground', foreground, localize('banner.foreground', 'Text color of the window banner.'));
 alias('banner.iconForeground', foreground, localize('banner.iconForeground', 'Icon color of the window banner.'));
+color('notificationToast.errorIconForeground', '#ff7075', '#dc3545', errorForeground, errorForeground, localize('notificationToast.errorIconForeground', 'Error icon color in notification toasts.'));
+color('notificationToast.warningIconForeground', '#ffb340', '#e8910c', warningForeground, warningForeground, localize('notificationToast.warningIconForeground', 'Warning icon color in notification toasts.'));
 registerColor('editorGroup.border', {
 	dark: border,
 	light: border,

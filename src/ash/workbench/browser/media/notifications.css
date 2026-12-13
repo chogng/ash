@@ -13,6 +13,10 @@
 
 .ash-notification-host {
 	display: flex;
+	align-self: flex-end;
+	align-items: flex-end;
+	box-sizing: content-box;
+	max-width: 100%;
 	min-height: 0;
 	flex-direction: column;
 	gap: 8px;
@@ -23,10 +27,16 @@
 	pointer-events: auto;
 	order: -1;
 }
+[data-notification-position="bottom-left"] > .ash-notification-host {
+	align-self: flex-start;
+	align-items: flex-start;
+}
 .ash-notification-host:empty {
 	display: none;
 }
 .ash-notification {
+	box-sizing: border-box;
+	max-width: 100%;
 	flex-shrink: 0;
 	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
 	border-radius: var(--ash-cornerRadius-large);
@@ -133,8 +143,14 @@
 .ash-notification-severity-error {
 	color: var(--ash-error-foreground);
 }
+.ash-notification-error .ash-notification-severity-error {
+	color: var(--ash-notificationToast-errorIconForeground);
+}
 .ash-notification-severity-warning {
 	color: var(--ash-warning-foreground);
+}
+.ash-notification-warning .ash-notification-severity-warning {
+	color: var(--ash-notificationToast-warningIconForeground);
 }
 .ash-notification-severity-info {
 	color: var(--ash-accent-foreground);

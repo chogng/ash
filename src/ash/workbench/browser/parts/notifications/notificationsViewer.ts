@@ -56,15 +56,20 @@ export class NotificationTemplateRenderer extends Disposable {
 			remove(item.id);
 		}));
 		const severity = h(container.ownerDocument, 'span');
-		severity.className = `ash-notification-severity ash-notification-severity-${Severity[item.severity].toLowerCase()}`;
 		severity.setAttribute('role', 'img');
+		const toast = presentation === 'toast';
+		const infoIcon = toast ? Lxicon.infoFilled : Lxicon.info;
+		const severityIcons = {
+			[Severity.Ignore]: infoIcon,
+			[Severity.Info]: infoIcon,
+			[Severity.Warning]: toast ? Lxicon.warningFilled : Lxicon.warning,
+			[Severity.Error]: toast ? Lxicon.errorFilled : Lxicon.error,
+		};
 		const severityLabels: Partial<Record<Severity, string>> = {
 			[Severity.Info]: localize('notifications.info', 'Information'),
 			[Severity.Warning]: localize('notifications.warning', 'Warning'),
 			[Severity.Error]: localize('notifications.error', 'Error'),
 		};
-		severity.setAttribute('aria-label', severityLabels[item.severity] ?? '');
-		appendIcon(item.severity === Severity.Error ? Lxicon.error : item.severity === Severity.Warning ? Lxicon.warning : Lxicon.info, severity);
 		this.domNode.append(severity);
 		const content = h(container.ownerDocument, 'div');
 		content.className = 'ash-notification-content';
@@ -169,7 +174,7 @@ export class NotificationTemplateRenderer extends Disposable {
 			severity.className = `ash-notification-severity ash-notification-severity-${severityName}`;
 			severity.setAttribute('aria-label', severityLabels[current.severity] ?? '');
 			severity.replaceChildren();
-			appendIcon(current.severity === Severity.Error ? Lxicon.error : current.severity === Severity.Warning ? Lxicon.warning : Lxicon.info, severity);
+			appendIcon(severityIcons[current.severity], severity);
 			if (previousMessage !== current.message) {
 				previousMessage = current.message;
 				messageResources.clear();

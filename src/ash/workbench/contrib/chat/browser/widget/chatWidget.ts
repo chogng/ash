@@ -75,7 +75,7 @@ import { ChatRequestOriginPart } from './chatContentParts/chatRequestOriginPart.
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
 import type { IChatMcpAppDelegate } from './chatContentParts/toolInvocationParts/chatMcpAppModel.js';
-import { VoiceSessionController, pickVoiceConversation } from '../voiceClient/voiceSessionController.js';
+import { VoiceProviderSetupError, VoiceSessionController, pickVoiceConversation } from '../voiceClient/voiceSessionController.js';
 import type { AgentVoiceTaskRequest } from '../../../../../platform/agentHost/common/agent.js';
 import { IChatWidgetService, type IChatWidget, type IChatFindController, type IChatAcceptInputOptions, type IChatWidgetViewOptions, type IChatWidgetViewState } from '../chat.js';
 import { ChatViewWelcomePart } from '../viewsWelcome/chatViewWelcomeController.js';
@@ -691,7 +691,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 
 	private reportVoiceError(error: unknown): void {
 		if (!this.isDisposed && !isCancellationError(error)) {
-			this.notifications.error(localize('chat.voice.requestFailed', 'The voice request failed: {0}', error instanceof Error ? error.message : String(error)));
+			const message = error instanceof Error ? error.message : String(error);
+			this.notifications.error(error instanceof VoiceProviderSetupError ? message : localize('chat.voice.requestFailed', 'The voice request failed: {0}', message));
 		}
 	}
 

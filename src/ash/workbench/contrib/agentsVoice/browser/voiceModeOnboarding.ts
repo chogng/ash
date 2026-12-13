@@ -3,6 +3,8 @@ import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { createDecorator, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { AgentsVoiceStorageKeys } from '../common/agentsVoice.js';
 import { ChatInputOnboarding, type IChatInputOnboardingBanner, type IChatInputOnboardingContext, type IChatInputOnboardingHostOptions } from '../../chat/browser/widget/input/chatInputOnboarding.js';
@@ -24,12 +26,16 @@ export class VoiceModeOnboardingService extends Disposable implements IVoiceMode
 	readonly _serviceBrand = undefined;
 	private readonly onboarding: ChatInputOnboarding;
 
-	constructor(@IInstantiationService private readonly instantiation: IInstantiationService) {
+	constructor(
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+	) {
 		super();
 		this.onboarding = this._register(instantiation.createInstance(ChatInputOnboarding, AgentsVoiceStorageKeys.IntroBannerShown));
 	}
 
 	registerHost(options: IChatInputOnboardingHostOptions): IDisposable {
+		if (this.contextKeys.getValue(IsSessionsWindowContext.key)) return Disposable.None;
 		return this.onboarding.registerHost(options);
 	}
 

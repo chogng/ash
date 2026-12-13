@@ -227,6 +227,8 @@
 		"--ash-multiDiffEditor-border",
 		"--ash-multiDiffEditor-headerBackground",
 		"--ash-muted-foreground",
+		"--ash-notificationToast-errorIconForeground",
+		"--ash-notificationToast-warningIconForeground",
 		"--ash-panel-background",
 		"--ash-panel-border",
 		"--ash-panelTitle-connectedTabsBorder",

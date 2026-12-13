@@ -20,6 +20,12 @@ interface IVoiceSessionController {
 	stopSpeaking(): Promise<void>;
 }
 
+export class VoiceProviderSetupError extends Error {
+	constructor() {
+		super(localize('chat.voice.configureProvider', 'Add an API key for a voice provider in Models settings.'));
+	}
+}
+
 export class VoiceSessionController extends Disposable implements IVoiceSessionController {
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
@@ -95,7 +101,7 @@ export class VoiceSessionController extends Disposable implements IVoiceSessionC
 		try {
 			const connections = await this.voice.getOptions();
 			if (controller.signal.aborted || this.isDisposed || !sameSource(originalTarget, this.target) || originalIdentity !== this.targetIdentity) throw canceled();
-			if (!connections.length) throw new Error(localize('chat.voice.configureProvider', 'Configure a supported voice provider with a direct API credential in Models settings.'));
+			if (!connections.length) throw new VoiceProviderSetupError();
 			const configuredModel = this.configuration?.getValue<string>(AgentsVoiceSettingId.Model);
 			const eligible = configuredModel ? connections.flatMap(connection => {
 				const model = connection.models.find(candidate => candidate.modelId === configuredModel);

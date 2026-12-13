@@ -528,7 +528,7 @@
     "chat.voice.startFailed": "无法开始语音聊天：{0}",
     "chat.voice.unavailable": "当前宿主不支持语音聊天。",
     "chat.voice.configuredModelUnavailable": "当前没有已连接的语音提供商支持 {0}。请检查模型设置中的 API 连接。",
-    "chat.voice.configureProvider": "请在模型设置中配置支持语音的提供商及其直接 API 凭据。",
+    "chat.voice.configureProvider": "请在模型设置中添加语音服务的 API 密钥。",
     "chat.voice.requestFailed": "语音请求失败：{0}",
     "chat.voice.microphoneDeniedMac": "麦克风权限被拒绝。请在「系统设置」的「隐私与安全性」中选择「麦克风」，为 Ash 开启权限后重试。",
     "chat.voice.microphoneDenied": "麦克风权限被拒绝。请在系统设置中允许 Ash 使用麦克风，然后重试。",
