@@ -22,6 +22,7 @@ import { createWorkbenchDialogOptions } from '../../../../workbench/browser/part
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { DefineKeybindingWidget } from '../../../../workbench/contrib/preferences/browser/keybindingWidgets.js';
 import { registerSettingsSection } from '../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
+import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { IKeybindingEditingService } from '../../../../workbench/services/keybinding/common/keybindingEditing.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { findKeybindingRemoval } from '../../../../workbench/services/preferences/browser/keybindingsEditorModel.js';
@@ -38,9 +39,9 @@ function keyLabel(binding: ResolvedKeybinding): string {
 	return getKeybindingLabel(binding, KeybindingLabelStyle.Aria);
 }
 
-// Scope both the new shortcut and the removal of its default to the Agent Window.
+// Both windows register the same desktop snapshot shortcut. Keep its replacement and removal shared.
 function scopedDefault(item: ResolvedKeybindingItem): ResolvedKeybindingItem {
-	if (item.when && ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys)) return item;
+	if (item.command === ScreenshotCommandId || (item.when && ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys))) return item;
 	const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), item.when);
 	return new ResolvedKeybindingItem(item.resolvedKeybinding, item.command, item.commandArgs, when, true, item.extensionId, item.isBuiltinExtension, undefined, item.defaultKey);
 }
@@ -51,7 +52,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	readonly groupId = null;
 	readonly hideInnerTitle = true;
 	readonly description = '';
-	readonly help = localize('sessions.shortcuts.settingsHelp', 'Search by action or record a shortcut. Press Shift+F10 on Edit to add another shortcut, show matching commands or remove a binding. Reset restores the default. Tool-specific and shared user shortcuts are read-only.');
+	readonly help = localize('sessions.shortcuts.settingsHelp', 'Search by action or record a shortcut. Press Shift+F10 on Edit to add another shortcut, show matching commands or remove a binding. Reset restores the default. Screen Snapshot changes apply to all windows. Other shared user shortcuts are read-only.');
 	readonly loadForSearch = true;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -173,7 +174,9 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		const unassigned = localize('sessions.shortcuts.unassigned', 'Unassigned');
 		const label = binding ? keyLabel(binding) : unassigned;
 		const entry = item.userBinding?.entry;
-		const editable = item.isDefault || !entry?.systemWide && item.when && ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys);
+		const editable = item.isDefault || !entry?.systemWide && (item.when
+			? ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys)
+			: item.command === ScreenshotCommandId);
 		const primary: IAction[] = [];
 		const menu: IAction[] = [];
 		const action = (id: EditOperation, label: string, icon: Icon, inlineLabel?: string) => {

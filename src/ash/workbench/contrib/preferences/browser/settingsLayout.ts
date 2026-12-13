@@ -134,12 +134,12 @@ export const SettingsNavigation = [
 			},
 			{
 				id: 'screenshot',
-				label: localize('screenshot.settings.label', 'Screenshot'),
+				label: localize('screenshot.settings.label', 'Snapshot'),
 				description: localize('screenshot.settings.description', 'Capture, annotate and export screen and code images.'),
 				presentation: 'general',
 				groups: [{
 					id: 'capture',
-					label: localize({ bundle: 'ash.settings', key: 'snapshot.screen' }, 'Screen capture'),
+					label: localize({ bundle: 'ash.settings', key: 'snapshot.screen' }, 'Screen snapshot'),
 					description: localize({ bundle: 'ash.settings', key: 'snapshot.screenDescription' }, 'Select and annotate screen content, then copy, save, or add it to chat.'),
 					settings: ['screenshot.globalShortcut', 'accessibility.verbosity.chatScreenshot'],
 				}, {

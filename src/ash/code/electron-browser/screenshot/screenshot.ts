@@ -11,7 +11,7 @@ import '../../../workbench/browser/media/style.css';
 import '../../../sessions/browser/media/style.css';
 
 await openScreenshotWindow(async (initial, complete, signal) => {
-	document.title = localize('screenshot.builtin.title', 'Screenshot');
+	document.title = localize('screenshot.builtin.title', 'Snapshot');
 	const input = initial.input as unknown as Partial<ScreenshotToolInput> & { readonly accessibilityHints?: boolean; readonly help?: string; };
 	if (initial.kind === 'pinned') {
 		return mountPinnedScreenshot(document, initial.image, input.theme ?? defaultImageEditorTheme(input.colorScheme), input.accessibilityHints !== false, complete);

@@ -8,7 +8,7 @@ import { forgetTunnelEndpoint, listSavedTunnelEndpoints, onDidChangeSavedTunnelE
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import type { Team, TeamMessage, TeamRole, TeamRun } from '../../../../workbench/services/teams/common/team.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
-import { AgentDefinitionsSettingsId, agentRoleSettingsItemId, OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
+import { AgentDefinitionsSettingsId, agentRoleSettingsItemId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
 import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
@@ -167,7 +167,6 @@ const settingsCategories = () => localize('sessions.settings.categories', 'Setti
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
 const toolCatalogTitle = () => localize({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
 const computerUseTitle = () => localize('sessions.settings.computerUse', 'Computer Use');
-const screenshotTitle = () => localize('sessions.settings.screenshot', 'Screenshot');
 const supportsComputerUse = isWindows && environment.arch === 'x64';
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
 
@@ -257,7 +256,6 @@ const sessionSettingsActions = [
 	['environment', () => localize('sessions.settings.environment', 'Environment')],
 	...isNative ? [
 		['computer-use', computerUseTitle],
-		['screenshot', screenshotTitle],
 		['storage', storageSettingsTitle],
 		['worktrees', () => localize('sessions.settings.worktrees', 'Worktrees')],
 		['browser', () => localize('sessions.settings.browser', 'Browser')],
@@ -600,9 +598,16 @@ export class SessionsPreferences extends Disposable {
 				closeSettings, overlayContainer: content,
 				mode: () => this.contextKeys.getValue(AgentWindowModeContext.key) === 'chat' ? 'chat' : 'code',
 				showEditor: this.showEditor, runAfterClose: handoff,
-				requestItemReveal: request => renderer.requestItemReveal(request),
+				requestItemReveal: request => {
+					if (!configurationRegistry.getConfiguration(request.itemId)) {
+						renderer.requestItemReveal(request);
+						return;
+					}
+					navigate(request.sectionId);
+					if (!tree.revealItem(request.itemId)) notifications.warn(request.unavailableMessage);
+				},
 				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
-				rowPresentation: ['symphony', 'agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use', 'screenshot'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
+				rowPresentation: ['symphony', 'agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
@@ -888,6 +893,7 @@ export class SessionsPreferences extends Disposable {
 				description: localize('sessions.settings.startupWindow.description', 'Takes effect on the next launch. Opening a project directly takes priority.'),
 			}] : [],
 			...defaults.all.filter(setting => setting.tags?.includes(SESSIONS_GENERAL_SETTINGS_TAG)),
+			...isNative ? [defaults.get(ScreenshotGlobalShortcutSetting)] : [],
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
 		const notificationSettingIds = [
@@ -917,20 +923,6 @@ export class SessionsPreferences extends Disposable {
 			],
 		};
 
-		const desktopTools: SettingsCategory[] = [];
-		if (isNative && !this.configurationService.getValue<boolean>(ChatAIDisabledSettingId)) {
-			desktopTools.push({
-				id: 'computer-use', title: computerUseTitle(), icon: Lxicon.desktop,
-				settings: supportsComputerUse ? [defaults.get(computerUseAccess)] : [],
-			});
-		}
-		if (isNative) {
-			desktopTools.push({
-				id: 'screenshot', title: screenshotTitle(), icon: Lxicon.snapshot,
-				settings: [defaults.get(ScreenshotGlobalShortcutSetting)],
-			});
-		}
-
 		return [{
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
@@ -957,7 +949,10 @@ export class SessionsPreferences extends Disposable {
 					settings: registeredSettings.filter(setting => setting.id.startsWith('chat.tools.') || setting.id.startsWith('chat.extensionTools.')
 						|| setting.id === COMPARE_AGENTS_TOOLS_ENABLED_SETTING || isNative && setting.id === BrowserChatToolsSettingId),
 				},
-				...desktopTools,
+				...isNative && !this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) ? [{
+					id: 'computer-use', title: computerUseTitle(), icon: Lxicon.desktop,
+					settings: supportsComputerUse ? [defaults.get(computerUseAccess)] : [],
+				}] : [],
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
 				{
 					id: 'browser', title: localize('sessions.settings.browser', 'Browser'), icon: Lxicon.global,
@@ -1386,11 +1381,10 @@ if (isNative) {
 	const manage = () => localize({ bundle: 'ash', key: 'sessions.browser.manage' }, 'Manage');
 	const actionSections: readonly SettingsSectionContribution[] = [{
 		...sessionForm, id: 'computer-use.snapshots', categoryId: 'computer-use',
-		createForm: instantiation => {
-			const commands = instantiation.invokeFunction(accessor => accessor.get(ICommandService));
+		createForm: (_instantiation, { requestItemReveal }) => {
 			const description = supportsComputerUse
 				? localize('sessions.computerUse.share', 'Attach a still image to a chat without giving the agent access to the window.')
-				: localize('sessions.computerUse.unsupported', 'Computer Use requires Windows x64. Use Screenshot to share a window image.');
+				: localize('sessions.computerUse.unsupported', 'Computer Use requires Windows x64. Use Snapshot to share a window image.');
 			return {
 				categoryId: 'computer-use', itemId: 'computer-use.snapshots', hideInnerTitle: true,
 				title: computerUseTitle(), description: '', help: description,
@@ -1399,8 +1393,11 @@ if (isNative) {
 					label: supportsComputerUse
 						? localize('sessions.computerUse.shareTitle', 'Share a window image')
 						: localize('sessions.computerUse.unavailable', 'Unavailable on this device'),
-					description, actionLabel: localize('sessions.computerUse.openScreenshot', 'Open Screenshot Settings'),
-					run: () => commands.executeCommand<void>(OpenSettingsCommandId, { section: 'screenshot' }),
+					description, actionLabel: localize('sessions.computerUse.openScreenshot', 'Open Snapshot Settings'),
+					run: async () => requestItemReveal?.({
+						sectionId: 'general', itemId: ScreenshotGlobalShortcutSetting,
+						unavailableMessage: localize('sessions.computerUse.snapshotUnavailable', 'The snapshot setting is unavailable.'),
+					}),
 				}],
 			};
 		},

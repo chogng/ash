@@ -16,8 +16,8 @@ registry.registerConfiguration<boolean>({
 	setting: {
 		included: isNative,
 		valueType: 'boolean',
-		get title() { return localize('screenshot.builtin.global.title', "Capture while Ash is in the background"); },
-		get description() { return localize('screenshot.builtin.global.description', "Use the screen capture shortcut in other apps. Press Enter or double-click the selection to copy it to the clipboard."); },
+		get title() { return localize('screenshot.builtin.global.title', "Allow the snapshot shortcut in the background"); },
+		get description() { return localize('screenshot.builtin.global.description', "Use the screen snapshot shortcut in other apps. Press Enter or double-click the selection to copy it to the clipboard."); },
 	},
 });
 
@@ -30,7 +30,7 @@ registry.registerConfiguration<boolean>({
 	},
 	setting: {
 		valueType: 'boolean',
-		get title() { return localize('screenshot.builtin.accessibility.title', "Screenshot accessibility help"); },
+		get title() { return localize('screenshot.builtin.accessibility.title', "Snapshot accessibility help"); },
 		get description() { return localize('screenshot.builtin.accessibility.description', "Announce how to open accessibility help during screen capture."); },
 	},
 });

@@ -830,7 +830,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('models').textContent, 'Models');
 	assert.equal(categoryButton('models').closest('[role="group"]')?.getAttribute('aria-label'), 'Assistant');
 	assert.equal(categoryButton('models').nextElementSibling, categoryButton('agents'));
-	for (const id of ['chat-tools', 'computer-use', 'screenshot', 'design', 'browser']) {
+	for (const id of ['chat-tools', 'computer-use', 'design', 'browser']) {
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
@@ -1714,9 +1714,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'computer-use' });
 		assert.equal(categoryButton('computer-use').textContent, '电脑操控');
 		assert.equal(categoryButton('computer-use').getAttribute('aria-current'), 'page');
-		assert.ok(settingsPage()?.textContent?.includes('打开截图设置'));
-		await preferences.open({ section: 'screenshot' });
-		assert.equal(categoryButton('screenshot').textContent, '截图');
+		assert.equal(categoryButton('screenshot'), null);
+		const openSnapshot = [...settingsPage()!.querySelectorAll('button')].find(button => button.textContent === '打开快照设置');
+		assert.ok(openSnapshot);
+		openSnapshot.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 		const captureKey = 'screenshot.globalShortcut';
 		const capture = () => settingsPage()!.querySelector<HTMLInputElement>(`[data-configuration-key="${captureKey}"][role="switch"]`)!;
 		assert.equal(capture().checked, true);

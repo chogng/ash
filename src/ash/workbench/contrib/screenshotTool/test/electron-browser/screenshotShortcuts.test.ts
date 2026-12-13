@@ -166,17 +166,17 @@ suite('Desktop screenshot shortcut policy', () => {
 			using value = fixture(); value.global = true;
 			response = { available: false, activeLabel: '⌃⌘A' };
 			await value.check();
-			assert.match(value.notifications.model.getNotifications()[0]!.message, /无法注册全局截图快捷键/);
+			assert.match(value.notifications.model.getNotifications()[0]!.message, /无法注册全局快照快捷键/);
 			value.binding = undefined;
 			await value.check();
-			assert.match(value.notifications.model.getNotifications()[0]!.message, /请先设置截图快捷键/);
+			assert.deepEqual(value.notifications.model.getNotifications(), []);
 			value.binding = resolveKeybinding(Keybinding.chord(logicalKey('k'), logicalKey('c')), OperatingSystem.Macintosh);
 			await value.check();
-			assert.match(value.notifications.model.getNotifications()[0]!.message, /此截图快捷键无法全局使用/);
+			assert.match(value.notifications.model.getNotifications()[0]!.message, /此快照快捷键无法全局使用/);
 			response = new Error('Host unavailable');
 			await value.check();
 			const warning = value.notifications.model.getNotifications()[0]!;
-			assert.match(warning.message, /无法启用全局截图快捷键/);
+			assert.match(warning.message, /无法启用全局快照快捷键/);
 			assert.equal(warning.actions!.primary![0].label, '修改快捷键');
 		} finally { resetNlsResolver(); }
 	});

@@ -16,6 +16,7 @@ import { BrowserViewEditorId } from '../../../../workbench/contrib/browserView/c
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { CONTEXT_DEBUG_STATE } from '../../../../workbench/contrib/debug/common/debug.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/files/browser/fileConstants.js';
+import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { ChatInputSupportsBackgroundContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { NewSessionPickersAvailableContext } from '../../../../workbench/contrib/sessions/browser/chat/newChatPickerKeybinding.js';
 import { artifactCanvasShortcutKeys, artifactCanvasVectorShortcutKeys } from '../../artifact/browser/artifactCanvasShortcutKeys.js';
@@ -82,6 +83,7 @@ const groupAreas = {
 	conversations: 'agent',
 	newCode: 'agent',
 	navigation: 'general',
+	tools: 'general',
 	files: 'general',
 	terminal: 'general',
 	browser: 'browser',
@@ -124,6 +126,11 @@ const scopes: readonly Scope[] = [
 // registered a binding that resolves in a representative tool context.
 const toolScopes = [
 	{
+		group: 'tools',
+		matches: (command: string) => command === ScreenshotCommandId,
+		values: {},
+	},
+	{
 		group: 'terminal',
 		matches: (command: string) => command === 'ash.sessions.togglePanel',
 		values: { [SessionsCodeEditorContext.key]: true },
@@ -158,6 +165,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		conversations: localize('sessions.shortcuts.conversations', 'Sessions'),
 		newCode: localize('sessions.shortcuts.newCodeConversation', 'New Code Session'),
 		navigation: localize('sessions.shortcuts.navigation', 'Navigation and Layout'),
+		tools: localize('sessions.settings.section.tools', 'Tools'),
 		files: localize('sessions.files.title', 'Files'),
 		terminal: localize('sessions.shortcuts.terminal', 'Terminal in Code'),
 		browser: localize('sessions.shortcuts.browser', 'Browser'),

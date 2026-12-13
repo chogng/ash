@@ -782,12 +782,12 @@ suite('chatContextActions browser component', () => {
 			await page.evaluate(() => window.ashChatInputIntegration.showModels());
 			const chinese = locale === 'zh-CN';
 			const add = page.getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true });
-			for (const name of chinese ? ['剪贴板中的图片', '截图…', '会话…'] : ['Image from Clipboard', 'Screenshot…', 'Sessions…']) {
+			for (const name of chinese ? ['剪贴板中的图片', '快照…', '会话…'] : ['Image from Clipboard', 'Screenshot…', 'Sessions…']) {
 				await add.press('Enter');
 				await page.getByRole('menuitem', { name: chinese ? '搜索附件' : 'Search attachments', exact: true }).press('Enter');
 				await page.getByRole('dialog').getByRole('option', { name, exact: true }).click();
-				if (name === 'Screenshot…' || name === '截图…') {
-					const capture = page.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true });
+				if (name === 'Screenshot…' || name === '快照…') {
+					const capture = page.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true });
 					await capture.getByRole('button', { name: chinese ? '整个屏幕' : 'Entire screen', exact: true }).click();
 					await capture.getByRole('button', { name: chinese ? '加入聊天' : 'Add to Chat', exact: true }).click();
 				}

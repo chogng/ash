@@ -18,8 +18,7 @@ import { ScreenshotCommandId, ScreenshotGlobalShortcutSetting, ScreenshotShortcu
 import { localize } from '../../../../nls.js';
 
 interface ScreenshotShortcutStatus {
-	readonly availability: 'unchecked' | 'available' | 'unavailable' | 'unsupported' | 'unassigned' | 'unknown';
-	readonly global: boolean;
+	readonly availability: 'available' | 'unavailable' | 'unsupported' | 'unknown';
 	readonly activeLabel: string;
 }
 
@@ -27,7 +26,6 @@ interface ScreenshotShortcutStatus {
 export class ScreenshotShortcut extends Disposable {
 	private readonly warning = this._register(new MutableDisposable());
 	private warningMessage = '';
-	private shortcut: ScreenshotShortcutStatus = { availability: 'unchecked', global: false, activeLabel: '' };
 	private pendingShortcut: Promise<void> = Promise.resolve();
 	private shortcutGeneration = 0;
 
@@ -76,58 +74,47 @@ export class ScreenshotShortcut extends Disposable {
 			if (this.isDisposed || generation !== this.shortcutGeneration) return;
 			const binding = this.keybindings.lookupKeybinding(ScreenshotCommandId);
 			const accelerator = toElectronAccelerator(binding);
-			const global = this.enabled;
+			const global = this.enabled && !!binding;
+			let status: ScreenshotShortcutStatus;
 			try {
 				const result = validateGlobalKeybindingResult(
 					await invoke<unknown>(GLOBAL_KEYBINDING_UPDATE_CHANNEL, {
 						id: ScreenshotShortcutId, commandId: ScreenshotCommandId, accelerator: accelerator ?? '',
 						label: binding ? getKeybindingLabel(binding) : '',
 						// A chord cannot replace a working OS shortcut. Only removing the binding releases it.
-						global: global && !!binding
+						global
 					})
 				);
-				if (this.isDisposed || generation !== this.shortcutGeneration) return;
-				this.shortcut = {
-					global,
-					availability: !binding
-						? 'unassigned'
-						: !accelerator
-							? 'unsupported'
-							: result.available
-								? 'available'
-								: 'unavailable',
+				status = {
+					availability: !accelerator ? 'unsupported' : result.available ? 'available' : 'unavailable',
 					activeLabel: result.activeLabel
 				};
-			} catch (error) {
-				if (this.isDisposed || generation !== this.shortcutGeneration) return;
-				this.shortcut = { global, availability: 'unknown', activeLabel: '' };
+			} catch {
+				status = { availability: 'unknown', activeLabel: '' };
 			}
-			this.updateWarning();
+			if (this.isDisposed || generation !== this.shortcutGeneration) return;
+			this.updateWarning(global ? status : undefined);
 		});
 		this.pendingShortcut = operation.catch(() => { });
 		return operation;
 	}
 
-	private updateWarning(): void {
-		const status = this.shortcut;
+	private updateWarning(status: ScreenshotShortcutStatus | undefined): void {
 		let message = '';
-		if (status.global) {
+		if (status) {
 			switch (status.availability) {
 				case 'unavailable':
-					message = localize('screenshot.shortcut.conflictNotice', 'The global screenshot shortcut could not be registered. Another application or the system may use it.');
+					message = localize('screenshot.shortcut.conflictNotice', 'The global snapshot shortcut could not be registered. Another application or the system may use it.');
 					break;
 				case 'unsupported':
-					message = localize('screenshot.shortcut.unsupportedNotice', 'This screenshot shortcut cannot be used globally. Choose another key combination.');
-					break;
-				case 'unassigned':
-					message = localize('screenshot.shortcut.unassignedNotice', 'Assign a screenshot shortcut to use global screenshots.');
+					message = localize('screenshot.shortcut.unsupportedNotice', 'This snapshot shortcut cannot be used globally. Choose another key combination.');
 					break;
 				case 'unknown':
-					message = localize('screenshot.shortcut.failedNotice', 'Could not enable the global screenshot shortcut. Try changing the shortcut.');
+					message = localize('screenshot.shortcut.failedNotice', 'Could not enable the global snapshot shortcut. Try changing the shortcut.');
 					break;
 			}
 		}
-		if (message && status.activeLabel) {
+		if (message && status?.activeLabel) {
 			message += ' ' + localize('screenshot.shortcut.previousActive', 'The previous shortcut still works: {0}.', status.activeLabel);
 		}
 		// Dismissed failures stay quiet until the state changes; a changed retained

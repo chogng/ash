@@ -25,7 +25,7 @@ test('Agents screenshot shortcut survives initial navigation, reload and reopeni
 });
 
 async function screenOverlay(application: ElectronApplication, chinese = false): Promise<Page> {
-	const name = chinese ? '屏幕截图' : 'Screen Capture';
+	const name = chinese ? '屏幕快照' : 'Screen Capture';
 	let selected: Page | undefined;
 	await expect.poll(async () => {
 		for (const page of application.windows()) {
@@ -210,7 +210,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await overlay.mouse.down();
 			await overlay.mouse.move(image.x + 500, image.y + 350, { steps: 4 });
 			await overlay.mouse.up();
-			const toolbar = overlay.getByRole('group', { name: chinese ? '截图工具' : 'Screenshot tools' });
+			const toolbar = overlay.getByRole('group', { name: chinese ? '快照工具' : 'Screenshot tools' });
 			await expect(toolbar).toBeVisible();
 			await expect(toolbar.getByRole('button')).toHaveCount(15);
 			expect((await toolbar.getByRole('button').allTextContents()).filter(Boolean)).toEqual([chinese ? '贴图' : 'Pin']);
@@ -241,7 +241,7 @@ for (const locale of ['en', 'zh-CN']) {
 			await overlay.getByRole('button', { name: chinese ? '加入聊天' : 'Add to Chat', exact: true }).click().catch(error => { if (!overlay.isClosed()) throw error; });
 			await expect.poll(() => desktop.windows().filter(page => page.url().includes('/screenshot/screenshot.html')).length).toBe(0);
 			await expect(input).toBeFocused();
-			await expect(page.getByRole('button', { name: chinese ? '预览 截图' : 'Preview Screenshot', exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: chinese ? '预览 快照' : 'Preview Screenshot', exact: true })).toBeVisible();
 			const originals = await desktop.evaluateHandle(async ({ dialog, clipboard, ClipboardItem }) => ({
 				save: dialog.showSaveDialog,
 				clipboard: await Promise.all((await clipboard.read()).filter(item => item.types.length > 0).map(async item => new ClipboardItem(Object.fromEntries(await Promise.all(item.types.map(async type => [type, await item.getType(type)])))))),
@@ -254,7 +254,7 @@ for (const locale of ['en', 'zh-CN']) {
 				await desktop.evaluate(({ dialog }) => { dialog.showSaveDialog = async () => ({ canceled: true, filePath: '' }); });
 				await overlay.getByRole('button', { name: chinese ? '保存' : 'Save', exact: true }).click();
 				await expect(overlay.getByRole('button', { name: chinese ? '保存' : 'Save', exact: true })).toBeEnabled();
-				await expect(overlay.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true })).toBeVisible();
+				await expect(overlay.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toBeVisible();
 				const destination = testInfo.outputPath('saved-screenshot.png');
 				const savedDialogs = await desktop.evaluateHandle(({ dialog }, path) => {
 					const calls: { title?: string; defaultPath?: string; }[] = [];
@@ -274,7 +274,7 @@ for (const locale of ['en', 'zh-CN']) {
 				overlay = await screenOverlay(desktop, chinese);
 				await overlay.getByRole('button', { name: chinese ? '整个屏幕' : 'Entire screen', exact: true }).click();
 				const previous = overlay;
-				await overlay.getByRole('button', { name: chinese ? '重新截图' : 'Retake', exact: true }).click().catch(error => { if (!overlay.isClosed()) throw error; });
+				await overlay.getByRole('button', { name: chinese ? '重新拍摄' : 'Retake', exact: true }).click().catch(error => { if (!overlay.isClosed()) throw error; });
 				await expect.poll(() => previous.isClosed()).toBe(true);
 				overlay = await screenOverlay(desktop, chinese);
 				await overlay.getByRole('button', { name: chinese ? '整个屏幕' : 'Entire screen', exact: true }).click();
@@ -290,7 +290,7 @@ for (const locale of ['en', 'zh-CN']) {
 					return [];
 				});
 				expect(copied).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-				await expect(page.getByRole('button', { name: chinese ? '预览 截图' : 'Preview Screenshot', exact: true })).toHaveCount(1);
+				await expect(page.getByRole('button', { name: chinese ? '预览 快照' : 'Preview Screenshot', exact: true })).toHaveCount(1);
 			} finally {
 				await desktop.evaluate(async ({ dialog, clipboard }, saved) => { dialog.showSaveDialog = saved.save; if (saved.clipboard.length) await clipboard.write(saved.clipboard); else clipboard.clear(); }, originals);
 				await originals.dispose();
@@ -345,12 +345,12 @@ for (const locale of ['en', 'zh-CN']) {
 			await expect(settings).toBeVisible();
 			await workbench.settingsEditor.selectGroup('workbench');
 			await workbench.settingsEditor.selectCategory('screenshot');
-			await expect(settings.locator('[data-settings-tree-group-id="screenshot.group.screen"]')).toContainText(chinese ? '屏幕截图' : 'Screen capture');
+			await expect(settings.locator('[data-settings-tree-group-id="screenshot.group.capture"]')).toContainText(chinese ? '屏幕快照' : 'Screen snapshot');
 			await expect(settings.locator('[data-configuration-key="snapshot.code.padding"]')).toBeVisible();
 			await page.screenshot({ path: testInfo.outputPath(`screenshot-settings-${locale}.png`) });
 			await settings.locator('.ash-modal-editor-close').click();
 			await input.focus(); await input.press(screenshotShortcut);
-			const setup = page.getByRole('dialog', { name: chinese ? '设置桌面截图' : 'Set Up Desktop Screenshots', exact: true });
+			const setup = page.getByRole('dialog', { name: chinese ? '设置桌面快照' : 'Set Up Desktop Screenshots', exact: true });
 			await expect(setup).toBeVisible();
 			expect(desktop.windows().filter(page => page.url().includes('/screenshot/screenshot.html'))).toHaveLength(0);
 			expect(await state.evaluate(state => state.opened)).toEqual([]);
@@ -358,7 +358,7 @@ for (const locale of ['en', 'zh-CN']) {
 			const recheck = setup.getByRole('button', { name: chinese ? '重新检查' : 'Check Again', exact: true });
 			await recheck.focus();
 			await page.keyboard.press('Alt+F1');
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /授权后重新发起截图/ : /start a new screenshot/);
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /授权后重新拍摄快照/ : /start a new screenshot/);
 			await page.keyboard.press('Escape');
 			await expect(recheck).toBeFocused();
 			await setup.getByRole('button', { name: chinese ? '在设置中允许' : 'Allow in Settings', exact: true }).click();
@@ -422,7 +422,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await workbench.settingsEditor.selectGroup('workbench');
 		await workbench.settingsEditor.selectCategory('screenshot');
 		let settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
-		const background = settings.getByRole('switch', { name: 'Capture while Ash is in the background', exact: true });
+		const background = settings.getByRole('switch', { name: 'Allow the snapshot shortcut in the background', exact: true });
 		await expect(background).toBeChecked();
 		await background.press('Space');
 		await expect(background).not.toBeChecked();
@@ -430,7 +430,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await background.press('Space');
 		await expect(background).toBeChecked();
 		const notifications = page.getByRole('region', { name: 'Notifications', exact: true });
-		await expect(notifications).toContainText('The global screenshot shortcut could not be registered.');
+		await expect(notifications).toContainText('The global snapshot shortcut could not be registered.');
 		expect(await saved.evaluate(state => state.callbacks.size)).toBe(0);
 		await notifications.getByRole('button', { name: 'Change Shortcut', exact: true }).click();
 		await expect(settings).toHaveCount(0);
@@ -453,14 +453,13 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		const profile = await desktop.evaluate(() => process.env.ASH_HOME);
 		if (!profile) throw new Error('Test profile missing');
 		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b ctrl+cmd+c","command":"workbench.action.screenshot.capture"}]');
-		await expect(notifications).toContainText('This screenshot shortcut cannot be used globally.');
+		await expect(notifications).toContainText('This snapshot shortcut cannot be used globally.');
 		await expect(notifications).toContainText('The previous shortcut still works:');
 		expect(await saved.evaluate(state => [...state.callbacks.keys()])).toEqual(['Command+Control+A']);
 
 		await saved.evaluate(state => state.blocked.add('Command+Control+B'));
 		await writeFile(join(profile, 'keybindings.json'), '[{"key":"ctrl+cmd+b","command":"workbench.action.screenshot.capture"}]');
-		await expect(settings.locator('[data-settings-item-id="snapshot.screen.shortcut"]')).toContainText('B');
-		await expect(notifications).toContainText('The global screenshot shortcut could not be registered.');
+		await expect(notifications).toContainText('The global snapshot shortcut could not be registered.');
 		await expect(notifications).toContainText('The previous shortcut still works:');
 		expect(await saved.evaluate(state => [...state.callbacks.keys()])).toEqual(['Command+Control+A']);
 
@@ -493,7 +492,7 @@ test('screenshot shortcut reports occupancy, retains a working global binding an
 		await workbench.settingsEditor.selectGroup('workbench');
 		await workbench.settingsEditor.selectCategory('screenshot');
 		settings = page.getByRole('dialog', { name: 'Ash Settings', exact: true });
-		const disableBackground = settings.getByRole('switch', { name: 'Capture while Ash is in the background', exact: true });
+		const disableBackground = settings.getByRole('switch', { name: 'Allow the snapshot shortcut in the background', exact: true });
 		await disableBackground.focus(); await disableBackground.press('Space');
 		await expect.poll(() => saved.evaluate(state => state.callbacks.size)).toBe(0);
 	} finally {
@@ -616,8 +615,8 @@ for (const [locale, theme] of [['en', 'ash-dark'], ['zh-CN', 'ash-light'], ['en'
 			await overlay.getByRole('button', { name: chinese ? '贴图' : 'Pin', exact: true }).click().catch(error => { if (!overlay.isClosed()) { throw error; } });
 			await expect.poll(() => desktop.windows().some(page => page !== overlay && page.url().includes('/screenshot/screenshot.html'))).toBe(true);
 			const pinned = desktop.windows().find(page => page !== overlay && page.url().includes('/screenshot/screenshot.html'))!;
-			await expect(pinned.getByRole('main', { name: chinese ? '截图贴图' : 'Pinned screenshot' })).toBeVisible();
-			await expect(overlay.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true })).toHaveCount(0);
+			await expect(pinned.getByRole('main', { name: chinese ? '置顶快照' : 'Pinned screenshot' })).toBeVisible();
+			await expect(overlay.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toHaveCount(0);
 			const pixels = async (): Promise<string> => pinned.locator('img').evaluate(image => {
 				const picture = image as HTMLImageElement;
 				const canvas = image.ownerDocument.createElement('canvas');
@@ -646,16 +645,16 @@ for (const [locale, theme] of [['en', 'ash-dark'], ['zh-CN', 'ash-light'], ['en'
 				await window.evaluate(window => window.setBounds({ x: 80, y: 80, width: 420, height: 320 }));
 				expect(await pixels()).toBe(expected);
 				await pinned.screenshot({ path: testInfo.outputPath('pinned-preview.png') });
-				await pinned.getByRole('button', { name: chinese ? '截图帮助' : 'Screenshot Help' }).focus();
+				await pinned.getByRole('button', { name: chinese ? '快照帮助' : 'Screenshot Help' }).focus();
 				await pinned.keyboard.press('Alt+F2');
 				await expect(pinned.getByRole('dialog').getByRole('textbox')).toHaveValue(chinese ? /宽度 \d+，高度 \d+ 像素/ : /Width \d+, Height \d+ pixels/);
 				await pinned.getByRole('button', { name: chinese ? '关闭帮助' : 'Close help', exact: true }).click();
-				await expect(pinned.getByRole('button', { name: chinese ? '截图帮助' : 'Screenshot Help' })).toBeFocused();
+				await expect(pinned.getByRole('button', { name: chinese ? '快照帮助' : 'Screenshot Help' })).toBeFocused();
 				await workbench.quickaccess.runCommand('snapshot.code');
 				const next = await screenOverlay(desktop, chinese);
-				await expect(next.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true })).toBeVisible();
+				await expect(next.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toBeVisible();
 				await next.getByRole('button', { name: chinese ? '取消' : 'Cancel', exact: true }).click().catch(error => { if (!next.isClosed()) { throw error; } });
-				await expect(next.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true })).toHaveCount(0);
+				await expect(next.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toHaveCount(0);
 				expect(await pixels()).toBe(expected);
 				await owner.evaluate(window => window.destroy());
 				await expect(pinned.getByRole('main')).toBeVisible();

@@ -11,8 +11,8 @@ suite('chatScreenshot browser component', () => {
 	async function openScreenshot(page: Page, chinese = false): Promise<void> {
 		await page.getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true }).press('Enter');
 		await page.getByRole('menuitem', { name: chinese ? '搜索附件' : 'Search attachments', exact: true }).click();
-		await page.getByRole('dialog').getByRole('option', { name: chinese ? '截图…' : 'Screenshot…', exact: true }).click();
-		await expect(page.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true })).toBeVisible();
+		await page.getByRole('dialog').getByRole('option', { name: chinese ? '快照…' : 'Screenshot…', exact: true }).click();
+		await expect(page.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toBeVisible();
 	}
 
 	test('the existing screenshot shortcut opens the built-in editor and preserves the draft', async function () {
@@ -83,16 +83,16 @@ suite('chatScreenshot browser component', () => {
 		const { page } = browserTests;
 		await openFixture(page, '/chatInput.html?screenshotFixture=1&agentScreenshot=1&locale=zh-CN&theme=light');
 		await page.evaluate(() => window.ashChatInputIntegration.showModels());
-		const overlay = page.getByRole('dialog', { name: '屏幕截图', exact: true });
-		const toolbar = overlay.getByRole('toolbar', { name: '截图工具', exact: true });
+		const overlay = page.getByRole('dialog', { name: '屏幕快照', exact: true });
+		const toolbar = overlay.getByRole('toolbar', { name: '快照工具', exact: true });
 		const surface = overlay.getByRole('group', { name: '冻结的屏幕与区域选择' });
 		const selectEntire = () => overlay.getByRole('button', { name: '整个屏幕', exact: true }).click();
-		const download = toolbar.getByRole('button', { name: '下载截图', exact: true });
+		const download = toolbar.getByRole('button', { name: '下载快照', exact: true });
 		const cancel = toolbar.getByRole('button', { name: '取消', exact: true });
 		const confirm = toolbar.getByRole('button', { name: '复制到剪贴板', exact: true });
 		await openScreenshot(page, true);
 		await selectEntire();
-		await expect(overlay.getByRole('button', { name: '截图帮助', exact: true })).toHaveCount(0);
+		await expect(overlay.getByRole('button', { name: '快照帮助', exact: true })).toHaveCount(0);
 		await expect(toolbar.locator('.ash-icon-copy, .ash-icon-save')).toHaveCount(0);
 		await expect(download.locator('.ash-icon-download')).toBeVisible();
 		await expect(cancel.locator('.ash-icon-close')).toBeVisible();
@@ -105,7 +105,7 @@ suite('chatScreenshot browser component', () => {
 		await expect(toolbar.getByRole('button').nth(-2)).toHaveAccessibleName('取消');
 		await expect(toolbar.getByRole('button').last()).toHaveAccessibleName('复制到剪贴板');
 		await surface.press('Alt+F1');
-		await expect(page.getByRole('dialog', { name: '截图帮助', exact: true }).getByRole('textbox')).toHaveValue(/按 Enter 或双击选区可复制并关闭/);
+		await expect(page.getByRole('dialog', { name: '快照帮助', exact: true }).getByRole('textbox')).toHaveValue(/按 Enter 或双击选区可复制并关闭/);
 		await page.keyboard.press('Escape');
 		await download.click();
 		await expect(overlay).toHaveAttribute('aria-busy', 'false');
@@ -139,9 +139,9 @@ suite('chatScreenshot browser component', () => {
 		await openFixture(page, '/chatInput.html?screenshotFixture=1&agentScreenshot=1&locale=zh-CN&theme=light');
 		await page.evaluate(() => window.ashChatInputIntegration.showModels());
 		await openScreenshot(page, true);
-		const overlay = page.getByRole('dialog', { name: '屏幕截图', exact: true });
+		const overlay = page.getByRole('dialog', { name: '屏幕快照', exact: true });
 		await overlay.getByRole('button', { name: '整个屏幕', exact: true }).click();
-		const toolbar = overlay.getByRole('toolbar', { name: '截图工具' });
+		const toolbar = overlay.getByRole('toolbar', { name: '快照工具' });
 		const options = overlay.getByRole('group', { name: '标注选项' });
 		const canvas = overlay.locator('canvas');
 		const shape = toolbar.getByRole('button', { name: '图形' });
@@ -295,10 +295,10 @@ suite('chatScreenshot browser component', () => {
 			await openFixture(page, `/chatInput.html?screenshotFixture=1&inlineCode=1&locale=${locale}`);
 			await page.evaluate(() => window.ashChatInputIntegration.showModels());
 			await page.getByRole('button', { name: 'Create code image', exact: true }).click();
-			const overlay = page.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true });
+			const overlay = page.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true });
 			const canvas = overlay.locator('canvas');
 			const original = await canvas.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL());
-			await expect(overlay.getByRole('button', { name: chinese ? '重新截图' : 'Retake', exact: true })).toHaveCount(0);
+			await expect(overlay.getByRole('button', { name: chinese ? '重新拍摄' : 'Retake', exact: true })).toHaveCount(0);
 			await overlay.getByRole('button', { name: chinese ? '矩形' : 'Rectangle', exact: true }).click();
 			const bounds = (await canvas.boundingBox())!;
 			await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.2);
@@ -314,7 +314,7 @@ suite('chatScreenshot browser component', () => {
 			const surface = overlay.getByRole('group', { name: chinese ? '冻结的屏幕与区域选择' : 'Frozen screen and region selection' });
 			await expect(surface).toBeFocused();
 			await surface.press('Alt+F1');
-			await expect(page.getByRole('dialog', { name: chinese ? '截图帮助' : 'Screenshot Help', exact: true }).getByRole('textbox')).toHaveValue(new RegExp(chinese ? '重置标注' : 'Reset annotations'));
+			await expect(page.getByRole('dialog', { name: chinese ? '快照帮助' : 'Screenshot Help', exact: true }).getByRole('textbox')).toHaveValue(new RegExp(chinese ? '重置标注' : 'Reset annotations'));
 			await page.keyboard.press('Escape');
 			await overlay.getByRole('button', { name: chinese ? '加入聊天' : 'Add to Chat', exact: true }).click();
 			expect((await submittedImage(page)).pixel).toEqual([99, 102, 241, 255]);
@@ -330,7 +330,7 @@ suite('chatScreenshot browser component', () => {
 			await page.evaluate(() => window.ashChatInputIntegration.showModels());
 			const chinese = locale === 'zh-CN';
 			await openScreenshot(page, chinese);
-			const overlay = page.getByRole('dialog', { name: chinese ? '屏幕截图' : 'Screen Capture', exact: true });
+			const overlay = page.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true });
 			const surface = overlay.getByRole('group', { name: chinese ? '冻结的屏幕与区域选择' : 'Frozen screen and region selection' });
 			await expect(surface).toBeFocused();
 			const bounds = (await overlay.locator('canvas').boundingBox())!;
@@ -339,7 +339,7 @@ suite('chatScreenshot browser component', () => {
 			await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, { steps: 4 });
 			await expect(overlay.locator('.ash-screenshot-toolbar')).toBeHidden();
 			await page.mouse.up();
-			const toolbar = overlay.getByRole('group', { name: chinese ? '截图工具' : 'Screenshot tools' });
+			const toolbar = overlay.getByRole('group', { name: chinese ? '快照工具' : 'Screenshot tools' });
 			await expect(toolbar).toBeVisible();
 			// The directly mounted component must load its bundled font; labels remain discoverable without visible text.
 			await expect.poll(() => toolbar.evaluate(element => {
@@ -369,12 +369,12 @@ suite('chatScreenshot browser component', () => {
 			await surface.press('ArrowLeft');
 			await surface.press('Shift+ArrowLeft');
 			await surface.press('Alt+F1');
-			const help = page.getByRole('dialog', { name: chinese ? '截图帮助' : 'Screenshot Help', exact: true });
+			const help = page.getByRole('dialog', { name: chinese ? '快照帮助' : 'Screenshot Help', exact: true });
 			await expect(help.getByRole('textbox')).toHaveValue(new RegExp(chinese ? 'Shift\\+方向键' : 'Shift\\+arrow keys'));
 			await page.keyboard.press('Escape');
 			await expect(surface).toBeFocused();
 			await surface.press('Alt+F2');
-			const summary = page.getByRole('dialog', { name: chinese ? '截图选区' : 'Screenshot selection', exact: true });
+			const summary = page.getByRole('dialog', { name: chinese ? '快照选区' : 'Screenshot selection', exact: true });
 			await expect(summary.getByRole('textbox')).toHaveValue(new RegExp(chinese ? '宽度 200' : 'Width 200'));
 			await page.keyboard.press('Escape');
 			expect(await overlay.locator('.ash-screenshot-toolbar').evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');

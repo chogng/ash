@@ -3621,11 +3621,10 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	await preferences.openSettings({ section: 'screenshot' });
 	await nextTurn();
 	assert.equal(root.querySelector('[data-settings-item-id="screenshot.section"]'), null);
-	assert.equal(root.querySelector('[data-settings-category-id="screenshot"]')?.textContent, 'Screenshot');
+	assert.equal(root.querySelector('[data-settings-category-id="screenshot"]')?.textContent, 'Snapshot');
 	assert.equal(root.querySelectorAll('[data-configuration-key^="screenshot.window."]').length, 0);
 	assert.ok(root.querySelector('[data-configuration-key="snapshot.code.padding"]'));
-	assert.ok(root.querySelector('[data-settings-item-id="snapshot.screen.shortcut"] button'));
-	assert.equal(root.querySelectorAll('[data-settings-item-id^="snapshot."][data-settings-item-id$=".shortcut"] button').length, 1);
+	assert.equal(root.querySelector('[data-settings-item-id="snapshot.screen.shortcut"]'), null);
 	const globalScreenshot = root.querySelector<HTMLElement>(`[data-configuration-key="${ScreenshotGlobalShortcutSetting}"]`)!;
 	assert.ok(globalScreenshot);
 	assert.equal(globalScreenshot.getAttribute('aria-checked'), 'true');

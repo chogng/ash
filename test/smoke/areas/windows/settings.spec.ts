@@ -31,12 +31,12 @@ test.describe('IDE Agent settings in Simplified Chinese', () => {
 		await expect(settings.locator('[data-settings-item-id="agents.definitions"]')).toHaveCount(0);
 		await search.press('Escape');
 		await expect(settings.getByRole('region', { name: '自定义 Agent', exact: true })).toBeVisible();
-		await search.fill('@id:snapshot.screen.shortcut');
-		const screenshot = settings.locator('[data-settings-tree-item-id="snapshot.screen.shortcut"]');
-		await expect(screenshot.getByRole('button', { name: '修改快捷键', exact: true })).toBeVisible();
-		await expect(settings.locator('[data-settings-tree-item-id="snapshot.code.shortcut"]')).toHaveCount(0);
-		await screenshot.getByRole('button', { name: '修改快捷键', exact: true }).press('Enter');
-		await expect(workbench.page.locator('.ash-keybindings-editor')).toBeVisible();
+		await search.fill('@id:screenshot.globalShortcut');
+		await expect(settings.getByRole('switch', { name: '允许在后台使用快照快捷键', exact: true })).toBeVisible();
+		await workbench.quickaccess.runCommand('workbench.action.openKeyboardShortcuts');
+		const shortcuts = workbench.page.locator('.ash-keybindings-editor');
+		await shortcuts.getByRole('searchbox').fill('屏幕快照');
+		await expect(shortcuts.locator('.ash-keybindings-command-id')).toHaveText('workbench.action.screenshot.capture');
 	});
 });
 

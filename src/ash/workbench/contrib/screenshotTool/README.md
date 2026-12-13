@@ -1,8 +1,8 @@
-# 内置截图
+# 内置快照
 
-桌面截图共用一个快捷键，macOS 为 ⌃⌘A，Windows 和 Linux 为 Ctrl+Alt+S。按下快捷键后拖动框选，按 Enter、在选择模式下双击选区或点击复制，结果就会写入系统剪贴板。按 Esc 取消时保留原剪贴板内容。支持窗口识别的平台还可以在同一界面中单击窗口选取可见区域。
+屏幕快照的默认快捷键在各窗口间共享，macOS 为 ⌃⌘A，Windows 和 Linux 为 Ctrl+Alt+S。按下快捷键后拖动框选，按 Enter、在选择模式下双击选区或点击复制，结果就会写入系统剪贴板。按 Esc 取消时保留原剪贴板内容。支持窗口识别的平台还可以在同一界面中单击窗口选取可见区域。
 
-`workbench.action.screenshot.capture` 可独立于 Chat、AI 和代码编辑器使用。IDE 和 Agents 窗口共用这条命令及其快捷键。`screenshot.globalShortcut` 控制在其他应用中能否使用该快捷键，桌面端默认开启。设置页只展示这一项截图快捷键。
+`workbench.action.screenshot.capture` 可独立于 Chat、AI 和代码编辑器使用。IDE 和 Agents 窗口共用这条命令及其快捷键。`screenshot.globalShortcut` 控制在其他应用中能否使用该快捷键，桌面端默认开启。Agents 窗口在「通用」中显示该开关，IDE 在「快照」中显示。在「快捷键」中搜索「屏幕快照」可修改、移除或重置绑定。移除后停止全局注册，后台开关保持原值。
 
 `browser/screenshotTool.contribution.ts` 注册命令和配置。Web 与 Electron 分别注册窗口级 `ScreenshotToolService` 和 `NativeScreenshotToolService`。编辑器的 `snapshot.code` 命令可把选中代码渲染为图片，不注册截图快捷键。
 
