@@ -852,6 +852,7 @@ for (const layout of [undefined, 'compact'] as const) test(`Enter submits an int
 	try {
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(stopping.isSettled, true);
+		assert.equal(input.placeholder, 'Transcribing…');
 		input.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 		assert.deepEqual(sent, []);
 	} finally {
@@ -894,22 +895,27 @@ for (const locale of ['en', 'zh-CN']) for (const layout of [undefined, 'compact'
 		}, { send: async text => { sent.push(text); } }, undefined, undefined, undefined, layout);
 		part.render({ queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false });
 		const microphone = () => part.element.querySelector<HTMLButtonElement>('[data-action-id="workbench.action.chat.toggleSpeechToText"] .ash-chat-input-mic-action')!;
+		const input = part.element.querySelector('textarea')!;
+		const placeholder = input.placeholder;
 		assert.ok(microphone().querySelector('.ash-icon-mic'));
 		microphone().click();
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const finish = part.element.querySelector<HTMLButtonElement>('.ash-chat-input-dictation-finish-action')!;
+		assert.equal(input.placeholder, locale === 'en' ? 'Listening…' : '正在聆听…');
+		assert.equal(part.element.querySelector<HTMLElement>('.ash-chat-status, .ash-chat-status-summary')!.hidden, true);
 		assert.equal(finish.getAttribute('aria-label'), locale === 'en' ? 'Stop dictation' : '结束听写');
 		assert.ok(finish.querySelector('.ash-icon-check'));
-		using changed = part.onDidChangeInputForTest(() => { if (part.element.querySelector('textarea')!.value === 'Recognized words') void inserted.complete(); });
+		using changed = part.onDidChangeInputForTest(() => { if (input.value === 'Recognized words') void inserted.complete(); });
 		finish.click();
 		await inserted.p;
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.equal(stopped, 1);
+		assert.equal(input.placeholder, placeholder);
 		assert.deepEqual(sent, []);
 		assert.equal(microphone().getAttribute('aria-label'), locale === 'en' ? 'Dictate message' : '听写');
 		assert.ok(microphone().querySelector('.ash-icon-mic'));
 		assert.equal(part.element.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.send"] button')?.disabled, false);
-		part.element.querySelector('textarea')!.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+		input.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
 		await new Promise(resolve => setTimeout(resolve, 0));
 		assert.deepEqual(sent, ['Recognized words']);
 	} finally { initializeTestLocalization('en'); }
@@ -951,6 +957,42 @@ test('Closing an input during microphone acquisition closes the resulting sessio
 	assert.equal(stopped, 1);
 });
 
+
+for (const layout of [undefined, 'compact'] as const) for (const submit of [false, true]) test('AI cleanup completes before ' + (submit ? 'sending' : 'finishing') + ' dictation in ' + (layout ?? 'default'), async () => {
+	using services = new InstantiationService();
+	const sent: string[] = [];
+	const request = new DeferredPromise<string>();
+	const result = new DeferredPromise<string>();
+	const backend = createTestDictationBackend(inputResources, {
+		start: async (_options, transcript, ended) => ({
+			stop: async () => { transcript('hello world', true); ended(); },
+			cancel: async () => { },
+		}),
+	});
+	backend.cleanup = async text => { await request.complete(text); return result.p; };
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, backend);
+	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
+	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
+	registerTestVoiceInputServices(services);
+	if (!services.has(INotificationService)) services.registerInstance(INotificationService, sharedNotifications);
+	await services.get(IConfigurationService).updateValue('dictation.backend', 'cloud');
+	await services.get(IConfigurationService).updateValue('dictation.experimental.llmCleanup', true);
+	using part = inputPart(sharedNotifications, undefined, { send: async text => { sent.push(text); } }, services, undefined, undefined, layout);
+	part.render({ queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false });
+	const speech = services.get(IChatSpeechToTextService);
+	const started = waitForSpeechState(speech, ChatSpeechToTextState.Recording);
+	part.element.querySelector<HTMLButtonElement>('.ash-chat-input-mic-action')!.click();
+	await started;
+	const input = part.element.querySelector('textarea')!;
+	if (submit) input.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+	else part.element.querySelector<HTMLButtonElement>('.ash-chat-input-dictation-finish-action')!.click();
+	assert.equal(await request.p, 'hello world');
+	assert.deepEqual(sent, []);
+	await result.complete('Hello, world!');
+	await new Promise(resolve => setTimeout(resolve, 0));
+	assert.deepEqual(sent, submit ? ['Hello, world!'] : []);
+	assert.equal(input.value, submit ? '' : 'Hello, world!');
+});
 
 test('Shared dictation only changes its owning input and returns the complete transcript', async () => {
 	using services = new InstantiationService();
@@ -2599,6 +2641,10 @@ suite('chatInput browser component', () => {
 		const voicePosition = await voice.boundingBox();
 		expect(voicePosition).not.toBeNull();
 		await mic.click();
+		const placeholder = composer.locator('.stanza-editor-placeholder-text');
+		await expect(placeholder).toHaveText('Listening…');
+		await expect(placeholder).toBeVisible();
+		await expect(page.locator('.ash-chat-status, .ash-chat-status-summary')).toBeHidden();
 		await expect(finish.locator('[data-ash-icon-id="check"]')).toBeVisible();
 		await expect(cancel.locator('[data-ash-icon-id="close"]')).toBeVisible();
 		expect(await finish.boundingBox()).toEqual(voicePosition);
@@ -2633,6 +2679,7 @@ suite('chatInput browser component', () => {
 		expect(samples).toBe(0);
 
 		await input.pressSequentially('Keep this draft');
+		await expect(placeholder).toBeHidden();
 		await page.evaluate(() => window.ashChatInputIntegration.emitDictation('Discard this phrase', false));
 		await expect(page.locator('.ash-chat-dictation-preview')).toHaveText('Discard this phrase');
 		await finish.focus();
@@ -5228,6 +5275,68 @@ suite('chatInput browser component', () => {
 		} finally {
 			await composer.evaluate(element => { element.style.removeProperty('width'); });
 		}
+	});
+
+	for (const locale of ['en', 'zh-CN']) test(`Manual dictation introduction switches devices and releases the preview when hidden (${locale})`, async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 400, height: 600 });
+		await page.goto(`/chatInput.html?inlineCode&dictation&locale=${locale}&theme=${locale === 'en' ? 'light' : 'hcDark'}`);
+		const input = page.locator('.ash-chat-input-container .stanza-editor-input');
+		const card = page.getByRole('region', { name: locale === 'en' ? 'Dictation introduction' : '听写介绍' });
+		const capture = () => page.evaluate(() => window.ashChatInputIntegration.dictationCapture());
+		await input.pressSequentially('Keep this draft');
+		await expect(card).toHaveCount(0);
+		expect((await capture()).requests).toBe(0);
+		await page.evaluate(() => window.ashChatInputIntegration.showDictationIntroduction());
+		await expect(card).toBeFocused();
+		await expect.poll(capture).toEqual({ requests: 1, activeTracks: 1, activeContexts: 1 });
+		expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+		await page.evaluate(() => window.ashChatInputIntegration.setDictationLevel(0.3));
+		await expect.poll(() => card.getByRole('meter').evaluate(node => (node as HTMLMeterElement).value)).toBeGreaterThan(0);
+		await card.getByRole('button', { name: locale === 'en' ? 'Dictation settings' : '听写设置' }).click();
+		await card.getByRole('button', { name: locale === 'en' ? 'Configure Instructions' : '配置听写指令' }).click();
+		await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([
+			{ command: 'workbench.action.openManagement', resource: 'dictation' },
+			{ command: 'workbench.action.chat.configureDictationInstructions' },
+		]));
+		const mic = card.getByRole('combobox');
+		await mic.click();
+		await page.getByRole('option', { name: 'Test microphone', exact: true }).click();
+		await expect(mic).toContainText('Test microphone');
+		await expect.poll(capture).toEqual({ requests: 2, activeTracks: 1, activeContexts: 1 });
+		await page.evaluate(() => window.ashChatInputIntegration.setFooterPhase('error', 'Connection was lost'));
+		await expect(card).toBeHidden();
+		await expect.poll(capture).toEqual({ requests: 2, activeTracks: 0, activeContexts: 0 });
+		await page.evaluate(() => window.ashChatInputIntegration.setFooterPhase('ready'));
+		await expect(card).toBeVisible();
+		await expect.poll(capture).toEqual({ requests: 3, activeTracks: 1, activeContexts: 1 });
+		await mic.press('Escape');
+		await expect(card).toHaveCount(0);
+		await expect(input).toBeFocused();
+		await expect.poll(capture).toEqual({ requests: 3, activeTracks: 0, activeContexts: 0 });
+		expect(await page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Keep this draft');
+	});
+
+	test('Right-clicking dictation controls leaves the microphone available and the recording untouched', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?inlineCode&compact&dictation');
+		const mic = page.getByRole('button', { name: 'Dictate message', exact: true });
+		const settings = page.getByRole('button', { name: 'Dictation settings', exact: true });
+		for (const button of [mic, settings]) {
+			await button.click({ button: 'right' });
+			await expect(page.getByRole('menu')).toHaveCount(0);
+		}
+		expect(await page.evaluate(() => window.ashChatInputIntegration.dictationCapture().requests)).toBe(0);
+		await mic.click();
+		const cancel = page.getByRole('button', { name: 'Cancel dictation', exact: true });
+		await cancel.click({ button: 'right' });
+		await expect(page.getByRole('menu')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Stop dictation', exact: true })).toBeEnabled();
+		await cancel.click();
+		await expect(mic).toBeEnabled();
+		await settings.click();
+		await expect(page.locator('.ash-dictation-settings-menu')).toBeVisible();
+		await page.keyboard.press('Escape');
 	});
 
 	test('Chat dictation menu measures input and releases its microphone stream', async () => {

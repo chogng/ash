@@ -1084,6 +1084,10 @@ use crate::protocol::dictation::DictationAudioParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::dictation::DictationBackend;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::dictation::DictationCleanupParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::dictation::DictationCleanupResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::dictation::DictationCloudProvider;
 use crate::protocol::dictation::DictationEnded;
 #[cfg(any(test, feature = "export"))]
@@ -5521,6 +5525,17 @@ client_methods! {
         response: (),
         serialization: ConnectionExclusive("dictation"),
     },
+    DictationCleanup => "dictation/cleanup" {
+        params: DictationCleanupParams,
+        response: DictationCleanupResult,
+        serialization: None,
+        cancellation: "operationId",
+    },
+    DictationCleanupCancel => "dictation/cleanup/cancel" {
+        params: FileGlobCancelParams,
+        response: (),
+        serialization: None,
+    },
     DictationOptions => "dictation/options" {
         params: DictationOptionsParams,
         response: DictationOptions,
@@ -7485,6 +7500,8 @@ typescript_bindings! {
     DictationStartParams,
     DictationAudioParams,
     DictationOptions,
+    DictationCleanupParams,
+    DictationCleanupResult,
     DictationOptionsParams,
     DictationInputDevice,
     DictationBackend,

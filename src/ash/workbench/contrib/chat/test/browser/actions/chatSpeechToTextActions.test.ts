@@ -12,6 +12,7 @@ const commands = [
 	'workbench.action.chat.toggleSpeechToText',
 	'workbench.action.chat.holdToSpeechToText',
 	'workbench.action.chat.selectSpeechToTextMicrophone',
+	'workbench.action.chat.showSpeechToTextIntroduction',
 ];
 
 suite('Chat speech action registration', () => {

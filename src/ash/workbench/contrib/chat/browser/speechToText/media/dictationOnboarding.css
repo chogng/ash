@@ -1,0 +1,18 @@
+.ash-dictation-introduction {
+	padding: var(--ash-spacing-size120);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-border));
+	border-radius: var(--ash-cornerRadius-medium);
+	overflow-wrap: anywhere;
+}
+
+.ash-dictation-introduction p {
+	margin: var(--ash-spacing-size80) 0;
+}
+
+.ash-dictation-introduction-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size60);
+	margin-block-start: var(--ash-spacing-size80);
+}

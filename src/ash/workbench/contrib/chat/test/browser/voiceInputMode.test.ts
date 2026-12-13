@@ -175,6 +175,9 @@ suite('Voice input mode browser', () => {
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().muted)).toBe(true);
 		await expect(group.getByRole('button', { name: locale === 'en' ? 'Unmute microphone' : '取消麦克风静音', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		const dictate = group.getByRole('button', { name: locale === 'en' ? 'Dictate message' : '听写', exact: true });
+		await dictate.click({ button: 'right' });
+		await expect(page.getByRole('menu')).toHaveCount(0);
+		await expect(stop).toBeEnabled();
 		await dictate.tap();
 		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.voiceInputState().stops)).toBe(1);
 		await expect(page.getByRole('button', { name: locale === 'en' ? 'Stop dictation' : '结束听写', exact: true })).toBeVisible();

@@ -256,6 +256,7 @@ if (builtinBackend) {
 	};
 	const cancel = async (resourceId: string) => { retiredBuiltinResource = resourceId; builtinOperations.push('cancel'); };
 	services.registerInstance(IVoiceCodeTranscriptionBackendService, {
+		cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
 		readInstructions: async () => { throw new Error('This transcript fixture does not provide Profile instructions'); },
 		writeInstructions: async () => { throw new Error('This transcript fixture does not provide Profile instructions'); },
 		isConnected: true, onDidChangeConnection: Event.None, onDidTranscribe: builtinTranscripts.event, onDidEnd: Event.None,

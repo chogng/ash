@@ -2258,6 +2258,9 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(chinese?.bundles.ash?.['workbench.editor.restoreEditors.title'], '恢复编辑器');
 	assert.equal(chinese?.bundles.ash?.['workbench.tips.enabled.title'], '空编辑器提示');
 	assert.equal(chinese?.bundles.ash?.['settings.dictation.group'], '语音输入');
+	assert.equal(chinese?.bundles.ash?.['dictation.showButton.title'], '显示麦克风按钮');
+	assert.equal(chinese?.bundles.ash?.['dictation.cleanup.title'], '智能整理听写文本');
+	assert.equal(chinese?.bundles.ash?.['dictation.instructions.edit'], '编辑指令');
 	assert.equal(chinese?.bundles.ash?.['dictation.modelLoadTiming.title'], '本地听写模型加载时机');
 	assert.equal(chinese?.bundles.ash?.['dictation.cloudModel.title'], '转写模型');
 	assert.equal(chinese?.bundles.ash?.['dictation.subscription.title'], 'ChatGPT 听写');
@@ -3086,6 +3089,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		onDidBecomeReady: Event.None,
 		onDidUpdateThread: Event.None,
 		onDidChangeModels: modelsChanged.event,
+		listModels: async () => [{ model, displayName: 'GPT Test' }],
 		readAdvisorDefault: async () => advisor,
 		saveAdvisorDefault: async (next: typeof advisor) => {
 			if (rejectAdvisorSave) {
@@ -4152,6 +4156,42 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.ok(root.querySelector('[data-settings-tree-item-id="dictation.model"]'));
 	await openManagement('dictation');
 	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Voice input');
+	const dictationToggle = (key: string) => {
+		const controls = root.querySelectorAll<HTMLInputElement>(`[data-configuration-key="${key}"][role="switch"]`);
+		assert.equal(controls.length, 1, key);
+		return controls[0];
+	};
+	for (const key of ['dictation.enabled', 'dictation.showButton', 'dictation.showTranscript']) {
+		assert.equal(dictationToggle(key).checked, true, key);
+	}
+	const cleanupKey = 'dictation.experimental.llmCleanup';
+	assert.equal(dictationToggle(cleanupKey).checked, false);
+	dictationToggle(cleanupKey).click();
+	await nextTurn();
+	const picker = root.querySelector<HTMLButtonElement>('[data-configuration-key="dictation.experimental.llmCleanupModel"] [role="combobox"]')!;
+	picker.click();
+	const list = ownerDocument.getElementById(picker.getAttribute('aria-controls')!)!;
+	const choices = list.querySelectorAll<HTMLElement>('[role="option"]');
+	assert.match(choices[1].textContent ?? '', /GPT Test/);
+	choices[1].click();
+	await nextTurn();
+	assert.equal(configuration.getValue('dictation.experimental.llmCleanupModel'), 'openai/gpt-test');
+	assert.ok(root.querySelector('[data-settings-item-id="dictation.instructions"]'));
+	dictationToggle(cleanupKey).click();
+	await nextTurn();
+	assert.equal(root.querySelector('[data-configuration-key="dictation.experimental.llmCleanupModel"]'), null);
+	dictationToggle('dictation.showButton').click();
+	await nextTurn();
+	assert.equal(configuration.getValue('dictation.showButton'), false);
+	assert.equal(configuration.getValue('dictation.enabled'), true);
+	assert.equal(configuration.getValue('agents.voice.showButton'), true);
+	await preferences.openSettings({ query: '@id:dictation.showButton' });
+	assert.equal(dictationToggle('dictation.showButton').checked, false);
+	dictationToggle('dictation.showButton').click();
+	await nextTurn();
+	await preferences.openSettings({ section: 'accessibility' });
+	await openManagement('dictation');
+	assert.equal(dictationToggle('dictation.showButton').checked, true);
 	assert.equal(root.querySelector('[data-configuration-key="dictation.model"]'), null);
 	assert.ok(root.querySelector('[role="group"][data-settings-tree-item-id="dictation.model"]'));
 	await configuration.updateValue('dictation.backend', 'codex');
@@ -4167,7 +4207,11 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.match(ownerDocument.getElementById(subscription?.getAttribute('aria-describedby') ?? '')?.textContent ?? '', /Codex login from Models/);
 	await configuration.updateValue('dictation.backend', 'cloud');
 	assert.match(root.querySelector('[data-settings-item-id="dictation.cloudModel"]')?.textContent ?? '', /gpt-live-transcribe/);
+	const instructions = root.querySelector<HTMLElement>('[data-settings-item-id="dictation.instructions"]');
+	assert.match(instructions?.textContent ?? '', /OpenAI transcription also receives these instructions/);
+	assert.equal(instructions?.querySelector<HTMLButtonElement>('button')?.disabled, true);
 	await configuration.updateValue('dictation.cloudProvider', 'xai');
+	assert.equal(root.querySelector('[data-settings-item-id="dictation.instructions"]'), null);
 	assert.match(root.querySelector('[data-settings-item-id="dictation.cloudModel"]')?.textContent ?? '', /grok-voice-transcribe-2\.0/);
 	assert.equal(root.querySelector('[data-configuration-key="dictation.subscription"]'), null);
 	await configuration.updateValue('dictation.backend', 'local');

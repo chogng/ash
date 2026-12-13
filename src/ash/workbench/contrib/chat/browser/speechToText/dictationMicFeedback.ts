@@ -1,9 +1,12 @@
 import './media/dictationMicFeedback.css';
-import { getWindow, h } from '../../../../../base/browser/dom.js';
+import { getWindow, h, WindowIntervalTimer } from '../../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import type { IAction } from '../../../../../base/common/actions.js';
-import { toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
+import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { localize } from '../../../../../nls.js';
+import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorunWithStore, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { ChatSpeechToTextState, IChatSpeechToTextService } from './chatSpeechToTextService.js';
@@ -125,4 +128,80 @@ export function showDictationMicFeedback(button: HTMLElement, ownsRecording: IOb
 		animation.schedule();
 		store.add(toDisposable(() => volume.remove()));
 	});
+}
+
+/** The menu and the introduction release their preview when hidden and reuse an active recording. */
+export class DictationInputLevel extends Disposable {
+	constructor(container: HTMLElement, speech: IChatSpeechToTextService, ownsRecording: IObservable<boolean>, deviceId: string | undefined, onError?: () => void) {
+		super();
+		const row = h(container.ownerDocument, 'div', { className: 'ash-dictation-level' });
+		appendIcon(Lxicon.mic, row);
+		const meter = h(container.ownerDocument, 'meter');
+		meter.setAttribute('aria-label', localize({ bundle: 'ash', key: 'dictation.inputLevel' }, 'Microphone input level'));
+		const track = h(container.ownerDocument, 'div', { className: 'ash-dictation-level-track' });
+		const fill = h(container.ownerDocument, 'div', { className: 'ash-dictation-level-fill', attributes: { 'aria-hidden': 'true' } });
+		track.append(meter, fill);
+		row.append(track);
+		this._register(toDisposable(() => row.remove()));
+		container.append(row);
+		const setLevel = (level: number): void => {
+			if (meter.value === level) return;
+			meter.value = level;
+			fill.style.inlineSize = `${Math.round(level * 100)}%`;
+		};
+
+		// Configuration changes also fire speech state events. Only reopen capture when its source changes.
+		const capture = observableFromEvent(container, speech.onDidChangeState, () => speech.isBusy ? speech.analyserNode : deviceId);
+		const source = capture.map((value, reader) => typeof value === 'string' || ownsRecording.read(reader) ? value : undefined);
+		this._register(autorunWithStore((reader, store) => {
+			const input = source.read(reader);
+			if (typeof input === 'string') {
+				void this.previewLevel(row, setLevel, input, store.add(new DisposableStore()), onError);
+			} else if (input) {
+				this.showLevel(row, setLevel, input, store);
+			}
+		}));
+	}
+
+	private async previewLevel(row: HTMLElement, setLevel: (level: number) => void, deviceId: string, lifetime: DisposableStore, onError?: () => void): Promise<void> {
+		const window = getWindow(row);
+		try {
+			const stream = await window.navigator.mediaDevices.getUserMedia({
+				audio: { deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+			});
+			// The system can resolve a permission prompt after the menu has closed.
+			const stopTracks = () => stream.getTracks().forEach(track => track.stop());
+			if (lifetime.isDisposed) {
+				stopTracks();
+				return;
+			}
+			lifetime.add(toDisposable(stopTracks));
+			const context = new window.AudioContext();
+			lifetime.add(toDisposable(() => { void context.close().catch(() => undefined); }));
+			const source = context.createMediaStreamSource(stream);
+			const analyser = context.createAnalyser();
+			analyser.fftSize = 256;
+			analyser.smoothingTimeConstant = 0.5;
+			source.connect(analyser);
+			lifetime.add(toDisposable(() => source.disconnect()));
+			await context.resume();
+			if (!lifetime.isDisposed) this.showLevel(row, setLevel, analyser, lifetime);
+		} catch {
+			if (!lifetime.isDisposed) onError?.();
+			lifetime.dispose();
+		}
+	}
+
+	private showLevel(row: HTMLElement, setLevel: (level: number) => void, analyser: AnalyserNode, lifetime: DisposableStore): void {
+		const bins = new Uint8Array(analyser.frequencyBinCount);
+		const timer = lifetime.add(new WindowIntervalTimer(row));
+		// The fill interpolates between samples, so the preview does not need to sample every frame.
+		timer.cancelAndSet(() => {
+			analyser.getByteFrequencyData(bins);
+			let total = 0;
+			for (const bin of bins) total += bin;
+			setLevel(Math.min(100, Math.round(total * 100 / (bins.length * 128))) / 100);
+		}, 50);
+		lifetime.add(toDisposable(() => setLevel(0)));
+	}
 }

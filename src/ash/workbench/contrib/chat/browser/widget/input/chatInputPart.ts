@@ -60,6 +60,7 @@ import { addMicButtonContextMenuListener, getDictationContextMenuActions } from 
 import { IVoiceInputModeService } from '../../voiceInputMode/voiceInputMode.js';
 import { AgentsVoiceSettingId } from '../../../../agentsVoice/common/agentsVoice.js';
 import { VoiceInputModeActionViewItem, isVoiceInputModeAvailable } from '../../voiceInputMode/voiceInputModeActionViewItem.js';
+import { IDictationOnboardingService } from '../../speechToText/dictationOnboarding.js';
 import { DictationInput } from '../../speechToText/dictationInputController.js';
 import { notifyDictationSubmitted } from '../../speechToText/dictationSession.js';
 import { addDisposableListener, h, stopEvent } from '../../../../../../base/browser/dom.js';
@@ -308,6 +309,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly notificationVisible = observableValue(this, true);
 	private readonly noticeRegistration = this._register(new MutableDisposable());
 	private readonly voiceOnboardingContainer: HTMLElement;
+	private readonly dictationOnboardingContainer: HTMLElement;
 	private readonly followups: ChatFollowups;
 	readonly element: HTMLElement;
 	private readonly history: ChatHistoryNavigator<InputHistoryDraft>;
@@ -421,6 +423,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IChatInputNoticeHubService private readonly noticeHub: IChatInputNoticeHubService,
 		@IChatInputNotificationService private readonly inputNotifications: IChatInputNotificationService,
+		@IDictationOnboardingService private readonly dictationOnboarding: IDictationOnboardingService,
 		@IVoiceModeOnboardingService private readonly voiceOnboarding: IVoiceModeOnboardingService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IActionViewItemService private readonly presentations: IActionViewItemService,
@@ -470,7 +473,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.attachmentHintContainerElement = h(ownerDocument, 'div', { className: `ash-chat-input-notice-slot ${chatInputStackSlotClass}` });
 		this.element.append(this.attachmentHintContainerElement);
 		this.voiceOnboardingContainer = h(ownerDocument, 'div', { className: `ash-chat-input-notice-slot ${chatInputStackSlotClass}` });
-		this.element.append(this.voiceOnboardingContainer);
+		this.dictationOnboardingContainer = h(ownerDocument, 'div', { className: `ash-chat-input-notice-slot ${chatInputStackSlotClass}` });
+		this.element.append(this.voiceOnboardingContainer, this.dictationOnboardingContainer);
 		const context = this._register(contextKeys.createScoped(this.element));
 		this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.replyOnly);
@@ -729,11 +733,14 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.dictationSession = this._register(instantiationService.createInstance(DictationInput, this.input, this.dictationPreview, () => this.visible, () => this.delegate.openModelSettings('dictation'), 'chat'));
 		this._register(this.voiceInputMode.voiceAvailable.onDidChange(() => this.renderToolbarActions()));
 		this._register(this.voiceInputMode.dictationAvailable.onDidChange(() => this.renderToolbarActions()));
-		let previousPreparationLabel: string | undefined;
-		const announceDictationPreparation = (): void => {
-			const label = this.dictationSession.preparationLabel;
-			if (label && label !== previousPreparationLabel && this.visible) announceStatus(label);
-			previousPreparationLabel = label;
+		let previousDictationLabel: string | undefined;
+		const renderDictation = (): void => {
+			const label = this.dictationSession.preparationLabel ?? this.dictationPlaceholder;
+			if (label && label !== previousDictationLabel && this.visible) announceStatus(label);
+			previousDictationLabel = label;
+			this.updatePlaceholder();
+			this.renderStatus();
+			this.renderToolbarActions();
 		};
 		this._register(Event.any(this.speechToText.onDidChangeState, Event.map(this.dictationSession.onDidChange, () => this.speechToText.state))(() => {
 			if (this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Recording && !this.measuringDictation) {
@@ -743,22 +750,16 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}
 			if (!this.speechToText.isBusy) this.measuringDictation = false;
 			if (this.dictationSession.isStarting) this.inputNotifications.deleteNotification(this.notificationId('dictation'));
-			announceDictationPreparation();
-			this.renderStatus(); this.renderToolbarActions();
+			renderDictation();
 		}));
 		this._register(this.speechToText.onDidUpdateTranscript(event => {
 			if (this.dictationSession.isActive && this.measureWholeDraft && event.finalizedText) this.dictationSample = { text: event.finalizedText, backend: this.speechToText.currentBackend };
 		}));
 		const onDidChangeDictationPreparation = Event.any(this.speechToText.onDidChangePreparingModel, this.speechToText.onDidChangeDownloadingModel);
-		this._register(onDidChangeDictationPreparation(() => {
-			announceDictationPreparation();
-			this.renderStatus();
-			this.renderToolbarActions();
-		}));
+		this._register(onDidChangeDictationPreparation(renderDictation));
 		this._register(this.dictationSession.onDidEnd(error => {
 			// The speech service can become idle before the input session releases its active state.
-			this.renderStatus();
-			this.renderToolbarActions();
+			renderDictation();
 			if (error) { this.publishDictationError(error); }
 		}));
 		if (!this.secondaryToolbarContainer) this.element.append(this.status);
@@ -1663,9 +1664,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.noticeRegistration.clear();
 		} else {
 			this.noticeRegistration.value ??= registerChatInputOnboardingHosts(
-				this.noticeHost, this.element, this.voiceOnboardingContainer,
+				this.noticeHost, this.element, this.voiceOnboardingContainer, this.dictationOnboardingContainer,
 				() => { if (!this.isDisposed && this.visible) this.focus(); },
-				this.noticeHub, this.voiceOnboarding,
+				this.noticeHub, this.voiceOnboarding, this.dictationOnboarding,
 			);
 		}
 	}
@@ -1974,11 +1975,21 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.updatePlaceholder();
 	}
 
+	private get dictationPlaceholder(): string | undefined {
+		if (!this.dictationSession.isActive) return undefined;
+		const preparation = this.dictationSession.preparationLabel;
+		if (preparation) return this.dictationSession.showButton ? undefined : preparation;
+		if (this.dictationSession.isStarting) return localize('chat.input.dictationStarting', 'Starting dictation…');
+		if (this.speechToText.state === ChatSpeechToTextState.Transcribing) return localize('chat.input.dictationTranscribing', 'Transcribing…');
+		if (this.speechToText.state === ChatSpeechToTextState.Recording) return localize('chat.input.dictationListening', 'Listening…');
+		return undefined;
+	}
+
 	private updatePlaceholder(): void {
 		const inlineVoice = this.inlineActionsToolbar && this.delegate.voiceConversation?.isConnecting !== undefined;
 		this.input.setPlaceholder(inlineVoice && this.toolbarState.voiceConnecting ? localize('chat.voice.connectingPlaceholder', 'Connecting…')
 			: inlineVoice && this.toolbarState.voiceConnected ? this.toolbarState.voiceConnectedPlaceholder ?? localize('chat.voice.listeningPlaceholder', 'Listening…')
-				: this.placeholderPreview ?? this.draftPlaceholder);
+				: this.dictationPlaceholder ?? this.placeholderPreview ?? this.draftPlaceholder);
 	}
 
 	private renderToolbarActions(): void {
@@ -2568,11 +2579,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		if (state.error) return state.error;
 		if (state.status !== undefined) return state.status;
 		if (state.inputBlocked && state.phase !== 'loading') return '';
-		const preparation = this.dictationSession.preparationLabel;
-		if (preparation) return this.dictationSession.showButton ? '' : preparation;
-		if (this.dictationSession.isStarting) return localize('chat.input.dictationStarting', 'Starting dictation…');
-		if (this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Transcribing) return localize('chat.input.dictationTranscribing', 'Transcribing…');
-		if (this.dictationSession.isActive) return localize('chat.input.dictationListening', 'Listening…');
+		if (this.dictationSession.isActive) return '';
 		switch (state.phase) {
 			case 'loading':
 				return localize('chat.input.loading', 'Loading chat…');

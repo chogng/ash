@@ -2,6 +2,7 @@ import { Emitter, type Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
+import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { RawContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IVoiceCodeTranscriptionBackendService, type DictationBackend } from '../../../../../platform/dictation/common/dictation.js';
@@ -462,12 +463,41 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 			const final = await this.finalize(recording);
 			if (recording.cancelled) return undefined;
 			if (final !== undefined && final !== recording.finalText) this.receiveTranscript(recording, final, true, true);
-			return recording.finalText ?? (recording.finalizedText || undefined);
+			const text = recording.finalText ?? (recording.finalizedText || undefined);
+			if (!text || recording.timedOut || recording.preserveLiveTranscript || this.currentSurface !== 'chat') return text;
+			const cleaned = await this.cleanupTranscript(recording, text);
+			return recording.cancelled ? undefined : cleaned;
 		} catch (error) {
 			if (recording.cancelled || isCancellationError(error)) return undefined;
 			throw error;
 		} finally {
 			this.finish(recording);
+		}
+	}
+
+	private async cleanupTranscript(recording: Recording, text: string): Promise<string> {
+		if (!this.backend?.isConnected || !text.trim() || text.length > 4000 ||
+			!this.configuration.getValue<boolean>(DictationConfiguration.llmCleanup) ||
+			this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) return text;
+
+		const selected = this.configuration.getValue<string>(DictationConfiguration.llmCleanupModel);
+		const separator = selected.indexOf('/');
+		const model = selected === 'auto' ? undefined : { provider: selected.slice(0, separator), model: selected.slice(separator + 1) };
+		const controller = new AbortController();
+		const fallback = new DeferredPromise<string>();
+		const abort = () => { controller.abort(); void fallback.complete(text); };
+		using cancel = recording.cancellation.token.onCancellationRequested(abort);
+		using changed = this.configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(DictationConfiguration.llmCleanup) || event.affectsConfiguration(DictationConfiguration.llmCleanupModel) || event.affectsConfiguration(ChatAIDisabledSettingId)) abort();
+		});
+		const timer = recording.window.setTimeout(abort, 5000);
+		try {
+			const result = await Promise.race([this.backend.cleanup(text, model, controller.signal), fallback.p]);
+			return result.trim() || text;
+		} catch {
+			return text;
+		} finally {
+			recording.window.clearTimeout(timer);
 		}
 	}
 

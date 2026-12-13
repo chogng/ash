@@ -189,6 +189,7 @@ declare global {
 		setVoiceAvailable(available: boolean): void;
 		openWorkspace(): Promise<unknown>;
 		showVoiceIntroduction(): void;
+		showDictationIntroduction(): Promise<void>;
 		showSandboxApproval(): void;
 		showResultReview(markdown?: string): void;
 		commandExplanations(): readonly { readonly resource: string; readonly command: string; readonly aborted: boolean; }[];
@@ -1242,6 +1243,7 @@ window.ashChatInputIntegration = {
 	hostCompletionRequests: () => [...hostCompletionRequests],
 	setInputReadOnly: readOnly => inlineEditor!.setReadOnly(readOnly),
 	openWorkspace: async () => services.invokeFunction(CommandsRegistry.getCommand(OpenWorkspacePickerAction.ID)!),
+	showDictationIntroduction: async () => { await services.invokeFunction(CommandsRegistry.getCommand('workbench.action.chat.showSpeechToTextIntroduction')!); },
 	showVoiceIntroduction: () => { services.get(IVoiceModeOnboardingService).show(); },
 	setCatalogError: modelsError => { state = { ...state, modelsError }; part.render(state); },
 	toggleNoticeFocus: () => Promise.resolve(CommandsRegistry.getCommand('workbench.action.chat.focusTip')!(services)),

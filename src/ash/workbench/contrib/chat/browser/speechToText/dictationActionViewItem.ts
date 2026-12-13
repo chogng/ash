@@ -1,15 +1,13 @@
 import './media/dictationActionViewItem.css';
-import { addDisposableListener, getWindow, h, WindowIntervalTimer } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { createLoadingSpinner } from '../../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
-import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
-import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { autorun, autorunWithStore, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { autorun, type IObservable } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
@@ -22,9 +20,9 @@ import { IKeybindingService } from '../../../../../platform/keybinding/common/ke
 import { ISpeechService } from '../../../speech/common/speechService.js';
 import { DictationConfiguration } from '../../common/constants.js';
 import { IChatSpeechToTextService } from './chatSpeechToTextService.js';
-import { showDictationMicFeedback } from './dictationMicFeedback.js';
+import { DictationInputLevel, showDictationMicFeedback } from './dictationMicFeedback.js';
 import { readDictationOptions, type DictationMenuOptions } from './dictationInput.js';
-import { addMicButtonContextMenuListener, getDictationContextMenuActions, SELECT_MICROPHONE_COMMAND } from './micButtonMenuActions.js';
+import { addMicButtonContextMenuListener, createDictationSettingsAction, createSelectMicrophoneAction, getDictationContextMenuActions } from './micButtonMenuActions.js';
 
 /** The toolbar item stays navigable when only its settings action is available. */
 export class DictationToolbarAction implements IAction {
@@ -112,11 +110,11 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 		}
 		pending.dispose();
 
-		const fallback = getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, this.action.id);
-		const actions = fallback.filter(action => action.id === 'dictation.openSettings' || !options && action.id === SELECT_MICROPHONE_COMMAND);
-		if (options) actions.unshift(...this.inputChoices(window, options), new Separator());
 		const level = { id: 'dictation.inputLevel', label: '', tooltip: '', enabled: false, run() { } };
-		actions.unshift(level);
+		const actions: IAction[] = [level];
+		if (options) actions.push(...this.inputChoices(window, options), new Separator());
+		else actions.push(createSelectMicrophoneAction(this.commands, localize('dictation.selectMicrophone', 'Select microphone')));
+		actions.push(createDictationSettingsAction(this.commands, localize('dictation.openSettings', 'Dictation settings')));
 		const deviceId = options?.microphones.hasMicrophone ? options.microphones.selectedDeviceId : undefined;
 		this.contextMenus.showContextMenu({
 			...delegate,
@@ -171,73 +169,7 @@ class DictationLevelViewItem extends ActionViewItem {
 	) { super(action); }
 
 	override render(container: HTMLElement): void {
-		const row = h(container.ownerDocument, 'div', { className: 'ash-dictation-level' });
-		appendIcon(Lxicon.mic, row);
-		const meter = h(container.ownerDocument, 'meter');
-		meter.setAttribute('aria-label', localize({ bundle: 'ash', key: 'dictation.inputLevel' }, 'Microphone input level'));
-		const track = h(container.ownerDocument, 'div', { className: 'ash-dictation-level-track' });
-		const fill = h(container.ownerDocument, 'div', { className: 'ash-dictation-level-fill', attributes: { 'aria-hidden': 'true' } });
-		track.append(meter, fill);
-		row.append(track);
-		container.append(row);
-		const setLevel = (level: number): void => {
-			if (meter.value === level) return;
-			meter.value = level;
-			fill.style.inlineSize = `${Math.round(level * 100)}%`;
-		};
-
-		const analyser = observableFromEvent(container, this.speech.onDidChangeState, () => this.speech.analyserNode);
-		const busy = observableFromEvent(container, this.speech.onDidChangeState, () => this.speech.isBusy);
-		this._register(autorunWithStore((reader, store) => {
-			const recordingAnalyser = this.ownsRecording.read(reader) ? analyser.read(reader) : undefined;
-			if (recordingAnalyser) {
-				this.showLevel(row, setLevel, recordingAnalyser, store);
-			} else if (!busy.read(reader) && this.deviceId !== undefined) {
-				void this.previewLevel(row, setLevel, this.deviceId, store.add(new DisposableStore()));
-			}
-		}));
-	}
-
-	private async previewLevel(row: HTMLElement, setLevel: (level: number) => void, deviceId: string, lifetime: DisposableStore): Promise<void> {
-		const window = getWindow(row);
-		try {
-			const stream = await window.navigator.mediaDevices.getUserMedia({
-				audio: { deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-			});
-			// The system can resolve a permission prompt after the menu has closed.
-			const stopTracks = () => stream.getTracks().forEach(track => track.stop());
-			if (lifetime.isDisposed) {
-				stopTracks();
-				return;
-			}
-			lifetime.add(toDisposable(stopTracks));
-			const context = new window.AudioContext();
-			lifetime.add(toDisposable(() => { void context.close().catch(() => undefined); }));
-			const source = context.createMediaStreamSource(stream);
-			const analyser = context.createAnalyser();
-			analyser.fftSize = 256;
-			analyser.smoothingTimeConstant = 0.5;
-			source.connect(analyser);
-			lifetime.add(toDisposable(() => source.disconnect()));
-			await context.resume();
-			if (!lifetime.isDisposed) this.showLevel(row, setLevel, analyser, lifetime);
-		} catch {
-			// Permission and device errors leave the menu usable and the meter empty.
-			lifetime.dispose();
-		}
-	}
-
-	private showLevel(row: HTMLElement, setLevel: (level: number) => void, analyser: AnalyserNode, lifetime: DisposableStore): void {
-		const bins = new Uint8Array(analyser.frequencyBinCount);
-		const timer = lifetime.add(new WindowIntervalTimer(row));
-		// The fill interpolates between samples, so the preview does not need to sample every frame.
-		timer.cancelAndSet(() => {
-			analyser.getByteFrequencyData(bins);
-			let total = 0;
-			for (const bin of bins) total += bin;
-			setLevel(Math.min(100, Math.round(total * 100 / (bins.length * 128))) / 100);
-		}, 50);
-		lifetime.add(toDisposable(() => setLevel(0)));
+		this._register(new DictationInputLevel(container, this.speech, this.ownsRecording, this.deviceId));
 	}
 
 	override setTabbable(): void { }

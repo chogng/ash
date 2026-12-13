@@ -890,6 +890,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(categoryButton('dictation').textContent, 'Voice');
 	assert.ok(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'));
 	assert.equal(window.document.querySelectorAll('[data-settings-item-id="dictation.backend"]').length, 1);
+	const cleanup = window.document.querySelector<HTMLInputElement>('[data-configuration-key="dictation.experimental.llmCleanup"][role="switch"]')!;
+	assert.equal(cleanup.checked, false);
+	await configuration.updateValue('dictation.experimental.llmCleanup', true);
+	assert.ok(window.document.querySelector('[data-configuration-key="dictation.experimental.llmCleanupModel"]'));
+	await configuration.updateValue('dictation.experimental.llmCleanup', false);
 	await preferences.open({ section: 'unavailable' });
 	assert.equal(categoryButton('general').getAttribute('aria-current'), 'page');
 	const unifiedPage = settingsPage();

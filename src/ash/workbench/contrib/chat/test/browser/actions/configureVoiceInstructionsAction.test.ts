@@ -54,6 +54,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(IVoiceCodeTranscriptionBackendService, capability ? {
 			get isConnected() { return fixture.connected; },
 			onDidChangeConnection: this.connection.event, onDidTranscribe: Event.None, onDidEnd: Event.None,
+			cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
 			readInstructions: async kind => { this.reads++; await this.gate?.p; return this.documents.get(kind) ?? { exists: false, text: '', revision: 'missing' }; },
 			writeInstructions: async (kind, text, expected) => {
 				this.beforeWrite?.();

@@ -282,7 +282,9 @@ test('Keyboard Shortcuts reuses one modal and reconciles resource rows across ed
 	assert.ok(modalHost);
 	assert.equal(modalHost.hidden, false);
 
-	await preferences.openGlobalKeybindingSettings(false, { query: '@command:workbench.action.chat.attachScreenshot' });
+	using shortcutServices = new InstantiationService();
+	shortcutServices.registerInstance(IPreferencesService, preferences);
+	await shortcutServices.invokeFunction(CommandsRegistry.getCommand('workbench.action.openKeyboardShortcuts')!, '@command:workbench.action.chat.attachScreenshot');
 	assert.equal(editorService.activeEditorPane, editor.activePane);
 	layoutShortcutTable(editor.activePane as InstanceType<typeof KeybindingsEditor>);
 	assert.equal(ownerDocument.querySelectorAll('.ash-keybindings-row').length, 1);

@@ -1,3 +1,4 @@
+import type { ModelRef } from '../../models/common/agentModels.js';
 import type { Event } from '../../../base/common/event.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
@@ -31,6 +32,7 @@ export interface IVoiceCodeTranscriptionBackendService {
 	readonly onDidChangeConnection: Event<void>;
 	readonly onDidTranscribe: Event<{ readonly resourceId: string; readonly text: string; readonly isFinal: boolean; }>;
 	readonly onDidEnd: Event<{ readonly resourceId: string; readonly error?: string; }>;
+	cleanup(text: string, model: ModelRef | undefined, signal: AbortSignal): Promise<string>;
 	readInstructions(kind: SpeechInstructionKind): Promise<SpeechInstructionsDocument>;
 	writeInstructions(kind: SpeechInstructionKind, text: string, expectedRevision: string): Promise<string>;
 	getOptions(backend: DictationBackend): Promise<IDictationInputOptions>;

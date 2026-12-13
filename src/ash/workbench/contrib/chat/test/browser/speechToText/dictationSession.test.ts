@@ -54,6 +54,7 @@ class Recognition extends Disposable implements IChatSpeechToTextService {
 	idleBeforeStop = false;
 	cancelBarrier?: DeferredPromise<void>;
 	finalText = '';
+	cleanedText?: string;
 	readonly measurements: IDictationAccuracyMeasurement[] = [];
 	async switchMicrophone() { return undefined; }
 	async start(_window: Window & typeof globalThis, surface: ChatDictationSurface = 'chat') {
@@ -65,7 +66,7 @@ class Recognition extends Disposable implements IChatSpeechToTextService {
 		if (this.idleBeforeStop) this.idle();
 		await this.stopBarrier?.p;
 		this.transcripts.fire({ text: this.finalText, finalizedText: this.finalText });
-		this.idle(); return this.finalText;
+		this.idle(); return this.cleanedText ?? this.finalText;
 	}
 	async cancel() { this.cancels++; await this.cancelBarrier?.p; this.idle(); }
 	idle() { this.isBusy = false; this.state = ChatSpeechToTextState.Idle; this.states.fire(this.state); }
@@ -201,6 +202,33 @@ suite('Dictation editor binding', () => {
 		f.speech.transcripts.fire({ text: 'first next tail', finalizedText: 'first next' });
 		assert.equal(f.model.getValue().includes('first'), false);
 		assert.equal(f.model.getValue().includes('next'), true);
+	});
+	for (const edited of [false, true]) test('cleanup replaces only untouched dictated ranges, edited=' + edited, async () => {
+		using f = fixture();
+		f.model.setValue('Draft');
+		f.editor.setSelection(new Selection(1, 6, 1, 6));
+		await startDictation(f.speech, f.editor, f.window, f.log);
+		f.speech.transcripts.fire({ text: 'hello', finalizedText: 'hello' });
+		f.speech.transcripts.fire({ text: 'hello world', finalizedText: 'hello world' });
+		if (edited) f.editor.executeEdits('typing', [{ range: new Selection(1, 7, 1, 12), text: 'my' }]);
+		f.speech.finalText = 'hello world';
+		f.speech.cleanedText = 'Hello, world!';
+		await stopDictation();
+		assert.equal(f.model.getValue(), edited ? 'Draft my world' : 'Draft Hello, world!');
+		if (!edited) {
+			await f.model.undo();
+			assert.equal(f.model.getValue(), 'Draft hello world');
+		}
+	});
+	test('cleanup appends punctuation to the spoken phrase even if the cursor moves', async () => {
+		using f = fixture();
+		await startDictation(f.speech, f.editor, f.window, f.log);
+		f.speech.transcripts.fire({ text: 'Hello', finalizedText: 'Hello' });
+		f.editor.setSelection(new Selection(1, 1, 1, 1));
+		f.speech.finalText = 'Hello';
+		f.speech.cleanedText = 'Hello!';
+		await stopDictation();
+		assert.equal(f.model.getValue(), 'Hello!');
 	});
 	test('cancelling removes unedited speech and restores the replaced selection text', async () => {
 		using f = fixture();

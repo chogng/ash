@@ -5,6 +5,7 @@ import { DisposableStore, toDisposable, type IDisposable } from '../../../../../
 import { canceled } from '../../../../../base/common/errors.js';
 import type { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
+import type { Range } from '../../../../../editor/common/core/range.js';
 import { Selection } from '../../../../../editor/common/core/selection.js';
 import { TrackedRangeStickiness } from '../../../../../editor/common/model.js';
 import type { ILogService } from '../../../../../platform/log/common/log.js';
@@ -17,7 +18,7 @@ interface EditorRecording {
 	readonly surface: ChatDictationSurface;
 	readonly wholeDraft: boolean;
 	readonly revert: () => void;
-	readonly applyTranscript: (text: string) => void;
+	readonly applyTranscript: (text: string, final?: boolean) => void;
 	starting: Promise<void>;
 	committed: string;
 	cancelled: boolean;
@@ -100,8 +101,32 @@ async function bindEditor(service: IChatSpeechToTextService, editor: ICodeEditor
 	recording = current;
 	const abort = (): void => { if (recording === current) cancelDictation(); };
 	if (signal) lifetime.add(addDisposableListener(signal, 'abort', abort, { once: true }));
-	function applyTranscript(finalizedText: string): void {
-		if (recording !== current || current.cancelled || !finalizedText.startsWith(current.committed)) return;
+	// Formatting can revise the first word. Never replace a gap, an undone
+	// phrase, or a range the user edited while waiting for the model.
+	function replaceDictatedText(text: string): void {
+		if (!text || !model || editor.getModel() !== model || editor.getOption(EditorOption.readOnly)) return;
+		let span: Range | undefined;
+		for (const [id, { dictated }] of edits) {
+			const range = model.getDecorationRange(id);
+			if (!range || model.getValueInRange(range) !== dictated) return;
+			if (span && !span.getEndPosition().equals(range.getStartPosition())) return;
+			span = span ? span.plusRange(range) : range;
+		}
+		if (!span) return;
+		const raw = model.getValueInRange(span);
+		const separator = raw === ' ' + current.committed ? ' ' : '';
+		if (raw !== separator + current.committed) return;
+		editor.pushUndoStop();
+		if (editor.executeEdits('dictation', [{ range: span, text: separator + text }])) current.committed = text;
+		editor.pushUndoStop();
+	}
+	function applyTranscript(finalizedText: string, final = false): void {
+		if (recording !== current || current.cancelled || finalizedText === current.committed) return;
+		if (final && surface === 'chat' && current.committed) {
+			replaceDictatedText(finalizedText);
+			return;
+		}
+		if (!finalizedText.startsWith(current.committed)) return;
 		const text = finalizedText.slice(current.committed.length);
 		current.committed = finalizedText;
 		const selection = editor.getSelection();
@@ -156,7 +181,7 @@ export async function stopDictation(): Promise<void> {
 			await current.starting;
 			if (!current.cancelled) {
 				const final = await current.service.stopAndTranscribe();
-				if (final) current.applyTranscript(final);
+				if (final) current.applyTranscript(final, true);
 			}
 		} finally {
 			finishRecording(current);

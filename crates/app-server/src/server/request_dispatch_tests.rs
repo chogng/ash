@@ -1409,7 +1409,15 @@ fn pdf_render_cancellation_and_close_keep_control_priority() {
 }
 
 #[test]
-fn subscription_dictation_upload_cannot_occupy_its_cancellation_lane() {
+fn dictation_upload_and_cleanup_cannot_occupy_their_cancellation_lane() {
+    assert_eq!(
+        RequestLane::for_message("dictation/cleanup", &json!({})),
+        RequestLane::Background
+    );
+    assert_eq!(
+        RequestLane::for_message("dictation/cleanup/cancel", &json!({})),
+        RequestLane::Control
+    );
     assert_eq!(
         RequestLane::for_message("dictation/stop", &json!({})),
         RequestLane::Background
