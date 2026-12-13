@@ -268,14 +268,14 @@ export class SymphonyBoard extends Disposable {
 		while (panel.childElementCount > groups.length + 1) panel.lastElementChild!.remove();
 	}
 
-	public update(layout: SymphonyIssueLayout, display: SymphonyDisplayOptions, project: string, selected: string | undefined, requestsFor: RequestsFor, visible: boolean): void {
+	public update(layout: SymphonyIssueLayout, display: SymphonyDisplayOptions, project: string, selected: string | undefined, requestsFor: RequestsFor): void {
 		const board = this.scrollable.element;
 		const grid = this.grid;
 		const document = board.ownerDocument;
 		const focused = document.activeElement;
 		const focusedCard = focused && board.contains(focused) ? focused.closest<HTMLButtonElement>('.ash-symphony-card') : undefined;
 		const listMode = display.layout === 'list';
-		board.hidden = !visible;
+		board.hidden = !layout.visible;
 		board.setAttribute('aria-label', listMode ? localize('symphony.display.issueList', 'Issue list') : localize('symphony.issueBoard', 'Issue board'));
 		grid.classList.toggle('list', listMode);
 		grid.classList.toggle('grouped-rows', display.rows !== 'none');

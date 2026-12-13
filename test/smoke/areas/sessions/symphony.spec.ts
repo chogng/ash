@@ -598,6 +598,12 @@ test('Symphony display options update the project board and save its shared defa
 	await page.getByRole('dialog', { name: 'New issue' }).getByRole('button', { name: 'Cancel' }).click();
 	await board.getByRole('button', { name: 'Show Done (0)' }).click();
 	await expect(board.getByRole('heading')).toHaveText(['Backlog2', 'Done0']);
+	await board.getByRole('button', { name: 'Show In progress (0)' }).click();
+	await views.getByRole('button', { name: 'Active' }).click();
+	await expect(monitor.getByText('No matching issues.')).toBeVisible();
+	await expect(board.getByRole('heading')).toHaveText(['In progress0']);
+	await views.getByRole('button', { name: 'All issues' }).click();
+	await expect(board.getByRole('heading')).toHaveText(['Backlog2', 'In progress0', 'Done0']);
 	await trigger.press('Enter');
 	const menu = page.getByRole('dialog', { name: 'Display options', exact: true });
 	const button = (name: string) => menu.getByRole('button', { name, exact: true });

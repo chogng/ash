@@ -30,4 +30,4 @@ const layout = layoutIssues({ id: projectRecord.id, projectRecord, workflows: []
 	issueUrl: undefined, issueState: undefined, labels: [], priority: undefined, sessionId: undefined, threadId: undefined,
 	tokens: 0, tokensComplete: true, durationMs: 0, error: undefined,
 }], display, '');
-board.update(layout, display, projectRecord.name, 'issue', () => [], true);
+board.update(layout, display, projectRecord.name, 'issue', () => []);

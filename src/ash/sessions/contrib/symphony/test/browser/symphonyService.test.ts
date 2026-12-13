@@ -383,6 +383,17 @@ suite('Symphony issue display', () => {
 		assert.deepEqual(drafts.hiddenColumns, []);
 	});
 
+	test('restored empty columns survive an empty scope without replacing first issue onboarding', () => {
+		const backlog = { ...conversation('Draft'), stage: 'todo', status: 'paused' } as const;
+		const active = { scope: 'active', visibility: new Map([['inProgress', true]]) } as const;
+		const restored = layoutIssues(project, [backlog], defaultDisplay, '', active);
+		assert.equal(restored.matched, 0);
+		assert.equal(restored.visible, true);
+		assert.deepEqual(restored.columns.map(column => column.id), ['inProgress']);
+		assert.equal(layoutIssues(project, [], defaultDisplay, '', active).visible, false);
+		assert.equal(layoutIssues(project, [backlog], defaultDisplay, '', { ...active, visibility: new Map() }).visible, false);
+	});
+
 	test('hidden statuses keep counts and omit their cards and empty secondary rows', () => {
 		const visibility = new Map([['humanReview', false], ['done', true]]);
 		const display = { ...defaultDisplay, rows: 'assignee' } as const;

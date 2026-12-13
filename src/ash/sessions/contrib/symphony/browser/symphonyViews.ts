@@ -629,7 +629,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const hasIssues = issues.length > 0;
 			const firstIssue = !!project && !hasIssues;
 			const noMatches = hasIssues && !layout.matched;
-			board.update(layout, display, project?.projectRecord.name ?? '', state.selected, requestsFor, hasIssues && (!noMatches || display.showEmptyColumns));
+			board.update(layout, display, project?.projectRecord.name ?? '', state.selected, requestsFor);
 			const welcome = state.showWelcome;
 			if (welcome && !this.welcome.value) {
 				this.welcome.value = this.instantiation.createInstance(SymphonyEmptyView, this.domNode, () => {
@@ -821,8 +821,10 @@ export function symphonyAccessibleContent(service: ISymphonyService, github: IGi
 	const display = service.display.get();
 	const layout = layoutIssues(project, issues, display, filter?.query ?? '', filter?.view);
 	const item = layout.items.find(item => item.id === state.selected);
-	const lanes = !issues.length ? [noIssuesLabel] : !layout.matched ? [localize('symphony.noMatchingIssues', 'No matching issues.')]
-		: accessibleIssues(layout, display, project.projectRecord.name, item => item.sessionId ? github.getSessionPullRequests(item.sessionId) : []);
+	const lanes = !issues.length ? [noIssuesLabel] : !layout.matched ? [localize('symphony.noMatchingIssues', 'No matching issues.')] : [];
+	if (layout.visible) {
+		lanes.push(...accessibleIssues(layout, display, project.projectRecord.name, item => item.sessionId ? github.getSessionPullRequests(item.sessionId) : []));
+	}
 	const requests = item?.sessionId ? github.getSessionPullRequests(item.sessionId).map(getPullRequestLabel) : [];
 	return [project.projectRecord.name, state.error, ...project.workflows.map(workflow => [sourceName(workflow), workflow.error].filter(Boolean).join('\n')),
 	...lanes, item?.title, item && metrics(item), item?.error, item && state.description, ...requests, ...(item ? state.messages : []).map(message =>

@@ -193,7 +193,9 @@ export function layoutIssues(project: SymphonyProject | undefined, issues: reado
 	if (display.reverseColumns) primary.reverse();
 	const hiddenColumns = [...hidden.values()];
 	if (display.reverseColumns) hiddenColumns.reverse();
-	return { items, hiddenColumns, matched: matches.length, columns: primary, rows: sortedGroups(rows, display.rows), workflows };
+	// A restored empty column stays visible even when the current scope has no matches.
+	const visible = issues.length > 0 && (matches.length > 0 || primary.length > 0);
+	return { items, hiddenColumns, matched: matches.length, visible, columns: primary, rows: sortedGroups(rows, display.rows), workflows };
 }
 
 export type SymphonyIssueLayout = ReturnType<typeof layoutIssues>;
