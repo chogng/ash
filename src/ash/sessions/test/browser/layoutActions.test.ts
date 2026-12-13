@@ -569,7 +569,7 @@ function terminalLayoutFixture(owner: DisposableStore, options: {
 	} as unknown as ITerminalService);
 	services.registerInstance(ITerminalEditorService, {
 		openEditor,
-		getInstanceFromResource: resource => instances.find(instance => instance.resource?.toString() === resource.toString()),
+		getInstanceFromInput: input => instances.find(instance => instance.resource && input.contains(instance.resource)),
 	} as ITerminalEditorService);
 	const contribution = owner.add(registerSessionsTerminalContribution(layout, contextKeys, editor));
 	return {

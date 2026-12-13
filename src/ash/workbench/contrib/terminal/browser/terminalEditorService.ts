@@ -4,7 +4,7 @@ import { canceled, onUnexpectedError } from '../../../../base/common/errors.js';
 import { TerminalLocation } from '../../../../platform/terminal/common/terminal.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IEditorGroupsService, GroupDirection } from '../../../services/editor/common/editorGroupsService.js';
-import { ITerminalService, type ITerminalEditorService, type ITerminalInstance, type ICreateTerminalOptions } from './terminal.js';
+import { ITerminalService, type ITerminalEditorService, type ITerminalInstance, type TerminalEditorSplitOptions } from './terminal.js';
 import { TerminalEditorInput } from './terminalEditorInput.js';
 import { getInstanceFromResource } from './terminalUri.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
@@ -29,8 +29,7 @@ export class TerminalEditorService extends Disposable implements ITerminalEditor
 		this._register(editors.onDidActiveEditorChange(() => {
 			const input = editors.activeEditor;
 			if (input instanceof TerminalEditorInput) {
-				const instance = (input.activeResource && this.getInstanceFromResource(input.activeResource))
-					?? input.panes.get().map(pane => this.getInstanceFromResource(pane.resource)).find(Boolean);
+				const instance = this.getInstanceFromInput(input);
 				if (instance && !this.backgroundOpens.has(instance)) terminals.setActiveInstance(instance);
 			}
 		}));
@@ -87,58 +86,27 @@ export class TerminalEditorService extends Disposable implements ITerminalEditor
 		}
 	}
 
-	async splitPane(input: TerminalEditorInput, preserveFocus: boolean, direction = Direction.Down): Promise<void> {
-		const group = this.editorGroups.groups.find(group => group.inputs.includes(input));
-		const active = input.activeResource && this.getInstanceFromResource(input.activeResource);
-		const parent = active ?? input.panes.get().map(pane => this.getInstanceFromResource(pane.resource)).find(Boolean);
-		if (!group || !canSplitTerminalInstance(parent) || !parent.resource) return;
-		const source = parent.resource;
-		using lifetime = new DisposableStore();
-		let retired = false;
-		lifetime.add(parent.onDidChangeState(() => retired = true));
-		if (parent.onDidChangeTarget) lifetime.add(parent.onDidChangeTarget(() => retired = true));
-		const assertCurrent = (): void => {
-			if (this.isDisposed || retired || !this.terminals.instances.includes(parent)
-				|| !input.contains(source) || !this.editorGroups.getGroup(group.id)?.inputs.includes(input)) throw canceled();
-		};
-		const instance = await this.terminals.createTerminal({
-			location: { parentTerminal: parent, viewColumn: group.id },
-			skipContributedProfileCheck: true,
-			placeInEditor: instance => {
-				assertCurrent();
-				if (!instance.resource) throw canceled();
-				input.addPane(instance.resource, direction, source, candidate => this.getInstanceFromResource(candidate) !== undefined);
-			},
-		});
-		try {
-			assertCurrent();
-			if (!instance.resource || !input.contains(instance.resource)) throw canceled();
-		} catch (error) {
-			if (this.terminals.instances.includes(instance)) await this.terminals.closeTerminal(instance);
-			throw error;
-		}
-		const pane = this.editors.activeEditorPane;
-		if (!preserveFocus && this.editors.activeEditor === input && pane) {
-			input.activeResource = instance.resource;
-			pane.focus();
-		}
+	public getInstanceFromInput(input: TerminalEditorInput): ITerminalInstance | undefined {
+		return (input.activeResource && this.getInstanceFromResource(input.activeResource))
+			?? input.panes.get().map(pane => this.getInstanceFromResource(pane.resource)).find(Boolean);
 	}
 
-	async splitInstance(instanceToSplit: ITerminalInstance, shellLaunchConfig?: ICreateTerminalOptions['config']): Promise<ITerminalInstance> {
+	public async splitInstance(instanceToSplit: ITerminalInstance, options: TerminalEditorSplitOptions = {}): Promise<ITerminalInstance> {
 		const resource = instanceToSplit.resource;
 		const source = resource && this.editorGroups.groups.find(group => group.inputs.some(input => input instanceof TerminalEditorInput && input.contains(resource)));
-		if (!source || instanceToSplit.target !== TerminalLocation.Editor || instanceToSplit.state !== 'running' || instanceToSplit.isReadOnly || !this.terminals.instances.includes(instanceToSplit)) throw canceled();
+		if (!source || instanceToSplit.target !== TerminalLocation.Editor || !canSplitTerminalInstance(instanceToSplit) || !this.terminals.instances.includes(instanceToSplit)) throw canceled();
 		using lifetime = new DisposableStore();
 		let retired = false;
 		lifetime.add(instanceToSplit.onDidChangeState(() => retired = true));
 		if (instanceToSplit.onDidChangeTarget) lifetime.add(instanceToSplit.onDidChangeTarget(() => retired = true));
 		// Capture the source group before profile resolution can activate another editor.
-		const destination = this.editorGroups.addGroup(source, GroupDirection.RIGHT);
+		const destination = this.editorGroups.addGroup(source, options.direction ?? GroupDirection.RIGHT);
 		let created: ITerminalInstance | undefined;
 		try {
 			created = await this.terminals.createTerminal({
-				config: shellLaunchConfig ?? instanceToSplit.shellLaunchConfig,
-				location: { parentTerminal: instanceToSplit, viewColumn: destination.id },
+				config: options.config ?? instanceToSplit.shellLaunchConfig,
+				location: { parentTerminal: instanceToSplit, viewColumn: destination.id, preserveFocus: options.preserveFocus },
+				skipContributedProfileCheck: !options.config,
 			});
 			if (this.isDisposed || retired || !this.terminals.instances.includes(instanceToSplit) || !this.editorGroups.getGroup(destination.id)
 				|| !this.editorGroups.getGroup(source.id)?.inputs.some(input => input instanceof TerminalEditorInput && input.contains(resource))) throw canceled();

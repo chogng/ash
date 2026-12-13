@@ -62,15 +62,6 @@
 		0 2px 4px color-mix(in srgb, var(--ash-widget-shadow) 30%, transparent);
 }
 
-.ash-sessions-window
-	.ash-code-editor-groups
-	> .ash-workbench-part-content
-	> .ash-grid-view
-	.ash-split-view-separator-border:not(.ash-editor-group *)
-	> .ash-split-view-pane::before {
-	display: none;
-}
-
 :is(.hc-black, .hc-light)
 	.ash-sessions-window
 	.ash-code-editor-groups

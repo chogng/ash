@@ -1,5 +1,4 @@
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { Direction } from '../../../../base/browser/ui/grid/grid.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationError, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Event } from '../../../../base/common/event.js';
@@ -26,7 +25,7 @@ import { TerminalEditor } from '../../../../workbench/contrib/terminal/browser/t
 import { TerminalEditorCanSplitContext } from '../../../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { TERMINAL_CONFIG_SECTION, TerminalCommandId } from '../../../../workbench/contrib/terminal/common/terminal.js';
 import { resolveCommandsContext } from '../../../../workbench/browser/parts/editor/editorCommandsContext.js';
-import { IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
+import { GroupDirection, IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { TerminalEditorInput } from '../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { Menus, SessionsFlatLayoutContext } from '../../../browser/menus.js';
@@ -56,7 +55,7 @@ export function registerSessionsTerminalContribution(
 
 	const isTerminal = (input: unknown): input is TerminalEditorInput => input instanceof TerminalEditorInput;
 	const hasShell = (input: TerminalEditorInput, terminalEditors: ITerminalEditorService): boolean =>
-		input.panes.get().some(pane => terminalEditors.getInstanceFromResource(pane.resource));
+		terminalEditors.getInstanceFromInput(input) !== undefined;
 	const terminalGroups = () => editor.groups.filter(group => group.inputs.some(isTerminal));
 	const restoring = new WeakMap<TerminalEditorInput, Promise<boolean>>();
 	const restoreTab = (
@@ -313,15 +312,19 @@ export function registerSessionsTerminalTitleActions(
 		group: 'navigation',
 	}));
 	for (const [order, [id, direction, title, modernTitle, icon, modernOrder]] of ([
-		['ash.sessions.splitTerminalUp', Direction.Up, localize2('sessions.terminal.menu.up', 'Up'), localize2('workbench.splitEditorUp', 'Split Up'), Lxicon.splitVertical, 1],
-		['ash.sessions.splitTerminalDown', Direction.Down, localize2('sessions.terminal.menu.down', 'Down'), localize2('workbench.splitEditorDown', 'Split Down'), Lxicon.splitVertical, 0],
-		['ash.sessions.splitTerminalLeft', Direction.Left, localize2('sessions.terminal.menu.left', 'Left'), localize2('workbench.splitEditorLeft', 'Split Left'), Lxicon.splitHorizontal, 2],
-		['ash.sessions.splitTerminalRight', Direction.Right, localize2('sessions.terminal.menu.right', 'Right'), localize2('workbench.splitEditorRight', 'Split Right'), Lxicon.splitHorizontal, 3],
+		['ash.sessions.splitTerminalUp', GroupDirection.UP, localize2('sessions.terminal.menu.up', 'Up'), localize2('workbench.splitEditorUp', 'Split Up'), Lxicon.splitVertical, 1],
+		['ash.sessions.splitTerminalDown', GroupDirection.DOWN, localize2('sessions.terminal.menu.down', 'Down'), localize2('workbench.splitEditorDown', 'Split Down'), Lxicon.splitVertical, 0],
+		['ash.sessions.splitTerminalLeft', GroupDirection.LEFT, localize2('sessions.terminal.menu.left', 'Left'), localize2('workbench.splitEditorLeft', 'Split Left'), Lxicon.splitHorizontal, 2],
+		['ash.sessions.splitTerminalRight', GroupDirection.RIGHT, localize2('sessions.terminal.menu.right', 'Right'), localize2('workbench.splitEditorRight', 'Split Right'), Lxicon.splitHorizontal, 3],
 	] as const).entries()) {
 		disposables.add(CommandsRegistry.register(id, async (accessor, ...args) => {
+			if (!contextKeys.contextMatchesRules(codeVisible)) { return; }
 			const { groupedEditors: [source], preserveFocus } = resolveCommandsContext(args, accessor.get(IEditorGroupsService));
 			const input = source?.group.activeInput;
-			if (input instanceof TerminalEditorInput) await accessor.get(ITerminalEditorService).splitPane(input, preserveFocus, direction);
+			if (!(input instanceof TerminalEditorInput) || !editor.isGroupVisible(source.group.id)) { return; }
+			const terminals = accessor.get(ITerminalEditorService);
+			const instance = terminals.getInstanceFromInput(input);
+			if (instance) { await terminals.splitInstance(instance, { direction, preserveFocus }); }
 		}));
 		disposables.add(MenusRegistry.appendMenuItems([
 			{ id: Menus.SessionsTerminalSplit, item: { command: { id, title, precondition: canSplit }, when: flatLayout, order } },

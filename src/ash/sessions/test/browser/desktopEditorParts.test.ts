@@ -10,6 +10,8 @@ import { browserEnvironment } from '../../../editor/test/browser/testEditorDom.j
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
+import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
+import { EditorPartMultipleEditorGroupsContext, EditorPartSupportsGroupSplittingContext, IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
@@ -54,7 +56,7 @@ function fixture() {
 	}
 	resources.add(inputSerializers.register(new EmptyFileEditorSerializer()));
 	const hosts = resources.add(createDesktopEditorTestServices(services, { registry, inputSerializers }, browserEnvironment.window.document));
-	return Object.assign(resources, { editor: hosts.editor, files: hosts.files, tools: hosts.tools, area: hosts.area, configuration: services.get(IConfigurationService) });
+	return Object.assign(resources, { editor: hosts.editor, files: hosts.files, tools: hosts.tools, area: hosts.area, contextKeys: services.get(IContextKeyService), configuration: services.get(IConfigurationService) });
 }
 
 suite('Desktop tool EditorParts', () => {
@@ -207,20 +209,44 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(workspace.style.getPropertyValue('--ash-sessions-editor-tool-inset'), '6px');
 	});
 
-	test('Files side opens use the current tab group without changing other tool hosts', async () => {
+	test('only Code can split the shared desktop host and hidden groups do not count as siblings', async () => {
+		using hosts = fixture();
+		const { editor, contextKeys, files } = hosts;
+		IsSessionsWindowContext.bindTo(contextKeys).set(true);
+		const code = SessionsCodeEditorContext.bindTo(contextKeys);
+		const context = () => contextKeys.getContext(files.domNode);
+		await editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
+		const first = editor.activeGroup;
+		assert.equal(context().getValue(EditorPartSupportsGroupSplittingContext.key), false);
+		assert.equal(editor.addGroup(first, GroupDirection.RIGHT), first);
+		await editor.splitEditors(first.id, first.inputs, Direction.Down);
+		assert.equal(files.fileGroups.length, 1);
+		code.set(true);
+		assert.equal(context().getValue(EditorPartSupportsGroupSplittingContext.key), true);
+		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), false);
+		await editor.openEditor({ resource: URI.file('/fixture/b.txt') }, { pinned: true }, 'sideGroup');
+		assert.equal(files.fileGroups.length, 2);
+		assert.equal(context().getValue(EditorPartMultipleEditorGroupsContext.key), true);
+		code.set(false);
+		assert.equal(context().getValue(EditorPartSupportsGroupSplittingContext.key), false);
+		assert.equal(editor.addGroup(first, GroupDirection.DOWN), first);
+	});
+
+	test('Files supports explicit group splits without changing other tool hosts', async () => {
 		using hosts = fixture();
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		const files = hosts.editor.activeGroup;
 		await hosts.editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true });
 		const browser = hosts.editor.activeGroup;
 		const pane = browser.activePane;
-		assert.equal(hosts.editor.addGroup(files.id, GroupDirection.DOWN), files);
-		await hosts.editor.splitEditors(files.id, files.inputs, Direction.Down);
-		await hosts.editor.openEditor({ resource: URI.file('/fixture/b.txt') }, { pinned: true }, 'sideGroup');
+		const lower = hosts.editor.addGroup(files.id, GroupDirection.DOWN);
+		assert.notEqual(lower, files);
+		await hosts.editor.openEditor({ resource: URI.file('/fixture/b.txt') }, { pinned: true }, { groupId: lower.id });
 		assert.equal(hosts.editor.parts.length, hosts.tools.size + 1);
 		assert.equal(hosts.editor.getEditorState().groups.length, hosts.editor.groups.length);
-		assert.deepEqual(hosts.files.fileGroups.map(group => group.id), [files.id]);
-		assert.equal(files.inputs.length, 2);
+		assert.deepEqual(hosts.files.fileGroups.map(group => group.id), [files.id, lower.id]);
+		assert.equal(files.inputs.length, 1);
+		assert.equal(lower.inputs.length, 1);
 		assert.equal(hosts.tools.get('browser')!.groups.length, 1);
 		assert.equal(browser.activePane, pane);
 		hosts.editor.hideTool(files.id);
@@ -244,40 +270,48 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(editor.matchEmptyWorkingSetGroups(saved, ids), undefined);
 	});
 
-	test('restores legacy terminal splits as tabs with the saved selection', async () => {
+	test('a vertical terminal split keeps independent tabs, top titlebar and active group across restore', async () => {
 		using hosts = fixture();
-		const { editor, area } = hosts;
-		const firstInput = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
-		const secondInput = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/2'));
-		await editor.openEditor(firstInput, { pinned: true });
-		const groupId = editor.activeGroup.id;
-		await editor.openEditor(secondInput, { pinned: true });
-		const saved = editor.saveWorkingSet('legacy-terminal');
-		const metadata = saved.toolParts!;
-		const original = saved.groups.find(group => group.id === groupId)!;
-		const extraId = Math.max(...saved.groups.map(group => group.id!)) + 1;
-		const [first, second] = original.editors;
-		const leaf = (id: number, visible: boolean) => ({ type: 'leaf', data: { groupId: id }, visible, size: 300, priority: 0 } as const);
-		const legacy = {
-			...saved,
-			groups: [...saved.groups.map(group => group === original ? { ...group, editors: [first!], activeEditorIndex: 0 } : group),
-			{ ...original, id: extraId, editors: [second!], activeEditorIndex: 0 }],
-			activeGroupIndex: saved.groups.length,
-			toolParts: {
-				...metadata, parts: {
-					...metadata.parts, terminal: {
-						groups: [groupId, extraId],
-						layout: { type: 'branch', orientation: Orientation.VERTICAL, priority: 0, size: 600, children: [leaf(groupId, true), leaf(extraId, false)] },
-					}
-				},
-			},
-		} as const;
-		await editor.applyWorkingSet(legacy);
-		const terminal = hosts.tools.get('terminal')!;
-		assert.equal(terminal.groups.length, 1);
-		assert.deepEqual(terminal.activeGroup.inputs.map(input => input.resource.toString()), [firstInput.resource.toString(), secondInput.resource.toString()]);
-		assert.equal(editor.activeGroup.activeInput?.resource.toString(), secondInput.resource.toString());
-		assert.equal(area.isToolVisible('terminal'), true);
+		const { editor } = hosts;
+		const first = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
+		const second = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/2'));
+		const changes = { resource: URI.parse('ash-session-changes:/fixture') };
+		await editor.openEditor(changes, { pinned: true });
+		const top = editor.activeGroup;
+		await editor.openEditor(first, { pinned: true }, { groupId: top.id });
+		const bottom = editor.addGroup(top, GroupDirection.DOWN);
+		await editor.openEditor(second, { pinned: true }, { groupId: bottom.id });
+		assert.equal(editor.titlebarTabsGroup?.id, top.id);
+		assert.deepEqual(top.inputs, [changes, first]);
+		assert.deepEqual(bottom.inputs, [second]);
+		assert.equal(editor.area.isToolVisible('terminal'), false);
+		const saved = editor.saveWorkingSet('split');
+		using restored = fixture();
+		await restored.editor.applyWorkingSet(saved);
+		const lower = restored.editor.activeGroup;
+		const upper = restored.editor.titlebarTabsGroup!;
+		assert.equal(restored.files.findGroup({ direction: GroupDirection.UP }, lower)?.id, upper.id);
+		assert.deepEqual(upper.inputs.map(input => input.resource.path), [changes.resource.path, first.resource.path]);
+		assert.equal(upper.activeInput?.resource.path, first.resource.path);
+		assert.equal(lower.activeInput?.resource.path, second.resource.path);
+		await lower.closeEditor(lower.activeInput!);
+		assert.equal(restored.files.fileGroups.length, 1);
+		assert.equal(restored.editor.titlebarTabsGroup?.id, upper.id);
+	});
+
+	test('a horizontal split leaves both tab strips inside their terminal groups', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1')), { pinned: true });
+		const right = editor.activeGroup;
+		await editor.splitEditors(right.id, right.inputs, Direction.Down);
+		assert.equal(hosts.tools.get('terminal')!.groups.length, 1);
+		const left = editor.addGroup(right, GroupDirection.LEFT);
+		await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/2')), { pinned: true }, { groupId: left.id });
+		assert.equal(hosts.tools.get('terminal')!.groups.length, 2);
+		assert.equal(editor.titlebarTabsGroup?.id, undefined);
+		await left.closeEditor(left.activeInput!);
+		assert.equal(editor.titlebarTabsGroup?.id, right.id);
 	});
 
 	test('restores tool tabs in the group that opened them and toggles the terminal within it', async () => {

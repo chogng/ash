@@ -31,6 +31,7 @@ import type { IConfigurationService } from '../../../../platform/configuration/c
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import type { IKeyboardLayoutService } from '../../../../platform/keyboardLayout/common/keyboardLayout.js';
+import type { ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ConfirmResult, DialogSeverity, type IDialogService, type IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { TextFileBinaryError, TextFileTooLargeError } from '../../../services/textfile/common/textFileService.js';
@@ -148,7 +149,7 @@ export interface IEditorPartOptions {
 	/** Restricts which tabs can be transferred into an independently routed editor part. */
 	readonly canDropEditor?: (input: IResourceEditorInput) => boolean;
 	/** Whether interactive operations can split the editor into additional groups. */
-	readonly supportsGroupSplitting?: boolean;
+	readonly supportsGroupSplitting?: boolean | ContextKeyExpression;
 	/** Hosts modal editors outside an editor region that can be hidden independently. */
 	readonly modalContainer?: HTMLElement;
 	/** Waits for resource-owned save recovery before reading dirty state or releasing a pane. */
@@ -212,7 +213,10 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	private readonly modalEditor: ModalEditorPart;
 	private movingModalEditor = false;
 	private readonly groupOptions: Omit<EditorGroupOptions, 'onDidActivate' | 'dragAndDrop'>;
-	private readonly supportsGroupSplitting: boolean;
+	private get supportsGroupSplitting(): boolean {
+		const rule = this.options.supportsGroupSplitting;
+		return typeof rule === 'object' ? this.options.contextKeyService?.contextMatchesRules(rule) === true : rule ?? true;
+	}
 	private readonly _groups: EditorGroupHost[] = [];
 	/** Grid retains hidden sizes; retain only the visibility and layout needed to restore this operation. */
 	private maximizedGroup: { id: EditorGroupId; visible: readonly EditorGroupId[]; layout: EditorWorkingSetLayout; } | undefined;
@@ -253,7 +257,6 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}));
 		this.beforeCloseEditor = options.beforeCloseEditor;
 		this.canDropEditor = options.canDropEditor;
-		this.supportsGroupSplitting = options.supportsGroupSplitting ?? true;
 		this.titleDomNode.remove();
 		this.domNode.setAttribute('aria-label', localize({ bundle: 'ash.regions', key: 'editor' }, 'Editor'));
 		this.groupOptions = {
@@ -316,8 +319,14 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			this.contentDomNode,
 			(target: Node) => this._groups.find(host => host.group.domNode.contains(target))?.group,
 			this.tabDragAndDrop,
-			this.supportsGroupSplitting,
+			() => this.supportsGroupSplitting,
 		));
+		if (typeof options.supportsGroupSplitting === 'object' && options.contextKeyService) {
+			const keys = options.supportsGroupSplitting.keys();
+			this._register(options.contextKeyService.onDidChangeContext(event => {
+				if (event.affectsSome(keys)) { this.updateGroupContext(); }
+			}));
+		}
 		this.modalEditor = this._register(instantiationService.createInstance(ModalEditorPart, {
 			container: options.modalContainer ?? container,
 			resolveEditor: (input, options, prepared) => this._activeGroup.resolveEditor(input, options, prepared),
@@ -981,15 +990,21 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		this.layoutEditorContent();
 	}
 
-	private layoutEditorContent(): void {
-		this.groupOptions.contextKeyService?.bufferChangeEvents(() => {
-			this.groupOptions.contextKeyService!.setContext(EditorPartSupportsGroupSplittingContext.key, this.supportsGroupSplitting);
-			this.groupOptions.contextKeyService!.setContext(EditorPartMultipleEditorGroupsContext.key, this.supportsGroupSplitting && this._groups.length > 1);
-			this.groupOptions.contextKeyService!.setContext(EditorPartMaximizedEditorGroupContext.key, this.hasMaximizedGroup());
+	private updateGroupContext(visibleCount = this._groups.filter(host => this.isGroupVisible(host.group.id)).length): void {
+		const context = this.groupOptions.contextKeyService;
+		context?.bufferChangeEvents(() => {
+			const supportsSplitting = this.supportsGroupSplitting;
+			context.setContext(EditorPartSupportsGroupSplittingContext.key, supportsSplitting);
+			context.setContext(EditorPartMultipleEditorGroupsContext.key, supportsSplitting && visibleCount > 1);
+			context.setContext(EditorPartMaximizedEditorGroupContext.key, this.hasMaximizedGroup());
 		});
+	}
+
+	private layoutEditorContent(): void {
 		// A single group keeps its tabs across the shared column. Split groups reserve
 		// Details once at the grid boundary, rather than subtracting it from every pane.
 		const visibleGroups = this._groups.filter(host => this.editorGrid.isViewVisible(host.view));
+		this.updateGroupContext(visibleGroups.length);
 		this.domNode.classList.toggle('single-group', visibleGroups.length === 1);
 		const { top, left, bottom, right } = this.contentInsets;
 		const insets = {
@@ -1141,6 +1156,11 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	private createGroup(id?: EditorGroupId, viewOptions?: IEditorGroupViewOptions): EditorGroupHost {
+		const part = this;
+		const startGroup = (source: EditorGroupView): void => {
+			this.tabDragAndDrop.startGroup(source);
+			this.showDragOverlays();
+		};
 		let group: EditorGroupView;
 		group = this.instantiationService.createInstance(EditorGroupView, this.contentDomNode, {
 			...this.groupOptions,
@@ -1153,7 +1173,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			onDidFinishOpenEditor: () => queueMicrotask(() => this.removeEmptyGroup(group)),
 			dragAndDrop: {
 				start: (source, input) => { this.tabDragAndDrop.start(source, input); this.showDragOverlays(); },
-				startGroup: this.supportsGroupSplitting ? source => { this.tabDragAndDrop.startGroup(source); this.showDragOverlays(); } : undefined,
+				get startGroup() { return part.supportsGroupSplitting ? startGroup : undefined; },
 				isDragging: () => this.tabDragAndDrop.isDragging(),
 				getOperation: (target, copyRequested, splitDirection) => this.tabDragAndDrop.getOperation(target, copyRequested, splitDirection),
 				getGroupDropOperation: (target, copyRequested) => this.tabDragAndDrop.getGroupDropOperation(target, copyRequested),
@@ -1263,6 +1283,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 	}
 
 	private dropEditor(event: EditorTabDropEvent): void {
+		if (event.splitDirection !== undefined && !this.supportsGroupSplitting) { return; }
 		const source = event.source;
 		// Dropping back into the same content area is not a tab-strip reorder.
 		if (source === event.target && event.targetArea === 'content' && event.splitDirection === undefined) return;

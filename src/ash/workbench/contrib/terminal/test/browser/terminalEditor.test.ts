@@ -138,7 +138,7 @@ suite('Terminal editor destination', () => {
 	});
 });
 
-function splitFixture() {
+function splitFixture(expectedDirection = GroupDirection.RIGHT) {
 	const lifetime = new DisposableStore();
 	const state = lifetime.add(new Emitter<TerminalInstanceState>());
 	const source = { resource: getTerminalUri('split', 1), target: TerminalLocation.Editor, state: 'running', onDidChangeState: state.event, shellLaunchConfig: { executable: '/bin/bash', env: { TEST: 'retained' } } } as unknown as ITerminalInstance;
@@ -154,37 +154,45 @@ function splitFixture() {
 	let create = async (options: ICreateTerminalOptions): Promise<ITerminalInstance> => {
 		requests.push(options);
 		instances.push(created);
-		options.placeInEditor?.(created);
 		return created;
 	};
 	const terminals = { instances, onDidDisposeInstance: Event.None, onDidChangeInstances: Event.None, createTerminal: (options: ICreateTerminalOptions) => create(options), closeTerminal: async (instance: ITerminalInstance) => { closed.push(instance); instances.splice(instances.indexOf(instance), 1); } } as unknown as ITerminalService;
 	const groups = {
 		groups: allGroups, onDidChangeGroups: Event.None,
 		getGroup: (id: number) => allGroups.find(group => group.id === id),
-		addGroup: (reference: IEditorGroup, direction: GroupDirection) => { assert.equal(reference, origin); assert.equal(direction, GroupDirection.RIGHT); allGroups.push(destination); return destination; },
+		addGroup: (reference: IEditorGroup, direction: GroupDirection) => { assert.equal(reference, origin); assert.equal(direction, expectedDirection); allGroups.push(destination); return destination; },
 		removeGroup: async (group: IEditorGroup) => { removed.push(group); allGroups.splice(allGroups.indexOf(group), 1); return true; },
 	} as unknown as IEditorGroupsService;
 	const service = lifetime.add(new TerminalEditorService(terminals, { onDidActiveEditorChange: Event.None } as IEditorService, groups));
 	return { lifetime, input, source, created, destination, allGroups, instances, state, closed, removed, requests, service, setCreate: (value: typeof create) => create = value };
 }
 
-test('splitting within a tab mounts the shell in the tab and detaching one pane keeps its sibling', async () => {
-	const f = splitFixture();
+test('a downward split opens a separate group without changing the source tab or stealing focus', async () => {
+	const f = splitFixture(GroupDirection.DOWN);
 	using lifetime = f.lifetime;
-	await f.service.splitPane(f.input, true);
-	assert.deepEqual(f.requests, [{ location: { parentTerminal: f.source, viewColumn: 7 }, placeInEditor: f.requests[0]?.placeInEditor, skipContributedProfileCheck: true }]);
-	assert.deepEqual(f.input.panes.get().map(pane => pane.resource), [f.source.resource, f.created.resource]);
-	await f.service.detachInstance(f.source);
-	assert.deepEqual(f.input.panes.get().map(pane => pane.resource), [f.created.resource]);
+	await f.service.splitInstance(f.source, { direction: GroupDirection.DOWN, preserveFocus: true });
+	assert.deepEqual(f.requests[0]?.location, { parentTerminal: f.source, viewColumn: f.destination.id, preserveFocus: true });
+	assert.deepEqual(f.input.panes.get().map(pane => pane.resource), [f.source.resource]);
 	assert.deepEqual(f.closed, []);
 	assert.deepEqual(f.removed, []);
+});
+
+test('the focused shell determines the source when an editor holds several panes', async () => {
+	const f = splitFixture();
+	using lifetime = f.lifetime;
+	f.instances.push(f.created);
+	f.input.addPane(f.created.resource!, Direction.Down);
+	f.input.activeResource = f.created.resource;
+	assert.equal(f.service.getInstanceFromInput(f.input), f.created);
+	await f.service.detachInstance(f.created);
+	assert.equal(f.service.getInstanceFromInput(f.input), f.source);
 });
 
 test('an unavailable terminal tab cannot create a split process', async () => {
 	const f = splitFixture();
 	using lifetime = f.lifetime;
 	f.instances.length = 0;
-	await f.service.splitPane(f.input, false, Direction.Right);
+	await assert.rejects(f.service.splitInstance(f.source), isCancellationError);
 	assert.deepEqual(f.requests, []);
 });
 
@@ -193,7 +201,7 @@ test('a shell created after its split tab closes is released', async () => {
 	using lifetime = f.lifetime;
 	const pending = new DeferredPromise<ITerminalInstance>();
 	f.setCreate(() => pending.p);
-	const rejected = assert.rejects(f.service.splitPane(f.input, true), isCancellationError);
+	const rejected = assert.rejects(f.service.splitInstance(f.source), isCancellationError);
 	f.allGroups.length = 0;
 	f.instances.push(f.created);
 	await pending.complete(f.created);
@@ -206,7 +214,8 @@ test('editor terminal split captures the original group and reuses parent launch
 	const f = splitFixture();
 	using lifetime = f.lifetime;
 	assert.equal(await f.service.splitInstance(f.source), f.created);
-	assert.deepEqual(f.requests, [{ config: f.source.shellLaunchConfig, location: { parentTerminal: f.source, viewColumn: 8 } }]);
+	assert.equal(f.requests[0]?.config, f.source.shellLaunchConfig);
+	assert.deepEqual(f.requests[0]?.location, { parentTerminal: f.source, viewColumn: 8, preserveFocus: undefined });
 	assert.deepEqual(f.closed, []);
 	assert.deepEqual(f.removed, []);
 });

@@ -1,7 +1,7 @@
 import { terminalStrings } from '../common/terminalStrings.js';
 import { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { EditorInputCapabilities, type IResourceEditorInput } from '../../../common/editor.js';
 import type { ITerminalInstance } from './terminal.js';
 import { parseTerminalUri } from './terminalUri.js';
 import type { IEditorCloseHandler } from '../../../common/editor/editorInput.js';
@@ -76,6 +76,8 @@ export class TerminalEditorInput implements IResourceEditorInput {
 	static readonly ID = 'workbench.editor.terminal';
 	readonly typeId = TerminalEditorInput.ID;
 	readonly editorId = TerminalEditorInput.ID;
+	// A shell has one screen. Splitting creates a new instance instead of copying this input.
+	readonly capabilities = EditorInputCapabilities.Singleton;
 	readonly readOnly = true;
 	readonly showBreadcrumbs = false;
 	closeHandler: IEditorCloseHandler | undefined;

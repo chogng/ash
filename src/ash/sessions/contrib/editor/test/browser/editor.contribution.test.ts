@@ -24,14 +24,13 @@ import { ActiveEditorContext, AppServerAvailableContext, IsSessionsWindowContext
 import { IChatAttachmentResolveService } from '../../../../../workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput } from '../../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { ITerminalEditorService } from '../../../../../workbench/contrib/terminal/browser/terminal.js';
+import { ITerminalEditorService, type ITerminalInstance } from '../../../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalCommandId } from '../../../../../workbench/contrib/terminal/common/terminal.js';
 import { TerminalEditorInput } from '../../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
-import { Direction } from '../../../../../base/browser/ui/grid/grid.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../workbench/common/contributions.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import type { ChatContextAttachment } from '../../../../../workbench/services/chat/common/chatContextService.js';
-import { IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
+import { GroupDirection, IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { registerHideEditorToolAction, showDocumentEditor } from '../../../../browser/parts/editorPartActions.js';
@@ -424,7 +423,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	}
 });
 
-test('the Flat Terminal title splits the selected shell within its terminal tab', async () => {
+test('Flat and Modern split the selected terminal into a group in the requested direction', async () => {
 	using services = new InstantiationService();
 	using contextKeys = new ContextKeyService();
 	using commands = new CommandService(services);
@@ -441,13 +440,20 @@ test('the Flat Terminal title splits the selected shell within its terminal tab'
 	const input = new TerminalEditorInput(URI.parse('vscode-terminal:/test/1'));
 	const source = { id: 1, activeInput: input, inputs: [input], selectedInputs: [input] };
 	services.registerInstance(IEditorGroupsService, { getGroup: () => source } as unknown as IEditorGroupsService);
-	const editor = { groups: [source] } as unknown as IEditorPart;
-	const paneSplits: Direction[] = [];
+	let visible = true;
+	const editor = { groups: [source], isGroupVisible: () => visible } as unknown as IEditorPart;
+	const instance = { resource: input.resource } as ITerminalInstance;
+	const splits: GroupDirection[] = [];
 	services.registerInstance(ITerminalEditorService, {
-		async splitPane(source: TerminalEditorInput, preserveFocus: boolean, direction: Direction) {
-			assert.equal(source, input);
-			assert.equal(preserveFocus, false);
-			paneSplits.push(direction);
+		getInstanceFromInput(candidate) {
+			assert.equal(candidate, input);
+			return instance;
+		},
+		async splitInstance(parent, options) {
+			assert.equal(parent, instance);
+			assert.equal(options?.preserveFocus, false);
+			splits.push(options!.direction!);
+			return instance;
 		},
 	} as ITerminalEditorService);
 	using contribution = registerSessionsTerminalTitleActions(editor, contextKeys, configuration);
@@ -466,7 +472,7 @@ test('the Flat Terminal title splits the selected shell within its terminal tab'
 	assert.equal(clear.enabled, true);
 	assert.equal(blink?.id, 'ash.sessions.toggleTerminalCursorBlinking');
 	for (const action of overflowSplit.actions) await action.run();
-	assert.deepEqual(paneSplits, [Direction.Up, Direction.Down, Direction.Left, Direction.Right]);
+	assert.deepEqual(splits, [GroupDirection.UP, GroupDirection.DOWN, GroupDirection.LEFT, GroupDirection.RIGHT]);
 
 	assert.equal(blink?.checked, false);
 	await blink?.run();
@@ -482,7 +488,13 @@ test('the Flat Terminal title splits the selected shell within its terminal tab'
 	activeEditor.set('otherEditor');
 	assert.equal(toolbarSplit(), undefined);
 	await split.actions[0]!.run();
-	assert.equal(paneSplits.at(-1), Direction.Down);
+	assert.equal(splits.at(-1), GroupDirection.DOWN);
+	visible = false;
+	await split.actions[1]!.run();
+	visible = true;
+	contextKeys.setContext(SessionsCodeEditorContext.key, false);
+	await split.actions[1]!.run();
+	assert.equal(splits.length, 5);
 });
 
 test('Word Wrap in Files updates the Agents Window preference and reflects the effective setting', async () => {

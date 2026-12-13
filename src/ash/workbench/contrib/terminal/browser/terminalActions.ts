@@ -420,7 +420,7 @@ export function registerTerminalActions(): void {
 			const config = profileId === undefined ? parent.shellLaunchConfig : resolveProfile(profiles, profileId, parent.dirId);
 			const terminalEditors = accessor.get(ITerminalEditorService);
 			const created = parent.target === TerminalLocation.Editor
-				? await terminalEditors.splitInstance(parent, config)
+				? await terminalEditors.splitInstance(parent, { config })
 				: await terminals.createTerminal({ config, location: { parentTerminal: parent } });
 			created?.xterm?.focus();
 		}

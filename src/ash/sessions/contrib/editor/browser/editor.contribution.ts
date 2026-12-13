@@ -48,7 +48,7 @@ registerAction2(class ToggleSessionsEditorWordWrapAction extends Action2 {
 	}
 });
 
-// Tool cards supply their own navigation and cannot split an editor group.
+// Sessions supplies its own navigation and editor-specific split actions.
 const editorTitleCommandsHandledBySessions = new Set([
 	'multiDiffEditor.goToPreviousChange',
 	'multiDiffEditor.goToNextChange',

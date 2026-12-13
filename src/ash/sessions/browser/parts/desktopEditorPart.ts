@@ -56,7 +56,7 @@ export class DesktopMainEditorPart extends EditorPart {
 		@IUriIdentityService identities: IUriIdentityService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
-		super(container, { ...options, supportsGroupSplitting: false }, services, theme, storage, identities);
+		super(container, options, services, theme, storage, identities);
 		this.domNode.classList.add('ash-code-editor-groups');
 		this.groups.find(group => group.id === this.pageGroupId)!.domNode.classList.add('ash-code-page-group');
 		this.preferredDetailsWidth = this.readDetailsSize(false);
@@ -298,7 +298,8 @@ export class DesktopMainEditorPart extends EditorPart {
 	}
 
 	public override async openEditor(input: IResourceEditorInput, options: EditorOpenOptions = {}, target?: EditorOpenTarget): Promise<IEditorPane> {
-		if (target === undefined || target === 'sideGroup') {
+		// A first side open should reveal the tool's own group, even if its last active group is hidden.
+		if (target === undefined || (target === 'sideGroup' && (!this.isGroupVisible(this.activeGroup.id) || !this.activeGroup.inputs.length))) {
 			target = { groupId: this.resolveDefaultGroup(input).id };
 		}
 		if (typeof target === 'object' && !options.inactive) this.setGroupVisible(target.groupId, true);

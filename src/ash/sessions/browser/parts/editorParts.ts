@@ -14,8 +14,10 @@ import { EditorParts as WorkbenchEditorParts } from '../../../workbench/browser/
 import { IEditorPart, type EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../workbench/common/editor.js';
+import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
 import { parseEditorWorkingSet, parseEditorWorkingSetLayout, type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetLayout, type EditorWorkingSetTarget, type EditorGroupWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
+import { WorkbenchEditorToolsAvailable } from '../../../workbench/common/contextkeys.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { isSearchEditorInput, SearchEditorID } from '../../../workbench/contrib/searchEditor/browser/constants.js';
@@ -179,7 +181,12 @@ export class EditorParts extends WorkbenchEditorParts {
 			context.createKey(SessionsEditorToolContext.key, tool);
 			const scope = services.createChild(undefined, resources);
 			scope.registerInstance(IContextKeyService, context);
-			const part = resources.add(scope.createInstance(ctor, container, { ...partOptions, contextKeyService: context }));
+			// Chat and product pages reuse these hosts but own a single retained group.
+			const part = resources.add(scope.createInstance(ctor, container, {
+				supportsGroupSplitting: WorkbenchEditorToolsAvailable,
+				...partOptions,
+				contextKeyService: context,
+			}));
 			scope.registerInstance(IEditorPart, part);
 			return part;
 		};
@@ -298,8 +305,9 @@ export class EditorParts extends WorkbenchEditorParts {
 		}
 		const tool = this.area.titlebarTool;
 		const part = tool && this.hosts.get(tool);
-		const groups = part && part.groups.filter(group => group.id !== this.pageGroupId && part.isGroupVisible(group.id));
-		return groups && groups.length === 1 ? groups[0] : undefined;
+		// Only a group spanning the entire top edge can lend its tabs to the window.
+		return part?.groups.find(group => group.id !== this.pageGroupId && part.isGroupVisible(group.id)
+			&& [GroupDirection.UP, GroupDirection.LEFT, GroupDirection.RIGHT].every(direction => !part.findGroup({ direction }, group)));
 	}
 	public get filesDetailsOpen(): boolean { return this.filesPart.detailsOpen; }
 	public get filesDetailsVisible(): boolean { return this.filesPart.detailsVisible; }
@@ -917,22 +925,11 @@ export class EditorParts extends WorkbenchEditorParts {
 						});
 					layout = metadata ? metadata.parts[tool].layout : saved.layout && projectLayout(saved.layout, new Set(groups.map(group => group.id!)));
 				}
-				const originalGroups = groups;
-				// Agent Window shows a single tab group per tool in the active working
-				// set. Legacy splits keep their tabs, selection and tool visibility.
-				if (groups.length > 1) {
-					const selected = groups.find(group => group.id === activeGroup?.id)
-						?? groups.find(group => group.editors.length) ?? groups[0]!;
-					const editors = groups.flatMap(group => group.editors);
-					groups = [{ ...selected, editors, activeEditorIndex: editors.length ? Math.max(0, editors.indexOf(selected.editors[selected.activeEditorIndex]!)) : -1 }];
-					if (layout) {
-						layout = { type: 'leaf', data: { groupId: selected.id! }, size: layout.size, priority: layout.priority, visible: hasVisibleGroup(layout) };
-					}
-				}
 				const previous = new Set(part.groups.map(group => group.id));
 				// Saved IDs can overlap another live Part or session. New groups always use the window allocator.
 				const state: EditorWorkingSetTarget = groups.length ? {
-					id: saved === 'empty' ? 'empty' : saved.id, activeGroupIndex: 0,
+					id: saved === 'empty' ? 'empty' : saved.id,
+					activeGroupIndex: Math.max(0, groups.findIndex(group => group.id === activeGroup?.id)),
 					groups: groups.map(group => ({ ...group, id: undefined })),
 				} : 'empty';
 				await part.applyWorkingSet(state, {
@@ -942,10 +939,7 @@ export class EditorParts extends WorkbenchEditorParts {
 				const included = options.excludeEmptyGroups && groups.some(group => group.editors.length) ? groups.filter(group => group.editors.length) : groups;
 				const mapping = new Map(included.flatMap((group, index) => group.id === undefined || !created[index] ? [] : [[group.id, created[index]!.id] as const]));
 				if (layout) { restorePartLayout(part, layout, mapping); }
-				const restoredGroups = originalGroups.length > 1 && created[0]
-					? originalGroups.map(group => [group.id!, created[0]!.id] as const)
-					: mapping;
-				for (const [from, to] of restoredGroups) {
+				for (const [from, to] of mapping) {
 					// A legacy mixed group becomes several tool groups. Its selected tab chooses the active Part.
 					if (metadata || tool === activeTool || !restored.has(from)) { restored.set(from, to); }
 				}
