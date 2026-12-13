@@ -1,5 +1,11 @@
-.ash-workbench-sidebar[data-active-composite="sessions.settings.navigation"]
-	> .ash-workbench-part-title {
+.ash-sessions-window
+	.ash-workbench-sidebar[data-active-composite="sessions.settings.navigation"]
+	:is(
+		.ash-workbench-part-title,
+		.ash-sessions-activity-host,
+		.ash-sessions-sidebar-footer,
+		.ash-sessions-update-status
+	) {
 	display: none;
 }
 
