@@ -56,7 +56,7 @@ if (new URL(location.href).searchParams.has('artifactExamples')) {
 	await import('../../../src/ash/sessions/test/browser/fixtures/artifactExamples.contribution.js');
 }
 let showEmptyEditorArea: ((conversationVisible?: boolean) => void) | undefined;
-let openTerminalTab: (() => Promise<void>) | undefined;
+let openTerminalTab: ((title?: string) => Promise<void>) | undefined;
 if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier('test.emptyEditorArea'),
@@ -65,9 +65,9 @@ if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 			const layout = container.get(ILayoutService) as IAgentWorkbenchLayoutService;
 			const editor = container.get(IEditorPart);
 			if (!(editor instanceof EditorParts)) throw new Error('The fixture requires the Sessions editor area');
-			openTerminalTab = async () => {
+			openTerminalTab = async (title = 'Fixture Terminal') => {
 				// Restored terminal tabs have a label before a shell process is available.
-				await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1#Fixture%20Terminal')), { pinned: true });
+				await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1').with({ fragment: title })), { pinned: true });
 			};
 			return showEmptyEditorArea = (conversationVisible?: boolean) => {
 				if (conversationVisible !== undefined) layout.setPartAvailable('sessions', conversationVisible);
@@ -812,7 +812,7 @@ declare global {
 			remountAfterDirectDispose(): Promise<void>;
 			openChat(): Promise<void>;
 			showEmptyEditorArea?(conversationVisible?: boolean): void;
-			openTerminalTab?(): Promise<void>;
+			openTerminalTab?(title?: string): Promise<void>;
 			setTheme(id: string): Promise<void>;
 			setWorkspaceFolderCount(count: number): void;
 			updateConfiguration(key: string, value: unknown): Promise<void>;

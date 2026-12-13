@@ -29,11 +29,16 @@ import { GroupDirection, IEditorGroupsService } from '../../../../workbench/serv
 import { TerminalEditorInput } from '../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { Menus } from '../../../browser/menus.js';
+import type { ISessionEditorWorkingSetHost } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 
 const terminalVisibleContext = new RawContextKey<boolean>('sessions.terminalVisible', false);
 const codeVisible = SessionsCodeEditorContext.isEqualTo(true);
+
+/** The owning working set follows the session through draft submission, even for shells in a mixed group. */
+export const isSessionTerminal: ISessionEditorWorkingSetHost['isSessionScopedEditor'] = input =>
+	'resource' in input ? input instanceof TerminalEditorInput : input.typeId === TerminalEditorInput.ID;
 
 /** Connects the Agents Window terminal action to its retained editor groups. */
 export function registerSessionsTerminalContribution(
@@ -43,9 +48,13 @@ export function registerSessionsTerminalContribution(
 ): IDisposable & { startRestoringTabs(accessor: ServicesAccessor, workspaceReady?: Promise<void>): Promise<void>; } {
 	const disposables = new DisposableStore();
 	const terminalVisible = terminalVisibleContext.bindTo(contextKeys);
+	// Switching sessions can retain the previous group in the same workspace.
+	// Auxiliary windows own their groups independently of the main selection.
+	const belongsToCurrentSession = (group: IEditorGroupView): boolean =>
+		editor.mainWindowGroups.includes(group) ? editor.isWorkingSetGroup(group.id) : editor.groups.includes(group);
 	const updateVisibility = (): void => {
 		terminalVisible.set(layout.isPartVisible('editor') && editor.mainWindowGroups.some(group =>
-			editor.isGroupVisible(group.id) && group.activeInput instanceof TerminalEditorInput));
+			group.activeInput instanceof TerminalEditorInput && editor.isGroupVisible(group.id) && editor.isWorkingSetGroup(group.id)));
 	};
 	updateVisibility();
 	disposables.add(layout.onDidChangePartVisibility(updateVisibility));
@@ -56,7 +65,6 @@ export function registerSessionsTerminalContribution(
 	const isTerminal = (input: unknown): input is TerminalEditorInput => input instanceof TerminalEditorInput;
 	const hasShell = (input: TerminalEditorInput, terminalEditors: ITerminalEditorService): boolean =>
 		terminalEditors.getInstanceFromInput(input) !== undefined;
-	const terminalGroups = () => editor.groups.filter(group => group.inputs.some(isTerminal));
 	const restoring = new WeakMap<TerminalEditorInput, Promise<boolean>>();
 	const restoreTab = (
 		input: TerminalEditorInput, group: IEditorGroupView, terminals: ITerminalService, terminalEditors: ITerminalEditorService,
@@ -70,7 +78,7 @@ export function registerSessionsTerminalContribution(
 		if (pending) return pending;
 		const scope = workspace.getWorkspace();
 		const isCurrent = () => !disposables.isDisposed && !options.willShutdown?.() && workspace.getWorkspace() === scope
-			&& group.inputs.includes(input) && terminalGroups().includes(group);
+			&& group.inputs.includes(input) && belongsToCurrentSession(group);
 		const operation = Promise.resolve().then(async () => {
 			if (!isCurrent()) return false;
 			if (hasShell(input, terminalEditors)) return true;
@@ -126,12 +134,12 @@ export function registerSessionsTerminalContribution(
 		const restoreVisibleTabs = async (): Promise<void> => {
 			if (disposables.isDisposed || lifecycle.willShutdown) return;
 			const mainVisible = contextKeys.contextMatchesRules(codeVisible) && layout.isPartVisible('editor');
-			const localGroups = new Set(mainVisible ? editor.getToolGroups(isTerminal) : []);
 			const mainGroups = new Set(editor.mainWindowGroups);
-			for (const group of terminalGroups()) {
-				if (mainGroups.has(group) && (!localGroups.has(group) || !editor.isGroupVisible(group.id))) continue;
+			for (const group of editor.groups) {
 				const input = group.activeInput;
-				if (!isTerminal(input) || attempted.has(input) || hasShell(input, terminalEditors)) continue;
+				if (!isTerminal(input) || attempted.has(input)) continue;
+				if (mainGroups.has(group) && (!mainVisible || !editor.isGroupVisible(group.id) || !editor.isWorkingSetGroup(group.id))) continue;
+				if (hasShell(input, terminalEditors)) continue;
 				attempted.add(input);
 				try {
 					if (!await restoreTab(input, group, terminals, terminalEditors, workspace, { willShutdown: () => lifecycle.willShutdown })) {

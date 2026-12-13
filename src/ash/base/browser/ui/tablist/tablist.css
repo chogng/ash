@@ -324,6 +324,16 @@
 		padding-inline: var(--ash-tabList-itemContentInset);
 	}
 
+	/* Fit tabs must not move on hover. Constrained tabs give the label the
+	 * full width until the action is visible. */
+	&:is(.ash-tab-list-sizing-fit .ash-tab, :hover, :focus-within, [data-state])
+		> .ash-tab-label {
+		padding-inline-end: calc(
+			var(--ash-tabList-closeActionSize, var(--ash-toolbar-actionSize)) +
+				var(--ash-spacing-size160) + 2 * var(--ash-spacing-size20)
+		);
+	}
+
 	> .ash-tab-actions {
 		position: absolute;
 		inset-inline-end: var(--ash-spacing-size20);

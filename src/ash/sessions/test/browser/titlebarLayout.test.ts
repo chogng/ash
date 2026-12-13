@@ -48,6 +48,42 @@ suite('Sessions native titlebar layout', () => {
 		await expect(actions).toHaveCSS('background-image', layer, { pseudo: 'before' });
 	}
 
+	async function expectTitleClearOfClose(tab: Locator): Promise<void> {
+		const gap = await tab.evaluate(element => {
+			const range = document.createRange();
+			range.selectNodeContents(element.querySelector('.ash-icon-label-text')!);
+			const actions = element.querySelector('.ash-tab-actions')!;
+			const fade = parseFloat(getComputedStyle(actions, '::before').width);
+			return actions.getBoundingClientRect().left - fade - range.getBoundingClientRect().right;
+		});
+		expect(gap).toBeGreaterThanOrEqual(0);
+	}
+
+	for (const ready of [false, true]) {
+		test(`new Code sessions leave terminal tabs in their original session (workspace ${ready ? 'ready' : 'pending'})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&emptyEditorArea&locale=zh-CN${ready ? '&threadWorkspace' : ''}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
+			const session = page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true });
+			await session.click();
+			await expect(session).toHaveAttribute('aria-current', 'page');
+			await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!('Shell'));
+			const tab = page.getByRole('tab', { name: 'Shell', exact: true });
+			await expect(tab).toBeVisible();
+			await tab.hover();
+			await page.locator('[data-part="titlebar"]').screenshot({ path: browser.info.outputPath('shell-hover.png') });
+			const draft = page.locator('[data-action-id="sessions.newSession"] button');
+			await draft.click();
+			await expect(draft).toHaveAttribute('aria-current', 'page');
+			await expect(tab).toBeHidden();
+			// Reopening a saved layout waits for the thread directory.
+			if (!ready) return;
+			await session.click();
+			await expect(tab).toBeVisible();
+		});
+	}
+
 	test('terminal tabs fade the close background without changing width', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -62,6 +98,7 @@ suite('Sessions native titlebar layout', () => {
 		const tab = titlebar.locator('.ash-tab.checked');
 		const close = titlebar.getByRole('button', { name: 'Close Fixture Terminal', exact: true });
 		await expect(label).toBeVisible();
+		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveAttribute('data-ash-icon-id', 'terminal');
 		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveCSS('font-size', '18px');
 		await expect(tab).toHaveCSS('border-radius', '8px');
 		await expect(tab).toHaveCSS('box-shadow', /inset/u);
@@ -85,6 +122,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(actions).toHaveCSS('width', '16px', { pseudo: 'before' });
 		await expect(actions).toHaveCSS('border-top-right-radius', '4px');
 		const overlay = (await actions.boundingBox())!;
+		await expectTitleClearOfClose(tab);
 		expect(overlay.y).toBe(idle.y + 1);
 		expect(overlay.height).toBe(idle.height - 2);
 		expect(await label.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
@@ -627,6 +665,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(inactiveTab).toHaveCSS('box-shadow', 'none');
 		await expect(inactiveTab.locator('.ash-tab-close-action')).toBeVisible();
 		await expectCloseSurface(inactiveTab);
+		await expectTitleClearOfClose(inactiveTab);
 		await page.mouse.move(0, 100);
 		await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(strip.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -653,6 +692,7 @@ suite('Sessions native titlebar layout', () => {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await changes.hover();
 			await expectCloseSurface(changes);
+			await expectTitleClearOfClose(changes);
 			await changes.locator('.ash-tab-close-action button').hover();
 			await expectCloseSurface(changes);
 		}

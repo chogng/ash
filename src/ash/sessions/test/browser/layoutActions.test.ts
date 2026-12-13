@@ -471,6 +471,42 @@ test('Sessions terminal toggle keeps an inactive saved tab beside a live termina
 	assert.equal(fixture.attempts.length, 0);
 });
 
+test('Sessions terminal toggle opens a fresh shell when the previous session owns the same-directory instance', async () => {
+	using owner = new DisposableStore();
+	const fixture = terminalLayoutFixture(owner);
+	const previous = fixture.addInstance(URI.parse('vscode-terminal:/previous/1'));
+	const input = new TerminalEditorInput(previous.resource!, previous);
+	await fixture.editor.openEditor(input, { pinned: true });
+	const group = fixture.editor.activeGroup;
+	owner.add(fixture.editor.setGroupScope(id => id !== group.id));
+	fixture.editor.setGroupVisible(group.id, false);
+
+	await fixture.commands.executeCommand('ash.sessions.togglePanel');
+	assert.equal(fixture.attempts.length, 1);
+	assert.deepEqual(group.inputs, [input]);
+	assert.equal(fixture.editor.isGroupVisible(group.id), false);
+	assert.notEqual(fixture.editor.activeGroup, group);
+	assert.equal((fixture.editor.activeGroup.activeInput as TerminalEditorInput).terminalInstance, fixture.instances[1]);
+});
+
+test('Sessions cancels a pending shell when its group leaves the active session in the same workspace', async () => {
+	using owner = new DisposableStore();
+	const creating = new DeferredPromise<void>();
+	const gate = new DeferredPromise<void>();
+	const fixture = terminalLayoutFixture(owner, { creationGate: gate.p, onCreate: () => creating.complete() });
+	const saved = new TerminalEditorInput(URI.parse('vscode-terminal:/previous/1'));
+	await fixture.editor.openEditor(saved, { pinned: true });
+	const previous = fixture.editor.activeGroup;
+	const restoring = fixture.startRestoringTabs();
+	await creating.p;
+	owner.add(fixture.editor.setGroupScope(id => id !== previous.id));
+	gate.complete();
+	await restoring;
+	assert.deepEqual(previous.inputs, [saved]);
+	assert.equal(saved.terminalInstance, undefined);
+	assert.deepEqual(fixture.instances, []);
+});
+
 test('Sessions closes a replacement shell if the saved tab closes during launch', async () => {
 	using owner = new DisposableStore();
 	const creating = new DeferredPromise<void>();

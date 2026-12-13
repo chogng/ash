@@ -2,6 +2,7 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { SerializedEditorInput } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 
 export interface ISessionEditorWorkingSetRestoreState {
@@ -13,6 +14,8 @@ export interface ISessionEditorWorkingSetRestoreState {
 /** Entry composition supplied by the Code or embedded window. */
 export interface ISessionEditorWorkingSetHost {
 	readonly restoreEnabled: IObservable<boolean>;
+	/** These editors stay with their owner when a new draft adopts the other tabs. */
+	readonly isSessionScopedEditor: (input: IResourceEditorInput | SerializedEditorInput) => boolean;
 	canCapture(): boolean;
 	isDocumentEntry(): boolean;
 	/** Updates entry-specific editor inputs after the document working set is ready. */

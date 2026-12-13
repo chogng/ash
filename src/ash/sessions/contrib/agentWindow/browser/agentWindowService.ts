@@ -41,7 +41,7 @@ import { referenceForSelection, referenceKey } from '../../../../workbench/servi
 import { registerChangesEditorActions, registerChangesEditorTitleActions } from '../../changes/browser/changesActions.js';
 import { registerSessionsModalEditorActions } from '../../editor/browser/editor.contribution.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
+import { isSessionTerminal, registerSessionsTerminalTitleActions } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { ISessionsConversationService } from '../../../services/sessions/common/sessionsConversation.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_CHAT_WORKSPACE_COMMAND } from '../../../common/chatWorkspace.js';
@@ -377,6 +377,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		));
 		this.workingSets.start({
 			restoreEnabled: this.sessionEditorRestorationEnabled,
+			isSessionScopedEditor: isSessionTerminal,
 			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent),
 			isDocumentEntry: () => this.isDocumentContent,
 			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),

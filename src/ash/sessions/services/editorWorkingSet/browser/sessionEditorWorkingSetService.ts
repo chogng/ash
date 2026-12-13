@@ -176,6 +176,13 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			const draftFolderChanged = key !== this.activeWorkingSet && draftRoot !== this.requestedDraftRoot;
 			this.requestedDraftRoot = draftRoot;
 			if (key !== this.requestedWorkingSet || owner !== this.requestedOwner || draftFolderChanged || restoreAllowed !== this.restoreAllowed) {
+				// A session-owned tab can open before the first directory has loaded.
+				// Capture it under that session before the draft replaces the pending request.
+				if (selection?.kind === 'untitled' && !this.activeWorkingSet && this.requestedWorkingSet
+					&& !this.workingSets.has(this.requestedWorkingSet) && this.requestedWorkingSet !== key
+					&& this.editor.documentGroups.some(group => group.inputs.some(host.isSessionScopedEditor))) {
+					this.activeWorkingSet = this.requestedWorkingSet;
+				}
 				if (key !== this.requestedWorkingSet || owner !== this.requestedOwner) this.captureEditors();
 				this.requestedWorkingSet = key;
 				this.requestedOwner = owner;
@@ -239,7 +246,7 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 						}
 					}
 				}
-				await this.restoreEditors(selection, key);
+				await this.restoreEditors(selection, key, host);
 				if (signal.aborted || this.isDisposed || !host.isDocumentEntry()) {
 					return;
 				}
@@ -327,16 +334,20 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		this.notifications.error(localize('sessions.layout.restoreFailed', 'Could not restore the editors for this session. See the Window log for details.'));
 	}
 
-	private async restoreEditors(selection: SessionsViewSelection, key: string): Promise<void> {
+	private async restoreEditors(selection: SessionsViewSelection, key: string, host: ISessionEditorWorkingSetHost): Promise<void> {
 		if (this.activeWorkingSet === key) {
 			return;
 		}
 		this.captureEditors();
-		const saved = this.workingSets.get(key);
-		// New drafts and the initial unsaved composition adopt live editors rather than closing them.
+		let saved = this.workingSets.get(key);
 		if (!saved && (selection.kind === 'untitled' || this.activeWorkingSet === undefined)) {
-			this.activeWorkingSet = key;
-			return;
+			// Reuse the live groups when all their tabs can move to the draft.
+			const outgoing = this.activeWorkingSet ? this.workingSets.get(this.activeWorkingSet) : undefined;
+			saved = outgoing && createDraftWorkingSet(outgoing, key, host.isSessionScopedEditor);
+			if (!saved) {
+				this.activeWorkingSet = key;
+				return;
+			}
 		}
 		this.restoring = true;
 		this.state.set({ ...this.state.get(), applying: true }, undefined);
@@ -345,9 +356,9 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 			if (this.isDisposed) return;
 			// The live groups still belong to the applied working set if a newer request has queued.
 			this.activeWorkingSet = this.sessionKey(selection);
-			if (this.host?.isDocumentEntry()) {
+			if (host.isDocumentEntry()) {
 				for (const owner of released) {
-					if (owner.startsWith('untitled:')) this.host.onEmptyDraftReleased(owner.slice('untitled:'.length));
+					if (owner.startsWith('untitled:')) host.onEmptyDraftReleased(owner.slice('untitled:'.length));
 				}
 			}
 		} finally {
@@ -407,6 +418,21 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 	private persistedSessionKey(session: ISession, threadId: string): string {
 		return session.kind === 'chat' ? `chat:${JSON.stringify([session.sessionId, threadId])}` : `session:${session.sessionId}`;
 	}
+}
+
+/** Preserve group IDs referenced by the layout, including groups left empty by the switch. */
+function createDraftWorkingSet(outgoing: EditorWorkingSet, id: string, isSessionScoped: ISessionEditorWorkingSetHost['isSessionScopedEditor']): EditorWorkingSet | undefined {
+	if (!outgoing.groups.some(group => group.editors.some(entry => isSessionScoped(entry.input)))) return undefined;
+	const groups = outgoing.groups.map(group => {
+		const editors = group.editors.filter(entry => !isSessionScoped(entry.input));
+		if (editors.length === group.editors.length) return group;
+		const active = group.editors[group.activeEditorIndex];
+		const index = active ? editors.indexOf(active) : -1;
+		return { ...group, editors, activeEditorIndex: editors.length ? Math.max(0, index) : -1 };
+	});
+	const activeGroupIndex = groups[outgoing.activeGroupIndex]?.editors.length
+		? outgoing.activeGroupIndex : Math.max(0, groups.findIndex(group => group.editors.length));
+	return { ...outgoing, id, groups, activeGroupIndex };
 }
 
 /** Retired page resources must not return as Code tabs when restoring an older working set. */

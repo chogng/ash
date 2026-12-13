@@ -251,6 +251,9 @@ export function installMultiHostSessionsFixture(): {
 				if (params.has('inheritWorkspace') && name === 'Host A') {
 					session = { ...session, workspace: { authorityId: 'local', root: '/workspace/inherited-project' } };
 				}
+				if (params.has('threadWorkspace')) {
+					session = { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: session.workspace ?? null })) };
+				}
 				const catalogSession = () => nestedDraft ? { ...session, agentTree: undefined } : session;
 				if (params.has('blockedTitlebar') && name === 'Host B') {
 					session = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 1 } };

@@ -1,3 +1,4 @@
+import { terminalProfileIcon } from './terminalIcon.js';
 import { terminalStrings } from '../common/terminalStrings.js';
 import { Event } from '../../../../base/common/event.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -150,5 +151,5 @@ export class TerminalEditorInput implements IResourceEditorInput {
 	}
 
 	get label(): string { return this.terminalInstance?.title ?? (this.resource.fragment || terminalStrings.terminal); }
-	getIcon(): ITerminalInstance['profile']['icon'] { return this.terminalInstance?.profile.icon; }
+	getIcon() { return terminalProfileIcon(this.terminalInstance?.profile); }
 }

@@ -40,6 +40,7 @@ import { ConfigurationService } from '../../../../services/configuration/browser
 import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../../workbench/services/sessions/common/workspaceSelection.js';
 
+const { isSessionTerminal } = await import('../../../../contrib/terminal/browser/sessionsTerminalContribution.js');
 const { IEditorPart } = await import('../../../../../workbench/browser/parts/editor/editorPart.js');
 const storageKey = 'sessions.singlePane.layoutState';
 
@@ -120,6 +121,20 @@ suite('SessionEditorWorkingSetService', () => {
 	});
 
 
+	test('a new Code draft keeps files without adopting the previous session’s terminal', async () => {
+		using fixture = await createFixture();
+		const files = workingSet('session:a', 'a.ts');
+		const terminal = { input: { typeId: 'workbench.editor.terminal', value: { resource: 'vscode-terminal:/fixture/1#Shell' } }, preview: false };
+		const group = files.groups[0]!;
+		const original = { ...files, groups: [{ ...group, editors: [...group.editors, terminal], activeEditorIndex: 1 }] };
+		fixture.editor.set(original);
+		const draft = fixture.sessions.openNewSession('Draft');
+		await fixture.workingSets.whenSettled();
+		assert.deepEqual(fixture.editor.current, { ...files, id: `untitled:${draft.untitledSessionId}` });
+		await fixture.open('a');
+		assert.deepEqual(fixture.editor.current, original);
+	});
+
 	test('switching sessions restores their editors and layout visibility does not change selection', async () => {
 		using fixture = await createFixture();
 		fixture.editor.set(workingSet('a', 'a.ts'));
@@ -187,13 +202,7 @@ suite('SessionEditorWorkingSetService', () => {
 			fixture.sessions.openSession('a', 'a-thread');
 			fixture.workspace.updateWorkspace({ id: 'a', folders: [{ id: 'workspace-a', index: 0, name: 'a', uri: URI.file('/workspace/a') }] });
 			fixture.lifecycle.phase = LifecyclePhase.Restored;
-			fixture.workingSets.start({
-				restoreEnabled: fixture.restoreEnabled,
-				canCapture: () => true,
-				isDocumentEntry: () => fixture.sessionsVisible,
-				onRestored: async () => { },
-				onEmptyDraftReleased: () => { },
-			});
+			fixture.start();
 			await fixture.workingSets.whenSettled();
 			assert.deepEqual(fixture.catalog.directoryRequests, [requested]);
 			assert.deepEqual(fixture.editor.applied, [saved]);
@@ -337,13 +346,7 @@ suite('SessionEditorWorkingSetService', () => {
 	test('catalog readiness does not discard editor state before local Code drafts are restored', async () => {
 		using fixture = new LayoutFixture([{ sessionResource: 'untitled:draft-0', editorWorkingSet: workingSet('saved', 'saved.ts') }]);
 		fixture.lifecycle.phase = LifecyclePhase.Ready;
-		fixture.workingSets.start({
-			restoreEnabled: fixture.restoreEnabled,
-			canCapture: () => true,
-			isDocumentEntry: () => fixture.sessionsVisible,
-			onRestored: async () => { },
-			onEmptyDraftReleased: () => { },
-		});
+		fixture.start();
 		fixture.sessions.openNewSession('Saved draft');
 		await fixture.sessions.initialize();
 		await fixture.workingSets.whenSettled();
@@ -367,13 +370,7 @@ suite('SessionEditorWorkingSetService', () => {
 			});
 			fixture.workspace.updateWorkspace(empty, projection.p);
 			fixture.lifecycle.phase = LifecyclePhase.Ready;
-			fixture.workingSets.start({
-				restoreEnabled: fixture.restoreEnabled,
-				canCapture: () => true,
-				isDocumentEntry: () => fixture.sessionsVisible,
-				onRestored: async () => { },
-				onEmptyDraftReleased: () => { },
-			});
+			fixture.start();
 			await Promise.resolve();
 			assert.deepEqual(fixture.editor.applied, []);
 
@@ -503,6 +500,7 @@ suite('SessionEditorWorkingSetService', () => {
 
 class TestEditors extends Disposable {
 	public groups: { inputs: { resource: URI; }[]; }[] = [];
+	public get documentGroups() { return this.groups; }
 	public readonly filesDetailsOpen = false;
 	public started = new DeferredPromise<void>();
 	public current: EditorWorkingSetTarget = 'empty';
@@ -642,6 +640,7 @@ class LayoutFixture extends Disposable {
 	public start(): void {
 		this.workingSets.start({
 			restoreEnabled: this.restoreEnabled,
+			isSessionScopedEditor: isSessionTerminal,
 			canCapture: () => true,
 			isDocumentEntry: () => this.sessionsVisible,
 			onRestored: async () => { },
