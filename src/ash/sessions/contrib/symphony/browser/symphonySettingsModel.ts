@@ -71,7 +71,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 		const state = this.symphony.state.get();
 		const settings = state.issueSettings;
 		const enabled = !!settings && state.canCreateProject;
-		const toggle = (type: 'autoSync' | 'autoFetchLabels' | 'autoDispatch' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
+		const toggle = (type: 'autoSync' | 'autoFetchLabels' | 'autoDispatch' | 'useIssueWorktrees' | 'independentReview' | 'mergeAfterTests' | 'confirmBeforeMerge', label: string, description?: string): ManagementFormField => ({
 			id: type, nodeId: 'sessions.symphony.' + type, kind: 'boolean', label, description,
 			enabled: enabled && (type !== 'confirmBeforeMerge' || !!settings?.mergeAfterTests),
 			value: settings?.[type] ?? false, setValue: value => this.save({ type, value }),
@@ -125,6 +125,7 @@ class IssueSettingsModel extends Disposable implements ManagementFormModel {
 						setValue: value => this.save({ type: 'teamId', value: value || null }),
 					},
 					limitField('maxConcurrentAgents', localize('symphony.maxTasks', 'Maximum concurrent tasks'), 1, 32),
+					toggle('useIssueWorktrees', localize('symphony.useIssueWorktrees', 'Create a worktree for each issue'), localize('symphony.issueWorktreesHint', 'Built-in workflows keep changes separate. When off, new tasks share the project folder.')),
 				];
 			}
 			case 'review': {

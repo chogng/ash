@@ -58,6 +58,8 @@
     "symphony.executionTeam": "执行团队",
     "symphony.teamHint": "项目未指定团队或机器人时使用。",
     "symphony.maxTasks": "最大并发任务",
+    "symphony.useIssueWorktrees": "为每个 Issue 创建独立工作树",
+    "symphony.issueWorktreesHint": "内置工作流使用独立工作树，避免不同 Issue 的改动相互影响。关闭后，新任务直接在项目目录中运行。",
     "symphony.invalidLimit": "请输入 {0} 到 {1} 之间的整数。",
     "symphony.independentReview": "独立代码审查",
     "symphony.maxReworkRounds": "最大返工轮数",

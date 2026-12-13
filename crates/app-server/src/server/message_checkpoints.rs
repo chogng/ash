@@ -118,6 +118,11 @@ impl GitTurnChangesRuntime {
                 reason: "A write-capable Tool was still running when this message was recorded."
                     .into(),
             }
+        } else if binding.kind() == ManagedDirKind::Source {
+            // A shared project may contain edits from other Issues or the user.
+            WorkspaceCheckpoint::Unavailable {
+                reason: "File checkpoints require an isolated working directory.".into(),
+            }
         } else if binding.kind() == ManagedDirKind::Directory {
             match self
                 .dirs

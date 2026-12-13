@@ -125,6 +125,26 @@ pub struct Invocation {
     pub prepared: bool,
 }
 
+/// First-dispatch policy. Once a Thread exists, its bound directory wins.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DispatchWorkspace<'a> {
+    Worktree,
+    Project(&'a Path),
+    IssueDirectory(&'a Path),
+}
+
+impl Invocation {
+    pub fn workspace(&self) -> DispatchWorkspace<'_> {
+        if let Some(root) = &self.workflow.workspace_root {
+            DispatchWorkspace::IssueDirectory(Path::new(root))
+        } else if !self.issue_settings.use_issue_worktrees {
+            DispatchWorkspace::Project(Path::new(&self.workflow.directory))
+        } else {
+            DispatchWorkspace::Worktree
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Observation {
     pub status: SymphonyTaskStatus,
@@ -473,6 +493,9 @@ impl Store {
                 SymphonyIssueSettingChange::TeamId(value) => settings.team_id = value,
                 SymphonyIssueSettingChange::MaxConcurrentAgents(value) => {
                     settings.max_concurrent_agents = value
+                }
+                SymphonyIssueSettingChange::UseIssueWorktrees(value) => {
+                    settings.use_issue_worktrees = value
                 }
                 SymphonyIssueSettingChange::IndependentReview(value) => {
                     settings.independent_review = value

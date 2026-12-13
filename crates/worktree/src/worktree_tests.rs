@@ -35,6 +35,58 @@ struct RepositoryFixture {
 }
 
 #[tokio::test]
+async fn shared_project_bindings_recover_and_cleanup_only_the_owners_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("project");
+    initialize_repository(&project);
+    let source = Dir::open_local(&project).unwrap();
+    let manager = WorktreeManager::new(WorktreeSettings::defaults(temp.path()));
+    let first = thread_owner("first");
+    let second = thread_owner("second");
+    let a = manager
+        .bind_source_directory(&source, &first)
+        .await
+        .unwrap();
+    let b = manager
+        .bind_source_directory(&source, &second)
+        .await
+        .unwrap();
+    assert_eq!(a.kind(), ManagedDirKind::Source);
+    assert_eq!(a.dir(), source.canonical_path());
+    assert_eq!(b.dir(), a.dir());
+    assert_ne!(a.checkout_root(), b.checkout_root());
+    assert_eq!(
+        manager
+            .bind_source_directory(&source, &first)
+            .await
+            .unwrap(),
+        a
+    );
+    assert_eq!(
+        manager
+            .recover_threads(&project, source.id().as_str())
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(manager.recover(a.checkout_root(), &second).await.is_err());
+    assert!(run_git(&project, &["status", "--porcelain"]).is_empty());
+    fs::write(a.dir().join("README.md"), "local edits").unwrap();
+    manager
+        .cleanup(&a, ManagedDirCleanupEligibility::SessionDeletedByUser)
+        .await
+        .unwrap();
+    assert!(!a.checkout_root().exists());
+    assert_eq!(manager.recover_owner(&second).await.unwrap(), b);
+    assert_eq!(
+        fs::read_to_string(b.dir().join("README.md")).unwrap(),
+        "local edits"
+    );
+    assert_eq!(manager.list(&project).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn prepared_workflow_directory_is_empty_reused_bound_and_cleaned_by_its_owner() {
     let root = tempfile::tempdir().unwrap();
     let manager = WorktreeManager::new(WorktreeSettings::defaults(&root.path().join("profile")));

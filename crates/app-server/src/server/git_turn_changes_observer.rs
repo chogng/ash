@@ -75,7 +75,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
         }
         if roots
             .iter()
-            .any(|root| root.binding.kind() == ManagedDirKind::Directory)
+            .any(|root| root.binding.kind() != ManagedDirKind::Git)
         {
             return Ok(());
         }
@@ -154,7 +154,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
             .retain(|(thread, turn, _), _| thread != &event.thread_id || turn != &event.turn_id);
         if self
             .binding(&event.thread_id)
-            .is_some_and(|binding| binding.kind() == ManagedDirKind::Directory)
+            .is_some_and(|binding| binding.kind() != ManagedDirKind::Git)
         {
             if let Err(error) = self.enforce_cleanup_policy() {
                 log::warn!("Thread worktree cleanup policy failed: {error}");
@@ -225,7 +225,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
     fn tool_will_execute(&self, event: &TurnToolExecutionStarted) -> Result<(), CoreError> {
         if self
             .binding(&event.thread_id)
-            .is_some_and(|binding| binding.kind() == ManagedDirKind::Directory)
+            .is_some_and(|binding| binding.kind() != ManagedDirKind::Git)
         {
             return Ok(());
         }
@@ -290,7 +290,7 @@ impl TurnExecutionObserver for GitTurnChangesRuntime {
         };
         if roots
             .iter()
-            .any(|root| root.binding.kind() == ManagedDirKind::Directory)
+            .any(|root| root.binding.kind() != ManagedDirKind::Git)
         {
             return;
         }
@@ -379,7 +379,7 @@ impl HookExecutionObserver for GitTurnChangesRuntime {
             .map_err(CoreError::Journal)?;
         if roots
             .iter()
-            .any(|root| root.binding.kind() == ManagedDirKind::Directory)
+            .any(|root| root.binding.kind() != ManagedDirKind::Git)
         {
             return Ok(());
         }
@@ -414,7 +414,7 @@ impl HookExecutionObserver for GitTurnChangesRuntime {
         };
         if roots
             .iter()
-            .any(|root| root.binding.kind() == ManagedDirKind::Directory)
+            .any(|root| root.binding.kind() != ManagedDirKind::Git)
         {
             return;
         }

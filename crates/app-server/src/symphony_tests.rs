@@ -58,6 +58,12 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
         update(6, "autoDispatch", json!(false)),
     );
     assert!(paused.get("error").is_none(), "{paused}");
+    let changed = call(
+        &server,
+        &mut second,
+        update(8, "useIssueWorktrees", json!(false)),
+    );
+    assert!(changed.get("error").is_none(), "{changed}");
     let saved = call(
         &server,
         &mut second,
@@ -85,6 +91,7 @@ fn symphony_issue_settings_are_shared_and_validate_changes_before_project_creati
     assert_eq!(settings["autoDispatch"], false);
     assert_eq!(settings["maxConcurrentAgents"], 3);
     assert_eq!(settings["maxReworkRounds"], 10);
+    assert_eq!(settings["useIssueWorktrees"], false);
     assert_eq!(settings["teamId"], "team:builtin:software-development");
     assert_eq!(read["result"]["workflows"], json!([]));
 }
@@ -290,6 +297,101 @@ fn paused_reservation_never_starts_a_thread() {
     assert!(observed.thread_id.is_none());
     store.observe(&original, observed, 0).unwrap();
     assert_eq!(store.job(&id).unwrap().status, SymphonyTaskStatus::Paused);
+}
+
+#[test]
+fn symphony_binds_the_project_or_distinct_worktrees_on_first_dispatch() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = tempfile::tempdir().unwrap();
+    super::run_git(root.path(), &["init", "-q"]);
+    super::run_git(
+        root.path(),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "--no-gpg-sign",
+            "-m",
+            "initial",
+        ],
+    );
+    let store = Arc::new(Store::open(&profile.path().join("schedule.db")).unwrap());
+    let server = super::directory_test_server(profile.path(), root.path())
+        .with_symphony_store(Arc::clone(&store));
+    let manager =
+        worktree::WorktreeManager::new(worktree::WorktreeSettings::defaults(profile.path()));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let token = CancellationSource::new().token();
+    let dispatch = |command: &str| {
+        let id = store
+            .submit(
+                command,
+                None,
+                root.path(),
+                ash_protocol::SymphonyTemplate::Maintenance,
+                command,
+                "Check",
+                ash_protocol::SymphonySubmitMode::Queue,
+            )
+            .unwrap();
+        let job = store
+            .reserve(ash_symphony::now())
+            .unwrap()
+            .into_iter()
+            .find(|job| job.id == id)
+            .unwrap();
+        let observation = server.advance_symphony(&job, &token).unwrap();
+        assert!(observation.turn_id.is_some(), "{observation:?}");
+        let owner = worktree::ManagedDirOwner::Thread {
+            thread_id: observation.thread_id.unwrap().to_string(),
+        };
+        let binding = runtime.block_on(manager.recover_owner(&owner)).unwrap();
+        (job, binding)
+    };
+    let (_, first) = dispatch("first");
+    let (_, second) = dispatch("second");
+    assert_eq!(first.kind(), worktree::ManagedDirKind::Git);
+    assert_eq!(second.kind(), worktree::ManagedDirKind::Git);
+    assert_ne!(first.dir(), second.dir());
+    std::fs::write(first.dir().join("edit"), "isolated").unwrap();
+    assert!(!second.dir().join("edit").exists());
+    assert!(!root.path().join("edit").exists());
+
+    store
+        .update_issue_settings(
+            "off",
+            ash_protocol::SymphonyIssueSettingChange::UseIssueWorktrees(false),
+        )
+        .unwrap();
+    let (job, shared) = dispatch("shared");
+    assert_eq!(shared.kind(), worktree::ManagedDirKind::Source);
+    assert_eq!(
+        shared.dir(),
+        ash_file_access::Dir::open_local(root.path())
+            .unwrap()
+            .canonical_path()
+    );
+    store
+        .update_issue_settings(
+            "on",
+            ash_protocol::SymphonyIssueSettingChange::UseIssueWorktrees(true),
+        )
+        .unwrap();
+    let replay = server.advance_symphony(&job, &token).unwrap();
+    let owner = worktree::ManagedDirOwner::Thread {
+        thread_id: replay.thread_id.unwrap().to_string(),
+    };
+    assert_eq!(
+        runtime.block_on(manager.recover_owner(&owner)).unwrap(),
+        shared
+    );
+    assert_eq!(
+        runtime.block_on(manager.list(root.path())).unwrap().len(),
+        3
+    );
 }
 
 #[test]

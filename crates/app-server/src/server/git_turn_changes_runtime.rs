@@ -267,7 +267,7 @@ impl GitTurnChangesRuntime {
         for thread_id in thread_ids {
             if self
                 .binding(&thread_id)
-                .is_some_and(|binding| binding.kind() == worktree::ManagedDirKind::Directory)
+                .is_some_and(|binding| binding.kind() != worktree::ManagedDirKind::Git)
             {
                 continue;
             }
@@ -340,6 +340,7 @@ impl GitTurnChangesRuntime {
                     binding.repositories().len()
                 ),
                 ManagedDirKind::Directory => "isolated non-Git directory copy".into(),
+                ManagedDirKind::Source => "shared project directory".into(),
             },
         })
     }

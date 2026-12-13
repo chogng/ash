@@ -9,6 +9,7 @@ pub use runtime::Executor;
 pub use runtime::Runtime;
 pub use runtime::now;
 pub use store::BoardSnapshot;
+pub use store::DispatchWorkspace;
 pub use store::Job;
 pub use store::Observation;
 pub use store::Review;

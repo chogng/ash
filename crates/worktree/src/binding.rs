@@ -29,6 +29,7 @@ pub(crate) enum BindingKind {
     #[default]
     Git,
     Directory,
+    Source,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -139,8 +140,8 @@ pub(crate) fn read(git_dir: &Path) -> Result<BindingRecord> {
             owner.metadata_owner_id() != record.owner_thread_id
                 || owner.validate(&record.source_dir_id).is_err()
         })
-        || record.target_head.is_empty()
-        || record.baseline_tree.is_empty()
+        || (record.kind != BindingKind::Source
+            && (record.target_head.is_empty() || record.baseline_tree.is_empty()))
         || (record.kind == BindingKind::Git && record.baseline_ref.is_empty())
     {
         bail!("invalid Thread directory binding at {}", path.display());
@@ -185,6 +186,17 @@ pub(crate) fn write(git_dir: &Path, record: &BindingRecord) -> Result<()> {
                 path.display()
             )
         })
+}
+
+/// Only the metadata belongs to a Thread running in the source directory.
+pub(crate) fn remove_source_binding(directory: &Path, owner: &ManagedDirOwner) -> Result<()> {
+    let record = read(directory)?;
+    if !record.matches_owner(owner) || record.kind != BindingKind::Source {
+        bail!("source directory binding changed during cleanup");
+    }
+    fs::remove_file(directory.join(BINDING_FILENAME))?;
+    fs::remove_dir(directory)?;
+    Ok(())
 }
 
 pub(crate) fn replace(git_dir: &Path, record: &BindingRecord) -> Result<()> {

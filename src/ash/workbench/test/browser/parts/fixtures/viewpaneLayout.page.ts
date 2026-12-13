@@ -147,7 +147,7 @@ changesServices.registerInstance(IChangesViewService, changesViewState);
 const commands: string[] = [];
 let watchers = 0;
 const workflow = {
-	id: 'fixture', path: '/fixture/WORKFLOW.md', directory: '/fixture', builtin: false, tracker: 'local' as const,
+	id: 'fixture', directory: '/fixture', tracker: 'local' as const,
 	enabled: true, planFirst: false, autoDispatch: false, customAutomation: false, requiredLabels: [], pullRequested: false, error: undefined,
 };
 const projectRecord = { id: 'fixture', name: 'fixture', description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: [URI.file(workflow.directory)] };

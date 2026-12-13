@@ -366,7 +366,7 @@ Native 的底栏分支按钮复用通用 `ContextMenu`，候选项来自 `git/br
 菜单保留并显示失败；成功后使用新的 typed projection 刷新 Files、HEAD、Changes 和 MultiDiff。
 `app` 不再依赖 `ash-git`。
 
-`worktree` 已能从任意 repository nested cwd 列出 primary、linked、locked 与 prunable checkout，并按 branch 或 checkout path 返回可用 worktree target。它还在 Thread 执行前创建持久化的独占受管目录：Git 默认使用 detached linked worktree，显式新分支请求同时创建本地分支与 linked worktree；非 Git 使用一次性隔离目录副本，不创建 ChangeSet。失败时 Thread 创建失败，不会转回来源目录。
+`worktree` 已能从任意 repository nested cwd 列出 primary、linked、locked 与 prunable checkout，并按 branch 或 checkout path 返回可用 worktree target。它默认在 Thread 执行前创建持久化的独占受管目录。Git 默认使用 detached linked worktree，显式新分支请求同时创建本地分支与 linked worktree；非 Git 使用一次性隔离目录副本，不创建 ChangeSet。工作树创建失败时不会转回来源目录。交响曲可显式关闭新任务的工作树，详见[任务目录规则](../crates/symphony/README.md#upstream-behavior-and-the-ash-host)。
 
 `ash code` 首页“新建工作树”打开同仓库选择器；用户可独立创建 detached 工作树，创建后停留在列表并选中新目录。选择已有或新建的工作树时，TUI 先通过 `git/worktree/resolve` 重新验证，再由本地或 Remote host 连接到以该目录为根的 App Server。这个操作不新建 Session，也不改变原会话的目录；随后提交任务才开始新 Session，新 Thread 以所选目录为来源建立自己的受管工作树。工作树选择器不打开已绑定其他 Thread、锁定或失效的目录；选中其他干净、未绑定的关联工作树后按 `d` 可确认删除。顶部“项目分支”面板提供基于 HEAD 新建本地分支、切换现有分支，以及对非当前分支按 `d` 确认删除；Git 拒绝未合并或在任一工作树中检出的分支。
 
