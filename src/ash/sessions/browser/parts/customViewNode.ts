@@ -1,3 +1,4 @@
+import { createCatalogPage } from '../ui/catalogPage.js';
 import { getActiveElement, h } from '../../../base/browser/dom.js';
 import { observeElementSize } from '../../../base/browser/observer.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -33,25 +34,36 @@ export class CustomViewNode extends Disposable {
 		const iconOnly = actionOptions?.style === 'toolbar';
 
 		this.view = this._register(instantiation.createInstance(descriptor.ctor));
-		const title = h(document, 'h1', { attributes: { id: defaultGenerator.nextId() } });
+		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(document, '') : undefined;
+		const title = catalog?.title ?? h(document, 'h1');
+		title.id = defaultGenerator.nextId();
 		const description = h(document, 'p');
 		const actions = h(document, 'div', { className: 'ash-custom-view-actions' });
-		const header = h(document, 'header', { className: 'ash-custom-view-header' }, title, description, actions);
+		const header = catalog?.header ?? h(document, 'header', { className: 'ash-custom-view-header' }, title);
+		if (catalog) {
+			catalog.toolbar.append(actions);
+			header.append(description);
+		} else {
+			header.append(description, actions);
+		}
 		header.classList.toggle('has-toolbar', iconOnly);
 
 		this.element = h(document, 'section', {
 			className: 'ash-custom-view-page',
 			attributes: { 'aria-labelledby': title.id, 'data-custom-view-id': descriptor.id },
-		}, header);
+		}, catalog?.column ?? header);
 		this._register(toDisposable(() => this.element.remove()));
 
-		this.scrolling = this._register(new ScrollableElement(this.element, { direction: 'vertical', tabIndex: -1 }));
+		this.scrolling = this._register(new ScrollableElement(catalog?.column ?? this.element, { direction: 'vertical', tabIndex: -1 }));
 		this.scrolling.element.classList.add('ash-custom-view-scroll');
 		this.scrolling.contentElement.classList.toggle('ash-custom-view-fill', fill);
-		const content = h(document, 'div', { className: 'ash-custom-view-body' });
-		const maxWidth = fill ? 'none' : `${this.view.maxWidth ?? 960}px`;
-		header.style.maxWidth = maxWidth;
-		content.style.maxWidth = maxWidth;
+		const content = h(document, 'div');
+		if (!catalog) {
+			content.className = 'ash-custom-view-body';
+			const maxWidth = fill ? 'none' : `${this.view.maxWidth ?? 960}px`;
+			header.style.maxWidth = maxWidth;
+			content.style.maxWidth = maxWidth;
+		}
 		this.scrolling.append(content);
 
 		this._register(autorun(reader => {

@@ -967,7 +967,7 @@ suite('Customize page', () => {
 			const root = page.locator('.ash-customize');
 			const panel = root.getByRole('tabpanel');
 			const rows = panel.getByRole('article');
-			const collection = root.locator('.ash-customize-toolbar > .ash-segmented-control');
+			const collection = root.locator('.ash-catalog-toolbar > .ash-segmented-control');
 			const actions = root.getByRole('toolbar', { name: chinese ? '自定义操作' : 'Customization actions' });
 			const grid = root.locator('.ash-customize-grid');
 			for (const width of [1280, 740]) {
@@ -1160,7 +1160,7 @@ suite('Customize page', () => {
 				}
 				return x;
 			};
-			const catalogHeader = root.locator('.ash-customize-header');
+			const catalogHeader = root.locator('.ash-catalog-header');
 			const grid = root.locator('.ash-customize-grid');
 			await expect(grid).toHaveCSS('width', '960px');
 			await checkColumn(catalogHeader, grid);

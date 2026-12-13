@@ -200,13 +200,14 @@ suite('sessions browser component', () => {
 		expect(runtimeErrors.get(page)).toEqual([]);
 	});
 
-	for (const locale of ['en', 'zh-CN']) test(`Projects and Artifacts show serif headings on their home pages (${locale})`, async function () {
+	for (const locale of ['en', 'zh-CN']) test(`Home pages share a catalog column and configurable headings (${locale})`, async function () {
 		const { page, info } = browserTests;
-		await page.goto(`/sessions.html?search&artifacts&locale=${locale}`);
+		await page.goto(`/sessions.html?search&artifacts&customize&locale=${locale}`);
 		await page.locator('body[data-ready="true"]').waitFor();
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		const navigation = page.locator('.ash-sessions-navigation');
-		for (const [id, label] of [['projects', locale === 'en' ? 'Projects' : '项目'], ['artifacts', 'Artifacts']]) {
+		await expect(page.locator('.ash-sessions-native-chat-welcome-heading')).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
+		for (const [id, label] of [['customize', locale === 'en' ? 'Customize' : '自定义'], ['projects', locale === 'en' ? 'Projects' : '项目'], ['artifacts', 'Artifacts']]) {
 			await navigation.getByRole('button', { name: label, exact: true }).click();
 			const heading = page.locator(`.ash-${id}`).getByRole('heading', { level: 1, name: label, exact: true });
 			await expect(heading).toBeInViewport();
@@ -214,8 +215,20 @@ suite('sessions browser component', () => {
 			await expect(heading).toHaveCSS('font-size', '24px');
 			await expect(heading).toHaveCSS('font-weight', '500');
 			await expect(heading).toHaveCSS('line-height', '32px');
+			const host = (await page.locator(`.ash-${id}`).boundingBox())!;
+			const header = (await page.locator(`.ash-${id} .ash-catalog-header`).boundingBox())!;
+			expect(header.width).toBe(Math.min(960, host.width - 40));
+			expect(header.x).toBeCloseTo(host.x + (host.width - header.width) / 2);
+			expect(header.y - host.y).toBe(20);
+			expect((await heading.boundingBox())!.x).toBe(header.x);
 			await page.mouse.move(0, 0);
 			await page.screenshot({ path: info.outputPath(`${id}-home-${locale}.png`) });
+			const viewport = page.viewportSize()!;
+			await page.setViewportSize({ width: 740, height: viewport.height });
+			const narrowHeader = page.locator(`.ash-${id} .ash-catalog-header`);
+			await expect.poll(() => narrowHeader.evaluate(node => node.clientWidth < 740 && node.scrollWidth <= node.clientWidth)).toBe(true);
+			await page.screenshot({ path: info.outputPath(`${id}-narrow-${locale}.png`) });
+			await page.setViewportSize(viewport);
 			if (id === 'projects') {
 				await page.locator('.ash-projects-view').getByRole('button', { name: 'Search project fixture', exact: true }).click();
 				await expect(page.locator('.ash-projects-page-header')).toBeVisible();
@@ -355,6 +368,14 @@ suite('sessions browser component', () => {
 		await layout.click();
 		await expect(layout).toHaveAttribute('aria-pressed', 'true');
 		await expect(cards.nth(1)).toHaveCSS('flex-direction', 'column');
+
+		await sort.click();
+		await page.getByRole('menuitem', { name: '类型', exact: true }).press('ArrowRight');
+		await page.getByRole('menuitemradio', { name: '幻灯片', exact: true }).click();
+		await expect(cards).toHaveCount(0);
+		await sort.click();
+		await page.getByRole('menuitem', { name: '重置筛选', exact: true }).click();
+		await expect(cards).toHaveCount(2);
 	});
 
 	test('update download becomes Restart to Update above Accounts and supports retry', async function () {
@@ -785,7 +806,7 @@ suite('sessions browser component', () => {
 		await expect(icon).toHaveAttribute('data-ash-icon-id', /^new-session(-filled)?$/);
 	});
 
-	test('Top navigation retains the chat list when opening Projects and returning through a saved chat', async () => {
+	for (const [label, selector] of [['Projects', '.ash-projects-view'], ['Artifacts', '.ash-artifacts-home']]) test(`Top navigation retains the chat list when opening ${label} and returning through a saved chat`, async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -798,16 +819,16 @@ suite('sessions browser component', () => {
 		});
 		expect(await groupStyle('recent')).toEqual(await groupStyle('projects'));
 		await expect(chat).toBeVisible();
-		await sidebar.locator('.ash-sessions-activity-host.top').getByRole('button', { name: 'Projects', exact: true }).click();
-		const projects = page.locator('[data-part="editor"] .ash-projects-view');
-		await expect(projects.getByRole('button', { name: 'Search project fixture', exact: true })).toBeVisible();
+		await sidebar.locator('.ash-sessions-activity-host.top').getByRole('button', { name: label, exact: true }).click();
+		const home = page.locator(`[data-part="editor"] ${selector}`);
+		await expect(home.getByRole('button', { name: label === 'Projects' ? 'Search project fixture' : 'Docs', exact: true })).toBeVisible();
 		await expect(sidebar.locator('.ash-pane-composite-title')).toBeHidden();
 		await expect(chat).toBeVisible();
 		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-		await expect(projects).toBeVisible();
+		await expect(home).toBeVisible();
 		await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 		await chat.click();
-		await expect(projects).toBeHidden();
+		await expect(home).toBeHidden();
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await expect(chat).toBeVisible();
 	});
@@ -3447,7 +3468,7 @@ suite('sessions browser component', () => {
 			test('confirms discarding a changed form and returns focus to its trigger', async () => {
 				const { page } = browserTests;
 				await page.locator('.ash-sessions-navigation').getByRole('button', { name: chinese ? '项目' : 'Projects', exact: true }).click();
-				const create = page.locator('[data-part="editor"] .ash-projects-list-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true }).getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
+				const create = page.locator('[data-part="editor"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true }).getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
 				const dialog = page.getByRole('dialog', { name: dialogName, exact: true });
 				const name = dialog.getByRole('textbox', { name: projectName, exact: true });
 				await create.click();
@@ -3912,7 +3933,7 @@ suite('sessions browser component', () => {
 		await page.screenshot({ path: testInfo.outputPath(`sessions-typography-${locale}.png`) });
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await expect(page.locator('.ash-projects')).toHaveCSS('font-size', '14px');
-		const projectToolbar = page.locator('[data-part="editor"] .ash-projects-list-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
+		const projectToolbar = page.locator('[data-part="editor"] .ash-projects-view .ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 		await expect(projectToolbar.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true })).toHaveCSS('font-size', '14px');
 		await expect(page.locator('.ash-projects-view').getByRole('button', { name: 'Search project fixture', exact: true })).toHaveCSS('font-size', '14px');
 		await accounts.click();

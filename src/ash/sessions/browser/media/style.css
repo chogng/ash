@@ -97,7 +97,8 @@
 	line-height: 1.5;
 }
 
-.ash-sessions-window .ash-sessions-catalog-title {
+.ash-sessions-window .ash-sessions-page-title {
+	overflow-wrap: anywhere;
 	margin: 0;
 	font-size: var(--ash-fontSize-catalogTitle);
 	font-weight: var(--ash-fontWeight-medium);
@@ -105,7 +106,7 @@
 }
 
 .ash-sessions-window[data-page-title-font="ash-serif"]
-	.ash-sessions-catalog-title {
+	.ash-sessions-page-title {
 	font-family: "Ash Serif", "Ash Serif SC", serif;
 }
 
@@ -527,7 +528,6 @@
 			.ash-toolbar *,
 			.ash-menu *,
 			.ash-sessions-settings-navigation-item,
-			.ash-sessions-sidebar-link,
 			.ash-sessions-activity-item
 		)
 	) {

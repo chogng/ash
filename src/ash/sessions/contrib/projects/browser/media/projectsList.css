@@ -7,20 +7,10 @@
 	color: var(--ash-foreground);
 }
 
-.ash-projects-list-header,
 .ash-projects-list-actions,
 .ash-project-card-actions {
 	display: flex;
 	align-items: center;
-}
-
-.ash-projects-list-header {
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120);
-	margin-bottom: calc(
-		var(--ash-spacing-size400) + var(--ash-spacing-size120)
-	);
 }
 
 .ash-projects-list-actions {

@@ -1,0 +1,42 @@
+.ash-catalog-column {
+	box-sizing: border-box;
+	width: min(960px, 100% - 2 * var(--ash-spacing-size200));
+	margin-inline: auto;
+	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size320);
+	min-height: 0;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+}
+
+.ash-catalog-header {
+	display: flex;
+	flex: none;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80) var(--ash-spacing-size240);
+	margin-bottom: var(--ash-spacing-size320);
+}
+
+.ash-catalog-toolbar {
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+	min-width: 0;
+}
+
+.ash-catalog-toolbar > :last-child {
+	margin-inline-start: auto;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.ash-catalog-header > p {
+	flex-basis: 100%;
+	margin: 0;
+	color: var(--ash-description-foreground);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}

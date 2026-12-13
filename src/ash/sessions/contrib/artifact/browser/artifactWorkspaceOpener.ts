@@ -4,7 +4,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
-import { artifactDetailEntry, artifactNavigationContainerId } from '../common/artifactWorkspace.js';
+import { artifactDetailEntry } from '../common/artifactWorkspace.js';
 import { ArtifactEditorPane, type ArtifactEditorView } from './artifactEditor.js';
 import type { ArtifactWorkspaceRequest } from './artifactWorkspaceRegistry.js';
 
@@ -12,7 +12,6 @@ export async function openArtifacts(accessor: ServicesAccessor, select?: (page: 
 	const editor = accessor.get(IEditorPart);
 	const entry: IAgentWindowEntry = {
 		id: 'artifacts.home', agentWindowMode: 'chat', activityContext: 'sessions.activity.artifactsSelected', content: 'editor',
-		sidebarContainerId: artifactNavigationContainerId,
 		showEditorTabs: false,
 		restoreCommand: options.restoreCommand ?? 'sessions.show.artifacts',
 		focus: 'editor',

@@ -10,9 +10,7 @@
 .ash-customize-catalog {
 	flex: 1;
 	min-height: 0;
-	padding-block: var(--ash-spacing-size320);
 	overflow: auto;
-	scrollbar-gutter: stable both-edges;
 }
 
 .ash-customize-details {
@@ -22,10 +20,6 @@
 	min-height: 0;
 }
 
-/* Measure against the pane so the catalog's native scrollbar and the detail
-   editor's overlay scrollbar keep the same content edges. */
-.ash-customize-header,
-.ash-customize-panel,
 .ash-customize-detail-navigation,
 .ash-plugin-upload,
 .ash-customize-detail-host .ash-customize-resource-details {
@@ -136,29 +130,6 @@
 	display: none;
 }
 
-.ash-customize-header > h1 {
-	margin: 0 0 var(--ash-spacing-size280);
-	font-size: var(--ash-fontSize-heading2);
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-
-.ash-customize-header.compact {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--ash-spacing-size120);
-	margin-bottom: var(--ash-spacing-size280);
-}
-
-.ash-customize-header.compact > :is(h1, .ash-customize-toolbar) {
-	margin-bottom: 0;
-}
-
-.ash-customize-header.compact > .ash-customize-toolbar {
-	flex: 1 1 min-content;
-}
-
-.ash-customize-toolbar,
 .ash-customize-tools,
 .ash-customize-results-heading {
 	display: flex;
@@ -167,18 +138,13 @@
 	min-width: 0;
 }
 
-.ash-customize-toolbar {
-	flex-wrap: wrap;
-	margin-bottom: var(--ash-spacing-size280);
-}
-
-.ash-customize-toolbar > .ash-tab-list {
+.ash-customize .ash-catalog-toolbar > .ash-tab-list {
 	flex: 0 0 auto;
 	font-size: var(--ash-fontSize-label1);
 	font-weight: var(--ash-fontWeight-regular);
 }
 
-.ash-customize-toolbar > .ash-segmented-control {
+.ash-customize .ash-catalog-toolbar > .ash-segmented-control {
 	flex-shrink: 0;
 }
 
@@ -316,7 +282,6 @@ img.ash-customize-resource-icon {
 	color: var(--ash-description-foreground);
 }
 
-.ash-customize.narrow .ash-customize-catalog,
 .ash-customize.narrow .ash-customize-detail-navigation {
 	padding-block: var(--ash-spacing-size200);
 }

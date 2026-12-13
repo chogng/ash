@@ -1,3 +1,4 @@
+import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import { readArtifactState } from './artifactStorage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -11,7 +12,7 @@ import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/t
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
+import { autorun } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -101,8 +102,7 @@ export class ArtifactEditorView extends Disposable {
 	private sort: ArtifactSort = 'modified';
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
-	private readonly kind = observableValue<ChatCreationKind | 'any'>(this, 'any');
-	public readonly catalogKind: IObservable<ChatCreationKind | 'any'> = this.kind;
+	private kind: ChatCreationKind | 'any' = 'any';
 	private sortDropdown!: DropdownMenuActionViewItem;
 	private sortButton!: HTMLElement;
 	private readonly dateTimer = this._register(new IntervalTimer());
@@ -153,9 +153,8 @@ export class ArtifactEditorView extends Disposable {
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));
 		this.homeDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-home' });
-		const toolbar = h(ownerDocument, 'div', { className: 'ash-artifacts-toolbar' },
-			h(ownerDocument, 'h1', { className: 'ash-sessions-catalog-title' }, title),
-		);
+		const { column, toolbar } = createCatalogPage(ownerDocument, title);
+		this.homeDomNode.append(column);
 		const panelId = artifactResultsIds.nextId();
 		const filterTabs = [
 			{ id: 'all', label: localize('sessions.artifacts.all', 'All') },
@@ -238,23 +237,18 @@ export class ArtifactEditorView extends Disposable {
 		const introduction = h(ownerDocument, 'h2', { className: 'ash-artifacts-introduction' }, localize('sessions.artifacts.introduction', 'Make something new'));
 		const creation = this._register(instantiation.createInstance(NewArtifactWidget, ownerDocument));
 		this.artifactsDomNode = h(ownerDocument, 'section', { className: 'ash-artifacts-results', attributes: { id: panelId, role: 'tabpanel', 'aria-labelledby': `${panelId}-${this.filter}`, 'aria-live': 'polite' } });
-		this.homeDomNode.append(toolbar, introduction, creation.domNode, this.artifactsDomNode);
+		column.append(introduction, creation.domNode, this.artifactsDomNode);
 		this.workspacesDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-workspaces' });
 		this.workspacesDomNode.hidden = true;
 		this.domNode.append(this.homeDomNode, this.workspacesDomNode);
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
-			this.kind.read(reader);
 			for (const source of this.catalogSources) {
 				source.isRestoring?.read(reader);
 				source.error?.read(reader);
 			}
 			this.renderArtifacts();
 		}));
-	}
-
-	public setCatalogKind(kind: ChatCreationKind | 'any'): void {
-		this.kind.set(kind, undefined);
 	}
 
 	private updateDates(): void {
@@ -269,10 +263,8 @@ export class ArtifactEditorView extends Disposable {
 		const choice = (id: string, label: string, checked: boolean, apply: () => void): IAction => ({
 			id, label, tooltip: '', enabled: true, checked, run: () => { apply(); this.renderArtifacts(); },
 		});
-		const typeChoice = (kind: ChatCreationKind | 'any', label: string): IAction => ({
-			id: `artifacts.type.${kind}`, label, tooltip: '', enabled: true, checked: this.kind.get() === kind,
-			run: () => this.setCatalogKind(kind),
-		});
+		const typeChoice = (kind: ChatCreationKind | 'any', label: string): IAction =>
+			choice(`artifacts.type.${kind}`, label, this.kind === kind, () => { this.kind = kind; });
 		const sort = [
 			choice('artifacts.sort.modified', localize('sessions.artifacts.lastEdited', 'Last edited'), this.sort === 'modified', () => { this.sort = 'modified'; }),
 			choice('artifacts.sort.created', localize('sessions.artifacts.dateCreated', 'Date created'), this.sort === 'created', () => { this.sort = 'created'; }),
@@ -305,8 +297,8 @@ export class ArtifactEditorView extends Disposable {
 					this.sort = 'modified'; this.descending = true; this.owner = 'anyone'; this.filter = 'all'; this.search.value = '';
 					this.filters.setTabs(this.tabs, this.filter);
 					this.artifactsDomNode.setAttribute('aria-labelledby', this.tabs[0].tabId);
-					if (this.kind.get() === 'any') { this.renderArtifacts(); }
-					else { this.setCatalogKind('any'); }
+					this.kind = 'any';
+					this.renderArtifacts();
 				}
 			},
 		];
@@ -331,7 +323,7 @@ export class ArtifactEditorView extends Disposable {
 			? (this.domNode.ownerDocument.activeElement as HTMLElement).closest<HTMLElement>('[data-artifact-id]')?.dataset.artifactId : undefined;
 		this.artifactCards.clear();
 		this.dates = [];
-		const kind = this.kind.get();
+		const kind = this.kind;
 		const hasFilters = this.owner !== 'anyone' || kind !== 'any';
 		this.sortButton?.classList.toggle('filtered', hasFilters);
 		this.sortButton?.setAttribute('aria-label', hasFilters ? localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active') : this.sortAction.label);
@@ -575,7 +567,7 @@ export class ArtifactEditorView extends Disposable {
 			const { help } = this.activeWorkspace;
 			return [this.currentWorkspace?.title, help, this.currentWorkspace?.getAccessibleContent()].filter(Boolean).join('\n');
 		}
-		const cards = this.filter === 'shared' ? [] : selectArtifactCards(this.getArtifacts(), { sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind.get() }, this.search.value);
+		const cards = this.filter === 'shared' ? [] : selectArtifactCards(this.getArtifacts(), { sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind }, this.search.value);
 		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
 	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode.remove(); }

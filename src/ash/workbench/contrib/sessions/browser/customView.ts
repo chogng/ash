@@ -19,8 +19,8 @@ interface ICustomViewOptions {
 	readonly preserveCoveredWorkspace?: true;
 	readonly confirmLeave?: () => boolean | Promise<boolean>;
 	readonly actions?: { readonly menuId: MenuId; readonly primaryActionId?: string; readonly style?: 'toolbar'; };
-	/** Fill the available content area rather than sizing a scrolling document. */
-	readonly layout?: 'fill';
+	/** Use the shared catalog column or fill the available content area. */
+	readonly layout?: 'fill' | 'catalog';
 	readonly acceptsState?: (state: string) => boolean;
 }
 

@@ -1009,6 +1009,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 				lifetime.add(views.registerCustomView({
 					id: SCHEDULED_CUSTOM_VIEW_ID,
 					ctor: new SyncDescriptor(AutomationsCustomView, ['chat']),
+					layout: 'catalog',
 					entryCommand: SHOW_CHAT_WORKSPACE_COMMAND,
 					actions: { menuId: Menus.CustomViewScheduled, primaryActionId: 'sessionsView.newScheduledTask' }
 				}));
@@ -1040,6 +1041,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 			lifetime.add(views.registerCustomView({
 				id: AUTOMATIONS_CUSTOM_VIEW_ID,
 				ctor: new SyncDescriptor(AutomationsCustomView, ['code']),
+				layout: 'catalog',
 				entryCommand: 'sessions.open.code',
 				actions: { menuId: Menus.CustomViewAutomations, primaryActionId: 'sessionsView.newAutomation' }
 			}));

@@ -1,32 +1,3 @@
-.ash-sessions-window
-	.ash-custom-view-page:is(
-		[data-custom-view-id="sessions.customView.automations"],
-		[data-custom-view-id="sessions.customView.scheduled"]
-	) {
-	.ash-custom-view-body {
-		padding-block-end: var(--ash-spacing-size320);
-	}
-
-	.ash-custom-view-header {
-		flex-direction: row;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--ash-spacing-size80) var(--ash-spacing-size160);
-		padding-block-start: var(--ash-spacing-size320);
-		margin-bottom: var(--ash-spacing-size320);
-
-		> h1 {
-			flex: 1 1 auto;
-			font-size: var(--ash-fontSize-heading2);
-		}
-
-		> p {
-			order: 3;
-			flex-basis: 100%;
-			line-height: 1.5;
-		}
-	}
-}
 .ash-sessions-window .ash-automations {
 	display: flex;
 	flex-direction: column;

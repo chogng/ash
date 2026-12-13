@@ -107,7 +107,7 @@ export class ReplyChatInputFactory {
 		parent.classList.add('ash-sessions-native-chat-input', 'native-chat-composer');
 		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
 		owner.add(new ChatInputArtifactPill(input, model));
-		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-native-chat-welcome-heading' });
+		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-page-title ash-sessions-native-chat-welcome-heading' });
 		heading.textContent = localize('sessions.chat.welcome', 'What can we work on?');
 		parent.prepend(heading);
 		const tipContainer = h(parent.ownerDocument, 'div', { className: 'ash-sessions-native-chat-tip-slot' });

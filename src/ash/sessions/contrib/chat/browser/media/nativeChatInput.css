@@ -20,13 +20,11 @@
 	margin-bottom: 0;
 }
 
-.native-chat-composer .ash-sessions-native-chat-welcome-heading {
-	flex: 0 0 auto;
-	margin: 0 0 var(--ash-spacing-size240);
+.native-chat-composer
+	> .ash-sessions-page-title.ash-sessions-native-chat-welcome-heading {
+	flex: none;
+	margin-bottom: var(--ash-spacing-size240);
 	color: var(--ash-foreground);
-	font-size: var(--ash-fontSize-heading1);
-	font-weight: var(--ash-fontWeight-semiBold);
-	line-height: 1.4;
 	text-align: center;
 }
 

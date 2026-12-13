@@ -1,3 +1,4 @@
+import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -131,9 +132,10 @@ export class ProjectsList extends Disposable {
 			event.preventDefault();
 			controls[(index + (event.key === 'ArrowLeft' ? 2 : 1)) % 3].focus();
 		}));
-		const header = h(document, 'header', { className: 'ash-projects-list-header' },
-			h(document, 'h1', { className: 'ash-sessions-catalog-title' }, title), toolbar);
-		root.append(header, this.archivedHeading, this.body, empty);
+		const page = createCatalogPage(document, title);
+		page.toolbar.append(toolbar);
+		page.column.append(this.archivedHeading, this.body, empty);
+		root.append(page.column);
 		parent.append(root);
 
 		this.actions = this._register(instantiation.createInstance(ProjectsActions, {

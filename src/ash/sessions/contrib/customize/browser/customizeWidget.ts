@@ -1,3 +1,4 @@
+import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -56,7 +57,6 @@ export const CUSTOMIZE_NAVIGATION_VIEW = CUSTOMIZE_NAVIGATION_CONTAINER + '.view
 export class CustomizeWidget extends Disposable {
 	private root!: HTMLElement;
 	private catalog!: HTMLElement;
-	private catalogHeader!: HTMLElement;
 	private details!: HTMLElement;
 	private detailHost!: HTMLElement;
 	private back!: Button;
@@ -159,11 +159,8 @@ export class CustomizeWidget extends Disposable {
 		this._register(this.contexts.createScoped(this.root)).createKey('sessionsCustomizeFocused', true);
 		this.catalog = h(document, 'div', { className: 'ash-customize-catalog' });
 		this.root.append(this.catalog);
-		this.catalogHeader = h(document, 'header', { className: 'ash-customize-header' });
-		this.catalogHeader.append(h(document, 'h1', {}, localize('customize.title', 'Customize')));
-		this.catalog.append(this.catalogHeader);
-		const toolbar = h(document, 'div', { className: 'ash-customize-toolbar' });
-		this.catalogHeader.append(toolbar);
+		const { column, toolbar } = createCatalogPage(document, localize('customize.title', 'Customize'));
+		this.catalog.append(column);
 		this.tabs = this._register(
 			new TabList(toolbar, {
 				ariaLabel: localize('customize.categories', 'Customization categories'),
@@ -211,7 +208,7 @@ export class CustomizeWidget extends Disposable {
 			className: 'ash-customize-panel',
 			attributes: { id: 'ash-customize-panel', role: 'tabpanel' },
 		});
-		this.catalog.append(this.panel);
+		column.append(this.panel);
 		this.hero = h(document, 'div', { className: 'ash-customize-hero' });
 		this.heroTitle = h(document, 'h2');
 		this.heroDescription = h(document, 'p');
@@ -375,7 +372,6 @@ export class CustomizeWidget extends Disposable {
 		if (!this.panel) return;
 		const sidebar = this.layoutService.isPartVisible('sidebar') && this.views.isViewVisible(CUSTOMIZE_NAVIGATION_VIEW);
 		const showTabs = !sidebar || this.collection === 'discover';
-		this.catalogHeader.classList.toggle('compact', !showTabs);
 		this.tabs.element.hidden = !showTabs;
 		this.collectionControl.domNode.hidden = sidebar;
 		this.panel.setAttribute('role', showTabs ? 'tabpanel' : 'region');

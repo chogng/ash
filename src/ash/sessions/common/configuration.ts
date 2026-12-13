@@ -166,7 +166,7 @@ export const SessionsConfiguration = Object.freeze({
 			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.pageTitleFontFamily.title', 'Page title font'); },
-			get description() { return localize('sessions.pageTitleFontFamily.description', 'Applies to the titles on the Projects and Artifacts home pages.'); },
+			get description() { return localize('sessions.pageTitleFontFamily.description', 'Applies to catalog page titles and the welcome heading in new chats and sessions.'); },
 			get options() {
 				return [
 					{ value: 'ash-serif', label: 'Ash Serif' },

@@ -4,7 +4,6 @@ import type { IAgentWindowEntry } from '../../../services/agentWindow/common/age
 export const handoffArtifactToCodeCommand = 'sessions.artifacts.handoffToCode';
 export const openLinkedArtifactCommand = 'sessions.artifacts.openLinked';
 export const openArtifactCommands = { canvas: 'sessions.artifacts.openCanvasArtifact', table: 'sessions.artifacts.openTable' } as const;
-export const artifactNavigationContainerId = 'sessions.artifacts.navigation';
 export const artifactNameMaxLength = 200;
 
 export function isArtifactName(value: unknown): value is string {
@@ -15,7 +14,6 @@ export const artifactDetailEntry = {
 	agentWindowMode: 'chat',
 	activityContext: 'sessions.activity.artifactsSelected',
 	content: 'editor',
-	sidebarContainerId: artifactNavigationContainerId,
 	conversation: 'visible',
 	showEditorTabs: false,
 	showDetailsByDefault: false,

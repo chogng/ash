@@ -531,7 +531,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		const chat: IAgentWindowEntry = { ...chatEntry, chatSource: 'desktop-chat' };
 		const artifact: IAgentWindowEntry = {
 			id: 'creator.slides', activityContext: 'sessions.activity.artifactsSelected', agentWindowMode: 'chat', content: 'editor',
-			conversation: 'visible', sidebarContainerId: 'sessions.artifacts.navigation', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
+			conversation: 'visible', restoreCommand: 'sessions.restore.artifacts', focus: 'editor',
 		};
 		for (const source of ['navigation', 'restore'] as const) {
 			using fixture = new EntryFixture();
@@ -550,7 +550,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 			assert.equal(fixture.contextKeys.getValue(artifact.activityContext), true);
 			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), true);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), true);
-			assert.equal(fixture.opened.at(-1)?.id, artifact.sidebarContainerId);
+			assert.equal(fixture.opened.at(-1)?.id, chat.sidebarContainerId);
 			assert.equal(fixture.focused, 'editor');
 			assert.equal(fixture.storage.get('sessions.layout.activeEntry', StorageScope.WORKSPACE), artifact.restoreCommand);
 			await fixture.service.openEntry(chat);
@@ -1068,7 +1068,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
 	});
 
-	test('Artifacts opens its own sidebar after Collab and leaves the Chat sidebar available', async () => {
+	test('Artifacts restores the Chat sidebar after Collab', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
 		await fixture.service.openEntry({
@@ -1078,10 +1078,10 @@ suite('AgentWindowService lifecycle and focus', () => {
 		});
 		assert.equal(fixture.opened.at(-1)?.id, 'ash.collaboration');
 		await fixture.service.openEntry({
-			id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor', sidebarContainerId: 'sessions.artifacts.navigation',
+			id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor',
 			activityContext: 'sessions.activity.artifactsSelected', restoreCommand: 'sessions.show.artifacts', focus: 'editor',
 		});
-		assert.equal(fixture.opened.at(-1)?.id, 'sessions.artifacts.navigation');
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		assert.equal(fixture.contextKeys.getValue('sessions.activity.artifactsSelected'), true);
 		await fixture.service.openEntry({ id: 'website', content: 'editor', activityContext: 'website', restoreCommand: 'sessions.show.website', focus: 'editor' });
 		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);

@@ -104,6 +104,7 @@ services.registerInstance(ICommandService, commands);
 
 const root = document.createElement('main');
 root.className = 'ash-sessions-window ash-workbench';
+root.dataset.pageTitleFont = 'ash-serif';
 
 root.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:var(--ash-editor-background);color:var(--ash-foreground)';
 

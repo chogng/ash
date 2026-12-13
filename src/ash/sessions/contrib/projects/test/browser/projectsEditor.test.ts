@@ -667,7 +667,7 @@ suite('Projects toolbar', () => {
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			const catalog = page.locator('.ash-projects-view');
-			const toolbar = catalog.locator('.ash-projects-list-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
+			const toolbar = catalog.locator('.ash-catalog-header').getByRole('toolbar', { name: chinese ? '项目操作' : 'Project actions', exact: true });
 			const filter = toolbar.getByRole('button', { name: chinese ? '项目排序' : 'Sort projects', exact: true });
 			const create = toolbar.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true });
 			const globalSearch = page.locator('.ash-sessions-titlebar').getByRole('button', { name: chinese ? '全局搜索' : 'Global Search', exact: true });

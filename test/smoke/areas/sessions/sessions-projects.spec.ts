@@ -1149,7 +1149,7 @@ test('Sessions Projects card actions persist pins, merge gallery edits, archive 
 			return page.getByRole('menu');
 		};
 		await page.locator('.ash-projects').focus();
-		await page.locator('.ash-projects-list-header').hover();
+		await page.locator('.ash-projects-view .ash-catalog-header').hover();
 		await expect(rowFor(first.name).getByRole('toolbar')).toHaveCSS('opacity', '0');
 		await (await openMenu(first.name)).getByRole('menuitem', { name: 'Pin', exact: true }).click();
 		await connection.close();

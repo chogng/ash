@@ -15,13 +15,13 @@
 	display: none;
 }
 .ash-artifacts-home {
-	display: flex;
 	flex: 1;
-	flex-direction: column;
 	min-height: 0;
 	overflow: auto;
-	padding: var(--ash-spacing-size200) var(--ash-spacing-size240)
-		var(--ash-spacing-size240);
+}
+
+.ash-artifacts-home > .ash-catalog-column {
+	min-height: 100%;
 }
 
 .ash-artifact-popout {
@@ -77,21 +77,10 @@
 	place-content: center;
 	height: 100%;
 }
-.ash-artifacts-toolbar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size120) var(--ash-spacing-size240);
-	margin-bottom: var(--ash-spacing-size320);
-}
 .ash-artifacts-actions {
 	--ash-actionBar-gap: var(--ash-spacing-size80);
 
 	align-items: center;
-	margin-left: auto;
-	min-width: 0;
-	max-width: 100%;
 }
 .ash-artifacts-introduction {
 	margin: 0 0 var(--ash-spacing-size160);
