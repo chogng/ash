@@ -157,6 +157,27 @@ globalThis.ashWebWorkbenchHost = {
 		github: { ...disconnectedApi.github, listAccounts: async () => [] },
 	}
 };
+if (new URL(location.href).searchParams.has('profileUsage')) {
+	globalThis.ashWebWorkbenchHost = { api: {
+		...globalThis.ashWebWorkbenchHost.api,
+		appServer: { ...disconnectedApi.appServer, getConnectionState: async () => 'ready' },
+		session: {
+			...disconnectedApi.session,
+			list: async () => ({ sessions: [] }),
+			subscribeCatalog: async () => ({ sessions: [] }),
+			unsubscribeCatalog: async () => { },
+			readDailyUsage: async boundaries => boundaries.slice(0, -1).map((_, index) => {
+				const missing = index === 0 && new Date(boundaries[0]).getFullYear() === new Date().getFullYear();
+				const calls = index % 5 === 0 ? 0 : 1 + index * 13 % 16;
+				const count = (reported: number) => ({ reported, complete: !missing });
+				return {
+					modelInvocations: missing ? 2 : calls, inputTokens: count(calls * 1000), outputTokens: count(calls * 100),
+					cachedInputTokens: count(calls * 200), cacheWriteInputTokens: count(calls * 50), reasoningTokens: count(calls * 10),
+				};
+			}),
+		},
+	} };
+}
 if (new URL(location.href).searchParams.has('environmentSetup')) {
 	registerWorkbenchServiceContribution({
 		service: createServiceIdentifier<object>('test.environmentSetup'),

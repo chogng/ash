@@ -657,6 +657,22 @@ pub struct SessionResult {
     pub agent_tree: AgentTreeProjection,
 }
 
+/// Consecutive local midnights, including the exclusive end. Calendar days may span DST.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionUsageParams {
+    #[schemars(length(min = 2, max = 367))]
+    #[ts(type = "number[]")]
+    pub day_boundaries_unix_ms: Vec<u64>,
+}
+
+/// One entry per requested day, including days without invocations.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionUsageResult {
+    pub days: Vec<ash_protocol::ModelUsageSummary>,
+}
+
 /// Omitted or null inclusions are unrestricted; an empty list matches nothing.
 /// Results retain catalog order. Exclusions win over inclusions.
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

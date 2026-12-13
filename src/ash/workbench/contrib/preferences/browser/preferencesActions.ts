@@ -24,7 +24,7 @@ import {
 } from '../common/preferences.js';
 import { KeybindingsEditor } from './keybindingsEditor.js';
 
-const managementSections = new Set(['agents', 'browser', 'chat-usage', 'dictation', 'editor-language', 'editor-suggestions', 'execution-trace', 'extensions', 'github', 'hooks', 'memory', 'network', 'sandbox', 'screenshot']);
+const managementSections = new Set(['agents', 'browser', 'chat-usage', 'dictation', 'editor-language', 'editor-suggestions', 'execution-trace', 'extensions', 'github', 'hooks', 'memory', 'network', 'profile', 'sandbox', 'screenshot']);
 
 registerAction2(class OpenManagementAction extends Action2 {
 	constructor() {
@@ -39,7 +39,7 @@ registerAction2(class OpenManagementAction extends Action2 {
 		if (sessions && section === 'editor-suggestions') {
 			return commands.executeCommand(OpenSettingsCommandId, { section: 'code-intelligence' });
 		}
-		if (sessions && ['agents', 'browser', 'chat-usage', 'dictation', 'execution-trace', 'github', 'hooks', 'memory'].includes(section)) {
+		if (sessions && ['agents', 'browser', 'chat-usage', 'dictation', 'execution-trace', 'github', 'hooks', 'memory', 'profile'].includes(section)) {
 			return commands.executeCommand(OpenSettingsCommandId, { section });
 		}
 		if (section === 'hooks') return commands.executeCommand('aiCustomization.openManagementEditor');

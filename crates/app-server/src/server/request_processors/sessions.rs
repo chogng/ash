@@ -902,6 +902,31 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
         })
     }
 
+    pub(super) fn session_usage(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        let params: ash_app_server_protocol::protocol::session::SessionUsageParams =
+            decode(params)?;
+        let days = self
+            .context
+            .agent_runtime()
+            .daily_model_usage(
+                &params.day_boundaries_unix_ms,
+                connection
+                    .code_sessions_only()
+                    .then_some(ash_protocol::SessionKind::Code),
+            )
+            .map_err(|error| match error {
+                core_api::CoreError::InvalidInput(_) => {
+                    RpcError::new(-32602, AppServerErrorName::InvalidParams)
+                }
+                other => core_error(other),
+            })?;
+        result(&ash_app_server_protocol::protocol::session::SessionUsageResult { days })
+    }
+
     pub(super) fn session_list(
         &self,
         connection: &ConnectionState,

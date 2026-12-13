@@ -1,13 +1,13 @@
 # 模型用量、计价与预算架构
 
 > Owner: `ash-model-accounting`
-> Status: Implementation in progress；计价核心与成功响应接线已实现，失败调用、持久查询与预算仍为 Proposed
+> Status: Implementation in progress；已实现成功响应计价和跨 Thread 每日用量查询，失败调用、费用查询与预算仍在规划中
 > Scope: `crates` 共享后端能力
 > Last reviewed: 2026-09-04
 
 ## 快速理解
 
-这项能力已经建立独立的 `ash-model-accounting` crate。当前已实现版本化价目表、精确金额、规则校验、加速公开价目表、参考成本计算，并已把成功模型响应写成 `ModelInvocationRecorded`；失败调用、跨 Thread 查询、预算和导出仍按本文后续阶段推进。它不接管供应商 HTTP 适配、模型选择或界面。
+这项能力已经建立独立的 `ash-model-accounting` crate。当前已实现版本化价目表、精确金额、规则校验、加速公开价目表、参考成本计算，并已把成功模型响应写成 `ModelInvocationRecorded`。失败调用、跨 Thread 费用查询、预算和导出仍按本文后续阶段推进。它不接管供应商 HTTP 适配、模型选择或界面。
 
 最终只有一条调用事实链：供应商响应由 `ash-api` 归一化，Core 为每次真实请求提交一条完整的模型调用事实，Thread reducer 计算当前 Thread/Turn 汇总，`ash-model-accounting` 从已提交事实建立跨 Thread 查询数据并执行计价和预算。桌面、TUI 与命令行不各算一遍费用。
 
@@ -23,7 +23,7 @@
 
 ## 要解决的问题
 
-当前成功模型响应会记录 `ModelInvocationRecorded`，旧 `ModelUsageRecorded` 只用于历史回放。Thread/Turn 的 token 累计由 Core 状态归并执行；参考成本累计由 `ash-model-accounting` 计算，Core 提交结果，`ash-protocol` 只保存事实和汇总格式。Thread/Turn 继续汇总输入、输出、缓存读取、缓存写入和推理 token；新事件另外保留调用 ID、时间、模型、可验证的计费入口和参考成本。这解决了“这个 Thread 用了多少 token”以及首批公开加速价格的单次计价，但还不能可靠回答：
+当前成功模型响应会记录 `ModelInvocationRecorded`，历史 `ModelUsageRecorded` 参与回放和每日用量统计。Thread/Turn 的 token 累计由 Core 状态归并执行；参考成本累计由 `ash-model-accounting` 计算，Core 提交结果，`ash-protocol` 只保存事实和汇总格式。Thread/Turn 继续汇总输入、输出、缓存读取、缓存写入和推理 token；新事件另外保留调用 ID、时间、模型、可验证的计费入口和参考成本。这解决了“这个 Thread 用了多少 token”以及首批公开加速价格的单次计价，但还不能可靠回答：
 
 - 某个供应商、模型、Project 或时间段调用了多少次、用了多少 token、花了多少参考成本；
 - 缓存命中率是多少，批处理、服务等级、区域和长上下文如何影响价格；
@@ -47,12 +47,18 @@
 | 能力                   | 当前状态 | 主要缺口                                                                                                                         |
 | ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | 单次响应用量           | 已具备   | 成功响应写入独立调用 ID、模型、时间、用量和输入估算；失败或取消且没有响应的请求尚未写入调用事实                                  |
-| Thread/Turn token 汇总 | 已具备   | 只覆盖当前 Thread/Turn，不支持跨 Thread 分组查询                                                                                 |
+| Thread/Turn token 汇总 | 已具备   | 跨 Thread 汇总支持按本地日期分组，暂不支持按供应商、模型或 Project 分组                                                          |
 | 缓存命中统计           | 部分具备 | 有缓存读取 token，但没有完整度明确的产品级命中率语义                                                                             |
 | 版本化价格             | 部分具备 | crate 已支持不可变 revision、内容摘要、生效区间、规则冲突校验和加速公开价目表；其他公开价格仍需进入数据包                        |
 | 参考成本               | 部分具备 | 已接入真实成功响应，支持 OpenAI 响应模型与 `service_tier`、Kimi HighSpeed 固定模型身份；响应头等级、更多价目表和失败调用仍待接入 |
-| 持久查询与导出         | 尚未完成 | Thread journal 适合回放，不适合按时间、供应商和模型扫描                                                                          |
+| 持久查询与导出         | 部分具备 | 已有按时间索引的用量查询，费用查询与导出尚未实现                                                                                 |
 | 金钱预算与告警         | 尚未完成 | 没有跨并发调用的预留和结算机制                                                                                                   |
+
+### 个人资料中的每日用量
+
+`session/usage` 按客户端提供的本地日期边界，汇总当前服务保留的聊天和会话，包括归档记录。SQLite 从原始 Thread 事件建立时间索引，分支引用的历史前缀不会重复计入，删除原记录时对应索引项一并删除。调用按完成时间归入当天，历史用量事件使用记录时间。
+
+Core 沿用 Thread 的用量汇总规则。Token 总量为输入与输出之和，缓存读取和写入已计入输入，推理已计入输出。缺少用量报告的调用仍计入调用次数和活跃天数，受影响的 Token 数值只表示已知下限。
 
 ## 最终所有权
 

@@ -122,6 +122,9 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 			return projectResult(result, scope);
 		});
 	}
+	readDailyUsage(dayBoundariesUnixMs: readonly number[]): ReturnType<IAgentSessionService['readDailyUsage']> {
+		return this.run(undefined, scope => scope.services.host.session.readDailyUsage(dayBoundariesUnixMs));
+	}
 	list(...args: Parameters<IAgentSessionService['list']>): ReturnType<IAgentSessionService['list']> {
 		return this.run(undefined, async scope => {
 			const result = await scope.services.host.session.list(...args);

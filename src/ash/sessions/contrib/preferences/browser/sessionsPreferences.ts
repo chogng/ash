@@ -927,6 +927,7 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.basics', 'Basics'),
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings, settingGroups: generalGroups },
+				{ id: 'profile', title: localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile'), icon: Lxicon.account, settings: [] },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },

@@ -98,3 +98,36 @@ fn voice_history_rpc_reads_acknowledged_records_without_a_live_voice_runtime() {
     );
     assert!(response.get("error").is_some(), "{response}");
 }
+
+#[test]
+fn session_usage_returns_one_summary_per_local_day_and_rejects_bad_windows() {
+    let server = server();
+    let mut connection = server.connection();
+    initialize(&server, &mut connection);
+    let mut query = |id: i32, days: Vec<u64>| {
+        call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0","id":id,"method":"session/usage","params":{"dayBoundariesUnixMs": days}}),
+        )
+    };
+    let hour = 3_600_000;
+    let empty = ash_protocol::ModelUsageSummary::default();
+    assert_eq!(
+        query(2, vec![0, 23 * hour, 48 * hour])["result"]["days"],
+        json!([empty, empty])
+    );
+    for (i, boundaries) in [
+        vec![],
+        vec![0],
+        vec![1, 1],
+        vec![2, 1],
+        vec![0, 48 * hour],
+        (0..368).map(|day| day * 24 * hour).collect(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(query(3 + i as i32, boundaries)["error"]["code"], -32602);
+    }
+}

@@ -4385,3 +4385,47 @@ fn observation_time_floor_survives_clock_rollback_compaction_and_recovery() {
             .all(|pair| pair[0].recorded_at <= pair[1].recorded_at)
     );
 }
+
+#[test]
+fn daily_model_usage_groups_by_completion_across_threads_and_retains_missing_reports() {
+    let threads = ThreadController::with_store(Arc::new(InMemoryThreadStore::default()));
+    let day = 86_400_000;
+    for label in ["first", "second"] {
+        let thread = create_thread(&threads, label);
+        let turn = start_turn(&threads, &thread, label);
+        for (time, input_tokens) in [
+            (day - 1, Some(7)),
+            (day, Some(4)),
+            (day, None),
+            (3 * day, Some(99)),
+        ] {
+            threads
+                .record_model_invocation(
+                    &thread,
+                    &turn,
+                    None,
+                    None,
+                    ModelBillingScope::Unavailable,
+                    input_tokens.map(|input| ModelUsage {
+                        input_tokens: Some(input),
+                        ..Default::default()
+                    }),
+                    None,
+                    None,
+                    time - 1,
+                    time,
+                    None,
+                )
+                .unwrap();
+        }
+    }
+    let days = threads
+        .daily_model_usage(&[0, day, 2 * day, 3 * day], None)
+        .unwrap();
+    assert_eq!(days[0].input_tokens.reported, 14);
+    assert!(days[0].input_tokens.complete);
+    assert_eq!(days[1].input_tokens.reported, 8);
+    assert!(!days[1].input_tokens.complete);
+    assert_eq!(days[1].model_invocations, 4);
+    assert_eq!(days[2], ash_protocol::ModelUsageSummary::default());
+}

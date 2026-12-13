@@ -94,6 +94,14 @@ export const SettingsNavigation = [
 				],
 			},
 			{
+				id: 'profile',
+				label: localize({ bundle: 'ash.settings', key: 'categories.profile.label' }, 'Profile'),
+				description: localize({ bundle: 'ash.settings', key: 'categories.profile.description' }, 'Review token usage and activity across chats and sessions.'),
+				keywords: ['usage', 'tokens', 'activity'],
+				presentation: 'general',
+				groups: [],
+			},
+			{
 				id: 'layout',
 				label: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
 				description: localize({ bundle: 'ash.settings', key: 'categories.layout.description' }, 'Choose the arrangement of Workbench areas and window zoom.'),

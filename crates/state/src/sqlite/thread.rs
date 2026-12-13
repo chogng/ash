@@ -59,6 +59,15 @@ impl SqliteThreadStore {
         )
         .run(&mut connection)
         .map_err(storage_error)?;
+        ash_sqlite::Migrator::new(
+            "thread-usage-index",
+            &[ash_sqlite::Migration::sql(
+                1,
+                include_str!("../../migrations/thread-usage-index/0001_model_usage.sql"),
+            )],
+        )
+        .run(&mut connection)
+        .map_err(storage_error)?;
         super::voice_history::migrate(&mut connection)?;
         let catalog_connection = open(&path).map_err(ThreadStoreError::Storage)?;
         Ok(Self {
@@ -228,6 +237,51 @@ impl ThreadStore for SqliteThreadStore {
         }
         super::thread_history::write(&transaction, index, actual)?;
         transaction.commit().map_err(storage_error)
+    }
+
+    fn visit_model_usage(
+        &self,
+        range: std::ops::Range<u64>,
+        kind: Option<ash_protocol::SessionKind>,
+        visit: &mut dyn FnMut(
+            u64,
+            Option<&ash_protocol::ModelUsage>,
+        ) -> Result<(), ThreadStoreError>,
+    ) -> Result<(), ThreadStoreError> {
+        let connection = self.catalog_connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT completed_at_ms, usage_json FROM thread_usage_events AS usage
+                 WHERE completed_at_ms >= ?1 AND completed_at_ms < ?2
+                 AND (?3 IS NULL OR EXISTS (
+                    SELECT 1 FROM thread_catalog AS catalog WHERE catalog.thread_id = usage.thread_id
+                    AND json_extract(catalog.record_json, '$.kind') = ?3
+                 ))",
+            )
+            .map_err(storage_error)?;
+        let kind = kind.map(|kind| match kind {
+            ash_protocol::SessionKind::Chat => "chat",
+            ash_protocol::SessionKind::Code => "code",
+        });
+        let mut rows = statement
+            .query(params![
+                to_sql_integer(range.start).map_err(storage_error)?,
+                to_sql_integer(range.end).map_err(storage_error)?,
+                kind
+            ])
+            .map_err(storage_error)?;
+        while let Some(row) = rows.next().map_err(storage_error)? {
+            let time =
+                from_sql_integer(row.get(0).map_err(storage_error)?).map_err(storage_error)?;
+            let json: Option<String> = row.get(1).map_err(storage_error)?;
+            let usage = json
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(storage_error)?;
+            visit(time, usage.as_ref())?;
+        }
+        Ok(())
     }
 
     fn recent_tool_calls(

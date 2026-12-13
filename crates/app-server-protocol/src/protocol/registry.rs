@@ -2568,6 +2568,10 @@ use crate::protocol::session::SessionTraceReadResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionUnsubscribeParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionUsageParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionUsageResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionWorktreeStart;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::ThreadHistoryBoundary;
@@ -4475,6 +4479,11 @@ client_methods! {
         params: MessageCheckpointsParams,
         response: ThreadHistoryState,
         serialization: SessionSharedRead,
+    },
+    SessionUsage => "session/usage" {
+        params: SessionUsageParams,
+        response: SessionUsageResult,
+        serialization: GlobalSharedRead,
     },
     SessionList => "session/list" {
         params: SessionListParams,
@@ -7899,6 +7908,8 @@ typescript_bindings! {
     SessionResult,
     SessionListResult,
     SessionListParams,
+    SessionUsageParams,
+    SessionUsageResult,
     SessionCatalogPageParams,
     ash_protocol::SessionCatalogCursor,
     SessionSubscribeResult,

@@ -80,6 +80,7 @@ export function createDisconnectedAgentSessionService(unavailable: UnavailableOp
 		readRoleCatalog: () => unavailable('session.readRoleCatalog'),
 		read: () => unavailable('session.read'),
 		readCatalog: () => unavailable('session.readCatalog'),
+		readDailyUsage: () => unavailable('session.readDailyUsage'),
 		list: () => unavailable('session.list'),
 		subscribeCatalog: () => unavailable('session.subscribeCatalog'),
 		unsubscribeCatalog: () => unavailable('session.unsubscribeCatalog'),
@@ -316,6 +317,11 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 		readCatalog: async (params) => {
 			const result = await appServerRequest(connection, 'session/catalog/read', params);
 			return { session: result.session ? toAgentSession(result.session, remoteHost) : result.session };
+		},
+		async readDailyUsage(dayBoundariesUnixMs) {
+			const { days } = await appServerRequest(connection, 'session/usage', { dayBoundariesUnixMs: [...dayBoundariesUnixMs] });
+			if (days.length !== dayBoundariesUnixMs.length - 1) throw new Error('Unexpected usage day count');
+			return days;
 		},
 		list: page => listCatalog(false, page),
 		subscribeCatalog: (owner, page) => catalogRequests.schedule(async () => {

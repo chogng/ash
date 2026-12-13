@@ -910,6 +910,14 @@ impl AgentRuntime for Runtime<'_> {
         self.threads.list_sessions()
     }
 
+    fn daily_model_usage(
+        &self,
+        boundaries: &[u64],
+        kind: Option<ash_protocol::SessionKind>,
+    ) -> Result<Vec<ash_protocol::ModelUsageSummary>, CoreError> {
+        self.threads.daily_model_usage(boundaries, kind)
+    }
+
     fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,

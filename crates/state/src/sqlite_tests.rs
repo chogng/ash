@@ -3149,3 +3149,81 @@ fn history_window_cache_encoding_upgrade_preserves_canonical_events() {
 
 #[path = "sqlite/voice_history_tests.rs"]
 mod voice_history_tests;
+
+#[test]
+fn model_usage_index_backfills_filters_and_follows_session_deletion() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("usage.sqlite");
+    let session = SessionId::new("usage").unwrap();
+    let thread = ThreadId::new("usage").unwrap();
+    let turn = TurnId::new("turn").unwrap();
+    let store = SqliteThreadStore::open(&path).unwrap();
+    append_created_thread(&store, &session, &thread, 1);
+    let usage = ash_protocol::ModelUsage {
+        input_tokens: Some(7),
+        ..Default::default()
+    };
+    let event = ThreadEvent::ModelInvocationRecorded {
+        thread_id: thread.clone(),
+        turn_id: turn.clone(),
+        record: ash_protocol::ModelInvocationRecord {
+            thread_id: thread.clone(),
+            turn_id: turn,
+            invocation_id: ash_protocol::ModelInvocationId::new("call").unwrap(),
+            started_at_unix_ms: 10,
+            completed_at_unix_ms: 20,
+            time_context: None,
+            tool_call_id: None,
+            requested_model: None,
+            resolved_model: None,
+            billing: None,
+            timing: None,
+            outcome: ash_protocol::ModelInvocationOutcome::Completed,
+            usage: Some(usage.clone()),
+            input_estimate: None,
+            reference_cost: ash_protocol::ModelReferenceCostRecord::Unpriced {
+                reason: ash_protocol::ModelReferenceCostReason::MissingRate,
+            },
+        },
+    };
+    store
+        .append_batch(&ThreadEventBatch {
+            history_index: None,
+            history_prefixes: Vec::new(),
+            batch_id: "usage".into(),
+            thread_id: thread.clone(),
+            expected_sequence: 1,
+            catalog: catalog(&session, &thread, 2),
+            events: vec![StoredEvent {
+                event_id: EventId("usage-event".into()),
+                sequence: 2,
+                recorded_at: Timestamp(30),
+                event,
+                ..store.load(&thread).unwrap().remove(0)
+            }],
+        })
+        .unwrap();
+    let read = |store: &SqliteThreadStore, range, kind| {
+        let mut values = Vec::new();
+        store
+            .visit_model_usage(range, kind, &mut |time, usage| {
+                values.push((time, usage.cloned()));
+                Ok(())
+            })
+            .unwrap();
+        values
+    };
+    let expected = vec![(20, Some(usage))];
+    assert_eq!(read(&store, 20..21, Some(SessionKind::Code)), expected);
+    assert!(read(&store, 0..20, None).is_empty());
+    assert!(read(&store, 0..40, Some(SessionKind::Chat)).is_empty());
+    drop(store);
+    rusqlite::Connection::open(&path).unwrap().execute_batch(
+        "DROP TRIGGER thread_usage_append; DROP VIEW thread_usage_source; DROP TABLE thread_usage_events;
+         DELETE FROM ash_schema_migrations WHERE component = 'thread-usage-index';"
+    ).unwrap();
+    let store = SqliteThreadStore::open(path).unwrap();
+    assert_eq!(read(&store, 0..40, None), expected);
+    store.delete_session(&session).unwrap();
+    assert!(read(&store, 0..40, None).is_empty());
+}

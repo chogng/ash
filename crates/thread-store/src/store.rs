@@ -365,6 +365,42 @@ pub trait ThreadStore: agent_graph_store::AgentGraphStore {
     ) -> Result<(), ThreadStoreError> {
         Ok(())
     }
+
+    /// Visits each original invocation once, excluding inherited history prefixes.
+    /// Persistent stores use a time index so the reader never has to load transcripts.
+    fn visit_model_usage(
+        &self,
+        range: std::ops::Range<u64>,
+        kind: Option<ash_protocol::SessionKind>,
+        visit: &mut dyn FnMut(
+            u64,
+            Option<&ash_protocol::ModelUsage>,
+        ) -> Result<(), ThreadStoreError>,
+    ) -> Result<(), ThreadStoreError> {
+        for entry in self.list_catalog()? {
+            if kind.is_some_and(|kind| kind != entry.kind) {
+                continue;
+            }
+            for stored in self.load(&entry.thread.thread_id)? {
+                let (time, usage) = match &stored.event {
+                    ash_protocol::ThreadEvent::ModelInvocationRecorded { record, .. } => {
+                        (record.completed_at_unix_ms, record.usage.as_ref())
+                    }
+                    ash_protocol::ThreadEvent::ModelUsageRecorded { usage, .. } => (
+                        u64::try_from(stored.recorded_at.0)
+                            .map_err(|_| ThreadStoreError::Storage("invalid usage time".into()))?,
+                        usage.as_ref(),
+                    ),
+                    _ => continue,
+                };
+                if range.contains(&time) {
+                    visit(time, usage)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Returns newest shell tool inputs from at most eight Sessions and 64 calls, without
     /// replaying transcripts. Storage filters execution scope and age before loading content.
     fn recent_tool_calls(

@@ -1165,6 +1165,47 @@ suite('sessions browser component', () => {
 		await expect(shortcutRow).not.toContainText('isSessionsWindow');
 	});
 
+	test('Profile token activity shows measured days, switches periods, and fits a narrow window', async function () {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?profileUsage&locale=zh-CN');
+		await page.getByRole('button', { name: '账户', exact: true }).click();
+		await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+		const settings = page.getByRole('region', { name: '设置', exact: true });
+		await sessionsSettingsNavigation(settings).getByRole('button', { name: '个人资料', exact: true }).click();
+		const chart = settings.getByRole('slider', { name: 'Token 活动' });
+		await chart.press('Home');
+		await expect(chart).toHaveAttribute('aria-valuetext', /1月1日.*未报告 Token 用量.*2 次模型调用/);
+		await settings.getByRole('button', { name: '上一年', exact: true }).click();
+		await expect(chart).toHaveAttribute('aria-valuemax', /36[56]/);
+		await settings.locator('.ash-profile-usage').screenshot({ path: info.outputPath('sessions-profile-usage.png'), scale: 'css' });
+		const cells = chart.locator('.ash-profile-cell');
+		const color = (index: number) => cells.nth(index).evaluate(element => getComputedStyle(element).backgroundColor);
+		for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			expect(await color(1)).not.toBe(await color(0));
+		}
+		await cells.nth(1).hover();
+		await expect(chart).toHaveAttribute('aria-valuetext', /1月2日.*15,400 Token.*14 次模型调用/);
+		await chart.press('Home');
+		await chart.press('ArrowDown');
+		await expect(chart).toHaveAttribute('aria-valuenow', '2');
+		await settings.getByRole('button', { name: '每周', exact: true }).click();
+		await expect(chart).toHaveAttribute('aria-valuemax', /5[34]/);
+		await settings.locator('.ash-profile-activity').screenshot({ path: info.outputPath('sessions-profile-weekly.png'), scale: 'css' });
+		await chart.locator('.ash-profile-week').nth(2).hover({ position: { x: 2, y: 2 } });
+		await expect(chart).toHaveAttribute('aria-valuenow', '3');
+		await settings.getByRole('button', { name: '累计总量', exact: true }).click();
+		await settings.locator('.ash-profile-activity').screenshot({ path: info.outputPath('sessions-profile-cumulative.png'), scale: 'css' });
+		await chart.press('Home');
+		await chart.press('ArrowRight');
+		await chart.press('ArrowRight');
+		await expect(chart).toHaveAttribute('aria-valuetext', /27,500 Token.*25 次模型调用/);
+		await page.setViewportSize({ width: 420, height: 700 });
+		await settings.getByRole('button', { name: '每天', exact: true }).click();
+		await expect(chart).toBeVisible();
+		expect(await chart.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+	});
+
 	test('notification settings expose the existing automation preference in Chinese', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?locale=zh-CN');
@@ -1512,7 +1553,7 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
+				['Basics', ['General', 'Profile', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
 				['Assistant', ['Models', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],

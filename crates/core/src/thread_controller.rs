@@ -3284,6 +3284,39 @@ impl ThreadController {
         }
     }
 
+    /// Groups invocations by completion time in half-open client calendar days.
+    pub(crate) fn daily_model_usage(
+        &self,
+        boundaries: &[u64],
+        kind: Option<SessionKind>,
+    ) -> Result<Vec<ash_protocol::ModelUsageSummary>, CoreError> {
+        // Use calendar boundaries supplied by the client, including 23- and 25-hour days.
+        if !(2..=367).contains(&boundaries.len())
+            || boundaries
+                .windows(2)
+                .any(|pair| !(1..=26 * 60 * 60 * 1000).contains(&pair[1].saturating_sub(pair[0])))
+            || boundaries
+                .last()
+                .is_some_and(|end| *end > 8_640_000_000_000_000)
+        {
+            return Err(CoreError::InvalidInput(
+                "invalid usage day boundaries".into(),
+            ));
+        }
+        let mut days = vec![ash_protocol::ModelUsageSummary::default(); boundaries.len() - 1];
+        self.store.visit_model_usage(
+            boundaries[0]..boundaries[days.len()],
+            kind,
+            &mut |time, usage| {
+                let day = &mut days[boundaries.partition_point(|start| *start <= time) - 1];
+                *day = crate::model_usage::checked_record_usage(day, usage)
+                    .ok_or_else(|| ThreadStoreError::Storage("model usage overflow".into()))?;
+                Ok(())
+            },
+        )?;
+        Ok(days)
+    }
+
     /// Reads a bounded catalog page and repairs damaged rows it encounters.
     pub(crate) fn list_sessions_page(
         &self,

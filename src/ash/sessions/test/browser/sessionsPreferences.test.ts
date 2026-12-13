@@ -1888,6 +1888,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('general'));
 		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+		assert.equal(window.document.activeElement, categoryButton('profile'));
+		assert.equal(categoryButton('profile').textContent, '个人资料');
+		window.document.activeElement?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
 		assert.equal(window.document.activeElement, categoryButton('appearance'));
 		await preferences.open({ section: 'memory' });
 		assert.equal(archiveTabs.isConnected, false);

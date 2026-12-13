@@ -242,6 +242,12 @@ pub trait AgentRuntime {
         turn_limit: std::num::NonZeroU32,
     ) -> Result<crate::SessionHistoryView, CoreError>;
     fn list_sessions(&self) -> Result<Vec<ash_protocol::Session>, CoreError>;
+    /// Groups recorded usage by the requesting client's calendar dates.
+    fn daily_model_usage(
+        &self,
+        boundaries: &[u64],
+        kind: Option<ash_protocol::SessionKind>,
+    ) -> Result<Vec<ash_protocol::ModelUsageSummary>, CoreError>;
     fn list_sessions_page(
         &self,
         query: &ash_thread_store::SessionCatalogQuery,

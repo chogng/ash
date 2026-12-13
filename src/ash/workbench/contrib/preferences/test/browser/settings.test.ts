@@ -2122,6 +2122,7 @@ test('settingsLayout is the single projection from registered settings to catego
 		SettingsCategories.map(category => category.id),
 		[
 			'appearance',
+			'profile',
 			'layout',
 			'screenshot',
 			'debugging',
@@ -3556,7 +3557,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(applicationGroup.closest('.ash-tree-row')?.getAttribute('aria-expanded'), 'true');
 	assert.deepEqual(
 		[...root.querySelectorAll<HTMLElement>('[data-settings-category-id]')].map(element => element.dataset.settingsCategoryId),
-		['appearance', 'layout', 'screenshot', 'debugging', 'settings-editor', 'startup', 'browser', 'display-language', 'updates', 'network', 'interaction'],
+		['appearance', 'profile', 'layout', 'screenshot', 'debugging', 'settings-editor', 'startup', 'browser', 'display-language', 'updates', 'network', 'interaction'],
 	);
 	for (const categoryId of ['display-language', 'updates', 'network', 'interaction']) {
 		assert.equal(root.querySelector(`[data-settings-category-id="${categoryId}"]`)?.closest('.ash-tree-row')?.getAttribute('aria-level'), '2');
@@ -3586,6 +3587,9 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(agentsGroup.closest('.ash-tree-row')?.getAttribute('aria-expanded'), 'false');
 	assert.equal(root.querySelector('[data-settings-category-id="models"]'), null);
 	const settingsPane = root.querySelector('.ash-settings-editor');
+	await openManagement('profile');
+	assert.equal(root.querySelector('.ash-settings-page h3')?.textContent, 'Profile');
+	assert.ok(root.querySelector('[data-settings-tree-item-id="profile.usage"]'));
 	await openManagement('chat-usage');
 	assert.equal(root.querySelector('.ash-settings-editor'), settingsPane);
 	assert.match(root.querySelector('.ash-settings-content-tree [data-settings-item-id="chat.usage"]')?.textContent ?? '', /Open a chat/u);

@@ -1216,3 +1216,46 @@ test.describe('Manage menu', () => {
 		expect(tooltipBounds!.y).toBeGreaterThanOrEqual(buttonBounds!.y + buttonBounds!.height);
 	});
 });
+
+test.describe('Profile usage', () => {
+	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
+
+	test('Profile usage loads from App Server in the IDE and Agent Window', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ workbench, target }) => {
+		const chinese = target.kind === 'electron';
+		const name = chinese ? '个人资料' : 'Profile';
+		await workbench.settingsEditor.openUserSettingsUI();
+		const ide = workbench.settingsEditor.element;
+		await workbench.settingsEditor.selectGroup('workbench');
+		await workbench.settingsEditor.selectCategory('profile');
+		await expect(ide.getByRole('heading', { name, exact: true })).toBeVisible();
+		await expect(ide.getByRole('slider')).toBeVisible();
+		await ide.getByRole('searchbox').fill('@id:profile.usage');
+		await expect(ide.locator('[data-settings-tree-item-id="profile.usage"]')).toHaveCount(1);
+		await ide.locator('.ash-modal-editor-close').click();
+		const page = await workbench.openAgentsWindow(target.kind);
+		await page.locator('.ash-sessions-activity-bottom button').last().click();
+		await page.getByRole('menuitem', { name: chinese ? '设置' : 'Settings', exact: true }).click();
+		const settings = page.getByRole('region', { name: chinese ? '设置' : 'Settings', exact: true });
+		const navigation = sessionsSettingsNavigation(settings);
+		const profile = navigation.getByRole('button', { name, exact: true });
+		await profile.click();
+		const chart = settings.getByRole('slider', { name: chinese ? 'Token 活动' : 'Token activity' });
+		await expect(chart).toBeVisible();
+		await expect(chart).toHaveCSS('display', 'grid');
+		await expect(chart.locator('.ash-profile-cell')).toHaveCount(new Date(new Date().getFullYear(), 1, 29).getMonth() === 1 ? 366 : 365);
+		await chart.press('Home');
+		await chart.press('ArrowRight');
+		await expect(chart).toHaveAttribute('aria-valuenow', String(Math.min(8, Number(await chart.getAttribute('aria-valuemax')))));
+		await expect(chart).toBeFocused();
+		await settings.getByRole('button', { name: chinese ? '每周' : 'Weekly', exact: true }).click();
+		await expect(chart).toHaveClass(/weekly/);
+		await settings.getByRole('button', { name: chinese ? '累计总量' : 'Cumulative', exact: true }).click();
+		await expect(chart.locator('polyline')).toBeAttached();
+		await settings.getByRole('button', { name: chinese ? '上一年' : 'Previous year' }).click();
+		await expect(chart).toHaveAttribute('aria-valuemax', /36[56]/);
+		await navigation.getByRole('button', { name: chinese ? '通用' : 'General', exact: true }).click();
+		await expect(chart).toBeHidden();
+		await profile.click();
+		await expect(chart).toBeVisible();
+	});
+});

@@ -1204,3 +1204,15 @@ test('Turn adapters retain the owning composer literal command interpretation ac
 	await service.start({ commandId: 'literal', sessionId: 'session', threadId: 'thread', expectedSequence: 0, commandInterpretation: 'literal', input: [{ type: 'text', text: '/init' }] });
 	assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ method: 'session/request', params: { commandId: 'literal', sessionId: 'session', request: { type: 'startTurn', commandInterpretation: 'literal', threadId: 'thread', expectedSequence: 0, input: [{ type: 'text', text: '/init' }] } } }]);
 });
+
+test('Session usage requests calendar boundaries and rejects incomplete day windows', async () => {
+	const requests: unknown[] = [];
+	const connection = {
+		request: async (method: { method: string; }, params: unknown) => {
+			requests.push([method.method, params]);
+			return { days: [] };
+		},
+	} as unknown as AppServerProtocolClient;
+	await assert.rejects(createAppServerAgentSessionService(connection).readDailyUsage([0, 86_400_000]), /day count/);
+	assert.deepEqual(requests, [['session/usage', { dayBoundariesUnixMs: [0, 86_400_000] }]]);
+});

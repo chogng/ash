@@ -481,6 +481,27 @@ test('shared peer-chat creation and process-log export use the remote Session ow
 	assert.deepEqual(calls, [{ sessionId: 'same', commandId: 'create', title: 'Peer' }, { params: { sessionId: 'same' }, signal: controller.signal }]);
 });
 
+test('Profile reads only the selected host and discards usage after its removal', async () => {
+	using context = fixture();
+	Object.assign(context.management, { active: { session: { providerId: 'remote' } } });
+	const boundaries = [0, 86_400_000];
+	const tokens = { reported: 0, complete: true };
+	const days = [{
+		modelInvocations: 0, inputTokens: tokens, outputTokens: tokens,
+		cachedInputTokens: tokens, cacheWriteInputTokens: tokens, reasoningTokens: tokens,
+	}];
+	context.primaryHost.session.readDailyUsage = async () => assert.fail('unexpected primary usage query');
+	context.remoteHost.session.readDailyUsage = async dates => {
+		assert.deepEqual(dates, boundaries);
+		return days;
+	};
+	using sessions = new SessionsAgentSessionService(context.scopes);
+	assert.deepEqual(await sessions.readDailyUsage(boundaries), days);
+	const pending = sessions.readDailyUsage(boundaries);
+	context.registration.dispose();
+	await assert.rejects(pending, isCancellationError);
+});
+
 test('Agent definition settings query the selected provider and retire its late catalog', async () => {
 	using context = fixture();
 	Object.assign(context.management, { activeUntitledSession: { providerId: 'remote' } });
