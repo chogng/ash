@@ -22,7 +22,7 @@ use super::lock::Artifact;
 use super::lock::Dependency;
 use crate::ExtensionsClientError;
 
-const MAX_ARCHIVE: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_ARCHIVE: usize = 64 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 256 * 1024 * 1024;
 pub(super) const BUNDLE_DIR: &str = "mcp-dependencies";
 
@@ -53,7 +53,7 @@ fn compatible_wheel(wheel: &str, version: &semver::Version) -> bool {
     })
 }
 
-fn target() -> String {
+pub(crate) fn target() -> String {
     let platform = if cfg!(windows) {
         "pc-windows-msvc"
     } else if cfg!(target_os = "macos") {
@@ -118,6 +118,39 @@ pub(super) fn install(
         result.map_err(|_| ExtensionsClientError::package_untrusted())?;
     }
     Ok(())
+}
+
+pub(crate) fn archive_digest(name: &str) -> bool {
+    name.len() == 64
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+pub(crate) fn cached(root: &Path, digest: &str) -> bool {
+    archive_digest(digest)
+        && fs::symlink_metadata(root).is_ok_and(|m| m.is_dir())
+        && read_verified(&root.join(digest), digest).is_ok()
+}
+
+/// Only regular hash-named files in the dedicated cache are owned by the manager.
+/// A failed removal is retried on the next change or restart.
+pub(crate) fn prune(root: &Path, retained: &std::collections::BTreeSet<&str>) {
+    if !fs::symlink_metadata(root).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(digest) = name.to_str().filter(|name| archive_digest(name)) else {
+            continue;
+        };
+        if !retained.contains(digest) && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn read_verified(path: &Path, digest: &str) -> Result<Vec<u8>, ExtensionsClientError> {

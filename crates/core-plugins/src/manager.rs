@@ -4,6 +4,7 @@ use crate::ExtensionSourcesSnapshot;
 use crate::sources::source_provider;
 use ash_utils_plugins::ExtensionSourceId;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -132,6 +133,11 @@ struct UpdateCheckState {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct InstallationRecord {
+    #[serde(default)]
+    payload_bytes: Option<u64>,
+    // Rebuild from the verified locks on startup, including for pre-existing installations.
+    #[serde(skip)]
+    cache_keys: Option<BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<crate::PackageSummary>,
     pub installation_id: String,
@@ -248,6 +254,7 @@ impl LocalCapabilitySource {
 
 #[derive(Default)]
 struct RuntimeState {
+    preparing: usize,
     environments: BTreeMap<String, Arc<Environment>>,
     durable: DurableState,
     update_check: UpdateCheckState,
@@ -258,6 +265,33 @@ struct RuntimeState {
 
 struct LeaseRecord {
     lease: CapabilityLease,
+}
+
+// Preparing a package may populate the cache before it commits. Do not collect any
+// entries until all concurrent attempts have either committed or rolled back.
+struct Preparing<'a>(&'a ExtensionPackageManager);
+
+impl Drop for Preparing<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.runtime.lock() {
+            state.preparing -= 1;
+            if state.preparing == 0 {
+                prune_cache(&self.0.store, &state.durable);
+            }
+        }
+    }
+}
+
+fn prune_cache(store: &Store, durable: &DurableState) {
+    let mut retained = BTreeSet::new();
+    for record in durable.installations.values() {
+        // A missing or damaged lock must not cost another offline installation its cache.
+        let Some(keys) = &record.cache_keys else {
+            return;
+        };
+        retained.extend(keys.iter().map(String::as_str));
+    }
+    crate::mcp_runtime::prune(&store.runtime_root(), &retained);
 }
 
 enum InstallationOperation<'a> {
@@ -489,15 +523,35 @@ impl ExtensionPackageManager {
         }
         durable.installations = installations;
         for installation in durable.installations.values_mut() {
+            if installation.payload_bytes.is_none() {
+                installation.payload_bytes = store
+                    .verified_package_root(&installation.package)
+                    .ok()
+                    .and_then(|path| crate::mcp_runtime::directory_bytes(&path));
+            }
+            let mut keys = Some(BTreeSet::new());
             for capability in &mut installation.capabilities {
+                if capability.descriptor.kind == CapabilityKind::Mcp {
+                    match activation::descriptor(&store, &installation.package, capability) {
+                        Ok((_, Some(lock))) => {
+                            if let Some(keys) = &mut keys {
+                                keys.extend(lock.cache_keys());
+                            }
+                        }
+                        Ok((_, None)) => {}
+                        Err(_) => keys = None,
+                    }
+                }
                 capability.descriptor.reference = capability_reference(
                     &installation.installation_id,
                     capability.descriptor.kind,
                     &capability.descriptor.id,
                 );
             }
+            installation.cache_keys = keys;
         }
         store.write_state(&durable)?;
+        prune_cache(&store, &durable);
         let session_nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| ExtensionsClientError::storage())?
@@ -509,6 +563,7 @@ impl ExtensionPackageManager {
             providers: Mutex::new(providers),
             store,
             runtime: Mutex::new(RuntimeState {
+                preparing: 0,
                 environments: BTreeMap::new(),
                 durable,
                 update_check: UpdateCheckState::default(),
@@ -879,6 +934,8 @@ impl ExtensionPackageManager {
             })
             .collect::<Vec<_>>();
         let mut installation = InstallationRecord {
+            payload_bytes: Some(downloaded.expected_size_bytes()),
+            cache_keys: Some(BTreeSet::new()),
             // Bind the display metadata to the same source-qualified identity as the payload.
             summary: downloaded.summary().map(|summary| crate::PackageSummary {
                 id: artifact.package.id.clone(),
@@ -897,12 +954,18 @@ impl ExtensionPackageManager {
             let (descriptor, lock) =
                 activation::descriptor(&self.store, &installation.package, capability)?;
             if let Some(lock) = lock {
+                installation
+                    .cache_keys
+                    .get_or_insert_default()
+                    .extend(lock.cache_keys());
                 let interpreter = lock.interpreter(&self.interpreters)?;
                 locks.push((descriptor.reference.id.clone(), lock, interpreter));
             }
             capability.descriptor = descriptor;
         }
         // Prepare outside the state lock. Any failure leaves the previous version active.
+        self.lock_runtime()?.preparing += 1;
+        let _preparing = Preparing(self);
         let mut environments = BTreeMap::new();
         for (id, lock, interpreter) in locks {
             let package = self.store.verified_package_root(&installation.package)?;
@@ -981,7 +1044,7 @@ impl ExtensionPackageManager {
         runtime.durable = durable;
         runtime.environments.extend(environments);
         publish_change(&mut runtime)?;
-        Ok(installation.public())
+        Ok(installation.public(&runtime))
     }
 
     fn update_installation(
@@ -1191,7 +1254,9 @@ impl ExtensionPackageService for ExtensionPackageManager {
         {
             return Ok(release.details());
         }
-        self.source_providers()?.get(request)
+        let root = self.store.runtime_root();
+        self.source_providers()?
+            .get(request, &|digest| crate::mcp_runtime::cached(&root, digest))
     }
 
     fn download(
@@ -1260,6 +1325,9 @@ impl ExtensionPackageService for ExtensionPackageManager {
         }
         self.store.write_state(&durable)?;
         runtime.durable = durable;
+        if runtime.preparing == 0 {
+            prune_cache(&self.store, &runtime.durable);
+        }
         publish_change(&mut runtime)
     }
 
@@ -1272,7 +1340,7 @@ impl ExtensionPackageService for ExtensionPackageManager {
             .durable
             .installations
             .values()
-            .map(InstallationRecord::public)
+            .map(|record| record.public(&runtime))
             .collect())
     }
 
@@ -1321,6 +1389,9 @@ impl ExtensionPackageService for ExtensionPackageManager {
             durable.installations.remove(installation_id);
             self.store.write_state(&durable)?;
             runtime.durable = durable;
+            if runtime.preparing == 0 {
+                prune_cache(&self.store, &runtime.durable);
+            }
             publish_change(&mut runtime)?;
         }
         runtime.leases.remove(&request.lease_id);
@@ -1353,8 +1424,15 @@ impl ExtensionPackageService for ExtensionPackageManager {
 }
 
 impl InstallationRecord {
-    fn public(&self) -> InstalledPackage {
+    fn public(&self, runtime: &RuntimeState) -> InstalledPackage {
+        let installed_size_bytes = self.payload_bytes.and_then(|payload| {
+            self.capabilities
+                .iter()
+                .filter_map(|c| runtime.environments.get(&c.descriptor.reference.id))
+                .try_fold(payload, |total, env| total.checked_add(env.size_bytes?))
+        });
         InstalledPackage {
+            installed_size_bytes,
             summary: self.summary.clone(),
             installation_id: self.installation_id.clone(),
             package: self.package.clone(),

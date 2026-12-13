@@ -511,7 +511,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		] as const) {
 			catalog.skills.push({
 				...catalog.skills[0]!, id: { source, name }, sourceKind, description: source, enabled: false,
-				package: { id, loadRelease: async () => ({ developer: { name: 'Ash', verified: id === 'ash.github@ash' }, version: '1.0.0', archiveSizeBytes: 512 }) },
+				package: { id, loadRelease: async () => ({ developer: { name: 'Ash', verified: id === 'ash.github@ash' }, version: '1.0.0', installedSizeBytes: 512 }) },
 			});
 		}
 	}
@@ -709,7 +709,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (new URL(location.href).searchParams.has('installFails')) throw new Error('Synthetic installation failure');
 				if (installed.some(item => item.package.id === packageId)) throw new Error('Duplicate installation');
 				const result = {
-					installationId: `installed:${packageId}`, package: { id: packageId, version: version!, digest: 'a'.repeat(64) }, state: 'installed' as const,
+					installedSizeBytes: 25165824, installationId: `installed:${packageId}`, package: { id: packageId, version: version!, digest: 'a'.repeat(64) }, state: 'installed' as const,
 					capabilities: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
 				};
 				installed.push(result);
@@ -737,7 +737,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (!summary) throw new Error('Release unavailable');
 				return { ...summary,
 					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false }, archiveSizeBytes: 2048 }),
-					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', archiveSizeBytes: 35077, uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
+					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', archiveSizeBytes: 35077, downloadSizeBytes: 12058624, uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
 					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
 					capabilities: upgradeDocs && packageId === 'ash.docs@ash' ? docsCapabilities : [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},

@@ -130,19 +130,36 @@ impl ExtensionSource for ExtensionsRemoteClient {
     }
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+        self.get_with_cache(request, &|_| false)
+    }
+
+    fn get_with_cache(
+        &self,
+        request: GetPackageRequest,
+        cached: &dyn Fn(&str) -> bool,
+    ) -> Result<PackageDetails, ExtensionsClientError> {
         let package_id = package_id(&request.package_id)?;
         let mode = if request.force_refresh {
             CatalogRead::Refresh
         } else {
             CatalogRead::PreferCache
         };
-        self.with_catalog(mode, |catalog| {
-            let mut details = catalog
-                .resolve(&package_id, request.version.as_deref())?
-                .details(self.source.config());
-            details.package.id = plugin_name(&details.package.id);
-            Ok(details)
-        })
+        let release = self.with_catalog(mode, |catalog| {
+            catalog.resolve(&package_id, request.version.as_deref())
+        })?;
+        // Hashing cached archives must not block unrelated catalog reads.
+        let mut details = release.details(self.source.config());
+        details.package.id = plugin_name(&details.package.id);
+        details.download_size_bytes = if details
+            .capabilities
+            .iter()
+            .any(|c| c.kind == crate::CapabilityKind::Mcp)
+        {
+            release.target.download_size(cached)
+        } else {
+            details.archive_size_bytes
+        };
+        Ok(details)
     }
 
     fn download(

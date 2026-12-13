@@ -886,6 +886,7 @@ impl ExtensionSource for FakeRegistry {
             developer: None,
             updated_at: None,
             archive_size_bytes: None,
+            download_size_bytes: None,
             ui_targets: None,
             package: payload.package.clone(),
             package_type: "skill".into(),
@@ -979,6 +980,92 @@ fn managed_mcp_update_is_atomic_and_runtime_lives_until_the_last_user() {
     assert!(!private.exists());
 }
 
+fn shared_dependency() -> (String, Vec<u8>) {
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    let body = br#"{"name":"shared","version":"1.0.0"}"#;
+    let mut header = tar::Header::new_gnu();
+    header.set_size(body.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    tar.append_data(&mut header, "package/package.json", &body[..])
+        .unwrap();
+    let bytes = tar.into_inner().unwrap().finish().unwrap();
+    (format!("{:x}", Sha256::digest(&bytes)), bytes)
+}
+
+#[test]
+fn shared_mcp_cache_survives_restart_and_last_lease_then_is_collected() {
+    let root = tempfile::tempdir().unwrap();
+    let open = || {
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(StdioRegistry)))
+            .unwrap()
+            .with_mcp_interpreters(|_| {
+                Some(crate::McpInterpreter {
+                    path: std::env::current_exe().unwrap(),
+                    version: "24.0.0".into(),
+                    lease: Box::new(()),
+                })
+            })
+    };
+    let manager = open();
+    let (hash, bytes) = shared_dependency();
+    let cache = root.path().join("mcp-runtimes");
+    fs::create_dir_all(&cache).unwrap();
+    let archive = cache.join(hash);
+    fs::write(&archive, bytes).unwrap();
+    fs::write(cache.join("unrelated"), b"leave me").unwrap();
+    let install = |name: &str| {
+        manager
+            .install(InstallPackageRequest {
+                package_id: format!("{name}@test"),
+                version: Some("3.0.0".into()),
+            })
+            .unwrap()
+    };
+    let first = install("word");
+    let second = install("slides");
+    assert!(
+        first.installed_size_bytes.unwrap()
+            > 2 * StdioPayload::shared("word").expected_size_bytes()
+    );
+    drop(manager);
+    let manager = open();
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: first.installation_id,
+            mode: UninstallMode::IfUnused,
+        })
+        .unwrap();
+    assert!(archive.is_file());
+    let source = manager
+        .local_capability_sources(CapabilityKind::Mcp)
+        .unwrap()
+        .remove(0);
+    let launch = manager.mcp_launch(&source).unwrap();
+    let lease = manager
+        .acquire_capability(AcquireCapabilityRequest {
+            capability: second.capabilities[0].reference.clone(),
+        })
+        .unwrap()
+        .lease;
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: second.installation_id,
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    assert!(archive.is_file());
+    manager
+        .release_capability(ReleaseCapabilityRequest { lease_id: lease.id })
+        .unwrap();
+    assert!(!archive.exists());
+    assert!(cache.join("unrelated").exists());
+    assert!(launch.package_root().exists());
+}
+
 struct StdioRegistry;
 
 impl ExtensionSource for StdioRegistry {
@@ -1000,6 +1087,9 @@ impl ExtensionSource for StdioRegistry {
         &self,
         request: DownloadPackageRequest,
     ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
+        if request.version.as_deref() == Some("3.0.0") {
+            return Ok(Box::new(StdioPayload::shared(&request.package_id)));
+        }
         Ok(Box::new(StdioPayload::new(
             request.version.as_deref() == Some("2.0.0"),
         )))
@@ -1007,13 +1097,30 @@ impl ExtensionSource for StdioRegistry {
 }
 
 struct StdioPayload {
-    definition: &'static [u8],
+    definition: Vec<u8>,
     script: &'static str,
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
 }
 
 impl StdioPayload {
+    fn shared(name: &str) -> Self {
+        let mut payload = Self::new(true);
+        let mut definition: serde_json::Value =
+            serde_json::from_slice(&payload.definition).unwrap();
+        definition["runtime"]["dependencies"] = serde_json::json!([{
+            "name":"shared","version":"1.0.0","artifacts":[{"target":"any","sha256":shared_dependency().0}]
+        }]);
+        payload.definition = serde_json::to_vec(&definition).unwrap();
+        payload.package.id = name.to_owned();
+        payload.package.version = "3.0.0".to_owned();
+        payload.package.digest = package_digest_files(&[
+            ("mcp/package.json", &payload.definition),
+            (payload.script, MCP_EXECUTABLE),
+        ]);
+        payload
+    }
+
     fn new(managed: bool) -> Self {
         let (definition, script, version): (&[u8], _, _) = if managed {
             (br#"{"schemaVersion":1,"transport":"stdio","command":"server/demo.mjs","runtime":{"type":"node","version":">=20","dependencies":[]}}"#, "server/demo.mjs", "2.0.0")
@@ -1021,7 +1128,7 @@ impl StdioPayload {
             (MCP_DEFINITION, "server/demo", "1.0.0")
         };
         Self {
-            definition,
+            definition: definition.to_vec(),
             script,
             package: PackageRef {
                 id: "demo-mcp".into(),
@@ -1062,7 +1169,7 @@ impl ExtensionPackagePayload for StdioPayload {
     fn copy_to(&self, destination: &Path) -> Result<(), ExtensionsClientError> {
         fs::create_dir(destination.join("mcp")).map_err(|_| ExtensionsClientError::storage())?;
         fs::create_dir(destination.join("server")).map_err(|_| ExtensionsClientError::storage())?;
-        fs::write(destination.join("mcp/package.json"), self.definition)
+        fs::write(destination.join("mcp/package.json"), &self.definition)
             .map_err(|_| ExtensionsClientError::storage())?;
         fs::write(destination.join(self.script), MCP_EXECUTABLE)
             .map_err(|_| ExtensionsClientError::storage())

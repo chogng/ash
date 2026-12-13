@@ -537,6 +537,7 @@ impl ExtensionSource for LanguageRegistry {
             developer: None,
             updated_at: None,
             archive_size_bytes: None,
+            download_size_bytes: None,
             ui_targets: None,
             package: payload.package,
             package_type: "language".into(),

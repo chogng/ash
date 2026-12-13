@@ -200,6 +200,10 @@ pub struct ExtensionsPackageDetailsDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub archive_size_bytes: Option<u64>,
+    /// ZIP plus platform dependencies missing from the verified cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub download_size_bytes: Option<u64>,
     pub package: ExtensionsPackageRefDto,
     pub package_type: String,
     pub display_name: String,
@@ -317,6 +321,10 @@ pub enum ExtensionsInstallationStateDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsInstalledPackageDto {
+    /// Materialized payload and private MCP files, excluding shared caches and interpreters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub installed_size_bytes: Option<u64>,
     /// Official replacement when the publisher changed the package identifier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

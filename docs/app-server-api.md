@@ -577,7 +577,9 @@ Plugin request 是 config intent；legacy Plugin lifecycle authority 是另一�
 
 `extensions/search` 和 `extensions/get` 查询远程目录，在后台处理且不持有本地状态的全局许可；慢目录请求不阻塞配置读取、保存或 Session 操作。客户端打开 Extensions 后即可结束导航命令，目录加载与错误由 Extensions 页面显示。
 
-`extensions/get` 对有签名 ZIP 目标的版本返回可选字段 `archiveSizeBytes`，取自该版本的 TUF 目标长度。详情页据此显示包大小，不计解压后的空间或另行下载的运行时和依赖。缺少该字段时隐藏包大小。
+`extensions/get` 的 `archiveSizeBytes` 是签名 ZIP 的长度。未安装时，详情页优先显示 `downloadSizeBytes`（下载大小），即 ZIP 加上当前平台缺少的托管 MCP 依赖。客户端按 SHA-256 去重并验证缓存。旧市场未提供 MCP 下载清单、平台不匹配或待下载文件大小未知时，回退显示包大小。已打包的依赖不重复计费。数字不含宿主解释器或工具自行下载的内容。
+
+`extensions/install`、`extensions/update` 及 `extensions/listInstalled` 可返回 `installedSizeBytes`（安装大小）。它统计解包文件和当前已创建的私有 MCP 环境在创建时的文件字节数，排除共享缓存和宿主工具。重启后按需重建的环境在创建后计入。安装大小不代表卸载可释放的空间。已安装且大小未知时隐藏该行。升级、卸载和延迟移除完成后，管理器只清理没有安装记录引用的依赖归档，安装准备期间暂停清理。
 
 同一 profile 的 App Server daemon 是 Extensions mutation 的 single writer。成功的
 install/update/uninstall 在 consumer reconcile 后推进共享 generation，并向该 profile 的全部

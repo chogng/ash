@@ -106,6 +106,7 @@ impl ExtensionSource for WebRegistry {
             developer: None,
             updated_at: None,
             archive_size_bytes: None,
+            download_size_bytes: None,
             ui_targets: None,
             package: WebPackage::new(self.0).package,
             package_type: "editorExtension".into(),

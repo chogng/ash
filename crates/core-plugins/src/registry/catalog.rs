@@ -535,6 +535,7 @@ impl CatalogManifest {
         PackageDetails {
             developer,
             archive_size_bytes: None,
+            download_size_bytes: None,
             updated_at: listing.and_then(|listing| listing.updated_at.clone()),
             package,
             package_type: self.package_type.as_str().to_owned(),

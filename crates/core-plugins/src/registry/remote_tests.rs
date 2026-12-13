@@ -166,9 +166,9 @@ fn signed_listing_requires_distinct_bounded_copy_for_each_language() {
     assert!(super::package_listing(&value).is_none());
 }
 
-#[test]
-fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
-    let selected = super::RemotePackageTarget {
+fn sample_target() -> super::RemotePackageTarget {
+    super::RemotePackageTarget {
+        mcp_downloads: None,
         icon: None,
         download: Default::default(),
         name: tough::TargetName::new("packages/acme/demo/1.0.0.zip").unwrap(),
@@ -180,7 +180,40 @@ fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
         signed_length: 240,
         archive_sha256: [42; 32],
         stats: super::PackageFileStats::for_archive(1, 32).unwrap(),
-    };
+    }
+}
+
+#[test]
+fn download_counts_only_missing_verified_platform_archives_once() {
+    let mut selected = sample_target();
+    let root = tempfile::tempdir().unwrap();
+    let cached = |digest: &str| crate::mcp_runtime::cached(root.path(), digest);
+    assert_eq!(selected.download_size(&cached), None);
+    let hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(b"shared"));
+    let options = serde_json::json!([
+        {"target":"different-host","sha256":"a".repeat(64),"sizeBytes":99},
+        {"target":crate::mcp_runtime::target(),"sha256":hash,"sizeBytes":6}
+    ]);
+    selected.mcp_downloads = Some(
+        serde_json::from_value(serde_json::json!([
+            options, options, [{"target":"any","sha256":"b".repeat(64),"sizeBytes":4}]
+        ]))
+        .unwrap(),
+    );
+    assert_eq!(selected.download_size(&cached), Some(250));
+    std::fs::write(root.path().join(&hash), b"broken").unwrap();
+    assert_eq!(selected.download_size(&cached), Some(250));
+    std::fs::write(root.path().join(&hash), b"shared").unwrap();
+    assert_eq!(selected.download_size(&cached), Some(244));
+    selected.mcp_downloads.as_mut().unwrap()[2][0].size_bytes = None;
+    assert_eq!(selected.download_size(&cached), None);
+    selected.mcp_downloads = Some(vec![]);
+    assert_eq!(selected.download_size(&cached), Some(240));
+}
+
+#[test]
+fn refresh_must_preserve_the_exact_selected_bundle_even_at_the_same_version() {
+    let selected = sample_target();
     let mut refreshed = selected.clone();
     assert!(refreshed.same_bundle(&selected));
     refreshed.archive_sha256[0] ^= 1;

@@ -113,6 +113,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
     );
     assert_eq!(details["result"]["updatedAt"], "2026-12-12");
     assert_eq!(details["result"]["archiveSizeBytes"], 35_077);
+    assert_eq!(details["result"]["downloadSizeBytes"], 45_077);
     assert_eq!(
         details["result"]["localizedOverviews"]["en"],
         "Find examples in the documentation."
@@ -130,6 +131,7 @@ fn app_server_exposes_only_the_manager_business_contract() {
         json!({"packageId": "extensions/github", "version": "1.1.0"}),
     );
     assert_eq!(installed["result"]["installationId"], "ins_opaque");
+    assert_eq!(installed["result"]["installedSizeBytes"], 98_765);
     assert_eq!(installed["result"]["capabilities"][0]["kind"], "skill");
     assert!(installed.to_string().find("path").is_none());
 
@@ -298,6 +300,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
             developer: Some(ash_core_plugins::PackageDeveloper { name: "Example".into(), verified: false }),
             updated_at: Some("2026-12-12".into()),
             archive_size_bytes: Some(35_077),
+            download_size_bytes: Some(45_077),
             localized_overviews: Some(std::collections::BTreeMap::from([(
                 "en".into(),
                 "Find examples in the documentation.".into(),
@@ -336,6 +339,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         _: ash_core_plugins::InstallPackageRequest,
     ) -> Result<ash_core_plugins::InstalledPackage, ash_core_plugins::ExtensionsClientError> {
         Ok(ash_core_plugins::InstalledPackage {
+            installed_size_bytes: Some(98_765),
             summary: None,
             installation_id: "ins_opaque".to_owned(),
             package: ash_core_plugins::PackageRef {
@@ -377,6 +381,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
     ) -> Result<Vec<ash_core_plugins::InstalledPackage>, ash_core_plugins::ExtensionsClientError>
     {
         Ok(vec![ash_core_plugins::InstalledPackage {
+            installed_size_bytes: Some(98_765),
             summary: None,
             installation_id: "ins_opaque".to_owned(),
             package: ash_core_plugins::PackageRef {

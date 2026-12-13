@@ -81,6 +81,15 @@ pub trait ExtensionSource: Send + Sync {
 
     fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError>;
 
+    /// Providers with signed archive metadata can account for the profile's verified cache.
+    fn get_with_cache(
+        &self,
+        request: GetPackageRequest,
+        _cached: &dyn Fn(&str) -> bool,
+    ) -> Result<PackageDetails, ExtensionsClientError> {
+        self.get(request)
+    }
+
     fn download(
         &self,
         request: DownloadPackageRequest,
@@ -228,14 +237,18 @@ impl ExtensionSources {
     pub(crate) fn get(
         &self,
         request: GetPackageRequest,
+        cached: &dyn Fn(&str) -> bool,
     ) -> Result<PackageDetails, ExtensionsClientError> {
         let (id, provider) = self.route(&request.package_id)?;
         validate_version(request.version.as_deref())?;
-        let mut details = provider.get(GetPackageRequest {
-            force_refresh: request.force_refresh,
-            package_id: id.plugin_name().to_owned(),
-            version: request.version.clone(),
-        })?;
+        let mut details = provider.get_with_cache(
+            GetPackageRequest {
+                force_refresh: request.force_refresh,
+                package_id: id.plugin_name().to_owned(),
+                version: request.version.clone(),
+            },
+            cached,
+        )?;
         validate_resolved(&id, request.version.as_deref(), &details.package)?;
         details.package.id = id.to_string();
         Ok(details)

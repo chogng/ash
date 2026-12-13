@@ -81,7 +81,7 @@ test('Managed skills read developer verification only from their own active pack
 				case 'extensions/listInstalled': return {
 					packages: [
 						{ state: 'installed', package: { ...pkg, id: 'ash.docs@other' }, capabilities: [{ kind: 'skill', id: 'review' }] },
-						{ state: 'installed', package: pkg, capabilities: [{ kind: 'skill', id: 'review' }] },
+						{ state: 'installed', package: pkg, installedSizeBytes: 7654, capabilities: [{ kind: 'skill', id: 'review' }] },
 					]
 				};
 				case 'extensions/get':
@@ -102,12 +102,12 @@ test('Managed skills read developer verification only from their own active pack
 	assert.deepEqual(calls, ['config/read', 'skills/list']);
 	assert.deepEqual(catalog.skills.map(entry => entry.package?.id), [id, 'team/docs', undefined, undefined, undefined]);
 	const [marketplace, local] = catalog.skills;
-	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12', archiveSizeBytes: 2048 });
+	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12', installedSizeBytes: 7654 });
 	assert.deepEqual(await local.package?.loadRelease(), { developer: { name: 'Ash', verified: false }, version: '0.9.0', updatedAt: undefined });
 	digest = 'replacement';
-	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version });
+	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version, installedSizeBytes: 7654 });
 	online = false;
-	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version });
+	assert.deepEqual(await marketplace.package?.loadRelease(), { version: pkg.version, installedSizeBytes: 7654 });
 	generation++;
 	const count = calls.length;
 	assert.equal(await marketplace.package?.loadRelease(), undefined);

@@ -192,10 +192,10 @@ function skillPackage(connection: AppServerProtocolClient, { id: { source, name 
 			const { version, digest } = installed.package;
 			const listing = await extensions.get({ packageId: id, version }).catch(() => undefined);
 			if (connection.generation !== generation) { return undefined; }
-			if (!listing || listing.package.id !== id || listing.package.version !== version || listing.package.digest !== digest) { return { version }; }
+			const local = { version, installedSizeBytes: installed.installedSizeBytes };
+			if (!listing || listing.package.id !== id || listing.package.version !== version || listing.package.digest !== digest) { return local; }
 			return {
-				developer: listing.developer, version, updatedAt: listing.updatedAt,
-				archiveSizeBytes: listing.archiveSizeBytes,
+				...local, developer: listing.developer, updatedAt: listing.updatedAt,
 				...(listing.source === 'offline' && { offline: true }),
 			};
 		},

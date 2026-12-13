@@ -128,6 +128,9 @@ pub struct PackageDetails {
     /// Signed ZIP length, excluding separately provisioned runtimes and dependencies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_size_bytes: Option<u64>,
+    /// ZIP plus platform dependencies missing from the verified cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_size_bytes: Option<u64>,
     pub package: PackageRef,
     pub package_type: String,
     pub display_name: String,
@@ -233,6 +236,9 @@ pub enum InstallationState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InstalledPackage {
+    /// Materialized payload and private MCP files, excluding shared caches and interpreters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_size_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<PackageSummary>,
     pub installation_id: String,

@@ -565,8 +565,11 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		if (this.standalone) { row(identity, localize({ bundle: 'ash.extensions', key: 'detailLicense' }, 'License'), facts?.license); }
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailUpdateDate' }, 'Last updated'), facts?.updated);
-		if (facts?.archiveSizeBytes !== undefined) {
-			row(identity, localize({ bundle: 'ash.extensions', key: 'detailPackageSize' }, 'Package size'), ByteSize.formatSize(facts.archiveSizeBytes));
+		if (facts?.size) {
+			const label = facts.size.kind === 'installed' ? localize({ bundle: 'ash.extensions', key: 'detailInstalledSize' }, 'Installed size')
+				: facts.size.kind === 'download' ? localize({ bundle: 'ash.extensions', key: 'detailDownloadSize' }, 'Download size')
+					: localize({ bundle: 'ash.extensions', key: 'detailPackageSize' }, 'Package size');
+			row(identity, label, ByteSize.formatSize(facts.size.bytes));
 		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailSource' }, 'Source'), facts?.source);
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailCompatibility' }, 'Compatibility'), facts?.compatibility);

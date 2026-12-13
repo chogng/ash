@@ -40,7 +40,10 @@ function releaseFacts(source: ReleaseSource, release: Release): ExtensionDetailF
 		release.developer ?? (author ? { name: author, verified: source === ExtensionsInputSource.BuiltIn } : undefined);
 	return {
 		developer, identifier, version: release.version, updated: release.updatedAt, source: sourceLabel(source, registry),
-		archiveSizeBytes: release.archiveSizeBytes,
+		size: release.installedSizeBytes !== undefined ? { kind: 'installed', bytes: release.installedSizeBytes }
+			: release.downloadSizeBytes !== undefined ? { kind: 'download', bytes: release.downloadSizeBytes }
+				: release.archiveSizeBytes !== undefined ? { kind: 'archive', bytes: release.archiveSizeBytes }
+					: undefined,
 	};
 }
 
@@ -62,7 +65,7 @@ export function skillFacts(skill: SkillDescriptor, owner?: SkillPackageRelease):
 	const release = {
 		author, developer: !author || owner?.developer?.name === author ? owner?.developer : undefined,
 		version: skill.metadata?.version || owner?.version, updatedAt: skill.metadata?.['updated-at'] || owner?.updatedAt,
-		archiveSizeBytes: owner?.archiveSizeBytes,
+		installedSizeBytes: owner?.installedSizeBytes,
 	};
 	const { name } = skill.id;
 	switch (skill.sourceKind) {

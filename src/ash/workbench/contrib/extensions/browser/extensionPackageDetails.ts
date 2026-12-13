@@ -278,7 +278,9 @@ class PackageDetailsProviders {
 			id: input.summary.id, version: input.summary.version,
 			uiTargets: details ? details.uiTargets : input.summary.uiTargets,
 			license: details?.license, developer: details?.developer, updatedAt: details?.updatedAt,
-			archiveSizeBytes: details?.archiveSizeBytes,
+			...(installation
+				? { installedSizeBytes: installation.installedSizeBytes }
+				: { downloadSizeBytes: details?.downloadSizeBytes, archiveSizeBytes: details?.archiveSizeBytes }),
 		});
 		const sections = packageSections(context.target, installation?.package.digest);
 		const description = details?.description ?? input.summary.description;

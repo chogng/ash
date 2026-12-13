@@ -539,13 +539,20 @@ suite('Customize page', () => {
 			await expect(info.locator('dd').nth(1)).toHaveText('ash.chatgpt-web');
 			await expect(info).not.toContainText('@ash');
 			await expect(info.locator('dd').nth(4)).toHaveText('2026-12-12');
-			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Package size' : '包大小');
-			await expect(info.locator('dd').last()).toHaveText('34.25KB');
+			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Download size' : '下载大小');
+			await expect(info.locator('dd').last()).toHaveText('11.50MB');
 			await expect(info.getByText(locale === 'en' ? 'Source' : '来源', { exact: true })).toHaveCount(0);
 			await expect(info.getByText(locale === 'en' ? 'License' : '许可证', { exact: true })).toHaveCount(0);
 			await expect(info.getByText('MIT', { exact: true })).toHaveCount(0);
 			const bounds = (await body.boundingBox())!;
 			expect((await info.boundingBox())!.x).toBeGreaterThan(bounds.x + bounds.width);
+			const install = { name: locale === 'en' ? 'Install' : '安装', exact: true };
+			await root.getByRole('button', install).click();
+			await page.getByRole('dialog', install).getByRole('button', install).click();
+			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Installed size' : '安装大小');
+			await expect(info.locator('dd').last()).toHaveText('24.00MB');
+			await expect(info).not.toContainText('11.50MB');
+			await page.screenshot({ path: browser.info.outputPath(`customize-package-installed-size-${locale}.png`) });
 		});
 	}
 
@@ -870,7 +877,7 @@ suite('Customize page', () => {
 		await expect(details.getByRole('tabpanel').getByRole('heading', { name: 'About' })).toHaveCount(0);
 		const info = details.getByRole('complementary');
 		await expect(info.locator('dt').filter({ hasText: 'Last updated' })).toHaveCount(0);
-		await expect(info.locator('dt').filter({ hasText: /^(Source|Package size)$/ })).toHaveCount(0);
+		await expect(info.locator('dt').filter({ hasText: /^(Source|Package size|Installed size|Download size)$/ })).toHaveCount(0);
 		await expect(details).toContainText('Team library');
 		await expect(card.locator('.extension-connector-account')).toHaveText('Pending sign-in');
 		await nav.getByRole('treeitem', { name: 'Connections', exact: true }).click();

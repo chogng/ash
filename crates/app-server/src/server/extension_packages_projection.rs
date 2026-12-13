@@ -82,6 +82,7 @@ pub(super) fn package_details(value: PackageDetails) -> ExtensionsPackageDetails
         }),
         updated_at: value.updated_at,
         archive_size_bytes: value.archive_size_bytes,
+        download_size_bytes: value.download_size_bytes,
         license: value.license,
         source: package_source(value.source),
         upstream: value.upstream.map(upstream_reference),
@@ -122,6 +123,7 @@ pub(super) fn artifact_handle(value: ArtifactHandle) -> ExtensionsArtifactHandle
 
 pub(super) fn installed_package(value: InstalledPackage) -> ExtensionsInstalledPackageDto {
     ExtensionsInstalledPackageDto {
+        installed_size_bytes: value.installed_size_bytes,
         successor_id: ash_core_plugins::plugin_successor(&value.package.id).map(str::to_owned),
         summary: value.summary.map(package_summary),
         installation_id: value.installation_id,

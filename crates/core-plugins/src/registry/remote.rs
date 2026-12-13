@@ -269,6 +269,7 @@ impl RemoteExtensionsConfig {
 
 #[derive(Clone)]
 pub(crate) struct RemotePackageTarget {
+    mcp_downloads: Option<Vec<Vec<DownloadArtifact>>>,
     icon: Option<IconTarget>,
     name: TargetName,
     package: PackageRef,
@@ -304,7 +305,37 @@ impl IconTarget {
     }
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadArtifact {
+    target: String,
+    sha256: String,
+    size_bytes: Option<u64>,
+}
+
 impl RemotePackageTarget {
+    pub(super) fn download_size(&self, cached: &dyn Fn(&str) -> bool) -> Option<u64> {
+        let platform = crate::mcp_runtime::target();
+        let mut missing = self.signed_length;
+        let mut seen = BTreeSet::new();
+        for choices in self.mcp_downloads.as_ref()? {
+            let file = choices
+                .iter()
+                .find(|a| a.target == "any" || a.target == platform)?;
+            if !crate::mcp_runtime::archive_digest(&file.sha256) {
+                return None;
+            }
+            if seen.insert(&file.sha256) && !cached(&file.sha256) {
+                let bytes = file.size_bytes?;
+                if !(1..=crate::mcp_runtime::MAX_ARCHIVE as u64).contains(&bytes) {
+                    return None;
+                }
+                missing = missing.checked_add(bytes)?;
+            }
+        }
+        Some(missing)
+    }
+
     // Detached artwork may change independently of the selected archive.
     fn same_bundle(&self, other: &Self) -> bool {
         self.package == other.package
@@ -718,6 +749,10 @@ fn collect_delegated_targets(
                     .and_then(package_listing),
                 manifest: catalog.manifest,
                 target: RemotePackageTarget {
+                    mcp_downloads: target
+                        .custom
+                        .get("marketplaceMcpDownloads")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok()),
                     icon,
                     download: target
                         .custom

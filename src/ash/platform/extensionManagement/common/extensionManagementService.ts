@@ -88,6 +88,8 @@ export interface ExtensionReleaseMetadata {
 	readonly updatedAt?: string;
 	/** Signed ZIP length, excluding separately downloaded dependencies. */
 	readonly archiveSizeBytes?: number;
+	readonly downloadSizeBytes?: number;
+	readonly installedSizeBytes?: number;
 }
 
 export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
@@ -110,6 +112,7 @@ export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
 }
 
 export interface ExtensionsInstalledPackage {
+	readonly installedSizeBytes?: number;
 	readonly successorId?: string;
 	readonly summary?: ExtensionsPackageSummary;
 	readonly installationId: string;

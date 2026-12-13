@@ -18,6 +18,7 @@ use self::lock::DependencySource;
 use crate::ExtensionsClientError;
 use crate::ExtensionsErrorCode;
 
+pub(crate) use archive::{MAX_ARCHIVE, archive_digest, cached, prune, target};
 pub use lock::RuntimeKind;
 pub use lock::RuntimeLock;
 
@@ -36,6 +37,7 @@ pub(crate) enum Preparation {
 }
 
 pub(crate) struct Environment {
+    pub(crate) size_bytes: Option<u64>,
     interpreter: PathBuf,
     version: String,
     kind: RuntimeKind,
@@ -69,6 +71,19 @@ pub(crate) fn invalid(message: &'static str) -> ExtensionsClientError {
 }
 
 impl RuntimeLock {
+    pub(crate) fn cache_keys(&self) -> impl Iterator<Item = String> {
+        let platform = target();
+        let dependencies = match self.dependency_source {
+            DependencySource::Registry => self.dependencies.as_slice(),
+            DependencySource::Bundled => &[],
+        };
+        dependencies
+            .iter()
+            .flat_map(|dep| &dep.artifacts)
+            .filter(move |file| file.target == "any" || file.target == platform)
+            .map(|file| file.sha256.clone())
+    }
+
     pub(crate) fn interpreter(
         &self,
         resolve: &Resolver,
@@ -166,6 +181,7 @@ impl RuntimeLock {
         };
         archive::install(&self.dependencies, &interpreter.version, source, &libraries)?;
         Ok(Arc::new(Environment {
+            size_bytes: directory_bytes(private),
             interpreter: interpreter.path.clone(),
             version: interpreter.version.clone(),
             kind: self.kind,
@@ -174,6 +190,24 @@ impl RuntimeLock {
             _workspace: workspace,
         }))
     }
+}
+
+/// Count logical regular file bytes at materialization. Do not follow interpreter symlinks.
+pub(crate) fn directory_bytes(root: &Path) -> Option<u64> {
+    let mut pending = vec![root.to_owned()];
+    let mut total = 0u64;
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let kind = entry.file_type().ok()?;
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                total = total.checked_add(entry.metadata().ok()?.len())?;
+            }
+        }
+    }
+    Some(total)
 }
 
 impl Environment {
