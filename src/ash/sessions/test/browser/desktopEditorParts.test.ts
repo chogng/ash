@@ -24,7 +24,6 @@ import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWi
 import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
 import { EditorParts } from '../../browser/parts/editorParts.js';
-import { SessionsConfiguration } from '../../common/configuration.js';
 
 function fixture() {
 	const resources = new DisposableStore();
@@ -56,7 +55,7 @@ function fixture() {
 	}
 	resources.add(inputSerializers.register(new EmptyFileEditorSerializer()));
 	const hosts = resources.add(createDesktopEditorTestServices(services, { registry, inputSerializers }, browserEnvironment.window.document));
-	return Object.assign(resources, { editor: hosts.editor, files: hosts.files, tools: hosts.tools, area: hosts.area, contextKeys: services.get(IContextKeyService), configuration: services.get(IConfigurationService) });
+	return Object.assign(resources, { editor: hosts.editor, files: hosts.files, tools: hosts.tools, area: hosts.area, contextKeys: services.get(IContextKeyService) });
 }
 
 suite('Desktop tool EditorParts', () => {
@@ -185,28 +184,24 @@ suite('Desktop tool EditorParts', () => {
 		assert.equal(pages.domNode.querySelector('.ash-editor-group-lock-indicator'), null);
 	});
 
-	test('lays out a product page flush and restores the Files card when switching back', async () => {
+	test('keeps Files and product pages flush when switching between them', async () => {
 		using hosts = fixture();
-		await hosts.configuration.updateValue(SessionsConfiguration.layoutStyle, 'modern');
 		const { editor, files } = hosts;
 		const frame = files.domNode.parentElement!;
 		const workspace = frame.parentElement!;
 		await editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
-		assert.equal(frame.style.paddingTop, '6px');
-		assert.equal(workspace.style.getPropertyValue('--ash-sessions-editor-tool-inset'), '6px');
+		assert.equal(frame.style.paddingTop, '');
 
 		const pageGroupId = editor.pageGroupId;
 		await editor.openEditor({ resource: URI.parse('ash-artifacts:/page') }, { pinned: true }, { groupId: pageGroupId });
 		assert.equal(workspace.classList.contains('ash-product-page-host'), true);
-		assert.equal(frame.style.paddingTop, '0px');
-		assert.equal(frame.style.paddingLeft, '0px');
-		assert.equal(workspace.style.getPropertyValue('--ash-sessions-editor-tool-inset'), '0px');
+		assert.equal(frame.style.paddingTop, '');
+		assert.equal(frame.style.paddingLeft, '');
 
 		editor.setGroupVisible(pageGroupId, false);
 		assert.equal(workspace.classList.contains('ash-product-page-host'), false);
-		assert.equal(frame.style.paddingTop, '6px');
-		assert.equal(frame.style.paddingLeft, '6px');
-		assert.equal(workspace.style.getPropertyValue('--ash-sessions-editor-tool-inset'), '6px');
+		assert.equal(frame.style.paddingTop, '');
+		assert.equal(frame.style.paddingLeft, '');
 	});
 
 	test('only Code can split the shared desktop host and hidden groups do not count as siblings', async () => {

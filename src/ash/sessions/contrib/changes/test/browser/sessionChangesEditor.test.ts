@@ -19,7 +19,6 @@ import type { ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../
 
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { SessionsConfiguration } from '../../../../common/configuration.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import type { GitSessionComparisonSnapshot } from '../../../../../platform/git/common/localGitService.js';
 import { ChangesCanPreviewCommitContext, SessionChangesEditor } from '../../browser/sessionChangesEditor.js';
@@ -53,7 +52,6 @@ test('Changes creates its editor without constructing the standalone Changes vie
 	using services = registerTestComponentServices(new InstantiationService());
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(SessionsConfiguration.layoutStyle, 'modern');
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IContextKeyService, context);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);

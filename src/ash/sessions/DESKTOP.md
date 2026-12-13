@@ -6,7 +6,7 @@ The Agents window uses retained Workbench Parts. Session state and working-set r
 
 ## Code composition
 
-The window composes Sidebar, Conversation and a desktop editor area. Its outer Grid arranges tool cards, each with its own EditorPart. DesktopMainEditorPart owns a contextual DesktopAuxiliaryBarPart beside its Files groups, and Files contributes the Explorer view. Code hosts the shared terminal view in a docked bottom Panel. Product pages keep their independent Auxiliary Bar properties.
+The window composes Sidebar, Conversation and a desktop editor area. Its outer Grid arranges tool panes, each with its own EditorPart. DesktopMainEditorPart owns a contextual DesktopAuxiliaryBarPart beside its Files groups, and Files contributes the Explorer view. Code hosts the shared terminal view in a docked bottom Panel. Product pages keep their independent Auxiliary Bar properties.
 
 | Surface                   | Owner                                           | Visibility behavior                                                                                                                 |
 | ------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

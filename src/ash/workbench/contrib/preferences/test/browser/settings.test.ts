@@ -674,9 +674,9 @@ test('Sessions resolves its registered appearance metadata in the active languag
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using reset = toDisposable(resetNlsResolver);
 	const defaults = new DefaultSettings();
-	assert.equal(defaults.get(SessionsConfiguration.layoutStyle).title, '布局样式');
+	assert.equal(defaults.get(SessionsConfiguration.activityBarLocation).title, '侧边导航坞');
 	assert.equal(
-		defaults.all.some(setting => setting.id === SessionsConfiguration.layoutStyle),
+		defaults.all.some(setting => setting.id === SessionsConfiguration.activityBarLocation),
 		false,
 	);
 });
@@ -2355,7 +2355,6 @@ test('settingsLayout is the single projection from registered settings to catego
 			{ value: 'flat', label: 'Flat' },
 		]);
 	}
-	assert.throws(() => configurationRegistry.getConfiguration(SessionsConfiguration.layoutStyle)?.parse('other'), /Unknown Sessions layout style/);
 
 	model.dispose();
 });

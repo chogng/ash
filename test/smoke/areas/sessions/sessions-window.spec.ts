@@ -94,15 +94,15 @@ test('Agent Window notification settings use the desktop preferences', { tag: ['
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	const navigation = sessionsSettingsNavigation(settings);
 	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
-	const layoutStyle = settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox');
-	const layoutStyleHeight = (await layoutStyle.boundingBox())!.height;
+	const dockSetting = settings.locator('[data-configuration-key="sessions.activityBar.location"]').getByRole('combobox');
+	const dockSettingHeight = (await dockSetting.boundingBox())!.height;
 	await navigation.getByRole('group', { name: 'Basics' }).getByRole('button', { name: 'Notifications', exact: true }).click();
 	await expect(settings.getByRole('heading', { name: 'Notifications', exact: true, level: 1 })).toBeVisible();
 	const inputNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnConfirmation"]').getByRole('combobox');
 	const responseNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]').getByRole('combobox');
 	await expect(inputNotifications).toHaveText('When the window is unfocused');
 	await expect(responseNotifications).toHaveText('When the window is unfocused');
-	expect((await inputNotifications.boundingBox())!.height).toBe(layoutStyleHeight);
+	expect((await inputNotifications.boundingBox())!.height).toBe(dockSettingHeight);
 	await expect(settings.getByRole('switch', { name: 'Notify when a run succeeds', exact: true })).not.toBeChecked();
 	await expect(settings.getByRole('switch', { name: 'Show Sessions application badge', exact: true })).toBeChecked();
 	await inputNotifications.click();
@@ -2538,7 +2538,6 @@ test(
 		await accountNode.screenshot({ path: testInfo.outputPath('github-settings-node.png') });
 		await accountSearch.clear();
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
-		await expect(settings.locator('[data-configuration-key="sessions.layoutStyle"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="sessions.activityBar.location"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 		await navigation.getByRole('button', { name: 'Voice' }).click();
@@ -2569,14 +2568,6 @@ test(
 			).toBeChecked();
 		}
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
-		const layoutStyle = settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox');
-		const originalLayoutStyle = (await layoutStyle.textContent())!.trim();
-		const changedLayoutStyle = originalLayoutStyle === 'Flat' ? 'Modern' : 'Flat';
-		await layoutStyle.click();
-		await page.getByRole('option', { name: changedLayoutStyle }).click();
-		await expect(layoutStyle).toHaveText(changedLayoutStyle);
-		await layoutStyle.click();
-		await page.getByRole('option', { name: originalLayoutStyle }).click();
 		await expect(settings.locator('.ash-dialog-actions')).toHaveCount(0);
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 		await expect(settings).toHaveCount(0);
@@ -2585,7 +2576,7 @@ test(
 );
 
 test(
-	'Sessions and IDE layout styles switch independently',
+	'Sessions stays edge to edge when the IDE layout changes',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
 		if (target.kind !== 'electron' || !('windows' in application)) return;
@@ -2611,23 +2602,16 @@ test(
 				return Math.round(sessions.getBoundingClientRect().left - sidebar.getBoundingClientRect().right);
 			});
 		try {
-			await updateSettings({ 'workbench.layoutStyle': 'modern', 'sessions.layoutStyle': 'modern' });
-			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
+			await updateSettings({ 'workbench.layoutStyle': 'modern' });
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-radius', '0px');
 			await updateSettings({ 'workbench.layoutStyle': 'flat' });
 			await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
-			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
-			await updateSettings({ 'sessions.layoutStyle': 'flat' });
-			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'flat');
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-top-left-radius', '0px');
 			await sessionsPage.reload();
-			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'flat');
-			await expect.poll(gap).toBe(0);
-			await updateSettings({ 'sessions.layoutStyle': 'modern' });
-			await expect(sessionsWindow).toHaveAttribute('data-layout-style', 'modern');
+			await expect(sessionsWindow).toBeVisible();
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-radius', '0px');

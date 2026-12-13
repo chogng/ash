@@ -28,7 +28,7 @@ import { resolveCommandsContext } from '../../../../workbench/browser/parts/edit
 import { GroupDirection, IEditorGroupsService } from '../../../../workbench/services/editor/common/editorGroupsService.js';
 import { TerminalEditorInput } from '../../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { Menus, SessionsFlatLayoutContext } from '../../../browser/menus.js';
+import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 
@@ -301,21 +301,11 @@ export function registerSessionsTerminalTitleActions(
 		}));
 	}
 	const canSplit = ContextKeyExpr.and(liveShell, appServerAvailable);
-	const flatLayout = SessionsFlatLayoutContext.isEqualTo(true);
-	const modernLayout = ContextKeyExpr.not(SessionsFlatLayoutContext.key);
-	const flatTerminal = ContextKeyExpr.and(terminalInCode, flatLayout);
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
-		submenu: Menus.SessionsTerminalSplit,
-		title: localize2('terminal.group.splitMenu', 'Split Terminal'),
-		isSplitButton: true,
-		when: ContextKeyExpr.and(terminalInCode, liveShell, modernLayout),
-		group: 'navigation',
-	}));
-	for (const [order, [id, direction, title, modernTitle, icon, modernOrder]] of ([
-		['ash.sessions.splitTerminalUp', GroupDirection.UP, localize2('sessions.terminal.menu.up', 'Up'), localize2('workbench.splitEditorUp', 'Split Up'), Lxicon.splitVertical, 1],
-		['ash.sessions.splitTerminalDown', GroupDirection.DOWN, localize2('sessions.terminal.menu.down', 'Down'), localize2('workbench.splitEditorDown', 'Split Down'), Lxicon.splitVertical, 0],
-		['ash.sessions.splitTerminalLeft', GroupDirection.LEFT, localize2('sessions.terminal.menu.left', 'Left'), localize2('workbench.splitEditorLeft', 'Split Left'), Lxicon.splitHorizontal, 2],
-		['ash.sessions.splitTerminalRight', GroupDirection.RIGHT, localize2('sessions.terminal.menu.right', 'Right'), localize2('workbench.splitEditorRight', 'Split Right'), Lxicon.splitHorizontal, 3],
+	for (const [order, [id, direction, title]] of ([
+		['ash.sessions.splitTerminalUp', GroupDirection.UP, localize2('sessions.terminal.menu.up', 'Up')],
+		['ash.sessions.splitTerminalDown', GroupDirection.DOWN, localize2('sessions.terminal.menu.down', 'Down')],
+		['ash.sessions.splitTerminalLeft', GroupDirection.LEFT, localize2('sessions.terminal.menu.left', 'Left')],
+		['ash.sessions.splitTerminalRight', GroupDirection.RIGHT, localize2('sessions.terminal.menu.right', 'Right')],
 	] as const).entries()) {
 		disposables.add(CommandsRegistry.register(id, async (accessor, ...args) => {
 			if (!contextKeys.contextMatchesRules(codeVisible)) { return; }
@@ -326,13 +316,12 @@ export function registerSessionsTerminalTitleActions(
 			const instance = terminals.getInstanceFromInput(input);
 			if (instance) { await terminals.splitInstance(instance, { direction, preserveFocus }); }
 		}));
-		disposables.add(MenusRegistry.appendMenuItems([
-			{ id: Menus.SessionsTerminalSplit, item: { command: { id, title, precondition: canSplit }, when: flatLayout, order } },
-			{ id: Menus.SessionsTerminalSplit, item: { command: { id, title: modernTitle, icon, precondition: appServerAvailable }, when: modernLayout, order: modernOrder } },
-		]));
+		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsTerminalSplit, {
+			command: { id, title, precondition: canSplit }, order,
+		}));
 	}
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
-		submenu: Menus.SessionsTerminalSplit, title: localize2('workbench.splitMenu', 'Split'), when: flatTerminal, group: '1_terminal', order: 0,
+		submenu: Menus.SessionsTerminalSplit, title: localize2('workbench.splitMenu', 'Split'), when: terminalInCode, group: '1_terminal', order: 0,
 	}));
 	disposables.add(CommandsRegistry.register('ash.sessions.clearTerminal', (accessor, ...args) => {
 		const { groupedEditors: [source] } = resolveCommandsContext(args, accessor.get(IEditorGroupsService));
@@ -341,7 +330,7 @@ export function registerSessionsTerminalTitleActions(
 	}));
 	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: { id: 'ash.sessions.clearTerminal', title: localize2('sessions.terminal.menu.clear', 'Clear'), precondition: liveShell },
-		when: flatTerminal, group: '1_terminal', order: 1,
+		when: terminalInCode, group: '1_terminal', order: 1,
 	}));
 	const cursorBlinking = terminalCursorBlinkingContext.bindTo(contextKeys);
 	const updateCursorBlinking = () => cursorBlinking.set(configuration.getValue<boolean>(terminalCursorBlinkingSetting) === true);
@@ -358,7 +347,7 @@ export function registerSessionsTerminalTitleActions(
 			title: localize2('sessions.terminal.menu.cursorBlink', 'Cursor Blink'),
 			toggled: terminalCursorBlinkingContext.isEqualTo(true),
 		},
-		when: flatTerminal, group: '1_terminal', order: 2,
+		when: terminalInCode, group: '1_terminal', order: 2,
 	}));
 	return disposables;
 }

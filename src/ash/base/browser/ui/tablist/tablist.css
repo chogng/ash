@@ -325,6 +325,15 @@
 	> .ash-tab-actions {
 		position: absolute;
 		inset-inline-end: var(--ash-spacing-size20);
+		inset-block: var(--ash-strokeThickness);
+		border-radius: 0 var(--ash-cornerRadius-small)
+			var(--ash-cornerRadius-small) 0;
+		background-color: inherit;
+		pointer-events: none;
+
+		> .ash-tab-close-action {
+			pointer-events: auto;
+		}
 	}
 
 	&:not(:hover, :focus-within, [data-state]) > .ash-tab-actions {
@@ -335,20 +344,15 @@
 		}
 	}
 
-	&:is(:hover, :focus-within, [data-state]) > .ash-tab-label {
-		mask-image: linear-gradient(
-			to left,
-			transparent
-				calc(
-					var(--ash-tabList-closeActionSize) -
-						var(--ash-spacing-size20)
-				),
-			black
-				calc(
-					var(--ash-tabList-closeActionSize) +
-						var(--ash-spacing-size80)
-				)
-		);
+	/* Fade the same surface as the tab, leaving the label and focus ring intact. */
+	> .ash-tab-actions::before {
+		position: absolute;
+		inset-block: 0;
+		right: 100%;
+		width: var(--ash-spacing-size160);
+		content: "";
+		background-color: inherit;
+		mask-image: linear-gradient(to right, transparent, black);
 	}
 }
 

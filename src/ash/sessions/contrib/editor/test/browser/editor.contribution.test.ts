@@ -37,7 +37,7 @@ import { registerHideEditorToolAction, showDocumentEditor } from '../../../../br
 import { registerFilesEditorActions } from '../../../files/browser/filesEditorActions.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
-import { Menus, SessionsFlatLayoutContext } from '../../../../browser/menus.js';
+import { Menus } from '../../../../browser/menus.js';
 import { ChatConversationPageContext, SessionsEditorToolContext } from '../../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../../common/sessionCommands.js';
 import type { EditorParts } from '../../../../browser/parts/editorParts.js';
@@ -120,8 +120,6 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	using contextKeys = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
 	services.registerInstance(IConfigurationService, configuration);
-	const flatLayout = SessionsFlatLayoutContext.bindTo(contextKeys);
-	flatLayout.set(true);
 	const editorTool = SessionsEditorToolContext.bindTo(contextKeys);
 	editorTool.set('files');
 	using commands = new CommandService(services);
@@ -241,21 +239,14 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.ok(desktopIds().includes('ash.sessions.changes.previewCommit'));
 	using changesScopes = menus.createMenu(Menus.SessionsChangesScope);
 	assert.ok(changesScopes.getActions().flatMap(([, actions]) => actions).some(action => action.id === 'ash.sessions.changesScope.turn'));
-	flatLayout.set(false);
-	assert.equal(headerActions().find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
-	assert.ok(desktopIds().includes('ash.sessions.changes.previewCommit'));
-	for (const layout of [true, false]) {
-		flatLayout.set(layout);
-		for (const [scope, canPreview] of [['all', true], ['turn', true], ['uncommitted', false], ['branch', false]] as const) {
-			contextKeys.setContext('sessions.changes.scope', scope);
-			assert.equal(desktopIds().includes('ash.sessions.changes.previewCommit'), canPreview);
-			contextKeys.setContext('sessions.changes.canPreviewCommit', false);
-			assert.ok(!desktopIds().includes('ash.sessions.changes.previewCommit'));
-			contextKeys.setContext('sessions.changes.canPreviewCommit', true);
-		}
+	for (const [scope, canPreview] of [['all', true], ['turn', true], ['uncommitted', false], ['branch', false]] as const) {
+		contextKeys.setContext('sessions.changes.scope', scope);
+		assert.equal(desktopIds().includes('ash.sessions.changes.previewCommit'), canPreview);
+		contextKeys.setContext('sessions.changes.canPreviewCommit', false);
+		assert.ok(!desktopIds().includes('ash.sessions.changes.previewCommit'));
+		contextKeys.setContext('sessions.changes.canPreviewCommit', true);
 	}
 	contextKeys.setContext('sessions.changes.scope', 'all');
-	flatLayout.set(true);
 	ActiveEditorContext.bindTo(contextKeys).reset();
 	ResourceSchemeContext.bindTo(contextKeys).reset();
 	editorTool.set('files');
@@ -299,10 +290,8 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	assert.ok(!headerActions().some(action => action.id === detailsSplitButtonId));
 	assert.ok(!desktopIds().includes('ash.sessions.toggleDetails'));
 	assert.ok(!desktopIds().includes('ash.sessions.hideEditor'));
-	flatLayout.set(false);
 	assert.ok(!headerActions().some(action => action.id === 'ash.sessions.toggleChangesFileList'));
 	assert.equal(headerActions().find(action => action.id === 'multiDiffEditor.toggleFileList')?.checked, true);
-	flatLayout.set(true);
 	editorTool.set('terminal');
 	assert.ok(!desktopIds().includes('ash.sessions.toggleDetails'));
 	assert.ok(!desktopIds().includes('ash.sessions.hideEditor'));
@@ -423,14 +412,12 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	}
 });
 
-test('Flat and Modern split the selected terminal into a group in the requested direction', async () => {
+test('The split menu splits the selected terminal into a group in the requested direction', async () => {
 	using services = new InstantiationService();
 	using contextKeys = new ContextKeyService();
 	using commands = new CommandService(services);
 	using configuration = new InMemoryConfigurationService();
 	services.registerInstance(IConfigurationService, configuration);
-	const flat = SessionsFlatLayoutContext.bindTo(contextKeys);
-	flat.set(true);
 	const activeEditor = ActiveEditorContext.bindTo(contextKeys);
 	activeEditor.set(TerminalEditorInput.ID);
 	contextKeys.setContext('appServerAvailable', true);
@@ -480,20 +467,15 @@ test('Flat and Modern split the selected terminal into a group in the requested 
 	assert.equal(groupActions('1_terminal').at(-1)?.checked, true);
 	await configuration.updateValue('terminal.integrated.cursorBlinking', false);
 	assert.equal(groupActions('1_terminal').at(-1)?.checked, false);
-	flat.set(false);
-	assert.deepEqual(groupActions('1_terminal'), []);
-	const split = toolbarSplit();
-	assert.ok(split instanceof SubmenuItemAction && split.item.isSplitButton);
-	assert.deepEqual(split.actions.map(action => action.label), ['Split Down', 'Split Up', 'Split Left', 'Split Right']);
 	activeEditor.set('otherEditor');
-	assert.equal(toolbarSplit(), undefined);
-	await split.actions[0]!.run();
+	assert.deepEqual(groupActions('1_terminal'), []);
+	await overflowSplit.actions[1]!.run();
 	assert.equal(splits.at(-1), GroupDirection.DOWN);
 	visible = false;
-	await split.actions[1]!.run();
+	await overflowSplit.actions[0]!.run();
 	visible = true;
 	contextKeys.setContext(SessionsCodeEditorContext.key, false);
-	await split.actions[1]!.run();
+	await overflowSplit.actions[0]!.run();
 	assert.equal(splits.length, 5);
 });
 

@@ -1322,7 +1322,7 @@ suite('sessions browser component', () => {
 			const picker = row.locator('.ash-color-picker-input');
 			await expect(picker).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
 			await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			for (const key of ['sessions.layoutStyle', 'sessions.activityBar.location', 'sessions.backgroundColor', 'sessions.interfaceFontFamily']) {
+			for (const key of ['sessions.activityBar.location', 'sessions.backgroundColor', 'sessions.interfaceFontFamily']) {
 				await expect(settings.locator(`[data-settings-item-id="${key}"]`).getByRole('combobox')).toHaveCSS('border-radius', '8px');
 			}
 			await expect(settings.locator('input[data-configuration-key="chat.fontFamily"]')).toHaveCSS('border-radius', '8px');
@@ -1695,7 +1695,6 @@ suite('sessions browser component', () => {
 			await expect(settings.locator('[data-settings-tree-group-id="dictation.models"]')).toBeVisible();
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
-			await expect(settings.locator('[data-configuration-key="sessions.layoutStyle"]')).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.location"]')).toBeVisible();
 			await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'General' }).click();
@@ -1706,31 +1705,24 @@ suite('sessions browser component', () => {
 			await expect(navigation.getByRole('group', { name: 'Management', exact: true })).toHaveCount(0);
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 			await expect(settings.getByRole('heading', { name: 'Layout', exact: true })).toBeVisible();
-			await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
+			await expect(settings.locator('[data-configuration-key="workbench.dockSetting"]')).toHaveCount(0);
 			const searchSettings = sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' });
 			await expect(searchSettings).toHaveAttribute('placeholder', 'Search');
 			await expect(sessionsSettingsNavigation(settings).locator('.ash-sessions-settings-search [data-ash-icon-id="search"]')).toBeVisible();
 			await searchSettings.fill('layout');
 			await expect(settings.getByRole('heading', { name: 'Appearance', exact: true })).toBeVisible();
 			await expect(settings.getByRole('heading', { name: 'Search results' })).toBeVisible();
-			await expect(settings.locator('[data-settings-item-id="sessions.layoutStyle"]')).toBeVisible();
 			await searchSettings.fill('unmatched-setting');
 			await expect(settings.getByText('No settings found.')).toBeVisible();
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
 		});
 
-		test('layout style retains icon sizes and closing settings restores Accounts focus', async function () {
+		test('Appearance retains icon sizes and closing settings restores Accounts focus', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const activityNavigation = page.locator('.ash-sessions-activity-content');
 			const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 			await sessionsSettingsNavigation(settings).getByRole('navigation', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance' }).click();
-			const layoutStyle = settings.locator('[data-configuration-key="sessions.layoutStyle"]').getByRole('combobox');
-			const originalLayoutStyle = (await layoutStyle.textContent())!.trim();
-			const changedLayoutStyle = originalLayoutStyle === 'Flat' ? 'Modern' : 'Flat';
-			await layoutStyle.click();
-			await page.getByRole('option', { name: changedLayoutStyle }).click();
-			await expect(layoutStyle).toHaveText(changedLayoutStyle);
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Return to App', exact: true }).click();
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
@@ -1739,8 +1731,6 @@ suite('sessions browser component', () => {
 			await expect(page.getByRole('menuitem', { name: 'Account', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'account');
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
-			await layoutStyle.click();
-			await page.getByRole('option', { name: originalLayoutStyle }).click();
 			await sessionsSettingsNavigation(settings).getByRole('searchbox').press('Escape');
 			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
@@ -2578,7 +2568,7 @@ suite('sessions browser component', () => {
 		await expect(editor.locator('.ash-sessions-changes-editor')).toBeVisible();
 	});
 
-	test('Code Flat fills the shared editor and Modern restores its card without recreating it', async function () {
+	test('Code fills the shared editor across themes without recreating it', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?multiHost');
@@ -2591,54 +2581,46 @@ suite('sessions browser component', () => {
 		const retained = await editor.locator('[data-editor-tool="files"] [data-part="tool-editor"]').elementHandle();
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			for (const style of ['flat', 'modern', 'flat']) {
-				await page.evaluate(style => window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', style), style);
-				for (const part of [page.locator('[data-part="sessions"]'), editor]) {
-					await expect(part).toBeVisible();
-					await expect(part).toHaveCSS('border-radius', '0px');
-					await expect(part).toHaveCSS('outline-style', 'none');
-					await expect(part).toHaveCSS('box-shadow', 'none');
-					expect(await part.boundingBox()).toMatchObject({ y: 0, height: 900 });
-					await expect(part).toHaveCSS('overflow', 'clip');
-				}
-				const inset = style === 'modern' ? 6 : 0;
-				for (const tool of ['files']) {
-					const workspace = editor.locator(`[data-editor-tool="${tool}"]`);
-					const part = workspace.locator(':scope > .ash-workbench-part-frame > [data-part="tool-editor"]');
-					await expect(workspace).toBeVisible();
-					await expect.poll(() => part.evaluate(element => {
-						const bounds = element.getBoundingClientRect();
-						const outer = element.parentElement!.parentElement!.getBoundingClientRect();
-						return [bounds.x - outer.x, bounds.y - outer.y, outer.right - bounds.right, outer.bottom - bounds.bottom].map(Math.round);
-					})).toEqual([inset, inset, inset, inset]);
-					await expect(part).toHaveCSS('border-radius', style === 'modern' ? '12px' : '0px');
-					if (style === 'flat' || theme.includes('contrast')) await expect(part).toHaveCSS('box-shadow', 'none');
-				}
-				await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
-				const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
-				if (style === 'flat') {
-					const firstTab = page.locator('[data-part="titlebar"] .ash-tab').first();
-					const scope = header.getByRole('button', { name: 'Changes', exact: true });
-					await expect(firstTab).toBeVisible();
-					await expect(scope).toBeVisible();
-					expect((await scope.boundingBox())!.x).toBeCloseTo((await firstTab.boundingBox())!.x, 0);
-				}
-				const line = await header.evaluate(element => {
-					const paint = getComputedStyle(element, '::after');
-					return {
-						content: paint.content,
-						color: paint.borderBottomColor,
-						style: paint.borderBottomStyle,
-						thickness: paint.borderBottomWidth,
-						bottom: paint.bottom,
-						width: parseFloat(paint.width),
-					};
-				});
-				expect(line).toMatchObject({ content: '""', style: 'solid', thickness: '1px', bottom: '0px' });
-				expect(line.color).not.toBe('rgba(0, 0, 0, 0)');
-				expect(line.width).toBeCloseTo((await header.boundingBox())!.width);
-				await expect.poll(() => retained!.evaluate(element => element.isConnected)).toBe(true);
+			for (const part of [page.locator('[data-part="sessions"]'), editor]) {
+				await expect(part).toBeVisible();
+				await expect(part).toHaveCSS('border-radius', '0px');
+				await expect(part).toHaveCSS('outline-style', 'none');
+				await expect(part).toHaveCSS('box-shadow', 'none');
+				expect(await part.boundingBox()).toMatchObject({ y: 0, height: 900 });
+				await expect(part).toHaveCSS('overflow', 'clip');
 			}
+			const workspace = editor.locator('[data-editor-tool="files"]');
+			const part = workspace.locator(':scope > .ash-workbench-part-frame > [data-part="tool-editor"]');
+			await expect(workspace).toBeVisible();
+			await expect.poll(() => part.evaluate(element => {
+				const bounds = element.getBoundingClientRect();
+				const outer = element.parentElement!.parentElement!.getBoundingClientRect();
+				return [bounds.x - outer.x, bounds.y - outer.y, outer.right - bounds.right, outer.bottom - bounds.bottom].map(Math.round);
+			})).toEqual([0, 0, 0, 0]);
+			await expect(part).toHaveCSS('border-radius', '0px');
+			await expect(part).toHaveCSS('box-shadow', 'none');
+			await expect(editor.locator('[data-editor-tool="files"] .ash-editor-group:not(.ash-code-page-group):visible')).toHaveCSS('border-radius', '0px');
+			const header = editor.locator('[data-editor-tool="files"] .ash-editor-group-header:visible');
+			const firstTab = page.locator('[data-part="titlebar"] .ash-tab').first();
+			const scope = header.getByRole('button', { name: 'Changes', exact: true });
+			await expect(firstTab).toBeVisible();
+			await expect(scope).toBeVisible();
+			expect((await scope.boundingBox())!.x).toBeCloseTo((await firstTab.boundingBox())!.x, 0);
+			const line = await header.evaluate(element => {
+				const paint = getComputedStyle(element, '::after');
+				return {
+					content: paint.content,
+					color: paint.borderBottomColor,
+					style: paint.borderBottomStyle,
+					thickness: paint.borderBottomWidth,
+					bottom: paint.bottom,
+					width: parseFloat(paint.width),
+				};
+			});
+			expect(line).toMatchObject({ content: '""', style: 'solid', thickness: '1px', bottom: '0px' });
+			expect(line.color).not.toBe('rgba(0, 0, 0, 0)');
+			expect(line.width).toBeCloseTo((await header.boundingBox())!.width);
+			await expect.poll(() => retained!.evaluate(element => element.isConnected)).toBe(true);
 		}
 	});
 
@@ -3686,12 +3668,12 @@ suite('sessions browser component', () => {
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
 		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
-		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.layoutStyle');
-		const layoutStyle = settings.locator('[data-settings-item-id="sessions.layoutStyle"]');
-		const title = layoutStyle.locator('.ash-configuration-setting-title');
-		const description = layoutStyle.locator('.ash-configuration-setting-description:not([hidden])');
+		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.activityBar.location');
+		const dockSetting = settings.locator('[data-settings-item-id="sessions.activityBar.location"]');
+		const title = dockSetting.locator('.ash-configuration-setting-title');
+		const description = dockSetting.locator('.ash-configuration-setting-description:not([hidden])');
 		await expect(title).toHaveCSS('font-weight', '400');
-		for (const element of [title, description, layoutStyle.getByRole('combobox')]) {
+		for (const element of [title, description, dockSetting.getByRole('combobox')]) {
 			await expect(element).toHaveCSS('font-size', '14px');
 			await expect(element).toHaveCSS('letter-spacing', 'normal');
 		}

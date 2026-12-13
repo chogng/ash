@@ -844,7 +844,6 @@ export class SessionsPreferences extends Disposable {
 			title: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
 			description: '',
 			settings: [
-				defaults.get(SessionsConfiguration.layoutStyle),
 				defaults.get(SessionsConfiguration.activityBarLocation),
 				defaults.get(SessionsConfiguration.showSessionActivityBar),
 			],

@@ -1,4 +1,3 @@
-import { getGridEdgeInsets, gridGapSashPresentation } from '../partGrid/partGridGap.js';
 import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import { scheduleAtNextAnimationFrame, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
@@ -29,14 +28,6 @@ export class SessionGridLayout extends Disposable {
 	private visible = true;
 	private persistLayout = true;
 	private dimension: IDimension | undefined;
-	private gap = 0;
-
-	setGap(gap: number): void {
-		if (this.gap === gap) return;
-		this.gap = gap;
-		if (this.grid.value) this.grid.value.sashPresentation = gridGapSashPresentation(gap);
-		for (const item of this.items) item.applyGeometry();
-	}
 
 	constructor(container: HTMLElement, initialView: IView, restored: ISessionGridRestoreState = {}) {
 		super();
@@ -73,7 +64,7 @@ export class SessionGridLayout extends Disposable {
 		const renames = new Map<string, string>();
 		const next = entries.map(entry => {
 			const item = retained.get(entry.view);
-			if (!item) return new SessionGridItem(entry, bounds => getGridEdgeInsets(this.dimension ?? bounds, bounds, this.gap));
+			if (!item) return new SessionGridItem(entry);
 			if (item.entry.id !== entry.id) renames.set(item.entry.id, entry.id);
 			item.entry = entry;
 			return item;
@@ -170,7 +161,7 @@ export class SessionGridLayout extends Disposable {
 	private replaceGrid(descriptor: GridDescriptor<SessionGridItem>): void {
 		this.gridListener.clear();
 		this.grid.clear();
-		this.grid.value = new SerializableGrid(this.element, descriptor, { sashPresentation: gridGapSashPresentation(this.gap) });
+		this.grid.value = new SerializableGrid(this.element, descriptor);
 		this.gridListener.value = this.grid.value.onDidChange(() => this.captureLayout());
 		if (this.dimension) this.grid.value.layout(this.dimension.width, this.dimension.height);
 	}
@@ -233,8 +224,7 @@ export class SessionGridLayout extends Disposable {
 
 /** Borrows a live view; only its identity and geometry enter persisted grid state. */
 class SessionGridItem implements ISerializableView {
-	private bounds?: Parameters<IView['layout']>[0];
-	constructor(public entry: ISessionGridEntry, private readonly insets: (bounds: Parameters<IView['layout']>[0]) => ReturnType<typeof getGridEdgeInsets>) { }
+	constructor(public entry: ISessionGridEntry) { }
 	get element() { return this.entry.view.element; }
 	get minimumWidth() { return this.entry.view.minimumWidth; }
 	get maximumWidth() { return this.entry.view.maximumWidth; }
@@ -242,19 +232,7 @@ class SessionGridItem implements ISerializableView {
 	get maximumHeight() { return this.entry.view.maximumHeight; }
 	get onDidChange() { return this.entry.view.onDidChange; }
 	layout(bounds: Parameters<IView['layout']>[0]): void {
-		this.bounds = bounds;
-		this.applyGeometry();
-	}
-	applyGeometry(): void {
-		if (!this.bounds) return;
-		const { top, right, bottom, left } = this.insets(this.bounds);
-		this.element.style.margin = top || right || bottom || left ? `${top}px ${right}px ${bottom}px ${left}px` : '';
-		this.entry.view.layout({
-			top: this.bounds.top + top,
-			left: this.bounds.left + left,
-			width: Math.max(0, this.bounds.width - left - right),
-			height: Math.max(0, this.bounds.height - top - bottom),
-		});
+		this.entry.view.layout(bounds);
 	}
 	toJSON(): { readonly id: string; } { return { id: this.entry.id }; }
 }

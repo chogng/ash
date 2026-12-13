@@ -7,7 +7,6 @@ import { observableConfigValue } from '../../platform/observable/common/platform
 import { Registry } from '../../platform/registry/common/platform.js';
 import { ActivityBarPosition } from '../../workbench/common/configuration.js';
 
-export type SessionsLayoutStyle = 'modern' | 'flat';
 export type SessionsBackgroundColor = 'warm' | 'cool';
 const detailsPositions = ['top', 'bottom', 'left', 'right', 'floating'] as const;
 export type SessionsDetailsPosition = (typeof detailsPositions)[number];
@@ -203,26 +202,6 @@ export const SessionsConfiguration = Object.freeze({
 			valueType: 'boolean',
 			get title() { return localize('sessions.sessionActivityBar.title', 'Session Activity Bar'); },
 			get description() { return localize('sessions.sessionActivityBar.description', 'Show Code tool shortcuts beside the session.'); },
-		},
-	}),
-	layoutStyle: configurationRegistry.registerConfiguration<SessionsLayoutStyle>({
-		key: 'sessions.layoutStyle',
-		defaultValue: 'flat',
-		parse(value: unknown): SessionsLayoutStyle {
-			if (value === 'modern' || value === 'flat') return value;
-			throw new TypeError(`Unknown Sessions layout style: ${String(value)}`);
-		},
-		setting: {
-			included: false,
-			valueType: 'select',
-			get title() { return localize('sessions.layoutStyle.title', 'Layout style'); },
-			get description() { return localize('sessions.layoutStyle.description', 'Flat places panes edge to edge. Modern uses inset tool cards and rounded lower corners.'); },
-			get options() {
-				return [
-					{ value: 'modern', label: localize('sessions.layoutStyle.modern', 'Modern') },
-					{ value: 'flat', label: localize('sessions.layoutStyle.flat', 'Flat') },
-				] as const;
-			}
 		},
 	}),
 });

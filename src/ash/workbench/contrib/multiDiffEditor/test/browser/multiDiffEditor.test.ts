@@ -1,3 +1,4 @@
+import { WorkbenchConfiguration } from '../../../../common/configuration.js';
 import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
@@ -692,6 +693,10 @@ test('Multi-diff pane inherits word wrap and routes the toggle command to its vi
 	}], 'Wrap'), new AbortController().signal);
 	await Promise.resolve();
 	const editor = requiredElement<HTMLElement>(dom.window.document, '.stanza-multi-diff-editor');
+	assert.ok(editor.classList.contains('flat'));
+	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	assert.ok(editor.classList.contains('flat'));
 	assert.equal(editor.classList.contains('word-wrapped'), true);
 	services.registerInstance(IEditorPartsService, { activePane: pane } as unknown as IEditorPartsService);
 	await services.get(ICommandService).executeCommand('editor.action.toggleWordWrap');

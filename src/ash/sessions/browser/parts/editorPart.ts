@@ -13,12 +13,9 @@ import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/ser
 import { addDisposableListener, Dimension, type IDimension } from '../../../base/browser/dom.js';
 import { MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { isRecord } from '../../../base/common/types.js';
-import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { Part } from '../../../workbench/browser/part.js';
-import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../../../workbench/browser/parts/partGrid/partGridGap.js';
 import { WorkbenchPartView } from '../../../workbench/browser/workbenchPartView.js';
-import { SessionsConfiguration, type SessionsLayoutStyle } from '../../common/configuration.js';
 import type { DesktopEditorTool } from '../../common/contextkeys.js';
 import { EditorHasMultipleToolsContext, Menus } from '../menus.js';
 import type { IEditorGroupViewOptions } from '../../../workbench/browser/parts/editor/editor.js';
@@ -103,12 +100,10 @@ export class EditorPart extends WorkbenchEditorPart {
 	}
 }
 
-const toolFrameInset = 6;
 const conversationWeight = 2;
-const modernToolFrameInsets = { top: toolFrameInset, right: toolFrameInset, bottom: toolFrameInset, left: toolFrameInset };
 const toolGridOptions = {
 	preserveSplitWeights: true,
-	styles: { separatorBorder: 'var(--ash-sessions-tool-separator, var(--ash-contrastBorder, var(--ash-editorGroup-border)))' },
+	styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-editorGroup-border))' },
 };
 
 export interface ToolSlot {
@@ -127,11 +122,6 @@ class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISeri
 	public override get element(): HTMLElement { return this.container; }
 	public focus(): void { this.editor.focus(); }
 
-	public override setFrameInsets(insets: IGridEdgeInsets): void {
-		super.setFrameInsets(insets);
-		// The chat composer offsets its padding by the actual symmetric frame inset.
-		this.container.style.setProperty('--ash-sessions-editor-tool-inset', `${insets.left}px`);
-	}
 	public override get minimumWidth(): number {
 		// The session composer needs its usable width inside the tool frame.
 		const composerWidth = this.partId === 'chat' ? Math.max(0, EDITOR_PART_MINIMUM_WIDTH - this.editor.minimumWidth) : 0;
@@ -199,7 +189,6 @@ export class EditorArea extends Part {
 		container: HTMLElement,
 		@IThemeService theme: IThemeService,
 		@IStorageService private readonly toolStorage: IStorageService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
 		super(container, 'editor', theme, toolStorage);
@@ -213,14 +202,6 @@ export class EditorArea extends Part {
 			const view = this.topTool && this.views.get(this.topTool);
 			if (view) this.moveToolFromHeader(event, view);
 		}));
-		this._register(configuration.onDidChangeConfiguration(event => {
-			if (!event.affectsConfiguration(SessionsConfiguration.layoutStyle)) return;
-			for (const [tool, view] of this.views) {
-				view.setFrameInsets(this.toolFrameInsets(tool));
-			}
-			this.layout(this.dimension);
-			this.publishMinimumSize();
-		}));
 	}
 
 	public override get minimumWidth(): number { return Math.max(EDITOR_PART_MINIMUM_WIDTH, this.grid.value?.minimumWidth ?? 0); }
@@ -229,11 +210,6 @@ export class EditorArea extends Part {
 	public override setVisible(visible: boolean): void {
 		super.setVisible(visible);
 		this.visibleInGrid = visible;
-	}
-
-	private toolFrameInsets(tool: DesktopEditorTool): IGridEdgeInsets {
-		const modern = this.configuration.getValue<SessionsLayoutStyle>(SessionsConfiguration.layoutStyle) === 'modern';
-		return modern && !(tool === 'files' && this.hasProductPage) ? modernToolFrameInsets : NO_GRID_EDGE_INSETS;
 	}
 
 	private setGrid(grid: SerializableGrid<ToolPartView>): void {
@@ -254,7 +230,6 @@ export class EditorArea extends Part {
 
 	public addTool(tool: DesktopEditorTool, part: WorkbenchEditorPart, container: HTMLElement): void {
 		const view = new ToolPartView(tool, part, container);
-		view.setFrameInsets(this.toolFrameInsets(tool));
 		view.element.classList.add('ash-tool-editor-workspace', 'ash-sessions-tool-editor');
 		view.element.dataset.editorTool = tool;
 		part.domNode.dataset.part = 'tool-editor';
@@ -406,7 +381,6 @@ export class EditorArea extends Part {
 		const frameChanged = this.hasProductPage !== productPage;
 		files.element.classList.toggle('ash-product-page-host', productPage);
 		this.domNode.classList.toggle('has-product-page', productPage);
-		files.setFrameInsets(this.toolFrameInsets('files'));
 		const place = !productPage;
 		if (active && !tools.includes(active)) active = undefined;
 		const previous = this.desired;

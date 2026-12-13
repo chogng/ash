@@ -40,14 +40,13 @@ suite('Sessions native titlebar layout', () => {
 		await expect.poll(separatorWidth).toBe('0px');
 	});
 
-	test('terminal tabs fade the label under the close action without changing width', async () => {
+	test('terminal tabs fade the close background without changing width', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
 		await page.goto('/sessions.html?emptyEditorArea');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(async () => {
-			await window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', 'flat');
 			await window.ashSessionsIntegration.openTerminalTab!();
 		});
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -71,7 +70,18 @@ suite('Sessions native titlebar layout', () => {
 		const selectedBackground = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
 		await label.hover();
 		await expect(tab).toHaveCSS('background-color', selectedBackground);
-		await expect(label).toHaveCSS('mask-image', /linear-gradient/u);
+		await expect(label).toHaveCSS('mask-image', 'none');
+		const actions = tab.locator('.ash-tab-actions');
+		await expect(actions).toHaveCSS('background-color', selectedBackground);
+		await expect(actions).toHaveCSS('background-color', selectedBackground, { pseudo: 'before' });
+		await expect(actions).toHaveCSS('mask-image', /linear-gradient/u, { pseudo: 'before' });
+		await expect(actions).toHaveCSS('width', '16px', { pseudo: 'before' });
+		await expect(actions).toHaveCSS('border-top-right-radius', '4px');
+		const overlay = (await actions.boundingBox())!;
+		expect(overlay.y).toBe(idle.y + 1);
+		expect(overlay.height).toBe(idle.height - 2);
+		expect(await label.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)),
+			{ x: overlay.x - 8, y: overlay.y + overlay.height / 2 })).toBe(true);
 		expect(await tab.boundingBox()).toEqual(idle);
 		expect(await label.boundingBox()).toEqual(idle);
 		expect((await close.boundingBox())!.x).toBeGreaterThan(idle.x + idle.width / 2);
@@ -93,7 +103,6 @@ suite('Sessions native titlebar layout', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.evaluate(async () => {
-			await window.ashSessionsIntegration.updateConfiguration('sessions.layoutStyle', 'flat');
 			await window.ashSessionsIntegration.openTerminalTab!();
 		});
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -535,7 +544,9 @@ suite('Sessions native titlebar layout', () => {
 		await expect(inactiveTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(inactiveTab).toHaveCSS('box-shadow', 'none');
 		await expect(inactiveTab.locator('.ash-tab-close-action')).toBeVisible();
-		await expect(inactiveTab.getByRole('tab')).toHaveCSS('mask-image', /linear-gradient/u);
+		const hoverBackground = await inactiveTab.evaluate(element => getComputedStyle(element).backgroundColor);
+		await expect(inactiveTab.locator('.ash-tab-actions')).toHaveCSS('background-color', hoverBackground);
+		await expect(inactiveTab.locator('.ash-tab-actions')).toHaveCSS('background-color', hoverBackground, { pseudo: 'before' });
 		await page.mouse.move(0, 100);
 		await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(strip.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -557,6 +568,15 @@ suite('Sessions native titlebar layout', () => {
 		await page.getByRole('menuitem', { name: '变更', exact: true }).press('Enter');
 		await expect(strip.getByRole('tab')).toHaveText(['文件', 'Untitled-1', '搜索编辑器', '更改']);
 		await expect(empty).toHaveCount(0);
+		const changes = strip.locator('.ash-tab.checked');
+		for (const theme of ['ash-light', 'ash-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await changes.hover();
+			const surface = await changes.evaluate(element => getComputedStyle(element).backgroundColor);
+			await expect(changes.locator('.ash-tab-actions')).toHaveCSS('background-color', surface, { pseudo: 'before' });
+			await changes.locator('.ash-tab-close-action button').hover();
+			await expect(changes.locator('.ash-tab-actions')).toHaveCSS('background-color', surface);
+		}
 	});
 
 	test('Maximized Code tools open Side Chat from Add Tab and restore the conversation controls', async () => {

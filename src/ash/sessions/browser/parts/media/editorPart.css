@@ -83,11 +83,6 @@
 	flex-basis: 0;
 }
 
-/* Only Modern tool cards need clearance for the native web surface at their corners. */
-.ash-sessions-window.modern-ui .ash-desktop-editor-area .ash-browser-viewport {
-	margin: 0 var(--ash-spacing-size40) var(--ash-spacing-size40);
-}
-
 .ash-desktop-editor-area .ash-tool-editor-workspace {
 	box-sizing: border-box;
 }
@@ -100,9 +95,7 @@
 }
 
 /* Match the titlebar inset in addition to the 4px shared by the header and tab list. */
-.ash-sessions-window[data-layout-style="flat"]
-	.ash-editor-title-tabs-hosted
-	.ash-editor-header-primary {
+.ash-sessions-window .ash-editor-title-tabs-hosted .ash-editor-header-primary {
 	margin-inline-start: var(--ash-spacing-size20);
 }
 
@@ -110,7 +103,7 @@
 	content: none;
 }
 
-.ash-sessions-window[data-layout-style="flat"]
+.ash-sessions-window
 	.ash-tool-editor-workspace:not(
 		.ash-product-page-host,
 		[data-editor-tool="files"]
@@ -142,17 +135,27 @@
 	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
 	--ash-tab-list-item-min-width: 88px;
 	--ash-tabList-activeBackground: var(--ash-editor-background);
-	--ash-tab-list-inactive-background: transparent;
+	--ash-tab-list-inactive-background: var(
+		--ash-editor-group-header-surface,
+		var(--ash-editor-background)
+	);
 	--ash-tab-list-item-hover-background: color-mix(
 		in srgb,
 		var(--ash-tabList-hoverBackground) 55%,
-		transparent
+		var(--ash-tab-list-inactive-background)
 	);
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-tab-list-padding-start: var(--ash-spacing-size40);
 	--ash-tab-list-item-radius: var(--ash-cornerRadius-large);
 	--ash-tab-list-item-checked-shadow: inset 0 0 0 var(--ash-strokeThickness)
 		var(--ash-contrastBorder, var(--ash-border));
+}
+
+/* Keyboard and status overlays need the header surface even when the pointer is elsewhere. */
+.ash-sessions-window
+	.ash-tab-list-overlay-close
+	.ash-tab:not(:hover, :focus-within, [data-state], .selected, .checked) {
+	--ash-tab-list-inactive-background: transparent;
 }
 
 .ash-sessions-window .ash-editor-tab-strip-hosted {
@@ -186,6 +189,22 @@
 	--ash-tab-list-item-checked-shadow:
 		inset 0 0 0 var(--ash-strokeThickness) var(--ash-border),
 		0 1px 3px color-mix(in srgb, var(--ash-widget-shadow) 30%, transparent);
+}
+
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-window.window-inactive
+	.ash-editor-tab-strip
+	.ash-workbench-tabs-control {
+	--ash-tab-list-item-hover-background: color-mix(
+		in srgb,
+		var(--ash-tabList-hoverBackground) 35%,
+		var(--ash-tab-list-inactive-background)
+	);
+	--ash-tabList-activeBackground: color-mix(
+		in srgb,
+		var(--ash-sessions-selectionBackground) 25%,
+		var(--ash-tab-list-inactive-background)
+	);
 }
 
 .ash-sessions-tool-editor[data-editor-tool="browser"] {

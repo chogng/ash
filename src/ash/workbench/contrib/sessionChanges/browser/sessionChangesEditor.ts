@@ -53,7 +53,6 @@ interface GitComparison {
 
 interface SessionChangesEditorOptions {
 	readonly showFileList?: boolean;
-	readonly layoutStyleSetting?: string;
 	/** The host's selected Changes resource, when that selection has a workspace. */
 	readonly activeWorkspaceResource?: IObservable<URI | undefined>;
 }
@@ -597,7 +596,6 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			if (!this.comparison) {
 				this.comparison = this._register(this.instantiation.createInstance(MultiDiffEditor, {
 					activeEditorId: this.id,
-					layoutStyleSetting: this.options.layoutStyleSetting,
 					showFileListStatistics: this.options.showFileList,
 				}));
 				this.comparison.create(this.domNode);

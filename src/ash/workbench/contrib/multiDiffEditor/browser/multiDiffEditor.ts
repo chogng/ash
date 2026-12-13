@@ -67,7 +67,6 @@ export const MultiDiffEditorPreview = new RawContextKey<boolean>('multiDiffEdito
 export interface MultiDiffEditorOptions {
 	/** A composed editor retains its own menu identity while reusing this comparison widget. */
 	readonly activeEditorId?: string;
-	readonly layoutStyleSetting?: string;
 	readonly showFileListStatistics?: boolean;
 	readonly viewMode?: 'inline' | 'sideBySide';
 	readonly createFileActions?: (container: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
@@ -380,13 +379,12 @@ class MultiDiffEditorSession extends Disposable {
 			this.itemResources.value = resources;
 			const items = this.createItems(paneInput, resources);
 			this.model = this._register(new MultiDiffEditorModel(items));
-			const useConfiguredViewMode = contextKeyService.getValue(IsSessionsWindowContext.key) === true;
-			const layoutStyleSetting = options.layoutStyleSetting ?? WorkbenchConfiguration.layoutStyle;
+			const isSessionsWindow = contextKeyService.getValue(IsSessionsWindowContext.key) === true;
 			this._register(configuration.onDidChangeConfiguration(event => {
-				if (event.affectsConfiguration(layoutStyleSetting)) {
-					this.editor?.setLayoutStyle(configuration.getValue(layoutStyleSetting));
+				if (!isSessionsWindow && event.affectsConfiguration(WorkbenchConfiguration.layoutStyle)) {
+					this.editor?.setLayoutStyle(configuration.getValue(WorkbenchConfiguration.layoutStyle));
 				}
-				if (!options.viewMode && useConfiguredViewMode && (event.affectsConfiguration('diffEditor.renderSideBySide')
+				if (!options.viewMode && isSessionsWindow && (event.affectsConfiguration('diffEditor.renderSideBySide')
 					|| event.affectsConfiguration('diffEditor.useInlineViewWhenSpaceIsLimited')
 					|| event.affectsConfiguration('diffEditor.renderSideBySideInlineBreakpoint'))) {
 					this.editor?.setViewMode(
@@ -439,12 +437,12 @@ class MultiDiffEditorSession extends Disposable {
 						.finally(() => retention?.dispose());
 				},
 				wordWrap: getDiffWordWrap(configuration),
-				...(options.viewMode ? { renderSideBySide: options.viewMode === 'sideBySide', useInlineViewWhenSpaceIsLimited: false } : useConfiguredViewMode ? {
+				...(options.viewMode ? { renderSideBySide: options.viewMode === 'sideBySide', useInlineViewWhenSpaceIsLimited: false } : isSessionsWindow ? {
 					renderSideBySide: configuration.getValue<boolean>('diffEditor.renderSideBySide'),
 					useInlineViewWhenSpaceIsLimited: configuration.getValue<boolean>('diffEditor.useInlineViewWhenSpaceIsLimited'),
 					renderSideBySideInlineBreakpoint: configuration.getValue<number>('diffEditor.renderSideBySideInlineBreakpoint'),
 				} : {}),
-				layoutStyle: configuration.getValue(layoutStyleSetting),
+				layoutStyle: isSessionsWindow ? 'flat' : configuration.getValue(WorkbenchConfiguration.layoutStyle),
 				...this.getEditorOptions(),
 				workbenchUIElementFactory: {
 					createResourceLabel: (container: HTMLElement, item: IDocumentDiffItem) => {

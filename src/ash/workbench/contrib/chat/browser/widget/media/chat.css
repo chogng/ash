@@ -1,13 +1,10 @@
 .ash-chat-content-layout {
 	/* Share one content column without narrowing the transcript's scroll viewport.
-	 * Hosts may supply insets and padding; the maximum includes the inner padding. */
+	 * The maximum width includes the inner padding. */
 	--ash-chat-content-inset: max(
-		calc(
-			var(
-					--ash-chat-content-min-padding,
-					var(--ash-chat-content-padding, var(--ash-spacing-size120))
-				) -
-				var(--ash-chat-content-host-inset, 0px)
+		var(
+			--ash-chat-content-min-padding,
+			var(--ash-chat-content-padding, var(--ash-spacing-size120))
 		),
 		calc(
 			(100% - var(--ash-chat-content-max-width, 950px)) / 2 +

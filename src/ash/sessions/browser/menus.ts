@@ -54,5 +54,4 @@ export const Menus = {
 export const activityBarPositionCommandPrefix = 'sessions.action.activityBar.position.';
 
 export const SessionActivityBarVisibleContext = new RawContextKey<boolean>('sessions.sessionActivityBarVisible', false);
-export const SessionsFlatLayoutContext = new RawContextKey<boolean>('sessions.flatLayout', false);
 export const EditorHasMultipleToolsContext = new RawContextKey<boolean>('sessions.editorHasMultipleTools', false);

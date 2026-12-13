@@ -22,7 +22,7 @@ import { IAgentSessionActionsService, IAgentSessionsService } from '../../workbe
 import { SessionActionsService } from './sessionActionsService.js';
 import { IChatListCatalog } from '../contrib/chat/browser/chatListModel.js';
 import { ChatHistoryModel } from './chatHistoryModel.js';
-import { Menus, SessionActivityBarVisibleContext, SessionsFlatLayoutContext } from './menus.js';
+import { Menus, SessionActivityBarVisibleContext } from './menus.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
@@ -157,7 +157,7 @@ import { ILocalGitService } from '../../platform/git/common/localGitService.js';
 import { AppServerPluginManagementService } from '../../workbench/services/extensionManagement/browser/appServerPluginManagementService.js';
 import { IAppServerRemoteAgentService } from '../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
-import { autorun, derived, observableFromEvent, observableSignalFromEvent, type IObservable } from '../../base/common/observable.js';
+import { autorun, derived, observableFromEvent, observableSignalFromEvent } from '../../base/common/observable.js';
 import { CustomViewGridPart } from './parts/customViewGridPart.js';
 import { CustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
@@ -360,7 +360,7 @@ import { AppServerTeamsProvider } from '../contrib/providers/agentHost/browser/a
 import { TeamsManagementService } from '../services/teams/browser/teamsManagementService.js';
 import { ITeamsManagementService } from '../../workbench/services/teams/common/teamsManagement.js';
 import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccountMenu.js';
-import { SessionsModernUIContribution } from '../contrib/modernUI/browser/modernUI.contribution.js';
+import '../../workbench/browser/parts/activitybar/media/activityBarRail.css';
 import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { WorktreeCleanupAction } from '../contrib/sessions/browser/worktreeCleanupAction.js';
@@ -493,13 +493,13 @@ export abstract class Workbench extends Disposable {
 		this.sessionsView = view;
 		this.lifecycleService = lifecycleService;
 
-		this._domNode = this.createWorkbenchRoot(options.container);
+		this._domNode = this.createWorkbenchRoot(options.container, ownerWindow);
 		const { layout, keybindingsReady } = this.registerWindowServices(services, options, layoutConstructor, ownerWindow);
 		this.layoutService = layout;
 
 		const preferences = this.registerPreferences(services, options.openIdeExtensions);
 		const accountMenu = services.createInstance(SessionsAccountMenu);
-		const { titlebar, sidebar, flatLayout } = this.createNavigationParts(services, options);
+		const { titlebar, sidebar } = this.createNavigationParts(services, options);
 		const notifications = services.get(INotificationService);
 		this.registerConversationCommands(services);
 		const commandService = services.get(ICommandService);
@@ -524,7 +524,7 @@ export abstract class Workbench extends Disposable {
 
 		this.sessionsPart = this.createSessionsPart(services);
 		this.registerConversationNavigation(services, providerId);
-		const editor = this.createEditorParts(services, titlebar, flatLayout, languageDiagnosticsService);
+		const editor = this.createEditorParts(services, titlebar, languageDiagnosticsService);
 		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
 		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
 
@@ -992,10 +992,14 @@ export abstract class Workbench extends Disposable {
 		return { languageDiagnosticsService, configurationReady };
 	}
 
-	private createWorkbenchRoot(container: HTMLElement): HTMLElement {
+	private createWorkbenchRoot(container: HTMLElement, ownerWindow: Window): HTMLElement {
 		container.replaceChildren();
 		const domNode = h(container.ownerDocument, 'main');
 		domNode.className = 'ash-sessions-window ash-code-sessions-window restoring-entry';
+		const updateFocus = () => domNode.classList.toggle('window-inactive', !container.ownerDocument.hasFocus());
+		updateFocus();
+		this._register(addDisposableListener(ownerWindow, 'focus', updateFocus));
+		this._register(addDisposableListener(ownerWindow, 'blur', updateFocus));
 		// Async pane focus can inherit the previous element's :focus-visible state.
 		this._register(addDisposableListener(domNode, 'pointerdown', () => domNode.toggleAttribute('data-pointer-input', true), true));
 		this._register(addDisposableListener(domNode, 'keydown', event => {
@@ -1205,22 +1209,16 @@ export abstract class Workbench extends Disposable {
 	private createNavigationParts(
 		services: InstantiationService,
 		options: IWorkbenchOptions,
-	): { titlebar: TitlebarPart; sidebar: SidebarPart; flatLayout: IObservable<boolean>; } {
-		const configurationService = this.configurationService;
-		const contextKeys = services.get(IContextKeyService);
+	): { titlebar: TitlebarPart; sidebar: SidebarPart; } {
 		options.registerTitleService(this.domNode, options.profile.label, services);
 		const titlebar = getSessionsTitlebarPart(services.get(ITitleService), this.domNode);
-		const flatLayout = observableFromEvent(this, configurationService.onDidChangeConfiguration,
-			() => configurationService.getValue(SessionsConfiguration.layoutStyle) === 'flat');
-		const flatLayoutContext = SessionsFlatLayoutContext.bindTo(contextKeys);
-		this._register(autorun(reader => flatLayoutContext.set(flatLayout.read(reader))));
 		const viewDescriptors = this._register(services.createInstance(ViewDescriptorService, { registry: SessionsViewRegistry }));
 		services.registerInstance(IViewDescriptorService, viewDescriptors);
 		services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 		services.registerSingleton(IArtifactCanvasEditorService, () => services.createInstance(ArtifactCanvasEditorService));
 		this._register(registerSessionsNavigation());
 		const sidebar = this._register(services.createInstance(SidebarPart, this.domNode));
-		return { titlebar, sidebar, flatLayout };
+		return { titlebar, sidebar };
 	}
 
 	private registerConversationCommands(services: InstantiationService): void {
@@ -1566,7 +1564,6 @@ export abstract class Workbench extends Disposable {
 	private createEditorParts(
 		services: InstantiationService,
 		titlebar: TitlebarPart,
-		flatLayout: IObservable<boolean>,
 		languageDiagnosticsService: ILanguageDiagnosticsService | undefined,
 	): EditorParts {
 		const menus = services.get(IMenuService);
@@ -1582,7 +1579,7 @@ export abstract class Workbench extends Disposable {
 				try { await artifactAutoSave.flush(resource); return true; }
 				catch { return false; }
 			},
-			headerRowHeight: derived(reader => flatLayout.read(reader) ? titlebarHeight.read(reader) : undefined),
+			headerRowHeight: titlebarHeight,
 			paneToolbarHeight: titlebarHeight,
 			configurationService: this.configurationService,
 			modalContainer: this.domNode,
@@ -1833,7 +1830,6 @@ export abstract class Workbench extends Disposable {
 		// Browser integration resolves editor and view services; install it after the window graph is complete.
 		if (options.createAppToolsHost) this._register(options.createAppToolsHost(services));
 		services.get(IArtifactPins);
-		this._register(new SessionsModernUIContribution(this.domNode, configurationService));
 		this._register(registerSessionSelectionActions(this.sessionsView, contextKeys, layout, configurationService, this.sessionsPart.content.hasDesktopChatSource));
 		this._register(registerSideChatAction(editor, contextKeys));
 		this._register(registerAddFileAsContextAction(this.sessionsPart.content));

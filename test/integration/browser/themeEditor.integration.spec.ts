@@ -1816,10 +1816,6 @@ test('switches to the production Agent Window, edits its colors and reuses isola
 	const frame = popup.frameLocator('.ash-theme-editor-preview:visible');
 	await expect(frame.locator('.ash-sessions-window')).toBeVisible();
 	await expect(frame.locator('body')).toHaveAttribute('data-ready', 'true');
-	await page.evaluate(() => window.themeEditorTest.setSetting('sessions.layoutStyle', 'flat'));
-	await expect(frame.locator('.ash-sessions-window')).toHaveAttribute('data-layout-style', 'flat');
-	await page.evaluate(() => window.themeEditorTest.setSetting('sessions.layoutStyle', 'modern'));
-	await expect(frame.locator('.ash-sessions-window')).toHaveAttribute('data-layout-style', 'modern');
 	await popup.getByRole('searchbox', { name: 'Search colors' }).fill('sessions.activityBar.foreground');
 	const color = popup.getByRole('textbox', { name: 'Hex color for sessions.activityBar.foreground', exact: true });
 	await expect(color).toBeVisible();

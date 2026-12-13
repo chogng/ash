@@ -34,7 +34,6 @@ import type { MultiDiffEditorViewState } from '../../../../editor/browser/widget
 import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { SessionsConfiguration } from '../../../common/configuration.js';
 import type { GitRepositoryContext, GitSessionComparison } from '../../../../platform/git/common/localGitService.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 
@@ -599,7 +598,6 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			if (!this.comparison) {
 				this.comparison = this._register(this.instantiation.createInstance(MultiDiffEditor, {
 					activeEditorId: this.id,
-					layoutStyleSetting: SessionsConfiguration.layoutStyle,
 					showFileListStatistics: this.options.showFileList,
 				}));
 				this.comparison.create(this.domNode);
