@@ -21,6 +21,7 @@ export const skillsSection: CustomizeSectionContribution = {
 	title: localize('customize.skillsTitle', 'Give Ash new ways to work'),
 	description: localize('customize.skillsDescription', 'Discover reusable instructions for writing, research, coding and everyday work.'),
 	sidebarOrder: 20,
+	cacheDiscovery: true,
 	showInstalledInSidebar: true,
 	sessionScoped: true,
 	supportsSourceFilter: true,

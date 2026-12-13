@@ -25,6 +25,68 @@ suite('Customize page', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('restores Discover before a slow registry responds and uses only the refreshed package actions', async () => {
+		const { page } = browser;
+		// Leave Customize before reload so the workbench does not restore it before the gate is installed.
+		await page.locator('[data-action-id="sessions.open.projects"] button').click();
+		await expect(page.locator('.ash-customize')).toBeHidden();
+		await page.reload();
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const gate = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const search = api.search;
+			let release!: () => void;
+			const pending = new Promise<void>(resolve => { release = resolve; });
+			api.search = async params => {
+				await pending;
+				const result = await search.call(api, params);
+				return { ...result, packages: result.packages.slice(0, 1) };
+			};
+			return () => { api.search = search; release(); };
+		});
+		const root = page.locator('.ash-customize');
+		const panel = root.getByRole('tabpanel');
+		try {
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			await expect(panel).toHaveAttribute('aria-busy', 'true');
+			await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion']);
+			await expect(panel.getByRole('status')).toHaveText('4 resources');
+			await expect(panel.getByRole('button', { name: /^Install / })).toHaveCount(0);
+			await page.screenshot({ path: browser.info.outputPath('customize-restored.png') });
+		} finally {
+			await gate.evaluate(release => release());
+			await gate.dispose();
+		}
+		await expect(panel).toHaveAttribute('aria-busy', 'false');
+		await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
+		await expect(panel.getByRole('button', { name: 'Install Data explorer' })).toBeVisible();
+	});
+
+	test('returning to a fresh plugin page skips the extra package lookup until Refresh', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+		const reads = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const get = api.get;
+			let count = 0;
+			api.get = params => { count++; return get.call(api, params); };
+			return { count: () => count, restore: () => { api.get = get; } };
+		});
+		try {
+			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+			await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+			await expect(root.locator('.ash-customize-row')).toHaveCount(4);
+			expect(await reads.evaluate(value => value.count())).toBe(0);
+			await root.getByRole('button', { name: 'Refresh', exact: true }).click();
+			await expect.poll(() => reads.evaluate(value => value.count())).toBeGreaterThan(0);
+		} finally {
+			await reads.evaluate(value => value.restore());
+			await reads.dispose();
+		}
+	});
+
 	test('plugin upload accepts one archive, reports failures and restores Add on Back', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');

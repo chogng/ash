@@ -37,6 +37,7 @@ import { IViewsService } from '../../../../workbench/services/views/common/views
 import type { CustomizeItem, CustomizeInstallTarget } from './customizeItems.js';
 import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
 import './customizeDetailWidget.css';
+import { CustomizeDiscoveryCache } from './customizeDiscoveryCache.js';
 import { CustomizeItemsModel } from './customizeItemsModel.js';
 import {
 	customizeSectionRegistry,
@@ -86,6 +87,7 @@ export class CustomizeWidget extends Disposable {
 		return this.collection === 'yours' && this.section.showInstalledInSidebar ? this.section.id : undefined;
 	}
 	private readonly installedSelection = observableValue<InstalledSelection | undefined>(this, undefined);
+	private readonly discovery: CustomizeDiscoveryCache;
 	private readonly model = this._register(new CustomizeItemsModel(
 		section => this.getSection(section),
 		() => this.sessions.getActiveConversation()?.sessionId,
@@ -127,7 +129,9 @@ export class CustomizeWidget extends Disposable {
 		@IViewsService private readonly views: IViewsService,
 	) {
 		super();
+		this.discovery = instantiationService.createInstance(CustomizeDiscoveryCache);
 		this._register(marketplace.onDidChangeSources(() => {
+			this.discovery.clear(this.sections);
 			if (this.shown) {
 				this.refresh.schedule();
 			}
@@ -376,32 +380,50 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private async load(mode: 'read' | 'refresh' | 'append' = 'read'): Promise<void> {
-		let append = mode === 'append';
 		if (!this.shown || !this.list) return;
 		this.refresh.cancel();
 		this.request?.dispose(true);
 		const request = (this.request = new CancellationTokenSource());
 		const sessionId = this.sessions.getActiveConversation()?.sessionId;
-		if (this.model.resetIfChanged(this.section.id, this.collection === 'discover', this.toolbar.sourceId, this.toolbar.query)) {
-			append = false;
-			this.renderRows();
-		}
-		this.panel.setAttribute('aria-busy', 'true');
-		this.more.enabled = false;
+		const section = this.section;
+		const discover = this.collection === 'discover';
+		const query = this.toolbar.query.trim();
+		const sourceId = this.toolbar.sourceId;
+		const changed = this.model.resetIfChanged(section.id, discover, sourceId, query);
+		const append = mode === 'append' && !changed;
+		const browse = discover && section.cacheDiscovery && !query && !sourceId && !append;
+		if (mode === 'refresh') this.discovery.invalidate(section);
 		this.retry.element.hidden = true;
-		this.setMessage(localize('customize.loading', 'Loading resources…'), this.model.empty);
 		try {
-			const result = this.collection === 'discover'
-				? await this.getSection(this.section).readDiscover({
-					query: this.toolbar.query.trim(), sourceId: this.toolbar.sourceId, cursor: append ? this.model.cursor : undefined,
+			const cached = browse && mode === 'read' && this.discovery.get(section);
+			if (cached) {
+				if (changed) {
+					this.model.setPage(cached, false);
+					this.renderRows();
+				}
+				return;
+			}
+			this.panel.setAttribute('aria-busy', 'true');
+			this.more.enabled = false;
+			const pending = discover
+				? this.getSection(section).readDiscover({
+					query, sourceId, cursor: append ? this.model.cursor : undefined,
 					forceRefresh: mode === 'refresh', token: request.token,
 				})
-				: await this.model.readInstalled(this.section);
+				: this.model.readInstalled(section);
+			if (changed) {
+				const preview = browse && this.discovery.preview(section, pending, request.token);
+				if (preview) this.model.setPreview(preview);
+				this.renderRows();
+			}
+			if (this.model.empty) this.setMessage(localize('customize.loading', 'Loading resources…'));
+			const result = await pending;
 			if (request.token.isCancellationRequested || !this.shown) return;
 			if (sessionId !== this.sessions.getActiveConversation()?.sessionId) {
 				this.refresh.schedule();
 				return;
 			}
+			if (browse) this.discovery.remember(section, result);
 			this.model.setPage(result, append);
 			this.renderRows();
 		} catch (error) {
@@ -433,6 +455,7 @@ export class CustomizeWidget extends Disposable {
 				run: () => this.selectCollection('discover'),
 			},
 			refresh: () => {
+				this.discovery.invalidate(section);
 				this.model.invalidateInstalled(section.id);
 				if (this.shown) {
 					this.refresh.schedule();

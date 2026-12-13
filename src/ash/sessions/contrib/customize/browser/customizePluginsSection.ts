@@ -44,6 +44,7 @@ export const pluginsSection: CustomizeSectionContribution = {
 	title: localize('customize.pluginsTitle', 'Make Ash your own'),
 	description: localize('customize.pluginsDescription', 'Explore plugins that add tools and capabilities to your workspace.'),
 	sidebarOrder: 10,
+	cacheDiscovery: true,
 	showInstalledInSidebar: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
 };

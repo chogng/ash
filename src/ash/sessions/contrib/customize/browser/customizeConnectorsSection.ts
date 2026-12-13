@@ -32,6 +32,7 @@ export const connectorsSection: CustomizeSectionContribution = {
 	title: localize('customize.connectorsTitle', 'Bring your tools into the chat'),
 	description: localize('customize.connectorsDescription', 'Connect your services and MCP servers to work with the context you need.'),
 	sidebarOrder: 30,
+	cacheDiscovery: true,
 	showInstalledInSidebar: false,
 	supportsSourceFilter: true,
 	create: (service, host) => service.createInstance(CustomizeConnectorsSection, host),

@@ -9,7 +9,7 @@ export class CustomizeItemsModel extends Disposable {
 	private readonly installed = observableValue<ReadonlyMap<string, CustomizeCatalog>>(this, new Map());
 	readonly installedCatalogs: IObservable<ReadonlyMap<string, CustomizeCatalog>> = this.installed;
 	private queryKey: string | undefined;
-	private catalog: CustomizeCatalog = { items: [] };
+	private catalog: CustomizeCatalog & { readonly preview?: boolean; } = { items: [] };
 
 	constructor(
 		private readonly getSection: (section: CustomizeSectionContribution) => CustomizeSection,
@@ -55,7 +55,8 @@ export class CustomizeItemsModel extends Disposable {
 	/** Preserve a visible page during refresh, but never reuse a cursor across queries or sessions. */
 	resetIfChanged(section: string, discover: boolean, sourceId: string | undefined, query: string): boolean {
 		const key = JSON.stringify([section, discover, sourceId, discover ? query : '', this.getSessionId()]);
-		if (key === this.queryKey) return false;
+		// A restored row resolves through the request it was created for. Rebind it after cancellation.
+		if (key === this.queryKey && !this.catalog.preview) return false;
 		this.queryKey = key;
 		this.catalog = { items: [] };
 		return true;
@@ -63,6 +64,10 @@ export class CustomizeItemsModel extends Disposable {
 
 	clearCursor(): void {
 		this.catalog = { ...this.catalog, cursor: undefined };
+	}
+
+	setPreview(page: CustomizeCatalog): void {
+		this.catalog = { items: page.items, preview: true };
 	}
 
 	setPage(page: CustomizeCatalog, append: boolean): void {

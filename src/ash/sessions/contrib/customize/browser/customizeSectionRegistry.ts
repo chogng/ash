@@ -58,6 +58,8 @@ export interface CustomizeSectionContribution {
 	/** Grouped sections show installed rows in the sidebar and the catalog from one read. */
 	readonly showInstalledInSidebar: boolean;
 	readonly sessionScoped?: boolean;
+	/** The unfiltered Discover page contains only profile-wide marketplace entries. */
+	readonly cacheDiscovery?: boolean;
 	readonly supportsSourceFilter?: boolean;
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;
 }
