@@ -91,17 +91,16 @@ test.describe('signed language pack installation', () => {
 		await expectBranchTitle(workbench, '安装版创建分支…');
 
 		await registry.publishUpdate();
-		// Reload keeps the installed translation until the user reviews and installs the update.
+		// Reload keeps the installed translation until the user applies the update.
 		({ application, workbench } = await reloadWorkbench());
 		await expect(workbench.page.getByRole('button', { name: '安装版搜索命令', exact: true })).toBeVisible();
 		await workbench.quickaccess.runCommand('ash.extensions.installed');
 		const installed = () => workbench.page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
 		await expect(installed()).toHaveAttribute('aria-busy', 'false');
 		await installed().locator(`[data-installation-id="${firstInstallation}"]`).click();
-		const editor = () => workbench.page.locator('.ash-extension-editor:visible').filter({ hasText: registry.packageId });
+		const editor = () => workbench.page.locator('.ash-extension-editor:visible').filter({ hasText: registry.packageId.split('@')[0] });
 		await expect(editor().locator('.extension-metadata')).toContainText(installedRelease.version);
-		const updateReview = await workbench.dialogs.confirm(application, '更新', '更新', () => editor().getByRole('button', { name: '更新', exact: true }).click());
-		expect(updateReview.message).toContain(updatedRelease.version);
+		await editor().getByRole('button', { name: '更新', exact: true }).click();
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: updatedRelease.version, digest: updatedRelease.digest }, state: 'installed' }]);
 		expect(registry.requests).toContainEqual({ path: `/targets/packages/ash/language-pack-zh-cn/${updatedRelease.version}.zip`, release: 2, status: 200, bytes: updatedRelease.archive.length });
 		expect(registry.requests).toEqual(expect.arrayContaining([expect.objectContaining({ path: '/metadata/timestamp.json', release: 2, status: 200 })]));

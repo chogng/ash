@@ -170,7 +170,7 @@ test.describe('Signed discovery catalog', () => {
 		expect(registry.requests.some(request => request.path.endsWith('.zip'))).toBe(false);
 	});
 
-	test('reviewing an update bypasses the cached catalog without refreshing every visit', { tag: ['@electron-app-server'] }, async ({ workbench, application, backendFixture }) => {
+	test('applying an update bypasses the cached catalog without refreshing every visit', { tag: ['@electron-app-server'] }, async ({ workbench, application, backendFixture }) => {
 		const registry = backendFixture as SignedExtensionRegistry;
 		const [first, latest] = registry.releases;
 		await workbench.quickaccess.runCommand('ash.extensions.open');
@@ -189,9 +189,9 @@ test.describe('Signed discovery catalog', () => {
 		const update = workbench.page.locator('.ash-extension-editor').getByRole('button', { name: 'Update', exact: true });
 		await expect(update).toBeEnabled();
 		expect(registry.requests.some(request => request.release === 2)).toBe(false);
-		const review = await workbench.dialogs.confirm(application, 'Update', 'Update', () => update.click());
-		expect(review.message).toContain(latest.version);
-		await expect.poll(() => registry.installations()).toMatchObject([{ package: { version: latest.version } }]);
+		await update.click();
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: latest.version, digest: latest.digest }, state: 'installed' }]);
+		expect(registry.requests).toContainEqual(expect.objectContaining({ path: '/metadata/timestamp.json', release: 2, status: 200 }));
 	});
 });
 
