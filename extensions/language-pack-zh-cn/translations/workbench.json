@@ -256,6 +256,7 @@
     "modernEditorTab.activeHoverActionBackground": "现代布局中鼠标悬停在当前编辑器标签页时，操作按钮的背景色。",
     "modernEditorTab.hoverActionBackground": "现代布局中鼠标悬停在编辑器标签页时，操作按钮的背景色。",
     "modernEditorTab.selectedActionBackground": "现代布局中选中编辑器标签页的操作按钮背景色。",
+    "panel.border": "面板与编辑器区域之间的边框颜色。",
     "panelTitle.connectedTabsBorder": "面板连接式标签页的描边色。",
     "sideBarTitle.connectedTabsBorder": "侧栏连接式标签页的描边色。",
     "accessibility.bannerVerbosityTitle": "横幅无障碍帮助",

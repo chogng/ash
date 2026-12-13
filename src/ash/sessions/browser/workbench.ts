@@ -129,7 +129,7 @@ import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/
 import { IAgentHostInputCompletionService, IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../platform/agentHost/common/agentService.js';
 import { IAgentModelsService } from '../../platform/models/common/agentModels.js';
 import { ITurnChangesApi } from '../../platform/agentHost/common/agentTurnChanges.js';
-import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, PanelVisibleContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
+import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
 import { EditorPanes } from '../../workbench/browser/editor.js';
 import { EditorContextKeyController } from '../../workbench/browser/parts/editor/editorContextKeys.js';
 import { WorkbenchEditorContextKeysHandler } from '../../workbench/browser/contextkeys.js';
@@ -392,7 +392,6 @@ import { startExtensionHost } from '../../workbench/api/browser/extensionHost.co
 import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snippets.js';
 import { ITerminalProfileService } from '../../workbench/contrib/terminal/common/terminal.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
-import { PanelPart } from '../../workbench/browser/parts/panel/panelPart.js';
 import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
 import { ActivityBar, ActivityBarPart, type IExternalActivityBarHost } from './parts/activitybar/activityBarPart.js';
 import { SessionActivityBar } from './parts/sessionActivityBar.js';
@@ -527,9 +526,9 @@ export abstract class Workbench extends Disposable {
 		this.registerConversationNavigation(services, providerId);
 		const editor = this.createEditorParts(services, titlebar, flatLayout, languageDiagnosticsService);
 		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
-		const { auxiliarybar, panel, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
+		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
 
-		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, activitybar, auxiliarybar, panel, customview: customViewPart });
+		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, activitybar, auxiliarybar, customview: customViewPart });
 		if (browsers) this.registerBrowserTool(services, editor, browsers);
 		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart, setActivityBarLocation);
 
@@ -1659,15 +1658,13 @@ export abstract class Workbench extends Disposable {
 		options: IWorkbenchOptions,
 		sidebar: SidebarPart,
 		serviceContributionReady: Promise<void>[],
-	): { auxiliarybar: AuxiliaryBarPart; panel: PanelPart | undefined; customViewPart: CustomViewGridPart; } {
+	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; } {
 		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, this.domNode, { id: 'auxiliarybar' }));
-		const panel = this._register(services.createInstance(PanelPart, this.domNode));
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
 			[ViewContainerLocation.AuxiliaryBar, auxiliarybar],
 		]);
-		if (panel) paneParts.set(ViewContainerLocation.Panel, panel);
 		const panes = this._register(services.createInstance(PaneCompositePartService, paneParts));
 		services.registerInstance(IPaneCompositePartService, panes);
 		const views = this._register(services.createInstance(ViewsService));
@@ -1679,7 +1676,7 @@ export abstract class Workbench extends Disposable {
 		installWorkbenchServiceContributions({ container: services, register: value => this._register(value), blockRestorationUntil: operation => serviceContributionReady.push(operation) });
 		const customViewPart = this._register(services.createInstance(CustomViewGridPart, this.domNode));
 		services.registerInstance(ICustomViewGridPartService, customViewPart);
-		return { auxiliarybar, panel, customViewPart };
+		return { auxiliarybar, customViewPart };
 	}
 
 	//#endregion
@@ -1689,7 +1686,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, activitybar, auxiliarybar, panel, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; panel?: Part; customview: Part; },
+		{ titlebar, sidebar, activitybar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
@@ -1702,7 +1699,6 @@ export abstract class Workbench extends Disposable {
 			['auxiliarybar', auxiliarybar],
 			['customview', customview],
 		]);
-		if (panel) parts.set('panel', panel);
 		layout.createWorkbenchLayout(parts, editor);
 		this._register(bindSessionsLayoutContextKeys(layout, contextKeys));
 		const auxiliaryBarVisible = AuxiliaryBarVisibleContext.bindTo(contextKeys);
@@ -1968,12 +1964,10 @@ export abstract class Workbench extends Disposable {
 export function bindSessionsLayoutContextKeys(layout: IAgentWorkbenchLayoutService, contextKeys: IContextKeyService): IDisposable {
 	const disposables = new DisposableStore();
 	const sidebarVisible = SideBarVisibleContext.bindTo(contextKeys);
-	const panelVisible = PanelVisibleContext.bindTo(contextKeys);
 	const covered = ConversationCoveredContext.bindTo(contextKeys);
 	const sessionsHidden = SessionsPartHiddenContext.bindTo(contextKeys);
 	const update = () => contextKeys.bufferChangeEvents(() => {
 		sidebarVisible.set(layout.isPartVisible('sidebar'));
-		panelVisible.set(layout.isPartVisible('panel'));
 		const sessionsAvailable = layout.isPartAvailable('sessions');
 		sessionsHidden.set(!sessionsAvailable);
 		covered.set(contextKeys.getValue(SessionsCodeEditorContext.key) === true
@@ -1988,7 +1982,6 @@ export function bindSessionsLayoutContextKeys(layout: IAgentWorkbenchLayoutServi
 	}));
 	disposables.add(toDisposable(() => contextKeys.bufferChangeEvents(() => {
 		sidebarVisible.reset();
-		panelVisible.reset();
 		covered.reset();
 		sessionsHidden.reset();
 	})));

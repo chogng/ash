@@ -2045,22 +2045,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ jsonEditor: true });
 	assert.deepEqual(preferenceOpens, [{ user: { jsonEditor: true } }]);
 	await preferences.open({ section: 'general' });
-	const terminalLocation = window.document.querySelector('[data-settings-item-id="terminal.integrated.defaultLocation"]');
-	assert.ok(terminalLocation);
-	const terminalLocationSelect = terminalLocation.querySelector<HTMLButtonElement>('[role="combobox"]');
-	assert.ok(terminalLocationSelect);
-	assert.equal(terminalLocationSelect.disabled, false);
-	assert.equal(terminalLocationSelect.textContent?.trim(), 'Bottom panel');
-	for (const [label, value] of [['Editor tab', 'editor'], ['Bottom panel', 'view']] as const) {
-		terminalLocationSelect.click();
-		const list = window.document.getElementById(terminalLocationSelect.getAttribute('aria-controls')!)!;
-		const option = [...list.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === label);
-		assert.ok(option);
-		option.click();
-		await new Promise(resolve => setTimeout(resolve, 0));
-		assert.equal(configuration.getValue('terminal.integrated.defaultLocation'), value);
-		assert.equal(terminalLocationSelect.textContent?.trim(), label);
-	}
+	assert.equal(window.document.querySelector('[data-settings-item-id="terminal.integrated.defaultLocation"]'), null);
 	back();
 
 	await preferences.open({ section: 'environment' });

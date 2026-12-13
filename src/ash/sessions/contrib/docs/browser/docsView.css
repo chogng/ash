@@ -69,7 +69,7 @@
 	top: 0;
 	height: var(--ash-docx-rule-height, 100%);
 	right: var(--ash-docx-rule-offset);
-	border-right: 1px solid currentColor;
+	border-right: var(--ash-strokeThickness) solid currentColor;
 }
 
 .ash-docx-footnotes {
@@ -82,7 +82,7 @@
 	content: "";
 	display: block;
 	width: min(192px, 33%);
-	border-top: 1px solid currentColor;
+	border-top: var(--ash-strokeThickness) solid currentColor;
 	margin-bottom: 8px;
 }
 
@@ -135,7 +135,8 @@
 }
 
 .ash-docx-page td {
-	padding: 0 7px;
+	/* Word defaults to 108 twips per side when the table has no cell margins. */
+	padding: 0 5.4pt;
 	overflow-wrap: anywhere;
 }
 
@@ -146,10 +147,10 @@
 .ash-docx-status {
 	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
 	text-align: center;
-	font-size: var(--ash-fontSize-small);
-	color: var(--ash-descriptionForeground);
+	font-size: var(--ash-fontSize-label2);
+	color: var(--ash-description-foreground);
 }
 
 .ash-docx-status.conflict {
-	color: var(--ash-errorForeground);
+	color: var(--ash-error-foreground);
 }

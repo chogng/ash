@@ -37,21 +37,3 @@
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 	outline-offset: calc(-1 * var(--ash-strokeThickness));
 }
-
-.ash-sessions-window.modern-ui
-	.ash-sessions-workbench-layout[data-panel-visible="true"][data-panel-maximized="false"][data-panel-position="bottom"]
-	.ash-sessions-frame-end:not(.ash-workbench-panel),
-.ash-sessions-window.modern-ui
-	.ash-sessions-workbench-layout[data-panel-visible="true"][data-panel-maximized="false"][data-panel-position="top"]
-	.ash-workbench-panel.ash-sessions-frame-end {
-	border-bottom-right-radius: 0;
-}
-
-.ash-sessions-window.modern-ui
-	.ash-sessions-workbench-layout[data-panel-visible="true"][data-panel-maximized="false"][data-panel-position="bottom"]
-	.ash-sessions-frame-start:not(.ash-workbench-panel, .ash-workbench-sidebar),
-.ash-sessions-window.modern-ui
-	.ash-sessions-workbench-layout[data-panel-visible="true"][data-panel-maximized="false"][data-panel-position="top"]
-	.ash-workbench-panel.ash-sessions-frame-start {
-	border-bottom-left-radius: 0;
-}

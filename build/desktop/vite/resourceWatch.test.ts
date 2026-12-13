@@ -24,6 +24,9 @@ async function iconFixture(t: TestContext, minimal = false) {
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
 		const names = new Set(['add', 'code', 'projects', 'clockface']);
+		for (const file of await readdir(join(sourceDirectory, 'sessions'))) {
+			if (file.endsWith('.svg')) { names.add(file.slice(0, -4)); }
+		}
 		for (const file of await readdir(sourceDirectory)) {
 			if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, file)); }
 		}
@@ -281,4 +284,13 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.doesNotMatch(await readFile(fixture.outputFile, 'utf8'), /watchSecond/);
 	assert.equal(JSON.parse(await readFile(paths[1]!, 'utf8')).codepoints['watch-second'], manifest.codepoints['watch-second'], 'removed codepoints stay reserved');
 	assert.equal(reloads.length, 3);
+
+	const shared = await contents();
+	const override = join(fixture.sourceDirectory, 'sessions/ellipsis.svg');
+	const redrawn = nextReload();
+	await writeFile(override, svg);
+	await redrawn;
+	const updated = await contents();
+	assert.deepEqual(updated.slice(0, 4), shared.slice(0, 4), 'Sessions artwork preserves the catalog and IDE font');
+	assert.notDeepEqual(updated[4], shared[4], 'Sessions artwork must rebuild the window font');
 });

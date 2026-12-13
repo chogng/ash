@@ -20,7 +20,6 @@ import '../workbench/contrib/debug/browser/debugAdapterManager.js';
 import '../workbench/contrib/terminal/terminal.all.js';
 import '../workbench/browser/actions/layoutActions.js';
 import './browser/layoutActions.js';
-import '../workbench/browser/parts/panel/panelActions.js';
 // Register this renderer's Sessions colors before Workbench theme initialization.
 import './common/theme.js';
 import './services/configuration/common/editorConfiguration.js';
@@ -118,7 +117,6 @@ import './contrib/search/browser/search.contribution.js';
 import './contrib/inboxOne/browser/inboxOne.contribution.js';
 import '../workbench/contrib/mediaPreview/browser/mediaPreview.contribution.js';
 import '../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
-import { registerTerminalView } from '../workbench/contrib/terminal/browser/terminal.contribution.js';
 // Connected App tools use the same Task owner and Terminal execution services as Code.
 import '../workbench/contrib/tasks/browser/task.contribution.js';
 import { registerCollabViews } from '../workbench/contrib/collab/browser/collab.contribution.js';
@@ -159,7 +157,6 @@ MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 
 activateEditorFeatures();
 
-registerTerminalView(SessionsViewRegistry);
 registerBulkEditView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 
 registerCollabViews(SessionsViewRegistry, accessor => accessor.get(ICommandService).executeCommand('sessions.open.collaboration'));

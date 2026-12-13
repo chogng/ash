@@ -108,6 +108,7 @@ export class TerminalService extends Disposable implements ITerminalService {
 	}
 
 	async moveToTerminalView(source: ITerminalInstance | URI): Promise<void> {
+		if (this.contextKeyService.getValue(IsSessionsWindowContext.key)) return;
 		const instance = URI.isUri(source) ? getInstanceFromResource(this.instances, source) : source;
 		if (!instance || !this.instances.includes(instance)) return;
 		if (instance.target === TerminalLocation.Editor) {
@@ -188,7 +189,10 @@ export class TerminalService extends Disposable implements ITerminalService {
 		if (!this.connected) {
 			await this.whenConnected;
 		}
-		const location = options.location ?? this.terminalConfiguration.defaultLocation;
+		// The Agents window hosts terminals exclusively in its editor groups.
+		const requested = options.location ?? this.terminalConfiguration.defaultLocation;
+		const location = this.contextKeyService.getValue(IsSessionsWindowContext.key) && !isEditorLocation(requested)
+			? TerminalLocation.Editor : requested;
 		const deferEditorOpen = (options.deferEditorOpen === true || options.placeInEditor !== undefined) && isEditorLocation(location);
 		const preserveFocus = options.preserveFocus ?? (isEditorLocation(location) && typeof location === 'object' && location.preserveFocus);
 		const parent = typeof location === 'object' && 'parentTerminal' in location ? await location.parentTerminal

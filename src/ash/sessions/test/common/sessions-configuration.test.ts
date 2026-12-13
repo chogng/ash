@@ -32,7 +32,7 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 		const terminalLocation = registry.getConfiguration('terminal.integrated.defaultLocation')?.setting;
 		assert.ok(terminalLocation?.valueType === 'select');
 		assert.equal(terminalLocation.title, '终端默认位置');
-		assert.deepEqual(terminalLocation.options, [{ value: 'view', label: '底部面板' }, { value: 'editor', label: '编辑器标签页' }]);
+		assert.deepEqual(terminalLocation.options, [{ value: 'view', label: '面板' }, { value: 'editor', label: '编辑器标签页' }]);
 		for (const [key, label] of Object.entries({
 			'sessions.settings.section.basics': '基础',
 			'sessions.settings.section.assistant': '助手',

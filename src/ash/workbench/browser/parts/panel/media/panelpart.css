@@ -1,24 +1,24 @@
 .ash-workbench-panel {
 	overflow: hidden;
 	border: 0;
-	border-top: var(--ash-strokeThickness) solid var(--ash-border);
 	border-radius: 0;
 	background: var(--ash-panel-background);
 }
 
-.ash-workbench-layout[data-panel-position="top"] .ash-workbench-panel {
-	border-top: 0;
-	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+.ash-workbench-panel.has-separator.bottom > .ash-panel-title-control {
+	border-top: var(--ash-strokeThickness) solid var(--ash-panel-border);
 }
 
-.ash-workbench-layout[data-panel-position="left"] .ash-workbench-panel {
-	border-top: 0;
-	border-right: var(--ash-strokeThickness) solid var(--ash-border);
+.ash-workbench-panel.has-separator.top {
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-panel-border);
 }
 
-.ash-workbench-layout[data-panel-position="right"] .ash-workbench-panel {
-	border-top: 0;
-	border-left: var(--ash-strokeThickness) solid var(--ash-border);
+.ash-workbench-panel.has-separator.left {
+	border-right: var(--ash-strokeThickness) solid var(--ash-panel-border);
+}
+
+.ash-workbench-panel.has-separator.right {
+	border-left: var(--ash-strokeThickness) solid var(--ash-panel-border);
 }
 
 .ash-panel-title-control {

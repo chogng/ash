@@ -951,8 +951,8 @@ suite('sessions browser component', () => {
 		test('settings dropdowns highlight on hover and while open without moving the selected value', async function () {
 			const { page } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
-			const location = settings.getByRole('combobox', { name: 'Terminal default location', exact: true });
-			const language = settings.getByRole('combobox', { name: 'Interface language', exact: true });
+			const location = settings.getByRole('combobox', { name: 'Interface language', exact: true });
+			const tips = settings.getByRole('switch', { name: 'Show Chat tips', exact: true });
 			const transparent = 'rgba(0, 0, 0, 0)';
 			await expect(location).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('border-color', transparent);
@@ -969,11 +969,10 @@ suite('sessions browser component', () => {
 			expect(await value.boundingBox()).toEqual(bounds);
 			await page.keyboard.press('Escape');
 			await expect(location).toBeFocused();
-			await expect(settings.getByRole('group', { name: 'Terminal default location', exact: true })).toHaveCSS('background-color', transparent);
+			await expect(settings.getByRole('group', { name: 'Interface language', exact: true })).toHaveCSS('background-color', transparent);
 			await expect(location).toHaveCSS('background-color', transparent);
-			await page.keyboard.press('Tab');
-			await expect(language).toBeFocused();
-			await expect(language).toHaveCSS('outline-style', 'solid');
+			await page.keyboard.press('Shift+Tab');
+			await expect(tips).toBeFocused();
 			await expect(location).toHaveCSS('border-color', transparent);
 		});
 
@@ -982,10 +981,9 @@ suite('sessions browser component', () => {
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
 			const location = settings.getByRole('group', { name: 'Terminal default location', exact: true });
 			const language = settings.getByRole('group', { name: 'Interface language', exact: true });
-			for (const row of [location, language]) {
-				await expect(row.getByRole('combobox')).toBeVisible();
-				await expect(row.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
-			}
+			await expect(location).toHaveCount(0);
+			await expect(language.getByRole('combobox')).toBeVisible();
+			await expect(language.locator('.ash-configuration-setting-description:visible')).toHaveCount(0);
 			const separator = () => language.evaluate(element => {
 				const style = getComputedStyle(element, '::before');
 				return { width: style.borderTopWidth, color: style.borderTopColor, inset: style.left };
@@ -1004,8 +1002,8 @@ suite('sessions browser component', () => {
 				}
 			}
 			const search = sessionsSettingsNavigation(settings).getByRole('searchbox');
-			await search.fill('where new terminals open');
-			await expect(location).toBeVisible();
+			await search.fill('@id:terminal.integrated.defaultLocation');
+			await expect(location).toHaveCount(0);
 			await expect(language).toHaveCount(0);
 			await search.fill('@id:workbench.locale');
 			await expect(language.getByRole('combobox')).toBeVisible();

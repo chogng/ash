@@ -760,7 +760,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				const showSidePane = keepingSidebarFile || (state.documents && !(chatConversation && leavingSidebarFile));
 				this.layout.updateParts(() => {
 					editorParts.setDocumentGroupsVisible(documents);
-					if (mode === 'chat') this.layout.hidePart('panel');
 					for (const groupId of this.conversationGroups.values()) {
 						const group = this.editor.groups.find(candidate => candidate.id === groupId);
 						if (group) this.editor.setGroupVisible(groupId, this.isActiveEntryToolGroup(groupId) && (chatConversation || state.documents) && group.inputs.length > 0);

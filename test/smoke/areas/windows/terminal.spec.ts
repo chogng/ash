@@ -1323,16 +1323,20 @@ test.describe('terminal revival keeps independent windows of the same workspace 
 	});
 });
 
-for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 'sessions'] as const) test.describe(`terminal panel positions (${host}, ${locale})`, () => {
-	test.use({ electronUserSettings: { ...windowsPowerShellSettings, 'workbench.locale': locale } });
+for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel positions (workbench, ${locale})`, () => {
+	const style = locale === 'en' ? 'flat' : 'modern';
+	test.use({ electronUserSettings: { ...windowsPowerShellSettings, 'workbench.locale': locale, 'workbench.layoutStyle': style } });
 
-	test('moving a real panel preserves split proportions, shell input and focus through hiding and reload', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace, driver }) => {
+	test('moving a real panel preserves split proportions, shell input and focus through hiding and reload', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace, driver }, testInfo) => {
 		test.setTimeout(90000);
 		const zh = locale === 'zh-CN';
-		const page = host === 'sessions' ? await workbench.openAgentsWindow(target.kind) : workbench.page;
-		if (host === 'sessions') await page.locator('.ash-sessions-activity-content').getByRole('button', { name: zh ? '代码' : 'Code', exact: true }).click();
+		const page = workbench.page;
+		const layout = page.locator('[data-panel-position]');
+		const panelPart = page.locator('[data-part="panel"]');
 		const commands = new QuickAccess(page);
 		await commands.runCommand('workbench.action.terminal.focus');
+		await expect(panelPart.locator('.ash-terminal-group-pane:visible .xterm-helper-textarea')).toBeFocused();
+		await page.screenshot({ path: testInfo.outputPath(`workbench-${style}-bottom.png`), scale: 'css' });
 		await commands.runCommand('workbench.action.terminal.split');
 		const panes = page.locator('.ash-terminal-group-pane:visible');
 		await expect(panes).toHaveCount(2);
@@ -1348,8 +1352,8 @@ for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 
 		await sash().press('ArrowRight');
 		await expect.poll(() => share(true)).toBeGreaterThan(beforeResize);
 		const ratio = await share(true);
-		const execution = join(testWorkspace.directory, `panel-executed-${host}.txt`);
-		const shellIdentity = join(testWorkspace.directory, `panel-shell-${host}.txt`);
+		const execution = join(testWorkspace.directory, `panel-executed-workbench.txt`);
+		const shellIdentity = join(testWorkspace.directory, `panel-shell-workbench.txt`);
 		const encodedPath = Buffer.from(execution).toString('base64');
 		const encodedIdentity = Buffer.from(shellIdentity).toString('base64');
 		await input().focus();
@@ -1367,15 +1371,21 @@ for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 
 				: { left: 'Move Panel Left', right: 'Move Panel Right', top: 'Move Panel to Top', bottom: 'Move Panel to Bottom' };
 			await expect(option.locator('.ash-quick-pick-row-label')).toHaveText(titles[position]);
 			await option.click();
-			await expect(page.locator('[data-panel-position]')).toHaveAttribute('data-panel-position', position);
+			await expect(layout).toHaveAttribute('data-panel-position', position);
+			await expect(layout).toHaveAttribute('data-panel-visible', 'true');
+			await expect(layout).toHaveAttribute('data-panel-maximized', 'false');
+			await expect(panelPart).toHaveClass(new RegExp(`\\b${position}\\b`, 'u'));
 			await expect(sash()).toHaveAttribute('aria-orientation', horizontal ? 'vertical' : 'horizontal');
-			const panel = (await page.locator('[data-part="panel"]').boundingBox())!;
-			const borders = await page.locator('[data-part="panel"]').evaluate(element => {
-				const style = getComputedStyle(element);
-				return { top: parseFloat(style.borderTopWidth), bottom: parseFloat(style.borderBottomWidth), left: parseFloat(style.borderLeftWidth), right: parseFloat(style.borderRightWidth) };
-			});
-			expect(borders[position === 'top' ? 'bottom' : position === 'bottom' ? 'top' : position === 'left' ? 'right' : 'left']).toBeGreaterThan(0);
-			const centers = await page.locator('[data-part="editor"]:visible, [data-part="sessions"]:visible').evaluateAll(nodes => nodes.map(node => {
+			const panel = (await panelPart.boundingBox())!;
+			if (style === 'flat') {
+				const edge = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[position];
+				const separator = position === 'bottom' ? panelPart.locator('.ash-panel-title-control') : panelPart;
+				await expect(separator).toHaveCSS(`border-${edge}-width`, '1px');
+				await expect(panelPart).toHaveCSS('border-top-width', '0px');
+			} else {
+				await expect(panelPart).toHaveCSS('border-width', '1px');
+			}
+			const centers = await page.locator('[data-part="editor"]:visible').evaluateAll(nodes => nodes.map(node => {
 				const rect = node.getBoundingClientRect();
 				return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 			}));
@@ -1402,6 +1412,8 @@ for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 
 		await expect(input()).toBeFocused();
 		const restoredPanel = (await page.locator('[data-part="panel"]').boundingBox())!;
 		await commands.runCommand('workbench.action.toggleMaximizedPanel');
+		await expect(layout).toHaveAttribute('data-panel-maximized', 'true');
+		if (style === 'flat') await expect(panelPart).toHaveCSS('border-left-width', '0px');
 		await expect(panes).toHaveCount(2);
 		await expect.poll(async () => (await page.locator('[data-part="panel"]').boundingBox())!.width).toBeGreaterThan(restoredPanel.width + 20);
 		await expect.poll(async () => Math.abs(await share(false) - ratio)).toBeLessThan(0.03);
@@ -1409,6 +1421,7 @@ for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 
 		await expect.poll(async () => Math.abs((await page.locator('[data-part="panel"]').boundingBox())!.width - restoredPanel.width)).toBeLessThan(2);
 		await expect.poll(async () => Math.abs(await share(false) - ratio)).toBeLessThan(0.03);
 		await commands.runCommand('workbench.action.closePanel');
+		await expect(layout).toHaveAttribute('data-panel-visible', 'false');
 		await expect(panes).toHaveCount(0);
 		await commands.runCommand('workbench.action.terminal.focus');
 		await expect(panes).toHaveCount(2);
@@ -1417,7 +1430,7 @@ for (const locale of ['en', 'zh-CN'] as const) for (const host of ['workbench', 
 		const loaded = page.waitForEvent('domcontentloaded');
 		await commands.runCommand('workbench.action.reloadWindow');
 		await loaded;
-		if (host === 'workbench') await workbench.waitForReady();
+		await workbench.waitForReady();
 		await expect(page.locator('[data-panel-position]')).toHaveAttribute('data-panel-position', 'right');
 		await expect(panes).toHaveCount(2);
 		await expect.poll(() => panes.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-instance-id')))).toEqual(ids);

@@ -18,7 +18,7 @@ import { TerminalLocation } from '../../../../platform/terminal/common/terminal.
 import type { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { ActiveEditorContext, AppServerAvailableContext, EditorGroupEditorsCountContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import { ITerminalConfigurationService, ITerminalEditorService, ITerminalGroupService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
+import { ITerminalEditorService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { CodeConversationPageContext } from '../../../common/contextkeys.js';
@@ -45,8 +45,8 @@ export function registerSessionsTerminalContribution(
 	const disposables = new DisposableStore();
 	const terminalVisible = terminalVisibleContext.bindTo(contextKeys);
 	const updateVisibility = (): void => {
-		terminalVisible.set(layout.isPartVisible('panel') || (layout.isPartVisible('editor') && editor.mainWindowGroups.some(group =>
-			editor.isGroupVisible(group.id) && group.activeInput instanceof TerminalEditorInput)));
+		terminalVisible.set(layout.isPartVisible('editor') && editor.mainWindowGroups.some(group =>
+			editor.isGroupVisible(group.id) && group.activeInput instanceof TerminalEditorInput));
 	};
 	updateVisibility();
 	disposables.add(layout.onDidChangePartVisibility(updateVisibility));
@@ -180,15 +180,8 @@ export function registerSessionsTerminalContribution(
 					return;
 				}
 				if (terminalToggle) return terminalToggle;
-				if (layout.isPartVisible('panel')) {
-					layout.hidePart('panel');
-					return;
-				}
-				const panelAvailable = layout.isPartAvailable('panel');
-				const defaultInPanel = panelAvailable && accessor.get(ITerminalConfigurationService).defaultLocation === TerminalLocation.Panel;
 				const terminals = accessor.get(ITerminalService);
 				const terminalEditors = accessor.get(ITerminalEditorService);
-				const panelGroups = panelAvailable ? accessor.get(ITerminalGroupService) : undefined;
 				const workspace = accessor.get(IWorkspaceContextService);
 				terminalToggle = (async () => {
 					const scope = workspace.getWorkspace();
@@ -201,16 +194,6 @@ export function registerSessionsTerminalContribution(
 					const matchesScope = (instance: ITerminalInstance): boolean =>
 						(scope.folders.length ? scope.folders.some(folder => folder.id === instance.dirId) : !instance.dirId)
 						&& instance.shellLaunchConfig?.type !== 'Task';
-					const activeInPanel = active?.target === TerminalLocation.Panel && matchesScope(active);
-					if (panelGroups && (activeInPanel || (!groups.length && defaultInPanel))) {
-						const existing = activeInPanel ? active : terminals.instances.find(instance => instance.target === TerminalLocation.Panel && matchesScope(instance));
-						const instance = existing ?? await terminals.createTerminal({ location: TerminalLocation.Panel });
-						if (!disposables.isDisposed && layout.isPartAvailable('panel') && workspace.getWorkspace() === scope) {
-							terminals.setActiveInstance(instance);
-							await panelGroups.showPanel(true);
-						}
-						return;
-					}
 					const destination = groups.find(group => group === editor.activeGroup) ?? groups[0];
 					const selected = destination?.activeInput;
 					const hasLiveTerminal = groups.some(group => group.inputs.some(input => isTerminal(input) && hasShell(input, terminalEditors)));
@@ -219,7 +202,7 @@ export function registerSessionsTerminalContribution(
 						// Restored processes may exist before their editor tabs. Match the
 						// current folder without taking a process already hosted by a tab.
 						const canRestore = (instance: ITerminalInstance): boolean =>
-							matchesScope(instance) && (!panelAvailable || instance.target === TerminalLocation.Editor)
+							matchesScope(instance)
 							&& !editor.groups.some(group => group.inputs.some(input =>
 								input instanceof TerminalEditorInput && instance.resource && input.contains(instance.resource)));
 						const retained = active && canRestore(active) ? active : terminals.instances.find(canRestore);

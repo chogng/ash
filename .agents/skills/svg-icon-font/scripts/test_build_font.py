@@ -339,19 +339,27 @@ class SvgFontTests(unittest.TestCase):
                         glyphs = instance.getGlyphSet()
                         # Sample away from the briefcase seam and other joins.
                         # Cover variable strokes, SVG strokes and exported fills.
-                        for name in ("clockface", "briefcase", "inbox", "account", "new-session", "projects"):
+                        for name in ("clockface", "briefcase", "inbox", "account", "new-session", "new-session-filled", "projects"):
                             self.assertEqual(substitutions[name], f"{name}.size{size}")
                             glyph = glyphs[substitutions[name]]
                             self.assertEqual(glyph.width, UPM)
                             width = 0
                             for offset in range(3 * UPM // 16):
-                                # Projects has a horizontal top stroke. The others have a left edge.
-                                point = (UPM / 2, UPM - offset - 0.5) if name == "projects" else (offset + 0.5, 8.25 * UPM / 16)
+                                if name in ("new-session", "new-session-filled"):
+                                    # The underline is horizontal at its midpoint in both states.
+                                    point = (UPM / 2, offset + 0.5)
+                                elif name == "projects":
+                                    point = (UPM / 2, UPM - offset - 0.5)
+                                else:
+                                    point = (offset + 0.5, 8.25 * UPM / 16)
                                 pen = PointInsidePen(glyphs, point)
                                 glyph.draw(pen)
                                 width += pen.getResult()
                             self.assertAlmostEqual(width * size / UPM, 1.25, delta=0.04, msg=name)
-                        self.assertNotIn("new-session-filled", substitutions)
+                        for name in ("new-session", "new-session-filled"):
+                            pen = PointInsidePen(glyphs, (UPM / 2, 14 * UPM / 24))
+                            glyphs[substitutions[name]].draw(pen)
+                            self.assertEqual(pen.getResult(), name == "new-session-filled")
                     if size == 12:
                         self.assertEqual(substitutions["chevron-down"], substitutions["chevron-down-compact"])
                         # Probe either side of the diagonal through (4, 6),

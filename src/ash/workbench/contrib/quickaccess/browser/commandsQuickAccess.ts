@@ -97,7 +97,11 @@ export class CommandsQuickAccessProvider extends PickerQuickAccessProvider<IComm
 				};
 			});
 		const normalizedQuery = query.toLocaleLowerCase();
-		const commands = [...filterQuickPickItems([...editorCommands, ...globalCommands], query)];
+		const candidates = [...editorCommands, ...globalCommands];
+		// A complete command ID identifies one action, even if another result shares
+		// its prefix or moves up in history while the palette refreshes.
+		const exact = candidates.find(command => command.commandId === query);
+		const commands = exact ? [exact] : [...filterQuickPickItems(candidates, query)];
 		commands.sort((left, right) => {
 			const leftExact = query.length > 0 && [left.label, left.detail].some(label => label?.toLocaleLowerCase() === normalizedQuery);
 			const rightExact = query.length > 0 && [right.label, right.detail].some(label => label?.toLocaleLowerCase() === normalizedQuery);

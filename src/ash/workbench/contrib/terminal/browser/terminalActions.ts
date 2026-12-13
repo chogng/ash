@@ -21,7 +21,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { AppServerAvailableContext, WorkbenchEditorToolsAvailable } from '../../../common/contextkeys.js';
+import { AppServerAvailableContext, IsSessionsWindowContext, WorkbenchEditorToolsAvailable } from '../../../common/contextkeys.js';
 import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { TerminalCommandId, TERMINAL_VIEW_ID } from '../common/terminal.js';
 import { TerminalContextKeys, TerminalHasActiveInstanceContext } from '../common/terminalContextKey.js';
@@ -248,7 +248,7 @@ export function registerTerminalActions(): void {
 		}
 	});
 	registerEditorToolAction(class MoveTerminalToPanelAction extends Action2 {
-		constructor() { super({ id: TerminalCommandId.MoveToTerminalPanel, title: terminalStrings.moveToTerminalPanel, f1: true, precondition: TerminalHasActiveInstanceContext.isEqualTo(true) }); }
+		constructor() { super({ id: TerminalCommandId.MoveToTerminalPanel, title: terminalStrings.moveToTerminalPanel, f1: true, precondition: ContextKeyExpr.and(ContextKeyExpr.not(IsSessionsWindowContext.key), TerminalHasActiveInstanceContext.isEqualTo(true)) }); }
 		override async run(accessor: ServicesAccessor, context?: unknown): Promise<void> {
 			const source = URI.isUri(context) ? context : resolveInstance(accessor, context);
 			if (source) await accessor.get(ITerminalService).moveToTerminalView(source);
@@ -264,7 +264,15 @@ export function registerTerminalActions(): void {
 			});
 		}
 
-		override run(accessor: ServicesAccessor, instanceId?: unknown): Promise<boolean> {
+		override async run(accessor: ServicesAccessor, instanceId?: unknown): Promise<boolean> {
+			if (accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key)) {
+				const terminals = accessor.get(ITerminalService);
+				const editors = accessor.get(ITerminalEditorService);
+				const instance = instanceId === undefined ? terminals.activeInstance : resolveInstance(accessor, instanceId);
+				if (instance) await editors.openEditor(instance);
+				else await terminals.createTerminal({ location: TerminalLocation.Editor });
+				return true;
+			}
 			if (instanceId !== undefined) {
 				const terminals = accessor.get(ITerminalService);
 				const instance = resolveInstance(accessor, instanceId)!;

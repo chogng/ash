@@ -36,6 +36,7 @@ import {
 } from '../services/layout/browser/layoutService.js';
 import type { Part } from './part.js';
 import { ChatHostPart } from './parts/chat/chatHostPart.js';
+import { updatePanelLayout } from './parts/panel/panelLayout.js';
 import { WorkbenchPartView } from './workbenchPartView.js';
 import {
 	IAuxiliaryWindowService,
@@ -299,7 +300,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		}
 		const initialState = this.stateModel.state;
 		this.setChatEditorRestoreWidth(initialState.chat.visible && initialState.chat.editorHidden ? initialState.chat.width : undefined);
-		this.domNode.dataset.panelPosition = positionToString(this.panelPosition);
 		this.installGrid(initialState, this.initialDimension, !this.isEditorHiddenByChat());
 		if (this.stateModel.shouldMaximizeAuxiliaryBar) {
 			this.setAuxiliaryBarMaximized(true);
@@ -375,7 +375,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		if (this.panelPosition === position) return;
 		const state = this.state;
 		this.panelPosition = position;
-		this.domNode.dataset.panelPosition = positionToString(position);
 		if (this.panelSizeBeforeMaximize !== undefined)
 			this.panelSizeBeforeMaximize = isHorizontal(position) ? state.panel.height : state.panel.width;
 		this.rebuildGrid({ ...state, panel: { ...state.panel, position } });
@@ -540,7 +539,11 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 	}
 
 	isPanelMaximized(): boolean {
-		return !this.isAuxiliaryBarMaximized() && !this.isEditorHiddenByChat() && this.isPartVisible('panel') && !this.isPartVisible('editor');
+		return this.panelFillsEditorArea(this.isPartVisible('panel'), this.isPartVisible('editor'));
+	}
+
+	private panelFillsEditorArea(panelVisible: boolean, editorVisible: boolean): boolean {
+		return panelVisible && !editorVisible && !this.isAuxiliaryBarMaximized() && !this.isEditorHiddenByChat();
 	}
 
 	isEditorHiddenByChat(): boolean {
@@ -736,7 +739,6 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		const wasAuxiliaryBarMaximized = this.isAuxiliaryBarMaximized();
 		const editorHiddenByChat = this.views.has('chat') && state.chat.visible && state.chat.editorHidden;
 		this.panelPosition = state.panel.position;
-		this.domNode.dataset.panelPosition = positionToString(this.panelPosition);
 		this.panelRestoredWidth = state.panel.width;
 		this.panelRestoredHeight = state.panel.height;
 		this.panelSizeBeforeMaximize = undefined;
@@ -834,6 +836,12 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			right: this.sideBarLocation === 'left' ? metrics.windowRightEdgeInset : metrics.partGutterHalf,
 			bottom: 0,
 			left: this.sideBarLocation === 'right' ? metrics.windowLeftEdgeInset : metrics.partGutterHalf,
+		});
+		updatePanelLayout(this.domNode, this.view('panel').part.domNode, {
+			position: this.panelPosition,
+			visible: panelVisible,
+			maximized: this.panelFillsEditorArea(panelVisible, editorVisible),
+			flat: this.layoutStyle === 'flat',
 		});
 		const panelLeft = panelVisible && this.panelPosition === Position.LEFT;
 		const panelRight = panelVisible && this.panelPosition === Position.RIGHT;
