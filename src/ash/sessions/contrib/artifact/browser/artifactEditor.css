@@ -17,7 +17,6 @@
 .ash-artifacts-home {
 	flex: 1;
 	min-height: 0;
-	overflow: auto;
 }
 
 .ash-artifacts-home > .ash-catalog-column {

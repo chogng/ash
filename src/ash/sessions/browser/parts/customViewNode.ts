@@ -34,9 +34,14 @@ export class CustomViewNode extends Disposable {
 		const iconOnly = actionOptions?.style === 'toolbar';
 
 		this.view = this._register(instantiation.createInstance(descriptor.ctor));
-		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(document, '') : undefined;
+		const titleId = defaultGenerator.nextId();
+		this.element = h(document, 'section', {
+			className: 'ash-custom-view-page',
+			attributes: { 'aria-labelledby': titleId, 'data-custom-view-id': descriptor.id },
+		});
+		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(this.element, '', 'overlay') : undefined;
 		const title = catalog?.title ?? h(document, 'h1');
-		title.id = defaultGenerator.nextId();
+		title.id = titleId;
 		const description = h(document, 'p');
 		const actions = h(document, 'div', { className: 'ash-custom-view-actions' });
 		const header = catalog?.header ?? h(document, 'header', { className: 'ash-custom-view-header' }, title);
@@ -48,10 +53,7 @@ export class CustomViewNode extends Disposable {
 		}
 		header.classList.toggle('has-toolbar', iconOnly);
 
-		this.element = h(document, 'section', {
-			className: 'ash-custom-view-page',
-			attributes: { 'aria-labelledby': title.id, 'data-custom-view-id': descriptor.id },
-		}, catalog?.column ?? header);
+		this.element.append(catalog?.column ?? header);
 		this._register(toDisposable(() => this.element.remove()));
 
 		this.scrolling = this._register(new ScrollableElement(catalog?.column ?? this.element, { direction: 'vertical', tabIndex: -1 }));

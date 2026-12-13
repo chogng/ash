@@ -194,6 +194,46 @@ suite('sessions browser component', () => {
 		expect(runtimeErrors.get(page)).toEqual([]);
 	});
 
+	test('catalog pages stay centered as vertical scrollbars appear and disappear', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?search&artifacts&customize');
+		await page.locator('body[data-ready="true"]').waitFor();
+		for (const label of ['Customize', 'Projects', 'Artifacts']) {
+			await page.locator('.ash-sessions-navigation').getByRole('button', { name: label, exact: true }).click();
+			const scroll = page.locator('.ash-catalog-scroll:visible').filter({ has: page.locator('.ash-catalog-column') });
+			// Headless Chromium hides native scrollbars, so check the classic scrollbar policy too.
+			await expect(scroll).toHaveCSS('scrollbar-gutter', 'stable both-edges');
+			for (const width of [1446, 1100]) {
+				await page.setViewportSize({ width, height: 900 });
+				const measurements = await scroll.evaluate(element => {
+					const column = element.querySelector('.ash-catalog-column')!;
+					const measure = () => {
+						const frame = element.getBoundingClientRect();
+						const content = column.getBoundingClientRect();
+						return {
+							width: content.width,
+							offset: content.left - frame.left,
+							overflow: element.scrollWidth > element.clientWidth,
+						};
+					};
+					const before = measure();
+					const spacer = document.createElement('div');
+					spacer.style.minHeight = '200vh';
+					element.append(spacer);
+					const during = measure();
+					const scrolls = element.scrollHeight > element.clientHeight;
+					spacer.remove();
+					return { before, during, after: measure(), scrolls, width: element.getBoundingClientRect().width };
+				});
+				const expectedWidth = Math.min(960, measurements.width - 40);
+				expect(measurements.before, label).toEqual({ width: expectedWidth, offset: (measurements.width - expectedWidth) / 2, overflow: false });
+				expect(measurements.scrolls, label).toBe(true);
+				expect(measurements.during, label).toEqual(measurements.before);
+				expect(measurements.after, label).toEqual(measurements.before);
+			}
+		}
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`Home pages share a catalog column and configurable headings (${locale})`, async function () {
 		const { page, info } = browserTests;
 		await page.goto(`/sessions.html?search&artifacts&customize&locale=${locale}`);

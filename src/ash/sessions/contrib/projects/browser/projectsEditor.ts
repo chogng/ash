@@ -7,6 +7,7 @@ import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Action, type IAction } from '../../../../base/common/actions.js';
@@ -52,6 +53,8 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private projectMaterials!: ProjectMaterials;
 	private projectActions!: ProjectsActions;
 	private home!: HTMLElement;
+	private main!: HTMLElement;
+	private pageScroll!: HTMLElement;
 	private list!: ProjectsList;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
@@ -107,7 +110,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this._register(this.chatCatalog.attach(getWindow(this.domNode), () => this.isVisible()));
 		this._register(toDisposable(() => this.projectDialogs.close(this.domNode)));
 		this._register(this.contextKeys.createScoped(this.domNode)).createKey('sessionsProjectsFocused', true);
-		const main = h(document, 'div', { className: 'ash-projects-main' });
+		const main = this.main = h(document, 'div', { className: 'ash-projects-main' });
 		this.projectActions = this._register(this.instantiationService.createInstance(ProjectsActions, {
 			showDialog: (edit?: ChatProjectEdit, restoreFocus?: () => boolean) => this.showProjectDialog(edit, restoreFocus),
 			isVisible: () => this.isVisible(),
@@ -129,8 +132,9 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.home = h(document, 'div', { className: 'ash-projects-home', properties: { hidden: true } });
 		this.createPageHeader(main);
 		main.append(feedback, this.home, this.body);
-		this.domNode.append(main);
-		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this, this.createEmptyState(document)));
+		this.pageScroll = h(document, 'div', { className: 'ash-projects-scroll' }, main);
+		this.domNode.append(this.pageScroll);
+		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this.pageScroll, this, this.createEmptyState(document)));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
 			if (isHTMLElement(from) && this.domNode.contains(from)) return;
@@ -327,7 +331,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private focusPage(): void {
-		this.domNode.scrollTop = 0;
+		this.pageScroll.scrollTop = 0;
 		this.domNode.focus();
 	}
 
@@ -369,7 +373,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			this.projectMaterials.clearSelection();
 			this.projectDetail.clear();
 		}
-		const scrollport = sameProject ? detail.panels[this.activeTab].querySelector('.ash-projects-detail-content') : undefined;
+		const scrollport = sameProject ? detail.panels[this.activeTab].querySelector('.ash-projects-detail-viewport') : undefined;
 		const scrollTop = scrollport?.scrollTop;
 		this.content.clear();
 		const catalogInputs = new Set(groups.flatMap(group => group.project?.composer ? [group.project.composer.key] : []));
@@ -382,6 +386,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (!sameProject) this.body.replaceChildren();
 		this.pageHeader.hidden = projectId === undefined;
 		this.domNode.classList.toggle('project-detail-open', projectId !== undefined);
+		this.main.classList.toggle('ash-catalog-content', projectId !== undefined);
 		this.domNode.setAttribute('aria-label', projectName ?? localize('projects.title', 'Projects'));
 		const hasSelection = state.selectedId !== undefined || state.conversationProjectId !== undefined;
 		const message = hasSelection ? state.message : undefined;
@@ -547,16 +552,25 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const instructions = h(document, 'div', { className: 'ash-projects-instructions-content' });
 		const memory = h(document, 'section', { className: 'ash-projects-memory-content', properties: { hidden: true } });
 		const files = h(document, 'div', { className: 'ash-projects-file-content' });
-		const createPanel = (tab: ProjectTab, ...sections: HTMLElement[]) => h(document, 'div', {
-			className: 'ash-projects-tab-panel',
-			properties: { id: `${this.tabPrefix}-${tab}-panel`, tabIndex: 0 },
-			attributes: { role: 'tabpanel', 'aria-labelledby': `${this.tabPrefix}-${tab}` },
-		}, h(document, 'div', { className: 'ash-projects-detail-content' },
-			h(document, 'div', { className: 'ash-projects-detail-card' }, ...sections)));
+		const lifetime = new DisposableStore();
+		lifetime.add(toDisposable(() => element.remove()));
+		const createPanel = (tab: ProjectTab, ...sections: HTMLElement[]) => {
+			const panel = h(document, 'div', {
+				className: 'ash-projects-tab-panel',
+				properties: { id: `${this.tabPrefix}-${tab}-panel`, tabIndex: 0 },
+				attributes: { role: 'tabpanel', 'aria-labelledby': `${this.tabPrefix}-${tab}` },
+			});
+			const scroll = lifetime.add(new ScrollableElement(panel, { direction: 'vertical', tabIndex: -1 }));
+			scroll.element.classList.add('ash-projects-detail-content');
+			scroll.scrollableElement.classList.add('ash-projects-detail-viewport');
+			scroll.contentElement.classList.add('ash-projects-detail-grid');
+			scroll.append(h(document, 'div', { className: 'ash-projects-detail-card' }, ...sections));
+			return panel;
+		};
 		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
 		element.append(panels.overview, panels.sources);
 		this.body.append(element);
-		const detail: ProjectDetail = Object.assign(toDisposable(() => element.remove()), { element, panels, instructions, memory, files });
+		const detail: ProjectDetail = Object.assign(lifetime, { element, panels, instructions, memory, files });
 		this.projectDetail.value = detail;
 		this.selectTab('overview');
 		return detail;

@@ -153,7 +153,7 @@ export class ArtifactEditorView extends Disposable {
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));
 		this.homeDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-home' });
-		const { column, toolbar } = createCatalogPage(ownerDocument, title);
+		const { column, toolbar } = createCatalogPage(this.domNode, title, this.homeDomNode);
 		this.homeDomNode.append(column);
 		const panelId = artifactResultsIds.nextId();
 		const filterTabs = [

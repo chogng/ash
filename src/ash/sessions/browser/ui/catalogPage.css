@@ -1,10 +1,26 @@
-.ash-catalog-column {
+/* Measure outside the scrollport. Classic scrollbar tracks occupy the page
+   margins symmetrically, while overlay scrollbars reserve no extra space. */
+.ash-catalog-frame {
+	container-type: inline-size;
+}
+
+.ash-catalog-scroll {
+	overflow: auto;
+	scrollbar-gutter: stable both-edges;
+}
+
+.ash-catalog-column,
+.ash-catalog-content {
 	box-sizing: border-box;
 	width: min(
 		var(--ash-sessions-catalog-max-width),
-		100% - 2 * var(--ash-sessions-catalog-gutter)
+		100cqi - 2 * var(--ash-sessions-catalog-gutter)
 	);
+	max-width: 100%;
 	margin-inline: auto;
+}
+
+.ash-catalog-column {
 	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size320);
 	min-height: 0;
 	display: flex;

@@ -120,7 +120,7 @@ export class CustomizeWidget extends Disposable {
 		this._register(this.contexts.createScoped(this.root)).createKey('sessionsCustomizeFocused', true);
 		this.catalog = h(document, 'div', { className: 'ash-customize-catalog' });
 		this.root.append(this.catalog);
-		const { column, toolbar } = createCatalogPage(document, localize('customize.title', 'Customize'));
+		const { column, toolbar } = createCatalogPage(this.root, localize('customize.title', 'Customize'), this.catalog);
 		this.catalog.append(column);
 		this.tabs = this._register(
 			new TabList<string>(toolbar, {
@@ -212,7 +212,7 @@ export class CustomizeWidget extends Disposable {
 		this.more.element.hidden = true;
 		this.details = h(document, 'div', { className: 'ash-customize-details' });
 		this.details.hidden = true;
-		const navigation = h(document, 'div', { className: 'ash-customize-detail-navigation' });
+		const navigation = h(document, 'div', { className: 'ash-customize-detail-navigation ash-catalog-content' });
 		this.back = this._register(
 			new Button(navigation, {
 				...defaultButtonStyles,

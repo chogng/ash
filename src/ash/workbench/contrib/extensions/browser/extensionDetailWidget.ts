@@ -121,7 +121,7 @@ export class ExtensionDetailWidget extends Disposable {
 		this.scrollable = this._register(new ScrollableElement(container, { direction: 'vertical', tabIndex: -1 }));
 		this.scrollable.element.classList.add(this.standalone ? 'ash-extension-editor-scrollable' : 'ash-customize-resource-scrollable');
 		this._register(toDisposable(() => this.scrollable.element.remove()));
-		this.root = h(document, 'section', { className: this.standalone ? 'ash-extension-editor' : 'ash-customize-resource-details' });
+		this.root = h(document, 'section', { className: this.standalone ? 'ash-extension-editor' : 'ash-customize-resource-details ash-catalog-content' });
 		this.scrollable.setContent(this.root);
 
 		const header = h(document, 'header', { className: 'extension-detail-header' });

@@ -1,6 +1,5 @@
 .ash-customize {
 	--ash-customize-resource-icon-size: 32px;
-	container-type: inline-size;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -10,7 +9,6 @@
 .ash-customize-catalog {
 	flex: 1;
 	min-height: 0;
-	overflow: auto;
 }
 
 .ash-customize-details {
@@ -20,19 +18,12 @@
 	min-height: 0;
 }
 
-.ash-customize-detail-navigation,
-.ash-plugin-upload,
-.ash-customize-detail-host .ash-customize-resource-details {
-	width: min(
-		var(--ash-sessions-catalog-max-width),
-		100cqi - 2 * var(--ash-sessions-catalog-gutter)
-	);
-	margin-inline: auto;
-	padding-inline: 0;
-}
-
 .ash-customize-detail-navigation {
 	padding-block: var(--ash-spacing-size320) var(--ash-spacing-size240);
+}
+
+.ash-customize-detail-host .ash-customize-resource-details {
+	padding-inline: 0;
 }
 
 .ash-customize-detail-host {
@@ -42,7 +33,6 @@
 
 .ash-plugin-upload-scroll {
 	height: 100%;
-	overflow: auto;
 }
 
 .ash-plugin-upload {

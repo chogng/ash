@@ -12,8 +12,8 @@ export function mountPluginUpload(
 ): IDisposable {
 	const resources = new DisposableStore();
 	const document = container.ownerDocument;
-	const scroll = h(document, 'div', { className: 'ash-plugin-upload-scroll' });
-	const page = h(document, 'section', { className: 'ash-plugin-upload' });
+	const scroll = h(document, 'div', { className: 'ash-plugin-upload-scroll ash-catalog-scroll' });
+	const page = h(document, 'section', { className: 'ash-plugin-upload ash-catalog-content' });
 	const notice = h(document, 'div', { className: 'ash-plugin-upload-notice' });
 	appendIcon(Lxicon.info, notice);
 	notice.append(h(document, 'span', localize('customize.pluginTrust', 'Only install plugins from sources you trust. Enable the plugin and review its permissions separately after installation.')));

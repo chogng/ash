@@ -4,6 +4,7 @@ import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, derived, observableValue } from '../../../../../base/common/observable.js';
@@ -44,6 +45,7 @@ export class ProjectsList extends Disposable {
 
 	constructor(
 		parent: HTMLElement,
+		pageScroll: HTMLElement,
 		private readonly editor: ProjectsEditor,
 		empty: HTMLElement,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
@@ -70,7 +72,9 @@ export class ProjectsList extends Disposable {
 		}, archivedTitle);
 		this.body = h(document, 'div', { className: 'ash-projects-view-list', properties: { tabIndex: -1 } });
 		const feedback = this.feedback = h(document, 'div', { className: 'ash-projects-list-feedback' });
-		this.body.append(feedback);
+		const scroll = this._register(new ScrollableElement(this.body, { direction: 'vertical', tabIndex: -1 }));
+		scroll.element.classList.add('ash-projects-list-scroll');
+		scroll.append(feedback);
 		const toolbar = h(document, 'div', {
 			className: 'ash-projects-list-actions', attributes: {
 				role: 'toolbar', 'aria-label': localize('projects.toolbar', 'Project actions'),
@@ -135,7 +139,7 @@ export class ProjectsList extends Disposable {
 			event.preventDefault();
 			controls[(index + (event.key === 'ArrowLeft' ? 2 : 1)) % 3].focus();
 		}));
-		const page = createCatalogPage(document, title);
+		const page = createCatalogPage(editor.domNode, title, pageScroll);
 		page.toolbar.append(toolbar);
 		page.column.append(this.archivedHeading, this.body, empty);
 		root.append(page.column);

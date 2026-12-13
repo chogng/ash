@@ -42,9 +42,11 @@
 	min-height: 0;
 }
 
+.ash-projects-list-scroll {
+	flex: 1;
+}
+
 .ash-projects-list-feedback {
-	min-height: 0;
-	overflow: auto;
 	container-type: inline-size;
 }
 

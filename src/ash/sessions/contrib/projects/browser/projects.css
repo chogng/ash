@@ -7,8 +7,14 @@
 	height: 100%;
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-body1);
-	overflow: auto;
 	user-select: none;
+}
+
+.ash-projects-scroll {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
 }
 
 .ash-projects [hidden] {
@@ -16,13 +22,7 @@
 }
 
 .ash-projects.project-detail-open .ash-projects-main {
-	width: min(
-		var(--ash-sessions-catalog-max-width),
-		100% - 2 * var(--ash-sessions-catalog-gutter)
-	);
 	min-width: 0;
-	box-sizing: border-box;
-	margin: 0 auto;
 	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size120);
 }
 
@@ -167,7 +167,9 @@
 .ash-projects-detail-content {
 	flex: 1 1 auto;
 	min-block-size: 0;
-	overflow: auto;
+}
+
+.ash-projects-detail-grid {
 	padding-block: var(--ash-spacing-size20);
 	display: grid;
 	align-content: start;
