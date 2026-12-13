@@ -28,15 +28,6 @@ import { IContextMenuService } from '../../../platform/contextview/browser/conte
 import { MenuWorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../menus.js';
 
-/** Page navigation shares the window grid but has its own selection and lifetime. */
-export class PageNavigationPart extends WorkbenchSidebarPart {
-	override get minimumWidth(): number { return 180; }
-	override get maximumWidth(): number { return 420; }
-	override getPaneCompositeOptions(): ReturnType<WorkbenchSidebarPart['getPaneCompositeOptions']> {
-		return { paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true };
-	}
-}
-
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {
 	private readonly topActivityBarHost: HTMLDivElement;
@@ -70,6 +61,14 @@ export class SidebarPart extends WorkbenchSidebarPart {
 			titleActions: { contextMenuProvider: contextMenus, menuId: Menus.SidebarTitle },
 			openComposite: (id, preserveFocus) => instantiationService.invokeFunction(accessor => accessor.get(IViewsService).openViewContainer(id, !preserveFocus)),
 		}, themeService, storage, activityService, layoutService, configurationService, instantiationService);
+		// Retained views can create their own scopes before they are mounted in the sidebar.
+		const sidebarFocus = SessionsSidebarFocusContext.bindTo(contextKeys);
+		sidebarFocus.set(isAncestorOfActiveElement(this.domNode));
+		this._register(addDisposableListener(this.domNode, 'focusin', () => sidebarFocus.set(true), true));
+		this._register(addDisposableListener(this.domNode, 'focusout', event => {
+			if (!isNode(event.relatedTarget) || !this.domNode.contains(event.relatedTarget)) sidebarFocus.reset();
+		}, true));
+		this._register(toDisposable(() => sidebarFocus.reset()));
 		this.topActivityBarHost = h(container.ownerDocument, 'div');
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
 		this.topActivityBarHost.hidden = true;
@@ -138,20 +137,6 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		updateStatus();
 		this.contentDomNode.append(this.updateStatus, this.footer);
 	}
-	public bindNavigationFocus(page: PageNavigationPart, contextKeys: IContextKeyService): void {
-		// Retained views may have created their own scopes before mounting in either column.
-		const sidebarFocus = SessionsSidebarFocusContext.bindTo(contextKeys);
-		const hosts = [this.domNode, page.domNode];
-		sidebarFocus.set(hosts.some(host => isAncestorOfActiveElement(host)));
-		for (const host of hosts) {
-			this._register(addDisposableListener(host, 'focusin', () => sidebarFocus.set(true), true));
-			this._register(addDisposableListener(host, 'focusout', event => {
-				if (!isNode(event.relatedTarget) || !host.contains(event.relatedTarget)) sidebarFocus.reset();
-			}, true));
-		}
-		this._register(toDisposable(() => sidebarFocus.reset()));
-	}
-
 	public override getPaneCompositeOptions(): ReturnType<WorkbenchSidebarPart['getPaneCompositeOptions']> {
 		return { paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true };
 	}

@@ -349,8 +349,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(await fixture.service.openSidebarConversation(chat, projectsEntry.sidebarContainerId, signal), true);
 		assert.equal(fixture.service.activeSidebarFile.get(), undefined);
 		await fixture.service.openEntry({ ...projectsEntry, id: 'other', sidebarContainerId: undefined });
-		assert.equal(fixture.sidebarId, chat.sidebarContainerId);
-		assert.equal(fixture.visible.get('agentSidebar'), false);
+		assert.equal(fixture.opened.at(-1)?.id, chat.sidebarContainerId);
 	});
 
 	test('queued sidebar opens cannot navigate after leaving their product page', async () => {
@@ -1064,7 +1063,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		await fixture.service.openEntry(chatEntry);
 		for (const id of ['website', 'other-page']) {
 			await fixture.service.openEntry({ id, content: 'editor', activityContext: `sessions.activity.${id}Selected`, restoreCommand: `sessions.show.${id}`, focus: 'editor' });
-			assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
+			assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		}
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
 	});
@@ -1078,7 +1077,6 @@ suite('AgentWindowService lifecycle and focus', () => {
 			restoreCommand: 'sessions.open.collaboration', focus: 'sidebar',
 		});
 		assert.equal(fixture.opened.at(-1)?.id, 'ash.collaboration');
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry({
 			id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor', sidebarContainerId: 'sessions.artifacts.navigation',
 			activityContext: 'sessions.activity.artifactsSelected', restoreCommand: 'sessions.show.artifacts', focus: 'editor',
@@ -1086,41 +1084,23 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.opened.at(-1)?.id, 'sessions.artifacts.navigation');
 		assert.equal(fixture.contextKeys.getValue('sessions.activity.artifactsSelected'), true);
 		await fixture.service.openEntry({ id: 'website', content: 'editor', activityContext: 'website', restoreCommand: 'sessions.show.website', focus: 'editor' });
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
-	});
-
-	test('Scheduled covers project navigation while keeping the workspace list mounted', async () => {
-		using fixture = new EntryFixture();
-		using view = fixture.customViews.registerCustomView({ id: 'scheduled', ctor: new SyncDescriptor(TestCustomView) });
-		await fixture.service.openEntry(projectsEntry);
-		const list = fixture.sidebarId;
-		assert.equal(fixture.visible.get('agentSidebar'), true);
-		fixture.customViews.showCustomView('scheduled');
-		await fixture.service.runOperation(async () => { });
-		assert.equal(fixture.visible.get('agentSidebar'), false);
-		assert.equal(fixture.sidebarId, list);
-		fixture.customViews.hideCustomView();
-		await fixture.service.runOperation(async () => { });
-		assert.equal(fixture.visible.get('agentSidebar'), true);
-		assert.equal(fixture.pageNavigationId, projectsEntry.sidebarContainerId);
-		assert.equal(fixture.sidebarId, list);
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 	});
 
 	test('a Custom View sidebar gives way to the underlying entry when dismissed', async () => {
 		using fixture = new EntryFixture();
-		const sidebarId = 'test.navigation';
-		using view = fixture.customViews.registerCustomView({ id: 'with-navigation', ctor: new SyncDescriptor(TestCustomView), sidebarContainerId: sidebarId });
+		const sidebarId = 'scheduled.navigation';
+		using view = fixture.customViews.registerCustomView({ id: 'scheduled', ctor: new SyncDescriptor(TestCustomView), sidebarContainerId: sidebarId });
 		await fixture.service.openEntry(chatEntry);
-		fixture.customViews.showCustomView('with-navigation');
+		fixture.customViews.showCustomView('scheduled');
 		await fixture.service.runOperation(async () => { });
 		assert.equal(fixture.opened.at(-1)?.id, sidebarId);
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
 		fixture.visible.set('sidebar', false);
 		fixture.customViews.hideCustomView();
 		await fixture.service.runOperation(async () => { });
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		assert.equal(fixture.visible.get('sidebar'), false);
-		fixture.customViews.showCustomView('with-navigation');
+		fixture.customViews.showCustomView('scheduled');
 		await fixture.service.openEntry(projectsEntry);
 		assert.equal(fixture.opened.at(-1)?.id, projectsEntry.sidebarContainerId);
 		assert.equal(fixture.customViews.activeCustomView.get(), undefined);
@@ -1141,21 +1121,21 @@ suite('AgentWindowService lifecycle and focus', () => {
 
 		const savedMode = fixture.storage.get('sessions.layout.windowMode', StorageScope.WORKSPACE);
 		await fixture.service.openEntry(chatEntry);
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		await fixture.service.openEntry(entry);
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'chat');
 		assert.equal(fixture.opened.at(-1)?.id, entry.sidebarContainerId);
 		await fixture.service.openEntry({
 			id: 'website', content: 'editor', activityContext: 'website', restoreCommand: 'sessions.show.website', focus: 'editor',
 		});
-		assert.equal(fixture.sidebarId, chatEntry.sidebarContainerId);
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
 		fixture.dispose();
 
 		using restored = new EntryFixture();
 		restored.storage.store('sessions.layout.windowMode', savedMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		await restored.service.openEntry(entry, undefined, { source: 'restore' });
 		assert.equal(restored.contextKeys.getValue('sessions.agentWindowMode'), 'code');
-		assert.deepEqual(restored.opened, [{ id: documentEntry.sidebarContainerId, focus: false }, { id: entry.sidebarContainerId, focus: false }]);
+		assert.deepEqual(restored.opened, [{ id: entry.sidebarContainerId, focus: false }]);
 	});
 
 	for (const fromCode of [false, true]) {
@@ -1220,8 +1200,7 @@ class EntryFixture extends Disposable {
 	public pageTitleVisible = true;
 	public filesDetailsOpen = false;
 	public readonly opened: { id: string; focus: boolean | undefined; }[] = [];
-	public sidebarId: string | undefined;
-	public pageNavigationId: string | undefined;
+	private sidebarId: string | undefined;
 	public defaultSidebarId = SESSIONS_NAVIGATION_CONTAINER_ID;
 	public readonly errors: string[] = [];
 	public focused: string | undefined;
@@ -1278,7 +1257,7 @@ class EntryFixture extends Disposable {
 		const activeInputs = new Map<string, IResourceEditorInput>();
 		const focusEditor = () => {
 			this.focused = 'editor';
-			this.editorFocuses.push({ group: activeGroup.id, visible: this.visible.get('editor'), sidebar: this.pageNavigationId ?? this.sidebarId });
+			this.editorFocuses.push({ group: activeGroup.id, visible: this.visible.get('editor'), sidebar: this.sidebarId });
 		};
 		this.services.registerInstance(IStorageService, this.storage);
 		this.services.registerInstance(IConfigurationService, this.configuration);
@@ -1378,35 +1357,19 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(IViewsService, {
 			onDidChangeViewContainerVisibility: this.viewVisibility.event,
 			isViewContainerActive: (id: string) => this.sidebarId === id,
-			getVisibleViewContainer: (location: ViewContainerLocation) => {
-				const id = location === ViewContainerLocation.Sidebar ? this.sidebarId
-					: location === ViewContainerLocation.AgentSidebar && this.visible.get('agentSidebar') ? this.pageNavigationId : undefined;
-				return id ? { id, title: id, location } : null;
-			},
+			getVisibleViewContainer: () => this.sidebarId ? { id: this.sidebarId, title: 'Conversations', location: ViewContainerLocation.Sidebar } : null,
 			openViewContainer: async (id: string, focus?: boolean) => {
 				this.opened.push({ id, focus });
-				this.pageNavigationId = id;
-				this.visible.set('agentSidebar', true);
+				this.sidebarId = id;
+				if (!this.navigationStarted.isSettled) { await this.navigationStarted.complete(); }
+				await this.navigationGate;
 				return null;
 			}
 		} as unknown as IViewsService);
 		this.services.registerInstance(IViewDescriptorService, {
-			getViewContainerById: (id: string) => ({
-				id, location: [chatEntry.sidebarContainerId, documentEntry.sidebarContainerId, this.defaultSidebarId].includes(id)
-					? ViewContainerLocation.Sidebar : ViewContainerLocation.AgentSidebar,
-			}),
 			getDefaultViewContainer: () => ({ id: this.defaultSidebarId, title: 'Conversations', location: ViewContainerLocation.Sidebar }),
 		} as unknown as IViewDescriptorService);
 		this.services.registerInstance(IPaneCompositePartService, {
-			openPaneComposite: async (id: string, location: ViewContainerLocation, focus: boolean, options: { reveal: boolean; }) => {
-				assert.equal(location, ViewContainerLocation.Sidebar);
-				assert.equal(options.reveal, false);
-				this.sidebarId = id;
-				this.opened.push({ id, focus });
-				if (!this.navigationStarted.isSettled) { await this.navigationStarted.complete(); }
-				await this.navigationGate;
-				return undefined;
-			},
 			onDidPaneCompositeOpen: Event.None, getActivePaneComposite: () => ({ focus: () => { this.focused = 'details'; } }),
 		} as unknown as IPaneCompositePartService);
 		this.services.registerInstance(ILayoutService, {

@@ -120,7 +120,7 @@ emptyWorkspaceTest(
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
 		await page.keyboard.type('Sidebar fixture draft');
 		const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-		await expect(title.locator('.ash-sidebar-title-label')).toHaveText('Code');
+		await expect(title).toBeHidden();
 		const projects = list.locator('[data-section="projects"]');
 		await projects.hover();
 		await expect(projects.getByRole('toolbar', { name: 'Sessions List Actions', exact: true })).toHaveCSS('opacity', '1');

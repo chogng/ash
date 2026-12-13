@@ -25,6 +25,19 @@
 		var(--ash-spacing-size400);
 }
 
+.ash-projects:not(.project-detail-open) .ash-projects-main,
+.ash-projects-home:not([hidden]) {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.ash-projects:not(.project-detail-open) .ash-projects-main {
+	max-width: 1040px;
+	padding-top: var(--ash-spacing-size120);
+}
+
 .ash-projects-section-heading,
 .ash-projects-feedback {
 	display: flex;

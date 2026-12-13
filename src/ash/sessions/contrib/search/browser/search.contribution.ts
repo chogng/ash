@@ -105,7 +105,7 @@ registerAction2(
 				keybinding: {
 					weight: KeybindingWeight.SessionsContrib,
 					primary: Keybinding.single(logicalKey('f', { primaryKey: true })),
-					when: SessionsSidebarFocusContext.isEqualTo(true),
+					when: ContextKeyExpr.or(SessionsSidebarFocusContext.isEqualTo(true), ContextKeyExpr.has('sessionsProjectsListFocused')),
 				},
 			});
 		}

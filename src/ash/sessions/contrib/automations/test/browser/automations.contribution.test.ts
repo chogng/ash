@@ -600,6 +600,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		const provider = value.host('one');
 		await value.facade.refresh();
 		assert.equal(custom.activeCustomViewOpen.get()?.source, 'restore');
+		assert.equal(custom.activeCustomView.get()?.sidebarContainerId, undefined);
 		assert.deepEqual(navigation(), []);
 		contexts.setContext('sessions.agentWindowMode', 'code');
 		assert.deepEqual(navigation().map(action => ({ id: action.id, checked: action.checked, enabled: action.enabled })), [{ id: 'sessionsView.manageAutomations', checked: true, enabled: true }]);
@@ -670,6 +671,8 @@ suite('automations browser component', () => {
 			await expect(page.getByRole('heading', { name: zh ? '例行任务' : 'Routines', exact: true })).toBeVisible();
 			const existing = page.getByRole('article', { name: 'Scheduled review' });
 			await expect(existing).toContainText('Review changes');
+			const overview = page.locator('.ash-automation-overview');
+			await expect(overview.locator('.ash-automation-plans-section + .ash-automation-history-section')).toBeVisible();
 			await expect(existing).toContainText(zh ? '每 60 分钟' : 'Every 60 minutes');
 			await expect(existing).toContainText(zh ? '运行目录：/saved' : 'Runs in /saved');
 			await expect(page.locator('.ash-automation-summary')).toContainText(zh ? '1 项需要输入' : '1 need input');
@@ -946,6 +949,7 @@ suite('automations browser component', () => {
 		await expect(page.getByRole('heading', { name: '创建第一项例行任务' })).toBeVisible();
 		const template = page.getByRole('button', { name: '每日简报', exact: true });
 		await expect(template).toBeFocused();
+		await expect(page.locator('.ash-automation-history-section')).toBeHidden();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-designed-empty.png') });
 		await template.press('Enter');
 		const dialog = page.getByRole('dialog');

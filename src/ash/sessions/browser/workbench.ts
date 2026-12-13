@@ -401,7 +401,7 @@ import { IPaneCompositePartService } from '../../workbench/services/panecomposit
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
 import type { ISessionsPartContentHost } from '../../workbench/browser/parts/sessions/sessionsPartContent.js';
 import { SessionsGridContent, type SessionsGridContentOptions } from './parts/sessionsGridContent.js';
-import { PageNavigationPart, SidebarPart } from './parts/sidebarPart.js';
+import { SidebarPart } from './parts/sidebarPart.js';
 import { registerSessionsNavigation } from '../contrib/sessions/browser/views/sessionsView.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
 import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
@@ -526,9 +526,9 @@ export abstract class Workbench extends Disposable {
 		this.registerConversationNavigation(services, providerId);
 		const editor = this.createEditorParts(services, titlebar, languageDiagnosticsService);
 		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
-		const { auxiliarybar, customViewPart, agentSidebar } = this.createViewParts(services, options, sidebar, serviceContributionReady);
+		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
 
-		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, agentSidebar, activitybar, auxiliarybar, customview: customViewPart });
+		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, activitybar, auxiliarybar, customview: customViewPart });
 		if (browsers) this.registerBrowserTool(services, editor, browsers);
 		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart, setActivityBarLocation);
 
@@ -1656,22 +1656,11 @@ export abstract class Workbench extends Disposable {
 		options: IWorkbenchOptions,
 		sidebar: SidebarPart,
 		serviceContributionReady: Promise<void>[],
-	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; agentSidebar: PageNavigationPart; } {
-		const agentSidebar = this._register(services.createInstance(PageNavigationPart, this.domNode, {
-			id: 'agentSidebar', location: ViewContainerLocation.AgentSidebar, compositeBarVisible: false,
-			viewDescriptorService: services.get(IViewDescriptorService), contextKeyService: services.get(IContextKeyService),
-			localizationService: services.get(ILocalizationService),
-			ariaLabel: 'Agent sidebar', ariaLabelKey: { bundle: 'ash.regions', key: 'agentSidebar' },
-			viewsAriaLabel: 'Agent sidebar views', viewsAriaLabelKey: { bundle: 'ash.regions', key: 'agentSidebarViews' },
-			titleActions: { contextMenuProvider: services.get(IContextMenuService), menuId: Menus.SidebarTitle },
-			openComposite: (id: string, preserveFocus?: boolean) => services.get(IViewsService).openViewContainer(id, !preserveFocus),
-		}));
-		sidebar.bindNavigationFocus(agentSidebar, services.get(IContextKeyService));
+	): { auxiliarybar: AuxiliaryBarPart; customViewPart: CustomViewGridPart; } {
 		const auxiliarybar = this._register(services.createInstance(AuxiliaryBarPart, this.domNode, { id: 'auxiliarybar' }));
 		services.registerInstance(ITerminalProcessService, options.api.terminal);
 		const paneParts = new Map<ViewContainerLocation, PaneCompositePart>([
 			[ViewContainerLocation.Sidebar, sidebar],
-			[ViewContainerLocation.AgentSidebar, agentSidebar],
 			[ViewContainerLocation.AuxiliaryBar, auxiliarybar],
 		]);
 		const panes = this._register(services.createInstance(PaneCompositePartService, paneParts));
@@ -1685,7 +1674,7 @@ export abstract class Workbench extends Disposable {
 		installWorkbenchServiceContributions({ container: services, register: value => this._register(value), blockRestorationUntil: operation => serviceContributionReady.push(operation) });
 		const customViewPart = this._register(services.createInstance(CustomViewGridPart, this.domNode));
 		services.registerInstance(ICustomViewGridPartService, customViewPart);
-		return { auxiliarybar, customViewPart, agentSidebar };
+		return { auxiliarybar, customViewPart };
 	}
 
 	//#endregion
@@ -1695,7 +1684,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, agentSidebar, activitybar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; agentSidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; customview: Part; },
+		{ titlebar, sidebar, activitybar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
@@ -1703,7 +1692,6 @@ export abstract class Workbench extends Disposable {
 			['titlebar', titlebar],
 			['window-edge-activitybar', activitybar],
 			['sidebar', sidebar],
-			['agentSidebar', agentSidebar],
 			['sessions', this.sessionsPart],
 			['editor', editor.area],
 			['auxiliarybar', auxiliarybar],

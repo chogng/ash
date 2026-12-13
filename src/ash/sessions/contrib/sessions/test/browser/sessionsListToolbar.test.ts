@@ -213,17 +213,16 @@ suite('Sessions list toolbar', () => {
 					const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 					const projectRow = list.locator('[data-project-id="search-project"]');
 					const title = page.locator('[data-part="sidebar"] .ash-pane-composite-title');
-					const titleLabel = title.locator('.ash-sidebar-title-label');
 					const toolbar = projects.getByRole('toolbar', { name: toolbarName, exact: true });
 					const more = toolbar.getByRole('button', { name: moreName, exact: true });
 					const create = toolbar.getByRole('button', { name: createName, exact: true });
 
-					await expect(titleLabel).toHaveText(mode === 'code' ? (chinese ? '代码' : 'Code') : (chinese ? '聊天' : 'Chat'));
+					await expect(title).toBeHidden();
 					await expect(list.getByRole('heading', { level: 2 })).toHaveCount(0);
 					await expect(heading).toBeVisible();
 					await expect(title.locator('.ash-sessions-list-more')).toHaveCount(0);
 					await expect(toolbar.getByRole('button')).toHaveCount(mode === 'code' ? 3 : 2);
-					await titleLabel.hover();
+					await page.mouse.move(0, 0);
 					await expect(toolbar).toHaveCSS('opacity', '0');
 					await expect(toolbar).toHaveCSS('pointer-events', 'none');
 					await heading.hover();
@@ -233,18 +232,10 @@ suite('Sessions list toolbar', () => {
 					await expect(toolbar.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 
-					const titleStart = await titleLabel.evaluate(element => {
-						const range = element.ownerDocument.createRange();
-						range.selectNodeContents(element);
-						return range.getBoundingClientRect().left;
-					});
-					const groupLabelBounds = await heading.locator('.ash-sessions-list-section-label').boundingBox();
-					expect(titleStart).toBeCloseTo(groupLabelBounds!.x, 0);
-
 					await toggle.click();
 					await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 					await expect(projectRow).toHaveCount(0);
-					await titleLabel.hover();
+					await page.mouse.move(0, 0);
 					await expect(toolbar).toHaveCSS('opacity', '0');
 					const headingBounds = (await heading.boundingBox())!;
 					const actionBounds = (await more.boundingBox())!;

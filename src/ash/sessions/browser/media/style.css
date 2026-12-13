@@ -109,8 +109,16 @@
 	font-family: "Ash Serif", "Ash Serif SC", serif;
 }
 
-.ash-sessions-window[data-interface-font="system"] {
-	--ash-font-family: var(--ash-system-font-family);
+.ash-sessions-window[data-interface-font="ash-sans"] {
+	--ash-font-family: "Ash Sans", var(--ash-system-font-family);
+}
+
+.ash-sessions-window[data-interface-font="ash-sans"]:is(
+		:lang(zh-Hans),
+		:lang(zh-CN),
+		:lang(zh-SG)
+	) {
+	--ash-font-family: "Ash Sans", "Ash Sans SC", var(--ash-system-font-family);
 }
 
 .ash-sessions-window .ash-icon-default-font::before,
@@ -150,13 +158,13 @@
 	color: var(--ash-success-foreground);
 }
 
-.ash-sessions-window :is(.ash-workbench-sidebar, .ash-workbench-agentSidebar) {
+.ash-sessions-window .ash-workbench-sidebar {
 	--ash-toolbar-actionSize: var(--ash-spacing-size240);
 	--ash-sessions-sidebar-item-inset: var(--ash-spacing-size40);
 }
 
 .ash-sessions-window,
-.ash-sessions-window :is(.ash-workbench-sidebar, .ash-workbench-agentSidebar) {
+.ash-sessions-window .ash-workbench-sidebar {
 	--ash-sessions-sidebar-row-height: calc(
 		var(--ash-toolbar-actionSize) + 2 *
 			var(--ash-sessions-sidebar-item-inset)

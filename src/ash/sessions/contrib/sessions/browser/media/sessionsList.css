@@ -380,6 +380,10 @@
 	}
 }
 
+.ash-sessions-list .ash-sessions-list-section {
+	color: var(--ash-foreground);
+}
+
 .ash-sessions-list-section-with-actions > .ash-sessions-list-section-static,
 .ash-sessions-list-section-with-actions
 	> .ash-sessions-list-section-heading

@@ -1,0 +1,184 @@
+.ash-projects-view {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	height: 100%;
+	min-height: 0;
+	color: var(--ash-foreground);
+}
+
+.ash-projects-list-header,
+.ash-projects-list-actions,
+.ash-project-card-actions {
+	display: flex;
+	align-items: center;
+}
+
+.ash-projects-list-header {
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size120);
+	margin-bottom: calc(
+		var(--ash-spacing-size400) + var(--ash-spacing-size120)
+	);
+}
+
+.ash-projects-list-actions {
+	gap: var(--ash-spacing-size40);
+	max-width: 100%;
+}
+
+.ash-projects-list-actions > :last-child {
+	margin-inline-start: var(--ash-spacing-size80);
+}
+
+.ash-projects-search {
+	box-sizing: border-box;
+	min-width: 0;
+	width: 180px;
+	height: 28px;
+	padding: 0 var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-medium);
+	border: 1px solid var(--ash-input-border, var(--ash-widget-border));
+	background: var(--ash-input-background);
+	color: var(--ash-input-foreground);
+	font: inherit;
+}
+
+.ash-projects-view-list {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.ash-projects-list-feedback {
+	min-height: 0;
+	overflow: auto;
+	container-type: inline-size;
+}
+
+.ash-projects-view-status {
+	margin: var(--ash-spacing-size80) 0;
+	color: var(--ash-description-foreground);
+}
+
+.ash-projects-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size120);
+	padding: 0;
+	margin: 0;
+	list-style: none;
+}
+
+@container (max-width: 600px) {
+	.ash-projects-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.ash-project-card {
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	height: 64px;
+	box-sizing: border-box;
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: color-mix(in srgb, var(--ash-foreground) 4%, transparent);
+	outline: 1px solid var(--ash-contrastBorder, transparent);
+	outline-offset: -1px;
+}
+
+.ash-project-card:is(:hover, :focus-within) {
+	background: color-mix(in srgb, var(--ash-foreground) 7%, transparent);
+}
+
+.ash-project-card-open,
+.ash-projects-skeleton-card {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size120);
+	padding: 0 76px 0 var(--ash-spacing-size160);
+}
+
+.ash-project-card-open {
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+	border: 0;
+	border-radius: inherit;
+	background: transparent;
+	font: inherit;
+	text-align: start;
+	color: inherit;
+	cursor: pointer;
+}
+
+.ash-project-card-open:focus-visible {
+	outline: 1px solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+
+.ash-project-card-icon,
+.ash-project-card-actions,
+.ash-projects-list-actions {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+}
+
+.ash-project-card-icon {
+	display: grid;
+	place-items: center;
+	flex: 0 0 32px;
+	height: 32px;
+	border-radius: var(--ash-cornerRadius-large);
+	color: var(--ash-description-foreground);
+	background: color-mix(in srgb, var(--ash-foreground) 5%, transparent);
+}
+
+.ash-project-card-text {
+	display: grid;
+	min-width: 0;
+	line-height: 20px;
+}
+
+.ash-project-card-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-project-card-text time {
+	color: var(--ash-description-foreground);
+	font-size: calc(var(--ash-fontSize-body1) - 1px);
+}
+
+.ash-project-card-actions {
+	position: absolute;
+	inset-inline-end: var(--ash-spacing-size160);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.ash-project-card:is(
+		:hover,
+		:focus-within,
+		:has([aria-expanded="true"]),
+		:has([aria-pressed="true"])
+	)
+	.ash-project-card-actions {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.ash-projects-skeleton-name {
+	width: 70%;
+	height: 1.4em;
+}
+
+.ash-projects-skeleton-short {
+	width: 45%;
+	height: 1.4em;
+	font-size: var(--ash-fontSize-body2);
+}

@@ -8,7 +8,6 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
-import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/browser/layoutService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
@@ -16,10 +15,9 @@ import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { ProjectsEditor } from './projectsEditor.js';
-import { IProjectsViewService, projectsViewContainerId, projectsViewId } from './projectsViewService.js';
-import { ProjectsViewPane } from './views/projectsViewPane.js';
+import { IProjectsViewService } from './projectsViewService.js';
 
-export const ProjectsInChatContext = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
+const ProjectsInChatContext = ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code');
 const showProjectsCommand = 'sessions.show.projects';
 
 CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
@@ -28,7 +26,6 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 			id: 'projects',
 			activityContext: 'sessions.activity.projectsSelected',
 			content: 'editor',
-			sidebarContainerId: projectsViewContainerId,
 			showEditorTabs: false,
 			restoreCommand: showProjectsCommand,
 			editorInput: {
@@ -44,24 +41,12 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 	),
 );
 
-async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
+export async function revealProjectsEditor(editor: IEditorPart, commands: ICommandService): Promise<ProjectsEditor | undefined> {
 	if (!(editor.activePane instanceof ProjectsEditor) || !editor.activePane.isVisible()) {
 		await commands.executeCommand(showProjectsCommand);
 	}
 	const pane = editor.activePane;
 	return pane instanceof ProjectsEditor && pane.isVisible() ? pane : undefined;
-}
-
-/** Resolves the visible Projects surface that can restore focus after the form closes. */
-export async function revealChatProjectCreationTarget(
-	editor: IEditorPart,
-	commands: ICommandService,
-	views: IViewsService,
-): Promise<ProjectsViewPane | ProjectsEditor | undefined> {
-	const pane = await revealProjectsEditor(editor, commands);
-	if (!pane) return;
-	const view = views.isViewVisible(projectsViewId) ? views.getViewWithId(projectsViewId) : undefined;
-	return view instanceof ProjectsViewPane ? view : pane;
 }
 
 export async function revealCodeProjectCreationTarget(views: IViewsService): Promise<SessionsView | undefined> {
@@ -122,12 +107,8 @@ class ToggleArchivedProjects extends Action2 {
 		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
 		const commands = accessor.get(ICommandService);
 		const editor = accessor.get(IEditorPart);
-		const layout = accessor.get(IWorkbenchLayoutService);
-		const views = accessor.get(IViewsService);
-		if (!await revealProjectsEditor(editor, commands)) return;
-		layout.showPart('sidebar');
-		const view = await views.openView<ProjectsViewPane>(projectsViewId);
-		view?.toggleArchivedProjects();
+		const pane = await revealProjectsEditor(editor, commands);
+		pane?.toggleArchivedProjects();
 	}
 }
 

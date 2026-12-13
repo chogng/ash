@@ -29,7 +29,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { constObservable, autorun, autorunWithStore, derived, observableSignalFromEvent, observableValue, transaction, type IObservable } from '../../../../../base/common/observable.js';
 import { getNLSLanguage, localize, localize2 } from '../../../../../nls.js';
-import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -41,9 +41,6 @@ import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
-import { SessionsViewRegistry } from '../../../../common/views.js';
-import { ViewPane, type IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
-import { ViewContainerLocation } from '../../../../../workbench/common/views.js';
 import '../media/automationsCards.css';
 
 interface PlanCard {
@@ -74,8 +71,6 @@ interface RunRow {
 }
 
 type AutomationSelection = { readonly kind: 'plan'; readonly id: string; } | { readonly kind: 'run'; readonly id: string; readonly planId?: string; };
-const automationPlansSection = 'section:plans';
-const automationHistorySection = 'section:history';
 
 function automationPlansLabel(kind: 'chat' | 'code'): string {
 	return kind === 'chat' ? localize('scheduled.plans', 'Your scheduled tasks') : localize('automations.plans', 'Your routines');
@@ -85,56 +80,11 @@ function openRunLabel(kind: 'chat' | 'code'): string {
 	return kind === 'chat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
 }
 
-class AutomationsNavigationView extends ViewPane {
-	private readonly plans: Button;
-
-	constructor(kind: 'chat' | 'code', parent: HTMLElement, options: IViewPaneOptions,
-		@ICustomViewService views: ICustomViewService,
-		@IContextKeyService contexts: IContextKeyService,
-		@IAccessibleViewService accessible: IAccessibleViewService,
-	) {
-		super(parent, options);
-		const viewId = kind === 'chat' ? SCHEDULED_CUSTOM_VIEW_ID : AUTOMATIONS_CUSTOM_VIEW_ID;
-		const navigation = h(parent.ownerDocument, 'nav', { className: 'ash-sessions-sidebar-links', attributes: { 'aria-label': options.title, 'data-automation-kind': kind } });
-		this.contentElement.append(navigation);
-		this._register(contexts.createScoped(navigation)).createKey('sessionsAutomationsFocused', true);
-		const hint = accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Automations);
-		if (hint) { navigation.setAttribute('aria-description', hint); }
-		this.plans = this._register(new Button(navigation, {
-			...defaultButtonStyles, label: automationPlansLabel(kind), presentation: 'secondary',
-			onClick: () => views.showCustomView(viewId, { state: automationPlansSection }),
-		}));
-		const history = this._register(new Button(navigation, {
-			...defaultButtonStyles, label: localize('automations.history', 'Run history'), presentation: 'secondary',
-			onClick: () => views.showCustomView(viewId, { state: automationHistorySection }),
-		}));
-		this.plans.toggleClassName('ash-sessions-sidebar-link', true);
-		history.toggleClassName('ash-sessions-sidebar-link', true);
-	}
-
-	public override focus(): void { this.plans.focus(); }
-}
-
-function registerAutomationsSidebar(id: string, kind: 'chat' | 'code'): string {
-	const sidebarId = `${id}.navigation`;
-	const title = kind === 'chat' ? localize('scheduled.title', 'Scheduled') : localize('automations.title', 'Routines');
-	SessionsViewRegistry.registerViewContainer({ id: sidebarId, title, location: ViewContainerLocation.Sidebar, order: 10 });
-	SessionsViewRegistry.registerViews(sidebarId, [{
-		id: `${sidebarId}.view`, title, ctorDescriptor: new SyncDescriptor(AutomationsNavigationView, [kind]), canToggleVisibility: false,
-	}]);
-	return sidebarId;
-}
-
-const scheduledSidebarId = registerAutomationsSidebar(SCHEDULED_CUSTOM_VIEW_ID, 'chat');
-const routinesSidebarId = registerAutomationsSidebar(AUTOMATIONS_CUSTOM_VIEW_ID, 'code');
-
 /** Keeps card identity and focus stable while provider-owned snapshots change. */
 export class AutomationsCardsWidget extends Disposable {
 	readonly element: HTMLElement;
 	private readonly plans: HTMLElement;
 	private readonly history: HTMLElement;
-	private readonly plansHeading: HTMLElement;
-	private readonly historyHeading: HTMLElement;
 	private readonly search: InputBox;
 	private readonly templates: readonly Button[];
 	private readonly query = observableValue(this, '');
@@ -206,7 +156,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const plansLabel = automationPlansLabel(sessionKind);
 		const plansSection = h(document, 'section', { className: 'ash-automation-plans-section', attributes: { 'aria-label': plansLabel } });
 		const plansHeader = h(document, 'div', { className: 'ash-automation-section-heading' });
-		const plansHeading = this.plansHeading = h(document, 'h2', { properties: { tabIndex: -1 } }, plansLabel);
+		const plansHeading = h(document, 'h2', {}, plansLabel);
 		const summary = h(document, 'p', { className: 'ash-automation-summary' });
 		plansHeader.append(plansHeading, summary);
 		const controls = h(document, 'div', { className: 'ash-automation-controls' });
@@ -262,7 +212,7 @@ export class AutomationsCardsWidget extends Disposable {
 		plansSection.append(plansHeader, controls, empty, this.plans, noMatches);
 		const historySection = h(document, 'section', { className: 'ash-automation-history-section', attributes: { 'aria-label': localize('automations.history', 'Run history') } });
 		const historyHeader = h(document, 'div', { className: 'ash-automation-section-heading' });
-		const heading = this.historyHeading = h(document, 'h2', { properties: { tabIndex: -1 } }, localize('automations.history', 'Run history'));
+		const heading = h(document, 'h2', {}, localize('automations.history', 'Run history'));
 		historyHeader.append(heading, h(document, 'p', { className: 'ash-automation-section-description' }, localize('automations.historyHint', 'Review results and pick up where your agent left off.')));
 		const historyNotice = this.createLoadNotice(document, retryLoad);
 		const historyEmpty = h(document, 'p', { className: 'ash-automation-empty-history' }, this.emptyHistoryLabel());
@@ -325,6 +275,7 @@ export class AutomationsCardsWidget extends Disposable {
 			historySection.setAttribute('aria-busy', String((historyState ?? state) === 'loading'));
 			empty.hidden = state !== 'ready' || plans.length > 0;
 			controls.hidden = plans.length === 0;
+			historySection.hidden = plans.length === 0 && runs.length === 0 && !historyMessage;
 			historyEmpty.hidden = (historyState ?? state) !== 'ready' || runs.length > 0;
 			summary.textContent = localize('automations.overview', '{0} enabled · {1} paused · {2} need input',
 				plans.filter(plan => plan.enabled).length, plans.filter(plan => !plan.enabled).length, runs.filter(run => run.status === 'needsInput').length);
@@ -625,12 +576,6 @@ export class AutomationsCardsWidget extends Disposable {
 		} else {
 			this.selection.set(undefined, undefined);
 		}
-	}
-
-	public focusSection(section: typeof automationPlansSection | typeof automationHistorySection): void {
-		if (this.selection.get()) { this.focus(); return; }
-		const heading = section === automationPlansSection ? this.plansHeading : this.historyHeading;
-		heading.focus();
 	}
 
 	private openDetails(selection: AutomationSelection): void {
@@ -954,13 +899,7 @@ export class AutomationsCustomView extends AbstractCustomView {
 		this._register(autorun(reader => {
 			const opening = this.views.activeCustomViewOpen.read(reader);
 			if (opening?.descriptor.id === viewId) {
-				const state = opening.state;
-				if (state === automationPlansSection || state === automationHistorySection) {
-					widget.showRun(undefined);
-					widget.focusSection(state);
-				} else {
-					widget.showRun(state);
-				}
+				widget.showRun(opening.state);
 			}
 		}));
 	}
@@ -968,12 +907,7 @@ export class AutomationsCustomView extends AbstractCustomView {
 	layout(_width: number, _height: number): void { }
 
 	override focus(): void {
-		const state = this.views.activeCustomViewOpen.get()?.state;
-		if (state === automationPlansSection || state === automationHistorySection) {
-			this.widget?.focusSection(state);
-		} else {
-			this.widget?.focus();
-		}
+		this.widget?.focus();
 	}
 }
 
@@ -1076,7 +1010,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 					id: SCHEDULED_CUSTOM_VIEW_ID,
 					ctor: new SyncDescriptor(AutomationsCustomView, ['chat']),
 					entryCommand: SHOW_CHAT_WORKSPACE_COMMAND,
-					sidebarContainerId: scheduledSidebarId,
 					actions: { menuId: Menus.CustomViewScheduled, primaryActionId: 'sessionsView.newScheduledTask' }
 				}));
 				lifetime.add(registerAction2(class NewScheduledTask extends Action2 {
@@ -1108,7 +1041,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 				id: AUTOMATIONS_CUSTOM_VIEW_ID,
 				ctor: new SyncDescriptor(AutomationsCustomView, ['code']),
 				entryCommand: 'sessions.open.code',
-				sidebarContainerId: routinesSidebarId,
 				actions: { menuId: Menus.CustomViewAutomations, primaryActionId: 'sessionsView.newAutomation' }
 			}));
 			lifetime.add(registerAutomationsAccessibility());

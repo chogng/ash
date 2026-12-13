@@ -1642,6 +1642,14 @@ suite('Customize page', () => {
 		const projectsHeading = page.locator('.ash-chat-navigation-list [data-section="projects"] .ash-sessions-list-section-label');
 		await expect(projectsHeading).toHaveText('项目');
 		const chatHeadingStyle = await measureHeading(projectsHeading);
+		const descriptionColor = await page.locator('[data-part="sidebar"]').evaluate(sidebar => {
+			const sample = sidebar.ownerDocument.createElement('span');
+			sample.style.color = 'var(--ash-description-foreground)';
+			sidebar.append(sample);
+			const color = getComputedStyle(sample).color;
+			sample.remove();
+			return color;
+		});
 		const projectsChevron = page.locator('.ash-chat-navigation-list [data-section="projects"] .ash-sidebar-group-chevron');
 		await expect(projectsChevron).toHaveCSS('visibility', 'hidden');
 		await projectsHeading.hover();
@@ -1660,7 +1668,7 @@ suite('Customize page', () => {
 		await expect(headings.locator('.ash-icon')).toHaveCount(0);
 		for (const name of ['插件', '技能', '连接']) {
 			const entry = nav.getByRole('treeitem', { name, exact: true });
-			expect(await measureHeading(entry.locator('.ash-sidebar-tree-label'))).toEqual(chatHeadingStyle);
+			expect(await measureHeading(entry.locator('.ash-sidebar-tree-label'))).toEqual({ ...chatHeadingStyle, color: descriptionColor });
 		}
 		await expect(nav.locator('.ash-sidebar-tree-child [data-ash-icon-id="skill"]')).toHaveCount(3);
 		await page.screenshot({ path: browser.info.outputPath('customize-category-headings-zh-cn.png') });

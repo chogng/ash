@@ -692,7 +692,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 	await expect(page.locator('[data-part="editor"]:not(.ash-sessions-chat-grid) .ash-projects')).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
 	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
-	await expect(page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'Create project', exact: true })).toBeVisible();
+	await expect(page.getByRole('toolbar', { name: 'Project actions', exact: true }).getByRole('button', { name: 'New project', exact: true })).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await chatEditor().waitForEditorContents(text => text === draft);
 });
@@ -1052,7 +1052,7 @@ test('Sessions pages keep Code tabs separate and retain dirty files and Design s
 	await projects.click();
 	await expect(projects).toHaveAttribute('aria-current', 'page');
 	await expect(canvas).toBeHidden();
-	await expect(page.locator('.ash-projects-empty').getByRole('heading', { name: 'No project selected', exact: true })).toBeVisible();
+	await expect(page.locator('.ash-projects-empty').getByRole('heading', { name: 'No projects', exact: true })).toBeVisible();
 	expect(await new Workbench(page).switchAgentWindowMode('code')).toBe(code);
 	await expect(codeEditor).toBeVisible();
 	await file.waitForEditorContents(text => text === 'Keep this unsaved Code file');

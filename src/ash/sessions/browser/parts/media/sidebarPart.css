@@ -13,15 +13,7 @@
 	display: none;
 }
 
-.ash-sessions-window .ash-workbench-agentSidebar {
-	background: var(--ash-editor-background);
-	border-inline: var(--ash-strokeThickness) solid
-		var(--ash-sideBar-border, var(--ash-contrastBorder, transparent));
-}
-
-.ash-sessions-window
-	:is(.ash-workbench-sidebar, .ash-workbench-agentSidebar)
-	> .ash-pane-composite-title {
+.ash-sessions-window .ash-workbench-sidebar > .ash-pane-composite-title {
 	box-sizing: border-box;
 	padding-inline: var(--ash-sessions-sidebar-row-inset);
 
@@ -40,7 +32,7 @@
 }
 
 .ash-sessions-window
-	:is(.ash-workbench-sidebar, .ash-workbench-agentSidebar)
+	.ash-workbench-sidebar
 	> .ash-workbench-part-content
 	> .ash-pane-composite {
 	flex: 1;

@@ -5,9 +5,6 @@ import { IProjectService, type Project, type ProjectAppearance, type ProjectMate
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 
-export const projectsViewContainerId = 'sessions.navigation.projects';
-export const projectsViewId = projectsViewContainerId + '.view';
-
 export type ProjectSortOrder = 'updated' | 'created' | 'name';
 
 type ProjectOrderEntry = Pick<ProjectSummary, 'id' | 'name' | 'updatedAtMs' | 'createdAtMs'>;
