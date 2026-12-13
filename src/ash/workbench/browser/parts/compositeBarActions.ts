@@ -12,6 +12,7 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { autorun, type IObservable } from '../../../base/common/observable.js';
 import { onUnexpectedError } from '../../../base/common/errors.js';
 import { ActivityBarPosition, type SideBarLocation } from '../../common/configuration.js';
 
@@ -34,7 +35,7 @@ export interface ICompositeBarActionViewItemOptions extends ActionViewItemOption
 	/** Navigation hosts supply their independent button skin; tab styling stays with CompositeBar. */
 	readonly navigationClassName?: string;
 	/** Expanded navigation can show the action name beside its icon. */
-	readonly navigationLabel?: 'visible' | 'hidden';
+	readonly showNavigationLabels?: IObservable<boolean>;
 	readonly onDidChange?: Event<unknown>;
 }
 
@@ -115,16 +116,17 @@ export class CompositeActionViewItem extends ActionViewItem {
 		this.renderedContainer = container;
 		if (this.options.presentation === 'navigation') {
 			container.classList.add('ash-composite-bar-navigation-item');
-			this.button = this._register(new Button(container, {
+			const button = this.button = this._register(new Button(container, {
 				...defaultButtonStyles,
 				label: this.action.label,
 				icon: this.action.icon,
-				iconOnly: this.options.navigationLabel !== 'visible',
+				iconOnly: true,
 				onClick: event => { void Promise.resolve(this.action.run(event)).catch(onUnexpectedError); },
 			}));
-			if (this.options.navigationClassName) { this.button.element.classList.add(this.options.navigationClassName); }
+			if (this.options.navigationClassName) { button.element.classList.add(this.options.navigationClassName); }
+			const labels = this.options.showNavigationLabels;
+			if (labels) this._register(autorun(reader => button.toggleClassName('icon-only', !labels.read(reader))));
 			const update = (): void => {
-				const button = this.button!;
 				button.label = this.action.label;
 				button.icon = this.action.icon;
 				button.enabled = this.action.enabled;

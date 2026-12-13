@@ -129,8 +129,9 @@ def outlines(name, width, source_directory):
     for points, closed in centerlines(name, source_directory):
         radius = width / 2
         # Projects uses SVG's default miter join; the other selected icons use round joins.
-        left = offset_side(points, closed, 1, radius, name != "projects")
-        right = offset_side(points, closed, -1, radius, name != "projects")
+        rounded = name.partition("-part-")[0] != "projects"
+        left = offset_side(points, closed, 1, radius, rounded)
+        right = offset_side(points, closed, -1, radius, rounded)
         if closed:
             contours.extend([list(reversed(left)), right])
         else:
@@ -142,9 +143,9 @@ def outlines(name, width, source_directory):
     return contours
 
 
-def write_masters(masters, source_directory, centerline_directory, stroke_width):
+def write_masters(masters, source_directory, centerline_directory, stroke_width, names=ICONS):
     masters.mkdir(parents=True, exist_ok=True)
-    for name in ICONS:
+    for name in names:
         artwork = centerline_directory if centerline_directory and (centerline_directory / f"{name}.svg").is_file() else source_directory
         # Weight 550 is halfway between 400 and 700 at every optical size.
         for label, width in (("regular", stroke_width * 0.8), ("bold", stroke_width * 1.2)):
@@ -181,6 +182,7 @@ def main():
     parser.add_argument("--font-output", type=Path)
     parser.add_argument("--source-directory", type=Path, default=ROOT / "resources/icons")
     parser.add_argument("--centerline-directory", type=Path)
+    parser.add_argument("--product-manifest", type=Path)
     parser.add_argument("--stroke-width", type=float, default=1.25, help="Weight 550 stroke in the 16-unit design cell")
     args = parser.parse_args()
     if not math.isfinite(args.stroke_width) or args.stroke_width <= 0:
@@ -200,8 +202,14 @@ def main():
     vifont.build_master_font = build_square_master
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
-    write_masters(masters, args.source_directory / "20", args.centerline_directory, args.stroke_width)
     source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
+    # Animated parts need the same weight masters as their complete glyph at every optical size.
+    if args.product_manifest:
+        for glyph in json.loads(args.product_manifest.read_text())["glyphs"]:
+            if glyph["id"].startswith("projects-part-"):
+                source["glyphs"].append({"name": glyph["id"], "unicode": glyph["unicode"]})
+    write_masters(masters, args.source_directory / "20", args.centerline_directory, args.stroke_width,
+                  [glyph["name"] for glyph in source["glyphs"]])
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())
         glyph["end"] = str((masters / f'{glyph["name"]}.bold.svg').resolve())

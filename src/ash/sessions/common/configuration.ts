@@ -48,14 +48,13 @@ export function parseGitInstructions(value: unknown): string {
 
 export const SESSIONS_GENERAL_SETTINGS_TAG = 'sessionsGeneral';
 
-export type SessionsActivityBarLocation = 'auto' | ActivityBarPosition.DEFAULT | ActivityBarPosition.TOP | ActivityBarPosition.BOTTOM;
+export type SessionsActivityBarLocation = 'auto' | ActivityBarPosition.DEFAULT | ActivityBarPosition.TOP;
 
 export function getSessionsActivityBarLocationOptions(): readonly { value: SessionsActivityBarLocation; label: string; }[] {
 	return [
 		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Floating'); } },
 		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Side'); } },
 		{ value: ActivityBarPosition.TOP, get label() { return localize('workbench.activityBarPositionTop', 'Top'); } },
-		{ value: ActivityBarPosition.BOTTOM, get label() { return localize('workbench.activityBarPositionBottom', 'Bottom'); } },
 	];
 }
 
@@ -203,7 +202,7 @@ export const SessionsConfiguration = Object.freeze({
 		defaultValue: 'auto',
 		schema: { type: 'string', enum: getSessionsActivityBarLocationOptions().map(option => option.value) },
 		parse(value: unknown): SessionsActivityBarLocation {
-			if (value === 'auto' || value === ActivityBarPosition.DEFAULT || value === ActivityBarPosition.TOP || value === ActivityBarPosition.BOTTOM) return value;
+			if (value === 'auto' || value === ActivityBarPosition.DEFAULT || value === ActivityBarPosition.TOP) return value;
 			// Map retired positions at the settings boundary so layout only receives supported modes.
 			if (value === 'left' || value === 'right') return ActivityBarPosition.DEFAULT;
 			if (value === 'windowEdge' || value === ActivityBarPosition.HIDDEN) return 'auto';

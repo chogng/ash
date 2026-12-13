@@ -285,7 +285,7 @@ export const lxiconsLibrary = {
 	primitiveSquareFilled: registerLxicon("primitive-square-filled", 0xe16d),
 	progress: registerLxicon("progress", 0xe149),
 	prohibit: registerLxicon("prohibit", 0xe1a9),
-	projects: registerLxicon("projects", 0xe003),
+	projects: registerLxicon("projects", { "fontCharacter": "", "layers": [{ "id": "part-tray", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "part-middle", "fontCharacter": "", "origin": [0.5, 0.5] }, { "id": "part-top", "fontCharacter": "", "origin": [0.5, 0.5] }] }),
 	projectsFilled: registerLxicon("projects-filled", 0xe0d3),
 	question: registerLxicon("question", 0xe0d4),
 	quote: registerLxicon("quote", 0xe0d5),

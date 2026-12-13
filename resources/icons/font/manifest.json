@@ -434,7 +434,10 @@
     "voice-mode-bar-5": "E1B3",
     "mic-part-capsule": "E1B4",
     "mic-part-cradle": "E1B5",
-    "mic-part-stem": "E1B6"
+    "mic-part-stem": "E1B6",
+    "projects-part-tray": "E1B7",
+    "projects-part-middle": "E1B8",
+    "projects-part-top": "E1B9"
   },
   "sources": {
     "16": {
@@ -720,7 +723,7 @@
       "progress": "41630335c7f00f1c3e0549bdae9e820703144cb8f1dacb4d262b66124fd55cf5",
       "prohibit": "0b43d1f49ca327915ab8265292afe5b4f3a17667508dce986279b42fceba40a0",
       "projects-filled": "bc119e9d9392b950120ddfe299050f2ce1dd8f6d7720ecdc9bc34890ee62f7f2",
-      "projects": "2e086a9f0e7b0cafbd61def1c907f0922063f6f977bf9ef829e5b327820ec3c9",
+      "projects": "e68d7b102268e8a0d245aba40a12651d0c4ef659ef6d017e7935f955f5174106",
       "question": "35eefe38fb71cf59c185d7343fbab02b903327e458f034c72af16a973c13ab12",
       "quote": "202be3704d70924cea6c3c275897cebe339fef7c3f0bb23efca481123cf308bf",
       "quotes": "e439ccdb0ba8be43913dec33f9c1bc0b68767a093ede532d0a19e3d12d35ff23",
@@ -1104,7 +1107,7 @@
       "progress": "0332c1e2392f84b6dbd61262631fa0e09fb2cdf697b2c64e4f4736a21afc08c3",
       "prohibit": "088ea892ce79653dc322b933983c76a25da542dce1081e8281795c42e1a6aaf7",
       "projects-filled": "798d8dea090c9011265f4db7f5e9586586fb29c1a6f42f8b3a7caf5d4e51620b",
-      "projects": "8b82870205a6c486103321257deef5334669e95a60f91241205c3cd083528073",
+      "projects": "90765b2873de81c1f0c899c2f6052427ed9745a640e5f5fe74ac0137feb2b35b",
       "question": "381ed114838750832724323c6b9c1f19fc7ceed7bef6cecff908c41de279d0f7",
       "quote": "ce1d4c053254c32cf86d86be56822516fd46635ca24f0253c1a775b2dec44246",
       "quotes": "b9bd865b69add5f2a23ef8f2bbdded305affc44be2c45f6a1bd7a01ab468870d",
@@ -1327,6 +1330,23 @@
       {
         "id": "part-stem",
         "glyph": "mic-part-stem",
+        "origin": [0.5, 0.5]
+      }
+    ],
+    "projects": [
+      {
+        "id": "part-tray",
+        "glyph": "projects-part-tray",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-middle",
+        "glyph": "projects-part-middle",
+        "origin": [0.5, 0.5]
+      },
+      {
+        "id": "part-top",
+        "glyph": "projects-part-top",
         "origin": [0.5, 0.5]
       }
     ]

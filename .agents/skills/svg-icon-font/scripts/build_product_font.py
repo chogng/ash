@@ -155,7 +155,7 @@ def compile_fonts(source, media, typescript, out):
         layers = {}
         layer_directory = out / f"layers-{size}"
         layer_directory.mkdir()
-        for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5), ("mic", "part-", 3)):
+        for icon, prefix, count in (("ash-mark", "petal-", 9), ("voice-mode", "bar-", 5), ("mic", "part-", 3), ("projects", "part-", 3)):
             if not (directory / f"{icon}.svg").exists():
                 continue
             root = ET.parse(directory / f"{icon}.svg").getroot()
@@ -229,6 +229,7 @@ def compile_fonts(source, media, typescript, out):
             centerlines /= str(size)
         font = destination / "subset.woff2"
         subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
+            "--product-manifest", str(agent),
             "--stroke-width", str(design_stroke_width(profile, size)),
             "--centerline-directory", str(centerlines), "--out", str(destination), "--font-output", str(font)], cwd=ROOT, check=True)
         return font
