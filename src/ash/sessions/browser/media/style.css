@@ -371,6 +371,7 @@
 
 .ash-sessions-window .ash-select-box-list,
 .ash-sessions-window .ash-menu {
+	--ash-menu-min-width: 160px;
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-menu-padding: var(--ash-spacing-size60);
 	--ash-menu-divider-margin: max(
@@ -393,7 +394,6 @@
 		var(--ash-menu-submenu-inset) + var(--ash-menu-trailing-icon-size) +
 			var(--ash-spacing-size100)
 	);
-	--ash-menu-min-width: 160px;
 }
 
 .ash-sessions-window

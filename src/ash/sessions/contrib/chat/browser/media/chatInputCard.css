@@ -75,32 +75,32 @@
 	.ash-chat-input-voice-action:enabled:hover .ash-icon-voice-mode {
 		.ash-icon-font-layer {
 			animation: ash-voice-wave 500ms ease-in-out
-				calc(var(--bar-index) * 100ms);
+				calc(var(--ash-chat-input-voice-bar-index) * 100ms);
 		}
 
 		[data-ash-icon-layer="bar-1"] {
-			--bar-index: 0;
-			--peak: 3.4;
+			--ash-chat-input-voice-bar-index: 0;
+			--ash-chat-input-voice-peak: 3.4;
 		}
 
 		[data-ash-icon-layer="bar-2"] {
-			--bar-index: 1;
-			--peak: 1.8;
+			--ash-chat-input-voice-bar-index: 1;
+			--ash-chat-input-voice-peak: 1.8;
 		}
 
 		[data-ash-icon-layer="bar-3"] {
-			--bar-index: 2;
-			--peak: 1.1;
+			--ash-chat-input-voice-bar-index: 2;
+			--ash-chat-input-voice-peak: 1.1;
 		}
 
 		[data-ash-icon-layer="bar-4"] {
-			--bar-index: 3;
-			--peak: 1.8;
+			--ash-chat-input-voice-bar-index: 3;
+			--ash-chat-input-voice-peak: 1.8;
 		}
 
 		[data-ash-icon-layer="bar-5"] {
-			--bar-index: 4;
-			--peak: 3.4;
+			--ash-chat-input-voice-bar-index: 4;
+			--ash-chat-input-voice-peak: 3.4;
 		}
 	}
 }
@@ -128,6 +128,6 @@
 	}
 
 	50% {
-		scale: 1 var(--peak);
+		scale: 1 var(--ash-chat-input-voice-peak);
 	}
 }

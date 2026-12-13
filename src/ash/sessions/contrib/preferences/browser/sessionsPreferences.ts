@@ -661,7 +661,6 @@ export class SessionsPreferences extends Disposable {
 				const button = resources.add(new Button(group, {
 					...defaultButtonStyles,
 					label: category.title,
-					title: category.title,
 					icon: category.icon,
 					presentation: 'quiet',
 					onClick: () => {

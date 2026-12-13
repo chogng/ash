@@ -426,6 +426,8 @@
 		"--ash-chat-input-radius",
 		"--ash-chat-input-shadow",
 		"--ash-chat-input-toolbar-gap",
+		"--ash-chat-input-voice-bar-index",
+		"--ash-chat-input-voice-peak",
 		"--ash-chat-request-font-size",
 		"--ash-chat-rich-columns",
 		"--ash-chat-rich-gap",
