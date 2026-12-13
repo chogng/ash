@@ -1,18 +1,17 @@
 import { getErrorMessage } from '../../../../base/common/errors.js';
-import type { ExtensionsBuiltInProvider, ExtensionsBuiltInProviders, ExtensionsInstalledPackage, ExtensionsPackageDetails } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { ExtensionsInstalledPackage, ExtensionsPackageDetails } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ExtensionsInputSource, ExtensionsInput } from '../common/extensionsInput.js';
-import type { BuiltInAgentPlugin } from './agentPluginEditor/agentPluginItems.js';
+import type { BuiltInAgentPlugin, BuiltInProviderModel } from './agentPluginEditor/agentPluginItems.js';
 import type { ExtensionDetailContext, ExtensionDetailSection, ExtensionDetailTab, ExtensionOverviewWidget } from './extensionDetails.js';
 
 /** Resolved once per input. Features use the same installed version, policy and provider revision as the header. */
 export type ExtensionPackage =
 	| {
-		readonly source: ExtensionsInputSource.BuiltIn; readonly plugin?: BuiltInAgentPlugin; readonly enabled: boolean;
-		readonly backend?: { readonly provider: ExtensionsBuiltInProvider; readonly catalog: ExtensionsBuiltInProviders; };
+		readonly source: ExtensionsInputSource.BuiltIn; readonly plugin?: BuiltInAgentPlugin;
 		readonly capabilities: readonly string[];
-	}
+	} & ({ readonly backend: BuiltInProviderModel; } | { readonly backend?: undefined; readonly enabled: boolean; })
 	| { readonly source: ExtensionsInputSource.Local; readonly plugin: PluginPackageView; }
 	| { readonly source: ExtensionsInputSource.Registry; readonly installation?: ExtensionsInstalledPackage; readonly details?: ExtensionsPackageDetails; readonly enabled: boolean; };
 

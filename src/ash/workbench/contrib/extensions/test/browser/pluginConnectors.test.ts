@@ -7,6 +7,7 @@ import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ExtensionUiTarget, type ExtensionsInstalledPackage, type IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IAccountService, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
@@ -104,7 +105,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	services.registerInstance(ILanguageModelToolsService, catalog);
 	const connector = { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github', mcp } as const;
 	const mount = async (state: { enabled: boolean; connectorId?: string; }) => {
-		const item = await builtInPluginConnector(connector, { id: 'ash.github', running: true, ...state }, 'GitHub', Lxicon.github, services.get(IConnectorService), services);
+		const item = await builtInPluginConnector(connector, constObservable({ id: 'ash.github', running: true, ...state }), 'GitHub', Lxicon.github, services.get(IConnectorService), services);
 		assert.ok(item);
 		return services.createInstance(PluginConnectors).mount(parent, [item]);
 	};
@@ -240,6 +241,53 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	assert.equal(signInButton.disabled, false);
 	assert.equal(reads, lastRead);
 	assert.equal(notifications.model.getNotifications().length, 0);
+});
+
+test('a disabled connector ignores delayed tool reads and keeps its disclosure across re-enablement', async () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	using services = new InstantiationService();
+	using notifications = new TestNotificationService();
+	const pending = promiseWithResolvers<void>();
+	let reads = 0;
+	using catalog = createTestLanguageModelToolsService({
+		isAvailable: true,
+		async read() {
+			if (++reads === 1) { await pending.promise; }
+			return {
+				tools: [{ name: 'search', description: '', source: 'extension', exposure: 'direct', authority: 'productService', sourceDetails: [] }],
+				sourceGroups: [], toolSets: [{ id: 'core.library', tools: ['search'] }],
+			};
+		},
+	});
+	services.registerInstance(ILanguageModelToolsService, catalog);
+	services.registerInstance(IConnectorService, {} as IConnectorService);
+	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IClipboardService, {} as IClipboardService);
+	services.registerInstance(INotificationService, notifications);
+	const enabled = observableValue('enabled', false);
+	const parent = window.document.body;
+	using panel = services.createInstance(PluginConnectors).mount(parent, [{
+		name: 'Library', icon: Lxicon.folder, tools: { kind: 'capability', id: 'core.library', enabled },
+	}]);
+	const tools = parent.querySelector('.extension-connector-tools')!;
+	assert.equal(reads, 0);
+	enabled.set(true);
+	assert.equal(reads, 1);
+	enabled.set(false);
+	pending.resolve();
+	await setImmediate();
+	assert.equal(tools.textContent, 'Enable the plugin to use its tools.');
+	enabled.set(true);
+	await setImmediate();
+	const details = tools.querySelector('details')!;
+	details.open = true;
+	enabled.set(false);
+	enabled.set(true);
+	await setImmediate();
+	assert.equal(tools.querySelector('details'), details);
+	assert.ok(details.open);
+	assert.equal(tools.querySelector('div')?.textContent, 'search');
 });
 
 const installation: ExtensionsInstalledPackage = {
@@ -522,12 +570,12 @@ test('an account contribution is usable only by its registered built-in and regi
 	assert.ok(declaration);
 	const provider = { id, enabled: true, running: true };
 	const catalog = { list: async () => assert.fail('a product account never reads the connector catalog') } as Partial<IConnectorService> as IConnectorService;
-	const card = await builtInPluginConnector(declaration, provider, 'Library', Lxicon.folder, catalog, services);
+	const card = await builtInPluginConnector(declaration, constObservable(provider), 'Library', Lxicon.folder, catalog, services);
 	assert.ok(card?.account?.kind === 'provider');
 	const subscription = card.account.bind(account => assert.equal(account.status, 'Ready'));
 	subscription.dispose();
 	assert.equal(released, true);
-	assert.equal(await builtInPluginConnector(declaration, { ...provider, id: 'ash.github' }, 'Other', Lxicon.folder, catalog, services), undefined);
+	assert.equal(await builtInPluginConnector(declaration, constObservable({ ...provider, id: 'ash.github' }), 'Other', Lxicon.folder, catalog, services), undefined);
 	assert.equal(builtInPluginRegistry.forRegistryId('marketplace.library@ash')?.id, id);
 	assert.equal(builtInPluginRegistry.forRegistryId('marketplace.library@other'), undefined);
 	assert.ok(getHiddenMcpServerIds([], undefined).has('builtin:ash.library:mcp:team'));
@@ -547,13 +595,13 @@ test('a catalog-backed built-in uses its own provider binding without a product 
 	const connector = { ...team, id: mcp.connectorId, mcpDeclarationId: 'builtin:ash.library:mcp:team' };
 	const catalog = { connectors: [connector], generation: 33, packageIssues: new Map() };
 	const service = { list: async () => catalog } as Partial<IConnectorService> as IConnectorService;
-	const item = await builtInPluginConnector(plugin.connector, provider, 'Library', plugin.icon, service, services);
+	const item = await builtInPluginConnector(plugin.connector, constObservable(provider), 'Library', plugin.icon, service, services);
 	assert.equal(item?.name, 'Team');
 	assert.equal(item?.url, url);
 	assert.equal(item?.mcpUrl, mcp.url);
 	assert.deepEqual(item?.tools, { kind: 'mcp', id: 'runtime:team' });
 	assert.deepEqual(item?.account, { kind: 'catalog', connector, generation: 33 });
-	const other = await builtInPluginConnector(plugin.connector, { ...provider, id: 'ash.other' }, 'Other', plugin.icon, service, services);
+	const other = await builtInPluginConnector(plugin.connector, constObservable({ ...provider, id: 'ash.other' }), 'Other', plugin.icon, service, services);
 	assert.equal(other?.account, undefined);
 	assert.equal(other?.mcpUrl, undefined);
 });

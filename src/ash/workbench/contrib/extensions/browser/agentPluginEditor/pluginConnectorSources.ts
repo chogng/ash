@@ -1,4 +1,5 @@
 import type { Icon } from '../../../../../base/common/icon.js';
+import type { IObservable } from '../../../../../base/common/observable.js';
 import type { ConnectorCatalogView, ConnectorView, IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
 import type { ExtensionsBuiltInProvider, ExtensionsCapabilityDescriptor, ExtensionsInstalledPackage, IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -8,29 +9,29 @@ import { builtInPluginRegistry } from './builtInPluginRegistry.js';
 import type { PluginConnector } from './pluginConnectors.js';
 
 export async function builtInPluginConnector(
-	declaration: BuiltInPluginConnector, provider: ExtensionsBuiltInProvider, name: string, icon: Icon,
+	declaration: BuiltInPluginConnector, provider: IObservable<ExtensionsBuiltInProvider>, name: string, icon: Icon,
 	connectors: IConnectorService, instantiation: IInstantiationService,
 ): Promise<PluginConnector | undefined> {
-	const { id, enabled, connectorId } = provider;
-	const tools = declaration.toolSet ? { kind: 'capability' as const, id: declaration.toolSet } : undefined;
+	const { id, enabled, connectorId } = provider.get();
+	const tools = declaration.toolSet ? { kind: 'capability' as const, id: declaration.toolSet, enabled: provider.map(value => value.enabled) } : undefined;
 	const mcp = declaration.mcp;
 	if (connectorId === undefined) {
 		const account = builtInPluginRegistry.get(id)?.account;
 		if (!account || account.id !== declaration.accountProvider) { return undefined; }
 		return {
-			name, icon, enabled, tools, url: declaration.url,
+			name, icon, tools, url: declaration.url,
 			mcpUrl: mcp && mcp.connectorId === account.connectorId ? mcp.url : undefined,
 			mcpHint: account.mcpHint,
 			account: { kind: 'provider', bind: update => account.bind(instantiation, update) },
 		};
 	}
 	if (!mcp || connectorId !== mcp.connectorId || !connectorId.startsWith(`builtin:${id}:connector:`)) {
-		return { name, icon, enabled: false };
+		return { name, icon };
 	}
 	const catalog = enabled ? await connectors.list().catch(() => undefined) : undefined;
 	const entry = catalog?.connectors.find(item => item.id === connectorId && item.mcpDeclarationId?.startsWith(`builtin:${id}:mcp:`));
 	return {
-		name: entry?.displayName ?? name, icon, enabled, mcpUrl: mcp.url,
+		name: entry?.displayName ?? name, icon, mcpUrl: mcp.url,
 		url: declaration.accountProvider ? undefined : declaration.url,
 		tools: tools ?? mcpTools(entry),
 		account: entry && catalog ? { kind: 'catalog', connector: entry, generation: catalog.generation } : undefined,
@@ -74,7 +75,7 @@ export async function marketplacePluginConnectors(
 			urls.set(declaration.id, publicMcpUrl(extensions, installation, declaration).catch(() => undefined));
 		}
 		return {
-			name: entry.displayName, icon: getRegistryPluginIcon(id), enabled: true,
+			name: entry.displayName, icon: getRegistryPluginIcon(id),
 			mcpUrl: declaration ? await urls.get(declaration.id) : undefined,
 			tools: mcpTools(entry),
 			account: { kind: 'catalog', connector: entry, generation: catalog.generation },

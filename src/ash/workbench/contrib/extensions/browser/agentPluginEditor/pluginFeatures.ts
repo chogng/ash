@@ -51,12 +51,12 @@ export function registerPluginFeatures(): void {
 				].join('\n\n');
 				return { tab: { label, content: { kind: 'text', heading: label, text } } };
 			}
-			if (pkg.source !== ExtensionsInputSource.BuiltIn || !pkg.plugin || !pkg.backend?.provider.tools?.length || context.target !== ExtensionUiTarget.Agents) { return undefined; }
-			const { plugin, backend: { provider, catalog } } = pkg;
+			if (pkg.source !== ExtensionsInputSource.BuiltIn || !pkg.plugin || !pkg.backend?.provider.get().tools?.length || context.target !== ExtensionUiTarget.Agents) { return undefined; }
+			const { plugin, backend } = pkg;
 			return {
 				tab: {
 					label, wide: true, content: {
-						kind: 'widget', mount: container => service.createInstance(PluginToolPermissions, container, provider.id, catalog, plugin),
+						kind: 'widget', mount: container => service.createInstance(PluginToolPermissions, container, backend, plugin, context.refresh),
 					}
 				}
 			};

@@ -1,13 +1,48 @@
 import { getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { type IObservable, observableValue } from '../../../../../base/common/observable.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { localize } from '../../../../../nls.js';
-import { ExtensionUiTarget } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, type ExtensionsBuiltInProvider, type ExtensionsBuiltInProviders, type PluginTool } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginPackageView } from '../../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { AgentPluginEditorInput } from '../../common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 import { builtInPluginRegistry } from './builtInPluginRegistry.js';
+
+/** The header, connectors and permissions share one revision for the lifetime of the mounted details. */
+export class BuiltInProviderModel {
+	private readonly current;
+	public readonly provider: IObservable<ExtensionsBuiltInProvider>;
+	public readonly canChangeEnablement: boolean;
+
+	constructor(provider: ExtensionsBuiltInProvider, catalog: ExtensionsBuiltInProviders) {
+		this.current = observableValue(this, { provider, revision: catalog.revision });
+		this.provider = this.current.map(value => value.provider);
+		this.canChangeEnablement = catalog.canChangeEnablement;
+	}
+
+	public get revision(): number { return this.current.get().revision; }
+
+	/** Older notifications are harmless. A changed binding or layout requires resolving the page again. */
+	public update(catalog: ExtensionsBuiltInProviders): boolean {
+		if (catalog.revision < this.revision) { return true; }
+		const previous = this.provider.get();
+		const provider = catalog.providers.find(item => item.id === previous.id);
+		if (!provider || provider.connectorId !== previous.connectorId || catalog.canChangeEnablement !== this.canChangeEnablement
+			|| !hasSameToolDefinitions(previous.tools, provider.tools)) { return false; }
+		this.current.set({ provider, revision: catalog.revision });
+		return true;
+	}
+}
+
+/** Permission changes keep the same controls. New definitions or grouping require new rows. */
+function hasSameToolDefinitions(previous: readonly PluginTool[] = [], next: readonly PluginTool[] = []): boolean {
+	return previous.length === next.length && previous.every((tool, index) => {
+		const other = next[index]!;
+		return tool.name === other.name && tool.definitionDigest === other.definitionDigest && tool.readOnly === other.readOnly;
+	});
+}
 
 export interface BuiltInPluginConnector {
 	readonly accountProvider?: string;

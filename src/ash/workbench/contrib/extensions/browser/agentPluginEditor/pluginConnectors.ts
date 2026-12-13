@@ -6,6 +6,7 @@ import { Action } from '../../../../../base/common/actions.js';
 import { Disposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { autorunWithStore, type IObservable } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { type ConnectorView, IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
@@ -25,7 +26,10 @@ export interface PluginAccount {
 	readonly run?: () => Promise<unknown>;
 }
 
-type PluginToolSource = { readonly kind: 'preview'; readonly names: readonly string[]; } | { readonly kind: 'capability' | 'mcp'; readonly id: string; };
+type PluginToolSource =
+	| { readonly kind: 'preview'; readonly names: readonly string[]; }
+	| { readonly kind: 'capability'; readonly id: string; readonly enabled: IObservable<boolean>; }
+	| { readonly kind: 'mcp'; readonly id: string; };
 
 export interface PluginConnector {
 	readonly name: string;
@@ -34,7 +38,6 @@ export interface PluginConnector {
 	readonly mcpUrl?: string;
 	readonly mcpHint?: string;
 	readonly tools?: PluginToolSource;
-	readonly enabled: boolean;
 	readonly account?:
 	| { readonly kind: 'preview'; readonly status: string; }
 	| { readonly kind: 'catalog'; readonly connector: ConnectorView; readonly generation: number; }
@@ -112,11 +115,7 @@ export class PluginConnectors extends Disposable {
 		if (item.tools) {
 			const names = h(doc, 'dd', { className: 'extension-connector-tools' });
 			details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpToolsHeading' }, 'Tools')), names);
-			if (item.enabled || item.tools.kind === 'preview') {
-				this.showTools(names, item.tools);
-			} else {
-				names.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
-			}
+			this.showTools(names, item.tools);
 		}
 		const signIn = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
 		const heading = item.account?.kind === 'local' || item.account?.kind === 'preview' ? localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')
@@ -155,8 +154,8 @@ export class PluginConnectors extends Disposable {
 		if (item.account?.kind === 'provider') {
 			this._register(item.account.bind(update));
 		} else if (item.account?.kind === 'local') {
-			update({ ...item.account, run: item.enabled ? item.account.run : undefined });
-		} else if (item.account && item.enabled) {
+			update(item.account);
+		} else if (item.account) {
 			const { statusLabel, actionLabel, run } = getConnectorActions(this.connectors, this.dialogs, item.account.connector, item.account.generation, () => !this.isDisposed);
 			update({ status: statusLabel, label: actionLabel, run });
 		}
@@ -182,17 +181,22 @@ export class PluginConnectors extends Disposable {
 			show([...source.names]);
 			return;
 		}
-		if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
-		container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
 		const render = () => {
-			if (this.isDisposed) { return; }
 			const set = [...this.tools.toolSets.get()].find(set => source.kind === 'capability'
 				? set.kind === 'capability' && set.id === source.id
 				: set.kind === 'source' && set.source === 'mcp' && set.sourceId === source.id);
 			show(set ? [...set.getTools()].map(tool => tool.id) : []);
 		};
-		this._register(this.tools.onDidChangeTools(render));
-		void this.tools.refresh().then(render).catch(() => { if (!this.isDisposed) { container.textContent = unavailable; } });
+		this._register(autorunWithStore((reader, store) => {
+			if (source.kind === 'capability' && !source.enabled.read(reader)) {
+				container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
+				return;
+			}
+			if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
+			container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
+			const listener = store.add(this.tools.onDidChangeTools(render));
+			void this.tools.refresh().catch(() => { if (store.has(listener)) { container.textContent = unavailable; } });
+		}));
 	}
 
 	private addAddress(details: HTMLElement, url: string, heading: string, label: string, hint?: string): void {

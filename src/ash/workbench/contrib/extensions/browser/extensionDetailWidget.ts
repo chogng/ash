@@ -7,7 +7,7 @@ import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -55,7 +55,6 @@ interface RenderedTab {
 	readonly definition: ExtensionDetailTab;
 	readonly panel: HTMLElement;
 	visible: boolean;
-	mounted?: IDisposable & { refresh?(): Promise<boolean>; };
 	documentRequested?: boolean;
 }
 
@@ -155,6 +154,7 @@ export class ExtensionDetailWidget extends Disposable {
 		this.switchControl = this._register(new Switch(identityRow, defaultToggleStyles));
 		this.switchControl.element.classList.add('extension-detail-enablement');
 		this.switchControl.element.hidden = true;
+		this._register(this.switchControl.onDidChange(checked => this.changeEnablement(checked)));
 		this.more = h(document, 'div', { className: 'extension-detail-more' });
 		this.more.hidden = true;
 		identityRow.append(this.more);
@@ -240,26 +240,33 @@ export class ExtensionDetailWidget extends Disposable {
 			this.selectedTab = overviewTab;
 			this.scrollable.scrollTo(0, 0);
 		}
+		const refreshing = this.input === input && this.details !== undefined;
 		this.input = input;
 		this.navigationSignal = signal;
 		const generation = ++this.generation;
 		this.inputResources.clear();
 		this.refreshWhenVisible = undefined;
-		this.details = undefined;
 		const load = new AbortController();
 		this.inputResources.add(toDisposable(() => load.abort()));
 		const loadSignal = AbortSignal.any([signal, load.signal]);
 		const isCurrent = () => !this.isDisposed && !loadSignal.aborted && this.generation === generation;
 		const provider = extensionDetailRegistry.create(input, this.instantiation);
 		const preview = provider.preview();
-		this.update({
-			status: this.navigation.loading, ...preview,
-			sections: [], categories: [], resources: [], tabs: [], actions: [], overviewWidgets: [], enablement: undefined
-		}, loadSignal);
+		// Only navigation needs a preview. A structural refresh can resolve several patches
+		// asynchronously, so keep the mounted page until its replacement is complete.
+		let pending: ExtensionDetails | undefined = refreshing ? preview : undefined;
+		if (!refreshing) {
+			this.details = undefined;
+			this.update({ status: this.navigation.loading, ...preview }, loadSignal);
+		}
 		const context: ExtensionDetailContext = {
 			document: this.document, target: this.navigation.target, sessionId: this.navigation.sessionId, signal: loadSignal,
 			isCurrent,
-			update: details => { if (isCurrent()) { this.update(details, loadSignal); } },
+			update: details => {
+				if (!isCurrent()) { return; }
+				if (pending) { pending = { ...pending, ...details }; }
+				else { this.update(details, loadSignal); }
+			},
 			own: resource => { if (isCurrent()) { this.inputResources.add(resource); } else { resource.dispose(); } },
 			refresh: async next => {
 				if (!isCurrent()) { next?.dispose(); return; }
@@ -275,7 +282,8 @@ export class ExtensionDetailWidget extends Disposable {
 			openInstalledVersions: async query => { if (isCurrent()) { await this.navigation.openInstalledVersions(query); } },
 			showStatus: message => {
 				if (!isCurrent()) { return; }
-				this.status.textContent = message;
+				if (pending) { pending = { ...pending, status: message }; }
+				else { this.status.textContent = message; }
 				announceStatus(message);
 			},
 			dismiss: message => {
@@ -291,8 +299,8 @@ export class ExtensionDetailWidget extends Disposable {
 				this.refreshWhenVisible = refresh;
 				return;
 			}
-			void this.handleProviderChange(isCurrent).catch(error => {
-				if (!this.isDisposed && this.input === input) { this.status.textContent = errorMessage(error); }
+			void this.refreshDetails(isCurrent).catch(error => {
+				if (isCurrent()) { this.status.textContent = errorMessage(error); }
 			});
 		};
 		let resolving = true;
@@ -301,9 +309,25 @@ export class ExtensionDetailWidget extends Disposable {
 			if (resolving) { changed = true; }
 			else { refresh(); }
 		}));
-		await provider.resolve(context);
-		resolving = false;
+		try {
+			await provider.resolve(context);
+		} catch (error) {
+			if (!isCurrent()) { return; }
+			// Retire actions tied to the old input lifetime if the resource is gone.
+			if (pending) {
+				this.details = undefined;
+				this.update({ ...preview, status: errorMessage(error) }, loadSignal);
+			}
+			throw error;
+		} finally {
+			resolving = false;
+		}
 		if (!isCurrent()) { return; }
+		if (pending) {
+			this.details = undefined;
+			this.update(pending, loadSignal);
+			pending = undefined;
+		}
 		if (this.selectedTab !== overviewTab && !this.renderedTabs.has(this.selectedTab)) {
 			this.selectedTab = overviewTab;
 			this.renderTabs();
@@ -311,11 +335,16 @@ export class ExtensionDetailWidget extends Disposable {
 		if (changed) { refresh(); }
 	}
 
-	private async handleProviderChange(isCurrent: () => boolean): Promise<void> {
-		if (await this.renderedTabs.get(this.selectedTab)?.mounted?.refresh?.()) { return; }
-		if (!this.working && isCurrent() && this.input && this.navigationSignal) {
-			await this.load(this.input, this.navigationSignal);
-		}
+	private async refreshDetails(isCurrent: () => boolean): Promise<boolean> {
+		const working = this.working;
+		const canApply = () => isCurrent() && !this.isDisposed && !this.navigationSignal?.aborted && this.working === working;
+		const updated = await this.details?.refresh?.(canApply);
+		if (!canApply() || !this.input || !this.navigationSignal) { return false; }
+		if (updated) { return true; }
+		const refresh = this.load(this.input, this.navigationSignal);
+		const generation = this.generation;
+		await refresh;
+		return !this.isDisposed && generation === this.generation && !this.navigationSignal?.aborted;
 	}
 
 	private update(patch: Partial<ExtensionDetails>, signal: AbortSignal): void {
@@ -328,7 +357,7 @@ export class ExtensionDetailWidget extends Disposable {
 				this.attribution.replaceChildren(...(developer ? [this.renderDeveloper(developer)] : []));
 				this.attribution.hidden = !developer;
 			}
-			this.metadata.textContent = next.metadata ?? '';
+			if (!previous || next.metadata !== previous.metadata) { this.metadata.textContent = next.metadata ?? ''; }
 		}
 		if (!previous || next.description !== previous.description || next.overview !== previous.overview || next.readme !== previous.readme) {
 			this.description.textContent = next.description ?? '';
@@ -356,10 +385,9 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		if (!previous || next.tabs !== previous.tabs) { this.setTabs(next.tabs ?? []); }
 		this.updateOverviewLayout();
-		if (!previous || next.status !== previous.status) { this.status.textContent = next.status ?? ''; }
-		if (!previous || next.actions !== previous.actions || next.enablement !== previous.enablement) {
-			this.renderActions(next.actions ?? [], next.enablement);
-		}
+		if (!previous || 'status' in patch) { this.status.textContent = next.status ?? ''; }
+		if (!previous || next.actions !== previous.actions) { this.renderActions(next.actions ?? []); }
+		if (!previous || next.enablement !== previous.enablement) { this.renderEnablement(next.enablement); }
 		if (!previous || next.secondaryActions !== previous.secondaryActions) {
 			this.renderSecondaryActions(next.secondaryActions);
 		}
@@ -407,7 +435,7 @@ export class ExtensionDetailWidget extends Disposable {
 				text.textContent = content.text;
 				panel.append(text);
 			} else if (content.kind === 'widget') {
-				tab.mounted = this.tabResources.add(content.mount(panel, visible => {
+				this.tabResources.add(content.mount(panel, visible => {
 					if (this.renderedTabs.get(definition.id) !== tab || tab.visible === visible) { return; }
 					tab.visible = visible;
 					if (!visible && this.selectedTab === definition.id) { this.selectedTab = overviewTab; }
@@ -605,7 +633,7 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 	}
 
-	private renderActions(actions: readonly ExtensionDetailAction[], enablement: ExtensionDetailEnablement | undefined): void {
+	private renderActions(actions: readonly ExtensionDetailAction[]): void {
 		this.actionResources.clear();
 		this.actions.replaceChildren();
 		for (const action of actions) {
@@ -625,28 +653,33 @@ export class ExtensionDetailWidget extends Disposable {
 				void this.runAction(action.run, action.allowWhileWorking);
 			}));
 		}
+	}
+
+	private renderEnablement(enablement: ExtensionDetailEnablement | undefined): void {
 		const toggle = this.switchControl;
 		toggle.element.hidden = !enablement;
 		if (!enablement) { return; }
 		toggle.setAriaLabel(enablement.label);
 		toggle.checked = enablement.checked;
 		toggle.enabled = enablement.enabled !== false && !!enablement.change;
-		const change = enablement.change;
-		if (!change) { return; }
+	}
+
+	private changeEnablement(checked: boolean): void {
+		const toggle = this.switchControl;
+		const enablement = this.details?.enablement;
+		const change = enablement?.change;
+		if (!enablement || !change) { return; }
+		if (this.working) { toggle.checked = enablement.checked; return; }
 		const input = this.input;
-		this.actionResources.add(toggle.onDidChange(checked => {
-			if (this.working) { toggle.checked = enablement.checked; return; }
-			const generation = this.generation;
-			void this.runAction(() => this.refreshAfter(
-				() => generation === this.generation, () => change(checked), () => { toggle.checked = enablement.checked; }, false,
-			)).then(() => {
-				// The switch is disabled while the action runs. Restore focus only after it is enabled again.
-				const focused = this.document.activeElement;
-				if (!this.isDisposed && this.input === input && !toggle.element.hidden && (focused === this.document.body || this.root.contains(focused))) {
-					toggle.focus();
-				}
-			});
-		}));
+		const generation = this.generation;
+		void this.runAction(() => this.refreshAfter(
+			() => generation === this.generation, () => change(checked), () => { toggle.checked = enablement.checked; }, false,
+		)).then(() => {
+			// A disabled switch loses focus. Don't move it back if the user has moved on.
+			if (!this.isDisposed && this.input === input && !toggle.element.hidden && this.document.activeElement === this.document.body) {
+				toggle.focus();
+			}
+		});
 	}
 
 	private async refreshAfter(
@@ -659,13 +692,14 @@ export class ExtensionDetailWidget extends Disposable {
 				return;
 			}
 		} catch (error) { failure = error; }
-		const input = this.input;
-		const signal = this.navigationSignal;
-		if (!input || !signal || signal.aborted || this.isDisposed || !isCurrent()) { return; }
-		const refresh = this.load(input, signal);
-		const generation = this.generation;
-		await refresh;
-		if (this.isDisposed || signal.aborted || generation !== this.generation) { return; }
+		if (this.isDisposed || !isCurrent() || this.navigationSignal?.aborted) { return; }
+		try {
+			if (!await this.refreshDetails(isCurrent)) { return; }
+		} catch (error) {
+			if (this.isDisposed || !isCurrent()) { return; }
+			onCancel?.();
+			failure ??= error;
+		}
 		if (failure !== undefined) {
 			const message = errorMessage(failure);
 			this.status.textContent = [this.status.textContent, message].filter(Boolean).join(' · ');

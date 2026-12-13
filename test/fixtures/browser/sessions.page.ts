@@ -439,6 +439,7 @@ if (new URL(location.href).searchParams.has('search') || new URL(location.href).
 	};
 }
 let completeCustomizeDetails = (): void => { };
+let setNativeGitHubEnabled: (enabled: boolean) => void;
 let customizeDetailsRead: 'ready' | 'hold' | 'fail' = 'ready';
 window.addEventListener('pagehide', () => completeCustomizeDetails(), { once: true });
 // Synthetic catalogs exercise the real Sessions composition without using a personal profile.
@@ -456,6 +457,12 @@ if (new URL(location.href).searchParams.has('customize')) {
 		contentDigest: 'a'.repeat(64), enabled: true, compatible: true,
 	})) };
 	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
+	let providerEnabled = nativeGitHub === 'enabled';
+	let providerRevision = 1;
+	const builtInProviders = () => ({
+		revision: providerRevision, canChangeEnablement: true,
+		providers: nativeGitHub ? [{ id: 'ash.github', enabled: providerEnabled, running: providerEnabled }] : [],
+	});
 	const withArtwork = new URL(location.href).searchParams.has('registryArtwork');
 	const withPluginSkills = new URL(location.href).searchParams.has('pluginSkills');
 	if (withPluginSkills) {
@@ -558,6 +565,11 @@ if (new URL(location.href).searchParams.has('customize')) {
 			({ installationId, package: pkg, enabled: true, granted: false, entrypoint: null })),
 	};
 	const extensionChanges = new Emitter<ServerNotification>();
+	setNativeGitHubEnabled = enabled => {
+		providerEnabled = enabled;
+		providerRevision++;
+		extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: providerRevision + installed.length } });
+	};
 	window.addEventListener('pagehide', () => extensionChanges.dispose(), { once: true });
 	const serverEvents = globalThis.ashWebWorkbenchHost!.api.events;
 	globalThis.ashWebWorkbenchHost = { api: {
@@ -608,10 +620,13 @@ if (new URL(location.href).searchParams.has('customize')) {
 				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.6.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
-			builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: nativeGitHub ? [
-				{ id: 'ash.github', enabled: nativeGitHub === 'enabled', running: nativeGitHub === 'enabled' },
-			] : [] }),
-			listInstalled: async () => ({ instanceId: 'fixture', generation: 1 + installed.length, packages: installed }),
+			builtInProviders: async () => builtInProviders(),
+			setBuiltInProviderEnablement: async params => {
+				if (params.id !== 'ash.github' || params.expectedRevision !== providerRevision) { throw new Error('Unexpected provider or revision'); }
+				setNativeGitHubEnabled(params.enabled);
+				return builtInProviders();
+			},
+			listInstalled: async () => ({ instanceId: 'fixture', generation: providerRevision + installed.length, packages: installed }),
 			acquireCapability: async ({ capability }) => {
 				if (withPackageConnector && capability.id === 'mcp:fixture.mcp') {
 					return {
@@ -647,7 +662,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 					capabilities: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
 				};
 				installed.push(result);
-				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: 1 + installed.length } });
+				extensionChanges.fire({ method: 'extensions/changed', params: { instanceId: 'fixture', generation: providerRevision + installed.length } });
 				return result;
 			},
 			editorExtensions: async () => policy,
@@ -734,6 +749,7 @@ declare global {
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			refreshProject(): void;
 			completeCustomizeDetails(): void;
+			setNativeGitHubEnabled(enabled: boolean): void;
 			setCustomizeDetailsRead(mode: 'hold' | 'fail'): void;
 			readonly errors: readonly string[];
 			readonly multiHost?: ReturnType<typeof installMultiHostSessionsFixture>;
@@ -758,6 +774,7 @@ window.ashSessionsIntegration = {
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	refreshProject: () => projectChanges.fire(),
 	completeCustomizeDetails: () => completeCustomizeDetails(),
+	setNativeGitHubEnabled: enabled => setNativeGitHubEnabled(enabled),
 	setCustomizeDetailsRead: mode => { customizeDetailsRead = mode; },
 	errors, errorDetails, multiHost,
 	setUpdateState: value => { updateState = value; updateChanges.fire(value); },

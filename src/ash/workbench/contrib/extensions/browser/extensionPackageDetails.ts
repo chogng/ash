@@ -4,6 +4,7 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { autorun } from '../../../../base/common/observable.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -29,7 +30,7 @@ import { changeExtensionPackage } from './extensionPackageActions.js';
 import { exportPluginArchive, installPluginArchive, pickPluginArchive } from './pluginArchive.js';
 import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
-import { findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
+import { BuiltInProviderModel, findInstalledPlugin, getBuiltInAgentPlugin, getRegistryPluginIcon } from './agentPluginEditor/agentPluginItems.js';
 import {
 	extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
 	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon, type ExtensionDetailProvider,
@@ -143,12 +144,23 @@ class PackageDetailsProviders {
 				return;
 			}
 			const capabilities: string[] = manifest.ashRuntime?.capabilities ?? manifest.ashLanguageServers?.servers?.map((server: { id: string; }) => server.id) ?? [];
-			context.update({
-				status: catalog.canChangeEnablement ? '' : localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.'),
-				enablement: this.switchEnablement(provider.enabled, catalog.canChangeEnablement === true),
-			});
+			const backend = new BuiltInProviderModel(provider, catalog);
+			const status = catalog.canChangeEnablement ? '' : localize({ bundle: 'ash.extensions', key: 'providerEnablementReadOnly' }, 'This connection cannot enable or disable backend providers. Use an authorized desktop or remote host to manage this provider.');
+			context.own(autorun(reader => {
+				const current = backend.provider.read(reader);
+				context.update({ enablement: this.switchEnablement(current.enabled, backend.canChangeEnablement), status });
+			}));
+			// Catalog-backed connectors depend on a separate account generation and need full resolution.
+			if (provider.connectorId === undefined) {
+				context.update({
+					refresh: async isCurrent => {
+						const next = await this.extensions.listBuiltInProviders();
+						return !isCurrent() || backend.update(next);
+					},
+				});
+			}
 			await extensionFeaturesRegistry.resolve({
-				source: ExtensionsInputSource.BuiltIn, plugin, enabled: provider.enabled, backend: { provider, catalog }, capabilities,
+				source: ExtensionsInputSource.BuiltIn, plugin, backend, capabilities,
 			}, this.input, context, this.instantiation);
 			return;
 		}

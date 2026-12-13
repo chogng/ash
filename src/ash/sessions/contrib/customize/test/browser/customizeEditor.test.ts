@@ -362,6 +362,41 @@ suite('Customize page', () => {
 		});
 	}
 
+	test('keeps plugin details mounted while toggling the built-in provider', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&nativeGitHub=enabled');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		await customizeNavigation(page).getByRole('treeitem', { name: 'GitHub', exact: true }).click();
+		const root = page.locator('.ash-customize-resource-details');
+		const toggle = root.getByRole('switch', { name: 'Enable extension' });
+		const disclosure = root.getByRole('button', { name: 'GitHub connector details' });
+		await disclosure.click();
+		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+		const card = (await root.locator('.extension-connector').elementHandle())!;
+		const tools = root.locator('.extension-connector-tools');
+		for (const enabled of [false, true]) {
+			await toggle.press('Space');
+			await expect(toggle).toBeEnabled();
+			await expect(toggle).toBeChecked({ checked: enabled });
+			await expect(toggle).toBeFocused();
+			expect(await card.evaluate(node => node.isConnected)).toBe(true);
+			await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+			if (enabled) {
+				await expect(tools).not.toHaveText('Enable the plugin to use its tools.');
+			} else {
+				await expect(tools).toHaveText('Enable the plugin to use its tools.');
+			}
+		}
+		// A later notification from another window must update the same mounted controls.
+		await disclosure.focus();
+		await page.evaluate(() => window.ashSessionsIntegration.setNativeGitHubEnabled(false));
+		await expect(toggle).not.toBeChecked();
+		await expect(tools).toHaveText('Enable the plugin to use its tools.');
+		await expect(disclosure).toBeFocused();
+		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+	});
+
 	for (const enabled of [true, false]) {
 		test(`unifies GitHub in Customize with the native provider ${enabled ? 'enabled' : 'disabled and MCP installed'}`, async () => {
 			const { page } = browser;

@@ -8,6 +8,7 @@ import type { IContextMenuService } from '../../../../../platform/contextview/br
 import type { ExtensionsBuiltInProviders, IExtensionManagementService, PluginToolDetails, PluginToolPermission } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { BuiltInProviderModel } from '../../browser/agentPluginEditor/agentPluginItems.js';
 import { PluginToolPermissions } from '../../browser/agentPluginEditor/pluginToolPermissions.js';
 
 function snapshot(revision: number, permission: PluginToolPermission, canChangeEnablement = true): ExtensionsBuiltInProviders {
@@ -25,11 +26,13 @@ function render(initial: ExtensionsBuiltInProviders, extensions: Partial<IExtens
 		tools: new Map(localized ? [['github_pr_read', { label: 'Read PR', description: 'Localized description' }]] : []),
 		inputDescriptions: new Map([['repository', 'Repository name']]),
 	};
-	const view = new PluginToolPermissions(parent, 'ash.github', initial, plugin,
+	const backend = new BuiltInProviderModel(initial.providers[0]!, initial);
+	let reloads = 0;
+	const view = new PluginToolPermissions(parent, backend, plugin, async () => { reloads++; },
 		extensions as IExtensionManagementService, {} as IContextMenuService, getHoverDelegate() as IHoverService,
 		{ error: (message: string) => errors.push(message) } as Partial<INotificationService> as INotificationService);
 	const buttons = parent.querySelectorAll<HTMLButtonElement>('.ash-segmented-control-option');
-	return { parent, view, buttons, errors, [Symbol.dispose]() { view.dispose(); window.close(); } };
+	return { parent, buttons, errors, backend, get reloads() { return reloads; }, [Symbol.dispose]() { view.dispose(); window.close(); } };
 }
 
 test('read-only connections show the actual tool permission without allowing individual or batch changes', () => {
@@ -38,6 +41,25 @@ test('read-only connections show the actual tool permission without allowing ind
 	assert.ok([...page.buttons].every(button => button.disabled));
 	assert.equal(page.buttons[2]!.getAttribute('aria-pressed'), 'true');
 	assert.ok(page.parent.querySelector('.plugin-tool-batch:disabled'));
+});
+
+test('permission edits use the latest provider revision after an enablement change', async () => {
+	const revisions: number[] = [];
+	using page = render(snapshot(1, 'ask'), {
+		async setToolPermission(_id, _tools, permission, revision) {
+			revisions.push(revision);
+			return snapshot(3, permission);
+		},
+	});
+	const updated = snapshot(2, 'deny');
+	page.backend.update({ ...updated, providers: [{ ...updated.providers[0]!, enabled: false }] });
+	assert.equal(page.buttons[2]!.getAttribute('aria-pressed'), 'true');
+	page.buttons[0]!.click();
+	await setImmediate();
+	assert.deepEqual(revisions, [2]);
+	assert.equal(page.backend.revision, 3);
+	page.backend.update(updated);
+	assert.equal(page.buttons[0]!.getAttribute('aria-pressed'), 'true');
 });
 
 test('a rejected tool permission edit reloads the server selection and preserves keyboard focus', async () => {
@@ -56,11 +78,13 @@ test('a rejected tool permission edit reloads the server selection and preserves
 	assert.equal(page.errors.length, 1);
 	assert.equal(page.parent.ownerDocument.activeElement, allow);
 	assert.equal(page.buttons[2]!.getAttribute('aria-pressed'), 'true');
-	current = snapshot(1, 'allow');
-	await page.view.refresh();
+	page.backend.update(snapshot(1, 'allow'));
 	assert.equal(page.buttons[2]!.getAttribute('aria-pressed'), 'true');
 	current = snapshot(3, 'deny', false);
-	assert.equal(await page.view.refresh(), false);
+	allow.click();
+	await setImmediate();
+	assert.equal(page.reloads, 1);
+	assert.equal(page.backend.revision, 2);
 });
 
 test('row disclosure shares a pending read, preserves localized text and keeps schema and permission controls independent', async () => {
@@ -138,7 +162,6 @@ test('connected and native tools share permission groups, decisions and expandab
 	};
 	const tools = [...native.tools!, connected, { ...connected, name: 'remote_edit', title: 'Edit issue', readOnly: false }];
 	const combined = { ...base, providers: [{ ...native, tools }] };
-	let current = combined;
 	using page = render(combined, {
 		async getToolDetails(id, name) {
 			assert.deepEqual([id, name], ['ash.github', connected.name]);
@@ -152,7 +175,6 @@ test('connected and native tools share permission groups, decisions and expandab
 			assert.deepEqual([id, selection, permission, expectedRevision], ['ash.github', [connected], 'deny', 1]);
 			return { ...combined, revision: 2, providers: [{ ...native, tools: tools.map(tool => tool === connected ? { ...tool, permission } : tool) }] };
 		},
-		async listBuiltInProviders() { return current; },
 	});
 	const groups = page.parent.querySelectorAll('.plugin-tool-group');
 	assert.equal(groups.length, 2);
@@ -170,6 +192,6 @@ test('connected and native tools share permission groups, decisions and expandab
 	await setImmediate();
 	assert.equal(deny.getAttribute('aria-pressed'), 'true');
 	assert.equal(page.errors.length, 0);
-	current = { ...combined, revision: 2, providers: [{ ...native, tools: tools.map(tool => ({ ...tool, definitionDigest: 'c'.repeat(64) })) }] };
-	assert.equal(await page.view.refresh(), false);
+	const changed = { ...combined, revision: 2, providers: [{ ...native, tools: tools.map(tool => ({ ...tool, definitionDigest: 'c'.repeat(64) })) }] };
+	assert.equal(page.backend.update(changed), false);
 });

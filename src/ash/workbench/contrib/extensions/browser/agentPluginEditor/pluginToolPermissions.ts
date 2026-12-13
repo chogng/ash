@@ -5,6 +5,7 @@ import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { autorun } from '../../../../../base/common/observable.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -12,7 +13,7 @@ import { IExtensionManagementService, type ExtensionsBuiltInProviders, type Plug
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import type { BuiltInAgentPlugin } from './agentPluginItems.js';
+import type { BuiltInAgentPlugin, BuiltInProviderModel } from './agentPluginItems.js';
 
 const choices: readonly SegmentedControlItem<PluginToolPermission>[] = [
 	{ id: 'allow', label: localize({ bundle: 'ash.extensions', key: 'toolAllow' }, 'Always allow'), icon: Lxicon.pass },
@@ -29,9 +30,9 @@ export class PluginToolPermissions extends Disposable {
 
 	constructor(
 		parent: HTMLElement,
-		private readonly providerId: string,
-		private snapshot: ExtensionsBuiltInProviders,
+		private readonly backend: BuiltInProviderModel,
 		private readonly plugin: Pick<BuiltInAgentPlugin, 'tools' | 'inputDescriptions'>,
+		private readonly reload: () => Promise<void>,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IHoverService private readonly hovers: IHoverService,
@@ -42,7 +43,7 @@ export class PluginToolPermissions extends Disposable {
 		this.root = h(doc, 'div', { className: 'plugin-tool-permissions' });
 		parent.append(this.root);
 		this._register(toDisposable(() => this.root.remove()));
-		this.root.append(h(doc, 'p', snapshot.canChangeEnablement
+		this.root.append(h(doc, 'p', backend.canChangeEnablement
 			? localize({ bundle: 'ash.extensions', key: 'toolHelp' }, 'Choose when Ash can use each tool.')
 			: localize({ bundle: 'ash.extensions', key: 'toolReadOnly' }, 'This connection can only view tool permissions.')));
 		for (const readOnly of [false, true]) {
@@ -65,7 +66,7 @@ export class PluginToolPermissions extends Disposable {
 				toggle.element.setAttribute('aria-expanded', String(!list.hidden));
 			}));
 			const apply = this._register(new Button(header, {
-				...defaultButtonStyles, label: title, enabled: snapshot.canChangeEnablement,
+				...defaultButtonStyles, label: title, enabled: backend.canChangeEnablement,
 			}));
 			apply.element.classList.add('plugin-tool-batch');
 			apply.element.setAttribute('aria-haspopup', 'menu');
@@ -87,26 +88,11 @@ export class PluginToolPermissions extends Disposable {
 			}));
 			for (const tool of tools) { this.addRow(list, tool); }
 		}
-		this.update(snapshot);
-	}
-
-	/** Extension notifications can arrive after the write response, including from another window. */
-	async refresh(): Promise<boolean> {
-		const next = await this.extensions.listBuiltInProviders();
-		if (this.isDisposed || next.revision < this.snapshot.revision) { return true; }
-		const provider = next.providers.find(item => item.id === this.providerId);
-		const previous = this.snapshot.providers.find(item => item.id === this.providerId);
-		if (!provider?.tools || provider.enabled !== previous?.enabled || next.canChangeEnablement !== this.snapshot.canChangeEnablement
-			|| provider.tools.length !== this.controls.size || provider.tools.some((tool, index) =>
-				tool.name !== previous.tools?.[index]?.name || tool.definitionDigest !== previous.tools[index]?.definitionDigest)) {
-			return false;
-		}
-		if (next.revision !== this.snapshot.revision) { this.update(next); }
-		return true;
+		this._register(autorun(reader => this.update(backend.provider.read(reader).tools ?? [])));
 	}
 
 	private get tools(): readonly PluginTool[] {
-		return this.snapshot.providers.find(provider => provider.id === this.providerId)?.tools ?? [];
+		return this.backend.provider.get().tools ?? [];
 	}
 
 	private addRow(list: HTMLElement, tool: PluginTool): void {
@@ -120,7 +106,7 @@ export class PluginToolPermissions extends Disposable {
 		this._register(this.hovers.setupDelayedHover(name, { content: label }));
 		const control = this._register(new SegmentedControl<PluginToolPermission>(row, {
 			ariaLabel: label, selectedId: tool.permission, presentation: 'icon',
-			items: this.snapshot.canChangeEnablement ? choices : choices.map(item => ({ ...item, disabled: true })),
+			items: this.backend.canChangeEnablement ? choices : choices.map(item => ({ ...item, disabled: true })),
 			onActivate: permission => void this.save([tool], permission),
 		}));
 		this.controls.set(tool.name, control);
@@ -147,7 +133,7 @@ export class PluginToolPermissions extends Disposable {
 				h(doc, 'dd', h(doc, 'code', tool.name)), status,
 			);
 			try {
-				const result = await this.extensions.getToolDetails(this.providerId, tool.name);
+				const result = await this.extensions.getToolDetails(this.backend.provider.get().id, tool.name);
 				if (this.isDisposed) { return; }
 				status.remove();
 				renderToolInputs(fields, result, text ? this.plugin.inputDescriptions : undefined);
@@ -177,9 +163,7 @@ export class PluginToolPermissions extends Disposable {
 		list.append(row);
 	}
 
-	private update(snapshot: ExtensionsBuiltInProviders): void {
-		this.snapshot = snapshot;
-		const tools = this.tools;
+	private update(tools: readonly PluginTool[]): void {
 		for (const tool of tools) { this.controls.get(tool.name)?.setSelection(tool.permission); }
 		for (const [readOnly, button] of this.groups) {
 			const members = tools.filter(tool => tool.readOnly === readOnly);
@@ -190,17 +174,22 @@ export class PluginToolPermissions extends Disposable {
 	}
 
 	private async save(tools: readonly PluginTool[], permission: PluginToolPermission): Promise<void> {
-		if (this.isDisposed || this.saving || !this.snapshot.canChangeEnablement
+		if (this.isDisposed || this.saving || !this.backend.canChangeEnablement
 			|| !this.tools.some(tool => tool.permission !== permission && tools.some(target => target.name === tool.name))) { return; }
 		this.saving = true;
 		this.root.setAttribute('aria-busy', 'true');
 		try {
-			const snapshot = await this.extensions.setToolPermission(this.providerId, tools, permission, this.snapshot.revision);
-			if (!this.isDisposed && snapshot.revision > this.snapshot.revision) { this.update(snapshot); }
-		} catch {
-			if (this.isDisposed) { return; }
-			this.notifications.error(localize({ bundle: 'ash.extensions', key: 'toolSaveFailed' }, 'Could not save tool permissions. Check the current settings and try again.'));
-			await this.refresh().catch(() => undefined);
+			let snapshot: ExtensionsBuiltInProviders;
+			try {
+				snapshot = await this.extensions.setToolPermission(this.backend.provider.get().id, tools, permission, this.backend.revision);
+			} catch {
+				if (this.isDisposed) { return; }
+				this.notifications.error(localize({ bundle: 'ash.extensions', key: 'toolSaveFailed' }, 'Could not save tool permissions. Check the current settings and try again.'));
+				snapshot = await this.extensions.listBuiltInProviders();
+			}
+			if (!this.isDisposed && !this.backend.update(snapshot)) { await this.reload(); }
+		} catch (error) {
+			if (!this.isDisposed) { this.notifications.error(error instanceof Error ? error : String(error)); }
 		} finally {
 			this.saving = false;
 			this.root.removeAttribute('aria-busy');

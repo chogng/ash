@@ -65,7 +65,7 @@ export interface ExtensionDetailTab {
 	| {
 		readonly kind: 'widget';
 		readonly initiallyHidden?: boolean;
-		mount(container: HTMLElement, setVisible: (visible: boolean) => void): IDisposable & { refresh?(): Promise<boolean>; };
+		mount(container: HTMLElement, setVisible: (visible: boolean) => void): IDisposable;
 	};
 }
 
@@ -82,6 +82,8 @@ export interface ExtensionDetailResource {
 }
 
 export interface ExtensionDetails {
+	/** Refresh the mounted resource after a write or notification. Return false when its structure has changed. */
+	readonly refresh?: (isCurrent: () => boolean) => Promise<boolean>;
 	readonly title: string;
 	readonly icon?: ExtensionDetailIcon;
 	/** One-line description below the title. */

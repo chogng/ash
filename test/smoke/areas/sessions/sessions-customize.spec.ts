@@ -642,9 +642,13 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(toolCount).toHaveText('15 个工具');
 		await expect(connector.locator('.extension-connector-tools')).not.toContainText('github_issue_create');
 		await expect(connector.locator('.extension-connector-tools')).toContainText('github_issue_update');
+		await disclosure.click();
+		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
 		await toggle.press('Space');
 		await expect(toggle).not.toBeChecked();
 		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
+		await expect(toggle).toBeFocused();
+		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
 		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '登录']);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(row).toBeFocused();

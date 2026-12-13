@@ -81,7 +81,7 @@ export class PluginConnections {
 			const names = preview && source.capabilities.flatMap(item => item.kind === 'mcp' ? preview.servers.get(item.id) ?? [] : []);
 			const card = live?.cards.get(getMarketplaceConnectorId(source.package.id, id)) ?? {
 				name: ids.length === 1 ? details?.displayName ?? input.summary.displayName : id,
-				icon: getRegistryPluginIcon(source.package.id), enabled: false,
+				icon: getRegistryPluginIcon(source.package.id),
 				account: { kind: 'preview' as const, status: previewStatus(installation, pkg.enabled) },
 			};
 			return names?.length && !card.tools ? { ...card, tools: { kind: 'preview', names } } : card;
@@ -91,13 +91,13 @@ export class PluginConnections {
 
 	private localCard(local: LocalPluginConnection, context: ExtensionFeatureContext): PluginConnector {
 		return {
-			name: local.name, icon: Lxicon.connectors, enabled: local.available,
+			name: local.name, icon: Lxicon.connectors,
 			account: {
 				kind: 'local', status: local.status, label: local.label,
-				run: async () => {
+				run: local.available ? async () => {
 					await local.run(context.isCurrent);
 					if (context.isCurrent()) { await context.refresh(); }
-				},
+				} : undefined,
 			},
 		};
 	}
