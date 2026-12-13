@@ -27,56 +27,44 @@ fn prepared_contract_matches_the_rust_generators() {
     use ash_app_server_protocol::json_schema;
     use ash_app_server_protocol::protocol_metadata;
     use ash_app_server_protocol::typescript_files;
+    use sha2::Digest;
+    use sha2::Sha256;
+    use std::collections::BTreeMap;
     use std::path::Path;
-    use std::path::PathBuf;
 
-    fn generated_fixture_paths(root: &Path) -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-        let mut pending_directories = vec![root.to_path_buf()];
-        while let Some(directory) = pending_directories.pop() {
-            for entry in std::fs::read_dir(directory).unwrap() {
-                let entry = entry.unwrap();
-                let path = entry.path();
-                if entry.file_type().unwrap().is_dir() {
-                    pending_directories.push(path);
-                } else {
-                    paths.push(path.strip_prefix(root).unwrap().to_path_buf());
-                }
-            }
-        }
-        paths.sort();
-        paths
-    }
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.build");
+    let directory = build.join("protocol");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(build.join("protocol-sources.json")).unwrap())
+            .unwrap();
+    let mut declared: BTreeMap<String, String> =
+        serde_json::from_value(manifest["artifacts"].clone()).unwrap();
 
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.build/protocol");
-    assert_eq!(
-        std::fs::read_to_string(directory.join("json/schema.json"))
-            .unwrap()
-            .replace("\r\n", "\n"),
-        json_schema()
-    );
-    assert_eq!(
-        std::fs::read_to_string(directory.join("metadata.json"))
-            .unwrap()
-            .replace("\r\n", "\n"),
-        protocol_metadata()
-    );
-    let typescript = directory.join("typescript");
-    let files = typescript_files();
-    let mut expected = files
-        .iter()
-        .map(|(path, _)| path.clone())
-        .collect::<Vec<_>>();
-    expected.sort();
-    assert_eq!(generated_fixture_paths(&typescript), expected);
-    for (path, expected) in files {
+    let typescript = typescript_files().into_iter().map(|(path, contents)| {
+        (
+            format!("typescript/{}", path.display()).replace('\\', "/"),
+            contents,
+        )
+    });
+    let expected = [
+        ("json/schema.json".to_owned(), json_schema()),
+        ("metadata.json".to_owned(), protocol_metadata()),
+    ];
+    for (name, expected) in expected.into_iter().chain(typescript) {
+        let actual = std::fs::read_to_string(directory.join(&name)).unwrap();
         assert_eq!(
-            std::fs::read_to_string(typescript.join(&path))
-                .unwrap()
-                .replace("\r\n", "\n"),
+            actual.replace("\r\n", "\n"),
             expected.replace("\r\n", "\n"),
-            "{}",
-            path.display()
+            "{name}"
+        );
+        assert_eq!(
+            declared.remove(&name),
+            Some(format!("{:x}", Sha256::digest(actual.as_bytes()))),
+            "{name}"
         );
     }
+    assert!(
+        declared.is_empty(),
+        "unexpected protocol artifacts: {declared:?}"
+    );
 }

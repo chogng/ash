@@ -65,14 +65,25 @@ impl Command {
                 output_directory,
             } => match artifact {
                 Artifact::All => {
-                    write_artifact(&output_directory, "json/schema.json", json_schema())?;
-                    write_artifact(&output_directory, "metadata.json", protocol_metadata())?;
-                    write_typescript_files(&output_directory.join("typescript"))
+                    let mut artifacts = Vec::new();
+                    for (name, contents) in [
+                        ("json/schema.json", json_schema()),
+                        ("metadata.json", protocol_metadata()),
+                    ] {
+                        write_artifact(&output_directory, name, contents)?;
+                        artifacts.push(name.to_owned());
+                    }
+                    for path in write_typescript_files(&output_directory.join("typescript"))? {
+                        artifacts.push(format!("typescript/{}", path.display()).replace('\\', "/"));
+                    }
+                    // The publisher owns only these paths, even in a shared output directory.
+                    println!("{}", serde_json::to_string(&artifacts)?);
+                    Ok(())
                 }
                 Artifact::JsonSchema => {
                     write_artifact(&output_directory, "schema.json", json_schema())
                 }
-                Artifact::TypeScript => write_typescript_files(&output_directory),
+                Artifact::TypeScript => write_typescript_files(&output_directory).map(drop),
                 Artifact::Metadata => {
                     write_artifact(&output_directory, "metadata.json", protocol_metadata())
                 }
@@ -104,7 +115,7 @@ fn write_artifact(
     write_fixture(directory.join(file_name), contents)
 }
 
-fn write_typescript_files(directory: &Path) -> std::io::Result<()> {
+fn write_typescript_files(directory: &Path) -> std::io::Result<BTreeSet<PathBuf>> {
     let files = typescript_files();
     let expected_paths = files
         .iter()
@@ -118,7 +129,7 @@ fn write_typescript_files(directory: &Path) -> std::io::Result<()> {
     for (file_name, contents) in files {
         write_artifact(directory, file_name, contents)?;
     }
-    Ok(())
+    Ok(expected_paths)
 }
 
 fn generated_typescript_paths(directory: &Path) -> std::io::Result<Vec<PathBuf>> {

@@ -191,8 +191,18 @@ def create_package_sources(root: Path) -> Path:
             path.write_text("export {};\n", encoding="utf-8")
     # Use the real source/artifact fingerprint contract, not a mock of its
     # validation. Tests must still reject stale or tampered prepared inputs.
-    manifest = portable_sources(root, [str(protocol)])
-    manifest["artifacts"] = artifact_digests(directory)
+    manifest = portable_sources(
+        root,
+        {
+            "files": [
+                "crates/app-server-protocol/Cargo.toml",
+                "crates/app-server-protocol/lib.rs",
+            ],
+            "watch": [],
+            "env": [],
+        },
+    )
+    manifest["artifacts"] = artifact_digests(directory, REQUIRED_ARTIFACTS)
     (root / ".build" / SOURCE_MANIFEST).write_text(
         json.dumps(manifest), encoding="utf-8"
     )

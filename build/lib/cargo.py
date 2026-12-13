@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
@@ -70,3 +71,21 @@ def read_source_layout() -> dict:
     return json.loads(
         (Path(__file__).resolve().parents[1] / "source-layout.json").read_text()
     )
+
+
+def dep_info_inputs(path: Path) -> list[str]:
+    """Read the first Make rule, preserving Windows drive letters and escaped spaces."""
+    with path.open(encoding="utf-8") as stream:
+        _, separator, inputs = stream.readline().partition(": ")
+    if not separator or not inputs.strip():
+        raise ValueError(f"Missing Cargo dependency rule in {path}")
+    return [name.replace("\\ ", " ") for name in re.findall(r"(?:\\ |[^\s])+", inputs)]
+
+
+def build_script_inputs(output: Path) -> tuple[set[str], set[str]]:
+    """Cargo accepts both the legacy and current directive prefixes."""
+    paths, environment = set(), set()
+    for line in output.read_text(encoding="utf-8").splitlines():
+        if match := re.fullmatch(r"cargo::?rerun-if-(env-)?changed=(.+)", line):
+            (environment if match[1] else paths).add(match[2])
+    return paths, environment

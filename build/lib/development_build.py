@@ -4,11 +4,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import time
 import tomllib
 import uuid
+
+from build.lib.cargo import build_script_inputs, dep_info_inputs
 
 
 def _stamp(path: Path) -> list[int] | None:
@@ -75,6 +76,7 @@ def _configuration(
         root / "Cargo.lock",
         Path(__file__),
         Path(__file__).with_name("package_binaries.py"),
+        Path(__file__).with_name("cargo.py"),
     }
     if native_manifest is not None:
         files.add(native_manifest)
@@ -273,7 +275,7 @@ class DevelopmentBuildPlan:
 
         def local_dependency(name):
             if name not in local_dependencies:
-                source = resolve(str(self.root / name.replace("\\ ", " ")))
+                source = resolve(str(self.root / name))
                 local_dependencies[name] = (
                     None if source.is_relative_to(cargo_home) else str(source)
                 )
@@ -310,11 +312,7 @@ class DevelopmentBuildPlan:
                             not message.get("fresh")
                             or known_dep_info.get(name) != stamp
                         ):
-                            with dep.open(encoding="utf-8") as dependency:
-                                line = dependency.readline()
-                            for item in re.findall(
-                                r"(?:\\ |[^\s])+", line.split(": ", 1)[1]
-                            ):
+                            for item in dep_info_inputs(dep):
                                 source = local_dependency(item)
                                 if source is not None:
                                     tracked.add(source)
@@ -342,14 +340,13 @@ class DevelopmentBuildPlan:
                         return
                     tracked.add(str(output))
                     script_outputs.append(output)
-                    for line in output.read_text(encoding="utf-8").splitlines():
-                        match = re.match(r"cargo::?rerun-if-changed=(.*)", line)
-                        if match:
-                            path = resolve(str(base / match[1]))
-                            if path.is_dir():
-                                roots.add(str(path))
-                            else:
-                                tracked.add(str(path))
+                    paths, _ = build_script_inputs(output)
+                    for name in paths:
+                        path = resolve(str(base / name))
+                        if path.is_dir():
+                            roots.add(str(path))
+                        else:
+                            tracked.add(str(path))
         if not roots or not artifacts:
             return
         before = self.before.get(key)

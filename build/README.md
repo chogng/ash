@@ -67,6 +67,12 @@ run `pnpm protocol:generate`, or provide `ASH_PROTOCOL_PACKAGE` with matching
 artifacts. `--no-build` rejects missing, stale or incomplete contracts instead of
 compiling Rust from a frontend hook. Backend builds retain explicit generation.
 
+Protocol exports record the generator binary's Cargo dep-info, local manifests,
+workspace configuration and build script inputs. The generator reports the files
+it wrote. Preparation hashes that inventory for cache reuse and package assembly.
+An edit during export discards the staged files and logs the changed paths. After
+three unstable attempts, preparation stops and leaves the previous contract intact.
+
 Frontend CI checks Renderer sources and smoke automation types once per platform
 before building Desktop and both Web modes on Linux, Windows and macOS.
 `pnpm valid-layers-check` prepares generated inputs, rejects Node/Electron imports

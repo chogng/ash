@@ -6,27 +6,30 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from build.lib.cargo import (  # noqa: E402
+    build_script_inputs,
+    cargo_artifact_executable,
+    dep_info_inputs,
+)
 from build.lib.cargo_cache import leased_cache  # noqa: E402
 from build.lib.file_lock import exclusive_lock  # noqa: E402
 from build.protocol.artifacts import (  # noqa: E402
     REQUIRED_ARTIFACTS,
     SOURCE_MANIFEST,
     artifact_digests,
-    graph_source_files,
+    copy_artifacts,
     matching_package_contract,
-    owned_path,
     portable_sources,
     protocol_packages,
-    source_files,
 )
 
 
@@ -54,8 +57,9 @@ def protocol_source_directories(
     )
     directories = set()
     for line in tree.splitlines():
-        # Cargo annotates shared dependencies and procedural macros after the path.
+        # Cargo versions differ on which side of the path carries the macro marker.
         line = line.removesuffix(" (*)").removesuffix(" (proc-macro)")
+        line = line.replace(" (proc-macro) (", " (", 1)
         if " (" not in line or not line.endswith(")"):
             continue
         directory = line.split(" (", 1)[1][:-1]
@@ -66,35 +70,168 @@ def protocol_source_directories(
     return sorted(directories)
 
 
-def digest_files(files: list[Path], *, root: Path) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(set(files)):
-        digest.update(os.path.relpath(path, root).encode())
-        digest.update(b"\0")
-        content = path.read_bytes()
-        digest.update(len(content).to_bytes(8, "big"))
-        digest.update(content)
-    return digest.hexdigest()
+def _cargo_dependencies(root: Path, messages: list[dict]) -> dict:
+    """Use the final binary's transitive dep-info, plus local build script inputs."""
+    manifests = {}
+    executable = None
+    for message in messages:
+        if message.get("reason") != "compiler-artifact":
+            continue
+        manifest = Path(message["manifest_path"]).resolve()
+        if manifest.is_relative_to(root):
+            manifests[message["package_id"]] = manifest
+        if binary := cargo_artifact_executable(message, "generate_protocol"):
+            executable = Path(binary)
+    if not executable or not manifests:
+        raise ValueError("Cargo did not report the protocol generator")
+    files = set(manifests.values())
+    for name in dep_info_inputs(executable.with_suffix(".d")):
+        path = (root / name).resolve()
+        if path.is_relative_to(root) and not path.is_relative_to(root / ".build"):
+            files.add(path)
+    if not any(path.suffix == ".rs" for path in files):
+        raise ValueError("Missing local protocol source dependencies")
+    watch, environment = set(), set()
+    for message in messages:
+        if message.get("reason") != "build-script-executed":
+            continue
+        manifest = manifests.get(message["package_id"])
+        if manifest is None:
+            continue
+        paths, variables = build_script_inputs(
+            Path(message["out_dir"]).parent / "output"
+        )
+        environment.update(variables)
+        for name in paths:
+            path = (manifest.parent / name).resolve()
+            watch.add(path.relative_to(root).as_posix())
+    return {
+        "files": sorted(path.relative_to(root).as_posix() for path in files),
+        "watch": sorted(watch),
+        "env": sorted(environment),
+    }
 
 
-def graph_digest(root: Path, cargo: str, directories: list[str]) -> str:
-    files = graph_source_files(root, directories)
+def _export(root: Path, cargo: str, staging: Path) -> tuple[dict, dict[str, str]]:
+    with leased_cache(root, profile="dev-small"):
+        result = subprocess.run(
+            [
+                cargo,
+                "run",
+                "--quiet",
+                "--locked",
+                "--profile",
+                "dev-small",
+                "-p",
+                "ash-app-server-protocol",
+                "--features",
+                "export",
+                "--bin",
+                "generate_protocol",
+                "--message-format=json-render-diagnostics",
+                "--",
+                "all",
+                "--out",
+                str(staging),
+            ],
+            cwd=root,
+            check=True,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        # Cargo emits JSON messages before handing stdout to the exporter.
+        lines = result.stdout.splitlines()
+        names = json.loads(lines.pop()) if lines else None
+        if (
+            not isinstance(names, list)
+            or not all(isinstance(n, str) for n in names)
+            or not REQUIRED_ARTIFACTS.issubset(names)
+            or len(names) != len(set(names))
+        ):
+            raise RuntimeError("Protocol export did not produce the complete contract")
+        dependencies = _cargo_dependencies(root, [json.loads(line) for line in lines])
+    generated = artifact_digests(staging, names)
+    if len(generated) != len(names):
+        raise RuntimeError("Protocol export did not produce the complete contract")
+    return dependencies, generated
+
+
+def _input_digest(sources: dict, cargo: str) -> str:
     environment = {
         key: value
         for key, value in os.environ.items()
         if key.startswith(("CARGO_", "RUSTUP_", "RUSTC", "RUSTFLAGS"))
     }
     return hashlib.sha256(
-        json.dumps(
-            [digest_files(files, root=root), cargo, environment], sort_keys=True
-        ).encode()
+        json.dumps([sources, cargo, environment], sort_keys=True).encode()
     ).hexdigest()
 
 
-def protocol_inputs(directories: list[str], root: Path) -> str:
-    return digest_files(
-        [path for directory in directories for path in source_files(Path(directory))],
-        root=root,
+def _changed_inputs(root: Path, before: dict, after: dict, started: int) -> list[str]:
+    previous, current = before["files"], after["files"]
+    changed = [
+        name
+        for name in previous.keys() & current.keys()
+        if previous[name] != current[name]
+    ]
+    # Cold builds and new modules only reveal their dependency set after compilation.
+    # If a newly discovered input was written in that window, confirm with a fresh run.
+    for name in current.keys() - previous.keys():
+        try:
+            stat = (root / name).stat()
+        except FileNotFoundError:
+            if current[name] is not None or name in after["dependencies"]["files"]:
+                changed.append(name)
+        else:
+            if max(stat.st_mtime_ns, stat.st_ctime_ns) >= started:
+                changed.append(name)
+    if before["dependencies"] == after["dependencies"]:
+        changed.extend(previous.keys() - current.keys())
+    return sorted(changed)
+
+
+def _manifest_bytes(sources: dict, artifacts: dict[str, str]) -> bytes:
+    return json.dumps({**sources, "artifacts": artifacts}, sort_keys=True).encode()
+
+
+def _write_if_changed(path: Path, contents: bytes) -> None:
+    if not path.is_file() or path.read_bytes() != contents:
+        temporary = path.with_suffix(".partial")
+        temporary.write_bytes(contents)
+        temporary.replace(path)
+
+
+def _publish(
+    build: Path,
+    staging: Path,
+    sources: dict,
+    generated: dict[str, str],
+    previous: dict[str, str],
+    cargo: str,
+) -> None:
+    # Preserve unchanged timestamps for Cargo and Vite. Only retire previously
+    # published paths whose contents still match the last successful export.
+    output = build / "protocol"
+    observed = artifact_digests(output, generated.keys() | previous.keys())
+    for name in sorted(generated, key=lambda n: (n == "metadata.json", n)):
+        if observed.get(name) == generated[name]:
+            continue
+        destination = output / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging / name, destination)
+    for name in previous.keys() - generated.keys():
+        if observed.get(name) == previous[name]:
+            (output / name).unlink(missing_ok=True)
+    manifest = _manifest_bytes(sources, generated)
+    _write_if_changed(build / SOURCE_MANIFEST, manifest)
+    cache = {
+        "dependencies": sources["dependencies"],
+        "inputs": _input_digest(sources, cargo),
+        "artifacts": generated,
+        "sourceManifest": hashlib.sha256(manifest).hexdigest(),
+    }
+    _write_if_changed(
+        build / "protocol-inputs.json", json.dumps(cache, sort_keys=True).encode()
     )
 
 
@@ -105,6 +242,7 @@ def generate_protocol(
     package_root: Path | None = None,
     allow_build: bool = True,
 ) -> None:
+    root = root.resolve()
     build = root / ".build"
     build.mkdir(exist_ok=True)
     output = build / "protocol"
@@ -112,52 +250,30 @@ def generate_protocol(
     sources_path = build / SOURCE_MANIFEST
     if package_root is None and os.environ.get("ASH_PROTOCOL_PACKAGE"):
         package_root = Path(os.environ["ASH_PROTOCOL_PACKAGE"])
-    # Frontend preparation and backend preparation can run concurrently. OS locks
-    # release on cancellation/crash, unlike a persistent lock-directory marker.
+    # Frontend and backend preparation share one publisher, including retries.
     with exclusive_lock(build / "protocol.lock", create=True):
         try:
             cache = json.loads(cache_path.read_text())
-        except (OSError, ValueError):
-            cache = {}
-        if not isinstance(cache, dict):
-            cache = {}
-        directories = cache.get("directories")
-        if not isinstance(directories, list) or not all(
-            isinstance(path, str) for path in directories
-        ):
-            directories = []
-        graph = graph_digest(root, cargo, directories)
-        inputs = protocol_inputs(directories, root)
-        artifacts = artifact_digests(output)
-        if (
-            directories
-            and cache.get("graph") == graph
-            and cache.get("inputs") == inputs
-            and REQUIRED_ARTIFACTS.issubset(artifacts)
-            and cache.get("artifacts") == artifacts
-        ):
-            # The validated cache also owns the published source manifest.
-            # Rebuild it only if its contents are missing or have changed.
-            try:
-                manifest_hash = hashlib.sha256(sources_path.read_bytes()).hexdigest()
-            except OSError:
-                manifest_hash = None
-            if manifest_hash is not None and manifest_hash == cache.get(
-                "sourceManifest"
+            dependencies = cache["dependencies"]
+            sources = portable_sources(root, dependencies)
+            previous = cache["artifacts"]
+            if not isinstance(previous, dict) or not REQUIRED_ARTIFACTS.issubset(
+                previous
             ):
-                return
-            sources = portable_sources(root, directories)
-            if (
-                graph_digest(root, cargo, directories) != graph
-                or protocol_inputs(directories, root) != inputs
-            ):
-                raise RuntimeError(
-                    "Protocol sources changed during preparation; retry preparation"
-                )
-            cache["sourceManifest"] = write_source_manifest(
-                sources_path, sources, artifacts
+                raise ValueError("Incomplete cached protocol")
+            manifest = _manifest_bytes(sources, previous)
+            hit = (
+                dependencies["files"]
+                and cache.get("inputs") == _input_digest(sources, cargo)
+                and cache.get("sourceManifest") == hashlib.sha256(manifest).hexdigest()
+                and artifact_digests(output, previous) == previous
             )
-            cache_path.write_text(json.dumps(cache, sort_keys=True))
+        except (OSError, KeyError, TypeError, ValueError):
+            dependencies = {"files": [], "watch": [], "env": []}
+            previous = {}
+            hit = False
+        if hit:
+            _write_if_changed(sources_path, manifest)
             return
         package_contract = None
         for package in protocol_packages(root, package_root):
@@ -171,110 +287,39 @@ def generate_protocol(
                 "prepared package through ASH_PROTOCOL_PACKAGE. "
                 "Frontend preparation does not run Cargo."
             )
-        if package_contract is not None:
-            directories = [
-                str(owned_path(root, name))
-                for name in package_contract[1]["directories"]
-            ]
-        elif not directories or cache.get("graph") != graph:
-            directories = protocol_source_directories(root=root, cargo=cargo)
-        graph = graph_digest(root, cargo, directories)
-        inputs = protocol_inputs(directories, root)
-        with tempfile.TemporaryDirectory(
-            prefix="protocol-export-", dir=build
-        ) as temporary:
-            staging = Path(temporary)
-            if package_contract is not None:
-                # A changed artifact must look newly written to Cargo even if
-                # the package predates the last local build.
-                shutil.copytree(
-                    package_contract[0],
-                    staging,
-                    dirs_exist_ok=True,
-                    copy_function=shutil.copyfile,
-                )
-                if artifact_digests(staging) != package_contract[1]["artifacts"]:
-                    raise RuntimeError("Packaged protocol changed during preparation")
-            else:
-                with leased_cache(root, profile="dev-small"):
-                    subprocess.run(
-                        [
-                            cargo,
-                            "run",
-                            "--quiet",
-                            "--locked",
-                            "--profile",
-                            "dev-small",
-                            "-p",
-                            "ash-app-server-protocol",
-                            "--features",
-                            "export",
-                            "--bin",
-                            "generate_protocol",
-                            "--",
-                            "all",
-                            "--out",
-                            str(staging),
-                        ],
-                        cwd=root,
-                        check=True,
-                    )
-            sources = portable_sources(root, directories)
-            if package_contract is not None and sources != {
-                key: value
-                for key, value in package_contract[1].items()
-                if key != "artifacts"
-            }:
-                raise RuntimeError(
-                    "Protocol sources changed during package preparation; retry preparation"
-                )
-            if (
-                graph_digest(root, cargo, directories) != graph
-                or protocol_inputs(directories, root) != inputs
-            ):
-                raise RuntimeError(
-                    "Protocol sources changed during export; retry preparation"
-                )
-            generated = artifact_digests(staging)
-            if not REQUIRED_ARTIFACTS.issubset(generated):
-                raise RuntimeError(
-                    "Protocol export did not produce the complete contract"
-                )
-            # Stage the complete export before publishing. Preserve unchanged file
-            # timestamps so repeated preparation does not invalidate Cargo or Vite.
-            for name in sorted(
-                generated, key=lambda name: (name == "metadata.json", name)
-            ):
-                digest = generated[name]
-                if artifacts.get(name) == digest:
-                    continue
-                destination = output / name
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(staging / name, destination)
-            for name in artifacts.keys() - generated.keys():
-                (output / name).unlink()
-            manifest_hash = write_source_manifest(sources_path, sources, generated)
-            cache_path.write_text(
-                json.dumps(
-                    {
-                        "graph": graph,
-                        "directories": directories,
-                        "inputs": inputs,
-                        "artifacts": generated,
-                        "sourceManifest": manifest_hash,
-                    },
-                    sort_keys=True,
-                )
-            )
-
-
-def write_source_manifest(path: Path, sources: dict, artifacts: dict[str, str]) -> str:
-    contents = json.dumps({**sources, "artifacts": artifacts}, sort_keys=True).encode()
-    if not path.is_file() or path.read_bytes() != contents:
-        temporary = path.with_suffix(".partial")
-        temporary.write_bytes(contents)
-        temporary.replace(path)
-    return hashlib.sha256(contents).hexdigest()
+        for attempt in range(1, 4):
+            with tempfile.TemporaryDirectory(
+                prefix="protocol-export-", dir=build
+            ) as temporary:
+                staging = Path(temporary)
+                if package_contract is not None:
+                    directory, contract = package_contract
+                    generated = contract["artifacts"]
+                    copy_artifacts(directory, staging, generated)
+                    if artifact_digests(staging, generated) != generated:
+                        raise RuntimeError(
+                            "Packaged protocol changed during preparation"
+                        )
+                    dependencies = contract["dependencies"]
+                    sources = portable_sources(root, dependencies)
+                    if {**sources, "artifacts": generated} != contract:
+                        raise RuntimeError(
+                            "Protocol sources changed during package preparation; retry preparation"
+                        )
+                else:
+                    started = time.time_ns()
+                    before = portable_sources(root, dependencies)
+                    dependencies, generated = _export(root, cargo, staging)
+                    sources = portable_sources(root, dependencies)
+                    changed = _changed_inputs(root, before, sources, started)
+                    if changed:
+                        message = f"Protocol sources changed during export ({attempt}/3): {', '.join(changed)}"
+                        if attempt == 3:
+                            raise RuntimeError(message)
+                        print(f"{message}; retrying", file=sys.stderr)
+                        continue
+                _publish(build, staging, sources, generated, previous, cargo)
+                return
 
 
 def main() -> None:

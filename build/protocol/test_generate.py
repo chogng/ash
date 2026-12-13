@@ -1,17 +1,19 @@
 """Protocol watch inputs follow Cargo's selected export dependency graph."""
 
-import subprocess
+import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
-import io
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from build.protocol.generate import protocol_source_directories
+from build.protocol.generate import _cargo_dependencies, protocol_source_directories
+from build.protocol.artifacts import REQUIRED_ARTIFACTS, artifact_digests
 
 
 class ProtocolWatchInputTests(unittest.TestCase):
@@ -59,8 +61,8 @@ class ProtocolWatchInputTests(unittest.TestCase):
                     f"ash-app-server-protocol v0.1.0 ({protocol})",
                     f"ash-queue-contract v0.1.0 ({contract})",
                     f"ash-queue-contract v0.1.0 ({contract}) (*)",
-                    f"noop v0.1.0 ({macros}) (proc-macro)",
-                    f"noop v0.1.0 ({macros}) (proc-macro) (*)",
+                    f"noop v0.1.0 (proc-macro) ({macros})",
+                    f"other v0.1.0 ({contract}) (proc-macro) (*)",
                     "serde v1.0.0",
                     "serde_derive v1.0.0 (proc-macro)",
                     "matcher v0.3.0 (https://example.com/matcher#1234)",
@@ -99,14 +101,13 @@ class ProtocolPreparationTests(unittest.TestCase):
             (directory / "src").mkdir(parents=True)
             (directory / "Cargo.toml").write_text("[package]\n")
             (directory / "src/lib.rs").write_text("contract")
-        for name in ["Cargo.toml", "Cargo.lock"]:
-            (self.root / name).write_text("workspace")
-        self.tree = patch(
-            "build.protocol.generate.protocol_source_directories",
-            return_value=[str(self.protocol), str(self.contract)],
+        (self.root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*"]\n')
+        (self.root / "Cargo.lock").write_text("workspace")
+        self.discovery = self.enterContext(
+            patch(
+                "build.protocol.generate._cargo_dependencies", wraps=_cargo_dependencies
+            )
         )
-        self.discovery = self.tree.start()
-        self.addCleanup(self.tree.stop)
         self.run = patch(
             "build.protocol.generate.subprocess.run", side_effect=self.export
         )
@@ -121,7 +122,6 @@ class ProtocolPreparationTests(unittest.TestCase):
             "typescript/index.ts": "export type Contract = string;",
             "typescript/protocol.ts": "export const APP_SERVER_PROTOCOL_MAJOR = 1;",
         }
-        from build.protocol.artifacts import REQUIRED_ARTIFACTS
 
         # These fixtures model export completeness; production decoder behavior is
         # verified from the real Rust export by the frontend and protocol suites.
@@ -131,7 +131,48 @@ class ProtocolPreparationTests(unittest.TestCase):
             path = output / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(value)
-        return subprocess.CompletedProcess(command, 0)
+        # Simulate Cargo's actual stream, including escaped spaces in the checkout
+        # and a dependency that explicitly watches a directory for new files.
+        root = options["cwd"]
+        executable = root / ".build/generate_protocol"
+        files = [
+            "crates/app-server-protocol/src/lib.rs",
+            "crates/queue-contract/src/lib.rs",
+        ]
+        for name in ["crates/app-server-protocol/src/extra.rs", "template file.ts"]:
+            if (root / name).is_file():
+                files.append(name)
+        inputs = " ".join(str(root / name).replace(" ", "\\ ") for name in files)
+        executable.with_suffix(".d").write_text(f"{executable}: {inputs}\n")
+        build = root / ".build/script"
+        build.mkdir(exist_ok=True)
+        (build / "output").write_text(
+            "cargo:rerun-if-changed=src\ncargo::rerun-if-env-changed=ASH_TEST_INPUT\n"
+        )
+        messages = [
+            {
+                "reason": "compiler-artifact",
+                "package_id": "protocol",
+                "manifest_path": str(root / "crates/app-server-protocol/Cargo.toml"),
+                "target": {"kind": ["bin"], "name": "generate_protocol"},
+                "executable": str(executable),
+            },
+            {
+                "reason": "compiler-artifact",
+                "package_id": "queue",
+                "manifest_path": str(root / "crates/queue-contract/Cargo.toml"),
+            },
+            {
+                "reason": "build-script-executed",
+                "package_id": "queue",
+                "out_dir": str(build / "out"),
+            },
+            {"reason": "build-finished", "success": True},
+            list(contents),
+        ]
+        return subprocess.CompletedProcess(
+            command, 0, stdout="\n".join(map(json.dumps, messages))
+        )
 
     def prepare(self):
         from build.protocol.generate import generate_protocol
@@ -155,9 +196,10 @@ class ProtocolPreparationTests(unittest.TestCase):
         self.exporter.reset_mock()
         output = self.root / ".build/protocol/typescript/index.ts"
         modified = output.stat().st_mtime_ns
-        with patch("build.protocol.generate.portable_sources") as describe_sources:
-            generate_protocol(root=self.root, allow_build=False)
-        describe_sources.assert_not_called()
+        manifest = self.root / ".build/protocol-sources.json"
+        manifest_modified = manifest.stat().st_mtime_ns
+        generate_protocol(root=self.root, allow_build=False)
+        self.assertEqual(manifest.stat().st_mtime_ns, manifest_modified)
         self.discovery.assert_not_called()
         self.exporter.assert_not_called()
         self.assertEqual(modified, output.stat().st_mtime_ns)
@@ -262,21 +304,19 @@ class ProtocolPreparationTests(unittest.TestCase):
                 change()
                 self.prepare()
                 self.exporter.assert_called_once()
-        self.discovery.assert_called_once()
+        self.assertEqual(self.discovery.call_count, 5)
         (self.contract / "Cargo.toml").write_text("[package]\nversion='2'\n")
         self.prepare()
-        self.assertEqual(self.discovery.call_count, 2)
+        self.assertEqual(self.discovery.call_count, 6)
 
     def test_matching_cache_cannot_reuse_a_contract_missing_its_decoder(self):
-        from build.protocol.artifacts import artifact_digests
-
         self.prepare()
         output = self.root / ".build/protocol"
         (output / "typescript/AppServerProtocolDecoder.ts").unlink()
         cache_path = self.root / ".build/protocol-inputs.json"
         cache = json.loads(cache_path.read_text())
         # Even a cache whose digest inventory matches must satisfy completeness.
-        cache["artifacts"] = artifact_digests(output)
+        cache["artifacts"] = artifact_digests(output, REQUIRED_ARTIFACTS)
         cache_path.write_text(json.dumps(cache))
         self.exporter.reset_mock()
         self.prepare()
@@ -284,11 +324,9 @@ class ProtocolPreparationTests(unittest.TestCase):
         self.assertTrue((output / "typescript/AppServerProtocolDecoder.ts").is_file())
 
     def test_partial_maps_or_decoder_never_replace_the_previous_contract(self):
-        from build.protocol.artifacts import artifact_digests
-
         self.prepare()
         output = self.root / ".build/protocol"
-        original = artifact_digests(output)
+        original = artifact_digests(output, REQUIRED_ARTIFACTS)
         (self.contract / "src/lib.rs").write_text("changed")
         for name in [
             "AppServerRequestMap.ts",
@@ -299,13 +337,14 @@ class ProtocolPreparationTests(unittest.TestCase):
             with self.subTest(missing=name):
 
                 def partial(command, **options):
-                    self.export(command, **options)
+                    result = self.export(command, **options)
                     (Path(command[-1]) / "typescript" / name).unlink()
+                    return result
 
                 self.exporter.side_effect = partial
                 with self.assertRaisesRegex(RuntimeError, "complete contract"):
                     self.prepare()
-                self.assertEqual(artifact_digests(output), original)
+                self.assertEqual(artifact_digests(output, REQUIRED_ARTIFACTS), original)
 
     def test_failed_or_partial_exports_preserve_the_previous_complete_contract_and_retry(
         self,
@@ -320,7 +359,9 @@ class ProtocolPreparationTests(unittest.TestCase):
             self.prepare()
         self.assertEqual(cache.read_bytes(), original)
         self.assertEqual(output.read_text(), "export type Contract = string;")
-        self.exporter.side_effect = lambda *args, **kwargs: None
+        self.exporter.side_effect = lambda *args, **kwargs: subprocess.CompletedProcess(
+            args, 0, stdout=""
+        )
         with self.assertRaisesRegex(RuntimeError, "complete contract"):
             self.prepare()
         self.assertEqual(cache.read_bytes(), original)
@@ -335,16 +376,168 @@ class ProtocolPreparationTests(unittest.TestCase):
             list(pool.map(lambda _: self.prepare(), range(2)))
         self.exporter.assert_called_once()
 
-    def test_saves_during_export_cannot_publish_a_stale_cache(self):
+    def test_finder_metadata_does_not_invalidate_export_or_cached_sources(self):
+        from build.protocol.generate import generate_protocol
+
+        metadata = self.contract / "src/.DS_Store"
+
+        def export_with_finder_update(command, **options):
+            result = self.export(command, **options)
+            metadata.write_bytes(b"folder view")
+            return result
+
+        self.exporter.side_effect = export_with_finder_update
+        self.prepare()
+        manifest = json.loads((self.root / ".build/protocol-sources.json").read_text())
+        self.assertNotIn("crates/queue-contract/src/.DS_Store", manifest["files"])
+
+        metadata.write_bytes(b"new folder view")
+        (self.root / ".build/protocol/typescript/.DS_Store").write_bytes(b"view")
+        generate_protocol(root=self.root, allow_build=False)
+        self.exporter.assert_called_once()
+
+        package = self.package_contract()
+        self.assertFalse(
+            (package / "ash-resources/protocol/typescript/.DS_Store").exists()
+        )
+
+    def test_retry_discards_stale_output_and_reports_the_changed_source(self):
+        source = self.contract / "src/lib.rs"
+
         def changing_export(command, **options):
-            self.export(command, **options)
-            (self.contract / "src/new.rs").write_text("saved during export")
+            result = self.export(command, **options)
+            if self.exporter.call_count == 1:
+                (Path(command[-1]) / "typescript/index.ts").write_text("stale")
+                source.write_text("saved during export")
+            return result
 
         self.exporter.side_effect = changing_export
-        with self.assertRaisesRegex(RuntimeError, "changed during export"):
+        with redirect_stderr(io.StringIO()) as log:
             self.prepare()
+        self.assertIn("crates/queue-contract/src/lib.rs", log.getvalue())
+        self.assertEqual(self.exporter.call_count, 2)
+        self.assertEqual(
+            (self.root / ".build/protocol/typescript/index.ts").read_text(),
+            "export type Contract = string;",
+        )
+        self.prepare()
+        self.assertEqual(self.exporter.call_count, 2)
+
+    def test_saves_during_every_export_cannot_publish_a_stale_cache(self):
+        def changing_export(command, **options):
+            result = self.export(command, **options)
+            (self.contract / "src/new.rs").write_text(str(self.exporter.call_count))
+            return result
+
+        self.exporter.side_effect = changing_export
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(
+                RuntimeError, "changed during export .*crates/queue-contract/src/new.rs"
+            ),
+        ):
+            self.prepare()
+        self.assertEqual(self.exporter.call_count, 3)
         self.assertFalse((self.root / ".build/protocol-inputs.json").exists())
         self.assertFalse((self.root / ".build/protocol/metadata.json").exists())
+
+    def test_dep_info_tracks_new_modules_and_templates_only_after_discovery(self):
+        template = self.root / "template file.ts"
+        template.write_text("initial")
+        self.prepare()
+        (self.protocol / "README.md").write_text("notes")
+        (self.protocol / "src/ignored_tests.rs").write_text("tests")
+        (self.protocol / "src/.editor.swp").write_text("temp")
+        self.prepare()
+        self.exporter.assert_called_once()
+        template.write_text("updated")
+        self.prepare()
+        self.assertEqual(self.exporter.call_count, 2)
+        (self.protocol / "src/lib.rs").write_text("mod extra;")
+        extra = self.protocol / "src/extra.rs"
+        extra.write_text("first")
+        self.prepare()
+        extra.write_text("second")
+        self.prepare()
+        self.assertEqual(self.exporter.call_count, 4)
+
+    def test_script_environment_and_auto_discovered_build_script_invalidate_cache(self):
+        self.prepare()
+        # A frontend-only process cannot use a build prepared under other script inputs.
+        self.run.stop()
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "import sys; from pathlib import Path; from build.protocol.generate import generate_protocol; "
+                "generate_protocol(root=Path(sys.argv[1]), allow_build=False)",
+                str(self.root),
+            ],
+            env={**os.environ, "ASH_TEST_INPUT": "different"},
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not run Cargo", result.stderr)
+        self.run.start()
+        (self.protocol / "build.rs").write_text("fn main() {}")
+        self.prepare()
+        self.assertEqual(self.discovery.call_count, 2)
+
+    def test_missing_dep_info_never_certifies_new_artifacts(self):
+        self.prepare()
+        cache = self.root / ".build/protocol-inputs.json"
+        original = cache.read_bytes()
+        (self.protocol / "src/lib.rs").write_text("new contract")
+
+        def malformed_dep_info(command, **options):
+            result = self.export(command, **options)
+            (self.root / ".build/generate_protocol.d").write_text("broken")
+            return result
+
+        self.exporter.side_effect = malformed_dep_info
+        with self.assertRaisesRegex(ValueError, "Cargo dependency rule"):
+            self.prepare()
+        self.assertEqual(original, cache.read_bytes())
+
+    def test_retired_outputs_are_removed_but_other_files_survive(self):
+        def expanded_export(command, **options):
+            result = self.export(command, **options)
+            messages = result.stdout.splitlines()
+            name = "typescript/types/Retired.ts"
+            (Path(command[-1]) / name).write_text("export {};")
+            messages[-1] = json.dumps([*json.loads(messages[-1]), name])
+            result.stdout = "\n".join(messages)
+            return result
+
+        self.exporter.side_effect = expanded_export
+        self.prepare()
+        retired = self.root / ".build/protocol/typescript/types/Retired.ts"
+        self.assertTrue(retired.is_file())
+        self.exporter.side_effect = self.export
+        (self.protocol / "src/lib.rs").write_text("removed type")
+        self.prepare()
+        self.assertFalse(retired.exists())
+
+    def test_only_declared_outputs_are_published_and_copied(self):
+        def noisy_export(command, **options):
+            result = self.export(command, **options)
+            (Path(command[-1]) / "typescript/unrelated.ts").write_text("unexpected")
+            return result
+
+        self.exporter.side_effect = noisy_export
+        self.prepare()
+        unrelated = self.root / ".build/protocol/typescript/unrelated.ts"
+        self.assertFalse(unrelated.exists())
+        unrelated.write_text("preserve")
+        package = self.package_contract()
+        self.assertFalse(
+            (package / "ash-resources/protocol/typescript/unrelated.ts").exists()
+        )
+        (self.contract / "src/lib.rs").write_text("change")
+        self.prepare()
+        self.assertEqual(unrelated.read_text(), "preserve")
 
     def package_contract(self):
         from build.protocol.artifacts import copy_prepared_contract, PACKAGE_PROTOCOL
@@ -413,10 +606,6 @@ class ProtocolPreparationTests(unittest.TestCase):
                 changed = other / name
                 changed.parent.mkdir(parents=True, exist_ok=True)
                 changed.write_text("new contract")
-                self.discovery.return_value = [
-                    str(other / "crates/app-server-protocol"),
-                    str(other / "crates/queue-contract"),
-                ]
                 self.exporter.reset_mock()
                 generate_protocol(root=other, package_root=package)
                 self.exporter.assert_called_once()
@@ -425,7 +614,14 @@ class ProtocolPreparationTests(unittest.TestCase):
         from build.protocol.generate import generate_protocol
 
         package = self.package_contract()
-        for mode in ["tampered", "missing", "identity", "manifest", "path"]:
+        for mode in [
+            "tampered",
+            "missing",
+            "identity",
+            "manifest",
+            "path",
+            "dependencies",
+        ]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
                 bad = Path(temporary) / "package"
                 shutil.copytree(package, bad)
@@ -444,7 +640,10 @@ class ProtocolPreparationTests(unittest.TestCase):
                     manifest = json.loads(
                         (bad / "ash-resources/protocol-sources.json").read_text()
                     )
-                    manifest["artifacts"]["../escape.ts"] = "a" * 64
+                    if mode == "dependencies":
+                        manifest["dependencies"] = []
+                    else:
+                        manifest["artifacts"]["../escape.ts"] = "a" * 64
                     (bad / "ash-resources/protocol-sources.json").write_text(
                         json.dumps(manifest)
                     )

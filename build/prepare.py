@@ -524,7 +524,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
     )
     # The second key checks the resolved binaries and locked runtime assets.
     package_paths = package_sources(root) + [
-        root / ".build/protocol",
+        # Protocol preparation verified the manifest and each declared artifact.
         root / ".build/protocol-sources.json",
         root / "crates/skills/assets",
         root / "extensions",

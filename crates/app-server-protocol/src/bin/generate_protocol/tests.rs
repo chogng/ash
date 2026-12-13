@@ -71,8 +71,11 @@ fn generation_removes_only_stale_generated_typescript() {
     )
     .unwrap();
 
-    write_typescript_files(&directory).unwrap();
+    let generated = write_typescript_files(&directory).unwrap();
 
+    assert!(generated.contains(std::path::Path::new("types/ModelRef.ts")));
+    assert!(!generated.contains(std::path::Path::new("handwritten.ts")));
+    assert!(!generated.contains(std::path::Path::new("stale.ts")));
     assert!(!directory.join("stale.ts").exists());
     assert!(directory.join("handwritten.ts").exists());
     assert!(directory.join("types/ModelRef.ts").exists());

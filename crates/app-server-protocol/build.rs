@@ -1,6 +1,8 @@
 fn main() {
     // The exporter derives its identity from Rust, so it can bootstrap without artifacts.
     if std::env::var_os("CARGO_FEATURE_EXPORT").is_some() {
+        // Without a directive Cargo watches the entire package for this no-op script.
+        println!("cargo:rerun-if-changed=build.rs");
         return;
     }
     // Shared Cargo caches can reuse the build-script executable across source roots.
