@@ -40,9 +40,10 @@
 	--ash-action-widget-filter-position: relative;
 	--ash-action-widget-filter-divider-content: "";
 	--ash-action-widget-icon-size: var(--ash-lxiconFontSize-large);
+	--ash-lxiconFontSize-large: 20px;
 	--ash-icon-font-family: "Ash UI Variable";
 	--ash-icon-font-size: var(--ash-lxiconFontSize-large);
-	/* Each optical size centers the variable masters on the same 1.25px stroke. */
+	/* Weight 550 selects the designed stroke for each optical size. */
 	--ash-icon-font-weight: 550;
 	--snapshot-presentation: neutral;
 }

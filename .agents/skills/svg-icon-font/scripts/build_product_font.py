@@ -34,7 +34,7 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    artwork = [path for size in ("16", "18") for path in sorted((source / size).glob("*.svg"))]
+    artwork = [path for size in ("16", "20") for path in sorted((source / size).glob("*.svg"))]
     return artwork + [source / name for name in (
         "font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html")]
 
@@ -213,12 +213,14 @@ def compile_fonts(source, media, typescript, out):
         return temporary, layers, colors
 
     ide, layers, colors = face("16")
-    agent, agent_layers, agent_colors = face("18")
+    agent, agent_layers, agent_colors = face("20")
     if layers != agent_layers:
         raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
     report = build(ide, out / "static", colors)
     sessions_profile = source / "font/sessions.json"
     sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors)
+
+    profile = json.loads(sessions_profile.read_text())
 
     def sidebar_weights(size):
         destination = out / f"variable-{size}"
@@ -227,7 +229,7 @@ def compile_fonts(source, media, typescript, out):
             centerlines /= str(size)
         font = destination / "subset.woff2"
         subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
-            "--stroke-width", str(design_stroke_width(sessions, size)),
+            "--stroke-width", str(design_stroke_width(profile, size)),
             "--centerline-directory", str(centerlines), "--out", str(destination), "--font-output", str(font)], cwd=ROOT, check=True)
         return font
 
@@ -238,8 +240,8 @@ def compile_fonts(source, media, typescript, out):
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
     hashes = {size: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
-                     for path in sorted((source / size).glob("*.svg"))} for size in ("16", "18")}
-    table.update({"codepoints": codepoints, "color": {"16": colors, "18": agent_colors}, "layers": layers, "sources": hashes})
+                     for path in sorted((source / size).glob("*.svg"))} for size in ("16", "20")}
+    table.update({"codepoints": codepoints, "color": {"16": colors, "20": agent_colors}, "layers": layers, "sources": hashes})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)
     shutil.copy2(report["woff2"], media / "lxicon.woff2")

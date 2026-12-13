@@ -99,7 +99,7 @@ suite('Sessions native titlebar layout', () => {
 		const close = titlebar.getByRole('button', { name: 'Close Fixture Terminal', exact: true });
 		await expect(label).toBeVisible();
 		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveAttribute('data-ash-icon-id', 'terminal');
-		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveCSS('font-size', '18px');
+		await expect(label.locator('.ash-icon-label-icon > .ash-icon')).toHaveCSS('font-size', '20px');
 		await expect(tab).toHaveCSS('border-radius', '8px');
 		await expect(tab).toHaveCSS('box-shadow', /inset/u);
 		await expect(close).toBeHidden();
@@ -332,7 +332,7 @@ suite('Sessions native titlebar layout', () => {
 		expect(bounds.height).toBe(28);
 		const icon = button.locator('.ash-icon:visible');
 		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
-		await expect(icon).toHaveCSS('font-size', '18px');
+		await expect(icon).toHaveCSS('font-size', '20px');
 		await expect(icon).toHaveCSS('font-weight', '550');
 		const glyph = (await icon.boundingBox())!;
 		expect(glyph.x + glyph.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);

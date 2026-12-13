@@ -20,7 +20,7 @@ description: Import or update Ash UI icons from SVG sources, build static or var
 
 - 保留 `resources/icons/` 的 SVG 原稿、语义 ID 和原有许可。构建到 `.build/`，校验通过后再替换组件使用的 WOFF2；不要让普通产品构建依赖 Python 或现场转字体。
 - 在拥有该字体的清单中显式记录 `id → Unicode PUA → SVG`。新增码点只追加，不因文件排序、删除或重命名重新编号，不复用已有码点。业务调用方仍用语义 ID，不使用裸字符。
-- IDE 标准单元是 16px，Agent Window 标准单元是 18px，设计留白来自 viewBox。归一化保留长宽比和留白，不按路径包围盒重新放大。平方 advance、ascent=UPM、descent=0、lineGap=0；每个母版在计算变体差值**之前**使用真实 `xMin` 作为 LSB，避免变粗时横向漂移。
+- IDE 标准单元是 16px，Agent Window 标准单元是 20px，设计留白来自 viewBox。归一化保留长宽比和留白，不按路径包围盒重新放大。平方 advance、ascent=UPM、descent=0、lineGap=0；每个母版在计算变体差值**之前**使用真实 `xMin` 作为 LSB，避免变粗时横向漂移。
 - 先展开描边、端点、连接和变换，再把填充轮廓编进字体。描边在字体单位精度下展开；直接在小 viewBox 坐标中调用 Skia stroker 会粗化圆弧。不能直接丢弃 SVG 的 `stroke`；不能用 CSS 伪粗体或文字描边冒充真实字重。字体层使用 `font-synthesis: none`。
 - 多色、透明度和品牌颜色不得静默变成黑色。产品构建器从归一化图层识别固色与透明度，在字体清单的 `color` 中记录分类；`COLOR_GLYPHS` 保留已知图标的语义说明。用 COLRv1/CPAL 保留逐层轮廓、固定颜色、前景色与透明度。分组透明度、渐变等超出转换器能力的内容必须显式失败，由真实图片消费者处理，不要求用户另交字体文件。
 
@@ -67,7 +67,7 @@ python3 .agents/skills/svg-icon-font/scripts/build_sidebar_variable.py
 pnpm icons:build
 ```
 
-该入口调用 `build_product_font.py`，按需在 `.build/product-icon-font/venv` 准备隔离依赖，在临时目录分别归一化 `resources/icons/16/*.svg`（IDE）和 `resources/icons/18/*.svg`（Agent Window）。两个目录的 SVG 文件名须一一对应，独立维护图稿，保留原有 viewBox 坐标系。构建器维护 `resources/icons/font/manifest.json` 中只追加的码点、颜色字形分类和源文件指纹，分别构建 IDE 原始字形字体与全量 Sessions 字体，再更新共享 renderer 旁的 `src/ash/base/browser/ui/lxicons/{lxicon,lxicon-variable}.woff2` 和 `lxiconsLibrary.ts` 码点注册。全部校验成功才发布有变化的文件；转换期间收到新输入时丢弃旧快照并重建，失败保留已发布产物。多个开发服务器和手动入口共用文件锁。
+该入口调用 `build_product_font.py`，按需在 `.build/product-icon-font/venv` 准备隔离依赖，在临时目录分别归一化 `resources/icons/16/*.svg`（IDE）和 `resources/icons/20/*.svg`（Agent Window）。两个目录的 SVG 文件名须一一对应，独立维护图稿，保留原有 viewBox 坐标系。构建器维护 `resources/icons/font/manifest.json` 中只追加的码点、颜色字形分类和源文件指纹，分别构建 IDE 原始字形字体与全量 Sessions 字体，再更新共享 renderer 旁的 `src/ash/base/browser/ui/lxicons/{lxicon,lxicon-variable}.woff2` 和 `lxiconsLibrary.ts` 码点注册。全部校验成功才发布有变化的文件；转换期间收到新输入时丢弃旧快照并重建，失败保留已发布产物。多个开发服务器和手动入口共用文件锁。
 
 `productIconsPlugin` 是已确认的 Ash 开发期入口：监听 SVG、Sessions 配置和字体构建器，调用同一资源编译器，成功后刷新页面；不另写一套字体生成规则。生成文件不作为监听输入，输入与产物指纹相同则不重建、不改写或刷新。插件只在 Vite serve 使用，普通产品打包不安装字体工具。开发服务器未运行时先运行上述命令，再运行 `pnpm icons:check`；普通图标目录生成仍拒绝与字体指纹不一致的原稿。
 
@@ -75,7 +75,7 @@ pnpm icons:build
 
 全量 Sessions 字体保留已确认四字形的真实可变数据，其余字形固定在 Sessions 配置指定的设计轮廓，不宣称这些固定字形支持粗细插值。`*-filled` 保留其语义对应的实心图稿；IDE 的码点和原字形保持不变。
 
-`strokeWidth` 统一指定 [Agent Window 设计线宽](../../../src/ash/sessions/STYLE.md#图标与点击区域)，单位为 CSS px。`opticalSizes` 登记 18px 以外的图标尺寸，禁止逐尺寸覆盖线宽。普通描边、已分类的填充线框、多色图层中的描边和可变字形母版都要按尺寸反向换算。`sourceWidths` 使用原 SVG 的 viewBox 单位。`centerlines` 在目标尺寸画布上重绘描边，`filledPaths` 提供该尺寸的实心轮廓和镂空，`aliases` 直接指向相应尺寸的紧凑轮廓。Sessions 字体用 `opsz` 和 GSUB `rvrn` 选择轮廓，现有码点仍指向默认字形。新增尺寸时检查成品 WOFF2 的实际线宽。修订紧凑轮廓时在 100% 和 125% 显示缩放下核对实际控件。
+`strokeWidth` 统一指定 [Agent Window 设计线宽](../../../src/ash/sessions/STYLE.md#图标与点击区域)，单位为 CSS px。`opticalSizes` 登记 20px 以外的图标尺寸，可按尺寸指定设计线宽，未指定时沿用默认值。普通描边、已分类的填充线框、多色图层中的描边和可变字形母版都要按尺寸反向换算。`sourceWidths` 使用原 SVG 的 viewBox 单位。`centerlines` 在目标尺寸画布上重绘描边，`filledPaths` 提供该尺寸的实心轮廓和镂空，`aliases` 直接指向相应尺寸的紧凑轮廓。Sessions 字体用 `opsz` 和 GSUB `rvrn` 选择轮廓，现有码点仍指向默认字形。新增尺寸时检查成品 WOFF2 的实际线宽。修订紧凑轮廓时在 100% 和 125% 显示缩放下核对实际控件。
 
 Sessions 单色字形和光学替代字形以 COLRv1 前景色图层绘制原有轮廓，避免 Windows LCD 文字抗锯齿产生彩边。原有多色图层保留自身调色板。
 
@@ -90,7 +90,7 @@ Sessions 单色字形和光学替代字形以 COLRv1 前景色图层绘制原有
 ## 验证
 
 1. 检查 WOFF2 解码后的 cmap、非空轮廓、固定 advance、LSB 与边界；颜色字体检查 `COLR`、`CPAL`、前景色 palette index 与透明度；可变字体额外检查 `fvar`、`gvar`，并实例化 400、475、550、625、700，确认面积/线宽变化和位置稳定。
-2. 通过本地 HTTP 预览加载**实际 WOFF2**，对比原 SVG 与生成轮廓，检查孔洞、描边、曲线和 16px、18px 可读性。颜色字形在深浅主题下对比实际字体与 SVG 的像素，验证固定色与前景色。覆盖兼容性通过不等于外观通过。
+2. 通过本地 HTTP 预览加载**实际 WOFF2**，对比原 SVG 与生成轮廓，检查孔洞、描边、曲线和 16px、20px 可读性。颜色字形在深浅主题下对比实际字体与 SVG 的像素，验证固定色与前景色。覆盖兼容性通过不等于外观通过。
 3. 有产品接入变化时，在 Ash 的真实消费者核对实际 WOFF2 加载、尺寸、颜色、选中/禁用、深浅与高对比主题、键盘与可访问名称，以及专属图稿；共享宿主图标变化同时检查 IDE 与 Agent Window 的外观隔离约束。使用已有组件/浏览器测试和必要的自托管 UI 检查；不为纯尺寸检查新增全应用 smoke 测试。
 4. 运行 `pnpm icons:check`（原稿或注册变更时先 `pnpm icons:generate`）、相关类型/样式检查。只有文档或脚本搬迁时，运行新路径命令、核对输出和链接即可。
 

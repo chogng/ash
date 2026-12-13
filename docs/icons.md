@@ -6,7 +6,7 @@ Product icon 是 renderer-independent semantic identity，不是某个 component
 的资源私有类型：
 
 ```text
-resources/icons/{16,18}/*.svg
+resources/icons/{16,20}/*.svg
   ├─ Desktop generator → monochrome/color WOFF2 glyphs → Lxicon catalog
   │                                                   → iconRegistry → span + ::before
   └─ Rust generator → private artwork → explicit semantic library
@@ -66,18 +66,18 @@ VS Code 的 `base/browser/ui/icons/iconSelectBox.ts` 是图标选择控件。Ash
 子树、原稿字符串或字体加载失败回退。固定颜色与透明度在资源构建侧编入 COLRv1/CPAL
 字体颜色层，前景色使用字体的 foreground palette index 继承客户端颜色。`src` 直接消费
 字体与码点目录，不生成或导入另一份内置 SVG 图库。产品图标主题同样只加载准备好的字体和字符映射。
-品牌花朵的两份原稿位于 `resources/icons/{16,18}/ash-mark.svg`，花瓣 ID 和动画原点须一致；构建器将九片花瓣拆成独立字形，并输出字形码点与变换中心。
+品牌花朵的两份原稿位于 `resources/icons/{16,20}/ash-mark.svg`，花瓣 ID 和动画原点须一致；构建器将九片花瓣拆成独立字形，并输出字形码点与变换中心。
 标题栏沿用组件自己的逐瓣动画，运行时只叠放字体字形。原生光标从当前窗口的字体字形生成 PNG，保持主题前景色与热点，不读取 SVG。
 
 ## 4. 当前实现
 
-Desktop 的两份 WOFF2 使用同一套 SVG 和码点清单，由共享 `base/browser/ui/lxicons` 持有。
+Desktop 的两份 WOFF2 分别使用独立的 SVG 原稿，共用码点清单，由共享 `base/browser/ui/lxicons` 持有。
 独立 IDE 使用 `lxicon.woff2`，字重 400，保留原稿轮廓和线宽。
 Agent Window 由 `.ash-sessions-window` 选择 `lxicon-variable.woff2`，按
-[窗口图标规范](../src/ash/sessions/STYLE.md#图标与点击区域) 在各尺寸保持 1.25 CSS px 描边。
+[窗口图标规范](../src/ash/sessions/STYLE.md#图标与点击区域) 选择各光学尺寸的设计线宽。
 
 生成器将目标线宽乘以 `16 / 图标尺寸`，再在 16 单位设计画布上展开描边。
-例如，24px 活动栏图标的设计线宽为 5/6 单位，显示时为 1.25px。
+例如，24px 活动栏图标的设计线宽为 1 单位，显示时为 1.5px。
 运行时，字形伪元素根据自身字号设置 `opsz`，字体通过 GSUB 的 `rvrn` 选择对应轮廓，码点保持不变。
 `add`、`code`、`projects` 和 `clockface` 的字重母版也按尺寸换算，字重 550 对齐其余线框。
 固定颜色、白色填充和透明度按原绘制顺序保留在字体层内。控件可按选中状态切换实心图稿。

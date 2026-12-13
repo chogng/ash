@@ -479,7 +479,7 @@ test.describe('Built-in Agent plugins', () => {
 		const developer = info.locator('.extension-info-developer');
 		await expect(developer.locator(':scope > span')).toHaveText(['Ash', '已验证']);
 		const verified = developer.locator('.extension-info-verified');
-		await expect(verified.locator('[data-ash-icon-id="verified"]')).toHaveCSS('font-size', '18px');
+		await expect(verified.locator('[data-ash-icon-id="verified"]')).toHaveCSS('font-size', '20px');
 		await expect(verified).toHaveCSS('align-items', 'center');
 		const windowTags = info.locator('.extension-info-tags > span');
 		await expect(windowTags).toHaveText(['IDE', 'Agent']);

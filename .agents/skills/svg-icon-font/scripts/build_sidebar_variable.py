@@ -200,7 +200,7 @@ def main():
     vifont.build_master_font = build_square_master
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
-    write_masters(masters, args.source_directory / "18", args.centerline_directory, args.stroke_width)
+    write_masters(masters, args.source_directory / "20", args.centerline_directory, args.stroke_width)
     source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())
@@ -225,7 +225,7 @@ def main():
     reference.mkdir(exist_ok=True)
     for name in ICONS:
         artwork = args.centerline_directory / f"{name}.svg" if args.centerline_directory else None
-        shutil.copy2(artwork if artwork and artwork.is_file() else args.source_directory / "18" / f"{name}.svg", reference / f"{name}.svg")
+        shutil.copy2(artwork if artwork and artwork.is_file() else args.source_directory / "20" / f"{name}.svg", reference / f"{name}.svg")
     shutil.copy2(args.source_directory / "variable/sidebar/preview.html", args.out / "index.html")
     print(json.dumps({"artifacts": artifacts, "validation": validation}, indent=2))
 

@@ -78,8 +78,8 @@ export async function generateIcons(options: GenerateIconsOptions = {}): Promise
 	const sourceDirectory = options.sourceDirectory ?? iconDirectory;
 	const sourceHandling = options.sourceHandling ?? 'write';
 	const outputs = options.outputs ?? defaultOutputs;
-	const [ide, agent] = await Promise.all([compileIcons(resolve(sourceDirectory, '16')), compileIcons(resolve(sourceDirectory, '18'))]);
-	for (const [size, face, other] of [['16', ide, agent], ['18', agent, ide]] as const) {
+	const [ide, agent] = await Promise.all([compileIcons(resolve(sourceDirectory, '16')), compileIcons(resolve(sourceDirectory, '20'))]);
+	for (const [size, face, other] of [['16', ide, agent], ['20', agent, ide]] as const) {
 		const ids = new Set(face.icons.map(icon => icon.id));
 		const missing = other.icons.filter(icon => !ids.has(icon.id));
 		if (missing.length) throw new Error(`Missing product icon artwork: ${missing.map(icon => size + '/' + icon.fileName).join(', ')}`);
@@ -91,7 +91,7 @@ export async function generateIcons(options: GenerateIconsOptions = {}): Promise
 		const font: { codepoints: Record<string, string>; sources: Record<string, Record<string, string>>; layers?: Record<string, readonly { id: string; glyph: string; origin: readonly [number, number]; }[]>; } = JSON.parse(await readFile(path, 'utf8'));
 		for (let i = 0; i < compilation.icons.length; i++) {
 			const icon = compilation.icons[i]!;
-			for (const [size, face] of [['16', ide], ['18', agent]] as const) {
+			for (const [size, face] of [['16', ide], ['20', agent]] as const) {
 				if (font.sources[size]?.[icon.id] !== createHash('sha256').update(face.icons[i]!.svg).digest('hex')) {
 					throw new Error(`Icon font is stale for '${icon.id}' at ${size}px. Run 'pnpm icons:build'.`);
 				}
@@ -165,7 +165,7 @@ async function compileIcons(sourceDirectory: string): Promise<IconCompilation> {
 		const svg = source.trim();
 		validateSvg(fileName, svg);
 		const optimized = optimizeSvg(fileName, svg);
-		const optimizedSvg = basename(sourceDirectory) === '18' ? optimized.replace('<svg ', '<svg width="18" height="18" ') : optimized;
+		const optimizedSvg = basename(sourceDirectory) === '20' ? optimized.replace('<svg ', '<svg width="20" height="20" ') : optimized;
 		validateSvg(fileName, optimizedSvg);
 
 		const canonicalSource = `${optimizedSvg}\n`;
@@ -209,7 +209,7 @@ function compileOutputs(icons: readonly GeneratedIcon[], outputs: IconOutputs): 
 function generateManifest(icons: readonly GeneratedIcon[]): string {
 	return `${JSON.stringify({
 		version: 2,
-		icons: icons.map(({ fileName, id, rendering }) => ({ id, files: { 16: `16/${fileName}`, 18: `18/${fileName}` }, rendering })),
+		icons: icons.map(({ fileName, id, rendering }) => ({ id, files: { 16: `16/${fileName}`, 20: `20/${fileName}` }, rendering })),
 	}, null, 2)}\n`;
 }
 

@@ -321,7 +321,7 @@ suite('sessions browser component', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.setUpdateState('downloading'));
 		await expect(download.locator('.ash-sessions-update-row')).toHaveText('正在下载更新...');
 		await expect(download).toHaveAttribute('role', 'status');
-		await expect(spinner).toHaveCSS('inline-size', '18px');
+		await expect(spinner).toHaveCSS('inline-size', '20px');
 		const statusBounds = (await download.boundingBox())!;
 		const accountBounds = (await account.boundingBox())!;
 		expect(Math.abs(statusBounds.y + statusBounds.height - accountBounds.y)).toBeLessThan(1);
@@ -1826,7 +1826,7 @@ suite('sessions browser component', () => {
 		}).toEqual([12, 12]);
 		const icon = inbox.locator('[data-ash-icon-id="inbox"]');
 		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
-		await expect(icon).toHaveCSS('font-size', '18px');
+		await expect(icon).toHaveCSS('font-size', '20px');
 		await inbox.hover();
 		const sidebarToggle = page.locator('[data-action-id="ash.sessions.toggleSidebar"] button');
 		for (const button of [inbox, sidebarToggle]) {
@@ -2257,7 +2257,7 @@ suite('sessions browser component', () => {
 		await expect(activityBar).toHaveCount(0);
 		const topHost = page.locator('.ash-sessions-activity-host.top');
 		await expect(topHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 18, 'top');
+		await expectActivityIconSize(activityNavigation, 20, 'top');
 		const createProject = activityNavigation.getByRole('button', { name: 'Create project', exact: true });
 		await expect(createProject).toHaveCount(0);
 		const sidebarAccounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
@@ -2274,7 +2274,7 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		await expect(page.locator('.ash-sessions-activity-host.bottom')).toBeVisible();
 		await expect(topHost).toBeHidden();
-		await expectActivityIconSize(activityNavigation, 18, 'bottom');
+		await expectActivityIconSize(activityNavigation, 20, 'bottom');
 		await page.locator('.ash-sessions-activity-host.bottom button').first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Side' }).click();
@@ -2285,13 +2285,13 @@ suite('sessions browser component', () => {
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Top' }).click();
 		await expect(topHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 18, 'top');
+		await expectActivityIconSize(activityNavigation, 20, 'top');
 		await topHost.locator('button').first().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Bottom' }).click();
 		const bottomHost = page.locator('.ash-sessions-activity-host.bottom');
 		await expect(bottomHost).toBeVisible();
-		await expectActivityIconSize(activityNavigation, 18, 'bottom');
+		await expectActivityIconSize(activityNavigation, 20, 'bottom');
 		await sidebarAccounts.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Navigation Dock' }).click();
 		await page.getByRole('menuitemradio', { name: 'Side' }).click();
@@ -2973,44 +2973,45 @@ suite('sessions browser component', () => {
 		const accounts = page.locator('[data-action-id="sessions.activity.accounts"] button');
 		await page.locator('.ash-sessions-window').evaluate(element => {
 			const icon = element.querySelector('.ash-icon')!.cloneNode(true) as HTMLElement;
-			icon.dataset.iconSizeProbe = 'base';
+			icon.dataset.iconSizeProbe = 'default';
 			icon.style.position = 'absolute';
 			icon.style.left = '-10000px';
 			element.append(icon);
 		});
-		const baseIcon = page.locator('[data-icon-size-probe="base"]');
+		const defaultIcon = page.locator('[data-icon-size-probe="default"]');
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			await expect(baseIcon).toHaveCSS('font-size', '16px');
+			await expect(defaultIcon).toHaveCSS('font-size', '20px');
+			expect(await defaultIcon.evaluate(icon => getComputedStyle(icon).getPropertyValue('--ash-lxiconFontSize').trim())).toBe('16px');
 			expect(await primary.count()).toBeGreaterThan(5);
 			for (const icon of await primary.all()) {
-				await expect(icon).toHaveCSS('font-size', '18px');
-				await expect(icon).toHaveCSS('width', '18px');
-				await expect(icon).toHaveCSS('height', '18px');
+				await expect(icon).toHaveCSS('font-size', '20px');
+				await expect(icon).toHaveCSS('width', '20px');
+				await expect(icon).toHaveCSS('height', '20px');
 			}
-			await expect(inline).toHaveCSS('width', '18px');
-			await expect(inline).toHaveCSS('font-size', '18px');
-			await expect(page.getByRole('note').locator('.ash-icon')).toHaveCSS('font-size', '18px');
+			await expect(inline).toHaveCSS('width', '20px');
+			await expect(inline).toHaveCSS('font-size', '20px');
+			await expect(page.getByRole('note').locator('.ash-icon')).toHaveCSS('font-size', '20px');
 			await page.locator('[data-action-id="sessions.newSession"] button').click({ button: 'right' });
 			const submenu = page.locator('.ash-menu .ash-submenu-indicator > .ash-icon').first();
-			await expect(submenu).toHaveCSS('font-size', '18px');
-			await expect(submenu).toHaveCSS('width', '18px');
+			await expect(submenu).toHaveCSS('font-size', '20px');
+			await expect(submenu).toHaveCSS('width', '20px');
 			await page.keyboard.press('Escape');
 			await accounts.press('Enter');
 			const menuIcons = page.locator('.ash-menu .ash-icon');
 			expect(await menuIcons.count()).toBeGreaterThan(0);
 			for (const icon of await menuIcons.all()) {
-				await expect(icon).toHaveCSS('font-size', '18px');
-				await expect(icon).toHaveCSS('width', '18px');
+				await expect(icon).toHaveCSS('font-size', '20px');
+				await expect(icon).toHaveCSS('width', '20px');
 			}
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();
 		}
-		await baseIcon.evaluate(element => element.remove());
+		await defaultIcon.evaluate(element => element.remove());
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
 		await page.keyboard.insertText('Icon sizing draft');
-		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-send-action .ash-icon')).toHaveCSS('font-size', '18px');
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-send-action .ash-icon')).toHaveCSS('font-size', '20px');
 		await page.screenshot({ path: testInfo.outputPath(`sessions-icon-roles-${locale}.png`) });
 		const ide = await context.newPage();
 		try {
@@ -3443,8 +3444,8 @@ suite('sessions browser component', () => {
 		const changes = card.getByRole('button', { name: chinese ? '未提交的更改（1）' : 'Uncommitted Changes (1)', exact: true });
 		const changesIcon = changes.locator('[data-ash-icon-id="diff-changes"]');
 		await expect(changesIcon).toBeVisible();
-		await expect(changesIcon).toHaveCSS('font-size', '18px');
-		await expect(changesIcon).toHaveCSS('width', '18px');
+		await expect(changesIcon).toHaveCSS('font-size', '20px');
+		await expect(changesIcon).toHaveCSS('width', '20px');
 		await expect(card).toHaveCSS('border-style', 'solid');
 		const bounds = (await card.boundingBox())!;
 		const chatBounds = (await chat.boundingBox())!;
@@ -3546,8 +3547,8 @@ suite('sessions browser component', () => {
 		const thumbnail = form.locator('.ash-chat-image-attachment-thumbnail.loaded');
 		const remove = thumbnail.getByRole('button', { name: 'Remove icon-size.png', exact: true });
 		const icon = remove.locator('.ash-icon');
-		await expect(icon).toHaveCSS('font-size', '18px');
-		await expect(icon).toHaveCSS('width', '18px');
+		await expect(icon).toHaveCSS('font-size', '20px');
+		await expect(icon).toHaveCSS('width', '20px');
 		await expect(remove).toHaveCSS('width', '28px');
 		await remove.press('Enter');
 		await expect(thumbnail).toHaveCount(0);

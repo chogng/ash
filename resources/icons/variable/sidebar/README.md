@@ -4,7 +4,7 @@ Four existing monochrome sidebar icons, with a `wght` axis from 400 to 700.
 At 16px, the designed stroke ranges from 1px to 1.5px. Weight 550 gives 1.25px.
 There is no optical-size or animation axis in this experiment.
 
-The source centerlines come from `resources/icons/18/{add,code,projects,clockface}.svg`.
+The source centerlines come from `resources/icons/20/{add,code,projects,clockface}.svg`.
 The plus's two round-capped centerlines reproduce its existing filled silhouette.
 The other strokes are expanded at matching fixed sample positions. The generated
 regular/bold SVG masters retain the 16×16 cell and corresponding contour points.
@@ -37,7 +37,7 @@ python3 .agents/skills/svg-icon-font/scripts/build_product_font.py
 The shipped files live beside the shared renderer in
 `src/ash/base/browser/ui/lxicons/`. `lxicon.woff2` preserves IDE artwork.
 `lxicon-variable.woff2` combines these four variable glyphs with the fixed outlines
-from `resources/icons/18/` and the optical settings in `resources/icons/font/sessions.json`. For each registered optical size the
+from `resources/icons/20/` and the optical settings in `resources/icons/font/sessions.json`. For each registered optical size the
 product builder scales both weight masters by the inverse size ratio. This keeps
 the stroke at weight 550 aligned with the fixed outlines at every size. The
 standalone sidebar preview uses only the 16px masters.

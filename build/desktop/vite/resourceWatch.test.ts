@@ -24,7 +24,7 @@ async function iconFixture(t: TestContext, minimal = false) {
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
 		const names = new Set(['add', 'code', 'projects', 'clockface', 'ellipsis']);
-		for (const size of ['16', '18']) {
+		for (const size of ['16', '20']) {
 			for (const file of await readdir(join(sourceDirectory, size))) {
 				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, size, file)); }
 			}
@@ -236,8 +236,8 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	const second = join(fixture.sourceDirectory, '16/watch-second.svg');
 	const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="#000" d="M2 2H14V14H2Z"/></svg>';
 	const imported = nextReload();
-	const agentFirst = join(fixture.sourceDirectory, '18/watch-first.svg');
-	const agentSecond = join(fixture.sourceDirectory, '18/watch-second.svg');
+	const agentFirst = join(fixture.sourceDirectory, '20/watch-first.svg');
+	const agentSecond = join(fixture.sourceDirectory, '20/watch-second.svg');
 	const colored = svg.replace('fill="none"', 'fill="#e53c43"');
 	await Promise.all([writeFile(first, svg), writeFile(second, colored), writeFile(agentFirst, svg), writeFile(agentSecond, colored)]);
 	assert.deepEqual((await imported)[0], { type: 'full-reload' });
@@ -288,7 +288,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	assert.equal(reloads.length, 3);
 
 	const shared = await contents();
-	const override = join(fixture.sourceDirectory, '18/ellipsis.svg');
+	const override = join(fixture.sourceDirectory, '20/ellipsis.svg');
 	const redrawn = nextReload();
 	await writeFile(override, svg);
 	await redrawn;

@@ -560,7 +560,7 @@ suite('Customize page', () => {
 			const badge = developer.locator('.extension-info-community');
 			const icon = badge.locator('[data-ash-icon-id="community"]');
 			await expect(icon).toBeVisible();
-			await expect(icon).toHaveCSS('font-size', '18px');
+			await expect(icon).toHaveCSS('font-size', '20px');
 			for (const [theme, orange] of [
 				['ash-light', 'rgb(166, 91, 0)'],
 				['ash-dark', 'rgb(209, 134, 22)'],

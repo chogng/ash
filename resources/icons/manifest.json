@@ -5,7 +5,7 @@
       "id": "account",
       "files": {
         "16": "16/account.svg",
-        "18": "18/account.svg"
+        "20": "20/account.svg"
       },
       "rendering": "symbolic"
     },
@@ -13,7 +13,7 @@
       "id": "add",
       "files": {
         "16": "16/add.svg",
-        "18": "18/add.svg"
+        "20": "20/add.svg"
       },
       "rendering": "symbolic"
     },
@@ -21,7 +21,7 @@
       "id": "add-small",
       "files": {
         "16": "16/add-small.svg",
-        "18": "18/add-small.svg"
+        "20": "20/add-small.svg"
       },
       "rendering": "symbolic"
     },
@@ -29,7 +29,7 @@
       "id": "align-center",
       "files": {
         "16": "16/align-center.svg",
-        "18": "18/align-center.svg"
+        "20": "20/align-center.svg"
       },
       "rendering": "symbolic"
     },
@@ -37,7 +37,7 @@
       "id": "align-justified",
       "files": {
         "16": "16/align-justified.svg",
-        "18": "18/align-justified.svg"
+        "20": "20/align-justified.svg"
       },
       "rendering": "symbolic"
     },
@@ -45,7 +45,7 @@
       "id": "align-left",
       "files": {
         "16": "16/align-left.svg",
-        "18": "18/align-left.svg"
+        "20": "20/align-left.svg"
       },
       "rendering": "symbolic"
     },
@@ -53,7 +53,7 @@
       "id": "align-right",
       "files": {
         "16": "16/align-right.svg",
-        "18": "18/align-right.svg"
+        "20": "20/align-right.svg"
       },
       "rendering": "symbolic"
     },
@@ -61,7 +61,7 @@
       "id": "appearance",
       "files": {
         "16": "16/appearance.svg",
-        "18": "18/appearance.svg"
+        "20": "20/appearance.svg"
       },
       "rendering": "symbolic"
     },
@@ -69,7 +69,7 @@
       "id": "archive",
       "files": {
         "16": "16/archive.svg",
-        "18": "18/archive.svg"
+        "20": "20/archive.svg"
       },
       "rendering": "symbolic"
     },
@@ -77,7 +77,7 @@
       "id": "arrow-down",
       "files": {
         "16": "16/arrow-down.svg",
-        "18": "18/arrow-down.svg"
+        "20": "20/arrow-down.svg"
       },
       "rendering": "symbolic"
     },
@@ -85,7 +85,7 @@
       "id": "arrow-left",
       "files": {
         "16": "16/arrow-left.svg",
-        "18": "18/arrow-left.svg"
+        "20": "20/arrow-left.svg"
       },
       "rendering": "symbolic"
     },
@@ -93,7 +93,7 @@
       "id": "arrow-right",
       "files": {
         "16": "16/arrow-right.svg",
-        "18": "18/arrow-right.svg"
+        "20": "20/arrow-right.svg"
       },
       "rendering": "symbolic"
     },
@@ -101,7 +101,7 @@
       "id": "arrow-swap",
       "files": {
         "16": "16/arrow-swap.svg",
-        "18": "18/arrow-swap.svg"
+        "20": "20/arrow-swap.svg"
       },
       "rendering": "symbolic"
     },
@@ -109,7 +109,7 @@
       "id": "arrow-up",
       "files": {
         "16": "16/arrow-up.svg",
-        "18": "18/arrow-up.svg"
+        "20": "20/arrow-up.svg"
       },
       "rendering": "symbolic"
     },
@@ -117,7 +117,7 @@
       "id": "arrow-up-right",
       "files": {
         "16": "16/arrow-up-right.svg",
-        "18": "18/arrow-up-right.svg"
+        "20": "20/arrow-up-right.svg"
       },
       "rendering": "symbolic"
     },
@@ -125,7 +125,7 @@
       "id": "artifacts",
       "files": {
         "16": "16/artifacts.svg",
-        "18": "18/artifacts.svg"
+        "20": "20/artifacts.svg"
       },
       "rendering": "symbolic"
     },
@@ -133,7 +133,7 @@
       "id": "artifacts-filled",
       "files": {
         "16": "16/artifacts-filled.svg",
-        "18": "18/artifacts-filled.svg"
+        "20": "20/artifacts-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -141,7 +141,7 @@
       "id": "ash-mark",
       "files": {
         "16": "16/ash-mark.svg",
-        "18": "18/ash-mark.svg"
+        "20": "20/ash-mark.svg"
       },
       "rendering": "symbolic"
     },
@@ -149,7 +149,7 @@
       "id": "ask",
       "files": {
         "16": "16/ask.svg",
-        "18": "18/ask.svg"
+        "20": "20/ask.svg"
       },
       "rendering": "symbolic"
     },
@@ -157,7 +157,7 @@
       "id": "ask-permission",
       "files": {
         "16": "16/ask-permission.svg",
-        "18": "18/ask-permission.svg"
+        "20": "20/ask-permission.svg"
       },
       "rendering": "symbolic"
     },
@@ -165,7 +165,7 @@
       "id": "beaker",
       "files": {
         "16": "16/beaker.svg",
-        "18": "18/beaker.svg"
+        "20": "20/beaker.svg"
       },
       "rendering": "symbolic"
     },
@@ -173,7 +173,7 @@
       "id": "bell",
       "files": {
         "16": "16/bell.svg",
-        "18": "18/bell.svg"
+        "20": "20/bell.svg"
       },
       "rendering": "symbolic"
     },
@@ -181,7 +181,7 @@
       "id": "bell-dot",
       "files": {
         "16": "16/bell-dot.svg",
-        "18": "18/bell-dot.svg"
+        "20": "20/bell-dot.svg"
       },
       "rendering": "symbolic"
     },
@@ -189,7 +189,7 @@
       "id": "bell-slash",
       "files": {
         "16": "16/bell-slash.svg",
-        "18": "18/bell-slash.svg"
+        "20": "20/bell-slash.svg"
       },
       "rendering": "symbolic"
     },
@@ -197,7 +197,7 @@
       "id": "bell-slash-dot",
       "files": {
         "16": "16/bell-slash-dot.svg",
-        "18": "18/bell-slash-dot.svg"
+        "20": "20/bell-slash-dot.svg"
       },
       "rendering": "symbolic"
     },
@@ -205,7 +205,7 @@
       "id": "bold",
       "files": {
         "16": "16/bold.svg",
-        "18": "18/bold.svg"
+        "20": "20/bold.svg"
       },
       "rendering": "symbolic"
     },
@@ -213,7 +213,7 @@
       "id": "book",
       "files": {
         "16": "16/book.svg",
-        "18": "18/book.svg"
+        "20": "20/book.svg"
       },
       "rendering": "symbolic"
     },
@@ -221,7 +221,7 @@
       "id": "books",
       "files": {
         "16": "16/books.svg",
-        "18": "18/books.svg"
+        "20": "20/books.svg"
       },
       "rendering": "symbolic"
     },
@@ -229,7 +229,7 @@
       "id": "bot",
       "files": {
         "16": "16/bot.svg",
-        "18": "18/bot.svg"
+        "20": "20/bot.svg"
       },
       "rendering": "symbolic"
     },
@@ -237,7 +237,7 @@
       "id": "bracket",
       "files": {
         "16": "16/bracket.svg",
-        "18": "18/bracket.svg"
+        "20": "20/bracket.svg"
       },
       "rendering": "symbolic"
     },
@@ -245,7 +245,7 @@
       "id": "brain",
       "files": {
         "16": "16/brain.svg",
-        "18": "18/brain.svg"
+        "20": "20/brain.svg"
       },
       "rendering": "symbolic"
     },
@@ -253,7 +253,7 @@
       "id": "briefcase",
       "files": {
         "16": "16/briefcase.svg",
-        "18": "18/briefcase.svg"
+        "20": "20/briefcase.svg"
       },
       "rendering": "symbolic"
     },
@@ -261,7 +261,7 @@
       "id": "briefcase-filled",
       "files": {
         "16": "16/briefcase-filled.svg",
-        "18": "18/briefcase-filled.svg"
+        "20": "20/briefcase-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -269,7 +269,7 @@
       "id": "browser-explore",
       "files": {
         "16": "16/browser-explore.svg",
-        "18": "18/browser-explore.svg"
+        "20": "20/browser-explore.svg"
       },
       "rendering": "symbolic"
     },
@@ -277,7 +277,7 @@
       "id": "browser-link",
       "files": {
         "16": "16/browser-link.svg",
-        "18": "18/browser-link.svg"
+        "20": "20/browser-link.svg"
       },
       "rendering": "symbolic"
     },
@@ -285,7 +285,7 @@
       "id": "bug",
       "files": {
         "16": "16/bug.svg",
-        "18": "18/bug.svg"
+        "20": "20/bug.svg"
       },
       "rendering": "symbolic"
     },
@@ -293,7 +293,7 @@
       "id": "calendar",
       "files": {
         "16": "16/calendar.svg",
-        "18": "18/calendar.svg"
+        "20": "20/calendar.svg"
       },
       "rendering": "symbolic"
     },
@@ -301,7 +301,7 @@
       "id": "case-sensitive",
       "files": {
         "16": "16/case-sensitive.svg",
-        "18": "18/case-sensitive.svg"
+        "20": "20/case-sensitive.svg"
       },
       "rendering": "symbolic"
     },
@@ -309,7 +309,7 @@
       "id": "chart",
       "files": {
         "16": "16/chart.svg",
-        "18": "18/chart.svg"
+        "20": "20/chart.svg"
       },
       "rendering": "symbolic"
     },
@@ -317,7 +317,7 @@
       "id": "chat",
       "files": {
         "16": "16/chat.svg",
-        "18": "18/chat.svg"
+        "20": "20/chat.svg"
       },
       "rendering": "symbolic"
     },
@@ -325,7 +325,7 @@
       "id": "chat-2",
       "files": {
         "16": "16/chat-2.svg",
-        "18": "18/chat-2.svg"
+        "20": "20/chat-2.svg"
       },
       "rendering": "symbolic"
     },
@@ -333,7 +333,7 @@
       "id": "chat-2-filled",
       "files": {
         "16": "16/chat-2-filled.svg",
-        "18": "18/chat-2-filled.svg"
+        "20": "20/chat-2-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -341,7 +341,7 @@
       "id": "chat-3",
       "files": {
         "16": "16/chat-3.svg",
-        "18": "18/chat-3.svg"
+        "20": "20/chat-3.svg"
       },
       "rendering": "symbolic"
     },
@@ -349,7 +349,7 @@
       "id": "chat-3-filled",
       "files": {
         "16": "16/chat-3-filled.svg",
-        "18": "18/chat-3-filled.svg"
+        "20": "20/chat-3-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -357,7 +357,7 @@
       "id": "chat-filled",
       "files": {
         "16": "16/chat-filled.svg",
-        "18": "18/chat-filled.svg"
+        "20": "20/chat-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -365,7 +365,7 @@
       "id": "chat-session",
       "files": {
         "16": "16/chat-session.svg",
-        "18": "18/chat-session.svg"
+        "20": "20/chat-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -373,7 +373,7 @@
       "id": "check",
       "files": {
         "16": "16/check.svg",
-        "18": "18/check.svg"
+        "20": "20/check.svg"
       },
       "rendering": "symbolic"
     },
@@ -381,7 +381,7 @@
       "id": "chevron-down",
       "files": {
         "16": "16/chevron-down.svg",
-        "18": "18/chevron-down.svg"
+        "20": "20/chevron-down.svg"
       },
       "rendering": "symbolic"
     },
@@ -389,7 +389,7 @@
       "id": "chevron-down-compact",
       "files": {
         "16": "16/chevron-down-compact.svg",
-        "18": "18/chevron-down-compact.svg"
+        "20": "20/chevron-down-compact.svg"
       },
       "rendering": "symbolic"
     },
@@ -397,7 +397,7 @@
       "id": "chevron-left",
       "files": {
         "16": "16/chevron-left.svg",
-        "18": "18/chevron-left.svg"
+        "20": "20/chevron-left.svg"
       },
       "rendering": "symbolic"
     },
@@ -405,7 +405,7 @@
       "id": "chevron-left-compact",
       "files": {
         "16": "16/chevron-left-compact.svg",
-        "18": "18/chevron-left-compact.svg"
+        "20": "20/chevron-left-compact.svg"
       },
       "rendering": "symbolic"
     },
@@ -413,7 +413,7 @@
       "id": "chevron-right",
       "files": {
         "16": "16/chevron-right.svg",
-        "18": "18/chevron-right.svg"
+        "20": "20/chevron-right.svg"
       },
       "rendering": "symbolic"
     },
@@ -421,7 +421,7 @@
       "id": "chevron-right-compact",
       "files": {
         "16": "16/chevron-right-compact.svg",
-        "18": "18/chevron-right-compact.svg"
+        "20": "20/chevron-right-compact.svg"
       },
       "rendering": "symbolic"
     },
@@ -429,7 +429,7 @@
       "id": "chevron-up",
       "files": {
         "16": "16/chevron-up.svg",
-        "18": "18/chevron-up.svg"
+        "20": "20/chevron-up.svg"
       },
       "rendering": "symbolic"
     },
@@ -437,7 +437,7 @@
       "id": "circle",
       "files": {
         "16": "16/circle.svg",
-        "18": "18/circle.svg"
+        "20": "20/circle.svg"
       },
       "rendering": "symbolic"
     },
@@ -445,7 +445,7 @@
       "id": "circle-filled",
       "files": {
         "16": "16/circle-filled.svg",
-        "18": "18/circle-filled.svg"
+        "20": "20/circle-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -453,7 +453,7 @@
       "id": "circle-large",
       "files": {
         "16": "16/circle-large.svg",
-        "18": "18/circle-large.svg"
+        "20": "20/circle-large.svg"
       },
       "rendering": "symbolic"
     },
@@ -461,7 +461,7 @@
       "id": "circle-large-filled",
       "files": {
         "16": "16/circle-large-filled.svg",
-        "18": "18/circle-large-filled.svg"
+        "20": "20/circle-large-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -469,7 +469,7 @@
       "id": "circle-small",
       "files": {
         "16": "16/circle-small.svg",
-        "18": "18/circle-small.svg"
+        "20": "20/circle-small.svg"
       },
       "rendering": "symbolic"
     },
@@ -477,7 +477,7 @@
       "id": "circle-small-filled",
       "files": {
         "16": "16/circle-small-filled.svg",
-        "18": "18/circle-small-filled.svg"
+        "20": "20/circle-small-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -485,7 +485,7 @@
       "id": "claude",
       "files": {
         "16": "16/claude.svg",
-        "18": "18/claude.svg"
+        "20": "20/claude.svg"
       },
       "rendering": "multicolor"
     },
@@ -493,7 +493,7 @@
       "id": "clear-all",
       "files": {
         "16": "16/clear-all.svg",
-        "18": "18/clear-all.svg"
+        "20": "20/clear-all.svg"
       },
       "rendering": "symbolic"
     },
@@ -501,7 +501,7 @@
       "id": "clockface",
       "files": {
         "16": "16/clockface.svg",
-        "18": "18/clockface.svg"
+        "20": "20/clockface.svg"
       },
       "rendering": "symbolic"
     },
@@ -509,7 +509,7 @@
       "id": "clockface-filled",
       "files": {
         "16": "16/clockface-filled.svg",
-        "18": "18/clockface-filled.svg"
+        "20": "20/clockface-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -517,7 +517,7 @@
       "id": "close",
       "files": {
         "16": "16/close.svg",
-        "18": "18/close.svg"
+        "20": "20/close.svg"
       },
       "rendering": "symbolic"
     },
@@ -525,7 +525,7 @@
       "id": "cloud",
       "files": {
         "16": "16/cloud.svg",
-        "18": "18/cloud.svg"
+        "20": "20/cloud.svg"
       },
       "rendering": "symbolic"
     },
@@ -533,7 +533,7 @@
       "id": "code",
       "files": {
         "16": "16/code.svg",
-        "18": "18/code.svg"
+        "20": "20/code.svg"
       },
       "rendering": "symbolic"
     },
@@ -541,7 +541,7 @@
       "id": "code-review",
       "files": {
         "16": "16/code-review.svg",
-        "18": "18/code-review.svg"
+        "20": "20/code-review.svg"
       },
       "rendering": "symbolic"
     },
@@ -549,7 +549,7 @@
       "id": "collab",
       "files": {
         "16": "16/collab.svg",
-        "18": "18/collab.svg"
+        "20": "20/collab.svg"
       },
       "rendering": "symbolic"
     },
@@ -557,7 +557,7 @@
       "id": "collab-filled",
       "files": {
         "16": "16/collab-filled.svg",
-        "18": "18/collab-filled.svg"
+        "20": "20/collab-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -565,7 +565,7 @@
       "id": "collapse-all",
       "files": {
         "16": "16/collapse-all.svg",
-        "18": "18/collapse-all.svg"
+        "20": "20/collapse-all.svg"
       },
       "rendering": "symbolic"
     },
@@ -573,7 +573,7 @@
       "id": "command",
       "files": {
         "16": "16/command.svg",
-        "18": "18/command.svg"
+        "20": "20/command.svg"
       },
       "rendering": "symbolic"
     },
@@ -581,7 +581,7 @@
       "id": "comment",
       "files": {
         "16": "16/comment.svg",
-        "18": "18/comment.svg"
+        "20": "20/comment.svg"
       },
       "rendering": "symbolic"
     },
@@ -589,7 +589,7 @@
       "id": "comment-discussion",
       "files": {
         "16": "16/comment-discussion.svg",
-        "18": "18/comment-discussion.svg"
+        "20": "20/comment-discussion.svg"
       },
       "rendering": "symbolic"
     },
@@ -597,7 +597,7 @@
       "id": "comment-session",
       "files": {
         "16": "16/comment-session.svg",
-        "18": "18/comment-session.svg"
+        "20": "20/comment-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -605,7 +605,7 @@
       "id": "comment-session-filled",
       "files": {
         "16": "16/comment-session-filled.svg",
-        "18": "18/comment-session-filled.svg"
+        "20": "20/comment-session-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -613,7 +613,7 @@
       "id": "community",
       "files": {
         "16": "16/community.svg",
-        "18": "18/community.svg"
+        "20": "20/community.svg"
       },
       "rendering": "symbolic"
     },
@@ -621,7 +621,7 @@
       "id": "connectors",
       "files": {
         "16": "16/connectors.svg",
-        "18": "18/connectors.svg"
+        "20": "20/connectors.svg"
       },
       "rendering": "symbolic"
     },
@@ -629,7 +629,7 @@
       "id": "copy",
       "files": {
         "16": "16/copy.svg",
-        "18": "18/copy.svg"
+        "20": "20/copy.svg"
       },
       "rendering": "symbolic"
     },
@@ -637,7 +637,7 @@
       "id": "copy-code",
       "files": {
         "16": "16/copy-code.svg",
-        "18": "18/copy-code.svg"
+        "20": "20/copy-code.svg"
       },
       "rendering": "symbolic"
     },
@@ -645,7 +645,7 @@
       "id": "cowork",
       "files": {
         "16": "16/cowork.svg",
-        "18": "18/cowork.svg"
+        "20": "20/cowork.svg"
       },
       "rendering": "symbolic"
     },
@@ -653,7 +653,7 @@
       "id": "csv",
       "files": {
         "16": "16/csv.svg",
-        "18": "18/csv.svg"
+        "20": "20/csv.svg"
       },
       "rendering": "symbolic"
     },
@@ -661,7 +661,7 @@
       "id": "csv-filled",
       "files": {
         "16": "16/csv-filled.svg",
-        "18": "18/csv-filled.svg"
+        "20": "20/csv-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -669,7 +669,7 @@
       "id": "csv-green",
       "files": {
         "16": "16/csv-green.svg",
-        "18": "18/csv-green.svg"
+        "20": "20/csv-green.svg"
       },
       "rendering": "multicolor"
     },
@@ -677,7 +677,7 @@
       "id": "csv-letter",
       "files": {
         "16": "16/csv-letter.svg",
-        "18": "18/csv-letter.svg"
+        "20": "20/csv-letter.svg"
       },
       "rendering": "symbolic"
     },
@@ -685,7 +685,7 @@
       "id": "csv-letter-filled",
       "files": {
         "16": "16/csv-letter-filled.svg",
-        "18": "18/csv-letter-filled.svg"
+        "20": "20/csv-letter-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -693,7 +693,7 @@
       "id": "cursor",
       "files": {
         "16": "16/cursor.svg",
-        "18": "18/cursor.svg"
+        "20": "20/cursor.svg"
       },
       "rendering": "symbolic"
     },
@@ -701,7 +701,7 @@
       "id": "cursor-2",
       "files": {
         "16": "16/cursor-2.svg",
-        "18": "18/cursor-2.svg"
+        "20": "20/cursor-2.svg"
       },
       "rendering": "symbolic"
     },
@@ -709,7 +709,7 @@
       "id": "cursor-filled",
       "files": {
         "16": "16/cursor-filled.svg",
-        "18": "18/cursor-filled.svg"
+        "20": "20/cursor-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -717,7 +717,7 @@
       "id": "dashboard",
       "files": {
         "16": "16/dashboard.svg",
-        "18": "18/dashboard.svg"
+        "20": "20/dashboard.svg"
       },
       "rendering": "symbolic"
     },
@@ -725,7 +725,7 @@
       "id": "data",
       "files": {
         "16": "16/data.svg",
-        "18": "18/data.svg"
+        "20": "20/data.svg"
       },
       "rendering": "symbolic"
     },
@@ -733,7 +733,7 @@
       "id": "database",
       "files": {
         "16": "16/database.svg",
-        "18": "18/database.svg"
+        "20": "20/database.svg"
       },
       "rendering": "symbolic"
     },
@@ -741,7 +741,7 @@
       "id": "database-flat",
       "files": {
         "16": "16/database-flat.svg",
-        "18": "18/database-flat.svg"
+        "20": "20/database-flat.svg"
       },
       "rendering": "symbolic"
     },
@@ -749,7 +749,7 @@
       "id": "debug",
       "files": {
         "16": "16/debug.svg",
-        "18": "18/debug.svg"
+        "20": "20/debug.svg"
       },
       "rendering": "symbolic"
     },
@@ -757,7 +757,7 @@
       "id": "debug-alt",
       "files": {
         "16": "16/debug-alt.svg",
-        "18": "18/debug-alt.svg"
+        "20": "20/debug-alt.svg"
       },
       "rendering": "symbolic"
     },
@@ -765,7 +765,7 @@
       "id": "debug-disconnect",
       "files": {
         "16": "16/debug-disconnect.svg",
-        "18": "18/debug-disconnect.svg"
+        "20": "20/debug-disconnect.svg"
       },
       "rendering": "symbolic"
     },
@@ -773,7 +773,7 @@
       "id": "debug-pause",
       "files": {
         "16": "16/debug-pause.svg",
-        "18": "18/debug-pause.svg"
+        "20": "20/debug-pause.svg"
       },
       "rendering": "symbolic"
     },
@@ -781,7 +781,7 @@
       "id": "debug-start",
       "files": {
         "16": "16/debug-start.svg",
-        "18": "18/debug-start.svg"
+        "20": "20/debug-start.svg"
       },
       "rendering": "symbolic"
     },
@@ -789,7 +789,7 @@
       "id": "deepseek",
       "files": {
         "16": "16/deepseek.svg",
-        "18": "18/deepseek.svg"
+        "20": "20/deepseek.svg"
       },
       "rendering": "multicolor"
     },
@@ -797,7 +797,7 @@
       "id": "design",
       "files": {
         "16": "16/design.svg",
-        "18": "18/design.svg"
+        "20": "20/design.svg"
       },
       "rendering": "symbolic"
     },
@@ -805,7 +805,7 @@
       "id": "desktop",
       "files": {
         "16": "16/desktop.svg",
-        "18": "18/desktop.svg"
+        "20": "20/desktop.svg"
       },
       "rendering": "symbolic"
     },
@@ -813,7 +813,7 @@
       "id": "device-mobile",
       "files": {
         "16": "16/device-mobile.svg",
-        "18": "18/device-mobile.svg"
+        "20": "20/device-mobile.svg"
       },
       "rendering": "symbolic"
     },
@@ -821,7 +821,7 @@
       "id": "diagnostics",
       "files": {
         "16": "16/diagnostics.svg",
-        "18": "18/diagnostics.svg"
+        "20": "20/diagnostics.svg"
       },
       "rendering": "symbolic"
     },
@@ -829,7 +829,7 @@
       "id": "diff-added",
       "files": {
         "16": "16/diff-added.svg",
-        "18": "18/diff-added.svg"
+        "20": "20/diff-added.svg"
       },
       "rendering": "symbolic"
     },
@@ -837,7 +837,7 @@
       "id": "diff-changes",
       "files": {
         "16": "16/diff-changes.svg",
-        "18": "18/diff-changes.svg"
+        "20": "20/diff-changes.svg"
       },
       "rendering": "symbolic"
     },
@@ -845,7 +845,7 @@
       "id": "diff-line-add",
       "files": {
         "16": "16/diff-line-add.svg",
-        "18": "18/diff-line-add.svg"
+        "20": "20/diff-line-add.svg"
       },
       "rendering": "symbolic"
     },
@@ -853,7 +853,7 @@
       "id": "diff-line-delete",
       "files": {
         "16": "16/diff-line-delete.svg",
-        "18": "18/diff-line-delete.svg"
+        "20": "20/diff-line-delete.svg"
       },
       "rendering": "symbolic"
     },
@@ -861,7 +861,7 @@
       "id": "diff-multiple-1",
       "files": {
         "16": "16/diff-multiple-1.svg",
-        "18": "18/diff-multiple-1.svg"
+        "20": "20/diff-multiple-1.svg"
       },
       "rendering": "symbolic"
     },
@@ -869,7 +869,7 @@
       "id": "diff-multiple-2",
       "files": {
         "16": "16/diff-multiple-2.svg",
-        "18": "18/diff-multiple-2.svg"
+        "20": "20/diff-multiple-2.svg"
       },
       "rendering": "symbolic"
     },
@@ -877,7 +877,7 @@
       "id": "discard",
       "files": {
         "16": "16/discard.svg",
-        "18": "18/discard.svg"
+        "20": "20/discard.svg"
       },
       "rendering": "symbolic"
     },
@@ -885,7 +885,7 @@
       "id": "discard-alt",
       "files": {
         "16": "16/discard-alt.svg",
-        "18": "18/discard-alt.svg"
+        "20": "20/discard-alt.svg"
       },
       "rendering": "symbolic"
     },
@@ -893,7 +893,7 @@
       "id": "docs",
       "files": {
         "16": "16/docs.svg",
-        "18": "18/docs.svg"
+        "20": "20/docs.svg"
       },
       "rendering": "symbolic"
     },
@@ -901,7 +901,7 @@
       "id": "docx",
       "files": {
         "16": "16/docx.svg",
-        "18": "18/docx.svg"
+        "20": "20/docx.svg"
       },
       "rendering": "symbolic"
     },
@@ -909,7 +909,7 @@
       "id": "docx-blue",
       "files": {
         "16": "16/docx-blue.svg",
-        "18": "18/docx-blue.svg"
+        "20": "20/docx-blue.svg"
       },
       "rendering": "multicolor"
     },
@@ -917,7 +917,7 @@
       "id": "docx-filled",
       "files": {
         "16": "16/docx-filled.svg",
-        "18": "18/docx-filled.svg"
+        "20": "20/docx-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -925,7 +925,7 @@
       "id": "download",
       "files": {
         "16": "16/download.svg",
-        "18": "18/download.svg"
+        "20": "20/download.svg"
       },
       "rendering": "symbolic"
     },
@@ -933,7 +933,7 @@
       "id": "download-box",
       "files": {
         "16": "16/download-box.svg",
-        "18": "18/download-box.svg"
+        "20": "20/download-box.svg"
       },
       "rendering": "symbolic"
     },
@@ -941,7 +941,7 @@
       "id": "download-file",
       "files": {
         "16": "16/download-file.svg",
-        "18": "18/download-file.svg"
+        "20": "20/download-file.svg"
       },
       "rendering": "symbolic"
     },
@@ -949,7 +949,7 @@
       "id": "download-tray",
       "files": {
         "16": "16/download-tray.svg",
-        "18": "18/download-tray.svg"
+        "20": "20/download-tray.svg"
       },
       "rendering": "symbolic"
     },
@@ -957,7 +957,7 @@
       "id": "dropdown",
       "files": {
         "16": "16/dropdown.svg",
-        "18": "18/dropdown.svg"
+        "20": "20/dropdown.svg"
       },
       "rendering": "symbolic"
     },
@@ -965,7 +965,7 @@
       "id": "edit",
       "files": {
         "16": "16/edit.svg",
-        "18": "18/edit.svg"
+        "20": "20/edit.svg"
       },
       "rendering": "symbolic"
     },
@@ -973,7 +973,7 @@
       "id": "edit-line",
       "files": {
         "16": "16/edit-line.svg",
-        "18": "18/edit-line.svg"
+        "20": "20/edit-line.svg"
       },
       "rendering": "symbolic"
     },
@@ -981,7 +981,7 @@
       "id": "edit-squiggle",
       "files": {
         "16": "16/edit-squiggle.svg",
-        "18": "18/edit-squiggle.svg"
+        "20": "20/edit-squiggle.svg"
       },
       "rendering": "symbolic"
     },
@@ -989,7 +989,7 @@
       "id": "edit-write",
       "files": {
         "16": "16/edit-write.svg",
-        "18": "18/edit-write.svg"
+        "20": "20/edit-write.svg"
       },
       "rendering": "symbolic"
     },
@@ -997,7 +997,7 @@
       "id": "ellipsis",
       "files": {
         "16": "16/ellipsis.svg",
-        "18": "18/ellipsis.svg"
+        "20": "20/ellipsis.svg"
       },
       "rendering": "symbolic"
     },
@@ -1005,7 +1005,7 @@
       "id": "enter",
       "files": {
         "16": "16/enter.svg",
-        "18": "18/enter.svg"
+        "20": "20/enter.svg"
       },
       "rendering": "symbolic"
     },
@@ -1013,7 +1013,7 @@
       "id": "eraser",
       "files": {
         "16": "16/eraser.svg",
-        "18": "18/eraser.svg"
+        "20": "20/eraser.svg"
       },
       "rendering": "symbolic"
     },
@@ -1021,7 +1021,7 @@
       "id": "error",
       "files": {
         "16": "16/error.svg",
-        "18": "18/error.svg"
+        "20": "20/error.svg"
       },
       "rendering": "symbolic"
     },
@@ -1029,7 +1029,7 @@
       "id": "error-filled",
       "files": {
         "16": "16/error-filled.svg",
-        "18": "18/error-filled.svg"
+        "20": "20/error-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1037,7 +1037,7 @@
       "id": "error-small",
       "files": {
         "16": "16/error-small.svg",
-        "18": "18/error-small.svg"
+        "20": "20/error-small.svg"
       },
       "rendering": "symbolic"
     },
@@ -1045,7 +1045,7 @@
       "id": "export",
       "files": {
         "16": "16/export.svg",
-        "18": "18/export.svg"
+        "20": "20/export.svg"
       },
       "rendering": "symbolic"
     },
@@ -1053,7 +1053,7 @@
       "id": "export-tray",
       "files": {
         "16": "16/export-tray.svg",
-        "18": "18/export-tray.svg"
+        "20": "20/export-tray.svg"
       },
       "rendering": "symbolic"
     },
@@ -1061,7 +1061,7 @@
       "id": "extensions",
       "files": {
         "16": "16/extensions.svg",
-        "18": "18/extensions.svg"
+        "20": "20/extensions.svg"
       },
       "rendering": "symbolic"
     },
@@ -1069,7 +1069,7 @@
       "id": "eye",
       "files": {
         "16": "16/eye.svg",
-        "18": "18/eye.svg"
+        "20": "20/eye.svg"
       },
       "rendering": "symbolic"
     },
@@ -1077,7 +1077,7 @@
       "id": "eye-filled",
       "files": {
         "16": "16/eye-filled.svg",
-        "18": "18/eye-filled.svg"
+        "20": "20/eye-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1085,7 +1085,7 @@
       "id": "file",
       "files": {
         "16": "16/file.svg",
-        "18": "18/file.svg"
+        "20": "20/file.svg"
       },
       "rendering": "symbolic"
     },
@@ -1093,7 +1093,7 @@
       "id": "file-code",
       "files": {
         "16": "16/file-code.svg",
-        "18": "18/file-code.svg"
+        "20": "20/file-code.svg"
       },
       "rendering": "symbolic"
     },
@@ -1101,7 +1101,7 @@
       "id": "file-downloaded",
       "files": {
         "16": "16/file-downloaded.svg",
-        "18": "18/file-downloaded.svg"
+        "20": "20/file-downloaded.svg"
       },
       "rendering": "symbolic"
     },
@@ -1109,7 +1109,7 @@
       "id": "file-text",
       "files": {
         "16": "16/file-text.svg",
-        "18": "18/file-text.svg"
+        "20": "20/file-text.svg"
       },
       "rendering": "symbolic"
     },
@@ -1117,7 +1117,7 @@
       "id": "files",
       "files": {
         "16": "16/files.svg",
-        "18": "18/files.svg"
+        "20": "20/files.svg"
       },
       "rendering": "symbolic"
     },
@@ -1125,7 +1125,7 @@
       "id": "filter",
       "files": {
         "16": "16/filter.svg",
-        "18": "18/filter.svg"
+        "20": "20/filter.svg"
       },
       "rendering": "symbolic"
     },
@@ -1133,7 +1133,7 @@
       "id": "find-next",
       "files": {
         "16": "16/find-next.svg",
-        "18": "18/find-next.svg"
+        "20": "20/find-next.svg"
       },
       "rendering": "symbolic"
     },
@@ -1141,7 +1141,7 @@
       "id": "find-previous",
       "files": {
         "16": "16/find-previous.svg",
-        "18": "18/find-previous.svg"
+        "20": "20/find-previous.svg"
       },
       "rendering": "symbolic"
     },
@@ -1149,7 +1149,7 @@
       "id": "fold",
       "files": {
         "16": "16/fold.svg",
-        "18": "18/fold.svg"
+        "20": "20/fold.svg"
       },
       "rendering": "symbolic"
     },
@@ -1157,7 +1157,7 @@
       "id": "folder",
       "files": {
         "16": "16/folder.svg",
-        "18": "18/folder.svg"
+        "20": "20/folder.svg"
       },
       "rendering": "symbolic"
     },
@@ -1165,7 +1165,7 @@
       "id": "folder-downloaded",
       "files": {
         "16": "16/folder-downloaded.svg",
-        "18": "18/folder-downloaded.svg"
+        "20": "20/folder-downloaded.svg"
       },
       "rendering": "symbolic"
     },
@@ -1173,7 +1173,7 @@
       "id": "folder-opened",
       "files": {
         "16": "16/folder-opened.svg",
-        "18": "18/folder-opened.svg"
+        "20": "20/folder-opened.svg"
       },
       "rendering": "symbolic"
     },
@@ -1181,7 +1181,7 @@
       "id": "folders",
       "files": {
         "16": "16/folders.svg",
-        "18": "18/folders.svg"
+        "20": "20/folders.svg"
       },
       "rendering": "symbolic"
     },
@@ -1189,7 +1189,7 @@
       "id": "follow",
       "files": {
         "16": "16/follow.svg",
-        "18": "18/follow.svg"
+        "20": "20/follow.svg"
       },
       "rendering": "symbolic"
     },
@@ -1197,7 +1197,7 @@
       "id": "font",
       "files": {
         "16": "16/font.svg",
-        "18": "18/font.svg"
+        "20": "20/font.svg"
       },
       "rendering": "symbolic"
     },
@@ -1205,7 +1205,7 @@
       "id": "fork",
       "files": {
         "16": "16/fork.svg",
-        "18": "18/fork.svg"
+        "20": "20/fork.svg"
       },
       "rendering": "symbolic"
     },
@@ -1213,7 +1213,7 @@
       "id": "frame",
       "files": {
         "16": "16/frame.svg",
-        "18": "18/frame.svg"
+        "20": "20/frame.svg"
       },
       "rendering": "symbolic"
     },
@@ -1221,7 +1221,7 @@
       "id": "gear",
       "files": {
         "16": "16/gear.svg",
-        "18": "18/gear.svg"
+        "20": "20/gear.svg"
       },
       "rendering": "symbolic"
     },
@@ -1229,7 +1229,7 @@
       "id": "gemini",
       "files": {
         "16": "16/gemini.svg",
-        "18": "18/gemini.svg"
+        "20": "20/gemini.svg"
       },
       "rendering": "multicolor"
     },
@@ -1237,7 +1237,7 @@
       "id": "git",
       "files": {
         "16": "16/git.svg",
-        "18": "18/git.svg"
+        "20": "20/git.svg"
       },
       "rendering": "symbolic"
     },
@@ -1245,7 +1245,7 @@
       "id": "git-branch",
       "files": {
         "16": "16/git-branch.svg",
-        "18": "18/git-branch.svg"
+        "20": "20/git-branch.svg"
       },
       "rendering": "symbolic"
     },
@@ -1253,7 +1253,7 @@
       "id": "git-branch-changes",
       "files": {
         "16": "16/git-branch-changes.svg",
-        "18": "18/git-branch-changes.svg"
+        "20": "20/git-branch-changes.svg"
       },
       "rendering": "symbolic"
     },
@@ -1261,7 +1261,7 @@
       "id": "git-commit",
       "files": {
         "16": "16/git-commit.svg",
-        "18": "18/git-commit.svg"
+        "20": "20/git-commit.svg"
       },
       "rendering": "symbolic"
     },
@@ -1269,7 +1269,7 @@
       "id": "git-compare",
       "files": {
         "16": "16/git-compare.svg",
-        "18": "18/git-compare.svg"
+        "20": "20/git-compare.svg"
       },
       "rendering": "symbolic"
     },
@@ -1277,7 +1277,7 @@
       "id": "git-pull-request",
       "files": {
         "16": "16/git-pull-request.svg",
-        "18": "18/git-pull-request.svg"
+        "20": "20/git-pull-request.svg"
       },
       "rendering": "symbolic"
     },
@@ -1285,7 +1285,7 @@
       "id": "git-pull-request-closed",
       "files": {
         "16": "16/git-pull-request-closed.svg",
-        "18": "18/git-pull-request-closed.svg"
+        "20": "20/git-pull-request-closed.svg"
       },
       "rendering": "symbolic"
     },
@@ -1293,7 +1293,7 @@
       "id": "git-pull-request-comment",
       "files": {
         "16": "16/git-pull-request-comment.svg",
-        "18": "18/git-pull-request-comment.svg"
+        "20": "20/git-pull-request-comment.svg"
       },
       "rendering": "symbolic"
     },
@@ -1301,7 +1301,7 @@
       "id": "git-pull-request-done",
       "files": {
         "16": "16/git-pull-request-done.svg",
-        "18": "18/git-pull-request-done.svg"
+        "20": "20/git-pull-request-done.svg"
       },
       "rendering": "symbolic"
     },
@@ -1309,7 +1309,7 @@
       "id": "git-pull-request-draft",
       "files": {
         "16": "16/git-pull-request-draft.svg",
-        "18": "18/git-pull-request-draft.svg"
+        "20": "20/git-pull-request-draft.svg"
       },
       "rendering": "symbolic"
     },
@@ -1317,7 +1317,7 @@
       "id": "git-pull-request-error",
       "files": {
         "16": "16/git-pull-request-error.svg",
-        "18": "18/git-pull-request-error.svg"
+        "20": "20/git-pull-request-error.svg"
       },
       "rendering": "symbolic"
     },
@@ -1325,7 +1325,7 @@
       "id": "github",
       "files": {
         "16": "16/github.svg",
-        "18": "18/github.svg"
+        "20": "20/github.svg"
       },
       "rendering": "symbolic"
     },
@@ -1333,7 +1333,7 @@
       "id": "github-alt",
       "files": {
         "16": "16/github-alt.svg",
-        "18": "18/github-alt.svg"
+        "20": "20/github-alt.svg"
       },
       "rendering": "symbolic"
     },
@@ -1341,7 +1341,7 @@
       "id": "global",
       "files": {
         "16": "16/global.svg",
-        "18": "18/global.svg"
+        "20": "20/global.svg"
       },
       "rendering": "symbolic"
     },
@@ -1349,7 +1349,7 @@
       "id": "go-to-file",
       "files": {
         "16": "16/go-to-file.svg",
-        "18": "18/go-to-file.svg"
+        "20": "20/go-to-file.svg"
       },
       "rendering": "symbolic"
     },
@@ -1357,7 +1357,7 @@
       "id": "grok",
       "files": {
         "16": "16/grok.svg",
-        "18": "18/grok.svg"
+        "20": "20/grok.svg"
       },
       "rendering": "symbolic"
     },
@@ -1365,7 +1365,7 @@
       "id": "hand",
       "files": {
         "16": "16/hand.svg",
-        "18": "18/hand.svg"
+        "20": "20/hand.svg"
       },
       "rendering": "symbolic"
     },
@@ -1373,7 +1373,7 @@
       "id": "heading-1",
       "files": {
         "16": "16/heading-1.svg",
-        "18": "18/heading-1.svg"
+        "20": "20/heading-1.svg"
       },
       "rendering": "symbolic"
     },
@@ -1381,7 +1381,7 @@
       "id": "heading-2",
       "files": {
         "16": "16/heading-2.svg",
-        "18": "18/heading-2.svg"
+        "20": "20/heading-2.svg"
       },
       "rendering": "symbolic"
     },
@@ -1389,7 +1389,7 @@
       "id": "heading-3",
       "files": {
         "16": "16/heading-3.svg",
-        "18": "18/heading-3.svg"
+        "20": "20/heading-3.svg"
       },
       "rendering": "symbolic"
     },
@@ -1397,7 +1397,7 @@
       "id": "history",
       "files": {
         "16": "16/history.svg",
-        "18": "18/history.svg"
+        "20": "20/history.svg"
       },
       "rendering": "symbolic"
     },
@@ -1405,7 +1405,7 @@
       "id": "home",
       "files": {
         "16": "16/home.svg",
-        "18": "18/home.svg"
+        "20": "20/home.svg"
       },
       "rendering": "symbolic"
     },
@@ -1413,7 +1413,7 @@
       "id": "home-filled",
       "files": {
         "16": "16/home-filled.svg",
-        "18": "18/home-filled.svg"
+        "20": "20/home-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1421,7 +1421,7 @@
       "id": "hook",
       "files": {
         "16": "16/hook.svg",
-        "18": "18/hook.svg"
+        "20": "20/hook.svg"
       },
       "rendering": "symbolic"
     },
@@ -1429,7 +1429,7 @@
       "id": "human-review",
       "files": {
         "16": "16/human-review.svg",
-        "18": "18/human-review.svg"
+        "20": "20/human-review.svg"
       },
       "rendering": "symbolic"
     },
@@ -1437,7 +1437,7 @@
       "id": "image",
       "files": {
         "16": "16/image.svg",
-        "18": "18/image.svg"
+        "20": "20/image.svg"
       },
       "rendering": "symbolic"
     },
@@ -1445,7 +1445,7 @@
       "id": "image-filled",
       "files": {
         "16": "16/image-filled.svg",
-        "18": "18/image-filled.svg"
+        "20": "20/image-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1453,7 +1453,7 @@
       "id": "image-simple",
       "files": {
         "16": "16/image-simple.svg",
-        "18": "18/image-simple.svg"
+        "20": "20/image-simple.svg"
       },
       "rendering": "symbolic"
     },
@@ -1461,7 +1461,7 @@
       "id": "images",
       "files": {
         "16": "16/images.svg",
-        "18": "18/images.svg"
+        "20": "20/images.svg"
       },
       "rendering": "symbolic"
     },
@@ -1469,7 +1469,7 @@
       "id": "in-progress",
       "files": {
         "16": "16/in-progress.svg",
-        "18": "18/in-progress.svg"
+        "20": "20/in-progress.svg"
       },
       "rendering": "symbolic"
     },
@@ -1477,7 +1477,7 @@
       "id": "in-review",
       "files": {
         "16": "16/in-review.svg",
-        "18": "18/in-review.svg"
+        "20": "20/in-review.svg"
       },
       "rendering": "symbolic"
     },
@@ -1485,7 +1485,7 @@
       "id": "inbox",
       "files": {
         "16": "16/inbox.svg",
-        "18": "18/inbox.svg"
+        "20": "20/inbox.svg"
       },
       "rendering": "symbolic"
     },
@@ -1493,7 +1493,7 @@
       "id": "info",
       "files": {
         "16": "16/info.svg",
-        "18": "18/info.svg"
+        "20": "20/info.svg"
       },
       "rendering": "symbolic"
     },
@@ -1501,7 +1501,7 @@
       "id": "info-filled",
       "files": {
         "16": "16/info-filled.svg",
-        "18": "18/info-filled.svg"
+        "20": "20/info-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1509,7 +1509,7 @@
       "id": "inspect",
       "files": {
         "16": "16/inspect.svg",
-        "18": "18/inspect.svg"
+        "20": "20/inspect.svg"
       },
       "rendering": "symbolic"
     },
@@ -1517,7 +1517,7 @@
       "id": "issue-draft",
       "files": {
         "16": "16/issue-draft.svg",
-        "18": "18/issue-draft.svg"
+        "20": "20/issue-draft.svg"
       },
       "rendering": "symbolic"
     },
@@ -1525,7 +1525,7 @@
       "id": "issue-reopened",
       "files": {
         "16": "16/issue-reopened.svg",
-        "18": "18/issue-reopened.svg"
+        "20": "20/issue-reopened.svg"
       },
       "rendering": "symbolic"
     },
@@ -1533,7 +1533,7 @@
       "id": "issues",
       "files": {
         "16": "16/issues.svg",
-        "18": "18/issues.svg"
+        "20": "20/issues.svg"
       },
       "rendering": "symbolic"
     },
@@ -1541,7 +1541,7 @@
       "id": "italic",
       "files": {
         "16": "16/italic.svg",
-        "18": "18/italic.svg"
+        "20": "20/italic.svg"
       },
       "rendering": "symbolic"
     },
@@ -1549,7 +1549,7 @@
       "id": "italics",
       "files": {
         "16": "16/italics.svg",
-        "18": "18/italics.svg"
+        "20": "20/italics.svg"
       },
       "rendering": "symbolic"
     },
@@ -1557,7 +1557,7 @@
       "id": "kanban",
       "files": {
         "16": "16/kanban.svg",
-        "18": "18/kanban.svg"
+        "20": "20/kanban.svg"
       },
       "rendering": "symbolic"
     },
@@ -1565,7 +1565,7 @@
       "id": "kanban-filled",
       "files": {
         "16": "16/kanban-filled.svg",
-        "18": "18/kanban-filled.svg"
+        "20": "20/kanban-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1573,7 +1573,7 @@
       "id": "kebab-vertical",
       "files": {
         "16": "16/kebab-vertical.svg",
-        "18": "18/kebab-vertical.svg"
+        "20": "20/kebab-vertical.svg"
       },
       "rendering": "symbolic"
     },
@@ -1581,7 +1581,7 @@
       "id": "keyboard-tab",
       "files": {
         "16": "16/keyboard-tab.svg",
-        "18": "18/keyboard-tab.svg"
+        "20": "20/keyboard-tab.svg"
       },
       "rendering": "symbolic"
     },
@@ -1589,7 +1589,7 @@
       "id": "language-server",
       "files": {
         "16": "16/language-server.svg",
-        "18": "18/language-server.svg"
+        "20": "20/language-server.svg"
       },
       "rendering": "symbolic"
     },
@@ -1597,7 +1597,7 @@
       "id": "layers",
       "files": {
         "16": "16/layers.svg",
-        "18": "18/layers.svg"
+        "20": "20/layers.svg"
       },
       "rendering": "symbolic"
     },
@@ -1605,7 +1605,7 @@
       "id": "layout",
       "files": {
         "16": "16/layout.svg",
-        "18": "18/layout.svg"
+        "20": "20/layout.svg"
       },
       "rendering": "symbolic"
     },
@@ -1613,7 +1613,7 @@
       "id": "layout-grid",
       "files": {
         "16": "16/layout-grid.svg",
-        "18": "18/layout-grid.svg"
+        "20": "20/layout-grid.svg"
       },
       "rendering": "symbolic"
     },
@@ -1621,7 +1621,7 @@
       "id": "layout-panel",
       "files": {
         "16": "16/layout-panel.svg",
-        "18": "18/layout-panel.svg"
+        "20": "20/layout-panel.svg"
       },
       "rendering": "symbolic"
     },
@@ -1629,7 +1629,7 @@
       "id": "layout-panel-off",
       "files": {
         "16": "16/layout-panel-off.svg",
-        "18": "18/layout-panel-off.svg"
+        "20": "20/layout-panel-off.svg"
       },
       "rendering": "multicolor"
     },
@@ -1637,7 +1637,7 @@
       "id": "layout-sidebar-left",
       "files": {
         "16": "16/layout-sidebar-left.svg",
-        "18": "18/layout-sidebar-left.svg"
+        "20": "20/layout-sidebar-left.svg"
       },
       "rendering": "symbolic"
     },
@@ -1645,7 +1645,7 @@
       "id": "layout-sidebar-left-dock",
       "files": {
         "16": "16/layout-sidebar-left-dock.svg",
-        "18": "18/layout-sidebar-left-dock.svg"
+        "20": "20/layout-sidebar-left-dock.svg"
       },
       "rendering": "symbolic"
     },
@@ -1653,7 +1653,7 @@
       "id": "layout-sidebar-left-off",
       "files": {
         "16": "16/layout-sidebar-left-off.svg",
-        "18": "18/layout-sidebar-left-off.svg"
+        "20": "20/layout-sidebar-left-off.svg"
       },
       "rendering": "multicolor"
     },
@@ -1661,7 +1661,7 @@
       "id": "layout-sidebar-left-off-session",
       "files": {
         "16": "16/layout-sidebar-left-off-session.svg",
-        "18": "18/layout-sidebar-left-off-session.svg"
+        "20": "20/layout-sidebar-left-off-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -1669,7 +1669,7 @@
       "id": "layout-sidebar-left-session",
       "files": {
         "16": "16/layout-sidebar-left-session.svg",
-        "18": "18/layout-sidebar-left-session.svg"
+        "20": "20/layout-sidebar-left-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -1677,7 +1677,7 @@
       "id": "layout-sidebar-right",
       "files": {
         "16": "16/layout-sidebar-right.svg",
-        "18": "18/layout-sidebar-right.svg"
+        "20": "20/layout-sidebar-right.svg"
       },
       "rendering": "symbolic"
     },
@@ -1685,7 +1685,7 @@
       "id": "layout-sidebar-right-off",
       "files": {
         "16": "16/layout-sidebar-right-off.svg",
-        "18": "18/layout-sidebar-right-off.svg"
+        "20": "20/layout-sidebar-right-off.svg"
       },
       "rendering": "multicolor"
     },
@@ -1693,7 +1693,7 @@
       "id": "layout-sidebar-right-off-session",
       "files": {
         "16": "16/layout-sidebar-right-off-session.svg",
-        "18": "18/layout-sidebar-right-off-session.svg"
+        "20": "20/layout-sidebar-right-off-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -1701,7 +1701,7 @@
       "id": "layout-sidebar-right-session",
       "files": {
         "16": "16/layout-sidebar-right-session.svg",
-        "18": "18/layout-sidebar-right-session.svg"
+        "20": "20/layout-sidebar-right-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -1709,7 +1709,7 @@
       "id": "legend",
       "files": {
         "16": "16/legend.svg",
-        "18": "18/legend.svg"
+        "20": "20/legend.svg"
       },
       "rendering": "symbolic"
     },
@@ -1717,7 +1717,7 @@
       "id": "letter-b",
       "files": {
         "16": "16/letter-b.svg",
-        "18": "18/letter-b.svg"
+        "20": "20/letter-b.svg"
       },
       "rendering": "symbolic"
     },
@@ -1725,7 +1725,7 @@
       "id": "letter-h",
       "files": {
         "16": "16/letter-h.svg",
-        "18": "18/letter-h.svg"
+        "20": "20/letter-h.svg"
       },
       "rendering": "symbolic"
     },
@@ -1733,7 +1733,7 @@
       "id": "letter-t",
       "files": {
         "16": "16/letter-t.svg",
-        "18": "18/letter-t.svg"
+        "20": "20/letter-t.svg"
       },
       "rendering": "symbolic"
     },
@@ -1741,7 +1741,7 @@
       "id": "library",
       "files": {
         "16": "16/library.svg",
-        "18": "18/library.svg"
+        "20": "20/library.svg"
       },
       "rendering": "symbolic"
     },
@@ -1749,7 +1749,7 @@
       "id": "library-filled",
       "files": {
         "16": "16/library-filled.svg",
-        "18": "18/library-filled.svg"
+        "20": "20/library-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1757,7 +1757,7 @@
       "id": "lightning",
       "files": {
         "16": "16/lightning.svg",
-        "18": "18/lightning.svg"
+        "20": "20/lightning.svg"
       },
       "rendering": "symbolic"
     },
@@ -1765,7 +1765,7 @@
       "id": "lightning-filled",
       "files": {
         "16": "16/lightning-filled.svg",
-        "18": "18/lightning-filled.svg"
+        "20": "20/lightning-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1773,7 +1773,7 @@
       "id": "linear",
       "files": {
         "16": "16/linear.svg",
-        "18": "18/linear.svg"
+        "20": "20/linear.svg"
       },
       "rendering": "symbolic"
     },
@@ -1781,7 +1781,7 @@
       "id": "link",
       "files": {
         "16": "16/link.svg",
-        "18": "18/link.svg"
+        "20": "20/link.svg"
       },
       "rendering": "symbolic"
     },
@@ -1789,7 +1789,7 @@
       "id": "link-external",
       "files": {
         "16": "16/link-external.svg",
-        "18": "18/link-external.svg"
+        "20": "20/link-external.svg"
       },
       "rendering": "symbolic"
     },
@@ -1797,7 +1797,7 @@
       "id": "list-filter",
       "files": {
         "16": "16/list-filter.svg",
-        "18": "18/list-filter.svg"
+        "20": "20/list-filter.svg"
       },
       "rendering": "symbolic"
     },
@@ -1805,7 +1805,7 @@
       "id": "list-ordered",
       "files": {
         "16": "16/list-ordered.svg",
-        "18": "18/list-ordered.svg"
+        "20": "20/list-ordered.svg"
       },
       "rendering": "symbolic"
     },
@@ -1813,7 +1813,7 @@
       "id": "list-unordered",
       "files": {
         "16": "16/list-unordered.svg",
-        "18": "18/list-unordered.svg"
+        "20": "20/list-unordered.svg"
       },
       "rendering": "symbolic"
     },
@@ -1821,7 +1821,7 @@
       "id": "local",
       "files": {
         "16": "16/local.svg",
-        "18": "18/local.svg"
+        "20": "20/local.svg"
       },
       "rendering": "symbolic"
     },
@@ -1829,7 +1829,7 @@
       "id": "lock",
       "files": {
         "16": "16/lock.svg",
-        "18": "18/lock.svg"
+        "20": "20/lock.svg"
       },
       "rendering": "symbolic"
     },
@@ -1837,7 +1837,7 @@
       "id": "map",
       "files": {
         "16": "16/map.svg",
-        "18": "18/map.svg"
+        "20": "20/map.svg"
       },
       "rendering": "symbolic"
     },
@@ -1845,7 +1845,7 @@
       "id": "map-filled",
       "files": {
         "16": "16/map-filled.svg",
-        "18": "18/map-filled.svg"
+        "20": "20/map-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1853,7 +1853,7 @@
       "id": "map-vertical",
       "files": {
         "16": "16/map-vertical.svg",
-        "18": "18/map-vertical.svg"
+        "20": "20/map-vertical.svg"
       },
       "rendering": "symbolic"
     },
@@ -1861,7 +1861,7 @@
       "id": "map-vertical-filled",
       "files": {
         "16": "16/map-vertical-filled.svg",
-        "18": "18/map-vertical-filled.svg"
+        "20": "20/map-vertical-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1869,7 +1869,7 @@
       "id": "markdown",
       "files": {
         "16": "16/markdown.svg",
-        "18": "18/markdown.svg"
+        "20": "20/markdown.svg"
       },
       "rendering": "symbolic"
     },
@@ -1877,7 +1877,7 @@
       "id": "markdown-filled",
       "files": {
         "16": "16/markdown-filled.svg",
-        "18": "18/markdown-filled.svg"
+        "20": "20/markdown-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1885,7 +1885,7 @@
       "id": "maximize",
       "files": {
         "16": "16/maximize.svg",
-        "18": "18/maximize.svg"
+        "20": "20/maximize.svg"
       },
       "rendering": "symbolic"
     },
@@ -1893,7 +1893,7 @@
       "id": "menu",
       "files": {
         "16": "16/menu.svg",
-        "18": "18/menu.svg"
+        "20": "20/menu.svg"
       },
       "rendering": "symbolic"
     },
@@ -1901,7 +1901,7 @@
       "id": "menu-submenu",
       "files": {
         "16": "16/menu-submenu.svg",
-        "18": "18/menu-submenu.svg"
+        "20": "20/menu-submenu.svg"
       },
       "rendering": "symbolic"
     },
@@ -1909,7 +1909,7 @@
       "id": "mic",
       "files": {
         "16": "16/mic.svg",
-        "18": "18/mic.svg"
+        "20": "20/mic.svg"
       },
       "rendering": "symbolic"
     },
@@ -1917,7 +1917,7 @@
       "id": "mic-filled",
       "files": {
         "16": "16/mic-filled.svg",
-        "18": "18/mic-filled.svg"
+        "20": "20/mic-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1925,7 +1925,7 @@
       "id": "minimize",
       "files": {
         "16": "16/minimize.svg",
-        "18": "18/minimize.svg"
+        "20": "20/minimize.svg"
       },
       "rendering": "symbolic"
     },
@@ -1933,7 +1933,7 @@
       "id": "model",
       "files": {
         "16": "16/model.svg",
-        "18": "18/model.svg"
+        "20": "20/model.svg"
       },
       "rendering": "symbolic"
     },
@@ -1941,7 +1941,7 @@
       "id": "model-filled",
       "files": {
         "16": "16/model-filled.svg",
-        "18": "18/model-filled.svg"
+        "20": "20/model-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -1949,7 +1949,7 @@
       "id": "mosaic",
       "files": {
         "16": "16/mosaic.svg",
-        "18": "18/mosaic.svg"
+        "20": "20/mosaic.svg"
       },
       "rendering": "symbolic"
     },
@@ -1957,7 +1957,7 @@
       "id": "motion",
       "files": {
         "16": "16/motion.svg",
-        "18": "18/motion.svg"
+        "20": "20/motion.svg"
       },
       "rendering": "symbolic"
     },
@@ -1965,7 +1965,7 @@
       "id": "mute",
       "files": {
         "16": "16/mute.svg",
-        "18": "18/mute.svg"
+        "20": "20/mute.svg"
       },
       "rendering": "symbolic"
     },
@@ -1973,7 +1973,7 @@
       "id": "new-file",
       "files": {
         "16": "16/new-file.svg",
-        "18": "18/new-file.svg"
+        "20": "20/new-file.svg"
       },
       "rendering": "symbolic"
     },
@@ -1981,7 +1981,7 @@
       "id": "new-folder",
       "files": {
         "16": "16/new-folder.svg",
-        "18": "18/new-folder.svg"
+        "20": "20/new-folder.svg"
       },
       "rendering": "symbolic"
     },
@@ -1989,7 +1989,7 @@
       "id": "new-session",
       "files": {
         "16": "16/new-session.svg",
-        "18": "18/new-session.svg"
+        "20": "20/new-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -1997,7 +1997,7 @@
       "id": "new-session-filled",
       "files": {
         "16": "16/new-session-filled.svg",
-        "18": "18/new-session-filled.svg"
+        "20": "20/new-session-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2005,7 +2005,7 @@
       "id": "note",
       "files": {
         "16": "16/note.svg",
-        "18": "18/note.svg"
+        "20": "20/note.svg"
       },
       "rendering": "symbolic"
     },
@@ -2013,7 +2013,7 @@
       "id": "open-in-product",
       "files": {
         "16": "16/open-in-product.svg",
-        "18": "18/open-in-product.svg"
+        "20": "20/open-in-product.svg"
       },
       "rendering": "symbolic"
     },
@@ -2021,7 +2021,7 @@
       "id": "open-in-window",
       "files": {
         "16": "16/open-in-window.svg",
-        "18": "18/open-in-window.svg"
+        "20": "20/open-in-window.svg"
       },
       "rendering": "symbolic"
     },
@@ -2029,7 +2029,7 @@
       "id": "open-preview",
       "files": {
         "16": "16/open-preview.svg",
-        "18": "18/open-preview.svg"
+        "20": "20/open-preview.svg"
       },
       "rendering": "symbolic"
     },
@@ -2037,7 +2037,7 @@
       "id": "openai",
       "files": {
         "16": "16/openai.svg",
-        "18": "18/openai.svg"
+        "20": "20/openai.svg"
       },
       "rendering": "symbolic"
     },
@@ -2045,7 +2045,7 @@
       "id": "origin",
       "files": {
         "16": "16/origin.svg",
-        "18": "18/origin.svg"
+        "20": "20/origin.svg"
       },
       "rendering": "symbolic"
     },
@@ -2053,7 +2053,7 @@
       "id": "paintbrush",
       "files": {
         "16": "16/paintbrush.svg",
-        "18": "18/paintbrush.svg"
+        "20": "20/paintbrush.svg"
       },
       "rendering": "symbolic"
     },
@@ -2061,7 +2061,7 @@
       "id": "paperclip",
       "files": {
         "16": "16/paperclip.svg",
-        "18": "18/paperclip.svg"
+        "20": "20/paperclip.svg"
       },
       "rendering": "symbolic"
     },
@@ -2069,7 +2069,7 @@
       "id": "parameters",
       "files": {
         "16": "16/parameters.svg",
-        "18": "18/parameters.svg"
+        "20": "20/parameters.svg"
       },
       "rendering": "symbolic"
     },
@@ -2077,7 +2077,7 @@
       "id": "pass",
       "files": {
         "16": "16/pass.svg",
-        "18": "18/pass.svg"
+        "20": "20/pass.svg"
       },
       "rendering": "symbolic"
     },
@@ -2085,7 +2085,7 @@
       "id": "pass-filled",
       "files": {
         "16": "16/pass-filled.svg",
-        "18": "18/pass-filled.svg"
+        "20": "20/pass-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2093,7 +2093,7 @@
       "id": "paste",
       "files": {
         "16": "16/paste.svg",
-        "18": "18/paste.svg"
+        "20": "20/paste.svg"
       },
       "rendering": "symbolic"
     },
@@ -2101,7 +2101,7 @@
       "id": "pause",
       "files": {
         "16": "16/pause.svg",
-        "18": "18/pause.svg"
+        "20": "20/pause.svg"
       },
       "rendering": "symbolic"
     },
@@ -2109,7 +2109,7 @@
       "id": "pdf",
       "files": {
         "16": "16/pdf.svg",
-        "18": "18/pdf.svg"
+        "20": "20/pdf.svg"
       },
       "rendering": "symbolic"
     },
@@ -2117,7 +2117,7 @@
       "id": "pdf-filled",
       "files": {
         "16": "16/pdf-filled.svg",
-        "18": "18/pdf-filled.svg"
+        "20": "20/pdf-filled.svg"
       },
       "rendering": "multicolor"
     },
@@ -2125,7 +2125,7 @@
       "id": "pdf-red",
       "files": {
         "16": "16/pdf-red.svg",
-        "18": "18/pdf-red.svg"
+        "20": "20/pdf-red.svg"
       },
       "rendering": "multicolor"
     },
@@ -2133,7 +2133,7 @@
       "id": "pen",
       "files": {
         "16": "16/pen.svg",
-        "18": "18/pen.svg"
+        "20": "20/pen.svg"
       },
       "rendering": "symbolic"
     },
@@ -2141,7 +2141,7 @@
       "id": "personalization",
       "files": {
         "16": "16/personalization.svg",
-        "18": "18/personalization.svg"
+        "20": "20/personalization.svg"
       },
       "rendering": "symbolic"
     },
@@ -2149,7 +2149,7 @@
       "id": "pin",
       "files": {
         "16": "16/pin.svg",
-        "18": "18/pin.svg"
+        "20": "20/pin.svg"
       },
       "rendering": "symbolic"
     },
@@ -2157,7 +2157,7 @@
       "id": "pin-filled",
       "files": {
         "16": "16/pin-filled.svg",
-        "18": "18/pin-filled.svg"
+        "20": "20/pin-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2165,7 +2165,7 @@
       "id": "pinned",
       "files": {
         "16": "16/pinned.svg",
-        "18": "18/pinned.svg"
+        "20": "20/pinned.svg"
       },
       "rendering": "symbolic"
     },
@@ -2173,7 +2173,7 @@
       "id": "plan",
       "files": {
         "16": "16/plan.svg",
-        "18": "18/plan.svg"
+        "20": "20/plan.svg"
       },
       "rendering": "symbolic"
     },
@@ -2181,7 +2181,7 @@
       "id": "play",
       "files": {
         "16": "16/play.svg",
-        "18": "18/play.svg"
+        "20": "20/play.svg"
       },
       "rendering": "symbolic"
     },
@@ -2189,7 +2189,7 @@
       "id": "plug",
       "files": {
         "16": "16/plug.svg",
-        "18": "18/plug.svg"
+        "20": "20/plug.svg"
       },
       "rendering": "symbolic"
     },
@@ -2197,7 +2197,7 @@
       "id": "plugin",
       "files": {
         "16": "16/plugin.svg",
-        "18": "18/plugin.svg"
+        "20": "20/plugin.svg"
       },
       "rendering": "symbolic"
     },
@@ -2205,7 +2205,7 @@
       "id": "preserve-case",
       "files": {
         "16": "16/preserve-case.svg",
-        "18": "18/preserve-case.svg"
+        "20": "20/preserve-case.svg"
       },
       "rendering": "symbolic"
     },
@@ -2213,7 +2213,7 @@
       "id": "preview",
       "files": {
         "16": "16/preview.svg",
-        "18": "18/preview.svg"
+        "20": "20/preview.svg"
       },
       "rendering": "symbolic"
     },
@@ -2221,7 +2221,7 @@
       "id": "primitive-square",
       "files": {
         "16": "16/primitive-square.svg",
-        "18": "18/primitive-square.svg"
+        "20": "20/primitive-square.svg"
       },
       "rendering": "symbolic"
     },
@@ -2229,7 +2229,7 @@
       "id": "primitive-square-filled",
       "files": {
         "16": "16/primitive-square-filled.svg",
-        "18": "18/primitive-square-filled.svg"
+        "20": "20/primitive-square-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2237,7 +2237,7 @@
       "id": "progress",
       "files": {
         "16": "16/progress.svg",
-        "18": "18/progress.svg"
+        "20": "20/progress.svg"
       },
       "rendering": "symbolic"
     },
@@ -2245,7 +2245,7 @@
       "id": "prohibit",
       "files": {
         "16": "16/prohibit.svg",
-        "18": "18/prohibit.svg"
+        "20": "20/prohibit.svg"
       },
       "rendering": "symbolic"
     },
@@ -2253,7 +2253,7 @@
       "id": "projects",
       "files": {
         "16": "16/projects.svg",
-        "18": "18/projects.svg"
+        "20": "20/projects.svg"
       },
       "rendering": "symbolic"
     },
@@ -2261,7 +2261,7 @@
       "id": "projects-filled",
       "files": {
         "16": "16/projects-filled.svg",
-        "18": "18/projects-filled.svg"
+        "20": "20/projects-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2269,7 +2269,7 @@
       "id": "question",
       "files": {
         "16": "16/question.svg",
-        "18": "18/question.svg"
+        "20": "20/question.svg"
       },
       "rendering": "symbolic"
     },
@@ -2277,7 +2277,7 @@
       "id": "quote",
       "files": {
         "16": "16/quote.svg",
-        "18": "18/quote.svg"
+        "20": "20/quote.svg"
       },
       "rendering": "symbolic"
     },
@@ -2285,7 +2285,7 @@
       "id": "quotes",
       "files": {
         "16": "16/quotes.svg",
-        "18": "18/quotes.svg"
+        "20": "20/quotes.svg"
       },
       "rendering": "symbolic"
     },
@@ -2293,7 +2293,7 @@
       "id": "rail-session",
       "files": {
         "16": "16/rail-session.svg",
-        "18": "18/rail-session.svg"
+        "20": "20/rail-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -2301,7 +2301,7 @@
       "id": "record-keys",
       "files": {
         "16": "16/record-keys.svg",
-        "18": "18/record-keys.svg"
+        "20": "20/record-keys.svg"
       },
       "rendering": "symbolic"
     },
@@ -2309,7 +2309,7 @@
       "id": "redo",
       "files": {
         "16": "16/redo.svg",
-        "18": "18/redo.svg"
+        "20": "20/redo.svg"
       },
       "rendering": "symbolic"
     },
@@ -2317,7 +2317,7 @@
       "id": "refresh",
       "files": {
         "16": "16/refresh.svg",
-        "18": "18/refresh.svg"
+        "20": "20/refresh.svg"
       },
       "rendering": "symbolic"
     },
@@ -2325,7 +2325,7 @@
       "id": "regex",
       "files": {
         "16": "16/regex.svg",
-        "18": "18/regex.svg"
+        "20": "20/regex.svg"
       },
       "rendering": "symbolic"
     },
@@ -2333,7 +2333,7 @@
       "id": "remote",
       "files": {
         "16": "16/remote.svg",
-        "18": "18/remote.svg"
+        "20": "20/remote.svg"
       },
       "rendering": "symbolic"
     },
@@ -2341,7 +2341,7 @@
       "id": "remove",
       "files": {
         "16": "16/remove.svg",
-        "18": "18/remove.svg"
+        "20": "20/remove.svg"
       },
       "rendering": "symbolic"
     },
@@ -2349,7 +2349,7 @@
       "id": "remove-small",
       "files": {
         "16": "16/remove-small.svg",
-        "18": "18/remove-small.svg"
+        "20": "20/remove-small.svg"
       },
       "rendering": "symbolic"
     },
@@ -2357,7 +2357,7 @@
       "id": "replace-match",
       "files": {
         "16": "16/replace-match.svg",
-        "18": "18/replace-match.svg"
+        "20": "20/replace-match.svg"
       },
       "rendering": "symbolic"
     },
@@ -2365,7 +2365,7 @@
       "id": "replace-matches",
       "files": {
         "16": "16/replace-matches.svg",
-        "18": "18/replace-matches.svg"
+        "20": "20/replace-matches.svg"
       },
       "rendering": "symbolic"
     },
@@ -2373,7 +2373,7 @@
       "id": "repo-fetch",
       "files": {
         "16": "16/repo-fetch.svg",
-        "18": "18/repo-fetch.svg"
+        "20": "20/repo-fetch.svg"
       },
       "rendering": "symbolic"
     },
@@ -2381,7 +2381,7 @@
       "id": "repo-pull",
       "files": {
         "16": "16/repo-pull.svg",
-        "18": "18/repo-pull.svg"
+        "20": "20/repo-pull.svg"
       },
       "rendering": "symbolic"
     },
@@ -2389,7 +2389,7 @@
       "id": "repo-push",
       "files": {
         "16": "16/repo-push.svg",
-        "18": "18/repo-push.svg"
+        "20": "20/repo-push.svg"
       },
       "rendering": "symbolic"
     },
@@ -2397,7 +2397,7 @@
       "id": "right-panel-show",
       "files": {
         "16": "16/right-panel-show.svg",
-        "18": "18/right-panel-show.svg"
+        "20": "20/right-panel-show.svg"
       },
       "rendering": "symbolic"
     },
@@ -2405,7 +2405,7 @@
       "id": "rocket",
       "files": {
         "16": "16/rocket.svg",
-        "18": "18/rocket.svg"
+        "20": "20/rocket.svg"
       },
       "rendering": "symbolic"
     },
@@ -2413,7 +2413,7 @@
       "id": "rss",
       "files": {
         "16": "16/rss.svg",
-        "18": "18/rss.svg"
+        "20": "20/rss.svg"
       },
       "rendering": "symbolic"
     },
@@ -2421,7 +2421,7 @@
       "id": "sandbox",
       "files": {
         "16": "16/sandbox.svg",
-        "18": "18/sandbox.svg"
+        "20": "20/sandbox.svg"
       },
       "rendering": "symbolic"
     },
@@ -2429,7 +2429,7 @@
       "id": "save",
       "files": {
         "16": "16/save.svg",
-        "18": "18/save.svg"
+        "20": "20/save.svg"
       },
       "rendering": "symbolic"
     },
@@ -2437,7 +2437,7 @@
       "id": "screen-full",
       "files": {
         "16": "16/screen-full.svg",
-        "18": "18/screen-full.svg"
+        "20": "20/screen-full.svg"
       },
       "rendering": "symbolic"
     },
@@ -2445,7 +2445,7 @@
       "id": "screen-normal",
       "files": {
         "16": "16/screen-normal.svg",
-        "18": "18/screen-normal.svg"
+        "20": "20/screen-normal.svg"
       },
       "rendering": "symbolic"
     },
@@ -2453,7 +2453,7 @@
       "id": "search",
       "files": {
         "16": "16/search.svg",
-        "18": "18/search.svg"
+        "20": "20/search.svg"
       },
       "rendering": "symbolic"
     },
@@ -2461,7 +2461,7 @@
       "id": "search-selection",
       "files": {
         "16": "16/search-selection.svg",
-        "18": "18/search-selection.svg"
+        "20": "20/search-selection.svg"
       },
       "rendering": "symbolic"
     },
@@ -2469,7 +2469,7 @@
       "id": "settings",
       "files": {
         "16": "16/settings.svg",
-        "18": "18/settings.svg"
+        "20": "20/settings.svg"
       },
       "rendering": "symbolic"
     },
@@ -2477,7 +2477,7 @@
       "id": "shape",
       "files": {
         "16": "16/shape.svg",
-        "18": "18/shape.svg"
+        "20": "20/shape.svg"
       },
       "rendering": "symbolic"
     },
@@ -2485,7 +2485,7 @@
       "id": "share",
       "files": {
         "16": "16/share.svg",
-        "18": "18/share.svg"
+        "20": "20/share.svg"
       },
       "rendering": "symbolic"
     },
@@ -2493,7 +2493,7 @@
       "id": "sheets",
       "files": {
         "16": "16/sheets.svg",
-        "18": "18/sheets.svg"
+        "20": "20/sheets.svg"
       },
       "rendering": "symbolic"
     },
@@ -2501,7 +2501,7 @@
       "id": "sign-out",
       "files": {
         "16": "16/sign-out.svg",
-        "18": "18/sign-out.svg"
+        "20": "20/sign-out.svg"
       },
       "rendering": "symbolic"
     },
@@ -2509,7 +2509,7 @@
       "id": "skill",
       "files": {
         "16": "16/skill.svg",
-        "18": "18/skill.svg"
+        "20": "20/skill.svg"
       },
       "rendering": "symbolic"
     },
@@ -2517,7 +2517,7 @@
       "id": "slides",
       "files": {
         "16": "16/slides.svg",
-        "18": "18/slides.svg"
+        "20": "20/slides.svg"
       },
       "rendering": "symbolic"
     },
@@ -2525,7 +2525,7 @@
       "id": "snapshot",
       "files": {
         "16": "16/snapshot.svg",
-        "18": "18/snapshot.svg"
+        "20": "20/snapshot.svg"
       },
       "rendering": "symbolic"
     },
@@ -2533,7 +2533,7 @@
       "id": "sort",
       "files": {
         "16": "16/sort.svg",
-        "18": "18/sort.svg"
+        "20": "20/sort.svg"
       },
       "rendering": "symbolic"
     },
@@ -2541,7 +2541,7 @@
       "id": "sort-precedence",
       "files": {
         "16": "16/sort-precedence.svg",
-        "18": "18/sort-precedence.svg"
+        "20": "20/sort-precedence.svg"
       },
       "rendering": "symbolic"
     },
@@ -2549,7 +2549,7 @@
       "id": "source-control",
       "files": {
         "16": "16/source-control.svg",
-        "18": "18/source-control.svg"
+        "20": "20/source-control.svg"
       },
       "rendering": "symbolic"
     },
@@ -2557,7 +2557,7 @@
       "id": "sparkle",
       "files": {
         "16": "16/sparkle.svg",
-        "18": "18/sparkle.svg"
+        "20": "20/sparkle.svg"
       },
       "rendering": "symbolic"
     },
@@ -2565,7 +2565,7 @@
       "id": "sparkle-filled",
       "files": {
         "16": "16/sparkle-filled.svg",
-        "18": "18/sparkle-filled.svg"
+        "20": "20/sparkle-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2573,7 +2573,7 @@
       "id": "split-horizontal",
       "files": {
         "16": "16/split-horizontal.svg",
-        "18": "18/split-horizontal.svg"
+        "20": "20/split-horizontal.svg"
       },
       "rendering": "symbolic"
     },
@@ -2581,7 +2581,7 @@
       "id": "split-page",
       "files": {
         "16": "16/split-page.svg",
-        "18": "18/split-page.svg"
+        "20": "20/split-page.svg"
       },
       "rendering": "symbolic"
     },
@@ -2589,7 +2589,7 @@
       "id": "split-vertical",
       "files": {
         "16": "16/split-vertical.svg",
-        "18": "18/split-vertical.svg"
+        "20": "20/split-vertical.svg"
       },
       "rendering": "symbolic"
     },
@@ -2597,7 +2597,7 @@
       "id": "square",
       "files": {
         "16": "16/square.svg",
-        "18": "18/square.svg"
+        "20": "20/square.svg"
       },
       "rendering": "symbolic"
     },
@@ -2605,7 +2605,7 @@
       "id": "star",
       "files": {
         "16": "16/star.svg",
-        "18": "18/star.svg"
+        "20": "20/star.svg"
       },
       "rendering": "symbolic"
     },
@@ -2613,7 +2613,7 @@
       "id": "star-filled",
       "files": {
         "16": "16/star-filled.svg",
-        "18": "18/star-filled.svg"
+        "20": "20/star-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2621,7 +2621,7 @@
       "id": "stop-circle",
       "files": {
         "16": "16/stop-circle.svg",
-        "18": "18/stop-circle.svg"
+        "20": "20/stop-circle.svg"
       },
       "rendering": "symbolic"
     },
@@ -2629,7 +2629,7 @@
       "id": "straw",
       "files": {
         "16": "16/straw.svg",
-        "18": "18/straw.svg"
+        "20": "20/straw.svg"
       },
       "rendering": "symbolic"
     },
@@ -2637,7 +2637,7 @@
       "id": "strikethrough",
       "files": {
         "16": "16/strikethrough.svg",
-        "18": "18/strikethrough.svg"
+        "20": "20/strikethrough.svg"
       },
       "rendering": "symbolic"
     },
@@ -2645,7 +2645,7 @@
       "id": "summary",
       "files": {
         "16": "16/summary.svg",
-        "18": "18/summary.svg"
+        "20": "20/summary.svg"
       },
       "rendering": "symbolic"
     },
@@ -2653,7 +2653,7 @@
       "id": "swarm",
       "files": {
         "16": "16/swarm.svg",
-        "18": "18/swarm.svg"
+        "20": "20/swarm.svg"
       },
       "rendering": "symbolic"
     },
@@ -2661,7 +2661,7 @@
       "id": "symbol-color",
       "files": {
         "16": "16/symbol-color.svg",
-        "18": "18/symbol-color.svg"
+        "20": "20/symbol-color.svg"
       },
       "rendering": "symbolic"
     },
@@ -2669,7 +2669,7 @@
       "id": "symbol-color-filled",
       "files": {
         "16": "16/symbol-color-filled.svg",
-        "18": "18/symbol-color-filled.svg"
+        "20": "20/symbol-color-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2677,7 +2677,7 @@
       "id": "symbol-method",
       "files": {
         "16": "16/symbol-method.svg",
-        "18": "18/symbol-method.svg"
+        "20": "20/symbol-method.svg"
       },
       "rendering": "symbolic"
     },
@@ -2685,7 +2685,7 @@
       "id": "symbol-property",
       "files": {
         "16": "16/symbol-property.svg",
-        "18": "18/symbol-property.svg"
+        "20": "20/symbol-property.svg"
       },
       "rendering": "symbolic"
     },
@@ -2693,7 +2693,7 @@
       "id": "sync",
       "files": {
         "16": "16/sync.svg",
-        "18": "18/sync.svg"
+        "20": "20/sync.svg"
       },
       "rendering": "symbolic"
     },
@@ -2701,7 +2701,7 @@
       "id": "tag",
       "files": {
         "16": "16/tag.svg",
-        "18": "18/tag.svg"
+        "20": "20/tag.svg"
       },
       "rendering": "symbolic"
     },
@@ -2709,7 +2709,7 @@
       "id": "target",
       "files": {
         "16": "16/target.svg",
-        "18": "18/target.svg"
+        "20": "20/target.svg"
       },
       "rendering": "symbolic"
     },
@@ -2717,7 +2717,7 @@
       "id": "telescope",
       "files": {
         "16": "16/telescope.svg",
-        "18": "18/telescope.svg"
+        "20": "20/telescope.svg"
       },
       "rendering": "symbolic"
     },
@@ -2725,7 +2725,7 @@
       "id": "terminal",
       "files": {
         "16": "16/terminal.svg",
-        "18": "18/terminal.svg"
+        "20": "20/terminal.svg"
       },
       "rendering": "symbolic"
     },
@@ -2733,7 +2733,7 @@
       "id": "terminal-cmd",
       "files": {
         "16": "16/terminal-cmd.svg",
-        "18": "18/terminal-cmd.svg"
+        "20": "20/terminal-cmd.svg"
       },
       "rendering": "symbolic"
     },
@@ -2741,7 +2741,7 @@
       "id": "terminal-git-bash",
       "files": {
         "16": "16/terminal-git-bash.svg",
-        "18": "18/terminal-git-bash.svg"
+        "20": "20/terminal-git-bash.svg"
       },
       "rendering": "symbolic"
     },
@@ -2749,7 +2749,7 @@
       "id": "terminal-powershell",
       "files": {
         "16": "16/terminal-powershell.svg",
-        "18": "18/terminal-powershell.svg"
+        "20": "20/terminal-powershell.svg"
       },
       "rendering": "symbolic"
     },
@@ -2757,7 +2757,7 @@
       "id": "terminal-session",
       "files": {
         "16": "16/terminal-session.svg",
-        "18": "18/terminal-session.svg"
+        "20": "20/terminal-session.svg"
       },
       "rendering": "symbolic"
     },
@@ -2765,7 +2765,7 @@
       "id": "terminal-ubuntu",
       "files": {
         "16": "16/terminal-ubuntu.svg",
-        "18": "18/terminal-ubuntu.svg"
+        "20": "20/terminal-ubuntu.svg"
       },
       "rendering": "symbolic"
     },
@@ -2773,7 +2773,7 @@
       "id": "text",
       "files": {
         "16": "16/text.svg",
-        "18": "18/text.svg"
+        "20": "20/text.svg"
       },
       "rendering": "symbolic"
     },
@@ -2781,7 +2781,7 @@
       "id": "thumbsdown",
       "files": {
         "16": "16/thumbsdown.svg",
-        "18": "18/thumbsdown.svg"
+        "20": "20/thumbsdown.svg"
       },
       "rendering": "symbolic"
     },
@@ -2789,7 +2789,7 @@
       "id": "thumbsdown-filled",
       "files": {
         "16": "16/thumbsdown-filled.svg",
-        "18": "18/thumbsdown-filled.svg"
+        "20": "20/thumbsdown-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2797,7 +2797,7 @@
       "id": "thumbsup",
       "files": {
         "16": "16/thumbsup.svg",
-        "18": "18/thumbsup.svg"
+        "20": "20/thumbsup.svg"
       },
       "rendering": "symbolic"
     },
@@ -2805,7 +2805,7 @@
       "id": "thumbsup-filled",
       "files": {
         "16": "16/thumbsup-filled.svg",
-        "18": "18/thumbsup-filled.svg"
+        "20": "20/thumbsup-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2813,7 +2813,7 @@
       "id": "translate",
       "files": {
         "16": "16/translate.svg",
-        "18": "18/translate.svg"
+        "20": "20/translate.svg"
       },
       "rendering": "symbolic"
     },
@@ -2821,7 +2821,7 @@
       "id": "trash",
       "files": {
         "16": "16/trash.svg",
-        "18": "18/trash.svg"
+        "20": "20/trash.svg"
       },
       "rendering": "symbolic"
     },
@@ -2829,7 +2829,7 @@
       "id": "trash-flat",
       "files": {
         "16": "16/trash-flat.svg",
-        "18": "18/trash-flat.svg"
+        "20": "20/trash-flat.svg"
       },
       "rendering": "symbolic"
     },
@@ -2837,7 +2837,7 @@
       "id": "txt-letter",
       "files": {
         "16": "16/txt-letter.svg",
-        "18": "18/txt-letter.svg"
+        "20": "20/txt-letter.svg"
       },
       "rendering": "symbolic"
     },
@@ -2845,7 +2845,7 @@
       "id": "txt-letter-filled",
       "files": {
         "16": "16/txt-letter-filled.svg",
-        "18": "18/txt-letter-filled.svg"
+        "20": "20/txt-letter-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2853,7 +2853,7 @@
       "id": "typography",
       "files": {
         "16": "16/typography.svg",
-        "18": "18/typography.svg"
+        "20": "20/typography.svg"
       },
       "rendering": "symbolic"
     },
@@ -2861,7 +2861,7 @@
       "id": "underline",
       "files": {
         "16": "16/underline.svg",
-        "18": "18/underline.svg"
+        "20": "20/underline.svg"
       },
       "rendering": "symbolic"
     },
@@ -2869,7 +2869,7 @@
       "id": "unfold",
       "files": {
         "16": "16/unfold.svg",
-        "18": "18/unfold.svg"
+        "20": "20/unfold.svg"
       },
       "rendering": "symbolic"
     },
@@ -2877,7 +2877,7 @@
       "id": "unlimited",
       "files": {
         "16": "16/unlimited.svg",
-        "18": "18/unlimited.svg"
+        "20": "20/unlimited.svg"
       },
       "rendering": "symbolic"
     },
@@ -2885,7 +2885,7 @@
       "id": "unmute",
       "files": {
         "16": "16/unmute.svg",
-        "18": "18/unmute.svg"
+        "20": "20/unmute.svg"
       },
       "rendering": "symbolic"
     },
@@ -2893,7 +2893,7 @@
       "id": "unpin",
       "files": {
         "16": "16/unpin.svg",
-        "18": "18/unpin.svg"
+        "20": "20/unpin.svg"
       },
       "rendering": "symbolic"
     },
@@ -2901,7 +2901,7 @@
       "id": "verified",
       "files": {
         "16": "16/verified.svg",
-        "18": "18/verified.svg"
+        "20": "20/verified.svg"
       },
       "rendering": "symbolic"
     },
@@ -2909,7 +2909,7 @@
       "id": "verified-filled",
       "files": {
         "16": "16/verified-filled.svg",
-        "18": "18/verified-filled.svg"
+        "20": "20/verified-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2917,7 +2917,7 @@
       "id": "voice-mode",
       "files": {
         "16": "16/voice-mode.svg",
-        "18": "18/voice-mode.svg"
+        "20": "20/voice-mode.svg"
       },
       "rendering": "symbolic"
     },
@@ -2925,7 +2925,7 @@
       "id": "warning",
       "files": {
         "16": "16/warning.svg",
-        "18": "18/warning.svg"
+        "20": "20/warning.svg"
       },
       "rendering": "symbolic"
     },
@@ -2933,7 +2933,7 @@
       "id": "warning-filled",
       "files": {
         "16": "16/warning-filled.svg",
-        "18": "18/warning-filled.svg"
+        "20": "20/warning-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2941,7 +2941,7 @@
       "id": "website",
       "files": {
         "16": "16/website.svg",
-        "18": "18/website.svg"
+        "20": "20/website.svg"
       },
       "rendering": "symbolic"
     },
@@ -2949,7 +2949,7 @@
       "id": "whiteboard",
       "files": {
         "16": "16/whiteboard.svg",
-        "18": "18/whiteboard.svg"
+        "20": "20/whiteboard.svg"
       },
       "rendering": "symbolic"
     },
@@ -2957,7 +2957,7 @@
       "id": "whitespace",
       "files": {
         "16": "16/whitespace.svg",
-        "18": "18/whitespace.svg"
+        "20": "20/whitespace.svg"
       },
       "rendering": "symbolic"
     },
@@ -2965,7 +2965,7 @@
       "id": "whitespace-filled",
       "files": {
         "16": "16/whitespace-filled.svg",
-        "18": "18/whitespace-filled.svg"
+        "20": "20/whitespace-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -2973,7 +2973,7 @@
       "id": "whole-word",
       "files": {
         "16": "16/whole-word.svg",
-        "18": "18/whole-word.svg"
+        "20": "20/whole-word.svg"
       },
       "rendering": "symbolic"
     },
@@ -2981,7 +2981,7 @@
       "id": "workspace-trusted",
       "files": {
         "16": "16/workspace-trusted.svg",
-        "18": "18/workspace-trusted.svg"
+        "20": "20/workspace-trusted.svg"
       },
       "rendering": "symbolic"
     },
@@ -2989,7 +2989,7 @@
       "id": "workspace-unknown",
       "files": {
         "16": "16/workspace-unknown.svg",
-        "18": "18/workspace-unknown.svg"
+        "20": "20/workspace-unknown.svg"
       },
       "rendering": "symbolic"
     },
@@ -2997,7 +2997,7 @@
       "id": "workspace-untrusted",
       "files": {
         "16": "16/workspace-untrusted.svg",
-        "18": "18/workspace-untrusted.svg"
+        "20": "20/workspace-untrusted.svg"
       },
       "rendering": "symbolic"
     },
@@ -3005,7 +3005,7 @@
       "id": "worktree",
       "files": {
         "16": "16/worktree.svg",
-        "18": "18/worktree.svg"
+        "20": "20/worktree.svg"
       },
       "rendering": "symbolic"
     },
@@ -3013,7 +3013,7 @@
       "id": "write",
       "files": {
         "16": "16/write.svg",
-        "18": "18/write.svg"
+        "20": "20/write.svg"
       },
       "rendering": "symbolic"
     },
@@ -3021,7 +3021,7 @@
       "id": "xls-green",
       "files": {
         "16": "16/xls-green.svg",
-        "18": "18/xls-green.svg"
+        "20": "20/xls-green.svg"
       },
       "rendering": "multicolor"
     },
@@ -3029,7 +3029,7 @@
       "id": "xls-letter",
       "files": {
         "16": "16/xls-letter.svg",
-        "18": "18/xls-letter.svg"
+        "20": "20/xls-letter.svg"
       },
       "rendering": "symbolic"
     },
@@ -3037,7 +3037,7 @@
       "id": "xls-letter-filled",
       "files": {
         "16": "16/xls-letter-filled.svg",
-        "18": "18/xls-letter-filled.svg"
+        "20": "20/xls-letter-filled.svg"
       },
       "rendering": "symbolic"
     },
@@ -3045,7 +3045,7 @@
       "id": "zoom-in",
       "files": {
         "16": "16/zoom-in.svg",
-        "18": "18/zoom-in.svg"
+        "20": "20/zoom-in.svg"
       },
       "rendering": "symbolic"
     },
@@ -3053,7 +3053,7 @@
       "id": "zoom-out",
       "files": {
         "16": "16/zoom-out.svg",
-        "18": "18/zoom-out.svg"
+        "20": "20/zoom-out.svg"
       },
       "rendering": "symbolic"
     }

@@ -25,15 +25,15 @@ from build_font import SVG_NS, build as build_static, read_manifest
 
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 DEFINITIONS = {"defs", "mask", "clipPath"}
-BASE_SIZE = 18
+BASE_SIZE = 20
 # The variable sidebar masters and per-icon stroke overrides use a 16-unit em.
 DESIGN_UNITS = 16
 
 
 def design_stroke_width(profile, size):
-    # A font scales its entire em square. Compensate before expanding the
-    # stroke so its visible width stays constant in CSS pixels.
-    width = profile["strokeWidth"]
+    # Convert the optical size’s CSS stroke to the variable masters’ em.
+    optical = profile.get("opticalSizes", {}).get(str(size), {})
+    width = optical.get("strokeWidth", profile["strokeWidth"])
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError("Sessions stroke width must be a finite positive number")
     return width * DESIGN_UNITS / size
@@ -63,7 +63,7 @@ def prepare_svg(path, profile, size=None):
     if native_path:
         root = ET.Element(f"{{{SVG_NS}}}svg", {"viewBox": f"0 0 {size} {size}", "fill": "none"})
         ET.SubElement(root, f"{{{SVG_NS}}}path", {"d": native_path, "stroke": "#000",
-            "stroke-width": str(profile["strokeWidth"]), "stroke-linecap": "round", "stroke-linejoin": "round"})
+            "stroke-width": str(width * size / DESIGN_UNITS), "stroke-linecap": "round", "stroke-linejoin": "round"})
         changed["strokes"] = 1
         return ET.tostring(root, encoding="unicode"), changed
     index = 0
@@ -144,8 +144,9 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
     colors = set(color_glyphs)
     for key, optical in profile.get("opticalSizes", {}).items():
         size = int(key)
-        if size <= 0 or size == BASE_SIZE or key != str(size) or "strokeWidth" in optical:
+        if size <= 0 or size == BASE_SIZE or key != str(size):
             raise ValueError(f"Invalid Sessions optical size: {key}")
+        design_stroke_width(profile, size)
         aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
         fills = set(optical.get("filledPaths", {}))

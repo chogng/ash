@@ -58,9 +58,9 @@ suite('Sessions list toolbar', () => {
 				await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
 				const icon = create.locator('[data-ash-icon-id="add"]');
 				await expect(icon).toBeVisible();
-				await expect(icon).toHaveCSS('font-size', '16px');
+				await expect(icon).toHaveCSS('font-size', '20px');
 				const projectIcon = list.locator('[data-project-id="search-project"] .ash-sessions-list-project-icon > .ash-icon:visible');
-				await expect(projectIcon).toHaveCSS('font-size', '18px');
+				await expect(projectIcon).toHaveCSS('font-size', '20px');
 				await expect(page.locator('[data-action-id="sessions.newSession"] [data-ash-icon-id^="new-session"]')).toBeVisible();
 				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-section="projects"]').boundingBox())!.y);
 				const bounds = (await list.boundingBox())!;

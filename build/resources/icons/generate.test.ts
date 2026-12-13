@@ -17,18 +17,18 @@ function outputs(root: string): IconOutputs {
 }
 
 async function createSources(root: string): Promise<void> {
-	await Promise.all(['16', '18'].map(size => mkdir(join(root, size), { recursive: true })));
+	await Promise.all(['16', '20'].map(size => mkdir(join(root, size), { recursive: true })));
 }
 
 async function writePair(root: string, file: string, svg: string): Promise<void> {
-	await Promise.all(['16', '18'].map(size => writeFile(join(root, size, file), svg)));
+	await Promise.all(['16', '20'].map(size => writeFile(join(root, size, file), svg)));
 }
 
 /** Models the resource toolchain publishing a font and its matching source fingerprints. */
 async function prepareFont(sourceDirectory: string, codepoints: Record<string, string>, color: Record<string, string> = {}): Promise<void> {
 	await generateIcons({ sourceDirectory, outputs: { manifestFile: join(sourceDirectory, 'manifest.json') } });
 	const sources: Record<string, Record<string, string>> = {};
-	for (const size of ['16', '18']) {
+	for (const size of ['16', '20']) {
 		const hashes: Record<string, string> = {};
 		for (const file of await readdir(join(sourceDirectory, size))) {
 			hashes[file.slice(0, -4)] = createHash('sha256')
@@ -61,8 +61,8 @@ test('the resource catalog tracks SVG changes and canonicalizes artwork without 
 			{ id: 'close', rendering: 'multicolor' },
 		],
 	);
-	await unlink(join(sourceDirectory, '18/close.svg'));
-	await assert.rejects(checkIcons({ sourceDirectory, outputs: catalog }), /18\/close.svg/);
+	await unlink(join(sourceDirectory, '20/close.svg'));
+	await assert.rejects(checkIcons({ sourceDirectory, outputs: catalog }), /20\/close.svg/);
 	await unlink(join(sourceDirectory, '16/close.svg'));
 	assert.equal((await generateIcons({ sourceDirectory, outputs: catalog })).count, 1);
 });
@@ -101,8 +101,8 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	await prepareFont(sourceDirectory, {});
 	await assert.rejects(generateIcons(options), /Missing icon font codepoint: add/);
 	await prepareFont(sourceDirectory, { add: 'E004' });
-	await writeFile(join(sourceDirectory, '18/add.svg'), addSvg.replace('M2.5', 'M3.5'));
-	await assert.rejects(generateIcons(options), /Icon font is stale for 'add' at 18px/);
+	await writeFile(join(sourceDirectory, '20/add.svg'), addSvg.replace('M2.5', 'M3.5'));
+	await assert.rejects(generateIcons(options), /Icon font is stale for 'add' at 20px/);
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
 });
 

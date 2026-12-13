@@ -28,7 +28,7 @@
 
 # Keep product icon sources canonical across platforms.
 /resources/icons/16/*.svg text eol=lf
-/resources/icons/18/*.svg text eol=lf
+/resources/icons/20/*.svg text eol=lf
 /resources/icons/manifest.json text eol=lf
 /app-rs/icons/src/generated.rs text eol=lf
 /generated/product-icons.ts text eol=lf

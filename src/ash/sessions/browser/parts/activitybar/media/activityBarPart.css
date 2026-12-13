@@ -25,7 +25,6 @@
 .ash-sessions-window .ash-workbench-window-edge-activitybar {
 	position: relative;
 	background: var(--ash-sideBar-background);
-	--ash-lxiconFontSize-large: 20px;
 }
 
 .ash-sessions-window .ash-workbench-window-edge-activitybar::after {
@@ -72,7 +71,6 @@
 
 .ash-sessions-external-activity-bar .ash-sessions-activity-host.side {
 	flex: none;
-	--ash-lxiconFontSize-large: 20px;
 }
 
 .ash-sessions-external-activity-bar
