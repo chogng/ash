@@ -127,7 +127,7 @@ for (const scenario of [
 		subscription: false,
 	},
 	{
-		title: 'Rust subscription notifications update open Code and Collab model pickers within the same account',
+		title: 'Rust subscription notifications update open Code and Chat model pickers within the same account',
 		subscription: true,
 	},
 ]) {
@@ -359,27 +359,25 @@ for (const scenario of [
 			await expect(sourceChat.locator('.ash-chat-input-model-action')).toHaveText(rootModel.model);
 			await expect.poll(async () => (await client.request(APP_SERVER_METHODS['session/catalog/read'], { sessionId })).session?.model).toEqual(rootModel);
 			expect((await client.request(APP_SERVER_METHODS['config/read'], {})).model).toEqual(defaultModel);
-			const openCollab = async () => {
+			const openChat = async () => {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-				await page.locator('[data-action-id="sessions.activity.more"] button').click();
-				await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
 				await expect(active()).toHaveClass(/\bash-native-chat\b/);
 			};
 			const selectCodeConversation = async (title: string) => {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 				await page.locator('.ash-sessions-list-item').filter({ hasText: title }).click();
 			};
-			await openCollab();
+			await openChat();
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(rootModel.model);
 			await selectCodeConversation('No persisted model');
-			await openCollab();
+			await openChat();
 			await expect(active()).toHaveAttribute('data-thread-id', emptyThread.threadId);
 			await active().locator('.ash-chat-input-model-action').press('ArrowDown');
 			await expandChatModelList(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }));
 			await expect(page.getByRole('dialog', { name: 'Choose a chat model', exact: true }).getByRole('switch', { name: 'Auto', exact: true })).not.toBeChecked();
 			await page.keyboard.press('Escape');
 			await selectCodeConversation('Persisted model choices');
-			await openCollab();
+			await openChat();
 			page = await agentsWorkbench.reopenAgentsWindow(application, page);
 			await expect(active()).toHaveAttribute('data-thread-id', rootThreadId);
 			await expect(active().locator('.ash-chat-input-model-action')).toHaveText(rootModel.model);
@@ -606,7 +604,7 @@ async function verifySubscriptionUpdates(
 	const accountCount = accountUpdates;
 	const config = await client.request(APP_SERVER_METHODS['config/read'], {});
 	expect(config.model).toEqual(profileModel);
-	// Code and Collab retain separate composer modes. Keep an explicit Auto
+	// Code and Chat retain separate composer modes. Keep an explicit Auto
 	// choice in Agents Code while both manually selected pickers remain open.
 	await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await collabChat.locator('.ash-chat-input-model-action').press('ArrowDown');
@@ -617,8 +615,6 @@ async function verifySubscriptionUpdates(
 	await expect(codeAuto).toBeChecked();
 	await collab.keyboard.press('Escape');
 	await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await collab.locator('[data-action-id="sessions.activity.more"] button').click();
-	await collab.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
 	await selectModel(source, sourceChat, initial);
 	await selectModel(collab, collabChat, initial);
 	await expect(sourceChat.locator('.ash-chat-input-configuration-action')).toHaveText('Medium');
@@ -642,8 +638,6 @@ async function verifySubscriptionUpdates(
 		await expect(codeAuto).toBeChecked();
 		await collab.keyboard.press('Escape');
 		await collab.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-		await collab.locator('[data-action-id="sessions.activity.more"] button').click();
-		await collab.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
 		await expect(collabChat.locator('.ash-chat-input-model-action')).toHaveText(updated);
 		await collabChat.locator('.ash-chat-input-model-action').press('ArrowDown');
 		await picker(collab).getByRole('combobox').fill('Synthetic catalog');

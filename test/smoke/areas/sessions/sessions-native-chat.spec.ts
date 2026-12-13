@@ -1,16 +1,11 @@
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication } from '@playwright/test';
 import { expandChatModelList } from './chatModelPicker.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
 import { ashFixtureModel, configureAshModel, createAshModelServer } from './ashModelFixture.js';
-
-async function openCollaboration(page: Page): Promise<void> {
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
-}
 
 test('Code shows its model and effort inside the input', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
@@ -55,8 +50,7 @@ test('Code shows its model and effort inside the input', async ({ target, workbe
 });
 
 test('Chat shares input operations with model settings on the right and no mode picker', async ({ target, workbench }) => {
-	const page = await workbench.openAgentsWindow(target.kind);
-	await openCollaboration(page);
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
 	const composer = page.locator('.ash-sessions-native-chat-input');
 	const card = composer.locator('.ash-chat-input-container');
 	const editor = new Editor(card);
@@ -104,8 +98,7 @@ test('Chat input toolbar and help use the Chinese display language', async ({ ta
 	await language.fill('简体中文');
 	await language.press('Enter');
 	const restarted = await restartWorkbench();
-	const page = await restarted.workbench.openAgentsWindow(target.kind);
-	await openCollaboration(page);
+	const page = await restarted.workbench.openAgentsWindow(target.kind, 'chat');
 	const composer = page.locator('.ash-sessions-native-chat-input');
 	await expect(composer.getByRole('toolbar', { name: '聊天输入操作', exact: true })).toBeVisible();
 	const editor = new Editor(composer);
@@ -121,8 +114,7 @@ test('Chat input toolbar and help use the Chinese display language', async ({ ta
 });
 
 test('Chat retains its draft and attachments when visiting Code and reopening', async ({ application, target, workbench }) => {
-	let page = await workbench.openAgentsWindow(target.kind);
-	await openCollaboration(page);
+	let page = await workbench.openAgentsWindow(target.kind, 'chat');
 	const conversation = page.locator('[data-part="sessions"]');
 	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
 	await expect(conversation.locator('.ash-chat')).toHaveCount(0);
@@ -146,7 +138,6 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(code).toHaveAttribute('data-untitled-session-id', identity!);
 	await expect(code.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
 	expect(await new Workbench(codePage).switchAgentWindowMode('chat')).toBe(page);
-	await openCollaboration(page);
 	await expect(conversation.locator('.ash-native-chat')).toBeVisible();
 	await editor.input.focus();
 	await page.keyboard.press('End');
@@ -156,7 +147,7 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(editor.lines).toContainText('with speaker notes');
 	await expect(composer.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
 	expect(await editor.input.evaluate((input, previous) => input === previous, chatInput)).toBe(true);
-	await expect(page.locator('[data-part="sidebar"] [data-view-container-id="ash.collaboration"]')).toBeVisible();
+	await expect(page.locator('[data-part="sidebar"] [data-view-container-id="ash.collaboration"]')).toHaveCount(0);
 	await editor.input.focus();
 	await page.keyboard.press('Alt+F1');
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/attach files|attachments/i);
@@ -189,7 +180,7 @@ test.describe('Native Ash Chat lifecycle', () => {
 			const { threadId } = session.threads[0];
 			const read = async () => (await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId })).thread;
 			const queued = async () => (await client.request(APP_SERVER_METHODS['queue/list'], { sessionId, threadId })).messages[0];
-			const page = await workbench.openAgentsWindow(target.kind);
+			const page = await workbench.openAgentsWindow(target.kind, 'chat');
 			await page.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`).press('Enter');
 			const chat = page.locator('.ash-native-chat-widget .ash-chat');
 			await expect(chat).toHaveAttribute('data-thread-id', threadId);
