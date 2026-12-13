@@ -72,7 +72,8 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	await expect(info.getByText('2026-12-13', { exact: true })).toBeVisible();
 	await expect(card.locator('.extension-connector-name')).toHaveText('Microsoft Word');
 	await expect(card.locator('dt')).toHaveText(['状态']);
-	await expect(card.locator('.extension-connector-account')).toHaveText('待连接');
+	await expect(card.locator('.extension-connector-account')).toHaveText(process.platform === 'win32' ? '待连接' : '不可用');
+	await expect(card.getByRole('button', { name: '连接', exact: true })).toBeEnabled({ enabled: process.platform === 'win32' });
 	await expect(info).not.toContainText(/软件包摘要|插件连接|word-files/);
 	await expect(info.getByRole('term').filter({ hasText: 'Microsoft Word' })).toHaveCount(0);
 	await root.getByRole('tab', { name: '技能', exact: true }).click();

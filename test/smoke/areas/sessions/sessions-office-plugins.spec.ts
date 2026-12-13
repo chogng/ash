@@ -63,7 +63,7 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 		await expect(info.getByText(id.split('@')[0], { exact: true })).toBeVisible();
 		const connect = card.getByRole('button', { name: '连接', exact: true });
 		await expect(connect).toBeEnabled({ enabled: process.platform === 'win32', timeout: 20000 });
-		await expect(card.locator('.extension-connector-account')).toHaveText('待连接');
+		await expect(card.locator('.extension-connector-account')).toHaveText(process.platform === 'win32' ? '待连接' : '不可用');
 		if (process.platform === 'win32' && fixture) {
 			await connect.click();
 			const consent = page.getByRole('dialog').filter({ hasText: '包括尚未保存的更改' });

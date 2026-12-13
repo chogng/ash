@@ -390,7 +390,7 @@ test('a local connector shows application status independently of MCP processes 
 		target, sessionId: undefined, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
 		open: async () => { }, refresh: async () => { },
 	});
-	for (const [state, label, text] of [['disconnected', 'Connect', 'Pending connection'], ['connected', 'Disconnect', 'Connected'], ['unavailable', 'Connect', 'Pending connection']] as const) {
+	for (const [state, label, text] of [['disconnected', 'Connect', 'Pending connection'], ['connected', 'Disconnect', 'Connected'], ['unavailable', 'Connect', 'Unavailable']] as const) {
 		status = state;
 		const feature = await resolve();
 		assert.ok(feature?.overview);

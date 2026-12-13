@@ -10,12 +10,12 @@ import type { ExtensionFeature, ExtensionFeatureContext, ExtensionPackage } from
 import { describeConnectorPackageIssue, describeMcpServerState, getMarketplaceConnectorId, getMarketplaceMcpServerId } from '../extensionsActions.js';
 import { getPluginToolPreviews } from './pluginToolPreview.js';
 import { getRegistryPluginIcon } from './agentPluginItems.js';
-import { type PluginConnector, PluginConnectors } from './pluginConnectors.js';
+import { type LocalConnectionStatus, type PluginConnector, PluginConnectors } from './pluginConnectors.js';
 import { builtInPluginConnector, marketplacePluginConnectors } from './pluginConnectorSources.js';
 
 interface LocalPluginConnection {
 	readonly name: string;
-	readonly status: 'connected' | 'disconnected' | 'unavailable';
+	readonly status: LocalConnectionStatus;
 	readonly serverId: string;
 	run(isCurrent: () => boolean): Promise<void>;
 }
@@ -78,11 +78,11 @@ export class PluginConnections {
 			name: local.name, icon: Lxicon.connectors,
 			account: {
 				kind: 'local',
-				connected: local.status === 'connected',
-				run: local.status !== 'unavailable' ? async () => {
+				status: local.status,
+				run: async () => {
 					await local.run(context.isCurrent);
 					if (context.isCurrent()) { await context.refresh(); }
-				} : undefined,
+				},
 			},
 		};
 	}

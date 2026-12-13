@@ -31,6 +31,8 @@ type PluginToolSource =
 	| { readonly kind: 'capability'; readonly id: string; readonly enabled: IObservable<boolean>; }
 	| { readonly kind: 'mcp'; readonly id: string; };
 
+export type LocalConnectionStatus = 'connected' | 'disconnected' | 'unavailable';
+
 export interface PluginConnector {
 	readonly name: string;
 	readonly icon: Icon;
@@ -41,7 +43,7 @@ export interface PluginConnector {
 	readonly account?:
 	| { readonly kind: 'preview'; readonly status: string; }
 	| { readonly kind: 'catalog'; readonly connector: ConnectorView; readonly generation: number; }
-	| { readonly kind: 'local'; readonly connected: boolean; readonly run?: () => Promise<void>; }
+	| { readonly kind: 'local'; readonly status: LocalConnectionStatus; readonly run: () => Promise<void>; }
 	| { readonly kind: 'provider'; bind(update: (account: PluginAccount) => void): IDisposable; };
 }
 
@@ -119,8 +121,12 @@ export class PluginConnectors extends Disposable {
 		}
 		const status = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
 		details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')), status);
-		if (!item.account || item.account.kind === 'preview') {
-			status.textContent = item.account?.status ?? localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
+		if (!item.account || (item.account.kind === 'local' && item.account.status === 'unavailable')) {
+			status.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
+			return;
+		}
+		if (item.account.kind === 'preview') {
+			status.textContent = item.account.status;
 			return;
 		}
 		const avatarListener = this._register(new MutableDisposable());
@@ -152,10 +158,10 @@ export class PluginConnectors extends Disposable {
 		if (item.account?.kind === 'provider') {
 			this._register(item.account.bind(account => update(account.label, account.run, account.accountName ?? pendingSignIn, account.avatar)));
 		} else if (item.account?.kind === 'local') {
-			const { connected, run } = item.account;
+			const connected = item.account.status === 'connected';
 			const text = connected ? localize({ bundle: 'ash.extensions', key: 'pluginConnected' }, 'Connected')
 				: localize({ bundle: 'ash.extensions', key: 'pluginPendingConnection' }, 'Pending connection');
-			update(getConnectorActionLabel(connected ? 'disconnect' : 'connect'), run, text);
+			update(getConnectorActionLabel(connected ? 'disconnect' : 'connect'), item.account.run, text);
 		} else {
 			const { connector, generation } = item.account;
 			const { actionLabel, run } = getConnectorActions(this.connectors, this.dialogs, connector, generation, () => !this.isDisposed);
