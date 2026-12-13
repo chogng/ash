@@ -446,6 +446,7 @@
 		"--ash-context-view-layer",
 		"--ash-customize-resource-icon-size",
 		"--ash-customize-row-spacing",
+		"--ash-customize-update-ink",
 		"--ash-dialog-form-header-height",
 		"--ash-dialog-form-padding",
 		"--ash-dialog-form-radius",
@@ -752,6 +753,9 @@
 		"--stanza-zone-widget-arrow-color",
 		"--stanza-zone-widget-arrow-size",
 		"--stanza-zone-widget-frame-color",
+		"--symphony-lane",
+		"--symphony-shadow",
+		"--symphony-stroke",
 		"--total-scale-factor"
 	],
 	"sizes": [
