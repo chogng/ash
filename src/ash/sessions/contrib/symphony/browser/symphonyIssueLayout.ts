@@ -5,6 +5,22 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { SymphonyConversation, SymphonyDisplayOptions, SymphonyGrouping, SymphonyOrdering, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { issueColumn, pathName, type SymphonyProject } from './symphonyService.js';
 
+export interface SymphonyIssueView {
+	readonly scope: 'active' | 'backlog' | 'all';
+	/** Explicit choices take precedence over automatic hiding of empty status columns. */
+	readonly visibility: ReadonlyMap<string, boolean>;
+}
+
+export const allIssues: SymphonyIssueView = { scope: 'all', visibility: new Map() };
+
+export function inScope(stage: string, scope: SymphonyIssueView['scope']): boolean {
+	switch (scope) {
+		case 'all': return true;
+		case 'active': return stage !== 'backlog' && stage !== 'done';
+		case 'backlog': return stage === 'backlog';
+	}
+}
+
 const stages = [
 	{ id: 'backlog', label: localize('symphony.board.backlog', 'Backlog'), icon: Lxicon.issueDraft },
 	{ id: 'todo', label: localize('symphony.board.todo', 'To do'), icon: Lxicon.circleLarge },
@@ -77,6 +93,10 @@ function priorityGroup(value: number | undefined): Group {
 		: { id: String(value), label: localize('symphony.priority', 'P{0}', value), rank: value };
 }
 
+export function issueIcon(item: SymphonyConversation): Icon {
+	return stages.find(stage => stage.id === issueColumn(item))!.icon;
+}
+
 function groupsFor(grouping: SymphonyGrouping, item: SymphonyConversation, project: SymphonyProject, workflow: SymphonyWorkflow | undefined): readonly Group[] {
 	switch (grouping) {
 		case 'none': return [{ id: '', label: localize('symphony.display.issues', 'Issues') }];
@@ -116,21 +136,37 @@ function sortedGroups(groups: Map<string, IssueGroup>, grouping: SymphonyGroupin
 }
 
 /** The board and accessible view share the same sparse grid. Multi-valued fields can put an issue in several cells. */
-export function layoutIssues(project: SymphonyProject | undefined, issues: readonly SymphonyConversation[], display: SymphonyDisplayOptions, filter: string) {
+export function layoutIssues(project: SymphonyProject | undefined, issues: readonly SymphonyConversation[], display: SymphonyDisplayOptions, filter: string, view: SymphonyIssueView = allIssues) {
 	const workflows = new Map(project?.workflows.map(workflow => [workflow.id, workflow]));
 	const columns = new Map<string, IssueGroup>();
 	const rows = new Map<string, IssueGroup>();
+	const statusBoard = display.layout === 'board' && display.columns === 'status';
+	const scoped = view.scope === 'all' ? issues : issues.filter(item => inScope(issueColumn(item), view.scope));
+	const matches = scoped.filter(item => (display.showSubIssues || !item.parentIssueId) && matchesIssue(item, workflows.get(item.workflowId), filter));
+	const hidden = new Map<string, IssueGroup>();
 	const emptyColumns = display.layout === 'board' && display.showEmptyColumns;
+	if (project && statusBoard) {
+		const occupied = new Set(matches.map(issueColumn));
+		for (const stage of stages) {
+			if (!inScope(stage.id, view.scope)) continue;
+			const visible = view.visibility.get(stage.id) ?? (emptyColumns || occupied.has(stage.id));
+			addGroup(visible ? columns : hidden, stage);
+		}
+	}
 	if (project && emptyColumns) {
-		if (display.columns === 'status') for (const stage of stages) addGroup(columns, stage);
 		if (display.columns === 'priority') for (const priority of [0, 1, 2, 3, 4, undefined]) addGroup(columns, priorityGroup(priority));
 		if (display.columns === 'workflow') for (const workflow of project.workflows) addGroup(columns, { id: workflow.id, label: workflowLabel(workflow), icon: Lxicon.layers });
 	}
-	const items = issues.filter(item => (display.showSubIssues || !item.parentIssueId) && matchesIssue(item, workflows.get(item.workflowId), filter));
+	const items = !hidden.size ? matches : matches.filter(item => {
+		const group = hidden.get(issueColumn(item));
+		if (!group) return true;
+		group.count++;
+		return false;
+	});
 	orderIssues(items, display);
 	if (project) {
-		if (emptyColumns && items.length < issues.length) {
-			for (const item of issues) {
+		if (!statusBoard && emptyColumns && items.length < scoped.length) {
+			for (const item of scoped) {
 				for (const group of groupsFor(display.columns, item, project, workflows.get(item.workflowId))) addGroup(columns, group);
 			}
 		}
@@ -155,7 +191,9 @@ export function layoutIssues(project: SymphonyProject | undefined, issues: reado
 	}
 	const primary = sortedGroups(columns, display.columns);
 	if (display.reverseColumns) primary.reverse();
-	return { items, columns: primary, rows: sortedGroups(rows, display.rows), workflows };
+	const hiddenColumns = [...hidden.values()];
+	if (display.reverseColumns) hiddenColumns.reverse();
+	return { items, hiddenColumns, matched: matches.length, columns: primary, rows: sortedGroups(rows, display.rows), workflows };
 }
 
 export type SymphonyIssueLayout = ReturnType<typeof layoutIssues>;

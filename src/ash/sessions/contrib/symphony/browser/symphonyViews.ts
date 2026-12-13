@@ -53,11 +53,11 @@ import { bindSidebarNavigation, sidebarNavigationRenderer, updateSidebarRows } f
 import { accessibleIssues, boardStatus, SymphonyBoard } from './symphonyBoard.js';
 import { defaultDisplay, sameDisplay } from './symphonyDisplay.js';
 import { SymphonyDisplayMenu } from './symphonyDisplayMenu.js';
-import { layoutIssues, sourceLabel, workflowLabel } from './symphonyIssueLayout.js';
+import { allIssues, inScope, layoutIssues, sourceLabel, type SymphonyIssueView, workflowLabel } from './symphonyIssueLayout.js';
 import { SymphonyDialogs } from './symphonyDialogs.js';
 import { SymphonyEmptyView, symphonyWelcomeHelp } from './symphonyEmptyView.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
-import { ISymphonyService, projectIssues, pullSources, sourceName, type SymphonyProject } from './symphonyService.js';
+import { ISymphonyService, issueColumn, projectIssues, pullSources, sourceName, type SymphonyProject } from './symphonyService.js';
 import './symphony.css';
 
 class SymphonyProjectActionViewItem extends ButtonActionViewItem {
@@ -300,7 +300,8 @@ export class SymphonyMonitorEditor extends EditorPane {
 	private domNode!: HTMLElement;
 	private readonly dialogs: SymphonyDialogs;
 	private readonly query = observableValue(this, '');
-	public get issueFilter(): string { return this.query.get(); }
+	private readonly issueView = observableValue(this, allIssues);
+	public get issueFilter() { return { query: this.query.get(), view: this.issueView.get() }; }
 	private readonly welcome = this._register(new MutableDisposable<SymphonyEmptyView>());
 	private readonly watching = this._register(new MutableDisposable());
 	private readonly pullRequestWatch = this._register(new MutableDisposable());
@@ -333,14 +334,15 @@ export class SymphonyMonitorEditor extends EditorPane {
 		return this.dialogs.newProject(this.projectDialogHost(), create);
 	}
 
-	public async runProjectAction(id: string, action: 'edit' | 'remove'): Promise<void> {
+	public async runProjectAction(id: string, action: 'edit' | 'remove' | 'team'): Promise<void> {
 		const catalog = this.symphony.projectCatalog;
 		const project = this.symphony.state.get().projects.find(project => project.id === id)?.projectRecord;
 		if (!project || !catalog) return;
 		switch (action) {
+			case 'team':
 			case 'edit': {
 				const record = await catalog.read(project.id);
-				if (this.visible.get() && !record.archived) await this.dialogs.editProject(this.projectDialogHost(), record);
+				if (this.visible.get() && !record.archived) await this.dialogs.editProject(this.projectDialogHost(), record, action === 'team' ? 'team' : 'name');
 				break;
 			}
 			case 'remove': {
@@ -380,11 +382,26 @@ export class SymphonyMonitorEditor extends EditorPane {
 		}));
 		const toolbar = h(document, 'div', { className: 'ash-symphony-board-toolbar' });
 		projectHeading.append(h(document, 'div', { className: 'ash-symphony-project-title' }, title));
-		header.append(projectHeading, toolbar);
-		this.domNode.append(header);
+		const headerActions = h(document, 'div', { className: 'ash-symphony-actions' });
+		header.append(projectHeading, headerActions);
+		const views = h(document, 'div', { className: 'ash-symphony-views', attributes: { role: 'group', 'aria-label': localize('symphony.board.views', 'Issue views') } });
+		const controls = h(document, 'div', { className: 'ash-symphony-controls' }, views, toolbar);
+		this.domNode.append(header, controls);
+		const scopes = [
+			['active', localize('symphony.board.active', 'Active')],
+			['backlog', localize('symphony.board.backlog', 'Backlog')],
+			['all', localize('symphony.board.all', 'All issues')],
+		] as const;
+		for (const [scope, label] of scopes) {
+			const button = this._register(new Button(views, {
+				...defaultButtonStyles, label, presentation: 'secondary',
+				onClick: () => this.issueView.set({ ...this.issueView.get(), scope }),
+			}));
+			this._register(autorun(reader => { button.checked = this.issueView.read(reader).scope === scope; }));
+		}
 		const filter = this._register(new InputBox(toolbar, {
 			inputBoxStyles: defaultInputBoxStyles, placeholder: localize('symphony.filterIssues', 'Filter issues'),
-			ariaLabel: localize('symphony.filterIssues', 'Filter issues'), type: 'search', presentation: 'search', leadingIcon: Lxicon.search,
+			ariaLabel: localize('symphony.filterIssues', 'Filter issues'), type: 'search', presentation: 'search', leadingIcon: Lxicon.filter,
 		}));
 		this._register(filter.onDidChange(value => this.query.set(value.trim().toLocaleLowerCase())));
 		const dialogs = this.dialogs;
@@ -397,7 +414,16 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const project = this.symphony.state.get().project;
 			if (project && await dialogs.newIssue(host(), project.projectRecord, defaultDirectory()) && this.visible.get()) {
 				filter.value = '';
-				board.focusCard(this.symphony.state.get().selected);
+				const selected = this.selectedTask();
+				if (selected) {
+					const view = this.issueView.get();
+					const stage = issueColumn(selected);
+					const visibility = new Map(view.visibility);
+					visibility.delete(stage);
+					const keepScope = inScope(stage, view.scope);
+					this.issueView.set({ scope: keepScope ? view.scope : 'all', visibility });
+					board.focusCard(selected.id);
+				}
 			}
 		};
 		const projectActionsLabel = localize('symphony.projectActions', 'Project actions');
@@ -417,13 +443,17 @@ export class SymphonyMonitorEditor extends EditorPane {
 		this._register(autorun(reader => {
 			projectId.read(reader);
 			filter.value = '';
+			this.issueView.set(allIssues);
 		}));
-		const newIssue = this._register(new Button(toolbar, {
+		const newIssue = this._register(new Button(headerActions, {
 			...defaultButtonStyles, label: localize('symphony.newIssue', 'New issue'), presentation: 'primary', icon: Lxicon.add, onClick: createIssue,
 		}));
 		const displayMenu = this._register(this.instantiation.createInstance(SymphonyDisplayMenu, toolbar, {
-			change: (display: SymphonyDisplayOptions) => this.symphony.setDisplay(display),
-			reset: () => this.symphony.setDisplay(undefined),
+			change: (display: SymphonyDisplayOptions) => {
+				if (display.showEmptyColumns !== this.symphony.display.get().showEmptyColumns) this.resetColumns();
+				this.symphony.setDisplay(display);
+			},
+			reset: () => { this.resetColumns(); this.symphony.setDisplay(undefined); },
 			setDefault: async () => {
 				try {
 					await this.symphony.setDefaultDisplay();
@@ -431,6 +461,15 @@ export class SymphonyMonitorEditor extends EditorPane {
 				} catch (error) { this.reportError(error); }
 			},
 		}));
+		const agent = this._register(new Button(toolbar, {
+			...defaultButtonStyles, label: localize('symphony.board.agent', 'Agent'), icon: Lxicon.bot, presentation: 'secondary',
+			title: localize('symphony.issueTeam', 'Issue team'),
+			onClick: () => {
+				const id = projectId.get();
+				if (id) void this.runProjectAction(id, 'team').catch(error => this.reportError(error));
+			},
+		}));
+		agent.element.setAttribute('aria-haspopup', 'dialog');
 		const record = derived(reader => this.symphony.state.read(reader).project?.projectRecord);
 		this._register(autorun(reader => {
 			const display = this.symphony.display.read(reader);
@@ -472,7 +511,24 @@ export class SymphonyMonitorEditor extends EditorPane {
 		}));
 		const error = h(document, 'p', { className: 'ash-symphony-error', attributes: { role: 'status' } });
 		this.domNode.append(error, notice);
-		const board = this._register(new SymphonyBoard(this.domNode, id => this.symphony.select(id)));
+		const setColumn = (id: string, visible: boolean): void => {
+			const view = this.issueView.get();
+			this.issueView.set({ ...view, visibility: new Map(view.visibility).set(id, visible) });
+			board.focusColumn(id, visible);
+		};
+		const board = this._register(new SymphonyBoard(this.domNode, {
+			select: id => this.symphony.select(id),
+			create: createIssue,
+			restore: id => setColumn(id, true),
+			columnMenu: (trigger, id) => {
+				const label = localize('symphony.board.hide', 'Hide column');
+				this.menus.showContextMenu({
+					getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
+					autoSelectFirstItem: true, menuWidth: 'content', anchorAlignment: AnchorAlignment.Right,
+					getActions: () => [{ id: 'symphony.hideColumn', label, tooltip: label, enabled: true, run: () => setColumn(id, false) }],
+				});
+			},
+		}));
 		const details = h(document, 'section', { className: 'ash-symphony-details', attributes: { 'aria-label': localize('symphony.issueDetails', 'Issue details') } });
 		this.domNode.append(details);
 		const heading = h(document, 'h2');
@@ -566,13 +622,14 @@ export class SymphonyMonitorEditor extends EditorPane {
 			githubRevision.read(reader);
 			const { project } = state;
 			const issues = projectIssues(state.conversations, project);
-			const layout = layoutIssues(project, issues, display, filterText);
+			const view = this.issueView.read(reader);
+			const layout = layoutIssues(project, issues, display, filterText, view);
 			const { items: filtered, workflows } = layout;
 			// Only the project's full issue set determines whether onboarding is over.
 			const hasIssues = issues.length > 0;
 			const firstIssue = !!project && !hasIssues;
-			const noMatches = hasIssues && !filtered.length;
-			board.update(layout, display, project?.projectRecord.name ?? '', state.selected, requestsFor, hasIssues);
+			const noMatches = hasIssues && !layout.matched;
+			board.update(layout, display, project?.projectRecord.name ?? '', state.selected, requestsFor, hasIssues && (!noMatches || display.showEmptyColumns));
 			const welcome = state.showWelcome;
 			if (welcome && !this.welcome.value) {
 				this.welcome.value = this.instantiation.createInstance(SymphonyEmptyView, this.domNode, () => {
@@ -584,17 +641,20 @@ export class SymphonyMonitorEditor extends EditorPane {
 			} else if (!welcome) {
 				this.welcome.clear();
 			}
-			header.hidden = !project;
+			header.hidden = controls.hidden = !project;
+			views.hidden = !hasIssues;
+			agent.hidden = !hasIssues || !this.symphony.projectCatalog;
+			agent.enabled = !state.loading;
 			this.domNode.classList.toggle('has-project', !!project);
 			updateText(title, project?.projectRecord.name ?? '');
 			filter.element.hidden = !hasIssues;
 			newIssue.enabled = !!project && !state.loading;
 			firstIssueActions.hidden = !firstIssue;
 			// Keep a single pair of controls when the first issue moves them into the toolbar.
-			const actions = firstIssue ? firstIssueActions : toolbar;
+			const actions = firstIssue ? firstIssueActions : headerActions;
 			if (newIssue.element.parentElement !== actions || pull.element.parentElement !== actions) {
 				if (firstIssue) actions.append(newIssue.element, pull.element);
-				else displayMenu.element.before(pull.element, newIssue.element);
+				else actions.append(pull.element, newIssue.element);
 			}
 			if (project) {
 				const sources = pullSources(project);
@@ -608,7 +668,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			}
 			let message = '';
 			if (firstIssue) message = noIssuesLabel;
-			else if (noMatches) message = filterText ? localize('symphony.noMatchingIssues', 'No matching issues.')
+			else if (noMatches) message = filterText || view.scope !== 'all' ? localize('symphony.noMatchingIssues', 'No matching issues.')
 				: localize('symphony.display.onlySubIssues', 'All issues are hidden. Turn on Show sub-issues in Display options.');
 			else if (!project && !welcome) {
 				if (state.loaded) message = projectsUnavailableMessage();
@@ -680,6 +740,9 @@ export class SymphonyMonitorEditor extends EditorPane {
 				}
 			}
 			pullRequests.hidden = !requests.length;
+			const compact = !requests.length && !state.messages.length && !state.description;
+			details.classList.toggle('compact', compact);
+			scrollable.element.hidden = compact;
 			const serialized = JSON.stringify([state.selected, state.messages]);
 			if (serialized !== previousMessages) {
 				const follow = scrollable.scrollableElement.scrollHeight - scrollable.scrollableElement.scrollTop - scrollable.scrollableElement.clientHeight < 48;
@@ -694,6 +757,10 @@ export class SymphonyMonitorEditor extends EditorPane {
 			scrollable.layout();
 		}));
 	}
+	private resetColumns(): void {
+		this.issueView.set({ ...this.issueView.get(), visibility: allIssues.visibility });
+	}
+
 	private selectedTask(): SymphonyConversation | undefined {
 		const state = this.symphony.state.get();
 		return state.conversations.find(item => item.id === state.selected);
@@ -745,16 +812,16 @@ function metrics(item: SymphonyConversation): string {
 	const runtime = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 	return localize('symphony.metrics', '{0} · {1} tokens · {2}', boardStatus(item), `${item.tokensComplete ? '' : '≥'}${item.tokens.toLocaleString()}`, runtime);
 }
-export function symphonyAccessibleContent(service: ISymphonyService, github: IGitHubService, filter: string): string {
+export function symphonyAccessibleContent(service: ISymphonyService, github: IGitHubService, filter?: SymphonyMonitorEditor['issueFilter']): string {
 	const state = service.state.get();
 	if (state.showWelcome) return [symphonyWelcomeHelp(), state.error].filter(Boolean).join('\n');
 	const { project } = state;
 	if (!project) return state.error ?? (state.loaded ? projectsUnavailableMessage() : '');
 	const issues = projectIssues(state.conversations, project);
 	const display = service.display.get();
-	const layout = layoutIssues(project, issues, display, filter);
+	const layout = layoutIssues(project, issues, display, filter?.query ?? '', filter?.view);
 	const item = layout.items.find(item => item.id === state.selected);
-	const lanes = !issues.length ? [noIssuesLabel] : !layout.items.length ? [localize('symphony.noMatchingIssues', 'No matching issues.')]
+	const lanes = !issues.length ? [noIssuesLabel] : !layout.matched ? [localize('symphony.noMatchingIssues', 'No matching issues.')]
 		: accessibleIssues(layout, display, project.projectRecord.name, item => item.sessionId ? github.getSessionPullRequests(item.sessionId) : []);
 	const requests = item?.sessionId ? github.getSessionPullRequests(item.sessionId).map(getPullRequestLabel) : [];
 	return [project.projectRecord.name, state.error, ...project.workflows.map(workflow => [sourceName(workflow), workflow.error].filter(Boolean).join('\n')),

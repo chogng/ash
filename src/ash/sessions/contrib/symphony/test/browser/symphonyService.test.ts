@@ -367,7 +367,33 @@ suite('Symphony issue display', () => {
 		assert.match(text, /Updated: [^·]*2025/);
 		assert.match(text, /Due date: [^·]*2026/);
 		const hidden = accessibleIssues(grid, { ...display, properties: [] }, 'Delivery', () => assert.fail());
-		assert.deepEqual(hidden, ['In review\nReview']);
+		assert.deepEqual(hidden, ['In review\nReview', 'Hidden columns', 'Show Backlog (0)', 'Show To do (0)',
+			'Show In progress (0)', 'Show Needs attention (0)', 'Show Human review (0)', 'Show Done (0)']);
+	});
+
+	test('scopes use the board stage and stay independent of grouping and text filters', () => {
+		const backlog = { ...conversation('Draft'), stage: 'todo', status: 'paused' } as const;
+		const done = { ...conversation('Done'), stage: 'done' } as const;
+		const items = [backlog, review, urgent, done];
+		const active = { scope: 'active', visibility: new Map<string, boolean>() } as const;
+		assert.deepEqual(layoutIssues(project, items, defaultDisplay, '', active).items, [urgent, review]);
+		assert.deepEqual(layoutIssues(project, items, { ...defaultDisplay, layout: 'list', columns: 'assignee' }, 'lee', active).items, [review]);
+		const drafts = layoutIssues(project, items, defaultDisplay, '', { ...active, scope: 'backlog' });
+		assert.deepEqual(drafts.items, [backlog]);
+		assert.deepEqual(drafts.hiddenColumns, []);
+	});
+
+	test('hidden statuses keep counts and omit their cards and empty secondary rows', () => {
+		const visibility = new Map([['humanReview', false], ['done', true]]);
+		const display = { ...defaultDisplay, rows: 'assignee' } as const;
+		const layout = layoutIssues(project, issues, display, '', { scope: 'all', visibility });
+		assert.deepEqual(layout.columns.map(c => c.id), ['inProgress', 'done']);
+		assert.equal(layout.hiddenColumns.find(c => c.id === 'humanReview')?.count, 1);
+		assert.equal(layout.matched, 3);
+		assert.equal(layout.items.length, 2);
+		assert.ok(!layout.rows.some(row => row.label === 'Lee'));
+		assert.ok(!issueBlocks(layout, display).some(block => block.type === 'cell' && block.items.includes(review)));
+		assert.deepEqual(layoutIssues(project, issues, { ...display, layout: 'list' }, 'lee', { scope: 'all', visibility }).items, [review]);
 	});
 
 	test('the grid groups multi-valued fields without counting an issue twice in a header', () => {

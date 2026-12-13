@@ -10,7 +10,7 @@ import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { SymphonyConversation, SymphonyDisplayOptions, SymphonyDisplayProperty, SymphonyStatus } from '../../../../platform/symphony/common/symphonyService.js';
 import { getPullRequestLabel, type IResolvedSessionPullRequest } from '../../../../workbench/contrib/sessions/browser/github/pullRequestIconStatus.js';
 import { displayPropertyLabels } from './symphonyDisplay.js';
-import { issueBlocks, type SymphonyIssueLayout } from './symphonyIssueLayout.js';
+import { issueBlocks, issueIcon, type SymphonyIssueLayout } from './symphonyIssueLayout.js';
 
 export function boardStatus(item: SymphonyConversation): string {
 	if (item.pendingPlanTurnId) return localize('symphony.planReview', 'Awaiting plan approval');
@@ -36,7 +36,7 @@ const date = safeIntl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'medium' });
 const propertyIcons: Partial<Record<SymphonyDisplayProperty, Icon>> = {
 	assignee: Lxicon.account, creator: Lxicon.editWrite, project: Lxicon.projects, dueDate: Lxicon.calendar,
 	milestone: Lxicon.target, labels: Lxicon.tag, links: Lxicon.link, timeInStatus: Lxicon.clockface,
-	created: Lxicon.add, updated: Lxicon.history, pullRequests: Lxicon.gitPullRequest,
+	pullRequests: Lxicon.gitPullRequest,
 };
 
 function timeInStatus(since: number): string {
@@ -78,16 +78,32 @@ function issueProperties(display: SymphonyDisplayOptions, item: SymphonyConversa
 		const label = localize('symphony.display.value', '{0}: {1}', displayPropertyLabels[key], value);
 		const lines = key === 'pullRequests' ? value.split('\n') : [];
 		const text = lines.length > 1 ? localize('symphony.morePullRequests', '{0} (+{1})', lines[0], lines.length - 1) : value;
-		return [{ key, label, text }];
+		return [{ key, label, text: key === 'created' || key === 'updated' ? label : text }];
 	});
 }
 
 export function accessibleIssues(layout: SymphonyIssueLayout, display: SymphonyDisplayOptions, project: string, requestsFor: RequestsFor): string[] {
-	return issueBlocks(layout, display).flatMap(block => {
+	const lines = issueBlocks(layout, display).flatMap(block => {
 		if (block.type !== 'cell') return display.layout === 'board' && block.type === 'heading' ? [] : [block.group.label];
 		const entries = block.items.map(item => [item.title, ...issueProperties(display, item, project, requestsFor).map(field => field.label)].join(' · '));
 		return [display.layout === 'board' ? [block.label, ...entries].join('\n') : entries.join('\n')];
 	});
+	if (layout.hiddenColumns.length) {
+		lines.push(hiddenLabel, ...layout.hiddenColumns.map(group => restoreLabel(group.label, group.count)));
+	}
+	return lines;
+}
+
+const hiddenLabel = localize('symphony.board.hidden', 'Hidden columns');
+function restoreLabel(label: string, count: number): string {
+	return localize('symphony.board.restore', 'Show {0} ({1})', label, count);
+}
+
+interface BoardActions {
+	select(id: string): void;
+	create(): void;
+	columnMenu(trigger: HTMLButtonElement, id: string): void;
+	restore(id: string): void;
 }
 
 interface Card {
@@ -101,23 +117,43 @@ function renderCard(card: Card, item: SymphonyConversation, selected: boolean, f
 		card.button.classList.toggle('selected', selected);
 		card.button.setAttribute('aria-pressed', String(selected));
 	}
-	const content = JSON.stringify([item.title, fields]);
+	const stageIcon = issueIcon(item);
+	const content = JSON.stringify([item.title, stageIcon.id, fields]);
 	if (content === card.content) return;
 	card.content = content;
 	const document = card.button.ownerDocument;
-	const title = h(document, 'span', { className: 'ash-symphony-card-title' }, item.title);
+	const header = h(document, 'span', { className: 'ash-symphony-card-header' });
+	const title = h(document, 'span', { className: 'ash-symphony-card-title' });
+	if (fields.some(field => field.key === 'status')) appendIcon(stageIcon, title);
+	title.append(h(document, 'span', {}, item.title));
 	const properties = h(document, 'span', { className: 'ash-symphony-card-properties' });
-	card.button.replaceChildren(title);
+	const dates = h(document, 'span', { className: 'ash-symphony-card-dates' });
+	card.button.replaceChildren(header, title);
 	for (const { key, text, label } of fields) {
 		const field = h(document, 'span', { className: 'ash-symphony-property', attributes: { 'data-property': key, title: label } });
 		const icon = propertyIcons[key];
 		if (icon) appendIcon(icon, field);
 		field.append(h(document, 'span', {}, text));
-		if (key === 'id') card.button.prepend(field);
+		if (key === 'id' || key === 'assignee') header.append(field);
+		else if (key === 'created' || key === 'updated') dates.append(field);
 		else properties.append(field);
 	}
+	if (!header.childElementCount) header.remove();
 	if (properties.childElementCount) card.button.append(properties);
+	if (dates.childElementCount) card.button.append(dates);
 	card.button.setAttribute('aria-label', [item.title, ...fields.map(field => field.label)].join(' · '));
+}
+
+function columnButton(document: Document, className: string, icon: Icon, label: string): HTMLButtonElement {
+	const button = h(document, 'button', { className, attributes: { type: 'button', 'aria-label': label, title: label } });
+	appendIcon(icon, button);
+	return button;
+}
+
+function createButton(document: Document): HTMLButtonElement {
+	const button = columnButton(document, 'ash-symphony-create', Lxicon.add, localize('symphony.board.create', 'Create issue'));
+	button.setAttribute('aria-haspopup', 'dialog');
+	return button;
 }
 
 export class SymphonyBoard extends Disposable {
@@ -128,14 +164,24 @@ export class SymphonyBoard extends Disposable {
 	readonly visibleCards = this.visible;
 	private cards = new Map<string, Card[]>();
 
-	constructor(parent: HTMLElement, select: (id: string) => void) {
+	private readonly grid: HTMLElement;
+	private readonly hiddenColumns: HTMLDetailsElement;
+
+	constructor(parent: HTMLElement, actions: BoardActions) {
 		super();
 		this.scrollable = this._register(new ScrollableElement(parent, {
 			ariaLabel: localize('symphony.issueBoard', 'Issue board'), scrollbarTabStop: false, wheel: { scrollYToX: false },
 		}));
 		const board = this.scrollable.element;
 		board.classList.add('ash-symphony-board');
-		this.scrollable.contentElement.classList.add('ash-symphony-columns');
+		const document = board.ownerDocument;
+		const canvas = this.scrollable.contentElement;
+		canvas.classList.add('ash-symphony-canvas');
+		this.grid = h(document, 'div', { className: 'ash-symphony-columns' });
+		this.hiddenColumns = h(document, 'details', { className: 'ash-symphony-hidden-columns', properties: { open: true } },
+			h(document, 'summary', {}, hiddenLabel));
+		canvas.append(this.grid, this.hiddenColumns);
+		this._register(addDisposableListener(this.hiddenColumns, 'toggle', () => this.scrollable.layout()));
 		const BrowserObserver = getWindow(board).IntersectionObserver;
 		if (BrowserObserver) {
 			const intersection = this.intersection = new BrowserObserver(entries => {
@@ -149,8 +195,12 @@ export class SymphonyBoard extends Disposable {
 			this._register(toDisposable(() => intersection.disconnect()));
 		}
 		this._register(addDisposableListener(board, 'click', event => {
-			const id = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card')?.dataset.conversation;
-			if (id) select(id);
+			const button = (event.target as HTMLElement).closest('button');
+			if (!button) return;
+			if (button.dataset.conversation) actions.select(button.dataset.conversation);
+			else if (button.dataset.restore) actions.restore(button.dataset.restore);
+			else if (button.dataset.menu) actions.columnMenu(button, button.dataset.menu);
+			else if (button.classList.contains('ash-symphony-create')) actions.create();
 		}));
 		this._register(addDisposableListener(board, 'keydown', event => {
 			const card = (event.target as HTMLElement).closest<HTMLButtonElement>('.ash-symphony-card');
@@ -184,9 +234,43 @@ export class SymphonyBoard extends Disposable {
 
 	public focusCard(id: string | undefined): void { if (id) this.cards.get(id)?.[0]?.button.focus(); }
 
+	public focusColumn(id: string, visible: boolean): void {
+		const root = visible ? this.grid : this.hiddenColumns;
+		if (!visible) this.hiddenColumns.open = true;
+		for (const button of root.querySelectorAll('button')) {
+			if ((visible ? button.dataset.menu : button.dataset.restore) === id) {
+				button.focus();
+				return;
+			}
+		}
+	}
+
+	private updateHiddenColumns(groups: SymphonyIssueLayout['hiddenColumns']): void {
+		const panel = this.hiddenColumns;
+		const document = panel.ownerDocument;
+		panel.hidden = !groups.length;
+		groups.forEach(({ id, icon, label, count }, index) => {
+			let row = panel.children.item(index + 1) as HTMLButtonElement | null;
+			if (row?.dataset.restore !== id) {
+				const button = h(document, 'button', { className: 'ash-symphony-column-heading', attributes: { type: 'button', 'data-restore': id } });
+				if (icon) appendIcon(icon, button);
+				button.append(h(document, 'span', { className: 'ash-symphony-group-label' }, label),
+					h(document, 'span', { className: 'ash-symphony-column-count' }));
+				if (row) row.replaceWith(button);
+				else panel.append(button);
+				row = button;
+			}
+			if (row.lastElementChild!.textContent !== String(count)) {
+				row.lastElementChild!.textContent = String(count);
+				row.setAttribute('aria-label', restoreLabel(label, count));
+			}
+		});
+		while (panel.childElementCount > groups.length + 1) panel.lastElementChild!.remove();
+	}
+
 	public update(layout: SymphonyIssueLayout, display: SymphonyDisplayOptions, project: string, selected: string | undefined, requestsFor: RequestsFor, visible: boolean): void {
 		const board = this.scrollable.element;
-		const grid = this.scrollable.contentElement;
+		const grid = this.grid;
 		const document = board.ownerDocument;
 		const focused = document.activeElement;
 		const focusedCard = focused && board.contains(focused) ? focused.closest<HTMLButtonElement>('.ash-symphony-card') : undefined;
@@ -195,7 +279,9 @@ export class SymphonyBoard extends Disposable {
 		board.setAttribute('aria-label', listMode ? localize('symphony.display.issueList', 'Issue list') : localize('symphony.issueBoard', 'Issue board'));
 		grid.classList.toggle('list', listMode);
 		grid.classList.toggle('grouped-rows', display.rows !== 'none');
-		grid.style.gridTemplateColumns = listMode ? '' : `repeat(${Math.max(1, layout.columns.length)}, minmax(300px, 1fr))`;
+		const statusBoard = !listMode && display.columns === 'status';
+		grid.style.gridTemplateColumns = listMode || !layout.columns.length ? '' : `repeat(${layout.columns.length}, minmax(316px, 340px))`;
+		this.updateHiddenColumns(layout.hiddenColumns);
 		const cards = new Map<string, Card[]>();
 		const blocks = issueBlocks(layout, display);
 		// The scheduler refreshes once a second. Keep scroll containers, buttons and focus stable.
@@ -204,7 +290,9 @@ export class SymphonyBoard extends Disposable {
 			if (block.type !== 'cell') {
 				const { label, icon, count } = block.group;
 				const tag = block.type === 'heading' ? 'h2' : 'h3';
-				if (element?.localName !== tag || element.dataset.label !== label || element.dataset.icon !== icon?.id) {
+				const controls = statusBoard && block.type === 'heading';
+				if (element?.localName !== tag || element.dataset.label !== label || element.dataset.icon !== icon?.id
+					|| element.classList.contains('has-actions') !== controls) {
 					const summary = h(document, 'span', { className: 'ash-symphony-column-heading' });
 					const heading = h(document, tag, { attributes: { 'data-label': label } }, summary);
 					if (icon) {
@@ -213,25 +301,38 @@ export class SymphonyBoard extends Disposable {
 					}
 					summary.append(h(document, 'span', { className: 'ash-symphony-group-label', attributes: { title: label } }, label),
 						h(document, 'span', { className: 'ash-symphony-column-count' }));
+					if (controls) {
+						heading.classList.add('has-actions');
+						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsis, localize('symphony.board.actions', '{0} column actions', label));
+						menu.dataset.menu = block.group.id;
+						menu.setAttribute('aria-haspopup', 'menu');
+						menu.setAttribute('aria-expanded', 'false');
+						heading.append(menu, createButton(document));
+					}
 					if (element) element.replaceWith(heading);
 					else grid.append(heading);
 					element = heading;
 				}
 				const total = element.firstElementChild!.lastElementChild!;
-				if (total.textContent !== String(count)) total.textContent = String(count);
+				if (total.textContent !== String(count)) {
+					total.textContent = String(count);
+					if (controls) element.setAttribute('aria-label', localize('symphony.board.column', '{0} ({1})', label, count));
+				}
 				return;
 			}
-			if (element?.localName !== 'ul') {
-				const list = h(document, 'ul', { className: 'ash-symphony-column-list' });
-				if (element) element.replaceWith(list);
-				else grid.append(list);
-				element = list;
+			const add = statusBoard && display.rows === 'none';
+			if (element?.localName !== 'div' || (element.childElementCount > 1) !== add) {
+				const cell = h(document, 'div', { className: 'ash-symphony-cell' }, h(document, 'ul', { className: 'ash-symphony-column-list' }));
+				if (add) cell.append(createButton(document));
+				if (element) element.replaceWith(cell);
+				else grid.append(cell);
+				element = cell;
 			}
-			element.setAttribute('aria-label', block.label);
-			element.dataset.column = String(block.column);
-			element.dataset.row = String(block.row);
 			element.style.gridColumn = listMode ? '' : String(block.column + 1);
-			const list = element;
+			const list = element.firstElementChild as HTMLUListElement;
+			list.setAttribute('aria-label', block.label);
+			list.dataset.column = String(block.column);
+			list.dataset.row = String(block.row);
 			block.items.forEach((item, offset) => {
 				let copies = cards.get(item.id);
 				if (!copies) cards.set(item.id, copies = []);

@@ -574,6 +574,30 @@ test('Symphony display options update the project board and save its shared defa
 	}
 	const board = monitor.getByRole('region', { name: 'Issue board', exact: true });
 	await expect(board.getByRole('heading')).toHaveText(['Backlog2']);
+	const agent = monitor.getByRole('button', { name: 'Agent', exact: true });
+	await monitor.screenshot({ path: testInfo.outputPath('symphony-board.png'), scale: 'css' });
+	await agent.click();
+	const project = page.getByRole('dialog', { name: 'Edit project' });
+	await expect(project.getByRole('combobox', { name: 'Issue team' })).toBeFocused();
+	await project.getByRole('button', { name: 'Cancel' }).click();
+	const views = monitor.getByRole('group', { name: 'Issue views' });
+	await views.getByRole('button', { name: 'Active' }).click();
+	await expect(monitor.getByText('No matching issues.')).toBeVisible();
+	await views.getByRole('button', { name: 'Backlog' }).click();
+	await expect(board.getByRole('list', { name: 'Backlog' }).getByRole('button')).toHaveCount(2);
+	await views.getByRole('button', { name: 'All issues' }).click();
+	const column = board.getByRole('button', { name: 'Backlog column actions' });
+	await column.press('Enter');
+	await page.getByRole('menuitem', { name: 'Hide column' }).click();
+	const restore = board.getByRole('button', { name: 'Show Backlog (2)' });
+	await expect(restore).toBeFocused();
+	await expect(board.getByRole('list')).toHaveCount(0);
+	await restore.press('Enter');
+	await expect(column).toBeFocused();
+	await board.getByRole('heading').getByRole('button', { name: 'Create issue' }).click();
+	await page.getByRole('dialog', { name: 'New issue' }).getByRole('button', { name: 'Cancel' }).click();
+	await board.getByRole('button', { name: 'Show Done (0)' }).click();
+	await expect(board.getByRole('heading')).toHaveText(['Backlog2', 'Done0']);
 	await trigger.press('Enter');
 	const menu = page.getByRole('dialog', { name: 'Display options', exact: true });
 	const button = (name: string) => menu.getByRole('button', { name, exact: true });
@@ -585,7 +609,7 @@ test('Symphony display options update the project board and save its shared defa
 	expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
 	const right = (element: typeof trigger) => element.evaluate(node => node.getBoundingClientRect().right);
 	expect(Math.abs(await right(trigger) - await right(menu))).toBeLessThanOrEqual(3);
-	expect(Math.abs(await right(trigger) - await right(monitor.locator('header')))).toBeLessThanOrEqual(2);
+	expect(Math.abs(await right(agent) - await right(monitor.locator('header')))).toBeLessThanOrEqual(2);
 	await button('Updated').click();
 	await expect(board.locator('[data-property="updated"]')).toHaveCount(2);
 	await page.screenshot({ path: testInfo.outputPath('symphony-display.png'), scale: 'css' });
@@ -601,9 +625,9 @@ test('Symphony display options update the project board and save its shared defa
 	await expect(board.getByRole('list', { name: 'No priority · Backlog' })).toBeVisible();
 	await menu.getByRole('combobox', { name: 'Ordering', exact: true }).click();
 	await page.getByRole('option', { name: 'Title', exact: true }).click();
-	await expect(board.getByRole('button').first()).toContainText('Audit dependencies');
+	await expect(board.getByRole('list').getByRole('button').first()).toContainText('Audit dependencies');
 	await button('Reverse issue order').click();
-	await expect(board.getByRole('button').first()).toContainText('Review release notes');
+	await expect(board.getByRole('list').getByRole('button').first()).toContainText('Review release notes');
 	await button('ID').click();
 	await button('Time in status').click();
 	await expect(board.locator('[data-property="id"]')).toHaveCount(0);
@@ -1209,7 +1233,7 @@ test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves c
 	} finally { await connection.close(); }
 });
 
-test('Symphony keyboard help and controls use Chinese in the Agents Window', async ({ target, application, workbench, restartWorkbench, webAppServer }) => {
+test('Symphony keyboard help and controls use Chinese in the Agents Window', async ({ target, application, workbench, restartWorkbench, webAppServer, testWorkspace }) => {
 	await workbench.page.keyboard.press('ControlOrMeta+,');
 	const settings = workbench.page.locator('.ash-settings-editor');
 	await settings.locator('[data-settings-category-id="display-language"]').click();
@@ -1294,6 +1318,14 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await taskForm.getByRole('button', { name: '取消', exact: true }).click();
 	await expect(newIssue).toBeFocused();
 	await expect(page.getByRole('button', { name: '工作流', exact: true })).toHaveCount(0);
+	await newIssue.click();
+	await taskForm.getByRole('textbox', { name: '执行目录' }).fill(testWorkspace.directory);
+	await taskForm.getByRole('textbox', { name: 'Issue 标题' }).fill('检查发布说明');
+	await taskForm.getByRole('button', { name: '加入储备池' }).click();
+	await expect(page.getByRole('group', { name: 'Issue 视图' }).getByRole('button', { name: '全部 Issue', pressed: true })).toBeVisible();
+	await expect(board.getByRole('button', { name: '显示已完成（0）' })).toBeInViewport({ ratio: 1 });
+	await expect(board.getByRole('button', { name: '创建 Issue' }).last()).toBeInViewport({ ratio: 1 });
+	await page.locator('.ash-symphony-monitor').screenshot({ path: test.info().outputPath('symphony-board-zh-cn.png'), scale: 'css' });
 	await page.keyboard.press('ControlOrMeta+,');
 	const execution = page.locator('.ash-sessions-settings');
 	await sessionsSettingsNavigation(execution).getByRole('button', { name: '交响曲', exact: true }).click();

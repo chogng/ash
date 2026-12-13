@@ -12,7 +12,7 @@ suite('Symphony board layout', () => {
 		await expect(card).not.toBeFocused();
 		await expect(card).toHaveCSS('outline-style', 'none');
 		const selection = await card.evaluate(element => getComputedStyle(element).backgroundColor);
-		await page.getByRole('region', { name: 'Issue board' }).press('Tab');
+		await page.getByRole('heading').last().getByRole('button', { name: 'Create issue' }).press('Tab');
 		await expect(card).toBeFocused();
 		await expect(card).toHaveCSS('outline-style', 'solid');
 		await expect(card).toHaveCSS('background-color', selection);
@@ -21,6 +21,30 @@ suite('Symphony board layout', () => {
 			return { border: style.borderColor, focus: style.outlineColor };
 		});
 		expect(colors.border).not.toBe(colors.focus);
+	});
+
+	test('keeps a single column compact and the hidden statuses at the far edge', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1200, height: 540 });
+		for (const theme of ['dark', 'hc']) {
+			await page.goto('/symphonyBoard.html?autoHide&theme=' + theme);
+			const board = page.getByRole('region', { name: 'Issue board' });
+			const cards = board.getByRole('list', { name: 'Backlog' });
+			const last = board.getByRole('button', { name: 'Show Done (0)' });
+			await expect(last).toBeInViewport({ ratio: 1 });
+			const column = (await cards.boundingBox())!;
+			const hidden = (await last.boundingBox())!;
+			const bounds = (await board.boundingBox())!;
+			expect(column.width).toBeGreaterThanOrEqual(300);
+			expect(column.width).toBeLessThanOrEqual(340);
+			expect(hidden.x + hidden.width).toBeCloseTo(bounds.x + bounds.width, 0);
+			await page.screenshot({ path: browser.info.outputPath('symphony-board-' + theme + '.png') });
+			const summary = board.getByText('Hidden columns', { exact: true });
+			await summary.press('Enter');
+			await expect(last).toBeHidden();
+			await summary.press('Enter');
+			await expect(last).toBeVisible();
+		}
 	});
 
 	test('keeps columns readable and scrolls only the board when space runs out', async () => {

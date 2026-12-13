@@ -41,12 +41,12 @@ export class SymphonyDialogs extends Disposable {
 		return this.projectForm(host, label, undefined, label, details => create(id, details));
 	}
 
-	public editProject(host: HTMLElement, project: SymphonyProjectRecord): Promise<boolean> {
+	public editProject(host: HTMLElement, project: SymphonyProjectRecord, firstField: 'name' | 'team' = 'name'): Promise<boolean> {
 		return this.projectForm(host, localize('symphony.editProjectTitle', 'Edit project'), project,
-			localize('symphony.saveProject', 'Save changes'), details => this.symphony.editProject(project, details));
+			localize('symphony.saveProject', 'Save changes'), details => this.symphony.editProject(project, details), firstField);
 	}
 
-	private projectForm(host: HTMLElement, title: string, initial: SymphonyProjectRecord | undefined, submitLabel: string, submit: (details: SymphonyProjectDetails) => Promise<boolean>): Promise<boolean> {
+	private projectForm(host: HTMLElement, title: string, initial: SymphonyProjectRecord | undefined, submitLabel: string, submit: (details: SymphonyProjectDetails) => Promise<boolean>, firstField: 'name' | 'team' = 'name'): Promise<boolean> {
 		return this.show(host, title, (form, resources, effects) => {
 			const document = form.ownerDocument;
 			form.classList.add('ash-symphony-project-form');
@@ -63,7 +63,8 @@ export class SymphonyDialogs extends Disposable {
 
 			const teamLabel = localize('symphony.issueTeam', 'Issue team');
 			const teamField = h(document, 'div', { className: 'ash-symphony-field' }, h(document, 'span', {}, teamLabel));
-			form.append(teamField);
+			if (firstField === 'team') form.prepend(teamField);
+			else form.append(teamField);
 			const initialTeam = initial?.issueTeamId ?? '';
 			const options = () => {
 				const teams = this.teams.teams.get().filter(team => team.status === 'active' && team.teamId !== initial?.defaultTeamId)
