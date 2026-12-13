@@ -4123,7 +4123,7 @@ suite('chatInput browser component', () => {
 			await effortMenu.getByRole('menuitemradio', { name: '低', exact: true }).click();
 			await expect(picker).toHaveCount(0);
 			expect(await page.evaluate(() => window.ashChatInputIntegration.modelState())).toMatchObject({ selectedReasoningEffort: 'low' });
-			await expect(effort).toHaveCSS('color', theme === 'light' ? 'color(srgb 0.505726 0.505726 0.505726)' : 'rgb(255, 255, 255)');
+			await expect(effort).toHaveCSS('color', await model.evaluate(element => getComputedStyle(element).color));
 			const label = model.locator('.ash-chat-input-model-label');
 			await expect(label).toHaveCSS('align-items', 'baseline');
 			const nameBounds = (await label.locator('.ash-chat-input-picker-label').first().boundingBox())!;

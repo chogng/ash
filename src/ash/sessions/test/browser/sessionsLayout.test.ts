@@ -1027,24 +1027,99 @@ suite('sessions browser component', () => {
 			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 		});
 
-		test('layout scope uses the shared settings owner and persists through window recreation', async function () {
+		test('foreground picker changes primary text and resets only foreground', async function () {
 			const { page } = browserTests;
-			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const settings = page.locator('.ash-sessions-settings');
+			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', { 'description.foreground': '#345678' }));
 			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
-			const scope = settings.locator('[data-configuration-key="sessions.experimental.layoutScope"]').getByRole('combobox');
-			await expect(scope).toHaveText('Session');
-			await scope.click();
-			await page.getByRole('option', { name: 'Chat', exact: true }).click();
-			await expect(scope).toHaveText('Chat');
-			await expect(scope).toBeEnabled();
-			await expect(settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"] .ash-settings-configured-marker')).toHaveCSS('display', 'none');
-			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.experimental.layoutScope', 'chat-shared'));
-			await expect(scope).toHaveText('Chat, shared visibility');
-			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await page.getByRole('button', { name: 'Accounts', exact: true }).click();
-			await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-			await sessionsSettingsNavigation(settings).getByRole('button', { name: 'Appearance', exact: true }).click();
-			await expect(scope).toHaveText('Chat, shared visibility');
+			const row = settings.locator('[data-settings-item-id="workbench.colorCustomizations"]');
+			const button = row.getByRole('button', { name: 'Foreground color', exact: true });
+			const picker = row.locator('.ash-color-picker-input');
+			await expect(picker).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+			await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			for (const key of ['sessions.layoutStyle', 'sessions.activityBar.location', 'sessions.backgroundColor', 'sessions.interfaceFontFamily']) {
+				await expect(settings.locator(`[data-settings-item-id="${key}"]`).getByRole('combobox')).toHaveCSS('border-radius', '8px');
+			}
+			await expect(settings.locator('input[data-configuration-key="chat.fontFamily"]')).toHaveCSS('border-radius', '8px');
+			const background = settings.locator('[data-settings-item-id="sessions.backgroundColor"]').getByRole('combobox');
+			await background.hover();
+			const hoverColor = await background.evaluate(element => getComputedStyle(element).backgroundColor);
+			expect(hoverColor).not.toBe('rgba(0, 0, 0, 0)');
+			const reference = (await background.boundingBox())!;
+			const bounds = (await picker.boundingBox())!;
+			expect(Math.abs(bounds.x + bounds.width - reference.x - reference.width)).toBeLessThan(1);
+			await expect(row.getByRole('textbox')).toHaveCSS('text-align', 'end');
+			const fields = picker.locator('.ash-color-picker-input-fields');
+			await button.hover();
+			await expect(button).toHaveCSS('background-color', hoverColor);
+			await expect(picker).toHaveCSS('border-radius', '8px');
+			await expect(button).toHaveCSS('border-radius', '6px');
+			await expect(button.locator('.ash-color-picker-input-preview')).toHaveCSS('border-radius', '4px');
+			await expect(button).toHaveCSS('width', '24px');
+			await expect(button).toHaveCSS('height', '24px');
+			await expect(picker).toHaveCSS('background-color', hoverColor);
+			await expect(fields).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await fields.hover();
+			await expect(picker).toHaveCSS('background-color', hoverColor);
+			await expect(fields).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(button).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await button.focus();
+			await expect(picker).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+			await expect(row.getByRole('spinbutton')).toHaveCount(0);
+			await button.click();
+			await expect(page.getByRole('slider', { name: 'Opacity', exact: true })).toBeVisible();
+			await expect(button).toHaveAttribute('aria-expanded', 'true');
+			const panel = page.locator('.ash-color-picker.dialog');
+			const toolbar = panel.getByRole('toolbar');
+			const reset = toolbar.getByRole('button', { name: 'Reset Setting', exact: true });
+			const close = toolbar.getByRole('button', { name: 'Close', exact: true });
+			await expect(reset).toBeDisabled();
+			await expect(reset.locator('[data-ash-icon-id="discard"]')).toBeVisible();
+			await expect(close.locator('[data-ash-icon-id="close"]')).toBeVisible();
+			await close.click();
+			await expect(button).toHaveAttribute('aria-expanded', 'false');
+			await expect(row.locator('.is-configured')).toHaveCount(0);
+			const hex = row.getByRole('textbox');
+			const initial = await hex.inputValue();
+			await hex.click();
+			await expect(hex).toBeFocused();
+			await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(picker).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+			await hex.fill('123456');
+			await hex.press('Enter');
+			const title = row.locator('.ash-configuration-setting-title');
+			await expect(page.locator('.ash-workbench')).toHaveCSS('--ash-foreground', '#123456');
+			await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:workbench.colorCustomizations');
+			await expect(button).toHaveCount(1);
+			await button.click();
+			const opacity = page.getByRole('spinbutton', { name: 'Opacity (%)' });
+			await opacity.fill('60');
+			await opacity.press('Tab');
+			await title.click();
+			await expect(row.locator('.ash-color-picker-input-preview')).toHaveCSS('--ash-color-picker-value', '#12345699');
+			await button.click();
+			await expect(reset).toBeEnabled();
+			const resetBounds = (await reset.boundingBox())!;
+			const closeBounds = (await close.boundingBox())!;
+			expect(resetBounds.width).toBe(resetBounds.height);
+			expect(closeBounds.width).toBe(resetBounds.width);
+			expect(closeBounds.height).toBe(resetBounds.height);
+			expect(resetBounds.x + resetBounds.width).toBeLessThanOrEqual(closeBounds.x);
+			await panel.screenshot({ path: browserTests.info.outputPath('foreground-color-picker.png') });
+			await reset.click();
+			await expect(reset).toBeDisabled();
+			await expect(hex).toHaveValue(initial);
+			await close.click();
+			await expect(button).toBeFocused();
+			await hex.fill('123456');
+			await hex.press('Enter');
+			await expect(page.locator('.ash-workbench')).toHaveCSS('--ash-foreground', '#123456');
+			await title.click({ button: 'right' });
+			await page.getByRole('menuitem', { name: 'Reset Setting', exact: true }).click();
+			await expect(hex).toHaveValue(initial);
+			await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@modified');
+			await expect(button).toHaveCount(0);
+			await expect(page.locator('.ash-workbench')).toHaveCSS('--ash-description-foreground', '#345678');
 		});
 
 		test('settings header and responsive panes preserve their geometry', async function () {
@@ -1344,7 +1419,7 @@ suite('sessions browser component', () => {
 			await searchSettings.fill('layout');
 			await expect(settings.getByRole('heading', { name: 'Appearance', exact: true })).toBeVisible();
 			await expect(settings.getByRole('heading', { name: 'Search results' })).toBeVisible();
-			await expect(settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]')).toBeVisible();
+			await expect(settings.locator('[data-settings-item-id="sessions.layoutStyle"]')).toBeVisible();
 			await searchSettings.fill('unmatched-setting');
 			await expect(settings.getByText('No settings found.')).toBeVisible();
 			await navigation.getByRole('button', { name: 'Appearance' }).click();
@@ -2973,7 +3048,8 @@ suite('sessions browser component', () => {
 		await expect(sidebar.getByRole('button', { name: 'Task from Host A', exact: true })).toHaveCSS('color', primary);
 		await expect(choose).toHaveCSS('color', primary);
 		await expect(chat.locator('.ash-chat-input-permission-picker')).toHaveCSS('color', primary);
-		await expect(chat.locator('.ash-sessions-environment-picker')).toHaveCSS('color', 'rgb(113, 113, 113)');
+		await expect(chat.locator('.ash-sessions-environment-picker')).toHaveCSS('color', primary);
+		await expect(chat.locator('.ash-sessions-workspace-picker')).toHaveCSS('color', primary);
 		await expect(tipText).toHaveCSS('color', onGray);
 
 		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', {
@@ -2981,7 +3057,8 @@ suite('sessions browser component', () => {
 		}));
 		await expect(choose).toHaveCSS('color', 'rgb(18, 52, 86)');
 		await expect(title).toHaveCSS('color', 'rgb(18, 52, 86)');
-		await expect(chat.locator('.ash-sessions-environment-picker')).toHaveCSS('color', 'rgb(52, 86, 120)');
+		await expect(chat.locator('.ash-sessions-environment-picker')).toHaveCSS('color', 'rgb(18, 52, 86)');
+		await expect(chat.locator('.ash-sessions-workspace-picker')).toHaveCSS('color', 'rgb(18, 52, 86)');
 	});
 
 	test('Code tips stay above the composer without shifting the new conversation', async () => {
@@ -3246,6 +3323,12 @@ suite('sessions browser component', () => {
 		await accounts.click();
 		await settingsAction.click();
 		await sessionsSettingsNavigation(settings).getByRole('button', { name: chinese ? '外观' : 'Appearance', exact: true }).click();
+		const foreground = settings.getByRole('button', { name: chinese ? '前景色' : 'Foreground color', exact: true });
+		await foreground.click();
+		const colorToolbar = page.locator('.ash-color-picker-heading').getByRole('toolbar');
+		await expect(colorToolbar.getByRole('button', { name: chinese ? '重置设置' : 'Reset Setting', exact: true })).toBeVisible();
+		await colorToolbar.getByRole('button', { name: chinese ? '关闭' : 'Close', exact: true }).click();
+		await expect(foreground).toBeFocused();
 		for (const name of chinese ? ['布局', '字体', '聊天', '编辑器'] : ['Layout', 'Font', 'Chat', 'Editor']) {
 			await expect(settings.getByRole('heading', { name, exact: true })).toBeVisible();
 		}
@@ -3315,12 +3398,12 @@ suite('sessions browser component', () => {
 		await expect(categoryTitle).toHaveCSS('font-weight', '600');
 		await expect(sessionsSettingsNavigation(settings).locator('[data-settings-category-id="account"]')).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox')).toHaveCSS('font-size', '14px');
-		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.experimental.layoutScope');
-		const layoutScope = settings.locator('[data-settings-item-id="sessions.experimental.layoutScope"]');
-		const title = layoutScope.locator('.ash-configuration-setting-title');
-		const description = layoutScope.locator('.ash-configuration-setting-description:not([hidden])');
+		await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@id:sessions.layoutStyle');
+		const layoutStyle = settings.locator('[data-settings-item-id="sessions.layoutStyle"]');
+		const title = layoutStyle.locator('.ash-configuration-setting-title');
+		const description = layoutStyle.locator('.ash-configuration-setting-description:not([hidden])');
 		await expect(title).toHaveCSS('font-weight', '400');
-		for (const element of [title, description, layoutScope.getByRole('combobox')]) {
+		for (const element of [title, description, layoutStyle.getByRole('combobox')]) {
 			await expect(element).toHaveCSS('font-size', '14px');
 			await expect(element).toHaveCSS('letter-spacing', 'normal');
 		}

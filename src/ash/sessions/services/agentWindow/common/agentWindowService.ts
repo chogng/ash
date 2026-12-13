@@ -28,7 +28,7 @@ export interface IAgentWindowEntry {
 	readonly conversationKind?: SessionsConversationKind;
 	/** Model source registered with the Chat view factory. */
 	readonly chatSource?: string;
-	/** Source-owned conversation identity. A materialized conversation can adopt its draft's browser tabs. */
+	/** Source-owned chat identity for files, panel visibility and browser tabs, including draft promotion. */
 	readonly browserContext?: IObservable<{ readonly id: string; readonly draftId?: string; }>;
 	/** Selects the document's conversation or a separate draft when the user reveals Chat beside it. */
 	readonly openDocumentConversation?: (resource: URI, signal: AbortSignal) => Promise<void>;

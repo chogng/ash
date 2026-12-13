@@ -14,9 +14,6 @@ import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.j
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../common/sessionEditorWorkingSetConfiguration.js';
 import { ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
@@ -71,52 +68,41 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.equal(restored.groups[0]!.editors.length, 2);
 	});
 
-	test('a new layout scope adopts live documents before it has a saved working set', async () => {
-		using fixture = await createFixture();
-		fixture.editor.set(workingSet('live', 'unsaved.ts'));
-		await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, 'chat');
-		await fixture.workingSets.whenSettled();
-		assert.deepEqual(fixture.editor.current, workingSet('chat:["a","a-thread"]', 'unsaved.ts'));
-	});
-
-	for (const mode of ['chat', 'chat-shared'] as const) {
-		test(`Chat visibility restores only when scope owns visibility (${mode})`, async () => {
-			using fixture = await createFixture();
-			await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, mode);
-			await fixture.workingSets.whenSettled();
-			fixture.editorVisible = true; fixture.auxiliaryVisible = false;
-			fixture.partsChanged.fire();
-			await fixture.open('b');
-			fixture.editorVisible = false; fixture.auxiliaryVisible = true;
-			fixture.partsChanged.fire();
-			await fixture.open('a');
-			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], mode === 'chat' ? [true, false] : [false, true]);
-			await fixture.storage.flush();
-			const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
-			assert.deepEqual(saved.find((entry: { sessionResource: string; }) => entry.sessionResource === 'chat:["a","a-thread"]')?.partVisibility, mode === 'chat' ? { editor: true, auxiliarybar: false } : undefined);
-		});
-	}
-
-	for (const mode of ['chat-shared', 'chat'] as const) {
-		test(`restores document working sets independently for peer Chats (${mode})`, async () => {
-			using fixture = await createFixture();
-			await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, mode);
+	for (const kind of ['chat', 'code'] as const) {
+		test(`${kind} restores documents and panel visibility by its own owner`, async () => {
+			using fixture = await createFixture(undefined, kind);
 			fixture.catalog.sessions = fixture.catalog.sessions.map(session => session.sessionId === 'a'
 				? { ...session, chats: [...session.chats, { threadId: 'peer', status: 'active', origin: { type: 'root' }, workspace: null }] }
 				: session);
-			await fixture.workingSets.whenSettled();
 			fixture.editor.set(workingSet('main', 'main.ts'));
-			fixture.sessions.openSession('a', 'peer');
+			fixture.editorVisible = true;
+			fixture.auxiliaryVisible = false;
+			await fixture.sessions.openSession('a', 'peer');
 			await fixture.workingSets.whenSettled();
+			assert.deepEqual(fixture.editor.current, kind === 'chat' ? 'empty' : workingSet('main', 'main.ts'));
 			fixture.editor.set(workingSet('peer', 'peer.ts'));
-			fixture.sessions.openSession('a', 'a-thread');
+			fixture.editorVisible = false;
+			fixture.auxiliaryVisible = true;
+			await fixture.open('b');
+			fixture.editorVisible = true;
+			fixture.auxiliaryVisible = false;
+			await fixture.open('a');
+			const key = kind === 'chat' ? 'chat:["a","a-thread"]' : 'session:a';
+			assert.deepEqual(fixture.editor.current, workingSet(key, kind === 'chat' ? 'main.ts' : 'peer.ts'));
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], kind === 'chat' ? [true, false] : [false, true]);
+			assert.equal(fixture.workingSets.restoreState.get().owner?.chatResource?.path, kind === 'chat' ? '/a-thread' : undefined);
+			await fixture.sessions.openSession('a', 'peer');
 			await fixture.workingSets.whenSettled();
-			assert.deepEqual(fixture.editor.current, workingSet('chat:["a","a-thread"]', 'main.ts'));
-			fixture.sessions.openSession('a', 'peer');
-			await fixture.workingSets.whenSettled();
-			assert.deepEqual(fixture.editor.current, workingSet('chat:["a","peer"]', 'peer.ts'));
+			assert.deepEqual(fixture.editor.current, workingSet(kind === 'chat' ? 'chat:["a","peer"]' : 'session:a', 'peer.ts'));
+			assert.deepEqual([fixture.editorVisible, fixture.auxiliaryVisible], [false, true]);
+			await fixture.storage.flush();
+			const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!);
+			using restored = await createFixture(saved, kind);
+			assert.deepEqual(restored.editor.current, workingSet(key, kind === 'chat' ? 'main.ts' : 'peer.ts'));
+			assert.deepEqual([restored.editorVisible, restored.auxiliaryVisible], kind === 'chat' ? [true, false] : [false, true]);
 		});
 	}
+
 	test('restoring an older Code working set removes page tabs and retains the selected file', async () => {
 		const saved = workingSet('session:b', 'retained.ts');
 		const file = saved.groups[0]!.editors[0]!;
@@ -282,9 +268,7 @@ suite('SessionEditorWorkingSetService', () => {
 
 	test('a covering entry retires an applying Thread restore before it can publish side-pane visibility', async () => {
 		const saved = workingSet('chat:["b","b-thread"]', 'b.ts');
-		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }]);
-		await fixture.configuration.updateValue(SESSIONS_LAYOUT_SCOPE_SETTING, 'chat');
-		await fixture.workingSets.whenSettled();
+		using fixture = await createFixture([{ sessionResource: saved.id, editorWorkingSet: saved, partVisibility: { editor: true, auxiliarybar: true } }], 'chat');
 		const appliedBeforeSwitch = fixture.editor.applied.length;
 		const pending = new DeferredPromise<void>();
 		fixture.editor.started = new DeferredPromise<void>();
@@ -406,18 +390,23 @@ suite('SessionEditorWorkingSetService', () => {
 		});
 	}
 
-	test('materializing a Code draft carries live editors into the created session', async () => {
-		using fixture = await createFixture();
-		const draft = fixture.sessions.openNewSession('Code draft');
-		await fixture.workingSets.whenSettled();
-		fixture.editor.set(workingSet('draft', 'draft.ts'));
-		fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
-		await fixture.workingSets.whenSettled();
-		assert.equal(fixture.editor.applied.length, 0);
-		await fixture.open('c');
-		await fixture.open('b');
-		assert.deepEqual(fixture.editor.current, workingSet('session:b', 'draft.ts'));
-	});
+	for (const kind of ['code', 'chat'] as const) {
+		test(`materializing a ${kind} draft carries live editors and panel visibility into the created owner`, async () => {
+			using fixture = await createFixture(undefined, kind);
+			const draft = fixture.sessions.openNewSession('Draft');
+			await fixture.workingSets.whenSettled();
+			fixture.editor.set(workingSet('draft', 'draft.ts'));
+			fixture.editorVisible = true;
+			fixture.catalog.promoteUntitledSession(draft.untitledSessionId, { session: fixture.catalog.sessions[1]!, threadId: 'b-thread' });
+			await fixture.workingSets.whenSettled();
+			assert.equal(fixture.editor.applied.length, 0);
+			await fixture.open('c');
+			fixture.editorVisible = false;
+			await fixture.open('b');
+			assert.deepEqual(fixture.editor.current, workingSet(kind === 'chat' ? 'chat:["b","b-thread"]' : 'session:b', 'draft.ts'));
+			assert.equal(fixture.editorVisible, true);
+		});
+	}
 
 	test('archiving a session removes its persisted editor state', async () => {
 		using fixture = await createFixture();
@@ -593,7 +582,6 @@ class TestCatalog extends Disposable {
 }
 
 class LayoutFixture extends Disposable {
-	public readonly configuration = this._register(new InMemoryConfigurationService());
 	private readonly storageEnvironment = new JSDOM('', { url: 'https://sessions-layout.test' });
 	public readonly services = this._register(new InstantiationService());
 	public readonly storage = this._register(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'sessions', backend: this.storageEnvironment.window.localStorage, flushInterval: 0 }));
@@ -619,7 +607,6 @@ class LayoutFixture extends Disposable {
 			this.storage.store(storageKey, JSON.stringify(saved), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		}
 		this.services.registerInstance(IStorageService, this.storage);
-		this.services.registerInstance(IConfigurationService, this.configuration);
 		this.services.registerInstance(IFileService, this._register(new TestConfigurationFiles()));
 		this.services.registerInstance(ILogService, this._register(new LogService({ sinks: [{ log: entry => this.loggedErrors.push(entry.error) }] })));
 		this.services.registerInstance(IUserDataProfileService, new UserDataProfileService());
@@ -666,8 +653,10 @@ class LayoutFixture extends Disposable {
 	}
 }
 
-async function createFixture(saved?: readonly unknown[]): Promise<LayoutFixture> {
+async function createFixture(saved?: readonly unknown[], kind: ISession['kind'] = 'code'): Promise<LayoutFixture> {
 	const fixture = new LayoutFixture(saved);
+	fixture.catalog.sessions = fixture.catalog.sessions.map(session => ({ ...session, kind }));
+	fixture.catalog.selectThread('a', 'a-thread');
 	await fixture.sessions.initialize();
 	fixture.sessions.openSession('a', 'a-thread');
 	fixture.lifecycle.phase = LifecyclePhase.Restored;

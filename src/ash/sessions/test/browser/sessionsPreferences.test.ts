@@ -1,3 +1,6 @@
+import { IThemeService } from '../../../platform/theme/common/themeService.js';
+import { lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
+import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
@@ -352,6 +355,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(ISecretStorageStatusService, { readState: async () => ({ status: 'available' }), authorizeAccess: async () => ({ status: 'available' }) });
 	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IConfigurationService, configuration);
+	using themes = new TestThemeService(lightColorTheme);
+	services.registerInstance(IThemeService, themes);
 	services.registerInstance(ILocalTranscriptionModelService, transcription);
 	services.registerInstance(ILocalTranscriptionService, transcription);
 	const { IVoiceCodeTranscriptionBackendService } = await import('../../../platform/dictation/common/dictation.js');

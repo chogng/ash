@@ -58,6 +58,8 @@ interface EntryVisibility {
 }
 
 type ActiveEntry = IAgentWindowEntry & {
+	/** Committed chat identity, independent of the browser tab sharing preference. */
+	readonly conversationKey?: string;
 	readonly chatActivityContext?: string;
 	readonly sidebarOwner?: IAgentWindowEntry;
 	readonly sidebarFile?: IAgentWindowSidebarFile;
@@ -151,7 +153,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private conversationGroupKey(tool: 'browser' | 'files'): string | undefined {
 		const entry = this.activeEntry.get();
 		if (entry?.content !== 'conversation' || (tool === 'browser' ? !entry.chatSource : entry.agentWindowMode === 'code')) return undefined;
-		return tool === 'files' ? conversationFilesPrefix + entry.id : this.activeBrowserKey.get() ?? entry.id;
+		return tool === 'files' ? conversationFilesPrefix + (entry.conversationKey ?? entry.id) : this.activeBrowserKey.get() ?? entry.id;
+	}
+	private transferConversationGroup(from: string, to: string): void {
+		const group = this.conversationGroups.get(from);
+		if (group === undefined || this.conversationGroups.has(to)) return;
+		this.conversationGroups.delete(from);
+		this.savedConversationEditors.delete(from);
+		this.conversationGroups.set(to, group);
 	}
 	private getConversationGroup(tool: 'browser' | 'files') {
 		const key = this.conversationGroupKey(tool);
@@ -582,8 +591,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const entry = this.activeEntry.read(reader);
 			const context = entry?.browserContext?.read(reader)?.id;
 			const follow = followBrowser.read(reader);
-			const key = entry && follow && context ? JSON.stringify([entry.id, context]) : entry?.id;
-			if (entry?.chatSource && key !== this.activeBrowserKey.get()) {
+			const key = entry && context ? JSON.stringify([entry.id, context]) : entry?.id;
+			if (entry?.chatSource && (key !== entry.conversationKey || (follow ? key : entry.id) !== this.activeBrowserKey.get())) {
+				// A standalone sidebar file owns the foreground until its chat is revealed.
+				if (this.activeSidebarFileEditor && !this.layout.isPartAvailable('sessions')) return;
 				void this.applyEntry(entry, undefined, { source: 'restore' }, () => this.activeEntry.get() === entry)
 					.catch(error => { if (!this.isDisposed) this.notifications.error(String(error)); });
 			}
@@ -726,33 +737,32 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					?? SESSIONS_NAVIGATION_CONTAINER_ID;
 				const context = entry.browserContext?.get();
 				const follow = this.configuration.getValue<boolean>(BROWSER_FOLLOWS_SESSION_SETTING) ?? true;
-				const browserKey = follow && context ? JSON.stringify([entry.id, context.id]) : entry.id;
+				const conversationKey = context ? JSON.stringify([entry.id, context.id]) : entry.id;
+				const browserKey = follow ? conversationKey : entry.id;
 				const previousKey = this.activeBrowserKey.get();
-				// Adopt legacy shared tabs after restart or when the setting changes.
-				const sharedKey = browserKey !== entry.id ? entry.id : previousEntry?.id === entry.id ? previousKey : undefined;
-				const draftKey = follow && context?.draftId ? JSON.stringify([entry.id, context.draftId]) : undefined;
-				const priorKey = draftKey && this.conversationGroups.has(draftKey) ? draftKey : sharedKey;
-				if (entry.chatSource && priorKey && priorKey !== browserKey && !this.conversationGroups.has(browserKey)) {
-					const group = this.conversationGroups.get(priorKey);
-					if (group !== undefined) {
-						this.conversationGroups.delete(priorKey);
-						this.savedConversationEditors.delete(priorKey);
-						this.conversationGroups.set(browserKey, group);
-						const previousVisibility = this.visibility.get(priorKey);
-						if (previousVisibility) {
-							this.visibility.delete(priorKey);
-							this.visibility.set(browserKey, previousVisibility);
+				const draftKey = context?.draftId ? JSON.stringify([entry.id, context.draftId]) : undefined;
+				if (entry.chatSource) {
+					if (draftKey && draftKey !== conversationKey) {
+						this.transferConversationGroup(conversationFilesPrefix + draftKey, conversationFilesPrefix + conversationKey);
+						const visibility = this.visibility.get(draftKey);
+						if (visibility) {
+							this.visibility.delete(draftKey);
+							this.visibility.set(conversationKey, visibility);
 						}
 					}
+					// Browser tabs can follow a chat or share one group across the entry.
+					const sharedKey = browserKey !== entry.id ? entry.id : previousEntry?.id === entry.id ? previousKey : undefined;
+					const priorKey = follow && draftKey && this.conversationGroups.has(draftKey) ? draftKey : sharedKey;
+					if (priorKey) this.transferConversationGroup(priorKey, browserKey);
 				}
 				this.activeBrowserKey.set(browserKey, undefined);
-				this.activeEntry.set({ ...entry, chatActivityContext, agentWindowMode: mode }, undefined);
+				this.activeEntry.set({ ...entry, conversationKey, chatActivityContext, agentWindowMode: mode }, undefined);
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
 				const chatConversation = this.chatConversation.get();
 				// Navigation visibility belongs to the window, independently of the page's side content.
 				const sidebarVisible = this.layout.isPartRequested('sidebar');
-				const state = this.visibility.get(chatConversation ? browserKey : entry.id) ?? {
+				const state = this.visibility.get(chatConversation ? conversationKey : entry.id) ?? {
 					details: entry.showDetailsByDefault ?? entry.detailsContainerId !== undefined,
 					documents: documents ? editorParts.hasDocumentEditors : this.hasConversationEditors,
 				};
@@ -921,7 +931,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		if (this.isDisposed || this.isChangingContent || !entry || this.customViews.activeCustomView.get()) { return; }
 		const files = this.isDocumentContent ? (this.editor as EditorParts) : undefined;
 		const chatConversation = this.chatConversation.get();
-		const key = chatConversation ? this.activeBrowserKey.get() ?? entry.id : entry.id;
+		const key = chatConversation ? entry.conversationKey ?? entry.id : entry.id;
 		// A file opened on its own does not become the conversation's side panel on return.
 		const documents = (this.isDocumentContent || chatConversation || this.hasConversationEditors) && this.layout.isPartRequested('editor')
 			&& (!this.activeSidebarFileEditor || this.layout.isPartAvailable('sessions'));

@@ -22,15 +22,11 @@ Cold working sets restore with focus preserved. Returning to retained groups res
 
 Working sets use `sessions.singlePane.layoutState` in machine-targeted workspace storage. The keys are `session:<id>`, `chat:[sessionId,threadId]` and `untitled:<id>`. When a draft materializes, its serialized state and live group binding transfer to the created identity. Archive and close remove the stored binding after the local catalog is ready.
 
-| `sessions.experimental.layoutScope` | Saved editors          | Part visibility        |
-| ----------------------------------- | ---------------------- | ---------------------- |
-| `session-shared`                    | Per Session            | Window                 |
-| `chat-shared`                       | Per Session and Thread | Window                 |
-| `chat`                              | Per Session and Thread | Per Session and Thread |
+Code saves documents and Editor and Details visibility per session. Chat saves them per chat. Switching threads within a Code session keeps the current documents and panel visibility.
 
-A newly selected scope adopts the current composition when it has no snapshot. Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
+Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
 
-Chat Browser tabs follow the active conversation by default, using the opaque identity supplied by its source. Code Browser tabs follow the editor working set. Both use the shared BrowserView implementation.
+Desktop Chat keeps file groups and panel visibility per chat, including when browser tabs are shared. A new chat inherits its draft’s files and panel state. Browser tabs follow the active chat by default. Code Browser tabs follow the editor working set. Both use the shared BrowserView implementation.
 
 ## Tests
 

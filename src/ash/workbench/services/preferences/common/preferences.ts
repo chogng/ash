@@ -115,6 +115,8 @@ export interface IBoundStringArraySetting extends IStringArraySettingBase {
 
 export interface IStringMapSetting extends ISettingBase {
 	readonly valueType: 'stringMap';
+	/** Limit this view of the color customizations map to one theme color. */
+	readonly themeColorId?: string;
 	readonly structuredValues?: boolean;
 	readonly configuration: IRegisteredConfiguration<Record<string, unknown>>;
 	readonly binding?: SettingValueBinding<Record<string, unknown>>;

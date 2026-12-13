@@ -351,11 +351,13 @@
 
 .ash-sessions-settings-page
 	:is(
+		.ash-select-box-field > .ash-select-box-button,
+		.ash-configuration-setting > .ash-color-picker-input,
 		.ash-input-box-field,
 		input.ash-general-setting-control,
 		.ash-editor-setting-text
 	) {
-	border-radius: var(--ash-cornerRadius-medium);
+	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-sessions-settings-page
@@ -371,6 +373,68 @@
 	min-height: calc(
 		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
 	);
+}
+
+.ash-sessions-settings-page
+	.ash-configuration-setting
+	> .ash-color-picker-input {
+	justify-self: end;
+	box-sizing: border-box;
+	max-inline-size: 100%;
+	padding-inline-start: var(--ash-spacing-size40);
+	background: transparent;
+}
+
+.ash-sessions-settings-page
+	.ash-color-picker-input
+	> .ash-color-picker-input-swatch {
+	align-self: center;
+	width: var(--ash-spacing-size240);
+	min-width: var(--ash-spacing-size240);
+	height: var(--ash-spacing-size240);
+	min-height: var(--ash-spacing-size240);
+	padding: 0;
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-settings-page .ash-color-picker-input-fields,
+.ash-sessions-settings-page
+	.ash-color-picker-input
+	.ash-color-picker-input-value {
+	align-self: center;
+	flex: 0 1 auto;
+	width: auto;
+	min-height: var(--ash-spacing-size280);
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-sessions-settings-page .ash-color-picker-input-value > input {
+	field-sizing: content;
+	width: auto;
+	min-inline-size: 6ch;
+	min-height: calc(
+		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
+	);
+	text-align: end;
+	padding: 0 var(--ash-spacing-size60);
+}
+
+.ash-sessions-settings-page
+	.ash-configuration-setting
+	> .ash-color-picker-input:is(
+		:hover:not(:has(input:focus)),
+		:has(.ash-color-picker-input-swatch[aria-expanded="true"])
+	),
+.ash-sessions-settings-page
+	.ash-color-picker-input
+	> .ash-color-picker-input-swatch:hover:enabled {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-sessions-settings-page
+	.ash-configuration-setting
+	> .ash-color-picker-input:not(:focus-within) {
+	border-color: var(--ash-contrastBorder, transparent);
 }
 
 .ash-sessions-settings-page .ash-select-box-field > .ash-select-box-button {

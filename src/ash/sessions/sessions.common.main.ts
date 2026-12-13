@@ -23,7 +23,6 @@ import './browser/layoutActions.js';
 // Register this renderer's Sessions colors before Workbench theme initialization.
 import './common/theme.js';
 import './services/configuration/common/editorConfiguration.js';
-import './services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import './contrib/browserView/common/sessionBrowserConfiguration.js';
 import './browser/actions/devContainerActions.js';
 // The composer needs text input, completion, hover and paste. Text/diff panes

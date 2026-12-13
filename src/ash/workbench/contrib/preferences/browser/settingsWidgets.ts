@@ -12,11 +12,15 @@ import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { LabelActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment, type IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
+import { Color } from '../../../../base/common/color.js';
+import { IThemeService } from '../../../../platform/theme/common/themeService.js';
+import { AnchorAlignment, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
-import type { IAction } from '../../../../base/common/actions.js';
+import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { Action, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -340,7 +344,7 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 
 	protected abstract updateControl(descriptor: TSetting): void;
 
-	private async resetSetting(): Promise<void> {
+	protected async resetSetting(): Promise<void> {
 		this.reportStatus('', false);
 		try {
 			await this.model.reset();
@@ -1079,6 +1083,81 @@ class ExcludeSettingWidget extends AbstractSettingWidget<IStringMapSetting, Reco
 	}
 }
 
+class ThemeColorSettingWidget extends AbstractSettingWidget<IStringMapSetting, Record<string, unknown>> {
+	private readonly picker: ColorPicker;
+
+	constructor(container: HTMLElement, descriptor: IStringMapSetting, colorId: string, options: SettingWidgetOptions,
+		@IConfigurationService configuration: IConfigurationService,
+		@IContextViewService context: IContextViewService,
+		@IInstantiationService instantiation: IInstantiationService,
+		@IThemeService themes: IThemeService,
+		@IContextMenuService menus: IContextMenuService,
+	) {
+		const map = configurationSettingBinding(configuration, descriptor.configuration, options.configurationOverrides, options.configurationTarget);
+		super(container, descriptor, {
+			...map,
+			isDefault: () => map.getValue()[colorId] === undefined,
+			resetValue: () => {
+				const colors = { ...map.getValue() };
+				delete colors[colorId];
+				return Object.keys(colors).length ? map.updateValue(colors) : map.resetValue();
+			},
+		}, options, configuration, context, instantiation);
+		const reset = this._register(new Action('settings.resetSetting', localize({ bundle: 'ash.settings', key: 'actions.reset' }, 'Reset Setting'), '', false, () => this.resetSetting()));
+		reset.icon = Lxicon.discard;
+		reset.tooltip = reset.label;
+		this.picker = this._register(new ColorPicker(container.ownerDocument, 'input', {
+			color: descriptor.title,
+			value: localize('themeEditor.hexColor', 'Hex color for {0}', descriptor.title),
+			popup: {
+				show: (anchor, content, onHide) => context.show({
+					anchor, content, presentation: 'dialog', focusRestore: ContextViewFocusRestore.Previous,
+					onHide: reason => onHide(reason === ContextViewHideReason.OutsidePointer),
+				}),
+				hide: () => context.hide(),
+				renderActions: (heading, close) => {
+					const toolbar = new WorkbenchToolBar(heading, menus, { ariaLabel: descriptor.title });
+					const label = localize('colorPicker.close', 'Close');
+					toolbar.setActions([reset, {
+						id: 'colorPicker.close', label, tooltip: label, icon: Lxicon.close, enabled: true, run: close,
+					}]);
+					return toolbar;
+				},
+				configure: panel => {
+					panel.setAttribute('aria-label', descriptor.title);
+					return Disposable.None;
+				},
+			},
+		}));
+		this.domNode.append(this.copyDomNode, this.picker.domNode);
+		this.updateControl(descriptor);
+		const selectedColor = (colors: Record<string, unknown>) => {
+			const value = colors[colorId];
+			const color = typeof value === 'string' ? Color.Format.CSS.parseHex(value) : undefined;
+			return color ?? themes.getColorTheme().getColor(colorId)!;
+		};
+		this._register(this.picker.onDidCommitColor(color => {
+			// Closing an unchanged picker must not pin the current theme's default.
+			const colors = map.getValue();
+			if (color.equals(selectedColor(colors))) return;
+			void this.updateSetting({ ...colors, [colorId]: Color.Format.CSS.formatHexA(color, true) });
+		}));
+		const render = (state: SettingState<Record<string, unknown>>) => {
+			this.picker.setColor(selectedColor(state.value), colorId);
+			reset.enabled = !state.isDefault && !state.isPending && !this.hasPolicyValue;
+			this.picker.enabled = !this.hasPolicyValue;
+		};
+		this.bindState(render);
+		this._register(themes.onDidColorThemeChange(() => render(this.model.state)));
+	}
+
+	protected updateControl(descriptor: IStringMapSetting): void {
+		this.picker.domNode.dataset.configurationKey = descriptor.id;
+	}
+
+	override focus(): void { this.picker.focus(); }
+}
+
 class StringMapSettingWidget extends AbstractSettingWidget<IStringMapSetting, Record<string, unknown>> {
 	private readonly rows: HTMLDivElement;
 	private readonly addButton: Button;
@@ -1696,6 +1775,7 @@ export function createSettingWidget(container: HTMLElement, setting: ISetting, o
 				? instantiationService.createInstance(StringArraySettingWidget, container, setting, options)
 				: instantiationService.createInstance(BoundStringArraySettingWidget, container, setting, options);
 		case 'stringMap':
+			if (setting.themeColorId) return instantiationService.createInstance(ThemeColorSettingWidget, container, setting, setting.themeColorId, options);
 			if (['files.exclude', 'search.exclude', 'explorer.autoRevealExclude', 'files.readonlyInclude', 'files.readonlyExclude', 'workbench.localHistory.exclude'].includes(setting.id)) {
 				return instantiationService.createInstance(ExcludeSettingWidget, container, setting, options);
 			}

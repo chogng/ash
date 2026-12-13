@@ -266,6 +266,36 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.service.conversationBrowserContext.get(), undefined);
 	});
 
+	for (const follow of [true, false]) {
+		test(`Chat files and panel visibility follow the chat when browser follow is ${follow}`, async () => {
+			using fixture = new EntryFixture();
+			await fixture.configuration.updateValue(BROWSER_FOLLOWS_SESSION_SETTING, follow);
+			const browserContext = observableValue<{ id: string; draftId?: string; }>('selection', { id: 'draft' });
+			await fixture.service.openEntry({ ...chatEntry, chatSource: 'desktop-chat', browserContext });
+			const file = URI.file('/draft.txt');
+			await fixture.service.openSessionWorkspaceFile(file, undefined, () => true);
+			browserContext.set({ id: 'first', draftId: 'draft' }, undefined);
+			await fixture.service.runOperation(async () => { });
+			assert.equal(fixture.service.isConversationEditor(file, true), true);
+			await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
+			browserContext.set({ id: 'second' }, undefined);
+			await fixture.service.runOperation(async () => { });
+			assert.equal(fixture.service.isConversationEditor(file, true), false);
+			const other = URI.file('/second.txt');
+			await fixture.service.openSessionWorkspaceFile(other, undefined, () => true);
+			browserContext.set({ id: 'first' }, undefined);
+			await fixture.service.runOperation(async () => { });
+			assert.equal(fixture.service.isConversationEditor(file, true), true);
+			assert.equal(fixture.service.isConversationEditor(other, true), false);
+			assert.equal(fixture.visible.get('editor'), false);
+			browserContext.set({ id: 'second' }, undefined);
+			await fixture.service.runOperation(async () => { });
+			assert.equal(fixture.service.isConversationEditor(other, true), true);
+			assert.equal(fixture.visible.get('editor'), true);
+			assert.deepEqual(fixture.errors, []);
+		});
+	}
+
 	test('a materialized Chat conversation adopts the browser tabs from its draft', async () => {
 		using fixture = new EntryFixture();
 		const browserContext = observableValue<{ id: string; draftId?: string; }>('browser context', { id: 'draft-one' });

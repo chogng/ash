@@ -670,16 +670,11 @@ test('Explicit host settings resolve registry metadata without entering the auto
 
 test('Sessions resolves its registered appearance metadata in the active language', async () => {
 	const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
-	const { SESSIONS_LAYOUT_SCOPE_SETTING } = await import('../../../../../sessions/services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using reset = toDisposable(resetNlsResolver);
 	const defaults = new DefaultSettings();
 	assert.equal(defaults.get(SessionsConfiguration.layoutStyle).title, '布局样式');
-	const scope = defaults.get(SESSIONS_LAYOUT_SCOPE_SETTING);
-	assert.equal(scope.title, '布局范围');
-	assert.ok(scope.valueType === 'select');
-	assert.equal(scope.options.find(option => option.value === 'session-shared')!.label, '会话');
 	assert.equal(
 		defaults.all.some(setting => setting.id === SessionsConfiguration.layoutStyle),
 		false,

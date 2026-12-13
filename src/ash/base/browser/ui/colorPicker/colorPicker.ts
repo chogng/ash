@@ -15,12 +15,14 @@ const focusedPickers = new WeakMap<HTMLElement, ColorPicker>();
 export interface ColorPickerInputOptions {
 	readonly color: string;
 	readonly value: string;
-	readonly opacity: string;
+	/** Omit to keep opacity editing in the popup only. */
+	readonly opacity?: string;
 	readonly getPalettes?: () => readonly { readonly label: string; readonly colors: readonly Color[]; }[];
 	readonly popup: {
 		show(anchor: HTMLElement, panel: HTMLElement, onHide: (commit: boolean) => void): boolean;
 		hide(): void;
 		configure(panel: HTMLElement): IDisposable;
+		renderActions?(heading: HTMLElement, close: () => void): IDisposable;
 	};
 }
 
@@ -90,17 +92,20 @@ export class ColorPicker extends Disposable {
 			}));
 			this.compactValueInput.element.classList.add('ash-color-picker-input-value');
 			this.compactValueInput.inputElement.maxLength = 9;
-			const percent = h(ownerDocument, 'div', { className: 'ash-color-picker-input-percent' });
-			this.inputFieldsDomNode.append(percent);
-			this.compactAlphaInput = this._register(new InputBox(percent, {
-				type: 'number', presentation: 'field', ariaLabel: input.opacity, inputBoxStyles, selectOnFocus: true,
-			}));
-			this.compactAlphaInput.element.classList.add('ash-color-picker-input-alpha');
-			this.compactAlphaInput.inputElement.min = '0';
-			this.compactAlphaInput.inputElement.max = '100';
-			this.compactAlphaInput.step = '0.1';
-			percent.append(h(ownerDocument, 'span', { attributes: { 'aria-hidden': 'true' } }, '%'));
+			if (input.opacity !== undefined) {
+				const percent = h(ownerDocument, 'div', { className: 'ash-color-picker-input-percent' });
+				this.inputFieldsDomNode.append(percent);
+				this.compactAlphaInput = this._register(new InputBox(percent, {
+					type: 'number', presentation: 'field', ariaLabel: input.opacity, inputBoxStyles, selectOnFocus: true,
+				}));
+				this.compactAlphaInput.element.classList.add('ash-color-picker-input-alpha');
+				this.compactAlphaInput.inputElement.min = '0';
+				this.compactAlphaInput.inputElement.max = '100';
+				this.compactAlphaInput.step = '0.1';
+				percent.append(h(ownerDocument, 'span', { attributes: { 'aria-hidden': 'true' } }, '%'));
+			}
 			for (const inputBox of [this.compactValueInput, this.compactAlphaInput]) {
+				if (!inputBox) continue;
 				const field = inputBox.inputElement;
 				// Native input events distinguish user edits from values projected by render().
 				this._register(addDisposableListener(field, 'input', () => {
@@ -126,7 +131,9 @@ export class ColorPicker extends Disposable {
 		focusedPickers.set(panel, this);
 		const heading = h(ownerDocument, 'div', { className: 'ash-color-picker-heading' }, h(ownerDocument, 'span', {}, localize('colorPicker.title', 'Color picker')));
 		if (variant === 'dialog') {
-			this._register(new Button(heading, { label: localize('colorPicker.close', 'Close'), size: 'small', onClick: () => this.requestClose() }));
+			const close = () => this.requestClose();
+			this._register(this.input?.popup.renderActions?.(heading, close)
+				?? new Button(heading, { label: localize('colorPicker.close', 'Close'), size: 'small', onClick: close }));
 			panel.append(heading);
 		}
 		this.markerDomNode = h(ownerDocument, 'span', { className: 'ash-color-picker-marker', attributes: { 'aria-hidden': 'true' } });
@@ -367,11 +374,12 @@ export class ColorPicker extends Disposable {
 
 	private render(): void {
 		const color = this.selectedColor;
-		if (this.compactValueInput && this.compactAlphaInput) {
+		if (this.compactValueInput) {
 			this.compactValueInput.value = Color.Format.CSS.formatHex(color).slice(1).toUpperCase();
-			this.compactAlphaInput.value = String(round(color.rgba.a * 100));
+			if (this.compactAlphaInput) this.compactAlphaInput.value = String(round(color.rgba.a * 100));
 			this.swatchDomNode!.style.setProperty('--ash-color-picker-value', Color.Format.CSS.formatHexA(color, true));
 			for (const inputBox of [this.compactValueInput, this.compactAlphaInput]) {
+				if (!inputBox) continue;
 				this.editedInputs.delete(inputBox.inputElement);
 				inputBox.inputElement.setCustomValidity('');
 				inputBox.showValidation('');

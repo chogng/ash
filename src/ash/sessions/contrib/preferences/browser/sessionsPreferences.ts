@@ -80,6 +80,7 @@ import { ICustomViewService } from '../../../../workbench/contrib/sessions/brows
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { ThemeConfigurationSettings } from '../../../../workbench/services/themes/common/themeConfiguration.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
@@ -99,7 +100,6 @@ import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsO
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
-import { SESSIONS_LAYOUT_SCOPE_SETTING } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetConfiguration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
@@ -332,8 +332,7 @@ export class SessionsPreferences extends Disposable {
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
-						+ ' ' + localize('sessions.settings.layoutScopeHelp', 'Appearance has Layout scope. Session keeps documents per session. Chat with shared visibility keeps documents per chat and shares Editor and Details visibility. Chat keeps documents and visibility per chat.') + '\n\n'
-						+ localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle()) + '\n\n'
+						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models and API keys. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'Use Notifications to control reminders for successful automation runs. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -624,10 +623,14 @@ export class SessionsPreferences extends Disposable {
 		let activeCategory = categoryIndex('general');
 		let editorToolbar: HTMLElement | undefined;
 		const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
-		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id =>
-			// Keep service-only sections out of the local-user filter without creating configuration copies.
-			configurationRegistry.getConfiguration(id) !== undefined && this.configurationService.inspect(id).userLocalValue !== undefined,
-		));
+		const treeModel = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>(id => {
+			// Keep service-only sections out of the local-user filter.
+			if (!configurationRegistry.getConfiguration(id)) return false;
+			if (id === ThemeConfigurationSettings.colorCustomizations) {
+				return this.configurationService.inspect<Record<string, unknown>>(id).userLocalValue?.foreground !== undefined;
+			}
+			return this.configurationService.inspect(id).userLocalValue !== undefined;
+		}));
 		const tree = resources.add(renderer.createTree(list, {
 			model: treeModel,
 			rootClassName: 'ash-sessions-settings-content-tree',
@@ -811,15 +814,24 @@ export class SessionsPreferences extends Disposable {
 
 	private sections(): readonly SettingsSection[] {
 		const defaults = new DefaultSettings();
+		const colors = defaults.get(ThemeConfigurationSettings.colorCustomizations);
+		if (colors.valueType !== 'stringMap') throw new TypeError('Color customizations must be a string map');
 		const appearanceGroups: readonly ISettingsGroup[] = [{
 			id: 'layout',
 			title: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
 			description: '',
 			settings: [
-				SESSIONS_LAYOUT_SCOPE_SETTING, SessionsConfiguration.layoutStyle,
-				SessionsConfiguration.activityBarLocation, SessionsConfiguration.showSessionActivityBar,
-				SessionsConfiguration.backgroundColor,
-			].map(id => defaults.get(id)),
+				defaults.get(SessionsConfiguration.layoutStyle),
+				defaults.get(SessionsConfiguration.activityBarLocation),
+				defaults.get(SessionsConfiguration.showSessionActivityBar),
+				defaults.get(SessionsConfiguration.backgroundColor),
+				{
+					...colors,
+					themeColorId: 'foreground',
+					title: localize('sessions.settings.foreground', 'Foreground color'),
+					description: localize('sessions.settings.foreground.description', 'Set the color of primary text and icons across themes in the Agent Window and IDE.'),
+				},
+			],
 		}, {
 			id: 'font',
 			title: localize({ bundle: 'ash.settings', key: 'categories.editor-fonts.label' }, 'Font'),
