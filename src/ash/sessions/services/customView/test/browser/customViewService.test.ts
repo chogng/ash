@@ -27,7 +27,10 @@ test('Custom View restoration waits for registration and repeated opens retain t
 		using registration = service.registerCustomView({ id: 'test', ctor: new SyncDescriptor(TestView) });
 		assert.equal(service.activeCustomViewOpen.get()?.source, 'restore');
 		const restored = service.activeCustomViewOpen.get();
+		service.showCustomView('test', { preserveFocus: true });
+		assert.equal(service.activeCustomViewOpen.get()?.preserveFocus, true);
 		service.showCustomView('test');
+		assert.equal(service.activeCustomViewOpen.get()?.preserveFocus, undefined);
 		assert.notEqual(service.activeCustomViewOpen.get(), restored);
 		assert.equal(service.activeCustomViewOpen.get()?.source, 'explicit');
 		service.showCustomView('test', { source: 'history' });

@@ -5,6 +5,24 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('Symphony board layout', () => {
 	const browser = useBrowserTests();
 
+	test('shows selection independently of keyboard focus', async () => {
+		const { page } = browser;
+		await page.goto('/symphonyBoard.html');
+		const card = page.getByRole('button', { name: /Review the delivery/, pressed: true });
+		await expect(card).not.toBeFocused();
+		await expect(card).toHaveCSS('outline-style', 'none');
+		const selection = await card.evaluate(element => getComputedStyle(element).backgroundColor);
+		await page.getByRole('region', { name: 'Issue board' }).press('Tab');
+		await expect(card).toBeFocused();
+		await expect(card).toHaveCSS('outline-style', 'solid');
+		await expect(card).toHaveCSS('background-color', selection);
+		const colors = await card.evaluate(element => {
+			const style = getComputedStyle(element);
+			return { border: style.borderColor, focus: style.outlineColor };
+		});
+		expect(colors.border).not.toBe(colors.focus);
+	});
+
 	test('keeps columns readable and scrolls only the board when space runs out', async () => {
 		const { page } = browser;
 		await page.goto('/symphonyBoard.html');

@@ -26,7 +26,7 @@ import { IViewsService } from '../../../../workbench/services/views/common/views
 import { Menus } from '../../../browser/menus.js';
 import { BotsPageContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ISessionsSearchService } from '../../search/browser/searchService.js';
 import type { SearchResult } from '../../search/browser/searchModel.js';
@@ -71,7 +71,7 @@ registerAction2(class OpenBots extends Action2 {
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
 		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
-		await accessor.get(IAgentWindowService).openEntry(botsEntry, undefined, source === 'restore' ? { source } : undefined);
+		await accessor.get(IAgentWindowService).openEntry(botsEntry, undefined, entryOpenOptions(source));
 	}
 });
 

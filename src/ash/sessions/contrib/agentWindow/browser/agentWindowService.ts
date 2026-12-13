@@ -543,7 +543,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 							);
 							covered = { sidebarId, restoreFocus: previous?.restoreFocus ?? restoreFocus, closeEditor: editor.close };
 							await this.panes.openPaneComposite(descriptor.sidebarContainerId, ViewContainerLocation.Sidebar, false, { reveal: false });
-							if (opening === this.customViews.activeCustomViewOpen.get()) editor.pane.focus();
+							if (!opening?.preserveFocus && opening === this.customViews.activeCustomViewOpen.get()) editor.pane.focus();
 						} else {
 							const sidebarId = descriptor?.sidebarContainerId ?? previous?.sidebarId ?? this.entrySidebarId;
 							await this.panes.openPaneComposite(sidebarId, ViewContainerLocation.Sidebar, false, { reveal: false });
@@ -659,7 +659,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const keepingSidebarFile = sidebarFile && options?.source === 'restore'
 				&& entry.id === this.activeEntry.get()?.id && this.layout.isPartRequested('editor');
 			// A conversation open can reuse the active entry without reapplying its document layout.
-			if (options?.focus === 'conversation' && !initialize && entry === documentEntry && this.isDocumentContent) {
+			if (!options?.preserveFocus && options?.focus === 'conversation' && !initialize && entry === documentEntry && this.isDocumentContent) {
 				if (!this.customViews.activeCustomView.get()) {
 					if (leavingSidebarFile) this.layout.hidePart('editor');
 					this.layout.focus();
@@ -785,7 +785,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					}
 				});
 				const focus = options?.focus ?? entry.focus ?? (entry.content === 'conversation' ? 'conversation' : 'editor');
-				const focusSidebar = focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
+				const focusSidebar = !options?.preserveFocus && focus === 'sidebar' && sidebarVisible && !this.customViews.activeCustomView.get();
 				// Keep the workspace sidebar attached while only the central page changes.
 				const sidebar = await this.openEntrySidebar(focusSidebar);
 				if (this.isDisposed) { return; }
@@ -824,7 +824,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					if (destination.content !== 'editor' && !destination.chatSource && selection) this.sessions.activateSelection(selection);
 					await this.openEntry(destination, initialize, destination.content === 'documents' ? { focus: 'conversation' } : undefined);
 				}, entry.content !== 'editor');
-				if (keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }
+				if (options?.preserveFocus || keepingSidebarFile || this.customViews.activeCustomView.get()) { return; }
 				if (focus === 'conversation') { this.layout.focus(); }
 				else if (focus === 'editor') {
 					if (!documents) this.editors.focusActiveEditor();

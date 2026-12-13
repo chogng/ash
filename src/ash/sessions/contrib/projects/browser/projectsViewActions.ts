@@ -12,7 +12,7 @@ import { IWorkbenchLayoutService } from '../../../../workbench/services/layout/b
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SessionsView } from '../../sessions/browser/views/sessionsView.js';
 import { ProjectsEditor } from './projectsEditor.js';
@@ -40,7 +40,7 @@ CommandsRegistry.register(showProjectsCommand, (accessor, source) =>
 			},
 		},
 		undefined,
-		source === 'restore' ? { source } : undefined,
+		entryOpenOptions(source),
 	),
 );
 
@@ -82,6 +82,10 @@ class OpenProjects extends Action2 {
 	}
 
 	override async run(accessor: ServicesAccessor, projectId?: unknown, source?: unknown): Promise<void> {
+		if (projectId === pointerNavigation) {
+			source = projectId;
+			projectId = undefined;
+		}
 		if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) {
 			throw new TypeError(localize('projects.invalidId', 'Choose a valid project.'));
 		}
@@ -100,7 +104,7 @@ class OpenProjects extends Action2 {
 				await projects.openProject(projectId);
 			}
 		}
-		await commands.executeCommand(showProjectsCommand);
+		await commands.executeCommand(showProjectsCommand, source);
 	}
 }
 

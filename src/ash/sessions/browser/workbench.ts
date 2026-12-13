@@ -1803,7 +1803,7 @@ export abstract class Workbench extends Disposable {
 				titlebar.setWindowModeControlHidden(descriptor?.hideWindowModeControl === true);
 				setActivityBarLocation(getActivityBarLocation(), descriptor?.hideActivityBarRail);
 			});
-			if (opening?.source === 'explicit') customViewPart.focusActiveView();
+			if (opening?.source === 'explicit' && !opening.preserveFocus) customViewPart.focusActiveView();
 		}));
 		this._register(this.lifecycleService.onBeforeShutdown(event => {
 			event.veto(textModels.waitForSaveRecovery().then(() => false), 'Sessions text save recovery');

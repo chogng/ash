@@ -120,7 +120,7 @@ export class CompositeActionViewItem extends ActionViewItem {
 				label: this.action.label,
 				icon: this.action.icon,
 				iconOnly: this.options.navigationLabel !== 'visible',
-				onClick: () => { void Promise.resolve(this.action.run()).catch(onUnexpectedError); },
+				onClick: event => { void Promise.resolve(this.action.run(event)).catch(onUnexpectedError); },
 			}));
 			if (this.options.navigationClassName) { this.button.element.classList.add(this.options.navigationClassName); }
 			const update = (): void => {

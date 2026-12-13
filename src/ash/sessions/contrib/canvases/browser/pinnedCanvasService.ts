@@ -219,10 +219,10 @@ export class PinnedCanvasService extends Disposable implements IPinnedCanvasServ
 		this.pins.set(this.pins.get().filter(candidate => candidate !== pin));
 		status(localize('pinnedCanvas.removed', 'Removed Canvas {0} from the sidebar.', pin.title.get()));
 	}
-	async show(target: PinnedCanvasTarget): Promise<void> {
+	async show(target: PinnedCanvasTarget, options?: { readonly preserveFocus?: boolean; }): Promise<void> {
 		const pin = this.getEntry(target);
 		if (pin) {
-			this.views.showCustomView(PINNED_CANVAS_PAGE_ID, { state: pin.id });
+			this.views.showCustomView(PINNED_CANVAS_PAGE_ID, { state: pin.id, preserveFocus: options?.preserveFocus });
 			if (!pin.canvas.get() && this.hasOwner(pin)) await this.reconnect(pin);
 		}
 	}

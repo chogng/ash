@@ -952,6 +952,25 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.focused, 'conversation');
 	});
 
+	test('pointer navigation keeps the Activity Bar focused while an editor opens', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry(projectsEntry, undefined, { preserveFocus: true });
+		assert.equal(fixture.activeInput, projectsEntry.editorInput);
+		assert.equal(fixture.contextKeys.getValue(projectsEntry.activityContext), true);
+		assert.deepEqual(fixture.editorFocuses, []);
+
+		await fixture.service.openEntry(projectsEntry);
+		assert.equal(fixture.focused, 'editor');
+	});
+
+	test('pointer navigation only focuses the conversation for a draft, not an editor with a composer', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry({ ...projectsEntry, conversationKind: 'chat', conversation: 'visible', focus: 'conversation' }, undefined, { preserveFocus: true });
+		assert.equal(fixture.focused, undefined);
+		await fixture.service.openEntry(chatEntry);
+		assert.equal(fixture.focused, 'conversation');
+	});
+
 	test('initializes the active product editor before focusing it with its sidebar attached', async () => {
 		using fixture = new EntryFixture();
 		const sidebarReady = new DeferredPromise<void>();

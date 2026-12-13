@@ -12,7 +12,7 @@ import type { ServicesAccessor } from '../../../../../platform/instantiation/com
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import type { AgentWindowMode } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { pointerNavigation, type AgentWindowMode } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -62,8 +62,10 @@ registerAction2(class ManageAutomationsAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): void {
-		if (accessor.get(IContextKeyService).contextMatchesRules(routinesAvailable)) accessor.get(ICustomViewService).showCustomView(AUTOMATIONS_CUSTOM_VIEW_ID);
+	override run(accessor: ServicesAccessor, source?: unknown): void {
+		if (accessor.get(IContextKeyService).contextMatchesRules(routinesAvailable)) {
+			accessor.get(ICustomViewService).showCustomView(AUTOMATIONS_CUSTOM_VIEW_ID, source === pointerNavigation ? pointerNavigation : undefined);
+		}
 	}
 });
 
@@ -79,8 +81,10 @@ registerAction2(class ManageScheduledTasksAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): void {
-		if (accessor.get(IContextKeyService).contextMatchesRules(scheduledAvailable)) accessor.get(ICustomViewService).showCustomView(SCHEDULED_CUSTOM_VIEW_ID);
+	override run(accessor: ServicesAccessor, source?: unknown): void {
+		if (accessor.get(IContextKeyService).contextMatchesRules(scheduledAvailable)) {
+			accessor.get(ICustomViewService).showCustomView(SCHEDULED_CUSTOM_VIEW_ID, source === pointerNavigation ? pointerNavigation : undefined);
+		}
 	}
 });
 

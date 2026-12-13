@@ -114,6 +114,7 @@ export class ArtifactEditorView extends Disposable {
 	private readonly popoutPlaceholders = new Map<IArtifactWorkspace, HTMLElement>();
 	private readonly titleActions: ArtifactTitleActions;
 	private activeWorkspace: ArtifactWorkspaceRequest | undefined;
+	private returnToCard: string | undefined;
 	private visible = false;
 	private dimension: IDimension = { width: 0, height: 0 };
 	public get activeWorkspaceRequest(): ArtifactWorkspaceRequest | undefined { return this.activeWorkspace; }
@@ -402,6 +403,7 @@ export class ArtifactEditorView extends Disposable {
 		}
 		this.storage.store('sessions.artifacts.activeMode', request.restoreMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		this.activeWorkspace = request;
+		this.returnToCard = undefined;
 		const identity = parseArtifactKey(request.key);
 		const currentWorkspace = workspace;
 		this.titlebar.setTitleActions(() => {
@@ -435,7 +437,6 @@ export class ArtifactEditorView extends Disposable {
 		this.updateVisibility();
 		this.layout(this.dimension);
 		if (this.visible) {
-			workspace.focus();
 			status(localize('sessions.artifacts.entered', '{0} workspace', request.title));
 		}
 	}
@@ -445,7 +446,8 @@ export class ArtifactEditorView extends Disposable {
 	}
 
 	public showHome(): void {
-		const previous = this.activeWorkspace;
+		// The window decides whether this navigation should move focus at all.
+		this.returnToCard = this.activeWorkspace?.key;
 		this.activeWorkspace = undefined;
 		this.titleListener.clear();
 		this.titlebar.setTitleActions(undefined);
@@ -453,12 +455,6 @@ export class ArtifactEditorView extends Disposable {
 		this.storage.remove('sessions.artifacts.activeMode', StorageScope.WORKSPACE);
 		this.updateVisibility();
 		this.renderArtifacts();
-		if (previous) {
-			const artifact = Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-workspace]'))
-				.find(card => card.dataset.artifactWorkspace === previous.key);
-			if (artifact) artifact.focus();
-			else this.domNode.focus();
-		}
 	}
 	private updateVisibility(): void {
 		this.homeDomNode.hidden = this.activeWorkspace !== undefined;
@@ -489,9 +485,12 @@ export class ArtifactEditorView extends Disposable {
 		if (this.currentWorkspace && !this.popouts.has(this.currentWorkspace)) this.currentWorkspace.layout(dimension);
 	}
 	public focus(): void {
-		if (this.currentWorkspace) { this.currentWorkspace.focus(); }
-		// Enter the page without making the first creation type look selected.
-		else { this.domNode.focus(); }
+		if (this.currentWorkspace) { this.currentWorkspace.focus(); return; }
+		const key = this.returnToCard;
+		this.returnToCard = undefined;
+		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-workspace]'))
+			.find(card => card.dataset.artifactWorkspace === key) : undefined;
+		(card ?? this.domNode).focus();
 	}
 
 	private async popOut(workspace: IArtifactWorkspace): Promise<void> {

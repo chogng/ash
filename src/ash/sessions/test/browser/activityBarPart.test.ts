@@ -33,7 +33,7 @@ const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../
 const { CommandService } = await import('../../../workbench/services/commands/common/commandService.js');
 const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-const { IAgentWindowService } = await import('../../services/agentWindow/common/agentWindowService.js');
+const { IAgentWindowService, pointerNavigation } = await import('../../services/agentWindow/common/agentWindowService.js');
 const { IProjectsViewService } = await import('../../contrib/projects/browser/projectsViewService.js');
 const { IArtifactCanvasEditorService } = await import('../../contrib/artifact/browser/artifactCanvasEditorService.js');
 const { URI } = await import('../../../base/common/uri.js');
@@ -187,6 +187,16 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
 		assert.equal(ownerDocument.activeElement, outside, 'A presentation change does not steal outside focus');
 		assert.equal(navigationHost.querySelectorAll<HTMLButtonElement>('button')[1]!.tabIndex, 0, 'The navigation tab stop survives while focus is elsewhere');
+
+		const requests: unknown[] = [];
+		using observe = services.get(ICommandService).onWillExecuteCommand(event => {
+			if (event.commandId === 'sessions.show.projects') requests.push(event.args[0]);
+		});
+		buttons[1]!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+		// No intervening keydown or pointerdown. Each activation supplies its own focus intent.
+		buttons[1]!.click();
+		await services.get(ICommandService).executeCommand('sessions.open.projects');
+		assert.deepEqual(requests, [pointerNavigation, undefined, undefined]);
 
 		contextKeys.setContext('sessions.scheduledAvailable', true);
 		const navigationButtons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];

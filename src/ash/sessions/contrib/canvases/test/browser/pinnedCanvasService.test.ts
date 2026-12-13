@@ -75,9 +75,11 @@ suite('Pinned Canvas ownership', () => {
 		using f = fixture();
 		f.pins.pin(f.reference(0)); f.pins.pin(f.reference(1));
 		const [first, second] = f.pins.entries.get();
-		await f.pins.show(first!);
+		await f.pins.show(first!, { preserveFocus: true });
+		assert.equal(f.views.activeCustomViewOpen.get()?.preserveFocus, true);
 		assert.equal(f.pins.selected.get(), first);
 		await f.pins.show(second!);
+		assert.equal(f.views.activeCustomViewOpen.get()?.preserveFocus, undefined);
 		assert.equal(f.views.activeCustomViewOpen.get()?.state, second!.id);
 		f.views.showCustomView(PINNED_CANVAS_PAGE_ID, { source: 'history', state: first!.id });
 		assert.equal(f.pins.selected.get(), first);

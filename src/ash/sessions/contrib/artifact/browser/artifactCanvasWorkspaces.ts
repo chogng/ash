@@ -1,5 +1,6 @@
 import { isUuid } from '../../../../base/common/uuid.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { entryOpenOptions, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { openArtifacts } from './artifactWorkspaceOpener.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { mountArtifactWorkspace } from './artifactWorkspace.js';
@@ -15,22 +16,18 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 const activeCanvasKey = 'sessions.artifacts.activeCanvas';
 const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
 
-CommandsRegistry.register(openArtifactCommands.canvas, async (accessor, id) => {
+CommandsRegistry.register(openArtifactCommands.canvas, async (accessor, id, source) => {
 	if (!isUuid(id)) return false;
 	const canvases = accessor.get(IArtifactCanvasEditorService);
 	const instantiation = accessor.get(IInstantiationService);
 	await canvases.loadArtifactDocuments();
 	const document = canvases.artifactDocuments.get().get(id);
 	if (!document) return false;
-	await instantiation.invokeFunction(accessor => openManagedCanvasArtifact(accessor, document));
+	await instantiation.invokeFunction(showManagedCanvasArtifact, document, entryOpenOptions(source));
 	return true;
 });
 
-export function openManagedCanvasArtifact(accessor: ServicesAccessor, document: ArtifactCanvasDocumentController): Promise<void> {
-	return showManagedCanvasArtifact(accessor, document);
-}
-
-function showManagedCanvasArtifact(accessor: ServicesAccessor, document: ArtifactCanvasDocumentController, source?: 'restore'): Promise<void> {
+function showManagedCanvasArtifact(accessor: ServicesAccessor, document: ArtifactCanvasDocumentController, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	const sessionEntry = boundArtifactSessionEntry(accessor, document.resource);
 	const storage = accessor.get(IStorageService);
 	const id = document.model.value.documentId;
@@ -41,7 +38,7 @@ function showManagedCanvasArtifact(accessor: ServicesAccessor, document: Artifac
 			help: getArtifactWorkspace(document.mode)?.help,
 			mount: (instantiation, container) => mountArtifactWorkspace(instantiation, container, document.mode, document),
 		});
-	}, { source, restoreCommand: restoreCanvasCommand, reveal: true, sessionEntry });
+	}, { ...options, restoreCommand: restoreCanvasCommand, reveal: true, sessionEntry });
 }
 
 CommandsRegistry.register(restoreCanvasCommand, async accessor => {
@@ -51,6 +48,6 @@ CommandsRegistry.register(restoreCanvasCommand, async accessor => {
 	const commands = accessor.get(ICommandService);
 	await canvases.loadArtifactDocuments();
 	const document = id && canvases.artifactDocuments.get().get(id);
-	if (document) await instantiation.invokeFunction(showManagedCanvasArtifact, document, 'restore');
+	if (document) await instantiation.invokeFunction(showManagedCanvasArtifact, document, { source: 'restore' });
 	else await commands.executeCommand('sessions.show.artifacts', 'restore');
 });

@@ -9,6 +9,7 @@ import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { entryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { artifactNavigationContainerId, openArtifactCommands, openLinkedArtifactCommand, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -74,7 +75,7 @@ CommandsRegistry.register(OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, async (accessor
 
 registerEditorPane({ id: 'sessions.editor.artifacts', name: 'Artifacts', canOpen: input => input.resource.scheme === 'ash-artifacts' && input.resource.path === '/page' ? EditorPaneMatch.Default : EditorPaneMatch.None, create: options => options.instantiationService!.createInstance(ArtifactEditorPane) });
 
-CommandsRegistry.register('sessions.show.artifacts', (accessor, source) => openArtifacts(accessor, page => page.showHome(), { source: source === 'restore' ? source : undefined }));
+CommandsRegistry.register('sessions.show.artifacts', (accessor, source) => openArtifacts(accessor, page => page.showHome(), entryOpenOptions(source)));
 CommandsRegistry.register('sessions.restore.artifacts', (accessor, source) => openArtifacts(accessor, undefined, { source: source === 'restore' ? source : undefined, restoreCommand: 'sessions.restore.artifacts' }));
 CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {
 	if (typeof value !== 'string' || !getArtifactWorkspace(value)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
@@ -90,9 +91,9 @@ registerAction2(class OpenArtifacts extends Action2 {
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 45, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code') },
 		});
 	}
-	public override async run(accessor: ServicesAccessor): Promise<void> {
+	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
 		if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
-		await accessor.get(ICommandService).executeCommand('sessions.show.artifacts');
+		await accessor.get(ICommandService).executeCommand('sessions.show.artifacts', source);
 	}
 });
 

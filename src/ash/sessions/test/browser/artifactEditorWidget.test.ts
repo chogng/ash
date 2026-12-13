@@ -1333,6 +1333,24 @@ class ArtifactFixture extends Disposable {
 	}
 }
 
+test('switching Artifacts content leaves focus with the invoking control until the window requests it', () => {
+	using fixture = new ArtifactFixture();
+	const document = fixture.page.domNode.ownerDocument;
+	const trigger = document.createElement('button');
+	document.body.append(trigger);
+	try {
+		trigger.focus();
+		fixture.page.openMode(ArtifactWorkspaceId.Design);
+		assert.equal(document.activeElement, trigger);
+		fixture.page.showHome();
+		assert.equal(document.activeElement, trigger);
+		fixture.page.focus();
+		assert.equal(document.activeElement, fixture.page.domNode);
+	} finally {
+		trigger.remove();
+	}
+});
+
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
@@ -1345,6 +1363,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	const transform = projectedTransform(design);
 	fixture.page.showHome();
 	assert.equal(fixture.editors.activeEditor.get(), undefined);
+	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	fixture.page.openMode(ArtifactWorkspaceId.Whiteboard);
 	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-artifact-toolbar')!;
@@ -1356,6 +1375,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	whiteboard.model.undo();
 	assert.equal(whiteboard.model.value.shapes.length, 0);
 	fixture.page.showHome();
+	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	assert.equal(design.documentController.model.value.shapes.length, 1);
 	for (const [mode, action] of [
@@ -2640,6 +2660,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	browser.window.dispatchEvent(unload);
 	assert.equal(unload.defaultPrevented, true);
 	view.page.showHome();
+	view.page.focus();
 	assert.equal(view.page.domNode.ownerDocument.activeElement?.getAttribute('data-artifact-workspace'), `canvas:${id}`);
 	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.editors.createArtifactDocument('slides', createSlides()).model.value.documentId);
 	const second = view.editors.activeEditor.get()!.documentController;

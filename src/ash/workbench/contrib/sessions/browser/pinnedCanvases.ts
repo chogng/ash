@@ -42,7 +42,7 @@ export interface IPinnedCanvasService {
 	getTrackedCanvas(reference: ICanvasReference, reader?: IReader): ICanvas | undefined;
 	pin(reference: ICanvasReference): boolean;
 	unpin(target: PinnedCanvasTarget): void;
-	show(target: PinnedCanvasTarget): Promise<void>;
+	show(target: PinnedCanvasTarget, options?: { readonly preserveFocus?: boolean; }): Promise<void>;
 	reconnect(target: PinnedCanvasTarget): Promise<void>;
 	goToChat(target: PinnedCanvasTarget): Promise<void>;
 	closeCanvas(target: PinnedCanvasTarget): Promise<void>;

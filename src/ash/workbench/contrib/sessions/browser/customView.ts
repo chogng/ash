@@ -45,6 +45,7 @@ export abstract class AbstractCustomView extends Disposable {
 }
 
 export interface ICustomViewOpenRequest {
+	readonly preserveFocus?: boolean;
 	readonly descriptor: ICustomViewDescriptor;
 	readonly source: 'explicit' | 'history' | 'restore';
 	readonly state?: string;
@@ -55,7 +56,7 @@ export interface ICustomViewService {
 	readonly activeCustomView: IObservable<ICustomViewDescriptor | undefined>;
 	readonly activeCustomViewOpen: IObservable<ICustomViewOpenRequest | undefined>;
 	registerCustomView(descriptor: ICustomViewDescriptor, options?: { readonly restore?: boolean; }): IDisposable;
-	showCustomView(id: string, options?: { readonly source?: 'history'; readonly state?: string; }): void;
+	showCustomView(id: string, options?: { readonly preserveFocus?: boolean; readonly source?: 'history'; readonly state?: string; }): void;
 	hideCustomView(tx?: ITransaction): void;
 }
 

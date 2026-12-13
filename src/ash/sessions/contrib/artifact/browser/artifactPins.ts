@@ -51,8 +51,8 @@ export class ArtifactPins extends Disposable implements IArtifactPins {
 				const identity = parseArtifactKey(key);
 				if (!identity) continue;
 				const id = `sessions.artifacts.pinned.${identity.type}.${identity.id}`;
-				items.add(CommandsRegistry.register(id, () => commands.executeCommand(
-					openArtifactCommands[identity.type], identity.type === 'table' ? key : identity.id,
+				items.add(CommandsRegistry.register(id, (_accessor, source) => commands.executeCommand(
+					openArtifactCommands[identity.type], identity.type === 'table' ? key : identity.id, source,
 				)));
 				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 					command: { id, title: card.title, icon: Lxicon.artifacts }, group: 'pinned', order: 51,

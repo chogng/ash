@@ -14,7 +14,7 @@ Desktop and browser each compose Chat and Code in one Agent Window Workbench. Th
 
 The title bar calls `IAgentWindowService.open(mode)` to reveal the mode in place. Electron Main opens or focuses the shared native window for requests from the IDE, the command line and system shortcuts. A handoff selects its destination in that renderer. The active entry supplies `sessions.agentWindowMode` to menus, keybindings and the Activity Bar. The renderer restores the last entry and mode. Navigation order and pins use profile preferences.
 
-Features register views and editor panes, then call `openEntry(descriptor)` to compose them. Document entries select Code by default. Conversation and product editor entries select Chat unless they declare another mode. Shared pages can retain the current mode. Conversation entries focus the conversation by default. Other entries focus the editor unless they request the sidebar.
+Features register views and editor panes, then call `openEntry(descriptor)` to compose them. Document entries select Code by default. Conversation and product editor entries select Chat unless they declare another mode. Shared pages can retain the current mode. The window decides whether to transfer focus during navigation. When it does, the entry can request a target. The default target is the conversation for conversation entries and the editor for other entries.
 
 | Surface                           | Shared host        | Mode-owned content                                                                       |
 | --------------------------------- | ------------------ | ---------------------------------------------------------------------------------------- |

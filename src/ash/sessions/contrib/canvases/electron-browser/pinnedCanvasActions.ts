@@ -15,6 +15,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import type { ICanvasReference } from '../../../../workbench/common/canvasReference.js';
 import { CanvasInput } from '../../../../workbench/contrib/canvases/common/canvas.js';
+import { pointerNavigation } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ActivityBarItemContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import { IPinnedCanvasService, type PinnedCanvasTarget } from '../../../../workbench/contrib/sessions/browser/pinnedCanvases.js';
@@ -89,10 +90,10 @@ export function registerPinnedCanvasSidebar(pins: IPinnedCanvasService, notifica
 		items.clear();
 		for (const [index, pin] of entries.entries()) {
 			const id = 'sessions.pinnedCanvas.' + pin.id;
-			const invoke = (operation: (accessor: ServicesAccessor) => Promise<void> | void) => async (accessor: ServicesAccessor) => {
-				try { await operation(accessor); } catch (error) { notifications.error(String(error)); }
+			const invoke = (operation: (accessor: ServicesAccessor, source?: unknown) => Promise<void> | void) => async (accessor: ServicesAccessor, source?: unknown) => {
+				try { await operation(accessor, source); } catch (error) { notifications.error(String(error)); }
 			};
-			items.add(CommandsRegistry.register(id, invoke(() => pins.show(pin))));
+			items.add(CommandsRegistry.register(id, invoke((_accessor, source) => pins.show(pin, source === pointerNavigation ? pointerNavigation : undefined))));
 			items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id, title: labels[index]!, icon: Lxicon.preview, toggled: selected === pin ? ContextKeyExpr.true() : ContextKeyExpr.false() }, group: 'pinned', order: 50 + index }));
 			for (const action of headerActions) {
 				const command = id + '.' + action.id.slice(action.id.lastIndexOf('.') + 1);

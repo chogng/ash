@@ -30,6 +30,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { Part } from '../../../../workbench/browser/part.js';
+import { pointerNavigation } from '../../../services/agentWindow/common/agentWindowService.js';
 import { sessionsActivityBarWidth } from '../../../common/activityBarWindow.js';
 import { activityBarPositionCommandPrefix, Menus } from '../../menus.js';
 import { ActivityBarItemContext, SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
@@ -169,7 +170,7 @@ export class ActivityBar extends Disposable {
 			if (this.horizontal) layout.schedule();
 		}));
 		const updateActions = (): void => {
-			const groups = menu.getActions();
+			const groups = menu.getActions({ shouldForwardArgs: true });
 			const more = groups.find(([group]) => group === 'more')?.[1] ?? [];
 			const contributedPins = groups.find(([group]) => group === 'pinned')?.[1] ?? [];
 			this.moreActionIds = new Set(more.map(action => action.id));
@@ -479,8 +480,11 @@ class MoreActionViewItem extends DropdownMenuActionViewItem {
 		super(action, getActions, {
 			showContextMenu: delegate => contextMenus.showContextMenu({
 				...delegate,
-				getActionViewItem: (item, options) => pinControls.canPin(item.id) ? new PinnableMenuActionViewItem(item, options,
-					pinControls.pins.map(ids => ids.has(item.id)), pinned => pinControls.setPinned(item.id, pinned)) : undefined,
+				getActionViewItem: (item, options) => {
+					const menuOptions = { ...options, useEventAsContext: true };
+					return pinControls.canPin(item.id) ? new PinnableMenuActionViewItem(item, menuOptions,
+						pinControls.pins.map(ids => ids.has(item.id)), pinned => pinControls.setPinned(item.id, pinned)) : new MenuActionViewItem(item, menuOptions);
+				},
 				getMenuClassName: () => 'ash-sessions-navigation-menu',
 				iconPlacement: 'leading-with-trailing-check',
 				getCheckedActionsRepresentation: () => 'radio',
@@ -569,5 +573,9 @@ class ActivityAction implements IAction {
 	public get icon(): IAction['icon'] { return this.current.get().icon; }
 	public get enabled(): boolean { return this.current.get().enabled; }
 	public get checked(): boolean | undefined { return this.current.get().checked; }
-	public run(...args: readonly unknown[]): unknown { return this.current.get().run(...args); }
+	public run(event?: MouseEvent | KeyboardEvent): unknown {
+		// Keyboard and assistive activation generate a click with zero detail.
+		const action = this.current.get();
+		return event?.type === 'click' && event.detail > 0 ? action.run(pointerNavigation) : action.run();
+	}
 }

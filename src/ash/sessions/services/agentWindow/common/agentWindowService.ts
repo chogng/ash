@@ -54,7 +54,17 @@ export interface IAgentWindowEntry {
 	readonly focus?: 'conversation' | 'sidebar' | 'editor';
 }
 
+// An in-process command argument, distinct from resource IDs and user-supplied command arguments.
+export const pointerNavigation = Object.freeze({ preserveFocus: true });
+
+export function entryOpenOptions(source: unknown): IAgentWindowEntryOpenOptions | undefined {
+	if (source === pointerNavigation) return pointerNavigation;
+	return source === 'restore' ? { source } : undefined;
+}
+
 export interface IAgentWindowEntryOpenOptions {
+	/** Keep the invoking control focused while the entry and its views are composed. */
+	readonly preserveFocus?: boolean;
 	readonly source?: 'restore' | 'startup';
 	/** Defaults to the conversation for conversation entries and the editor for other entries. */
 	readonly focus?: 'conversation';

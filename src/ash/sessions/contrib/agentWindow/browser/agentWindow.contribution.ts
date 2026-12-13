@@ -4,7 +4,7 @@ import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences
 import { registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { AGENT_WINDOW_CONTRIBUTION_ID, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_CONTRIBUTION_ID, entryOpenOptions, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common/collab.js';
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
@@ -41,7 +41,7 @@ class AgentWindowContribution extends Disposable {
 			};
 			this._register(CommandsRegistry.register('sessions.open.' + id, (_accessor, source) => {
 				if (id === 'chat' && source === CHAT_WORKSPACE_ENTRY_REQUEST) return entry;
-				return agentWindow.openEntry(entry, undefined, source === 'restore' ? { source } : undefined);
+				return agentWindow.openEntry(entry, undefined, entryOpenOptions(source));
 			}));
 		}
 	}

@@ -406,13 +406,14 @@
 	background: var(--ash-list-hoverBackground);
 }
 
+/* In high contrast the card border and the focus ring can have the same color. */
+.ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
+	.ash-symphony-card:focus-visible {
+	outline-offset: calc(-3 * var(--ash-strokeThickness));
+}
+
 .ash-symphony-card.selected {
-	border-color: var(--ash-focusBorder);
-	background: color-mix(
-		in srgb,
-		var(--ash-sessions-selectionBackground) 35%,
-		var(--ash-editor-background)
-	);
+	background: var(--ash-sessions-selectionBackground);
 }
 
 .ash-symphony-card-title {

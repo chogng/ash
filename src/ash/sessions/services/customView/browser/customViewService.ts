@@ -41,7 +41,7 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 		});
 	}
 
-	showCustomView(id: string, options?: { readonly source?: 'history'; readonly state?: string; }): void {
+	showCustomView(id: string, options?: { readonly preserveFocus?: boolean; readonly source?: 'history'; readonly state?: string; }): void {
 		const registered = this.descriptors.get(id);
 		if (!registered) {
 			this.log.warn(`Custom view is not registered: ${id}`);
@@ -51,7 +51,7 @@ export class CustomViewService extends Disposable implements ICustomViewService 
 		if (descriptor.acceptsState && (options?.state === undefined || !descriptor.acceptsState(options.state))) { return; }
 		this.desired = id;
 		this.storage.store(activeViewKey, id, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		this.opening.set({ descriptor, restorable, source: options?.source ?? 'explicit', ...(options?.state !== undefined ? { state: options.state } : {}) }, undefined);
+		this.opening.set({ descriptor, restorable, ...options, source: options?.source ?? 'explicit' }, undefined);
 	}
 
 	hideCustomView(tx?: ITransaction): void {

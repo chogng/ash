@@ -16,7 +16,7 @@ import { EditorInputCapabilities } from '../../../../workbench/common/editor.js'
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
 import { Menus } from '../../../browser/menus.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CustomizeEditorPane } from './customizeEditor.js';
 import { CUSTOMIZE_NAVIGATION_CONTAINER, CUSTOMIZE_NAVIGATION_VIEW } from './customizeWidget.js';
 import { connectorsSection } from './customizeConnectorsSection.js';
@@ -64,7 +64,7 @@ registerAction2(class OpenCustomize extends Action2 {
 				resource: URI.from({ scheme: 'ash-customize', path: '/page' }), label: localize('customize.title', 'Customize'),
 				showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,
 			},
-		}, undefined, source === 'restore' ? { source } : undefined);
+		}, undefined, entryOpenOptions(source));
 		if (!isRecord(source) || !(editors.activePane instanceof CustomizeEditorPane)) return;
 		const { category, collection, query } = source;
 		if (typeof category === 'string' && (collection === 'yours' || collection === 'discover')

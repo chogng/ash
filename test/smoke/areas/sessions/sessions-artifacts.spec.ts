@@ -392,9 +392,12 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await canvas.press('+');
 	const world = canvas.locator('.ash-canvas-world');
 	const transform = await world.evaluate(element => (element as HTMLElement).style.transform);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await expect(creator).toBeFocused();
+	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	await artifacts.click();
 	await expect(artifactHeader).toHaveCount(0);
+	await expect(artifacts).toBeFocused();
+	await artifacts.press('Enter');
+	await expect(creator).toBeFocused();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 	workspace = creator.locator('.ash-artifacts-workspace:visible');
 	canvas = workspace.getByRole('region', { name: 'Design canvas' });

@@ -9,14 +9,14 @@ import { IEditorService } from '../../../../workbench/services/editor/common/edi
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
 import { ISymphonyService, SymphonyNavigationId, SymphonyMonitorResource, SymphonyProjectsViewId } from './symphonyService.js';
 import { SymphonyMonitorEditor, type SymphonyProjectsView } from './symphonyViews.js';
 
 const title = localize2('symphony.title', 'Symphony');
 
-async function openSymphony(accessor: ServicesAccessor, source?: 'restore'): Promise<void> {
+async function openSymphony(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	const symphony = accessor.get(ISymphonyService);
 	await symphony.refresh();
 	await accessor.get(IAgentWindowService).openEntry({
@@ -24,7 +24,7 @@ async function openSymphony(accessor: ServicesAccessor, source?: 'restore'): Pro
 		showEditorTabs: false,
 		sidebarContainerId: SymphonyNavigationId, restoreCommand: 'sessions.open.symphony', focus: 'editor',
 		editorInput: { resource: SymphonyMonitorResource, label: title.value, readOnly: true, showBreadcrumbs: false },
-	}, undefined, source ? { source } : undefined);
+	}, undefined, options);
 }
 
 registerAction2(class OpenSymphony extends Action2 {
@@ -38,7 +38,7 @@ registerAction2(class OpenSymphony extends Action2 {
 	}
 	public override async run(accessor: ServicesAccessor, source?: unknown): Promise<void> {
 		if (source !== 'restore' && accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'code') return;
-		await openSymphony(accessor, source === 'restore' ? source : undefined);
+		await openSymphony(accessor, entryOpenOptions(source));
 	}
 });
 

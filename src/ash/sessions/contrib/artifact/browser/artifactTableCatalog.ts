@@ -4,7 +4,7 @@ import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { getArtifactTitle } from './artifactKindPresentation.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -25,6 +25,7 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 				const resource = tables.resource(draft);
 				return {
 					kind, title: draft.title.read(reader) ?? getTableTitle(kind), detail: getArtifactTitle(kind), owner: 'you' as const, resource, createdAt: draft.createdAt,
+					workspaceKey: `table:${draft.id}`,
 					command: { id: openTableCommand, args: [resource.toString()] },
 				};
 			})),
@@ -35,7 +36,7 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 
 const activeTableKey = 'sessions.artifacts.activeTable';
 
-function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableModel, origin?: 'restore'): Promise<void> {
+function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableModel, options?: IAgentWindowEntryOpenOptions): Promise<void> {
 	const resource = accessor.get(IArtifactTableService).resource(source);
 	const storage = accessor.get(IStorageService);
 	const agentWindow = accessor.get(IAgentWindowService);
@@ -47,10 +48,10 @@ function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableMode
 	return agentWindow.openEntry(entry, () => {
 		storage.store(activeTableKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		return entry;
-	}, { source: origin });
+	}, options);
 }
 
-CommandsRegistry.register(openTableCommand, async (accessor, value) => {
+CommandsRegistry.register(openTableCommand, async (accessor, value, source) => {
 	if (typeof value !== 'string') return false;
 	const tables = accessor.get(IArtifactTableService);
 	await tables.ready;
@@ -64,7 +65,7 @@ CommandsRegistry.register(openTableCommand, async (accessor, value) => {
 		draft = [...tables.drafts.get().values()].find(item => extUri.isEqual(tables.resource(item), resource));
 	}
 	if (!draft) return false;
-	await openTableArtifact(accessor, draft);
+	await openTableArtifact(accessor, draft, entryOpenOptions(source));
 	return true;
 });
 
@@ -76,7 +77,7 @@ CommandsRegistry.register('sessions.restore.artifactsTable', async accessor => {
 	const tables = accessor.get(IArtifactTableService);
 	await tables.ready;
 	const draft = [...tables.drafts.get().values()].find(item => extUri.isEqual(tables.resource(item), resource));
-	if (draft) await openTableArtifact(accessor, draft, 'restore');
+	if (draft) await openTableArtifact(accessor, draft, { source: 'restore' });
 });
 
 function getTableTitle(kind: ArtifactTableKind): string {

@@ -92,6 +92,44 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 
 const sidebarActivityBarTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
 
+sidebarActivityBarTest('Activity Bar keeps pointer focus on navigation and transfers keyboard focus to the page', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const navigation = page.locator('.ash-sessions-activity-content');
+	const more = navigation.getByRole('button', { name: 'More', exact: true });
+	const openFromMore = async (name: string) => {
+		await more.click();
+		await page.getByRole('menuitemradio', { name, exact: true }).click();
+	};
+	const openPage = async (name: string, selector: string) => {
+		const button = navigation.getByRole('button', { name, exact: true });
+		await button.click();
+		await expect(page.locator(selector)).toBeVisible();
+		await expect(button).toHaveAttribute('aria-current', 'page');
+		await expect(button).toBeFocused();
+	};
+	await openPage('Projects', '.ash-projects');
+	await openPage('Artifacts', '.ash-artifacts-home');
+	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
+	await expect(page.locator('.ash-artifacts')).toBeFocused();
+	await openFromMore('Collab');
+	await expect(page.locator('[data-part="sidebar"] .ash-sidebar-title-label')).toHaveText('Collab');
+	await expect(more).toBeFocused();
+	if (target.appServerMode !== 'disabled') {
+		await openPage('Scheduled', '[data-custom-view-id="sessions.customView.scheduled"]');
+	}
+	await openPage('Customize', '.ash-customize');
+	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	await openPage('Bots', '.ash-bots-page');
+	if (target.appServerMode !== 'disabled') {
+		await openFromMore('Routines');
+		await expect(page.locator('[data-custom-view-id="sessions.customView.automations"]')).toBeVisible();
+		await expect(more).toBeFocused();
+	}
+	await openFromMore('Symphony');
+	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
+	await expect(more).toBeFocused();
+});
+
 test('Symphony, Customize and Bots stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const quick = new QuickAccess(page);
@@ -812,7 +850,7 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	};
 	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const openTable = (kind: string) => page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
-	const table = (kind: string) => page.locator(`.ash-artifact-table-workspace.editable.${kind}:visible`);
+	const table = (kind: string) => page.locator(`.ash-artifact-table-editor[data-artifact-mode="${kind}"]:visible`);
 	const title = () => page.locator('.ash-sessions-titlebar-editor-page h1').getByRole('button');
 	const exportMenu = () => page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Export', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
@@ -827,7 +865,7 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 		await expect(cell).toBeFocused();
 		await cell.fill(`${value} details`);
 		await body.getByRole('button', { name: 'Add column', exact: true }).press('Enter');
-		await expect(body.getByRole('textbox', { name: 'Cell D1', exact: true })).toBeFocused();
+		await expect(body.getByRole('textbox', { name: 'Cell D2', exact: true })).toBeFocused();
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
 			await title().click();
 			await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
@@ -856,6 +894,7 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
 			await pin().click();
 			await expect(title()).toHaveText('Budget sheet');
+			await expect(pin()).toBeFocused();
 		} else {
 			await openTable(kind);
 		}

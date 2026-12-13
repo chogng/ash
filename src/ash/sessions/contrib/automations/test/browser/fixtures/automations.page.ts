@@ -433,7 +433,7 @@ resources.add(autorun(reader => {
 	const descriptor = opening?.descriptor;
 	part.setView(descriptor?.ctor ? descriptor : undefined);
 	part.setVisible(!!opening);
-	if (opening?.source === 'explicit') part.focusActiveView();
+	if (opening?.source === 'explicit' && !opening.preserveFocus) part.focusActiveView();
 }));
 
 resources.add(addDisposableListener(window, 'resize', () => part.layout({ width: innerWidth, height: innerHeight })));

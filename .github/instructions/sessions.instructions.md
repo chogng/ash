@@ -18,3 +18,4 @@ For visual work, apply the [shared design rules](design-philosophy.instructions.
 ## Learnings
 
 * 在 Ash Sessions 中实际运行演示或测试会话时，只使用 6 Luna。如果 6 Luna 不可用，报告阻塞，禁止自动切换到其他模型。
+* Activity Bar（含固定项和“更多”菜单）的焦点由窗口统一管理。入口命令须将本次激活的焦点意图传到打开请求，普通页面用 `entryOpenOptions(source)`，自定义视图传递 `preserveFocus`。异步加载期间不得根据全局输入状态重新推断。指针切页保留导航焦点，键盘激活聚焦目标并显示焦点提示。页面初始化和刷新不得抢焦点。新建聊天或会话等明确要求立即输入的操作仍聚焦输入框。选中态与键盘焦点独立呈现。
