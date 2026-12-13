@@ -56,8 +56,8 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		await content.waitForEditorContents(text => text === '新建的项目记忆');
 		await page.keyboard.press('Escape');
 		await expect(view).toBeFocused();
-		await projects.getByRole('button', { name: '返回项目列表', exact: true }).click();
-		const more = projectRow('项目记忆样本').getByRole('button', { name: '更多项目操作', exact: true });
+		await page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: '返回', exact: true }).click();
+		const more = projectRow('项目记忆样本').getByRole('button', { name: '更多操作', exact: true });
 		await more.press('Enter');
 		await page.getByRole('menuitem', { name: '项目设置', exact: true }).press('ArrowDown');
 		const memoryEntry = page.getByRole('menuitem', { name: '项目记忆', exact: true });

@@ -373,6 +373,7 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'sessions.contrib.wslAgentHostContribution',
 					'sessions.contrib.tunnelAgentHostContribution',
 					'sessions.contrib.automationsCustomView',
+					'sessions.projects.titleBar',
 					'sessions.contrib.titleBarWidget',
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.inboxOne',

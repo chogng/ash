@@ -311,8 +311,8 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const modeHost = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-window-mode')!;
 	const chatMode = modeHost.querySelector<HTMLButtonElement>('button')!;
 	try {
-		const pageSlot = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-titlebar-page-content')!;
-		assert.equal(pageSlot.hidden, true);
+		const centerLeft = titlebar.domNode.querySelector<HTMLElement>('.ash-sessions-titlebar-center-left')!;
+		assert.equal(centerLeft.hidden, true);
 		{
 			const command = { id: 'test.sessions.titlebarPage', title: 'Test page' };
 			class PageViewItem extends ButtonActionViewItem {
@@ -321,15 +321,15 @@ test('Sessions titlebar initializes localized actions and closes the application
 					this.button.element.dataset.pageTitle = 'true';
 				}
 			}
-			using presentation = services.get(IActionViewItemService).register(Menus.TitleBarPageContent, command.id,
+			using presentation = services.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, command.id,
 				(action, options) => new PageViewItem(action, options));
-			using entry = MenusRegistry.appendMenuItem(Menus.TitleBarPageContent, { command, when: ContextKeyExpr.has('test.pageVisible') });
+			using entry = MenusRegistry.appendMenuItem(Menus.TitleBarCenterLeft, { command, when: ContextKeyExpr.has('test.pageVisible') });
 			contextKeys.setContext('test.pageVisible', true);
-			assert.equal(pageSlot.hidden, false);
-			assert.equal(pageSlot.querySelector('button[data-page-title]')?.textContent, 'Test page');
+			assert.equal(centerLeft.hidden, false);
+			assert.equal(centerLeft.querySelector('button[data-page-title]')?.textContent, 'Test page');
 			contextKeys.removeContext('test.pageVisible');
-			assert.equal(pageSlot.hidden, true);
-			assert.equal(pageSlot.querySelector('button'), null);
+			assert.equal(centerLeft.hidden, true);
+			assert.equal(centerLeft.querySelector('button'), null);
 		}
 		assert.equal(modeHost.hidden, false);
 		menuButton().click();

@@ -1,3 +1,8 @@
+import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { combinedDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -54,6 +59,37 @@ export async function revealCodeProjectCreationTarget(views: IViewsService): Pro
 	const view = views.isViewVisible(id) ? views.getViewWithId(id) : await views.openView(id);
 	if (view instanceof SessionsView && view.isVisible()) return view;
 }
+
+const projectSelected = 'sessions.projectSelected';
+const backToProjects = 'sessions.projects.backToList';
+registerAction2(class extends Action2 {
+	constructor() {
+		super({
+			id: backToProjects,
+			title: localize2('projects.backToList', 'Back'),
+			icon: Lxicon.arrowLeft,
+			menu: { id: Menus.TitleBarCenterLeft, group: 'navigation', when: ContextKeyExpr.and(ContextKeyExpr.has('sessions.activity.projectsSelected'), ContextKeyExpr.has(projectSelected)) },
+		});
+	}
+
+	override run(accessor: ServicesAccessor): void {
+		const pane = accessor.get(IEditorPart).activePane;
+		if (pane instanceof ProjectsEditor && pane.isVisible()) pane.backToProjects();
+	}
+});
+
+registerWorkbenchContribution('sessions.projects.titleBar', WorkbenchPhase.BlockRestore, accessor => {
+	const projects = accessor.get(IProjectsViewService);
+	const selected = accessor.get(IContextKeyService).createKey<boolean>(projectSelected, false);
+	return combinedDisposable(
+		autorun(reader => {
+			const state = projects.state.read(reader);
+			selected.set(state.selectedId !== undefined || state.conversationProjectId !== undefined);
+		}),
+		accessor.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, backToProjects, (action, options) =>
+			new ButtonActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary' })),
+	);
+});
 
 class OpenProjects extends Action2 {
 	constructor() {

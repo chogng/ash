@@ -75,17 +75,27 @@ CommandsRegistry.registerMany(sidebarProjectActions.map(({ key }) => ({
 })));
 
 function registerSidebarProjectActions(menuId: MenuId, editTitle: string): void {
-	const isChat = menuId === Menus.SidebarChatProjectContext;
+	const toolbar = menuId === Menus.ProjectItemToolbar;
+	const isChat = toolbar || menuId === Menus.SidebarChatProjectContext;
 	for (const { key, group, order, title, ...appearance } of sidebarProjectActions) {
 		if (isChat ? key === 'manageBots' || key === 'removeCode' : key === 'memory' || key === 'archive' || key === 'remove') continue;
+		const primary = toolbar && (key === 'pin' || key === 'unpin');
+		const label = primary
+			? key === 'pin' ? localize('projects.pin', 'Pin project') : localize('projects.unpin', 'Unpin project')
+			: key === 'edit' ? editTitle : title;
 		MenusRegistry.appendMenuItem(menuId, {
-			command: { id: `sessions.sidebarProject.${key}`, title: key === 'edit' ? editTitle : title, ...appearance },
-			group, order, when: ContextKeyExpr.has(`sidebarProject.${key}`),
+			command: {
+				id: `sessions.sidebarProject.${key}`, title: label, ...appearance,
+				toggled: primary ? ContextKeyExpr.has('sidebarProject.unpin') : undefined,
+			},
+			group: primary ? 'navigation' : group, order, when: ContextKeyExpr.has(`sidebarProject.${key}`),
 		});
 	}
 }
 
-registerSidebarProjectActions(Menus.SidebarChatProjectContext, localize('projects.settings', 'Project settings'));
+const projectSettings = localize('projects.settings', 'Project settings');
+registerSidebarProjectActions(Menus.ProjectItemToolbar, projectSettings);
+registerSidebarProjectActions(Menus.SidebarChatProjectContext, projectSettings);
 registerSidebarProjectActions(Menus.SidebarCodeProjectContext, localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit'));
 const projectPinEnabled = SidebarProjectPinStateContext.isEqualTo('pinned');
 MenusRegistry.appendMenuItems([{
@@ -103,11 +113,15 @@ MenusRegistry.appendMenuItems([{
 	},
 }]);
 
-export function showSidebarProjectMenu(contextMenus: IContextMenuService, context: IContextKeyService,
-	mode: 'chat' | 'code', target: SidebarProjectMenuTarget, presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget'>): void {
+export function bindProjectMenuContext(context: IContextKeyService, target: SidebarProjectMenuTarget): void {
 	context.bufferChangeEvents(() => {
 		for (const { key } of sidebarProjectActions) context.setContext(`sidebarProject.${key}`, !!target.actions[key]);
 	});
+}
+
+export function showSidebarProjectMenu(contextMenus: IContextMenuService, context: IContextKeyService,
+	mode: 'chat' | 'code', target: SidebarProjectMenuTarget, presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget'>): void {
+	bindProjectMenuContext(context, target);
 	contextMenus.showContextMenu({
 		menuId: mode === 'code' ? Menus.SidebarCodeProjectContext : Menus.SidebarChatProjectContext,
 		contextKeyService: context,

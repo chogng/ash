@@ -195,7 +195,6 @@
 	-webkit-app-region: no-drag;
 }
 
-.ash-sessions-titlebar-page-content,
 .ash-sessions-titlebar-session-content {
 	display: flex;
 	flex: 1;
@@ -205,25 +204,17 @@
 	padding-inline-start: var(--ash-spacing-size40);
 }
 
-.ash-sessions-titlebar-page-content {
-	box-sizing: border-box;
-	padding-inline-end: var(--ash-spacing-size120);
-}
-
-.ash-sessions-titlebar-page-content[hidden] {
-	display: none;
-}
-
-.ash-sessions-titlebar-page-content > .ash-toolbar,
-.ash-sessions-titlebar-page-content > .ash-toolbar > .ash-action-view-item {
+.ash-sessions-titlebar-center-left:not([hidden]) {
+	display: flex;
+	align-items: center;
 	min-width: 0;
+	padding-inline: var(--ash-spacing-size80);
+	-webkit-app-region: no-drag;
 }
 
-.ash-sessions-titlebar-page-content > .ash-toolbar,
-.ash-sessions-titlebar-page-content
-	> .ash-toolbar
-	> .ash-action-view-item:only-child {
-	flex: 1;
+.ash-sessions-titlebar-center-left > .ash-toolbar,
+.ash-sessions-titlebar-center-left .ash-action-view-item {
+	min-width: 0;
 }
 
 .ash-sessions-titlebar-session-content > .ash-toolbar,
@@ -239,10 +230,6 @@
 ) {
 	/* Let the open menu receive outside clicks in the window's drag region. */
 	-webkit-app-region: no-drag;
-}
-
-.ash-sessions-titlebar.has-page-content .ash-sessions-titlebar-session-content {
-	display: none;
 }
 
 .ash-workbench[data-runtime="electron"] .ash-sessions-titlebar {

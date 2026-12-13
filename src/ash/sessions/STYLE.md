@@ -27,7 +27,8 @@
 | 元数据                                               | 11px       | 400  |
 | 徽标计数                                             | 10px       | 400  |
 
-- 目录首页使用 [createCatalogPage](browser/ui/catalogPage.ts)。内容列居中，最大宽度 960px，两侧至少留 20px，顶部留 20px。页头左侧是主标题，工具栏先放筛选控件，末尾放右对齐的操作组。空间不足时自动换行。说明可选，独占下一行。页头与正文间距为 32px。宿主管理滚动，Custom View 通过 `layout: 'catalog'` 接入。
+- 目录首页和单列详情页按编辑区可用宽度居中，最大宽度为 960px（`--ash-sessions-catalog-max-width`），两侧各至少留 20px（`--ash-sessions-catalog-gutter`）。页签、操作组、正文卡片和底部输入框共用内容列的左右边界。窗口标题栏按窗口布局定位。
+- 目录首页使用 [createCatalogPage](browser/ui/catalogPage.ts)，顶部留 20px。页头左侧是主标题，工具栏先放筛选控件，末尾放右对齐的操作组。空间不足时自动换行。说明可选，独占下一行。页头与正文间距为 32px。宿主管理滚动，Custom View 通过 `layout: 'catalog'` 接入。
 - 目录页主标题与新聊天、新会话的居中欢迎标题共用 `.ash-sessions-page-title`，行高 32px。默认使用 Ash Serif Medium，简体中文使用现有的 Ash Serif SC Regular 字形。“页面标题字体”切换为跟随界面字体时只更换字体族。侧栏、详情页和局部空状态沿用各自的文字层级。
 - 区块标题与少量强调文本可用 600。元数据通过字号、颜色或间距降级。辅助说明行高 1.5，可换行。正文行高至少 1.4，长段落用 1.5。放大或缩放后保留内容与操作。
 - 窗口根节点为共享字号角色提供 Agent Window 取值。输入区遵循显式字号设置，代码、终端和画布遵循所属内容的字号设置。

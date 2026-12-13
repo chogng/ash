@@ -1,5 +1,7 @@
 .ash-sessions-window {
 	--ash-sessions-page-max-width: 820px;
+	--ash-sessions-catalog-max-width: 960px;
+	--ash-sessions-catalog-gutter: var(--ash-spacing-size200);
 	position: relative;
 	display: flex;
 	width: 100%;

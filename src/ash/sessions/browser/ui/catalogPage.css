@@ -1,6 +1,9 @@
 .ash-catalog-column {
 	box-sizing: border-box;
-	width: min(960px, 100% - 2 * var(--ash-spacing-size200));
+	width: min(
+		var(--ash-sessions-catalog-max-width),
+		100% - 2 * var(--ash-sessions-catalog-gutter)
+	);
 	margin-inline: auto;
 	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size320);
 	min-height: 0;

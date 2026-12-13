@@ -44,7 +44,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	readonly onDidChangeSidebarHover = this.sidebarHover.event;
 	readonly focusSidebarToggle: () => void;
 	private readonly rightControls: HTMLElement;
-	private readonly pageContent: HTMLElement;
+	private readonly centerLeft: HTMLElement;
 	private readonly sessionContent: HTMLElement;
 	private readonly editorRegion: HTMLElement;
 	private readonly sidePaneActions: MenuWorkbenchToolBar;
@@ -198,25 +198,24 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		const updateSidebarConstraint = this._register(new AnimationFrameScheduler(ownerWindow, updateSidebarMinimumWidth));
 		this._register(observeResize([this.contentDomNode, left, menubar.domNode, modeHost], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
 		updateSidebarMinimumWidth();
-		this.pageContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-page-content' });
+		this.centerLeft = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-center-left' });
 		this.sessionContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-session-content' });
-		this.contentDomNode.append(this.pageContent, this.sessionContent);
+		this.contentDomNode.append(this.centerLeft, this.sessionContent);
 		this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.sessionContent, Menus.CommandCenter, {
 			ariaLabel: localize('sessions.titlebar.title', 'Session title'),
 			contextKeyService: contextKeys,
 			tabNavigation: 'each-action',
 		}));
-		const pageActions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.pageContent, Menus.TitleBarPageContent, {
-			ariaLabel: localize({ bundle: 'ash.regions', key: 'titleBarPageActions' }, 'Page title actions'),
+		const centerNavToolBar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.centerLeft, Menus.TitleBarCenterLeft, {
+			ariaLabel: localize({ bundle: 'ash.regions', key: 'titleBarCenterLeft' }, 'Title bar navigation'),
 			contextKeyService: contextKeys,
 			toolbarOptions: { primaryGroup: () => true },
 		} satisfies IMenuWorkbenchToolBarOptions));
-		const updatePageVisibility = (): void => {
-			this.pageContent.hidden = pageActions.element.hidden;
-			this.domNode.classList.toggle('has-page-content', !this.pageContent.hidden);
+		const updateNavigationVisibility = (): void => {
+			this.centerLeft.hidden = centerNavToolBar.element.hidden;
 		};
-		this._register(pageActions.onDidChangeMenuItems(updatePageVisibility));
-		updatePageVisibility();
+		this._register(centerNavToolBar.onDidChangeMenuItems(updateNavigationVisibility));
+		updateNavigationVisibility();
 		const right = this.rightControls = h(container.ownerDocument, 'div');
 		right.className = 'ash-sessions-titlebar-right';
 		this.editorRegion = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-editor-region' });
@@ -237,14 +236,14 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 					enabled: true,
 					observedElement: this.contentDomNode,
 					getAvailableWidth: () => {
-						const center = this.pageContent.hidden ? this.sessionContent : this.pageContent;
+						const center = this.sessionContent;
 						// With no conversation, tabs and layout actions share the remaining width.
 						const sharesEditorWidth = !this.editorRegion.hidden && this.domNode.classList.contains('conversation-hidden') && this.domNode.classList.contains('has-editor-region');
 						const editorRegionWidth = sharesEditorWidth ? this.hostedTabWidth : this.editorRegion.getBoundingClientRect().width;
 						const centerWidth = center.getClientRects().length ? Math.max(horizontalPadding(center), pixels(ownerWindow.getComputedStyle(center).minWidth)) : 0;
 						// Use the remaining titlebar space so growing the window can restore overflowed actions.
 						const reservedWidth = horizontalPadding(this.contentDomNode) + left.getBoundingClientRect().width
-							+ centerWidth + horizontalPadding(right)
+							+ this.centerLeft.getBoundingClientRect().width + centerWidth + horizontalPadding(right)
 							+ editorRegionWidth + (this.sidePaneActions?.element.offsetWidth ?? 0);
 						return Math.max(0, this.contentDomNode.clientWidth - reservedWidth);
 					},
@@ -262,7 +261,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this.updateRightControlsVisibility();
 
 		this.relayoutActions = this._register(new AnimationFrameScheduler(ownerWindow, () => layoutActions.relayout()));
-		this._register(observeResize([this.contentDomNode, left, right, this.pageContent, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
+		this._register(observeResize([this.contentDomNode, left, right, this.centerLeft, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
 			this.editorRegionSpaceChanged.fire();
 			this.relayoutActions.schedule();
 		}, { box: 'border-box' }));

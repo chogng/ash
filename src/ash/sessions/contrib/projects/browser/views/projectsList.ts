@@ -1,4 +1,7 @@
+import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
+import { Menus } from '../../../../browser/menus.js';
 import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
+import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -19,7 +22,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ARCHIVE_PROJECT_COMMAND, ProjectsActions, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
 import { IProjectsViewService, type ProjectSortOrder, type ProjectsState } from '../projectsViewService.js';
 import '../media/projectsList.css';
@@ -47,7 +50,7 @@ export class ProjectsList extends Disposable {
 		@IChatListCatalog catalog: IChatListCatalog,
 		@IChatWorkspaceListModel private readonly chatList: IChatWorkspaceListModel,
 		@IAccessibleViewService accessible: IAccessibleViewService,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IContextKeyService private readonly context: IContextKeyService,
@@ -206,7 +209,7 @@ export class ProjectsList extends Disposable {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Back to projects to return. Press Shift+F10 to pin a project, open Project settings or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Back to return. Press Shift+F10 to pin a project, open Project settings or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
 						() => {
 							if (focused.isConnected) focused.focus();
 							else if (!this.restoreRowFocus(row)) this.focus();
@@ -258,15 +261,18 @@ export class ProjectsList extends Disposable {
 				'aria-label': title, 'data-project-control': 'open:' + key,
 			}
 		}, icon, text);
-		const actions = h(document, 'div', { className: 'ash-project-card-actions', attributes: { role: 'toolbar', 'aria-label': title } });
-		const card = h(document, 'li', { className: 'ash-project-card', attributes: { 'data-project-id': key } }, open, actions);
+		const card = h(document, 'li', { className: 'ash-project-card', attributes: { 'data-project-id': key } }, open);
 		this.content.add(addDisposableListener(open, 'click', () => this.editor.openProject(key, !!localProject)));
 		const pinned = this.projects.isPinned(key);
-		const menu = (trigger: HTMLElement) => {
-			const restore = () => this.restoreRowFocus(trigger.dataset.projectControl);
-			const toggle = () => { this.projects.togglePinned(key); restore(); };
+		const context = this.content.add(this.context.getContextKeyService(this.body).createScoped(card));
+		const target = (trigger: 'open' | 'more'): SidebarProjectMenuTarget => {
+			const restore = () => this.restoreRowFocus(trigger + ':' + key);
+			const toggle = () => {
+				this.projects.togglePinned(key);
+				if (trigger === 'open') restore();
+			};
 			const remove = localProject ? { removesContents: false, run: () => this.projects.remove(localProject) } : operations?.remove;
-			showSidebarProjectMenu(this.menus, this.context.getContextKeyService(card), 'chat', {
+			return {
 				projectId: key, actions: {
 					pin: !pinned ? toggle : undefined, unpin: pinned ? toggle : undefined,
 					edit: localProject || operations?.editDetails || project.appearance ? () => this.actions.editProject(
@@ -285,32 +291,33 @@ export class ProjectsList extends Disposable {
 						this.focus();
 					} : undefined,
 				},
-			}, { getAnchor: () => trigger, menuTarget: { element: card, getExpandedTrigger: trigger === open ? undefined : () => trigger } });
+			};
 		};
-		const more = this.content.add(new Button(actions, {
-			...defaultButtonStyles, label: localize('projects.more', 'More project actions'), presentation: 'quiet', iconOnly: true,
-			icon: Lxicon.ellipsis, onClick: () => menu(more.element),
+		const toolbarTarget = target('more');
+		bindProjectMenuContext(context, toolbarTarget);
+		const toolbar = this.content.add(this.instantiation.createInstance(MenuWorkbenchToolBar, card, Menus.ProjectItemToolbar, {
+			ariaLabel: title,
+			contextKeyService: context,
+			menuOptions: { arg: toolbarTarget },
+			contextMenuProvider: {
+				showContextMenu: (delegate: IContextMenuDelegate) => this.menus.showContextMenu({ ...delegate, menuWidth: 'content', autoSelectFirstItem: true }),
+			},
+			moreActionsPlacement: { beforeActionId: pinned ? 'sessions.sidebarProject.unpin' : 'sessions.sidebarProject.pin' },
 		}));
-		more.element.dataset.projectControl = 'more:' + key;
-		more.element.setAttribute('aria-haspopup', 'menu');
-		more.element.setAttribute('aria-expanded', 'false');
-		const pin = this.content.add(new Button(actions, {
-			...defaultButtonStyles, label: pinned ? localize('projects.unpin', 'Unpin project') : localize('projects.pin', 'Pin project'),
-			presentation: 'quiet', iconOnly: true, icon: pinned ? Lxicon.pinFilled : Lxicon.pin,
-			onClick: () => this.projects.togglePinned(key),
-		}));
-		pin.element.dataset.projectControl = 'pin:' + key;
-		pin.element.setAttribute('aria-pressed', String(pinned));
-		more.enabled = pin.enabled = !state.busy;
+		toolbar.element.classList.add('ash-project-card-actions');
+		toolbar.element.inert = state.busy;
+		const menu = () => showSidebarProjectMenu(this.menus, context, 'chat', target('open'), {
+			getAnchor: () => open, menuTarget: { element: card },
+		});
 		this.content.add(addDisposableListener(open, 'contextmenu', event => {
 			event.preventDefault();
-			if (!state.busy) menu(open);
+			if (!state.busy) menu();
 		}));
 		this.content.add(addDisposableListener(open, 'keydown', event => {
 			if (event.shiftKey && event.key === 'F10') {
 				event.preventDefault();
 				event.stopPropagation();
-				if (!state.busy) menu(open);
+				if (!state.busy) menu();
 			}
 		}));
 		return card;
@@ -379,13 +386,24 @@ export class ProjectsList extends Disposable {
 
 	private focusedRow(): string | undefined {
 		const focused = getActiveElement(this.body.ownerDocument);
-		return isHTMLElement(focused) && this.body.contains(focused) ? focused.dataset.projectControl : undefined;
+		if (!isHTMLElement(focused) || !this.body.contains(focused)) return undefined;
+		const card = focused.closest<HTMLElement>('.ash-project-card-actions')?.parentElement;
+		if (card) return (focused.hasAttribute('aria-pressed') ? 'pin:' : 'more:') + card.dataset.projectId;
+		return focused.dataset.projectControl;
 	}
 
 	private restoreRowFocus(row: string | undefined): boolean {
 		if (!row) return false;
-		const replacement = Array.from(this.body.querySelectorAll<HTMLButtonElement>('[data-project-control]'))
-			.find(node => node.dataset.projectControl === row && !node.disabled);
+		let replacement: HTMLButtonElement | null | undefined;
+		if (row.startsWith('pin:') || row.startsWith('more:')) {
+			const key = row.slice(row.indexOf(':') + 1);
+			const card = Array.from(this.body.querySelectorAll<HTMLElement>('[data-project-id]')).find(node => node.dataset.projectId === key);
+			replacement = card?.querySelector<HTMLButtonElement>(row.startsWith('pin:') ? 'button[aria-pressed]' : 'button[aria-haspopup="menu"]');
+			if (replacement?.closest('[inert]')) return false;
+		} else {
+			replacement = Array.from(this.body.querySelectorAll<HTMLButtonElement>('[data-project-control]'))
+				.find(node => node.dataset.projectControl === row && !node.disabled);
+		}
 		replacement?.focus({ preventScroll: true });
 		return !!replacement;
 	}

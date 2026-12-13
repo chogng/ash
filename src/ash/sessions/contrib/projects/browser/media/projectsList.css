@@ -166,9 +166,3 @@
 	width: 70%;
 	height: 1.4em;
 }
-
-.ash-projects-skeleton-short {
-	width: 45%;
-	height: 1.4em;
-	font-size: var(--ash-fontSize-body2);
-}

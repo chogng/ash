@@ -16,13 +16,14 @@
 }
 
 .ash-projects.project-detail-open .ash-projects-main {
-	width: 100%;
-	max-width: 1280px;
+	width: min(
+		var(--ash-sessions-catalog-max-width),
+		100% - 2 * var(--ash-sessions-catalog-gutter)
+	);
 	min-width: 0;
 	box-sizing: border-box;
 	margin: 0 auto;
-	padding: var(--ash-spacing-size200) var(--ash-spacing-size400)
-		var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size120);
 }
 
 .ash-projects-main,
@@ -133,7 +134,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size80);
+	margin-block-end: var(--ash-spacing-size200);
 }
 
 .ash-projects-page-tabs {
@@ -167,7 +168,7 @@
 	flex: 1 1 auto;
 	min-block-size: 0;
 	overflow: auto;
-	padding: var(--ash-spacing-size20);
+	padding-block: var(--ash-spacing-size20);
 	display: grid;
 	align-content: start;
 	grid-template-columns: minmax(0, 1fr);
@@ -218,9 +219,6 @@
 
 .ash-projects-tab-panel > .ash-projects-composer {
 	min-width: 0;
-	margin-inline: var(--ash-chat-content-inset);
-	--ash-chat-content-padding: var(--ash-spacing-size240);
-	--ash-chat-content-min-padding: 0px;
 }
 
 .ash-projects-composer > .ash-chat {
@@ -250,6 +248,10 @@
 	overflow-wrap: anywhere;
 }
 
+.ash-projects-guidance > p {
+	min-block-size: 1lh;
+}
+
 .ash-projects-description {
 	white-space: pre-wrap;
 	line-height: 1.5;
@@ -267,12 +269,6 @@
 	);
 }
 
-.ash-projects-skeleton-lines {
-	display: flex;
-	flex-direction: column;
-	gap: var(--ash-spacing-size120);
-}
-
 :is(.hc-black, .hc-light) .ash-projects-placeholder {
 	background: var(--ash-sideBar-background);
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
@@ -280,7 +276,7 @@
 }
 
 .ash-projects.narrow.project-detail-open .ash-projects-main {
-	padding: var(--ash-spacing-size200);
+	padding-block-end: var(--ash-spacing-size200);
 }
 .ash-projects.narrow .ash-projects-tab-panel {
 	gap: var(--ash-spacing-size200);
