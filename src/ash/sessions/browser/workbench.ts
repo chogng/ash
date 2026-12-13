@@ -2001,6 +2001,7 @@ export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	setAuxiliaryBarDocked(docked: boolean): void;
 	setCustomViewVisible(visible: boolean, host?: 'customView' | 'editor'): void;
 	isPartVisible(partId: SessionsPartId): boolean;
+	toggleSidebar(): void;
 	isSidePaneVisible(): boolean;
 	/** Toggles the active conversation's editor area and returns its effective visibility. */
 	toggleSidePane(): boolean | Promise<boolean>;

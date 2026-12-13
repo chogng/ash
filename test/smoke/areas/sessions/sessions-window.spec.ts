@@ -3423,7 +3423,7 @@ test('Sessions titlebar sidebar toggle stays transparent at rest and responds to
 					.locator('.ash-sessions-titlebar-actions button')
 					.evaluateAll(buttons => buttons.map(button => getComputedStyle(button).borderRadius)),
 			)
-			.toEqual(Array(hasWindowMenu ? 4 : 3).fill('8px'));
+			.toEqual(Array(hasWindowMenu ? 5 : 4).fill('8px'));
 		await projects.hover();
 		await expect(projects).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(projects).not.toHaveCSS('background-color', selectedBackground);
@@ -3452,6 +3452,10 @@ test('Sessions titlebar sidebar toggle stays transparent at rest and responds to
 		await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await toggle.hover();
 		await expect(toggle).toHaveCSS('background-color', hoverBackground);
+		await expect(sidebar).toBeVisible();
+		await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+		await projects.hover();
+		await expect(projects).toBeVisible();
 		await toggle.click();
 		await expect(sidebar).toBeVisible();
 		await page.mouse.move(400, 180);

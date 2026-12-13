@@ -20,6 +20,7 @@ import {
 	type ILayoutOffsetInfo,
 } from '../../platform/layout/browser/layoutService.js';
 import { DEFAULT_EMPTY_WINDOW_SIZE } from '../../platform/window/common/window.js';
+import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
@@ -39,6 +40,7 @@ import {
 	type SessionsPartVisibilityChangeEvent,
 } from './workbench.js';
 import { SessionsLayoutPolicy } from './layoutPolicy.js';
+import { SidebarOverlay } from './sidebarOverlay.js';
 import { DockedAuxiliaryBarController } from './dockedAuxiliaryBarController.js';
 import { EditorArea } from './parts/editorPart.js';
 import type { DesktopMainEditorPart } from './parts/desktopEditorPart.js';
@@ -353,6 +355,7 @@ export class DesktopWorkbenchLayout
 	private editorAutoVisibilitySuppressions = 0;
 	private compactTools = false;
 	private sidebarWidth: number;
+	private sidebarOverlay?: SidebarOverlay;
 	private sidebarSuppressed = false;
 	private narrowConversation = false;
 	private responsiveLayout = false;
@@ -399,6 +402,7 @@ export class DesktopWorkbenchLayout
 		private readonly options: SessionsWorkbenchLayoutOptions,
 		@IStorageService private readonly storageService: IStorageService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super({ root: container, focus: options.focus });
 		this.initialDimension = resolveSessionsInitialDimension(container, options.initialDimension);
@@ -532,6 +536,13 @@ export class DesktopWorkbenchLayout
 		const titlebar = this.view('titlebar');
 		titlebar.frame.classList.add('ash-sessions-titlebar-frame');
 		this.domNode.append(titlebar.frame);
+		if (titlebar.part instanceof TitlebarPart) {
+			this.sidebarOverlay = this._register(this.instantiationService.createInstance(SidebarOverlay,
+				this.domNode, titlebar.part, this.view('sidebar'),
+				() => this.layoutSidebarOverlay(),
+				() => this.hidePart('sidebar'),
+			));
+		}
 		this.view('auxiliarybar').frame.classList.add('ash-sessions-auxiliarybar-frame');
 		const updateTitlebarHeight = () => {
 			const height = this.titlebarHeight;
@@ -725,7 +736,7 @@ export class DesktopWorkbenchLayout
 		this.updateLayoutChrome();
 		if (this.partUpdateDepth > 0) return;
 		this.publishPartVisibility();
-		const sidebarLostFocus = this.sidebarSuppressed && focused && this.view('sidebar').part.domNode.contains(focused);
+		const sidebarLostFocus = this.sidebarSuppressed && !this.sidebarOverlay?.visible && focused && this.view('sidebar').part.domNode.contains(focused);
 		const editorLostFocus = !this.isPartVisible('editor') && focused && this.view('editor').frame.contains(focused);
 		if ((sidebarLostFocus || editorLostFocus) && this.isPartVisible('sessions')) {
 			this.focus();
@@ -745,7 +756,7 @@ export class DesktopWorkbenchLayout
 		// Constraints may temporarily squeeze a Part. Only explicit resizes replace
 		// its requested width, so expanding the window restores the user's layout.
 		if (this.isPartVisible('auxiliarybar')) this.grid.resizeView(this.view('auxiliarybar'), { width: this.detailsWidth });
-		if (this.isPartVisible('sidebar')) this.grid.resizeView(this.view('sidebar'), { width: this.customEditorSidebar?.width ?? this.sidebarWidth });
+		if (this.isViewVisible(this.view('sidebar'))) this.grid.resizeView(this.view('sidebar'), { width: this.customEditorSidebar?.width ?? this.sidebarWidth });
 		if (!this.isPartVisible('sessions') || !this.isPartVisible('editor')) return;
 		if (this.primaryPart === 'editor') {
 			this.grid.resizeView(this.view('sessions'), { width: this.conversationWidth });
@@ -762,6 +773,32 @@ export class DesktopWorkbenchLayout
 		if (this.sidePaneWidth !== currentWidth) this.grid.resizeView(editor, { width: this.sidePaneWidth });
 	}
 
+	private availableSidebarWidth(windowWidth: number): number {
+		const centerWidth = (['sessions', 'editor', 'auxiliarybar', 'customview'] as const)
+			.filter(id => this.isPartVisible(id) && !(this.auxiliaryBarDocked && id === 'auxiliarybar'))
+			.reduce((width, id) => width + this.view(id).minimumWidth, 0);
+		return windowWidth - this.activityBarWidth - centerWidth;
+	}
+
+	private layoutSidebarOverlay(): void {
+		const overlay = this.sidebarOverlay;
+		if (!overlay?.visible) return;
+		const sidebar = this.view('sidebar');
+		const docked = this.isViewVisible(sidebar);
+		if (docked || !this.isPartAvailable('sidebar') || this.grid.hasMaximizedView() || (overlay.pinned && !this.isPartRequested('sidebar'))) {
+			overlay.close(docked);
+			return;
+		}
+
+		const left = this.activityBarWidth;
+		const preferred = this.customEditorSidebar?.width ?? this.sidebarWidth;
+		// Match the docked width whenever both columns fit, including after a sash resize.
+		const available = this.availableSidebarWidth(this.grid.width);
+		const limit = available >= sidebar.minimumWidth ? available : Math.max(0, this.grid.width - left);
+		const width = Math.min(limit, Math.max(sidebar.minimumWidth, preferred));
+		overlay.layout(left, new Dimension(width, this.grid.height));
+	}
+
 	private layoutSidebar(dimension: IDimension): void {
 		if (this.grid.hasMaximizedView()) return;
 		const sidebar = this.view('sidebar');
@@ -770,11 +807,8 @@ export class DesktopWorkbenchLayout
 			this.sidebarSuppressed = false;
 			return;
 		}
-		const centerWidth = (['sessions', 'editor', 'auxiliarybar', 'customview'] as const)
-			.filter(id => this.isPartVisible(id) && !(this.auxiliaryBarDocked && id === 'auxiliarybar'))
-			.reduce((width, id) => width + this.view(id).minimumWidth, 0);
 		const wasSuppressed = this.sidebarSuppressed;
-		this.sidebarSuppressed = requested && dimension.width < this.activityBarWidth + sidebar.minimumWidth + centerWidth;
+		this.sidebarSuppressed = requested && this.availableSidebarWidth(dimension.width) < sidebar.minimumWidth;
 		if (wasSuppressed === this.sidebarSuppressed) return;
 		if (wasSuppressed && requested) {
 			// Restore the cached width against the expanded window's constraints.
@@ -915,6 +949,7 @@ export class DesktopWorkbenchLayout
 	isPartVisible(partId: string): boolean {
 		if (!this.views.has(partId as SessionsPartId)) return false;
 		if (partId === 'titlebar') return true;
+		if (partId === 'sidebar' && this.sidebarOverlay?.pinned) return true;
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) return !this.view(partId).part.domNode.hidden;
 		return this.isViewVisible(this.view(partId as SessionsPartId));
 	}
@@ -980,9 +1015,29 @@ export class DesktopWorkbenchLayout
 		}
 		if (partId === 'editor') this.narrowConversation = false;
 		if (!this.views.has(partId as SessionsPartId)) return;
-
 		this.updatePartVisibility(partId as SessionsPartId, true);
 	}
+
+	/** Only an explicit toggle can hold navigation over the content in a narrow window. */
+	toggleSidebar(): void {
+		if (this.isPartVisible('sidebar')) {
+			this.hidePart('sidebar');
+			return;
+		}
+
+		const overlay = this.sidebarOverlay;
+		const previousWidth = overlay?.visible && this.isPartVisible('sessions') ? this.getPartSize('sessions').width : 0;
+		this.showPart('sidebar');
+		if (!overlay) return;
+		if (!this.isViewVisible(this.view('sidebar'))) {
+			overlay.open('pinned');
+			this.publishPartVisibility();
+		} else if (previousWidth && this.isPartVisible('sessions')) {
+			const delta = this.getPartSize('sessions').width - previousWidth;
+			if (delta < 0) overlay.animateDocking(this.view('sessions').frame, delta);
+		}
+	}
+
 	hidePart(partId: string): void {
 		if (!this.views.has(partId as SessionsPartId)) return;
 
@@ -1142,7 +1197,9 @@ export class DesktopWorkbenchLayout
 	}
 
 	private updateLayoutChrome(): void {
-		const sidebarWidth = this.isPartVisible('sidebar') ? this.getViewSize(this.view('sidebar')).width : 0;
+		this.layoutSidebarOverlay();
+		const sidebar = this.view('sidebar');
+		const sidebarWidth = this.isViewVisible(sidebar) ? this.getViewSize(sidebar).width : 0;
 		const leadingWidth = this.activityBarWidth + sidebarWidth;
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
 		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);

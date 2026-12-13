@@ -42,12 +42,7 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 
 	override run(accessor: ServicesAccessor): void {
 		if (!accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key)) return;
-		const layout = accessor.get(IAgentWorkbenchLayoutService);
-		if (layout.isPartVisible('sidebar')) {
-			layout.hidePart('sidebar');
-		} else {
-			layout.showPart('sidebar');
-		}
+		accessor.get(IAgentWorkbenchLayoutService).toggleSidebar();
 	}
 });
 registerAction2(class ToggleSessionPartAction extends Action2 {

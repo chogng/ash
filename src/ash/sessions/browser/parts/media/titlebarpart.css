@@ -73,7 +73,7 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-sessions-titlebar-left > .ash-sessions-window-mode {
+.ash-sessions-titlebar-left > .ash-sessions-sidebar-band {
 	margin-left: auto;
 }
 
@@ -274,4 +274,29 @@
 .ash-sessions-titlebar.has-editor-region.conversation-hidden
 	.ash-sessions-titlebar-editor-region {
 	flex: 1 1 0;
+}
+
+/* Extend the preview over the title without changing the title's layout slot. */
+.ash-sessions-titlebar-left.peeking {
+	position: relative;
+	z-index: 2;
+
+	> .ash-sessions-sidebar-band {
+		position: absolute;
+		z-index: -1;
+		inset-block: 0;
+		left: calc(
+			0px - var(--ash-sessions-titlebar-leading-padding) -
+				var(--ash-titlebar-controls-leftInset, 0px)
+		);
+		display: flex;
+		box-sizing: border-box;
+		align-items: center;
+		justify-content: flex-end;
+		padding-right: var(--ash-spacing-size80);
+		border-right: var(--ash-strokeThickness) solid
+			var(--ash-contrastBorder, transparent);
+		background: var(--ash-menu-background);
+		-webkit-app-region: no-drag;
+	}
 }

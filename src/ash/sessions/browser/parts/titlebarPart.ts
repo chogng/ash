@@ -1,3 +1,4 @@
+import { animateSidebarReveal } from '../sidebarOverlay.js';
 import { ServiceCollection } from '../../../platform/instantiation/common/serviceCollection.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
@@ -38,6 +39,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	registerVariables(): void { }
 
 	private readonly leftControls: HTMLElement;
+	private readonly sidebarBand: HTMLElement;
+	private readonly sidebarHover = this._register(new Emitter<'toggle' | 'controls' | 'outside'>());
+	readonly onDidChangeSidebarHover = this.sidebarHover.event;
+	readonly focusSidebarToggle: () => void;
 	private readonly rightControls: HTMLElement;
 	private readonly pageContent: HTMLElement;
 	private readonly sessionContent: HTMLElement;
@@ -60,6 +65,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this.captionSurfaceChanged.fire();
 	}
 
+	public readonly setSidebarOverlay: (width: number | undefined) => void;
 	public readonly setWindowModeControlHidden: (hidden: boolean) => void;
 	private readonly relayoutActions: AnimationFrameScheduler;
 
@@ -122,17 +128,45 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this._register(autorun(reader => {
 			this.domNode.classList.toggle('ash-sessions-titlebar-code', activeMode.read(reader) === 'code');
 		}));
-		const modeHost = h(container.ownerDocument, 'div');
-		modeHost.className = 'ash-sessions-window-mode';
-		left.append(modeHost);
+		const toggle = '[data-action-id="ash.sessions.toggleSidebar"]';
+		this.focusSidebarToggle = () => menubar.domNode.querySelector<HTMLElement>(`${toggle} button`)?.focus();
+		// Menu actions can re-render under a stationary pointer when the user collapses the sidebar.
+		let suppressHover = false;
+		this._register(addDisposableListener(left, 'pointerover', event => {
+			if (event.pointerType !== 'mouse' || event.buttons || !isElement(event.target)) return;
+			const overToggle = !!event.target.closest(toggle);
+			if (!overToggle) suppressHover = false;
+			this.sidebarHover.fire(overToggle && !suppressHover ? 'toggle' : 'controls');
+		}));
+		this._register(addDisposableListener(left, 'pointerleave', () => {
+			suppressHover = false;
+			this.sidebarHover.fire('outside');
+		}));
+		this._register(addDisposableListener(left, 'click', event => {
+			if (isElement(event.target) && event.target.closest(toggle)) {
+				suppressHover = left.matches(':hover');
+				this.sidebarHover.fire('controls');
+			}
+		}, true));
+
+		const band = this.sidebarBand = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-band' });
+		const modeHost = h(container.ownerDocument, 'div', { className: 'ash-sessions-window-mode' });
+		band.append(modeHost);
+		left.append(band);
 		this._register(instantiationService.createInstance(WindowModeControl, modeHost, activeMode));
 		let windowModeControlHidden = false;
 		const updateModeVisibility = (): void => {
-			const visible = !windowModeControlHidden && contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false;
-			if (!visible && modeHost.contains(container.ownerDocument.activeElement)) {
-				menubar.domNode.querySelector<HTMLElement>('[data-action-id="ash.sessions.toggleSidebar"] button')?.focus();
-			}
+			const overlay = left.classList.contains('peeking');
+			const visible = !windowModeControlHidden && (overlay || contextKeys.getValue<boolean>(SideBarVisibleContext.key) !== false);
+			if (!visible && modeHost.contains(container.ownerDocument.activeElement)) this.focusSidebarToggle();
 			modeHost.hidden = !visible;
+			band.hidden = !overlay && !visible;
+		};
+		this.setSidebarOverlay = width => {
+			left.classList.toggle('peeking', width !== undefined);
+			band.style.width = width === undefined ? '' : `${width}px`;
+			if (width === undefined) suppressHover = left.matches(':hover');
+			updateModeVisibility();
 		};
 		this.setWindowModeControlHidden = hidden => {
 			if (windowModeControlHidden === hidden) return;
@@ -147,7 +181,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		const updateSidebarMinimumWidth = (): void => {
 			// Keep the expanded constraint while the mode control is hidden.
 			if (modeHost.hidden) return;
-			const children = Array.from(left.children).filter(child => ownerWindow.getComputedStyle(child).display !== 'none');
+			const children = [menubar.domNode, modeHost].filter(child => ownerWindow.getComputedStyle(child).display !== 'none');
 			const style = ownerWindow.getComputedStyle(left);
 			const width = Math.ceil(children.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
 				+ Math.max(0, children.length - 1) * pixels(style.columnGap)
@@ -162,7 +196,7 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		};
 		// Publishing the constraint relays out the window, including this title bar.
 		const updateSidebarConstraint = this._register(new AnimationFrameScheduler(ownerWindow, updateSidebarMinimumWidth));
-		this._register(observeResize([this.contentDomNode, left, ...Array.from(left.children)], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
+		this._register(observeResize([this.contentDomNode, left, menubar.domNode, modeHost], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
 		updateSidebarMinimumWidth();
 		this.pageContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-page-content' });
 		this.sessionContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-session-content' });
@@ -233,6 +267,12 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			this.relayoutActions.schedule();
 		}, { box: 'border-box' }));
 	}
+
+	get sidebarControlsHovered(): boolean { return this.leftControls.matches(':hover'); }
+
+	containsSidebarControls(target: Node): boolean { return this.leftControls.contains(target); }
+
+	animateSidebarReveal(): Animation | undefined { return animateSidebarReveal(this.sidebarBand); }
 
 	public layoutEditorRegion(left: number | undefined, page: HTMLElement | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
 		const row = this.contentDomNode;

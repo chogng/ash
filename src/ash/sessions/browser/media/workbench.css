@@ -105,3 +105,21 @@
 	> .ash-sash {
 	-webkit-app-region: no-drag;
 }
+
+.ash-sessions-sidebar-peek {
+	/* The retained navigation, list and row fades all inherit the floating surface. */
+	--ash-sideBar-background: var(--ash-menu-background);
+	position: absolute;
+	inset-block: 0;
+	display: flex;
+	box-sizing: border-box;
+	padding-top: var(--ash-sessions-titlebar-height);
+	z-index: var(--ash-z-index-sash, 35);
+	background: var(--ash-sideBar-background);
+}
+
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-sidebar-peek {
+	box-shadow: 4px 0 16px
+		color-mix(in srgb, var(--ash-widget-shadow) 55%, transparent);
+}

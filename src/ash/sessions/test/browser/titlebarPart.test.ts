@@ -300,7 +300,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	const editorServices = resources.add(registerTestComponentServices(createTestEditorServices(undefined, undefined, browser.window.document), browser.window.document));
 	const hosts = resources.add(createDesktopEditorTestServices(editorServices, {}, browser.window.document));
 	parts.set('editor', hosts.area);
-	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) });
+	using layout = createLayout(browser.window.document.body, parts, { initialDimension: new Dimension(1_200, 800) }, services.createChild());
 	IsSessionsWindowContext.bindTo(contextKeys).set(true);
 	services.registerInstance(IAgentWorkbenchLayoutService, layout);
 	using actions = new DisposableStore();
@@ -415,10 +415,9 @@ test('Sessions layout follows titlebar constraints for content and overlay offse
 	}
 });
 
-function createLayout(container: HTMLElement, parts: ReadonlyMap<SessionsPartId, Part>, options: import('../../browser/desktopWorkbench.js').SessionsWorkbenchLayoutOptions & { storageService?: import('../../../platform/storage/common/storage.js').IStorageService; } = {}): import('../../browser/desktopWorkbench.js').DesktopWorkbenchLayout {
+function createLayout(container: HTMLElement, parts: ReadonlyMap<SessionsPartId, Part>, options: import('../../browser/desktopWorkbench.js').SessionsWorkbenchLayoutOptions & { storageService?: import('../../../platform/storage/common/storage.js').IStorageService; } = {}, services = layoutTestResources.add(new InstantiationService())): import('../../browser/desktopWorkbench.js').DesktopWorkbenchLayout {
 	const ownedStorage = options.storageService ? undefined : layoutTestResources.add(new BrowserStorageService({ ownerWindow: container.ownerDocument.defaultView!, workspaceId: 'sessions', flushInterval: 0, onError: () => { } }));
 	const storage = options.storageService ?? ownedStorage!;
-	const services = layoutTestResources.add(new InstantiationService());
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IContextKeyService, layoutTestResources.add(new ContextKeyService()));
 	const layout = services.createInstance(DesktopWorkbenchLayout, container, options);

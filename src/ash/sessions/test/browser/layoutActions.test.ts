@@ -236,8 +236,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		otherWindow.registerInstance(IContextKeyService, otherContext);
 		let otherSidebarVisible = false;
 		otherWindow.registerInstance(IAgentWorkbenchLayoutService, {
-			isPartVisible: () => otherSidebarVisible,
-			showPart: () => { otherSidebarVisible = true; },
+			toggleSidebar: () => { otherSidebarVisible = !otherSidebarVisible; },
 		} as unknown as IAgentWorkbenchLayoutService);
 		using otherCommands = new CommandService(otherWindow);
 		await otherCommands.executeCommand('ash.sessions.toggleSidebar');

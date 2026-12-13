@@ -482,6 +482,182 @@ suite('sessions browser component', () => {
 		await expect(page.locator('[data-part="auxiliarybar"] h2')).toBeHidden();
 	});
 
+	test('previews the sidebar without moving the conversation and pins it in place', async () => {
+		const { page } = browserTests;
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const conversation = page.locator('[data-part="sessions"]');
+		const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+		const hide = page.getByRole('button', { name: 'Hide sidebar', exact: true });
+		const modes = page.locator('.ash-window-mode-control');
+		const pinnedModes = await modes.boundingBox();
+		const pinned = await sidebar.boundingBox();
+		const expanded = await conversation.boundingBox();
+		await hide.click();
+		await conversation.hover();
+		await expect(sidebar).toBeHidden();
+		const collapsed = await conversation.boundingBox();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+		await modes.hover();
+		await expect.poll(() => modes.boundingBox()).toEqual(pinnedModes);
+		await sidebar.hover();
+		await expect.poll(() => sidebar.boundingBox()).toEqual(pinned);
+		await page.screenshot({ path: browserTests.info.outputPath('sidebar-peek.png') });
+		expect(await conversation.boundingBox()).toEqual(collapsed);
+		await conversation.hover();
+		await expect(sidebar).toBeHidden();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(sidebar).toBeHidden();
+		await conversation.hover();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+		await show.click();
+		await expect(hide).toBeVisible();
+		await conversation.hover();
+		await expect(sidebar).toBeVisible();
+		expect(await sidebar.boundingBox()).toEqual(pinned);
+		expect(await modes.boundingBox()).toEqual(pinnedModes);
+		await expect.poll(() => conversation.boundingBox()).toEqual(expanded);
+		await page.screenshot({ path: browserTests.info.outputPath('sidebar-pinned.png') });
+
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		await hide.click();
+		await conversation.hover();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+		expect(await sidebar.boundingBox()).toEqual(pinned);
+		await conversation.hover();
+		await expect(sidebar).toBeHidden();
+	});
+
+	test('sidebar preview shares the floating background with its titlebar until docked', async () => {
+		const { page } = browserTests;
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const band = page.locator('.ash-sessions-sidebar-band');
+		const overlay = page.locator('.ash-sessions-sidebar-peek');
+		const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+		await page.locator('[data-part="sessions"]').hover();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+
+		const expectBackground = async (color: string) => {
+			await expect(band).toHaveCSS('background-color', color);
+			await expect(overlay).toHaveCSS('background-color', color);
+			await expect(sidebar).toHaveCSS('background-color', color);
+			await expect(sidebar.locator('.ash-sessions-list:visible')).toHaveCSS('background-color', color);
+		};
+		for (const [theme, color] of [
+			['ash-dark', 'rgb(37, 37, 38)'],
+			['ash-high-contrast-dark', 'rgb(0, 0, 0)'],
+			['ash-high-contrast-light', 'rgb(255, 255, 255)'],
+			['ash-light', 'rgb(255, 255, 255)'],
+		] as const) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expectBackground(color);
+			if (theme.includes('high-contrast')) {
+				await expect(overlay).toHaveCSS('box-shadow', 'none');
+				await expect(band).toHaveCSS('border-right-color', await sidebar.evaluate(element => getComputedStyle(element).borderRightColor));
+			} else {
+				await expect(overlay).not.toHaveCSS('box-shadow', 'none');
+			}
+		}
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', {
+			'menu.background': '#fff5e9', 'sideBar.background': '#ebeff4',
+		}));
+		await expectBackground('rgb(255, 245, 233)');
+		await show.click();
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(235, 239, 244)');
+		await expect(band).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	});
+
+	test('sidebar preview keeps the account menu anchor and restores keyboard focus on Escape', async () => {
+		const { page } = browserTests;
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+		await page.locator('[data-part="sessions"]').hover();
+		await show.hover();
+		const accounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
+		await accounts.click();
+		const menu = page.locator('.ash-sessions-account-menu');
+		const dock = menu.getByRole('menuitem', { name: 'Navigation Dock' });
+		await dock.click();
+		await expect(dock).toHaveAttribute('aria-expanded', 'true');
+		await page.getByRole('menuitemradio', { name: 'Top' }).hover();
+		await expect(sidebar).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dock).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(menu).toBeHidden();
+		await expect(accounts).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(sidebar).toBeHidden();
+		await expect(show).toBeFocused();
+	});
+
+	test('sidebar preview retains the Inbox dialog until Escape returns focus', async () => {
+		const { page } = browserTests;
+		const sidebar = page.locator('[data-part="sidebar"]');
+		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
+		await page.locator('[data-part="sessions"]').hover();
+		await page.getByRole('button', { name: 'Show sidebar', exact: true }).hover();
+		const inbox = sidebar.getByRole('button', { name: /^Inbox/ });
+		await inbox.click();
+		const panel = page.getByRole('dialog', { name: 'Inbox', exact: true });
+		await panel.hover();
+		await expect(panel).toBeVisible();
+		await expect(sidebar).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(inbox).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(sidebar).toBeHidden();
+	});
+
+	test('narrow sidebar stays open on click and docks when space returns', async () => {
+		const { page } = browserTests;
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const conversation = page.locator('[data-part="sessions"]');
+		const show = page.getByRole('button', { name: 'Show sidebar', exact: true });
+		const hide = page.getByRole('button', { name: 'Hide sidebar', exact: true });
+		await page.clock.install();
+		await hide.click();
+		await page.setViewportSize({ width: 470, height: 720 });
+		await page.mouse.move(445, 380);
+		await expect(sidebar).toBeHidden();
+		await show.hover();
+		await expect(sidebar).toBeVisible();
+		await show.click();
+		await expect(hide).toBeVisible();
+		await page.mouse.move(445, 380);
+		await page.clock.runFor(400);
+		await expect(sidebar).toBeVisible();
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+		expect((await conversation.boundingBox())!.x).toBe(0);
+		const accounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
+		await accounts.focus();
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(accounts).toBeFocused();
+		await expect.poll(async () => (await conversation.boundingBox())!.x).toBeGreaterThan(0);
+		await expect(hide).toBeVisible();
+		await expect(sidebar).toBeVisible();
+		await expect(sidebar).toHaveCSS('background-color', 'rgb(238, 238, 237)');
+
+		await page.setViewportSize({ width: 470, height: 720 });
+		await expect(show).toBeVisible();
+		await show.press('Enter');
+		await expect(hide).toBeVisible();
+		await expect(sidebar).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(sidebar).toBeHidden();
+		await expect(show).toBeVisible();
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await expect(sidebar).toBeHidden();
+	});
+
 	test('restores the Projects page after toggling the sidebar', async () => {
 		const { page } = browserTests;
 		const activityNavigation = page.locator('.ash-sessions-activity-content');
@@ -2591,7 +2767,7 @@ suite('sessions browser component', () => {
 		const navigation = page.locator('.ash-sessions-activity-content');
 		const accounts = page.locator('.ash-sessions-activity-bottom');
 		const modes = page.locator('.ash-window-mode-control');
-		const newChat = page.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true });
+		const newChat = navigation.getByRole('button', { name: chinese ? '新建聊天' : 'New Chat', exact: true });
 		await expect(newChat).toBeVisible();
 		await expect(modes).toBeVisible();
 		const sidebarBounds = (await sidebar.boundingBox())!;
