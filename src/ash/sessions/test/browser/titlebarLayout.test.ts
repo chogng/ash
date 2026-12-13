@@ -40,6 +40,14 @@ suite('Sessions native titlebar layout', () => {
 		await expect.poll(separatorWidth).toBe('0px');
 	});
 
+	async function expectCloseSurface(tab: Locator): Promise<void> {
+		const surface = await tab.evaluate(element => getComputedStyle(element).backgroundColor);
+		const actions = tab.locator('.ash-tab-actions');
+		const layer = await actions.evaluate(element => getComputedStyle(element).backgroundImage);
+		expect(layer).toContain(surface);
+		await expect(actions).toHaveCSS('background-image', layer, { pseudo: 'before' });
+	}
+
 	test('terminal tabs fade the close background without changing width', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -72,8 +80,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(tab).toHaveCSS('background-color', selectedBackground);
 		await expect(label).toHaveCSS('mask-image', 'none');
 		const actions = tab.locator('.ash-tab-actions');
-		await expect(actions).toHaveCSS('background-color', selectedBackground);
-		await expect(actions).toHaveCSS('background-color', selectedBackground, { pseudo: 'before' });
+		await expectCloseSurface(tab);
 		await expect(actions).toHaveCSS('mask-image', /linear-gradient/u, { pseudo: 'before' });
 		await expect(actions).toHaveCSS('width', '16px', { pseudo: 'before' });
 		await expect(actions).toHaveCSS('border-top-right-radius', '4px');
@@ -94,6 +101,81 @@ suite('Sessions native titlebar layout', () => {
 		await expect(close).toBeHidden();
 		await label.focus();
 		await expect(close).toBeVisible();
+	});
+
+	test('Sessions editor tabs share Modern UI colors and keep the close fade on the tab surface', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const titlebar = page.locator('[data-part="titlebar"]');
+		const editor = page.locator('[data-part="editor"]');
+		await titlebar.getByRole('button', { name: 'Toggle Side Panel', exact: true }).click();
+		await editor.locator('.ash-empty-editor-group-add-tab:visible').getByRole('button', { name: 'Files', exact: true }).press('Enter');
+		await editor.locator('.ash-empty-file-editor').getByRole('button', { name: 'New File', exact: true }).press('Enter');
+		await page.mouse.move(0, 100);
+		const active = titlebar.locator('.ash-tab.checked');
+		const inactive = titlebar.locator('.ash-tab:not(.checked)');
+		const setColors = (colors: Record<string, string>) => page.evaluate(colors =>
+			window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', colors), colors);
+		await expect(active).toBeVisible();
+		const original = await active.evaluate(tab => getComputedStyle(tab).backgroundColor);
+		const bounds = await active.boundingBox();
+		const shared = { 'modernTab.activeBackground': '#234567', 'modernTab.activeForeground': '#f1f2f3' };
+		await setColors(shared);
+		await expect(active).toHaveCSS('background-color', 'rgb(35, 69, 103)');
+		await expect(active.getByRole('tab')).toHaveCSS('color', 'rgb(241, 242, 243)');
+		await setColors({
+			...shared,
+			'modernEditorTab.activeBackground': '#192e60',
+			'modernEditorTab.activeForeground': '#c1d2e3',
+			'modernEditorTab.inactiveBackground': '#182838',
+			'modernEditorTab.hoverBackground': '#345678',
+			'modernEditorTab.activeHoverBackground': '#345679',
+			'modernEditorTab.hoverForeground': '#f5f6f7',
+			'modernEditorTab.activeHoverActionBackground': '#456789',
+			'modernEditorTab.hoverActionBackground': '#567890',
+		});
+		await expect(active).toHaveCSS('background-color', 'rgb(25, 46, 96)');
+		await expect(active.getByRole('tab')).toHaveCSS('color', 'rgb(193, 210, 227)');
+		await expect(inactive).toHaveCSS('background-color', 'rgb(24, 40, 56)');
+		for (const [tab, surface, action] of [
+			[active, 'rgb(52, 86, 121)', 'rgb(69, 103, 137)'],
+			[inactive, 'rgb(52, 86, 120)', 'rgb(86, 120, 144)'],
+		] as const) {
+			await tab.hover();
+			await expect(tab).toHaveCSS('background-color', surface);
+			await expect(tab.getByRole('tab')).toHaveCSS('color', 'rgb(245, 246, 247)');
+			await expectCloseSurface(tab);
+			await expect(tab.locator('.ash-tab-close-action button')).toHaveCSS('background-color', action);
+		}
+		await setColors({ 'modernEditorTab.hoverBackground': '#12345680' });
+		await expect(inactive).toHaveCSS('background-color', /rgba\(18, 52, 86,/u);
+		// Sample the same row above the text and icon, on either side of the fade.
+		const screenshot = await inactive.screenshot({ scale: 'css' });
+		const maxChannelDifference = await inactive.evaluate(async (tab, png) => {
+			const image = new Image();
+			image.src = `data:image/png;base64,${png}`;
+			await image.decode();
+			const canvas = document.createElement('canvas');
+			canvas.width = image.width;
+			canvas.height = image.height;
+			const context = canvas.getContext('2d')!;
+			context.drawImage(image, 0, 0);
+			const close = tab.querySelector('.ash-tab-actions')!.getBoundingClientRect();
+			const x = Math.round(close.left - tab.getBoundingClientRect().left);
+			const surface = context.getImageData(x - 20, 3, 1, 1).data;
+			const overlay = context.getImageData(x + 6, 3, 1, 1).data;
+			return Math.max(...Array.from(surface, (channel, index) => Math.abs(channel - overlay[index]!)));
+		}, screenshot.toString('base64'));
+		// Solid fills and gradients can round the same blended channel one level apart.
+		expect(maxChannelDifference).toBeLessThanOrEqual(1);
+		await page.mouse.move(0, 100);
+		await setColors({});
+		await expect(active).toHaveCSS('background-color', original);
+		await expect(inactive).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		expect(await active.boundingBox()).toEqual(bounds);
 	});
 
 	test('terminal actions follow hosted tabs across panel sizes and leave no second header', async () => {
@@ -544,9 +626,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(inactiveTab).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(inactiveTab).toHaveCSS('box-shadow', 'none');
 		await expect(inactiveTab.locator('.ash-tab-close-action')).toBeVisible();
-		const hoverBackground = await inactiveTab.evaluate(element => getComputedStyle(element).backgroundColor);
-		await expect(inactiveTab.locator('.ash-tab-actions')).toHaveCSS('background-color', hoverBackground);
-		await expect(inactiveTab.locator('.ash-tab-actions')).toHaveCSS('background-color', hoverBackground, { pseudo: 'before' });
+		await expectCloseSurface(inactiveTab);
 		await page.mouse.move(0, 100);
 		await expect(inactiveTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(strip.getByRole('tab', { name: '搜索编辑器', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -572,10 +652,9 @@ suite('Sessions native titlebar layout', () => {
 		for (const theme of ['ash-light', 'ash-dark']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await changes.hover();
-			const surface = await changes.evaluate(element => getComputedStyle(element).backgroundColor);
-			await expect(changes.locator('.ash-tab-actions')).toHaveCSS('background-color', surface, { pseudo: 'before' });
+			await expectCloseSurface(changes);
 			await changes.locator('.ash-tab-close-action button').hover();
-			await expect(changes.locator('.ash-tab-actions')).toHaveCSS('background-color', surface);
+			await expectCloseSurface(changes);
 		}
 	});
 

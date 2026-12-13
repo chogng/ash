@@ -2,131 +2,126 @@
 	border-radius: var(--ash-cornerRadius-small);
 }
 
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
+/* A window can opt into editor tab colors independently of the workbench layout. */
+:is(
+		.ash-workbench.modern-ui,
+		.ash-auxiliary-window-container.modern-ui,
+		.modern-ui-tabs .ash-editor-tab-strip
+	)
 	.ash-multi-editor-tabs-control {
-	--ash-tab-list-inactive-background: var(
-		--ash-modernEditorTab-inactiveBackground,
-		var(--ash-editor-tabBackground)
+	--ash-tabList-activeBackground: var(
+		--ash-modernEditorTab-activeBackground,
+		var(
+			--ash-modernTab-activeBackground,
+			var(
+				--ash-tab-activeBackground,
+				var(
+					--ash-tab-list-default-active-background,
+					var(--ash-editor-background)
+				)
+			)
+		)
 	);
 	--ash-tab-list-item-hover-background: var(
 		--ash-modernEditorTab-hoverBackground,
 		var(--ash-modernTab-hoverBackground, var(--ash-tab-hoverBackground))
 	);
-	--ash-tabList-activeBackground: var(
-		--ash-modernEditorTab-activeBackground,
-		var(
-			--ash-modernTab-activeBackground,
-			var(--ash-tab-activeBackground, var(--ash-editor-background))
-		)
-	);
-}
 
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab:not(.selected, .checked) {
-	background: var(--ash-tab-list-inactive-background);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab:not(.selected, .checked):hover {
-	background: var(
-		--ash-tab-list-item-hover-background,
-		var(--ash-tab-list-inactive-background)
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.checked:hover {
-	background: var(
-		--ash-modernEditorTab-activeHoverBackground,
-		var(
-			--ash-tab-list-item-hover-background,
-			var(--ash-tabList-activeBackground)
-		)
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab:hover {
-	color: var(
-		--ash-modernEditorTab-hoverForeground,
-		var(
-			--ash-modernTab-hoverForeground,
-			var(--ash-tab-hoverForeground, var(--ash-foreground))
-		)
-	);
-	--ash-tab-action-background: var(
-		--ash-modernEditorTab-hoverActionBackground
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.selected {
-	--ash-tab-action-background: var(
-		--ash-modernEditorTab-selectedActionBackground
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.checked {
-	--ash-tab-action-background: var(
-		--ash-modernEditorTab-activeActionBackground
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.checked:hover {
-	--ash-tab-action-background: var(
-		--ash-modernEditorTab-activeHoverActionBackground,
-		var(--ash-modernEditorTab-activeActionBackground)
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab-actions
-	.ash-action-view-item.icon
-	> .ash-button:not(:hover, :focus-visible) {
-	background: var(--ash-tab-action-background, transparent);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.checked {
-	color: var(
-		--ash-modernEditorTab-activeForeground,
-		var(
-			--ash-modernTab-activeForeground,
-			var(--ash-tab-activeForeground, var(--ash-foreground))
-		)
-	);
-}
-
-:is(.ash-workbench, .ash-auxiliary-window-container).modern-ui
-	.ash-multi-editor-tabs-control
-	.ash-tab.checked:hover {
-	color: var(
-		--ash-modernEditorTab-hoverForeground,
-		var(
-			--ash-modernTab-hoverForeground,
+	.ash-tab {
+		--ash-tab-list-inactive-background: var(
+			--ash-modernEditorTab-inactiveBackground,
 			var(
-				--ash-tab-hoverForeground,
+				--ash-tab-list-default-inactive-background,
+				var(--ash-editor-tabBackground)
+			)
+		);
+	}
+
+	.ash-tab:not(.selected, .checked) {
+		--ash-tab-surface: var(--ash-tab-list-inactive-background);
+		background: var(--ash-tab-surface);
+	}
+
+	.ash-tab:not(.selected, .checked):hover {
+		--ash-tab-surface: var(
+			--ash-tab-list-item-hover-background,
+			var(
+				--ash-tab-list-default-hover-background,
+				var(--ash-tab-list-inactive-background)
+			)
+		);
+	}
+
+	.ash-tab:hover {
+		color: var(
+			--ash-modernEditorTab-hoverForeground,
+			var(
+				--ash-modernTab-hoverForeground,
+				var(--ash-tab-hoverForeground, var(--ash-foreground))
+			)
+		);
+		--ash-tab-action-background: var(
+			--ash-modernEditorTab-hoverActionBackground
+		);
+	}
+
+	.ash-tab.selected {
+		--ash-tab-action-background: var(
+			--ash-modernEditorTab-selectedActionBackground
+		);
+	}
+
+	.ash-tab.checked {
+		color: var(
+			--ash-modernEditorTab-activeForeground,
+			var(
+				--ash-modernTab-activeForeground,
+				var(--ash-tab-activeForeground, var(--ash-foreground))
+			)
+		);
+		--ash-tab-action-background: var(
+			--ash-modernEditorTab-activeActionBackground
+		);
+	}
+
+	.ash-tab.checked:hover {
+		--ash-tab-surface: var(
+			--ash-modernEditorTab-activeHoverBackground,
+			var(
+				--ash-tab-list-item-hover-background,
+				var(--ash-tabList-activeBackground)
+			)
+		);
+		color: var(
+			--ash-modernEditorTab-hoverForeground,
+			var(
+				--ash-modernTab-hoverForeground,
 				var(
-					--ash-modernEditorTab-activeForeground,
+					--ash-tab-hoverForeground,
 					var(
-						--ash-modernTab-activeForeground,
-						var(--ash-tab-activeForeground, var(--ash-foreground))
+						--ash-modernEditorTab-activeForeground,
+						var(
+							--ash-modernTab-activeForeground,
+							var(
+								--ash-tab-activeForeground,
+								var(--ash-foreground)
+							)
+						)
 					)
 				)
 			)
-		)
-	);
+		);
+		--ash-tab-action-background: var(
+			--ash-modernEditorTab-activeHoverActionBackground,
+			var(--ash-modernEditorTab-activeActionBackground)
+		);
+	}
+
+	.ash-tab-actions
+		.ash-action-view-item.icon
+		> .ash-button:not(:hover, :focus-visible) {
+		background: var(--ash-tab-action-background, transparent);
+	}
 }
 
 /* Keep the tab strip's lower edge clear where it meets the editor. */

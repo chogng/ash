@@ -156,15 +156,17 @@
 
 .ash-tab-list .ash-tab.selected {
 	color: var(--ash-foreground);
-	background: color-mix(
+	--ash-tab-surface: color-mix(
 		in srgb,
 		var(--ash-tabList-activeBackground) 65%,
 		var(--ash-tab-list-inactive-background, transparent)
 	);
+	background: var(--ash-tab-surface);
 }
 
 .ash-tab-list .ash-tab.checked {
-	background: var(--ash-tabList-activeBackground);
+	--ash-tab-surface: var(--ash-tabList-activeBackground);
+	background: var(--ash-tab-surface);
 }
 
 .ash-tab-list-inset .ash-tab:hover,
@@ -328,7 +330,12 @@
 		inset-block: var(--ash-strokeThickness);
 		border-radius: 0 var(--ash-cornerRadius-small)
 			var(--ash-cornerRadius-small) 0;
-		background-color: inherit;
+		/* Composite a translucent tab over the strip once so the label cannot bleed through. */
+		background-color: var(
+			--ash-tab-list-default-inactive-background,
+			inherit
+		);
+		background-image: linear-gradient(var(--ash-tab-surface) 0 100%);
 		pointer-events: none;
 
 		> .ash-tab-close-action {
@@ -351,7 +358,7 @@
 		right: 100%;
 		width: var(--ash-spacing-size160);
 		content: "";
-		background-color: inherit;
+		background: inherit;
 		mask-image: linear-gradient(to right, transparent, black);
 	}
 }

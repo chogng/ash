@@ -134,15 +134,15 @@
 	--ash-tabList-closeActionSize: var(--ash-spacing-size240);
 	--ash-tabList-itemContentInset: var(--ash-spacing-size100);
 	--ash-tab-list-item-min-width: 88px;
-	--ash-tabList-activeBackground: var(--ash-editor-background);
-	--ash-tab-list-inactive-background: var(
+	--ash-tab-list-default-active-background: var(--ash-editor-background);
+	--ash-tab-list-default-inactive-background: var(
 		--ash-editor-group-header-surface,
 		var(--ash-editor-background)
 	);
-	--ash-tab-list-item-hover-background: color-mix(
+	--ash-tab-list-default-hover-background: color-mix(
 		in srgb,
 		var(--ash-tabList-hoverBackground) 55%,
-		var(--ash-tab-list-inactive-background)
+		var(--ash-tab-list-default-inactive-background)
 	);
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-tab-list-padding-start: var(--ash-spacing-size40);
@@ -155,7 +155,7 @@
 .ash-sessions-window
 	.ash-tab-list-overlay-close
 	.ash-tab:not(:hover, :focus-within, [data-state], .selected, .checked) {
-	--ash-tab-list-inactive-background: transparent;
+	--ash-tab-list-default-inactive-background: transparent;
 }
 
 .ash-sessions-window .ash-editor-tab-strip-hosted {
@@ -181,7 +181,7 @@
 	.ash-sessions-window
 	.ash-editor-tab-strip
 	.ash-workbench-tabs-control {
-	--ash-tabList-activeBackground: color-mix(
+	--ash-tab-list-default-active-background: color-mix(
 		in srgb,
 		var(--ash-sessions-selectionBackground) 65%,
 		var(--ash-editor-background)
@@ -195,15 +195,15 @@
 	.ash-sessions-window.window-inactive
 	.ash-editor-tab-strip
 	.ash-workbench-tabs-control {
-	--ash-tab-list-item-hover-background: color-mix(
+	--ash-tab-list-default-hover-background: color-mix(
 		in srgb,
 		var(--ash-tabList-hoverBackground) 35%,
-		var(--ash-tab-list-inactive-background)
+		var(--ash-tab-list-default-inactive-background)
 	);
-	--ash-tabList-activeBackground: color-mix(
+	--ash-tab-list-default-active-background: color-mix(
 		in srgb,
 		var(--ash-sessions-selectionBackground) 25%,
-		var(--ash-tab-list-inactive-background)
+		var(--ash-tab-list-default-inactive-background)
 	);
 }
 

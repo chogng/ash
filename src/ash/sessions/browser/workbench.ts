@@ -995,7 +995,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchRoot(container: HTMLElement, ownerWindow: Window): HTMLElement {
 		container.replaceChildren();
 		const domNode = h(container.ownerDocument, 'main');
-		domNode.className = 'ash-sessions-window ash-code-sessions-window restoring-entry';
+		domNode.className = 'ash-sessions-window ash-code-sessions-window modern-ui-tabs restoring-entry';
 		const updateFocus = () => domNode.classList.toggle('window-inactive', !container.ownerDocument.hasFocus());
 		updateFocus();
 		this._register(addDisposableListener(ownerWindow, 'focus', updateFocus));

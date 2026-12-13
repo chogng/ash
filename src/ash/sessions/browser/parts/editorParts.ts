@@ -1,3 +1,4 @@
+import '../../../workbench/contrib/modernUI/browser/media/tabs.css';
 import './media/editorPart.css';
 import { isEditorPaneWithSelection } from '../../../workbench/common/editor.js';
 import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/editor/editorWithViewState.js';
