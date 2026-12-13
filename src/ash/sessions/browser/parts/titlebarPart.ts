@@ -48,6 +48,18 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private hostedTabWidth = 0;
 	private readonly editorRegionSpaceChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeEditorRegionSpace = this.editorRegionSpaceChanged.event;
+	private readonly captionSurfaceChanged = this._register(new Emitter<void>());
+	readonly onDidChangeCaptionSurface = this.captionSurfaceChanged.event;
+	private captionsOverAuxiliaryBar = false;
+
+	get areCaptionsOverAuxiliaryBar(): boolean { return this.captionsOverAuxiliaryBar; }
+
+	setCaptionsOverAuxiliaryBar(value: boolean): void {
+		if (this.captionsOverAuxiliaryBar === value) return;
+		this.captionsOverAuxiliaryBar = value;
+		this.captionSurfaceChanged.fire();
+	}
+
 	public readonly setWindowModeControlHidden: (hidden: boolean) => void;
 	private readonly relayoutActions: AnimationFrameScheduler;
 

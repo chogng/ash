@@ -1146,9 +1146,12 @@ export class DesktopWorkbenchLayout
 		const leadingWidth = this.activityBarWidth + sidebarWidth;
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
 		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);
-		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${this.trailingWidth}px`);
+		const trailingWidth = this.trailingWidth;
+		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${trailingWidth}px`);
 		this.view('editor').frame.classList.toggle('beside-sessions', this.isPartVisible('sessions'));
-		this.view('titlebar').part.layout(this.getPartSize('titlebar'));
+		const titlebar = this.view('titlebar').part;
+		if (titlebar instanceof TitlebarPart) titlebar.setCaptionsOverAuxiliaryBar(trailingWidth > 0);
+		titlebar.layout(this.getPartSize('titlebar'));
 	}
 
 	private publishPartVisibility(): void {

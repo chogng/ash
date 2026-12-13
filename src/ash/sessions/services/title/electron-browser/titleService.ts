@@ -12,6 +12,7 @@ import { bindWindowControlTheme, bindWindowsTitlebarInsets, ElectronTitleService
 import { ITitleService } from '../../../../workbench/services/title/browser/titleService.js';
 import { Menus } from '../../../browser/menus.js';
 import { TitlebarPart } from '../../../browser/parts/titlebarPart.js';
+import { sessionsConversationBackground } from '../../../common/theme.js';
 
 export function registerTitleService(container: HTMLElement, productName: string, services: InstantiationService, windowLifetime: DisposableStore): void {
 	const createTitlebarPart: TitlebarPartFactory<TitlebarPart> = (root, _options, scope) => {
@@ -23,14 +24,15 @@ export function registerTitleService(container: HTMLElement, productName: string
 		titlebar.domNode.classList.add('ash-electron-titlebar');
 		windowLifetime.add(bindWindowsTitlebarInsets(titlebar.domNode, root));
 		windowLifetime.add(bindWindowControlTheme(scope.get(IThemeService), scope.get(INativeHostService), theme => {
-			const shell = theme.getColor(titleBarBackground);
-			const sidebar = theme.getColor('sideBar.background');
-			if (!sidebar) return theme.getColorCss(titleBarBackground);
-			if (sidebar.isOpaque()) return Color.Format.CSS.formatHex(sidebar);
-			// Match the titlebar's sidebar color composited over the Sessions window shell.
+			// The transparent titlebar exposes the grid surface beneath the native buttons.
+			const surface = theme.getColor(titlebar.areCaptionsOverAuxiliaryBar ? 'auxiliaryBar.background' : sessionsConversationBackground);
+			if (!surface) return theme.getColorCss(titleBarBackground);
+			if (surface.isOpaque()) return Color.Format.CSS.formatHex(surface);
 			const workbench = theme.getColor('workbench.background') ?? (isDarkColorScheme(theme.colorScheme) ? Color.black : Color.white);
-			return Color.Format.CSS.formatHex(sidebar.flatten(shell ?? workbench, workbench));
-		}));
+			const shell = theme.getColor(titleBarBackground) ?? workbench;
+			const sidebar = theme.getColor('sideBar.background') ?? Color.transparent;
+			return Color.Format.CSS.formatHex(surface.flatten(sidebar, shell, workbench));
+		}, titlebar.onDidChangeCaptionSurface));
 		return titlebar;
 	};
 	services.registerSingleton(ITitleService, () =>
