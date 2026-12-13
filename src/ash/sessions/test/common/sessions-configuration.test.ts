@@ -7,7 +7,7 @@ import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } fr
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../services/configuration/common/editorConfiguration.js';
 import { SessionsConfiguration } from '../../common/configuration.js';
-import { ActivityBarPosition, WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
+import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
 import { TestConfigurationFiles, TestConfigurationService as WorkbenchConfigurationService, testConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 
@@ -59,55 +59,10 @@ test('Sessions settings keep their values while their labels belong to the Sessi
 	}
 });
 
-test('Navigation Dock setting offers three localized positions', () => {
-	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN');
-	assert.ok(chinese);
-	setNlsResolver((bundle, key, fallback) => chinese.bundles[bundle]?.[key] ?? fallback);
-	try {
-		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
-		const dock = registry.getConfiguration(SessionsConfiguration.activityBarLocation)!;
-		assert.throws(() => dock.parse('bottom'), TypeError);
-		const setting = dock.setting;
-		assert.ok(setting?.valueType === 'select');
-		assert.equal(setting.title, '侧边导航坞');
-		assert.equal(setting.description, '浮动时，导航坞在空间充足时显示在窗口外，否则贴在窗口内侧左边。');
-		assert.deepEqual(setting.options, [
-			{ value: 'auto', label: '浮动' },
-			{ value: 'default', label: '侧边' },
-			{ value: 'top', label: '顶部' },
-		]);
-	} finally {
-		resetNlsResolver();
-	}
+test('Agent Window uses a fixed sidebar layout', () => {
+	const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
+	assert.ok(!registry.getConfiguration('sessions.activityBar.location'));
 });
-
-test('Navigation Dock persists three positions and maps retired Sessions values', async () => {
-	const configuration = new WorkbenchConfigurationService();
-	try {
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), 'auto');
-		await configuration.updateValue(WorkbenchConfiguration.activityBarLocation, ActivityBarPosition.TOP);
-		for (const location of [ActivityBarPosition.DEFAULT, ActivityBarPosition.TOP, 'auto'] as const) {
-			await configuration.updateValue(SessionsConfiguration.activityBarLocation, location);
-			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), location);
-			assert.equal(JSON.parse((await configuration.read()).source)[SessionsConfiguration.activityBarLocation], location === 'auto' ? undefined : location);
-		}
-		assert.deepEqual(JSON.parse((await configuration.read()).source), {
-			[WorkbenchConfiguration.activityBarLocation]: 'top',
-		});
-		for (const [previous, current] of [['left', ActivityBarPosition.DEFAULT], ['right', ActivityBarPosition.DEFAULT], ['windowEdge', 'auto'], ['hidden', 'auto']] as const) {
-			const saved = await configuration.read();
-			await configuration.write(JSON.stringify({
-				[WorkbenchConfiguration.activityBarLocation]: 'hidden',
-				[SessionsConfiguration.activityBarLocation]: previous,
-			}), saved.revision);
-			assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.HIDDEN);
-			assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), current);
-		}
-	} finally {
-		configuration.dispose();
-	}
-});
-
 
 test('Agent Window motion preferences stay independent of IDE preferences', async () => {
 	const { ConfigurationService } = await import('../../services/configuration/browser/configurationService.js');

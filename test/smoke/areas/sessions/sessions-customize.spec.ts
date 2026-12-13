@@ -200,7 +200,7 @@ test.describe('Signed Agent plugins', () => {
 	const trustedRoot = process.env.ASH_PLUGINS_TRUSTED_ROOT;
 	test.skip(!distribution || !trustedRoot, 'Supply ASH_PLUGINS_DISTRIBUTION and ASH_PLUGINS_TRUSTED_ROOT for the signed plugin catalog.');
 	test.use({
-		electronUserSettings: { 'workbench.locale': 'en', 'window.startupWindow': 'ide', 'sessions.activityBar.location': 'left' },
+		electronUserSettings: { 'workbench.locale': 'en', 'window.startupWindow': 'ide' },
 		backendFixture: async ({ testWorkspace }, use) => {
 			if (!distribution || !trustedRoot) throw new Error('Provide a signed plugin distribution and its trusted root.');
 			const registry = await SignedExtensionRegistry.createEditor(resolve(testWorkspace.directory, 'plugins-registry'),

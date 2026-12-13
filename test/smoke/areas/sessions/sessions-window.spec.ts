@@ -1,3 +1,4 @@
+import { openSidebarItem } from '../../../automation/sidebar.js';
 import { expandChatModelList } from './chatModelPicker.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
@@ -97,15 +98,15 @@ test('Agent Window notification settings use the desktop preferences', { tag: ['
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
 	const navigation = sessionsSettingsNavigation(settings);
 	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
-	const dockSetting = settings.locator('[data-configuration-key="sessions.activityBar.location"]').getByRole('combobox');
-	const dockSettingHeight = (await dockSetting.boundingBox())!.height;
+	const backgroundSetting = settings.locator('[data-configuration-key="sessions.backgroundColor"]').getByRole('combobox');
+	const backgroundSettingHeight = (await backgroundSetting.boundingBox())!.height;
 	await navigation.getByRole('group', { name: 'Basics' }).getByRole('button', { name: 'Notifications', exact: true }).click();
 	await expect(settings.getByRole('heading', { name: 'Notifications', exact: true, level: 1 })).toBeVisible();
 	const inputNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnConfirmation"]').getByRole('combobox');
 	const responseNotifications = settings.locator('[data-configuration-key="chat.notifyWindowOnResponseReceived"]').getByRole('combobox');
 	await expect(inputNotifications).toHaveText('When the window is unfocused');
 	await expect(responseNotifications).toHaveText('When the window is unfocused');
-	expect((await inputNotifications.boundingBox())!.height).toBe(dockSettingHeight);
+	expect((await inputNotifications.boundingBox())!.height).toBe(backgroundSettingHeight);
 	await expect(settings.getByRole('switch', { name: 'Notify when a run succeeds', exact: true })).not.toBeChecked();
 	await expect(settings.getByRole('switch', { name: 'Show Sessions application badge', exact: true })).toBeChecked();
 	await inputNotifications.click();
@@ -396,15 +397,11 @@ async function readComposerShadow(
 	});
 }
 
-async function openSessionsComposer(page: Page, presentation: 'Collab' | 'Code'): Promise<Locator> {
-	const mode = presentation === 'Collab' ? 'Chat / Agents' : 'Code';
+async function openSessionsComposer(page: Page, presentation: 'Chat' | 'Code'): Promise<Locator> {
+	const mode = presentation === 'Chat' ? 'Chat / Agents' : 'Code';
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: mode, exact: true }).click();
-	if (presentation === 'Collab') {
-		await page.locator('[data-action-id="sessions.activity.more"] button').click();
-		await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
-	}
 	const chat = page
-		.locator(`.ash-sessions-chat-slot .${presentation === 'Collab' ? 'ash-native-chat' : 'ash-chat'}:visible`)
+		.locator(`.ash-sessions-chat-slot .${presentation === 'Chat' ? 'ash-native-chat' : 'ash-chat'}:visible`)
 		.first();
 	await expect(chat).toBeVisible();
 	return chat;
@@ -414,7 +411,7 @@ async function expectFloatingComposerHover(
 	card: Locator,
 	input: Locator,
 	blurTarget: Locator,
-	presentation: 'Collab' | 'Code',
+	presentation: 'Chat' | 'Code',
 ): Promise<void> {
 	await blurTarget.hover();
 	await blurTarget.focus();
@@ -1759,7 +1756,7 @@ focusTest(
 		}
 		await settings.locator('.ash-modal-editor-close').click();
 		const page = await workbench.openAgentsWindow(target.kind);
-		for (const presentation of ['Collab', 'Code'] as const) {
+		for (const presentation of ['Chat', 'Code'] as const) {
 			const chat = await openSessionsComposer(page, presentation);
 			const card = chat.locator('.ash-chat-input-container');
 			await expect
@@ -1808,7 +1805,7 @@ test('Chat and Code default to two lines and share the saved input layout', { ta
 	const codeCard = code.locator('.ash-chat-input-container');
 	await expectTwoLines(codeCard);
 	await codeCard.screenshot({ path: testInfo.outputPath('code-input-stacked.png') });
-	await openSessionsComposer(page, 'Collab');
+	await openSessionsComposer(page, 'Chat');
 	const cardSelector = '.ash-native-chat:visible .ash-chat-input-container';
 	let card = page.locator(cardSelector);
 	await expect(card).toHaveClass(/ash-chat-input-adaptive/u);
@@ -1846,7 +1843,7 @@ test('Chat and Code default to two lines and share the saved input layout', { ta
 	await expect((await openSessionsComposer(page, 'Code')).locator('.ash-chat-input-container')).not.toHaveClass(/\bexpanded\b/u);
 
 	page = await workbench.reopenAgentsWindow(application, page);
-	await openSessionsComposer(page, 'Collab');
+	await openSessionsComposer(page, 'Chat');
 	card = page.locator(cardSelector);
 	await expect(card).not.toHaveClass(/\bexpanded\b/u);
 	settings = await openLayoutSettings();
@@ -1875,7 +1872,7 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const setColorScheme = (colorScheme: 'light' | 'dark') => workbench.setAppearance(application, colorScheme, page);
-	await openSessionsComposer(page, 'Collab');
+	await openSessionsComposer(page, 'Chat');
 	const chat = page.locator('.ash-sessions-chat-slot :is(.ash-chat,.ash-native-chat):visible').first();
 	const card = chat.locator(':is(.ash-chat-input-container,.ash-native-chat-input-container):visible');
 	const editor = new Editor(chat);
@@ -1922,7 +1919,7 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 			card,
 			input,
 			page.getByRole('button', { name: 'Hide sidebar', exact: true }),
-			'Collab',
+			'Chat',
 		);
 		await editor.waitForEditorContents(contents => contents === 'Keep this draft');
 		await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -1965,7 +1962,7 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 	await page.keyboard.press('Shift+Enter');
 	await editor.waitForEditorContents(contents => contents === 'Keep this draft\n');
 	await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-	await openSessionsComposer(page, 'Collab');
+	await openSessionsComposer(page, 'Chat');
 	await expect(chat.locator(':is(.chat-composer,.native-chat-composer)')).toBeVisible();
 	await editor.waitForEditorContents(contents => contents === 'Keep this draft\n');
 });
@@ -1974,8 +1971,6 @@ focusTest(
 	'Sessions input card keeps a visible border without shadow or focus outline in high contrast',
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
-		const settings = await readUserSettings(workbench.page);
-		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 		for (const theme of ['Ash High Contrast Dark', 'Ash High Contrast Light']) {
 			await workbench.quickaccess.runCommand('workbench.action.selectTheme');
 			const picker = workbench.page.locator('.ash-quick-pick');
@@ -1987,7 +1982,7 @@ focusTest(
 				'data-color-scheme',
 				theme.endsWith('Dark') ? 'hcDark' : 'hcLight',
 			);
-			for (const presentation of ['Collab', 'Code'] as const) {
+			for (const presentation of ['Chat', 'Code'] as const) {
 				const chat = await openSessionsComposer(page, presentation);
 				const frame = page.locator('[data-part="sessions"]');
 				await expect(frame).toHaveCSS('outline-style', 'none');
@@ -2064,8 +2059,7 @@ async function expectActivityIconSize(navigation: Locator, size: 20 | 24): Promi
 			await expect(item).toHaveCSS('height', '36px');
 		}
 	}
-	const more = navigation.getByRole('button', { name: 'More', exact: true });
-	await expect(icons).toHaveCount((await entries.count()) + (await more.count()));
+	await expect(icons).toHaveCount(await entries.count());
 	const accounts = navigation.page().getByRole('button', { name: 'Accounts', exact: true });
 	await expect(accounts).toHaveCount(1);
 	const titlebarAccounts = navigation
@@ -2129,7 +2123,7 @@ test('Code Sessions opens its environment picker and restores focus', async ({ t
 	await expect(environment).toBeFocused();
 });
 
-test('Sessions navigation applies selection and hover styles for each dock position', async ({
+test('Sessions navigation applies selection and hover styles in the sidebar', async ({
 	application,
 	target,
 	workbench,
@@ -2151,17 +2145,9 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 			probe.remove();
 		}
 	}, token);
-	const railHighlight = (button: Locator): Promise<string> => button.evaluate(element => getComputedStyle(element, '::after').backgroundColor);
-	const expectNavigationSkin = async (position: 'Side' | 'Top'): Promise<void> => {
+	const expectNavigationSkin = async (): Promise<void> => {
 		await page.mouse.move(600, 400);
 		await expect(chat).toHaveAttribute('aria-current', 'page');
-		if (position === 'Side') {
-			await expect.poll(() => railHighlight(chat)).toBe(await background('--ash-modernActivityBarItem-activeBackground'));
-			await expect.poll(() => railHighlight(projects)).toBe('rgba(0, 0, 0, 0)');
-			await projects.hover();
-			await expect.poll(() => railHighlight(projects)).toBe(await background('--ash-modernActivityBarItem-hoverBackground'));
-			return;
-		}
 		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
 		await expect(chat).toHaveCSS('border-radius', '8px');
 		await expect(projects).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -2172,14 +2158,6 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
-	const setPosition = async (position: 'Side' | 'Top'): Promise<void> => {
-		await chat.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Navigation Dock', exact: true }).press('ArrowRight');
-		await page.getByRole('menuitemradio', { name: position, exact: true }).click();
-		await expect(page.locator(`.ash-sessions-activity-host.${position.toLowerCase()}`).filter({ has: navigation })).toBeVisible();
-		await expect(navigation).toHaveCSS('flex-direction', 'column');
-	};
-	await setPosition('Top');
 	await chat.click();
 	await expectActivityIconSize(navigation, 20);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
@@ -2196,7 +2174,7 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 		return previous;
 	}, hoverVariables);
 	try {
-		await expectNavigationSkin('Top');
+		await expectNavigationSkin();
 		await chat.hover();
 		await expect(chat).toHaveCSS('background-color', 'rgb(12, 34, 56)');
 	} finally {
@@ -2208,58 +2186,8 @@ test('Sessions navigation applies selection and hover styles for each dock posit
 			}
 		}, previousHoverStyles);
 	}
-	for (const position of ['Top', 'Side'] as const) {
-		await setPosition(position);
-		await expectActivityIconSize(navigation, position === 'Side' ? 24 : 20);
-		await expectNavigationSkin(position);
-		await page.mouse.move(600, 400);
-		await chat.hover();
-		const tooltip = page.getByRole('tooltip');
-		await expect(tooltip).toHaveText('New Chat');
-		const anchorBounds = (await chat.boundingBox())!;
-		const hoverBounds = (await page.locator('.ash-context-view-hover', { has: tooltip }).boundingBox())!;
-		expect(hoverBounds.x).toBeGreaterThanOrEqual(anchorBounds.x + anchorBounds.width);
-		await page.keyboard.press('Escape');
-
-		const originalChat = (await chat.elementHandle())!;
-		try {
-			const more = navigation.getByRole('button', { name: 'More', exact: true });
-			const item = page.getByRole('menuitemradio', { name: 'Collab', exact: true });
-			const pin = page.getByRole('menuitem', { name: 'Pin Collab to Sidebar', exact: true });
-			const unpin = page.getByRole('menuitem', { name: 'Unpin Collab from Sidebar', exact: true });
-			const collaboration = navigation.getByRole('button', { name: 'Collab', exact: true });
-			await more.press('Enter');
-			await item.press('Enter');
-			await more.press('Enter');
-			await expect(item).toHaveAttribute('aria-checked', 'true');
-			await expect(item.locator('.ash-menu-leading-slot [data-ash-icon-id="collab"]')).toBeVisible();
-			await expect(item.locator('.ash-menu-trailing-slot')).toHaveCount(0);
-			await item.press('ArrowRight');
-			await expect(pin).toBeFocused();
-			await pin.press('Enter');
-			await expect(collaboration).toHaveAttribute('aria-current', 'page');
-			if (position === 'Side') {
-				await expect.poll(() => railHighlight(collaboration)).toBe(await background('--ash-modernActivityBarItem-activeBackground'));
-			} else {
-				await expect(collaboration).toHaveCSS('background-color', await background(selectionToken));
-			}
-			await expect(unpin.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
-			await unpin.press('Enter');
-			await expect(collaboration).toHaveCount(0);
-			await expect(pin.locator('[data-ash-icon-id="pin"]')).toBeVisible();
-			await expect(item).toHaveAttribute('aria-checked', 'true');
-			await pin.press('Escape');
-			await expect(more).toBeFocused();
-			await expect(chat).not.toHaveAttribute('aria-current', 'page');
-			await chat.press('Enter');
-			await expect(chat).toHaveAttribute('aria-current', 'page');
-			expect(await chat.evaluate((element, original) => element === original, originalChat)).toBe(true);
-		} finally {
-			await originalChat.dispose();
-		}
-	}
 	await workbench.setAppearance(application, 'dark', page);
-	await expectNavigationSkin('Side');
+	await expectNavigationSkin();
 });
 
 test(
@@ -2403,85 +2331,6 @@ test(
 	},
 );
 
-test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } })(
-	'Electron Code Sessions Activity Bar follows its position setting with fixed sizes',
-	{ tag: ['@electron-ui', '@electron-app-server'] },
-	async ({ application, target, workbench }, testInfo) => {
-		if (target.kind !== 'electron' || !('windows' in application)) return;
-		let page = await workbench.openAgentsWindow(target.kind);
-		const original = (await readUserSettings(page)).content;
-		const updateSettings = async (location: string): Promise<void> => {
-			const snapshot = await readUserSettings(page);
-			const settings = JSON.parse(snapshot.content) as Record<string, unknown>;
-			settings['sessions.activityBar.location'] = location;
-			await writeUserSettings(page, JSON.stringify(settings), snapshot.revision);
-		};
-		try {
-			await updateSettings('default');
-			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(page.locator('.ash-workbench-activitybar')).toHaveCount(0);
-			let activityNavigation = page.locator('.ash-sessions-activity-content');
-			const sideNavigation = (window: Page) => window.locator('[data-part="sidebar"] > .ash-sessions-activity-host.side .ash-sessions-activity-content');
-			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 24);
-			const code = await new Workbench(page).switchAgentWindowMode('code');
-			const codeNavigation = sideNavigation(code);
-			await expectActivityIconSize(codeNavigation, 24);
-			await codeNavigation.getByRole('button', { name: 'More', exact: true }).click();
-			await expect(code.getByRole('menuitemradio', { name: 'Collab', exact: true })).toHaveCount(0);
-			await code.keyboard.press('Escape');
-			page = await new Workbench(code).switchAgentWindowMode('chat');
-			activityNavigation = page.locator('.ash-sessions-activity-content');
-			const more = activityNavigation.getByRole('button', { name: 'More', exact: true });
-			const collaboration = page.getByRole('menuitemradio', { name: 'Collab', exact: true });
-			await more.click();
-			await expect(collaboration.locator('[data-ash-icon-id="collab"]')).toBeVisible();
-			await collaboration.click();
-			await expect(page.locator('.ash-sessions-list:visible')).toBeHidden();
-			const projects = activityNavigation.getByRole('button', { name: 'Projects', exact: true });
-			await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
-			await projects.click();
-			await expect(page.locator('[data-part="editor"] .ash-projects')).toBeVisible();
-			await expect(page.locator('.ash-sessions-surface-header')).toHaveCount(0);
-			await expect(page.locator('[data-part="auxiliarybar"] h2')).toBeHidden();
-			await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
-			await expect(activityNavigation).toBeHidden();
-			await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
-			const newSession = activityNavigation.getByRole('button', { name: /^New (Chat|Session)$/u });
-			await newSession.click();
-			await expect(page.locator('.ash-sessions-list:visible')).toBeVisible();
-			await testInfo.attach('chat-side-navigation', { body: await page.screenshot(), contentType: 'image/png' });
-			const placementItems = await new Menus(page).inspect(application, () => newSession.click({ button: 'right' }));
-			expect(placementItems.map(item => item.label)).toContain('Navigation Dock');
-			await updateSettings('top');
-			await expect(page.locator('[data-part="activitybar"]')).toHaveCount(0);
-			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 20);
-			page = await workbench.reopenAgentsWindow(application, page);
-			activityNavigation = page.locator('.ash-sessions-activity-content');
-			await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 20);
-			const sidebarFooter = page.locator('[data-part="sidebar"] .ash-sessions-sidebar-footer')
-				.getByRole('toolbar', { name: 'Sidebar actions', exact: true });
-			const footerAccounts = sidebarFooter.getByRole('button', { name: 'Accounts', exact: true });
-			await expect(footerAccounts).toBeVisible();
-			await expect(sidebarFooter.getByRole('button', { name: 'Inbox', exact: true })).toBeVisible();
-			await testInfo.attach('chat-top-navigation', { body: await page.screenshot(), contentType: 'image/png' });
-			const accountItems = await new Menus(page).inspect(application, () => footerAccounts.press('Enter'));
-			expect(accountItems.map(item => item.label)).toEqual(
-				expect.arrayContaining(['Settings', 'Open IDE']),
-			);
-			await expect(footerAccounts).toHaveAttribute('aria-expanded', 'false');
-			await expect(footerAccounts).toBeFocused();
-			await updateSettings('default');
-			await expect(sideNavigation(page)).toBeVisible();
-			await expectActivityIconSize(activityNavigation, 24);
-		} finally {
-			const snapshot = await readUserSettings(workbench.page);
-			await writeUserSettings(workbench.page, original, snapshot.revision);
-		}
-	},
-);
 
 test(
 	'Electron Sessions account menu opens the Sessions settings page',
@@ -2531,7 +2380,7 @@ test(
 		await accountNode.screenshot({ path: testInfo.outputPath('github-settings-node.png') });
 		await accountSearch.clear();
 		await navigation.getByRole('button', { name: 'Appearance' }).click();
-		await expect(settings.locator('[data-configuration-key="sessions.activityBar.location"]')).toBeVisible();
+		await expect(settings.locator('[data-configuration-key="sessions.backgroundColor"]')).toBeVisible();
 		await expect(settings.locator('[data-configuration-key="sessions.activityBar.compact"]')).toHaveCount(0);
 		await navigation.getByRole('button', { name: 'Voice' }).click();
 		await expect(settings.locator('[data-configuration-key="dictation.backend"]')).toBeVisible();
@@ -3184,7 +3033,7 @@ focusTest(
 	},
 );
 
-focusTest.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } })(
+focusTest(
 	'Sessions titlebar aligns its platform actions and sidebar toggle',
 	{ tag: ['@electron-ui', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
@@ -3604,7 +3453,7 @@ focusTest(
 	},
 );
 
-focusTest('Sessions Activity Bar tooltips follow active placement and stay anchored after resize', async ({
+focusTest('Sessions Activity Bar tooltips stay anchored after resize', async ({
 	application,
 	target,
 	workbench,
@@ -3626,8 +3475,6 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 		}
 		await waitForElectronWindowState(application, page, { focused: true });
 	}
-	const settings = await readUserSettings(page);
-	await writeUserSettings(page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.activityBar.location': 'default' }), settings.revision);
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const newSession = navigation.getByRole('button', { name: /^New (Chat|Session)$/u });
 	const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
@@ -3669,29 +3516,21 @@ focusTest('Sessions Activity Bar tooltips follow active placement and stay ancho
 		await expect(trigger).not.toHaveAttribute('aria-describedby');
 		if (keyboard) await expect(trigger).toBeFocused();
 	};
-	const menus = new Menus(page);
-	const setPosition = (position: string): Promise<void> =>
-		menus.select(application, () => accounts.click(), ['Navigation Dock', position]);
 	await checkTooltip(newSession, 'New Chat', 'right');
 	for (const label of ['Projects', 'Customize']) {
 		await checkTooltip(navigation.getByRole('button', { name: label, exact: true }), label, 'right');
 	}
-	await checkTooltip(accounts, 'Accounts', 'right', true);
-	await setPosition('Top');
 	await expect(page.locator('.ash-sessions-activity-host.top .ash-sessions-navigation.vertical')).toBeVisible();
 	await checkTooltip(newSession, 'New Chat', 'right', true);
 	await checkTooltip(accounts, 'Accounts', 'above');
 	await workbench.setAppearance(application, 'dark', page);
 	await checkTooltip(accounts, 'Accounts', 'above', true);
-	await setPosition('Side');
-	await expect(page.locator('.ash-sessions-activity-host.side .ash-sessions-activity-content')).toBeVisible();
-	await expect(accounts).toHaveClass(/\bicon-only\b/u);
 	const originalNewSession = await newSession.elementHandle();
 	const originalAccounts = await accounts.elementHandle();
 	await page.setViewportSize({ width: 900, height: 600 });
 	await new Workbench(page).waitForUiIdle();
 	await checkTooltip(newSession, 'New Chat', 'right');
-	await checkTooltip(accounts, 'Accounts', 'right', true);
+	await checkTooltip(accounts, 'Accounts', 'above', true);
 	expect(await newSession.evaluate((element, original) => element === original, originalNewSession)).toBe(true);
 	expect(await accounts.evaluate((element, original) => element === original, originalAccounts)).toBe(true);
 	await originalNewSession!.dispose();
@@ -3737,10 +3576,7 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 }) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	let navigation = page.locator('.ash-sessions-activity-content');
-	// Desktop starts in Ash Chat. Collab and Code exercise the two native conversation renderers.
-	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
+	await new Workbench(page).switchAgentWindowMode('chat');
 	let composer = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input):visible').first();
 	let editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
 	await replaceChatInput(editor, 'Keep this draft');
@@ -3784,12 +3620,12 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 	await page.keyboard.press('ArrowLeft');
 	for (const _ of 'Keep this draft') await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.insertText('Edited from Code');
-	await navigation.getByRole('button', { name: 'More', exact: true }).press('Space');
-	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).press('Enter');
-	await expect(codeDetails).toBeHidden();
+	await openSidebarItem(page, 'Collab');
+	await expect(codeDetails.locator('.ash-collab-content')).toBeVisible();
 	await expectDraft('Edited from Code');
+	await new Workbench(page).switchAgentWindowMode('chat');
+	await expect(codeDetails).toBeHidden();
 	expect(await editor.input.evaluate((element, original) => element === original, originalInput)).toBe(true);
-	await expect(page.locator('[data-view-container-id="ash.collaboration"]')).toBeVisible();
 	const back = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Back', exact: true });
 	const forward = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Forward', exact: true });
 	await expect(back).toBeDisabled();
@@ -3822,8 +3658,7 @@ emptyWorkspaceTest('Sessions Activity Bar changes layout while retaining the sam
 		'page',
 	);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
+	await openSidebarItem(page, 'Collab');
 	await expectDraft('Edited from Code');
 	expect(await editor.input.evaluate((element, original) => element === original, restoredInput)).toBe(false);
 	await restoredInput?.dispose();

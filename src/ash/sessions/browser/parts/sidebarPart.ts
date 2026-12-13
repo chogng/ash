@@ -1,12 +1,10 @@
 import { IActivityService } from '../../../workbench/services/activity/common/activity.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import './media/sidebarPart.css';
-import { addDisposableListener, h, isHTMLElement, isNode } from '../../../base/browser/dom.js';
+import { addDisposableListener, h, isNode } from '../../../base/browser/dom.js';
 import { isAncestorOfActiveElement } from '../../../base/browser/focus.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { localize } from '../../../nls.js';
-import { ActivityBarPosition } from '../../../workbench/common/configuration.js';
-import type { SessionsActivityBarLocation } from '../../common/configuration.js';
 import { SessionsSidebarFocusContext } from '../../common/contextkeys.js';
 import { SidebarPart as WorkbenchSidebarPart } from '../../../workbench/browser/parts/sidebar/sidebarPart.js';
 import { IViewDescriptorService } from '../../../workbench/common/views.js';
@@ -30,11 +28,9 @@ import { Menus } from '../menus.js';
 
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {
-	private readonly topActivityBarHost: HTMLDivElement;
-	private readonly sideActivityBarHost: HTMLDivElement;
+	readonly topActivityBarHost: HTMLDivElement;
 	private readonly updateStatus: HTMLDivElement;
 	private readonly footer: HTMLDivElement;
-	private readonly footerToolbar: MenuWorkbenchToolBar;
 	override get minimumWidth(): number { return isWeb ? 270 : 170; }
 	override get maximumWidth(): number { return Number.POSITIVE_INFINITY; }
 	override get preferredWidth(): number {
@@ -71,17 +67,11 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this._register(toDisposable(() => sidebarFocus.reset()));
 		this.topActivityBarHost = h(container.ownerDocument, 'div');
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
-		this.topActivityBarHost.hidden = true;
 		this.domNode.insertBefore(this.topActivityBarHost, this.titleDomNode);
-		this.sideActivityBarHost = h(container.ownerDocument, 'div', {
-			className: 'ash-sessions-activity-host side ash-activity-bar-content ash-activity-bar-rail',
-		});
-		this.sideActivityBarHost.hidden = true;
-		this.domNode.insertBefore(this.sideActivityBarHost, this.titleDomNode);
 		this.footer = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-footer' });
 		const footerContext = this._register(contextKeys.createScoped(this.footer));
 		footerContext.createKey('sessionsActivityBarFocused', true);
-		const footerToolbar = this.footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.footer, Menus.SidebarFooter, {
+		const footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.footer, Menus.SidebarFooter, {
 			ariaLabel: localize('sessions.sidebarFooter', 'Sidebar actions'),
 			tabNavigation: 'each-action',
 			contextKeyService: footerContext,
@@ -143,21 +133,5 @@ export class SidebarPart extends WorkbenchSidebarPart {
 	public override showComposite(id: string, focus = false): void {
 		super.showComposite(id, focus);
 		this.contentDomNode.insertBefore(this.getComposite(id)!.element, this.updateStatus);
-	}
-	setNavigationLocation(location: SessionsActivityBarLocation, windowEdgeHost: HTMLElement, showRail: boolean): HTMLElement {
-		const atWindowEdge = location === 'auto';
-		const atSide = location === ActivityBarPosition.DEFAULT;
-		const atTop = location === ActivityBarPosition.TOP;
-		const focused = this.footer.ownerDocument.activeElement;
-		this.topActivityBarHost.hidden = !atTop;
-		this.sideActivityBarHost.hidden = !atSide || !showRail;
-		this.domNode.toggleAttribute('data-side-activitybar', atSide && showRail);
-		const footerHost = atWindowEdge ? windowEdgeHost : atSide ? this.sideActivityBarHost : this.contentDomNode;
-		this.footerToolbar.setOrientation(atTop ? 'horizontal' : 'vertical');
-		if (this.footer.parentElement !== footerHost) {
-			footerHost.append(this.footer);
-			if (isHTMLElement(focused) && this.footer.contains(focused)) focused.focus();
-		}
-		return atTop ? this.topActivityBarHost : footerHost;
 	}
 }

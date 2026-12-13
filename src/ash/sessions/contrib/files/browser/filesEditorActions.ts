@@ -90,6 +90,12 @@ export function registerFilesEditorActions(
 		else layout.focus();
 	};
 	const toggleDetails = async (): Promise<void> => {
+		if (editor.filesPart.standaloneDetails) {
+			editor.filesPart.hideDetails();
+			if (!editor.documentGroups.some(group => group.inputs.length && editor.isGroupVisible(group.id))) layout.hidePart('editor');
+			focus();
+			return;
+		}
 		if (!editor.fileEditorsVisible) return openFiles();
 		editor.filesPart.toggleDetails();
 		if (editor.filesDetailsOpen) layout.showPart('editor');

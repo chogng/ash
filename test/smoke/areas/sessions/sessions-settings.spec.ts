@@ -1007,7 +1007,7 @@ test('Workbench and Sessions keep one settings document across edits and window 
 		'workbench.sideBar.location': 'right',
 		'workbench.activityBar.compact': true,
 		'workbench.layoutStyle': 'modern',
-		'sessions.activityBar.location': 'default',
+		'sessions.backgroundColor': 'warm',
 		'chat.disableAIFeatures': false,
 	}, null, '\t');
 	await workbench.quickaccess.runCommand('workbench.action.openSettingsJson');
@@ -1033,9 +1033,9 @@ test('Workbench and Sessions keep one settings document across edits and window 
 	const settings = sessionsPage.getByRole('region', { name: 'Settings', exact: true });
 	const navigation = sessionsSettingsNavigation(settings);
 	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
-	await settings.locator('[data-configuration-key="sessions.activityBar.location"]').getByRole('combobox').click();
-	await expect(sessionsPage.getByRole('option')).toHaveText(['Floating', 'Side', 'Top']);
-	await sessionsPage.getByRole('option', { name: 'Top', exact: true }).click();
+	await settings.locator('[data-configuration-key="sessions.backgroundColor"]').getByRole('combobox').click();
+	await expect(sessionsPage.getByRole('option')).toHaveText(['Warm', 'Cool']);
+	await sessionsPage.getByRole('option', { name: 'Cool', exact: true }).click();
 	await navigation.getByRole('button', { name: 'Return to App', exact: true }).press('Enter');
 	await expect(settings).toBeHidden();
 	sessionsPage = await workbench.reopenAgentsWindow(application, sessionsPage);
@@ -1057,7 +1057,7 @@ test('Workbench and Sessions keep one settings document across edits and window 
 		'workbench.sideBar.location': 'right',
 		'workbench.activityBar.compact': true,
 		'workbench.layoutStyle': 'modern',
-		'sessions.activityBar.location': 'top',
+		'sessions.backgroundColor': 'cool',
 		'chat.disableAIFeatures': false,
 	});
 	await expect(workbench.page.locator('[data-part="sidebar"]')).toHaveClass(/sidebar-right/u);

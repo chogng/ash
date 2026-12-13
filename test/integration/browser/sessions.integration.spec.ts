@@ -418,7 +418,7 @@ for (const locale of ['en', 'zh-CN'])
 	});
 
 for (const locale of ['en', 'zh-CN'])
-	test(`Sessions More groups navigation by mode and remembers pins (${locale})`, async ({ page }) => {
+	test(`Sessions sidebar remembers pins by mode (${locale})`, async ({ page }) => {
 		await page.goto(`/sessions.html?automations=1&locale=${locale}`);
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const chinese = locale === 'zh-CN';
@@ -426,101 +426,26 @@ for (const locale of ['en', 'zh-CN'])
 		const code = modes.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true });
 		const chat = modes.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
 		const navigation = page.locator('.ash-sessions-navigation');
-		const visibleActionIds = () => navigation.locator('[data-action-id]').evaluateAll(items => items.map(item => item.getAttribute('data-action-id')));
-		const more = navigation.getByRole('button', { name: chinese ? '更多' : 'More', exact: true });
-		const menu = page.locator('.ash-sessions-navigation-menu');
-		const collab = menu.getByRole('menuitemradio', { name: 'Collab', exact: true });
-		const collabView = page.locator('[data-view-container-id="ash.collaboration"]');
-		const collabPin = menu.getByRole('menuitem', { name: chinese ? '将 Collab 固定到侧栏' : 'Pin Collab to Sidebar', exact: true });
-		const collabUnpin = menu.getByRole('menuitem', { name: chinese ? '从侧栏取消固定 Collab' : 'Unpin Collab from Sidebar', exact: true });
-		const pinnedCollab = navigation.getByRole('button', { name: 'Collab', exact: true });
-		const symphony = menu.getByRole('menuitemradio', { name: 'Symphony', exact: true });
-		const symphonyPin = menu.getByRole('menuitem', { name: chinese ? '将 Symphony 固定到侧栏' : 'Pin Symphony to Sidebar', exact: true });
-		const symphonyUnpin = menu.getByRole('menuitem', { name: chinese ? '从侧栏取消固定 Symphony' : 'Unpin Symphony from Sidebar', exact: true });
-		const pinnedSymphony = navigation.getByRole('button', { name: 'Symphony', exact: true });
-		const symphonyMonitor = page.locator('.ash-symphony-monitor');
-
-		await expect.poll(visibleActionIds).toEqual([
-			'sessions.newSession', 'sessions.search', 'sessions.open.projects', 'sessions.open.artifacts', 'sessions.open.customize', 'sessions.activity.more',
-		]);
-		await more.click();
-		await expect(menu.getByRole('menuitemradio')).toHaveText(['Collab']);
-		await expect(collab).toHaveAttribute('aria-checked', 'false');
-		await collab.hover();
-		await expect(collabPin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin');
-		await expect(collabPin).toHaveCSS('padding-inline-start', '0px');
-		await expect(collabPin).toHaveCSS('padding-inline-end', '0px');
-		await expect(collabPin.locator('.ash-icon-label-icon')).toHaveCSS('width', '16px');
-		const collabRow = collab.locator('..');
-		for (const target of [collab, collabPin]) {
-			await target.hover();
-			await expect(collabRow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(collab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(collabPin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		}
-		const collabRowBounds = await collabRow.boundingBox();
-		await collabPin.click();
-		await expect(pinnedCollab).toBeVisible();
-		await expect(more).toHaveAttribute('aria-expanded', 'true');
-		expect(await collabRow.boundingBox()).toEqual(collabRowBounds);
-		await expect(collabUnpin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin-filled');
-		await expect(collabView).toBeHidden();
-		await collabUnpin.press('Escape');
-		await expect(more).toBeFocused();
-		await pinnedCollab.click();
-		await expect(collabView).toBeVisible();
-		await more.click();
-		await expect(collab).toHaveAttribute('aria-checked', 'true');
-		await expect(collab.locator('.ash-menu-trailing-slot')).toHaveCount(0);
-		await more.press('Escape');
-
+		const collab = navigation.getByRole('button', { name: 'Collab', exact: true });
+		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: chinese ? '自定义侧边栏…' : 'Customize Sidebar…' }).click();
+		const dialog = page.getByRole('dialog', { name: chinese ? '自定义侧边栏' : 'Customize Sidebar', exact: true });
+		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
+		await dialog.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
+		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
+		await dialog.getByRole('button', { name: chinese ? '将 Collab 固定到侧栏' : 'Pin Collab to Sidebar', exact: true }).click();
+		await page.keyboard.press('Escape');
+		await expect(collab).toHaveCount(0);
 		await code.click();
-		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		await expect.poll(visibleActionIds).toEqual([
-			'sessions.newSession', 'sessions.search', 'sessions.open.bots', 'sessions.open.customize', 'sessions.activity.more',
-		]);
-		await expect(page.locator('.ash-sessions-list[data-mode="code"]')).toBeVisible();
-		await more.click();
-		await expect(menu.getByRole('menuitemradio')).toHaveText([chinese ? '例行任务' : 'Routines', 'Symphony']);
-		await symphony.click();
-		await expect(symphonyMonitor).toBeVisible();
-		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		await navigation.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true }).click();
-		await expect(page.locator('.ash-sessions-chat-view:visible .ash-sessions-chat-input')).toBeVisible();
-
-		await more.press('Enter');
-		await symphony.press('ArrowRight');
-		await expect(symphonyPin).toBeFocused();
-		await symphonyPin.press('Enter');
-		await expect(pinnedSymphony).toBeVisible();
-		await expect(symphonyUnpin).toBeFocused();
-		await expect(symphonyUnpin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin-filled');
-		await expect(symphonyMonitor).toBeHidden();
-		await symphonyUnpin.press('Enter');
-		await expect(pinnedSymphony).toHaveCount(0);
-		await expect(symphonyPin).toBeFocused();
-		await expect(symphonyPin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin');
-		await symphonyPin.press('Enter');
-		await symphonyUnpin.press('Escape');
-		await expect(more).toBeFocused();
-
+		await expect(collab).toBeVisible();
 		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		await expect(pinnedSymphony).toBeVisible();
-		await pinnedSymphony.press('Shift+F10');
+		await expect(collab).toBeVisible();
+		await collab.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '从侧栏取消固定' : 'Unpin from Sidebar', exact: true }).click();
-		await expect(pinnedSymphony).toHaveCount(0);
-		await expect(more).toBeFocused();
-
+		await expect(collab).toHaveCount(0);
 		await chat.click();
-		await expect(pinnedCollab).toBeVisible();
-		await more.click();
-		await expect(collabUnpin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin-filled');
-		await collabUnpin.click();
-		await expect(pinnedCollab).toHaveCount(0);
-		await expect(collabPin.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pin');
-		await collabPin.press('Escape');
-		await expect(more).toBeFocused();
+		await expect(collab).toHaveCount(0);
 	});
 
 test('Sessions reports browser errors and rejected promises once without rethrowing', async ({ page }) => {
@@ -1773,7 +1698,7 @@ test.describe('Sessions settings components', () => {
 		await new QuickAccess(page).runCommand('workbench.action.openSettingsJson');
 		await expect(settings).toHaveCount(0);
 		for (const [title, contents] of [
-			['User Settings (JSON)', '{"sessions.activityBar.location":"default"}'],
+			['User Settings (JSON)', '{"sessions.backgroundColor":"warm"}'],
 			['Keyboard Shortcuts (JSON)', '[]'],
 		] as const) {
 			if (title === 'Keyboard Shortcuts (JSON)') {

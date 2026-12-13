@@ -12,7 +12,7 @@ import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../.
 import { WebTitlebarPart, type ITitlebarPart } from '../../../workbench/browser/parts/titlebar/titlebarPart.js';
 import type { ITitleService } from '../../../workbench/services/title/browser/titleService.js';
 import { BrowserMenubarControl } from '../../../workbench/browser/parts/titlebar/menubarControl.js';
-import { activityBarPositionCommandPrefix, Menus } from '../menus.js';
+import { Menus } from '../menus.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { WindowModeControl } from './titlebar/windowModeControl.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -101,7 +101,6 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 				menuId: Menus.TitleBarContext,
 				contextKeyService: contextKeys.getContextKeyService(event.target),
 				autoSelectFirstItem: event.type === 'keydown',
-				getCheckedActionsRepresentation: action => action.id.startsWith(activityBarPositionCommandPrefix) ? 'radio' : 'checkbox',
 			});
 		};
 		this._register(addDisposableListener(this.domNode, 'contextmenu', showContextMenu));

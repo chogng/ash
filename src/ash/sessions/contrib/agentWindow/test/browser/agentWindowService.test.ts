@@ -1068,15 +1068,22 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.opened, [{ id: chatEntry.sidebarContainerId, focus: false }]);
 	});
 
-	test('Artifacts restores the Chat sidebar after Collab', async () => {
+	test('Collab only opens editor details in Code and keeps the workspace sidebar', async () => {
 		using fixture = new EntryFixture();
 		await fixture.service.openEntry(chatEntry);
-		await fixture.service.openEntry({
-			id: 'collaboration', agentWindowMode: 'current', content: 'conversation', conversationKind: 'chat',
-			sidebarContainerId: 'ash.collaboration', activityContext: 'sessions.activity.collaborationSelected',
-			restoreCommand: 'sessions.open.collaboration', focus: 'sidebar',
-		});
-		assert.equal(fixture.opened.at(-1)?.id, 'ash.collaboration');
+		await fixture.commands.executeCommand('sessions.open.collaboration');
+		assert.equal(fixture.filesDetailsOpen, false);
+		assert.equal(fixture.opened.at(-1)?.id, chatEntry.sidebarContainerId);
+		await fixture.service.openEntry(documentEntry);
+		await fixture.commands.executeCommand('sessions.open.collaboration');
+		assert.equal(fixture.filesDetailsOpen, true);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.opened.at(-1)?.id, documentEntry.sidebarContainerId);
+	});
+
+	test('Artifacts keeps the Chat sidebar', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry(chatEntry);
 		await fixture.service.openEntry({
 			id: 'artifacts.home', agentWindowMode: 'chat', content: 'editor',
 			activityContext: 'sessions.activity.artifactsSelected', restoreCommand: 'sessions.show.artifacts', focus: 'editor',

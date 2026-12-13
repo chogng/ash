@@ -1,3 +1,4 @@
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
@@ -6,13 +7,21 @@ import { SyncDescriptor } from '../../../../platform/instantiation/common/descri
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { AGENT_WINDOW_CONTRIBUTION_ID, entryOpenOptions, IAgentWindowService, OPEN_AGENT_WINDOW_MODE_COMMAND, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common/collab.js';
+import { collabViews } from '../../../../workbench/contrib/collab/browser/collab.contribution.js';
+import { ViewContainerLocation } from '../../../../workbench/common/views.js';
+import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
+import { DesktopMainEditorPart } from '../../../browser/parts/desktopEditorPart.js';
 import { AgentWindowService, documentEntry } from './agentWindowService.js';
 import { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID } from '../../../common/chatWorkspace.js';
 import { SessionsViewRegistry } from '../../../common/views.js';
 
 class AgentWindowContribution extends Disposable {
-	constructor(@IAgentWindowService agentWindow: IAgentWindowService) {
+	constructor(
+		@IAgentWindowService agentWindow: IAgentWindowService,
+		@IEditorPartsService parts: IEditorPartsService,
+		@ICommandService commands: ICommandService,
+		@IContextKeyService contexts: IContextKeyService,
+	) {
 		super();
 		this._register(CommandsRegistry.register(OPEN_AGENT_WINDOW_MODE_COMMAND, (_accessor, mode: unknown) => {
 			if (mode !== 'chat' && mode !== 'code') throw new TypeError('Invalid Agent Window mode');
@@ -28,21 +37,25 @@ class AgentWindowContribution extends Disposable {
 			if (source !== 'restore') await accessor.get(ICommandService).executeCommand(OpenSettingsCommandId, { section: 'agents' });
 		}));
 		const chatSidebar = SessionsViewRegistry.getViewContainer(CHAT_WORKSPACE_NAVIGATION_ID)?.id ?? SESSIONS_NAVIGATION_CONTAINER_ID;
-		for (const [id, sidebar, focus] of [
-			['chat', chatSidebar, 'conversation'],
-			['collaboration', COLLAB_CONTAINER_ID, 'sidebar'],
-		] as const) {
-			const entry: IAgentWindowEntry = {
-				id, agentWindowMode: id === 'chat' ? 'chat' : 'current', sidebarContainerId: sidebar, content: 'conversation',
-				...(focus === 'sidebar' ? { focus } : {}),
-				conversationKind: 'chat',
-				newDraft: id === 'chat' ? 'conversation' : undefined,
-				activityContext: 'sessions.activity.' + id + 'Selected', restoreCommand: 'sessions.open.' + id,
-			};
-			this._register(CommandsRegistry.register('sessions.open.' + id, (_accessor, source) => {
-				if (id === 'chat' && source === CHAT_WORKSPACE_ENTRY_REQUEST) return entry;
-				return agentWindow.openEntry(entry, undefined, entryOpenOptions(source));
-			}));
+		const entry: IAgentWindowEntry = {
+			id: 'chat', agentWindowMode: 'chat', sidebarContainerId: chatSidebar, content: 'conversation',
+			conversationKind: 'chat', newDraft: 'conversation',
+			activityContext: 'sessions.activity.chatSelected', restoreCommand: 'sessions.open.chat',
+		};
+		this._register(CommandsRegistry.register('sessions.open.chat', (_accessor, source) => {
+			if (source === CHAT_WORKSPACE_ENTRY_REQUEST) return entry;
+			return agentWindow.openEntry(entry, undefined, entryOpenOptions(source));
+		}));
+		const editor = parts.mainPart;
+		if (editor instanceof DesktopMainEditorPart) {
+			const { container, views } = collabViews(ViewContainerLocation.AuxiliaryBar);
+			const bar = editor.auxiliaryBar;
+			const selected = contexts.createKey<boolean>('sessions.activity.collaborationSelected', false);
+			const update = () => selected.set(bar.visible && bar.activeCompositeId === container.id);
+			this._register(bar.onDidChangeVisibility(update));
+			this._register(bar.onDidCompositeOpen(update));
+			this._register(bar.onDidCompositeClose(update));
+			this._register(bar.registerViewContainer(container, views, () => commands.executeCommand('sessions.open.collaboration')));
 		}
 	}
 }

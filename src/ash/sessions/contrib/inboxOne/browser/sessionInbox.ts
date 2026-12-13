@@ -11,15 +11,12 @@ import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDis
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
-import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { IAgentSessionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IInboxNotificationsService, InboxNotificationActionKind, InboxNotificationsSortMode, InboxTab, isPullRequestNotificationKind, type IInboxNotificationItem } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { SessionsConfiguration, type SessionsActivityBarLocation } from '../../../common/configuration.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -50,7 +47,6 @@ export const ISessionInbox = createDecorator<ISessionInbox>('sessionInbox');
 export class SessionInbox extends Disposable implements ISessionInbox {
 	private button: Button | undefined;
 	private readonly mode: IObservable<'chat' | 'code'>;
-	private readonly activityBarLocation: IObservable<SessionsActivityBarLocation>;
 	private readonly opening = this._register(new MutableDisposable());
 	private panel: HTMLElement | undefined;
 	private readonly view = observableValue<InboxView>(this, 'attention');
@@ -58,7 +54,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 
 	constructor(
 		@IAgentWorkbenchLayoutService private readonly layout: IAgentWorkbenchLayoutService,
-		@IConfigurationService configuration: IConfigurationService,
 		@IInboxNotificationsService private readonly inbox: IInboxNotificationsService,
 		@IAgentSessionsService private readonly agentSessions: IAgentSessionsService,
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
@@ -68,9 +63,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super();
-		this.activityBarLocation = observableFromEvent(this, listener => configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) listener(event);
-		}), () => configuration.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation));
 		const sidebarVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sidebar'));
 		const modeKey = new Set([AgentWindowModeContext.key]);
 		const mode = this.mode = observableFromEvent(this, listener => contextKeys.onDidChangeContext(event => {
@@ -99,7 +91,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		this._register(autorun(reader => {
 			mode.read(reader);
 			sidebarVisible.read(reader);
-			this.activityBarLocation.read(reader);
 			if (this.panel) this.contextViews.hide();
 		}));
 		this._register(toDisposable(() => { if (this.panel) this.contextViews.hide(); }));
@@ -107,7 +98,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 
 	showInbox(): void {
 		if (this.panel) return;
-		if (this.activityBarLocation.get() === 'auto') { this.show(); return; }
 		if (!this.layout.isPartVisible('sidebar')) this.layout.showPart('sidebar');
 		if (this.layout.isPartVisible('sidebar')) this.show();
 	}
@@ -136,8 +126,6 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			if (isContextMenuKey(event)) this.showOptions(event, element);
 		}));
 		store.add(autorun(reader => {
-			const location = this.activityBarLocation.read(reader);
-			button.toggleClassName('ash-sessions-activity-item', location === 'auto' || location === ActivityBarPosition.DEFAULT);
 			const count = this.inbox.attentionCount.read(reader);
 			dot.hidden = count === 0;
 			element.setAttribute('aria-label', count

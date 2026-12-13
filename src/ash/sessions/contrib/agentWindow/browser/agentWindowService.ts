@@ -1,3 +1,4 @@
+import { COLLAB_CONTAINER_ID } from '../../../../workbench/contrib/collab/common/collab.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -413,6 +414,17 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const runCode = (operation: () => Promise<void>): Promise<void> | false => this.isDocumentContent && runOperation(async () => {
 			if (this.isDocumentContent) await operation();
 		});
+		this._register(CommandsRegistry.register('sessions.open.collaboration', async () => {
+			if (this.activeEntry.get()?.agentWindowMode !== 'code') return;
+			if (!this.isDocumentContent) await this.openEntry(documentEntry);
+			await runCode(async () => {
+				const part = editorParts.filesPart;
+				part.showDetails(COLLAB_CONTAINER_ID);
+				if (!editorParts.fileEditorsVisible) editorParts.showEmptyGroup();
+				layout.showPart('editor');
+				part.auxiliaryBar.focus();
+			});
+		}));
 		const showEditor = () => showDocumentEditor(editorParts, layout, () => this.reconcileDocumentTools(editorParts));
 		this._register(editorParts.bindWindowEditorReturn(async () => {
 			if (!this.isDocumentContent) await this.openEntry(documentEntry);
@@ -815,7 +827,8 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					editorParts.activateDocumentGroup();
 					await this.reconcileDocumentTools(editorParts);
 					if (this.isDisposed) return;
-					if (this.layout.isPartRequested('editor') && filesDetailsOpen && editorParts.fileEditorsVisible) {
+					if (this.layout.isPartRequested('editor') && filesDetailsOpen && (editorParts.fileEditorsVisible
+						|| editorParts.filesPart.auxiliaryBar.getCompositeIdToRestore() === COLLAB_CONTAINER_ID)) {
 						if (!editorParts.filesDetailsOpen) editorParts.filesPart.showDetails();
 						this.layout.showPart('editor');
 					}

@@ -509,8 +509,10 @@ export class EditorParts extends WorkbenchEditorParts {
 		if (this.applying) { return; }
 		const productPage = this.filesPart.isGroupVisible(this.pageGroupId);
 		const tools: DesktopEditorTool[] = [];
+		const standaloneDetails = !productPage && this.filesPart.standaloneDetails;
 		for (const [tool, part] of this.hosts) {
-			if (productPage ? tool === 'files' : part.groups.some(group => group.inputs.length > 0 && part.isGroupVisible(group.id))) {
+			const visible = part.groups.some(group => group.inputs.length > 0 && part.isGroupVisible(group.id));
+			if (productPage ? tool === 'files' : visible || (tool === 'files' && standaloneDetails)) {
 				tools.push(tool);
 			}
 		}
@@ -521,7 +523,8 @@ export class EditorParts extends WorkbenchEditorParts {
 			tools.push('files');
 		}
 		const active = this.isWindowEditorPart(this.activePart) ? undefined : this.toolForGroup(this.activeGroup.id);
-		this.area.syncVisible(tools, active, productPage, showingEmptyGroup ? 'empty' : tools.length > 0 ? 'tools' : 'none');
+		const content = showingEmptyGroup ? 'empty' : standaloneDetails && tools.length === 1 ? 'details' : tools.length > 0 ? 'tools' : 'none';
+		this.area.syncVisible(tools, active, productPage, content);
 	}
 
 	private toolForGroup(groupId: number): DesktopEditorTool {

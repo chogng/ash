@@ -56,46 +56,6 @@
 	scrollbar-width: thin;
 }
 
-.ash-sessions-window
-	.ash-workbench-sidebar[data-side-activitybar]:not([hidden]) {
-	display: grid;
-	grid-template-areas: "activity title" "activity content";
-	grid-template-columns: var(--ash-activity-bar-rail-width) minmax(0, 1fr);
-	grid-template-rows: auto minmax(0, 1fr);
-}
-
-.ash-sessions-window
-	.ash-workbench-sidebar[data-side-activitybar]
-	> .ash-workbench-part-title {
-	grid-area: title;
-}
-
-.ash-sessions-window
-	.ash-workbench-sidebar[data-side-activitybar]
-	> .ash-workbench-part-content {
-	grid-area: content;
-}
-
-.ash-sessions-window .ash-workbench-sidebar > .ash-sessions-activity-host.side {
-	--ash-lxiconFontSize-large: var(--ash-activity-bar-icon-size);
-	grid-area: activity;
-	min-height: 0;
-	flex-direction: column;
-	border-right: var(--ash-strokeThickness) solid
-		var(--ash-sideBar-border, var(--ash-contrastBorder, var(--ash-border)));
-}
-
-.ash-sessions-activity-host.side:not([hidden]) {
-	display: flex;
-}
-
-.ash-sessions-activity-host.side > .ash-sessions-activity-content {
-	/* The Activity Bar handles right-clicks, including the space below its buttons. */
-	flex: 1;
-	overflow: auto;
-	scrollbar-width: thin;
-}
-
 .ash-sessions-sidebar-footer {
 	flex: 0 0 auto;
 	padding: var(--ash-spacing-size80) var(--ash-sessions-sidebar-row-inset);
@@ -105,18 +65,6 @@
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	justify-content: flex-end;
-}
-
-.ash-sessions-activity-host.side > .ash-sessions-sidebar-footer {
-	padding: var(--ash-spacing-size80) 0;
-}
-
-.ash-sessions-sidebar-footer > .ash-toolbar.vertical {
-	--ash-actionBar-gap: var(--ash-spacing-size80);
-	--ash-toolbar-actionSize: var(
-		--ash-activity-bar-target-size,
-		var(--ash-spacing-size360)
-	);
 }
 
 .ash-workbench-part-content > .ash-sessions-sidebar-footer {

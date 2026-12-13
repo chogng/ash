@@ -1,0 +1,64 @@
+.ash-dialog.ash-sidebar-dialog {
+	width: min(420px, calc(100% - 32px));
+}
+
+.ash-sidebar-customization {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	min-height: 0;
+}
+
+.ash-sidebar-hint {
+	color: var(--ash-descriptionForeground);
+	line-height: 1.5;
+}
+
+.ash-sidebar-items {
+	overflow-y: auto;
+	max-height: 50vh;
+}
+
+.ash-sidebar-item {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size40);
+	border-radius: var(--ash-cornerRadius-large);
+
+	&:hover,
+	&:focus-within {
+		background: var(--ash-list-hoverBackground);
+	}
+
+	> button {
+		background: transparent;
+		color: inherit;
+		border-color: transparent;
+	}
+
+	> button:first-of-type {
+		flex: 1;
+		min-width: 0;
+		justify-content: flex-start;
+	}
+
+	> button[aria-pressed="false"],
+	.ash-sidebar-drag {
+		color: var(--ash-descriptionForeground);
+	}
+
+	&[data-drop="before"] {
+		box-shadow: inset 0 2px var(--ash-focusBorder);
+	}
+
+	&[data-drop="after"] {
+		box-shadow: inset 0 -2px var(--ash-focusBorder);
+	}
+}
+
+.ash-sidebar-drag {
+	display: flex;
+	padding: var(--ash-spacing-size40);
+	cursor: grab;
+}

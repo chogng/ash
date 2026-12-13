@@ -23,7 +23,7 @@ import { IViewsService } from '../../../../workbench/services/views/common/views
 import { SESSIONS_FILES_VIEW_ID, SessionsExplorerView } from './filesView.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
-import { DesktopMainEditorPart } from '../../../browser/parts/desktopEditorPart.js';
+import { DesktopMainEditorPart, SESSIONS_FILES_CONTAINER_ID } from '../../../browser/parts/desktopEditorPart.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ViewContainerLocation } from '../../../../workbench/common/views.js';
@@ -38,7 +38,7 @@ class FilesViewContribution extends Disposable {
 		const editor = parts.mainPart;
 		if (editor instanceof DesktopMainEditorPart) {
 			this._register(editor.auxiliaryBar.registerViewContainer({
-				id: SESSIONS_FILES_CONTAINER_ID, title: localize('sessions.files.title', 'Files'), location: ViewContainerLocation.AuxiliaryBar,
+				id: SESSIONS_FILES_CONTAINER_ID, isDefault: true, title: localize('sessions.files.title', 'Files'), location: ViewContainerLocation.AuxiliaryBar,
 			}, [{
 				id: SESSIONS_FILES_VIEW_ID, title: localize('sessions.files.title', 'Files'), canMoveView: false,
 				ctorDescriptor: new SyncDescriptor(SessionsExplorerView),
@@ -53,7 +53,7 @@ registerWorkbenchContribution('sessions.contrib.filesView', WorkbenchPhase.Block
 const codeFiles = SessionsCodeEditorContext.isEqualTo(true);
 const canCollapseFolders = ContextKeyExpr.and(codeFiles, ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0));
 
-export const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
+export { SESSIONS_FILES_CONTAINER_ID };
 
 registerAction2(class extends Action2 {
 	constructor() { super({ id: SESSIONS_FILES_CONTAINER_ID, title: localize2('sessions.files.title', 'Files') }); }

@@ -3,7 +3,7 @@ import { seedNativeChatShare } from './nativeChatShareFixture.js';
 
 for (const locale of ['en', 'zh-CN'] as const) {
 	test.describe(`Unified conversation search in ${locale}`, () => {
-		test.use({ electronWindowMode: 'active', electronUserSettings: { 'workbench.locale': locale, 'sessions.activityBar.location': 'left' } });
+		test.use({ electronWindowMode: 'active', electronUserSettings: { 'workbench.locale': locale } });
 		test(
 			'finds native conversations through Search and preserves sidebar groups',
 			{ tag: ['@electron-app-server'] },

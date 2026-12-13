@@ -5,7 +5,6 @@ export const Menus = {
 	ActivityBar: new MenuId('SessionsActivityBar'),
 	ActivityBarItemToolbar: new MenuId('SessionsActivityBarItemToolbar'),
 	ActivityBarContext: new MenuId('SessionsActivityBarContext'),
-	ActivityBarPosition: new MenuId('SessionsActivityBarPosition'),
 	SessionActivityBar: new MenuId('SessionActivityBar'),
 	SessionActivityBarContext: new MenuId('SessionActivityBarContext'),
 	CustomViewAutomations: new MenuId('CustomViewAutomations'),
@@ -53,7 +52,6 @@ export const Menus = {
 	SessionsEditorTabsBarAddTabCanvas: new MenuId('SessionsEditorTabsBarAddTabCanvas'),
 } as const;
 
-export const activityBarPositionCommandPrefix = 'sessions.action.activityBar.position.';
 
 export const SessionActivityBarVisibleContext = new RawContextKey<boolean>('sessions.sessionActivityBarVisible', false);
 export const EditorHasMultipleToolsContext = new RawContextKey<boolean>('sessions.editorHasMultipleTools', false);

@@ -5,7 +5,7 @@ import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.j
 import { expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 
-test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en', 'sessions.activityBar.location': 'left' } });
+test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en' } });
 
 async function createReader(directory: string) {
 	const root = join(directory, 'notes');

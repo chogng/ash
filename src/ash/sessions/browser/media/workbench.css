@@ -20,7 +20,7 @@ html.ash-sessions-mica :is(body, #app, .ash-workbench, .ash-sessions-window) {
 }
 
 /* Fade into the content surface across the full height, including the titlebar.
-   The leading region follows the rail and sidebar as they resize or collapse. */
+   The leading region follows the sidebar as it resizes or collapses. */
 html.ash-sessions-mica .ash-sessions-workbench-layout {
 	--mica-surface: var(--ash-sessions-conversation-background);
 	background: linear-gradient(
@@ -35,9 +35,7 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 
 .ash-sessions-mica
 	.ash-sessions-workbench-layout
-	:is(.ash-workbench-sidebar, .ash-workbench-window-edge-activitybar):not(
-		.ash-sessions-sidebar-peek *
-	) {
+	.ash-workbench-sidebar:not(.ash-sessions-sidebar-peek *) {
 	--ash-sideBar-background: transparent;
 	--ash-activity-bar-active-highlight: color-mix(
 		in srgb,
@@ -47,16 +45,6 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	--ash-activity-bar-hover-highlight: color-mix(
 		in srgb,
 		var(--ash-foreground) 4%,
-		transparent
-	);
-}
-
-.ash-sessions-mica
-	.ash-workbench-sidebar:not(.ash-sessions-sidebar-peek *)
-	> .ash-sessions-activity-host.side {
-	border-right-color: color-mix(
-		in srgb,
-		var(--ash-foreground) 5%,
 		transparent
 	);
 }

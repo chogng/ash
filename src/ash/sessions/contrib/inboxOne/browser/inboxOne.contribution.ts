@@ -8,10 +8,8 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
 import { IInboxNotificationsService } from '../../../../workbench/contrib/sessions/common/inboxNotificationsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { SessionsActivityBarLocationContext } from '../../../common/contextkeys.js';
 import { InboxNotificationsService } from './inboxNotificationsService.js';
 import { ISessionInbox, SessionInbox } from './sessionInbox.js';
 
@@ -19,8 +17,6 @@ registerSingleton(IInboxNotificationsService, InboxNotificationsService, Instant
 registerSingleton(ISessionInbox, SessionInbox, InstantiationType.Delayed);
 
 const SHOW_INBOX_NOTIFICATIONS_COMMAND_ID = 'sessions.inboxNotifications.show';
-const inboxInRail = ContextKeyExpr.or(SessionsActivityBarLocationContext.isEqualTo('auto'), SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.DEFAULT));
-const inboxInSidebar = SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP);
 
 registerAction2(class extends Action2 {
 	constructor() {
@@ -30,8 +26,7 @@ registerAction2(class extends Action2 {
 			shortTitle: localize2({ bundle: 'ash.sessions', key: 'sessions.inbox.title' }, 'Inbox'),
 			f1: true,
 			menu: [
-				{ id: Menus.SidebarFooter, group: 'navigation', order: 0, when: inboxInRail },
-				{ id: Menus.SidebarFooter, group: 'navigation', order: 20, when: inboxInSidebar },
+				{ id: Menus.SidebarFooter, group: 'navigation', order: 20 },
 			],
 		});
 	}

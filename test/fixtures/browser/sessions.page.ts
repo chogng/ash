@@ -788,7 +788,6 @@ let main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!,
 window.addEventListener('pagehide', () => main.dispose(), { once: true });
 let workbench = await main.open();
 // Component scenarios own their layout rather than inheriting a previous fixture's setting.
-await workbench.configurationService.updateValue('sessions.activityBar.location', new URL(location.href).searchParams.has('automaticActivityBar') ? 'auto' : 'default');
 const errors: string[] = [];
 const errorDetails: string[] = [];
 const stopObservingErrors = errorHandler.addListener(error => { errors.push(String(error)); errorDetails.push(error instanceof Error ? error.stack ?? String(error) : String(error)); });

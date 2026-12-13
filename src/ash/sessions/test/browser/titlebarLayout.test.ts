@@ -312,13 +312,11 @@ suite('Sessions native titlebar layout', () => {
 			await expect(conversation).toBeHidden();
 			await expect(editorRegion).toBeHidden();
 			await expectEditorBelowTitlebar();
-			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'top'));
 			const accounts = page.getByRole('button', { name: locale === 'zh-CN' ? '账户' : 'Accounts', exact: true });
 			await accounts.press('Enter');
-			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '侧边导航坞' : 'Navigation Dock', exact: true })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '自定义侧边栏…' : 'Customize Sidebar…', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();
-			await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'default'));
 			await expectEditorBelowTitlebar();
 			for (const width of [900, 640]) {
 				await page.setViewportSize({ width, height: 900 });
@@ -756,7 +754,6 @@ suite('Sessions native titlebar layout', () => {
 		await expect(rail).toBeHidden();
 		await expect(info).toBeFocused();
 
-		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('sessions.activityBar.location', 'top'));
 		const footer = page.locator('[data-part="sidebar"]').getByRole('toolbar', { name: 'Sidebar actions', exact: true });
 		const accounts = footer.getByRole('button', { name: 'Accounts', exact: true });
 		await expect(accounts).toBeVisible();

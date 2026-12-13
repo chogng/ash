@@ -118,7 +118,7 @@ import '../workbench/contrib/mediaPreview/browser/mediaPreview.contribution.js';
 import '../workbench/contrib/multiDiffEditor/browser/multiDiffEditor.contribution.js';
 // Connected App tools use the same Task owner and Terminal execution services as Code.
 import '../workbench/contrib/tasks/browser/task.contribution.js';
-import { registerCollabViews } from '../workbench/contrib/collab/browser/collab.contribution.js';
+import { registerCollabActions } from '../workbench/contrib/collab/browser/collab.contribution.js';
 import { registerMemoryManagement } from '../workbench/contrib/memories/browser/memories.contribution.js';
 import { SessionsViewRegistry } from './common/views.js';
 import { ViewContainerLocation } from '../workbench/common/views.js';
@@ -128,8 +128,7 @@ import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
-import { ActivityBarPosition } from '../workbench/common/configuration.js';
-import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext, SessionsActivityBarLocationContext } from './common/contextkeys.js';
+import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { IWorkspaceFolderLabelService } from '../workbench/services/workspaces/common/workspaceFolderLabelService.js';
@@ -145,25 +144,20 @@ for (const [title, when, toggled] of [
 	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.newSession, toggled: { condition: toggled, icon: Lxicon.newSessionFilled } },
-		group: 'navigation', order: 10,
-		when: ContextKeyExpr.and(when, ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, ActivityBarPosition.TOP)),
-	});
-	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
 		group: 'navigation', order: 10,
-		when: ContextKeyExpr.and(when, SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP)),
+		when,
 	});
 }
 
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: 'sessions.open.collaboration', title: localize2({ bundle: 'ash', key: 'collaboration.title' }, 'Collab'), icon: Lxicon.collab, toggled: ContextKeyExpr.has('sessions.activity.collaborationSelected') },
-	group: 'more', order: 30, when: ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'),
+	group: 'more', order: 30, when: AgentWindowModeContext.isEqualTo('code'),
 });
 
 activateEditorFeatures();
 
 registerBulkEditView(SessionsViewRegistry, ViewContainerLocation.AuxiliaryBar);
 
-registerCollabViews(SessionsViewRegistry, accessor => accessor.get(ICommandService).executeCommand('sessions.open.collaboration'));
+registerCollabActions(accessor => accessor.get(ICommandService).executeCommand('sessions.open.collaboration'), AgentWindowModeContext.isEqualTo('code'));
 registerMemoryManagement();

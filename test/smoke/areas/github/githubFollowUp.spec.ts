@@ -1,6 +1,6 @@
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { expect, test } from '../../../automation/test.js';
-import { Menus } from '../../../automation/menus.js';
+import { openSidebarItem } from '../../../automation/sidebar.js';
 import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
 // The real profile host must retain and stop a conditional plan even with its optional account absent.
@@ -25,12 +25,12 @@ test('PR follow-up persists across Agents windows and pauses without dropping it
 		});
 		const run = await connection.client.request(APP_SERVER_METHODS['automation/run'], { id: 'follow-up', commandId: 'check-without-account' });
 		let page = await workbench.openAgentsWindow(target.kind, 'code');
-		await new Menus(page).select(application, () => page.locator('.ash-sessions-activity-more').click(), ['Routines']);
+		await openSidebarItem(page, 'Routines');
 		const card = () => page.locator('.ash-automation-card').filter({ hasText: 'Follow PR fixture' });
 		await expect(card()).toHaveAttribute('data-enabled', 'true');
 		page = await workbench.reopenAgentsWindow(application, page);
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await new Menus(page).select(application, () => page.locator('.ash-sessions-activity-more').click(), ['Routines']);
+		await openSidebarItem(page, 'Routines');
 		await expect(card()).toHaveAttribute('data-enabled', 'true');
 		const pause = card().getByRole('button', { name: 'Pause', exact: true });
 		await pause.focus(); await pause.press('Enter');
@@ -83,7 +83,7 @@ test('removing and reattaching a PR artifact retires its pending follow-up in th
 			commandId: 'reuse-revoked-artifact', id: plan.id, expectedRevision: plan.revision, status: 'enabled', definition,
 		})).rejects.toThrow('InvalidParams');
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
-		await new Menus(page).select(application, () => page.locator('.ash-sessions-activity-more').click(), ['Routines']);
+		await openSidebarItem(page, 'Routines');
 		await expect(page.locator('.ash-automation-card').filter({ hasText: definition.title })).toHaveAttribute('data-enabled', 'false');
 		const thread = await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId, threadId: sessionId });
 		expect(thread.thread.turns).toHaveLength(0);

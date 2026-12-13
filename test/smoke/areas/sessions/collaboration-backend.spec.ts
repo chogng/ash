@@ -1,3 +1,4 @@
+import { openSidebarItem } from '../../../automation/sidebar.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -75,8 +76,7 @@ test('Persistent collaboration channels share across windows and enforce member 
 		const notes = page.getByRole('textbox', { name: 'Paragraph', exact: true }).first();
 		await notes.fill('Channel notes survive restart');
 		const agents = await workbench.openAgentsWindow(target.kind, 'code');
-		await agents.locator('[data-action-id="sessions.activity.more"] button').click();
-		await agents.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
+		await openSidebarItem(agents, 'Collab');
 		await expect(agents.getByRole('treeitem', { name: 'engineering', exact: true })).toBeVisible();
 		await agents.getByRole('treeitem', { name: 'engineering', exact: true }).dblclick();
 		await expect(agents.locator('.stanza-document-collaboration-toolbar')).toHaveAttribute('data-state', 'connected');

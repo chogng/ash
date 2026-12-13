@@ -9,7 +9,7 @@ test('Sessions content fills the window underneath the titlebar as the sidebar t
 	const page = await workbench.openAgentsWindow(target.kind);
 	const layout = page.locator('.ash-sessions-workbench-layout');
 	const sidebar = layout.locator('[data-part="sidebar"]');
-	const activityBar = layout.locator('[data-part="window-edge-activitybar"]');
+	await expect(layout.locator('[data-part="window-edge-activitybar"]')).toHaveCount(0);
 	const content = layout.locator(':is([data-part="editor"], [data-part="sessions"]):visible');
 	const titlebar = layout.locator('[data-part="titlebar"]');
 	await expect(sidebar).toBeVisible();
@@ -30,7 +30,7 @@ test('Sessions content fills the window underneath the titlebar as the sidebar t
 			const [windowBounds, contentBounds, titleBounds, bodyBounds, leadingBounds] = await Promise.all([
 				layout.boundingBox(), content.boundingBox(), titlebar.boundingBox(),
 				content.locator(':scope > .ash-workbench-part-content').boundingBox(),
-				(sidebarVisible ? sidebar : activityBar).boundingBox(),
+				sidebarVisible ? sidebar.boundingBox() : null,
 			]);
 			const left = leadingBounds ? leadingBounds.x + leadingBounds.width : windowBounds!.x;
 			return [
@@ -94,8 +94,6 @@ test('Sessions shared layout preserves user geometry across views, resize and re
 	await expect(sidePane).toBeVisible();
 	const sidePaneWidth = (await sidePane.boundingBox())!.width;
 	await new Workbench(page).switchAgentWindowMode('chat');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).click();
 	await expect(sidebar).toBeVisible();
 	await expect(sidePane).toBeHidden();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();

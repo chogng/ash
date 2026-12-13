@@ -304,7 +304,6 @@ export class SessionsPreferences extends Disposable {
 			id: settingsViewId,
 			editorInput: { resource: settingsResource, label: settingsTitle(), showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
 			sidebarContainerId: settingsNavigationContainer,
-			hideActivityBarRail: true,
 			hideWindowModeControl: true,
 			preserveCoveredWorkspace: true,
 			confirmLeave: () => this.page.value?.canClose() ?? true,
@@ -844,7 +843,6 @@ export class SessionsPreferences extends Disposable {
 			title: localize({ bundle: 'ash.settings', key: 'categories.layout.label' }, 'Layout'),
 			description: '',
 			settings: [
-				defaults.get(SessionsConfiguration.activityBarLocation),
 				defaults.get(SessionsConfiguration.showSessionActivityBar),
 			],
 		}, {

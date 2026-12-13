@@ -26,7 +26,7 @@ const { HoverService, IHoverService } = await import('../../../platform/hover/br
 const { Event } = await import('../../../base/common/event.js');
 const { setARIAContainer } = await import('../../../base/browser/ui/aria/aria.js');
 const { ActivityBar } = await import('../../browser/parts/activitybar/activityBarPart.js');
-const { MenusRegistry, IMenuService, MenuId } = await import('../../../platform/actions/common/actions.js');
+const { MenusRegistry, IMenuService } = await import('../../../platform/actions/common/actions.js');
 const { MenuService } = await import('../../../platform/actions/common/menuService.js');
 const { ContextKeyService, IContextKeyService } = await import('../../../platform/contextkey/browser/contextKeyService.js');
 const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../../../platform/commands/common/commands.js');
@@ -46,8 +46,6 @@ const { BrowserStorageService } = await import('../../../workbench/services/stor
 await import('../../sessions.common.main.js');
 suiteTeardown(() => browser.window.close());
 setup(() => browser.window.localStorage.clear());
-const { SessionsConfiguration } = await import('../../common/configuration.js');
-const { ActivityBarPosition, WorkbenchConfiguration } = await import('../../../workbench/common/configuration.js');
 const { TestConfigurationService: WorkbenchConfigurationService } = await import('../../../workbench/services/configuration/test/common/testServices.js');
 
 test('Sessions common entry registers the shared speech service for unavailable capture hosts', async () => {
@@ -145,134 +143,61 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 			icon: button.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'),
 			disabled: button.disabled,
 		})), [
-			{ icon: 'new-session-filled', disabled: false },
+			{ icon: 'add', disabled: false },
+			{ icon: 'search', disabled: false },
 			{ icon: 'projects', disabled: false },
 			{ icon: 'artifacts', disabled: false },
 			{ icon: 'briefcase', disabled: false },
-			{ icon: 'ellipsis', disabled: false },
 		]);
 		assert.deepEqual([...bar.domNode.querySelectorAll(':scope > [role="toolbar"]')].map(group =>
 			[...group.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent),
-		), [['New Chat', 'Projects', 'Artifacts', 'Customize', 'More']]);
-		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
-		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 4);
+		), [['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize']]);
+		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 5);
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
 		assert.ok(buttons[0]?.classList.contains('selected'));
 		const contextKeys = services.get(IContextKeyService);
 		contextKeys.setContext('sessions.activity.newSessionDraftVisible', false);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
-		buttons[1]?.click();
-		assert.equal(buttons[1]?.getAttribute('aria-current'), 'page');
-		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
-		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'new-session');
-		assert.equal(buttons[1]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects-filled');
 		buttons[2]?.click();
-		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'artifacts-filled');
+		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
+		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
+		assert.equal(buttons[0]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'add');
+		assert.equal(buttons[2]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'projects');
 		buttons[3]?.click();
-		assert.equal(buttons[3]?.getAttribute('aria-current'), 'page');
+		assert.equal(buttons[3]?.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'artifacts');
+		buttons[4]?.click();
+		assert.equal(buttons[4]?.getAttribute('aria-current'), 'page');
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		buttons[0]?.click();
 		assert.deepEqual(selectedActions, ['chat', 'projects', 'artifacts', 'customize', 'chat']);
 		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
-		assert.equal(buttons[3]?.getAttribute('aria-current'), null);
-		const navigationHost = ownerDocument.body.appendChild(ownerDocument.createElement('div'));
-		bar.domNode.querySelector<HTMLButtonElement>('button')!.focus();
-		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
-		assert.equal(navigationHost.contains(bar.domNode), true);
-		assert.equal(navigationHost.querySelector('button')!.classList.contains('icon-only'), true);
-		assert.equal(ownerDocument.activeElement, navigationHost.querySelector('button'), 'Changing placement retains navigation focus');
-		assert.equal(navigationHost.querySelector('button')!.getAttribute('aria-current'), 'page');
-		bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')[1]!.focus();
-		const outside = ownerDocument.body.appendChild(ownerDocument.createElement('button'));
-		outside.focus();
-		bar.setLocation(ActivityBarPosition.TOP, navigationHost);
+		assert.equal(buttons[4]?.getAttribute('aria-current'), null);
 		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
-		const add = buttons[1]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
+		const add = buttons[2]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
 		assert.equal(add.getAttribute('aria-label'), 'New project');
 		assert.equal(bar.domNode.querySelectorAll('.ash-sessions-activity-actions button').length, 1);
 		add.click();
 		assert.equal(created, 1);
 		assert.equal(buttons[0]!.getAttribute('aria-current'), 'page');
-		assert.equal(navigationHost.querySelector('[role="toolbar"]')?.getAttribute('aria-orientation'), 'vertical');
-		bar.setLocation(ActivityBarPosition.DEFAULT, navigationHost);
-		assert.ok(buttons.every(button => button.classList.contains('icon-only')));
-		assert.equal(add.isConnected, false);
-		assert.equal(ownerDocument.activeElement, outside, 'A presentation change does not steal outside focus');
-		assert.equal(navigationHost.querySelectorAll<HTMLButtonElement>('button')[1]!.tabIndex, 0, 'The navigation tab stop survives while focus is elsewhere');
-
 		const requests: unknown[] = [];
 		using observe = services.get(ICommandService).onWillExecuteCommand(event => {
 			if (event.commandId === 'sessions.show.projects') requests.push(event.args[0]);
 		});
-		buttons[1]!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+		buttons[2]!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, detail: 1 }));
 		// No intervening keydown or pointerdown. Each activation supplies its own focus intent.
-		buttons[1]!.click();
+		buttons[2]!.click();
 		await services.get(ICommandService).executeCommand('sessions.open.projects');
 		assert.deepEqual(requests, [pointerNavigation, undefined, undefined]);
 
 		contextKeys.setContext('sessions.scheduledAvailable', true);
 		const navigationButtons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
-		assert.deepEqual(navigationButtons.map(button => button.textContent), ['New Chat', 'Scheduled', 'Projects', 'Artifacts', 'Customize', 'More']);
+		assert.deepEqual(navigationButtons.map(button => button.textContent), ['New Chat', 'Search', 'Scheduled', 'Projects', 'Artifacts', 'Customize']);
 		navigationButtons[0]!.focus();
 		navigationButtons[0]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
 		assert.equal(ownerDocument.activeElement, navigationButtons[1]);
 
 		bar.dispose();
-		assert.equal(navigationHost.childElementCount, 0, 'Disposal releases navigation from its host');
-	} finally {
-		bar.dispose();
-		configuration.dispose();
-	}
-});
-
-test('Sessions Activity Bar context menu changes its own position with a fixed size', async () => {
-	const ownerDocument = browser.window.document;
-	ownerDocument.body.replaceChildren();
-	let shownActions: readonly IAction[] = [];
-	const contextMenu: IContextMenuService = {
-		contextMenuStyle: 'custom' as const,
-		onDidShowContextMenu: Event.None,
-		onDidHideContextMenu: Event.None,
-		showContextMenu(delegate) { shownActions = delegate.getActions?.() ?? []; },
-		hideContextMenu() { },
-	};
-	const configuration = new WorkbenchConfigurationService();
-	using contextViews = new BrowserContextViewService(ownerDocument.body);
-	using hovers = new HoverService(configuration, contextViews, contextMenu);
-	using services = new InstantiationService();
-	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(IContextMenuService, contextMenu);
-	services.registerInstance(IHoverService, hovers);
-	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
-	services.registerInstance(IStorageService, storage);
-	const registry = new CommandRegistry();
-	const moveToSide = 'sessions.action.activityBar.position.default';
-	using moveToSideCommand = registry.register(moveToSide, CommandsRegistry.getCommand(moveToSide)!);
-	using menuServices = registerMenus(services, registry);
-	using itemMenu = MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
-		command: { id: 'test.activity.context', title: 'Code action' },
-		when: ActivityBarItemContext.isEqualTo('sessions.open.artifacts'),
-	});
-	const bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
-	try {
-		bar.domNode.dispatchEvent(new browser.window.MouseEvent('contextmenu', { bubbles: true, button: 2 }));
-		assert.deepEqual(shownActions.map(action => action.label), ['Navigation Dock']);
-		const position = shownActions[0] as import('../../../base/common/actions.js').SubmenuAction;
-		assert.deepEqual(position.actions.map(action => [action.label, action.checked]), [
-			['Floating', true], ['Side', false], ['Top', false],
-		]);
-		await position.actions.find(action => action.id === moveToSide)!.run();
-		assert.equal(configuration.getValue(SessionsConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
-		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarLocation), ActivityBarPosition.DEFAULT);
-		assert.equal(configuration.getValue(WorkbenchConfiguration.activityBarCompact), false);
-		bar.domNode.querySelector('button')?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-		assert.deepEqual(shownActions.map(action => action.label), ['Move earlier', 'Move later', '', 'Navigation Dock']);
-		bar.domNode.querySelector('[data-action-id="sessions.open.artifacts"] button')?.dispatchEvent(new browser.window.MouseEvent('contextmenu', { bubbles: true, button: 2 }));
-		assert.equal(shownActions[0]!.id, 'test.activity.context');
-		assert.equal(services.get(IContextKeyService).getContext().getValue(ActivityBarItemContext.key), undefined);
-		bar.domNode.querySelector('[data-action-id="sessions.newSession"] button')?.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-		assert.equal(shownActions.some(action => action.id === 'test.activity.context'), false);
 	} finally {
 		bar.dispose();
 		configuration.dispose();
@@ -292,15 +217,16 @@ test('navigation order survives a new window and includes new menu contributions
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
 	using menuServices = registerMenus(services);
-	storage.store('sessions.activityBar.actionOrder', JSON.stringify(['sessions.open.chat', 'sessions.newSession', 'sessions.open.teams', 'sessions.open.projects', 'sessions.open.code', 'sessions.open.design']), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
-	assert.equal(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE), JSON.stringify(['sessions.newSession', 'sessions.open.projects', 'sessions.open.artifacts']));
 	setARIAContainer(document.body);
 	const buttons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
-	const source = buttons[0]!.parentElement!;
-	const target = buttons[1]!.parentElement!;
+	assert.equal(buttons[0]!.parentElement!.draggable, false);
+	buttons[0]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+	assert.ok(!shownActions.some(action => ['sessions.activity.unpin', 'sessions.activity.moveBefore', 'sessions.activity.moveAfter'].includes(action.id)));
+	const source = buttons[1]!.parentElement!;
+	const target = buttons[2]!.parentElement!;
 	target.getBoundingClientRect = () => new browser.window.DOMRect(0, 36, 36, 36);
-	const savedBeforeDrag = storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE);
+	const savedBeforeDrag = storage.get('sessions.sidebar.layout.chat', StorageScope.PROFILE);
 	const announcement = () => document.querySelector('.ash-aria-live')!.textContent;
 	const announcementBeforeDrag = announcement();
 	const dragStart = new browser.window.MouseEvent('dragstart', { bubbles: true });
@@ -309,203 +235,43 @@ test('navigation order survives a new window and includes new menu contributions
 	target.dispatchEvent(new browser.window.MouseEvent('dragover', { bubbles: true, clientY: 40 }));
 	assert.equal(target.classList.contains('ash-dnd-drop-before'), true);
 	target.dispatchEvent(new browser.window.MouseEvent('drop', { bubbles: true, clientY: 40 }));
-	assert.equal(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE), savedBeforeDrag);
+	assert.equal(storage.get('sessions.sidebar.layout.chat', StorageScope.PROFILE), savedBeforeDrag);
 	assert.equal(announcement(), announcementBeforeDrag);
 
 	buttons[2]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	await shownActions[0]!.run();
+	await shownActions.find(action => action.id === 'sessions.activity.moveBefore')!.run();
 	assert.equal(bar.domNode.querySelectorAll('button.ash-sessions-activity-item')[1], buttons[2]);
 	await storage.flush();
 	using restored = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
-	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 4).map(button => button.textContent), ['New Chat', 'Artifacts', 'Projects', 'Customize']);
+	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 5).map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize']);
 	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat2 }, order: 60 });
-	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Artifacts', 'Projects', 'Customize', 'Test action', 'More']);
+	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize', 'Test action']);
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), 'page');
 });
 
-test('restoring the default navigation order clears the shared order and keeps pins', async () => {
-	const ownerDocument = browser.window.document;
-	ownerDocument.body.replaceChildren();
+test('sidebar order and visibility are scoped to each mode and restored in a new window', () => {
 	using configuration = new WorkbenchConfigurationService();
-	using contextViews = new BrowserContextViewService(ownerDocument.body);
-	let shownActions: readonly IAction[] = [];
-	const contextMenu: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shownActions = delegate.getActions!(); }, hideContextMenu() { } };
-	using hovers = new HoverService(configuration, contextViews, contextMenu);
+	using contextViews = new BrowserContextViewService(document.body);
+	const menus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
+	using hovers = new HoverService(configuration, contextViews, menus);
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(IContextMenuService, contextMenu);
+	services.registerInstance(IContextMenuService, menus);
 	services.registerInstance(IHoverService, hovers);
-	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
+	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sidebar-layout', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	const registry = new CommandRegistry();
-	using menuServices = registerMenus(services, registry);
+	using menuServices = registerMenus(services);
 	const contexts = services.get(IContextKeyService);
-	contexts.setContext('sessions.scheduledAvailable', true);
-	const orderKey = 'sessions.activityBar.actionOrder';
-	const pinsKey = 'sessions.activityBar.pinnedCodeActions';
-	const pins = JSON.stringify(['sessions.open.collaboration', 'sessions.open.symphony']);
-	storage.store(orderKey, JSON.stringify(['sessions.open.projects', 'sessionsView.manageScheduledTasks']), StorageScope.PROFILE, StorageTarget.USER);
-	storage.store(pinsKey, pins, StorageScope.PROFILE, StorageTarget.USER);
-	using bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
-	using restoreOrderCommand = bar.registerRestoreOrderCommand();
-	const labels = (activityBar = bar) => [...activityBar.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent);
-	const openContextMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	const restoreId = 'sessions.action.activityBar.restoreDefaultOrder';
-	assert.deepEqual(labels().slice(0, 3), ['Projects', 'Scheduled', 'New Chat']);
-	const more = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.activity.more"] button')!;
-	more.focus();
-	openContextMenu(more);
-	assert.equal(shownActions.at(-1)?.id, restoreId);
-	await shownActions.at(-1)!.run();
-	assert.deepEqual(labels(), ['New Chat', 'Scheduled', 'Projects', 'Artifacts', 'Customize', 'Collab', 'More']);
-	assert.equal(storage.get(orderKey, StorageScope.PROFILE), undefined);
-	assert.equal(storage.get(pinsKey, StorageScope.PROFILE), pins);
-	assert.equal(ownerDocument.activeElement, more);
-	openContextMenu(more);
-	assert.equal(shownActions.some(action => action.id === restoreId), false);
-
-	contexts.setContext('sessions.agentWindowMode', 'code');
-	const defaultCodeOrder = ['New Session', 'Bots', 'Customize', 'Symphony', 'More'];
-	assert.deepEqual(labels(), defaultCodeOrder);
-	openContextMenu(bar.domNode.querySelector('button')!);
-	await shownActions.find(action => action.id === 'sessions.activity.moveAfter')!.run();
-	assert.deepEqual(labels().slice(0, 2), ['Bots', 'New Session']);
-	const paletteActions = services.get(IMenuService).getMenuActions(MenuId.CommandPalette, undefined, contexts).flatMap(([, actions]) => actions);
-	assert.ok(paletteActions.some(action => action.id === restoreId && action.enabled));
-	using command = registry.register(restoreId, CommandsRegistry.getCommand(restoreId)!);
-	await services.get(ICommandService).executeCommand(restoreId);
-	assert.deepEqual(labels(), defaultCodeOrder);
-	assert.equal(storage.get(orderKey, StorageScope.PROFILE), undefined);
-	assert.equal(storage.get(pinsKey, StorageScope.PROFILE), pins);
-	await storage.flush();
-	using reopened = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
-	assert.deepEqual(labels(reopened), defaultCodeOrder);
-});
-
-test('navigation and ordering labels use the Chinese language catalog', async () => {
-	const { localize, setNlsResolver, resetNlsResolver, formatNlsMessage } = await import('../../../nls.js');
-	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
-	const catalog = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
-	setNlsResolver((bundle, key, message, parameters) => formatNlsMessage(catalog.bundles[bundle]?.[key] ?? message, parameters));
-	try {
-		const ownerDocument = browser.window.document;
-		ownerDocument.body.replaceChildren();
-		using configuration = new WorkbenchConfigurationService();
-		using contextViews = new BrowserContextViewService(ownerDocument.body);
-		let actions: readonly IAction[] = [];
-		const menus: IContextMenuService = { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { actions = delegate.getActions!(); }, hideContextMenu() { } };
-		using hovers = new HoverService(configuration, contextViews, menus);
-		using services = new InstantiationService();
-		services.registerInstance(IConfigurationService, configuration);
-		services.registerInstance(IContextMenuService, menus);
-		services.registerInstance(IHoverService, hovers);
-		using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sessions', flushInterval: 0 });
-		services.registerInstance(IStorageService, storage);
-		using menuServices = registerMenus(services);
-		storage.store('sessions.activityBar.actionOrder', JSON.stringify(['sessions.newSession', 'sessions.open.artifacts']), StorageScope.PROFILE, StorageTarget.USER);
-		using bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
-		const buttons = [...bar.domNode.querySelectorAll('button.ash-sessions-activity-item')];
-		buttons[1]!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-		assert.deepEqual({ navigation: bar.domNode.querySelector('.ash-sessions-navigation')!.getAttribute('aria-label'), moves: actions.slice(0, 2).map(action => action.label) }, {
-			navigation: '导航', moves: ['向前移动', '向后移动'],
-		});
-		bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-		assert.equal(actions.at(-1)?.label, '恢复默认导航顺序');
-		services.get(IContextKeyService).setContext('sessions.agentWindowMode', 'code');
-		assert.equal(bar.domNode.querySelector('[data-action-id="sessions.activity.more"] button')?.textContent, '更多');
-		assert.match(localize('sessions.activity.moreHelp', ''), /固定项显示在“更多”之前/u);
-		assert.match(localize('sessions.activity.help', ''), /可选择浮动、侧边或顶部。/u);
-	} finally {
-		resetNlsResolver();
-	}
-});
-
-test('Chat and Code show their own actions and retain shared navigation preferences', async () => {
-	const document = browser.window.document;
-	document.body.replaceChildren();
-	using configuration = new WorkbenchConfigurationService();
-	using views = new BrowserContextViewService(document.body);
-	let shown: readonly IAction[] = [];
-	let hideMenu: (() => void) | undefined;
-	const contextMenus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shown = delegate.getActions!(); hideMenu = () => delegate.onHide?.(true); }, hideContextMenu() { } };
-	using hovers = new HoverService(configuration, views, contextMenus);
-	using services = new InstantiationService();
-	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(IContextMenuService, contextMenus);
-	services.registerInstance(IHoverService, hovers);
-	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'navigation', flushInterval: 0 });
-	services.registerInstance(IStorageService, storage);
-	using menus = registerMenus(services);
-	const contexts = services.get(IContextKeyService);
-	contexts.setContext('sessions.automationsAvailable', true);
-	contexts.setContext('sessions.scheduledAvailable', true);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	const chatOrder = ['sessions.open.artifacts', 'sessions.newSession', 'sessions.search', 'sessions.open.projects'];
-	const codeOrder = ['sessions.newSession', 'sessions.open.customize', 'sessions.open.symphony', 'sessions.open.collaboration'];
-	storage.store('sessions.activityBar.actionOrder', JSON.stringify(chatOrder), StorageScope.PROFILE, StorageTarget.USER);
-	storage.store('sessions.activityBar.codeActionOrder', JSON.stringify(codeOrder), StorageScope.PROFILE, StorageTarget.USER);
-	storage.store('sessions.activityBar.pinnedCodeActions', JSON.stringify(['sessions.open.symphony']), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store('sessions.sidebar.layout.chat', JSON.stringify({ order: ['sessions.open.customize', 'sessions.newSession'], overrides: { 'sessions.newSession': false, 'sessions.open.projects': false } }), StorageScope.PROFILE, StorageTarget.USER);
+	storage.store('sessions.sidebar.layout.code', JSON.stringify({ order: ['sessions.open.collaboration'], overrides: { 'sessions.open.collaboration': true } }), StorageScope.PROFILE, StorageTarget.USER);
 	using bar = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
-	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-navigation .ash-sessions-activity-item')].map(button => button.textContent);
-	const divider = () => bar.domNode.querySelector('[role="separator"]');
-	assert.deepEqual(labels(), ['Artifacts', 'New Chat', 'Projects', 'Customize', 'Scheduled', 'More']);
-	assert.equal(divider()?.previousElementSibling?.textContent, 'Scheduled');
-	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
-	assert.equal(storage.get('sessions.activityBar.codeActionOrder', StorageScope.PROFILE), undefined);
-	assert.deepEqual(JSON.parse(storage.get('sessions.activityBar.actionOrder', StorageScope.PROFILE)!), [...chatOrder, ...codeOrder.slice(1)]);
-	const newButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.newSession"] button')!;
+	const labels = () => [...bar.domNode.querySelectorAll('.ash-sessions-activity-item')].map(button => button.textContent);
+	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts']);
 	contexts.setContext('sessions.agentWindowMode', 'code');
-	assert.deepEqual(labels(), ['New Session', 'Customize', 'Bots', 'Symphony', 'More']);
-	assert.equal(divider()?.previousElementSibling?.textContent, 'Bots');
-	assert.equal(divider()?.nextElementSibling?.textContent, 'Symphony');
-	assert.equal(bar.domNode.querySelector('[data-action-id="sessions.newSession"] button'), newButton);
-	const more = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.activity.more"] button')!;
-	assert.equal(more.getAttribute('aria-haspopup'), 'menu');
-	assert.equal(more.querySelector('.ash-icon')?.getAttribute('data-ash-icon-id'), 'ellipsis');
-	more.click();
-	assert.equal(more.getAttribute('aria-expanded'), 'true');
-	assert.deepEqual(shown.map(action => action.label), ['Symphony', 'Routines']);
-	hideMenu?.();
-	assert.equal(more.getAttribute('aria-expanded'), 'false');
-	assert.equal(bar.domNode.querySelector('[data-action-id="sessions.open.code"]'), null);
-	setARIAContainer(document.body);
-	bar.domNode.querySelector('[data-action-id="sessions.open.customize"] button')!.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-	await shown[0]!.run();
-	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Symphony', 'More']);
+	assert.deepEqual(labels(), ['New Session', 'Collab', 'Search', 'Bots', 'Customize']);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
-	assert.deepEqual(labels(), ['Artifacts', 'Customize', 'Projects', 'New Chat', 'Scheduled', 'More']);
-	assert.equal(divider()?.nextElementSibling?.textContent, 'More');
-	more.click();
-	assert.deepEqual(shown.map(action => action.label), ['Collab']);
-	hideMenu?.();
-	contexts.setContext('sessions.agentWindowMode', 'code');
-	const symphony = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="sessions.open.symphony"] button')!;
-	const openOrderingMenu = (button: HTMLElement) => button.dispatchEvent(new browser.window.KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true }));
-	using shortcut = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.pinnedCanvas', title: 'Pinned Canvas' }, group: 'pinned' });
-	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Symphony', 'Pinned Canvas', 'More']);
-	const bots = bar.domNode.querySelector<HTMLElement>('[data-action-id="sessions.open.bots"]')!;
-	bots.getBoundingClientRect = () => new browser.window.DOMRect(0, 36, 36, 36);
-	const dragStart = new browser.window.MouseEvent('dragstart', { bubbles: true });
-	Object.defineProperty(dragStart, 'dataTransfer', { value: { setData() { } } });
-	symphony.parentElement!.dispatchEvent(dragStart);
-	bots.dispatchEvent(new browser.window.MouseEvent('dragover', { bubbles: true, clientY: 40 }));
-	assert.equal(bots.classList.contains('ash-dnd-drop-before'), false);
-	symphony.parentElement!.dispatchEvent(new browser.window.MouseEvent('dragend', { bubbles: true }));
-	openOrderingMenu(symphony);
-	assert.equal(shown.find(action => action.id === 'sessions.activity.moveBefore')?.enabled, false);
-	await shown.find(action => action.id === 'sessions.activity.moveAfter')!.run();
-	assert.deepEqual(labels(), ['Customize', 'New Session', 'Bots', 'Pinned Canvas', 'Symphony', 'More']);
-
-	const navigation = bar.domNode.querySelector<HTMLElement>('.ash-sessions-navigation')!;
-	bar.setLocation(ActivityBarPosition.TOP, document.body);
-	const buttons = () => [...navigation.querySelectorAll<HTMLButtonElement>('button')];
-	const actionIds = () => buttons().map(button => button.closest<HTMLElement>('[data-action-id]')!.dataset.actionId);
-	const topIds = actionIds();
-	assert.deepEqual(topIds.slice(3), ['test.pinnedCanvas', 'sessions.open.symphony', 'sessions.activity.more']);
-	openOrderingMenu(buttons().at(-2)!);
-	await shown.find(action => action.id === 'sessions.activity.unpin')!.run();
-	assert.deepEqual(actionIds(), [...topIds.slice(0, -2), 'sessions.activity.more']);
-	assert.equal(document.activeElement, buttons().at(-1));
+	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts']);
 });
 
 test('workspace mode controls switch retained pages and follow their owner selection', async () => {

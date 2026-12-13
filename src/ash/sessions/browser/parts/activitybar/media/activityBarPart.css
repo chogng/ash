@@ -1,101 +1,3 @@
-.ash-sessions-window {
-	--ash-activity-bar-rail-width: 44px;
-	--ash-sessions-activity-rail-width: calc(
-		var(--ash-spacing-size360) + var(--ash-spacing-size160)
-	);
-}
-
-.ash-sessions-window[data-window-edge-activitybar] {
-	--ash-sessions-activity-rail-popup-width: min(
-		300px,
-		calc(
-			100vw - var(--ash-sessions-activity-rail-width) -
-				var(--ash-spacing-size120)
-		)
-	);
-}
-
-.ash-sessions-window:has(.ash-workbench-sidebar[data-side-activitybar]) {
-	--ash-sessions-activity-rail-popup-width: calc(
-		var(--ash-sessions-sidebar-width) - var(--ash-activity-bar-rail-width) -
-			var(--ash-spacing-size120)
-	);
-}
-
-.ash-sessions-window .ash-workbench-window-edge-activitybar {
-	position: relative;
-	background: var(--ash-sideBar-background);
-}
-
-.ash-sessions-window .ash-workbench-window-edge-activitybar::after {
-	/* Keep the full rail width available to center the icon slots. */
-	position: absolute;
-	inset: 0 0 0 auto;
-	border-right: var(--ash-strokeThickness) solid
-		var(--ash-sideBar-border, var(--ash-contrastBorder, var(--ash-border)));
-	content: "";
-	pointer-events: none;
-}
-
-.ash-sessions-activity-bar-document,
-.ash-sessions-activity-bar-document > body,
-.ash-sessions-external-activity-bar {
-	width: 100%;
-	height: 100%;
-	margin: 0;
-	overflow: hidden;
-	background: transparent;
-}
-
-.ash-sessions-external-activity-bar .ash-sessions-window {
-	background: var(--ash-sideBar-background);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-	border-radius: var(--ash-cornerRadius-xxLarge);
-	overflow: hidden;
-}
-
-.ash-sessions-external-activity-bar .ash-sessions-window.height-constrained {
-	overflow-y: auto;
-	scrollbar-width: thin;
-}
-
-.ash-sessions-external-activity-bar:not([data-os="mac"]):is(
-		[data-color-scheme="light"],
-		[data-color-scheme="dark"]
-	)
-	.ash-sessions-window {
-	box-shadow: 0 1px 5px
-		color-mix(in srgb, var(--ash-widget-shadow) 45%, transparent);
-}
-
-.ash-sessions-external-activity-bar .ash-sessions-activity-host.side {
-	flex: none;
-}
-
-.ash-sessions-external-activity-bar
-	.ash-sessions-activity-host.side
-	> .ash-sessions-activity-content {
-	flex: none;
-	overflow: visible;
-}
-
-.ash-sessions-external-activity-bar
-	.ash-sessions-activity-host.side
-	> .ash-sessions-sidebar-footer {
-	padding-block-start: 0;
-}
-
-.ash-sessions-external-activity-bar
-	.ash-sessions-sidebar-footer:not([hidden])::before {
-	display: block;
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-strokeThickness);
-	margin: 0 auto var(--ash-spacing-size80);
-	background: var(--ash-contrastBorder, var(--ash-border));
-	content: "";
-}
-
 .ash-sessions-activity-content {
 	display: flex;
 	min-height: 0;
@@ -147,6 +49,7 @@
 		pointer-events: none;
 	}
 }
+
 .ash-sessions-activity-item {
 	display: grid;
 	width: var(--ash-activity-bar-target-size, var(--ash-spacing-size360));
@@ -162,16 +65,7 @@
 	);
 }
 
-/* The rail paints its highlight inside the larger button hit target. */
-.ash-activity-bar-rail
-	.ash-activity-bar-navigation
-	.ash-sessions-activity-item {
-	background-color: transparent;
-}
-
-.ash-sessions-activity-item:not(:disabled):hover:not(
-		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
-	) {
+.ash-sessions-activity-item:not(:disabled):hover {
 	background: var(--ash-sessions-sidebar-hover-background);
 }
 
@@ -179,9 +73,7 @@
 	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
 }
 
-.ash-sessions-activity-item:is(.selected, .active):not(:disabled):not(
-		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
-	) {
+.ash-sessions-activity-item:is(.selected, .active):not(:disabled) {
 	background: var(--ash-sessions-selectionBackground);
 }
 
@@ -191,38 +83,16 @@
 	font-size: var(--ash-lxiconFontSize-large);
 }
 
-.ash-sessions-activity-more > .ash-dropdown-menu-indicator {
-	display: none;
-}
-
 .ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
 	.ash-sessions-activity-item:is(.selected, :hover, .active):not(
 		:disabled
-	):not(:focus-visible):not(
-		:where(.ash-activity-bar-rail .ash-activity-bar-navigation *)
-	) {
+	):not(:focus-visible) {
 	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 	outline-offset: -1px;
 }
 
 .ash-sessions-navigation {
 	--ash-actionBar-gap: var(--ash-spacing-size80);
-}
-
-.ash-sessions-navigation > .ash-action-view-item-separator {
-	flex: none;
-	background: var(--ash-contrastBorder, var(--ash-border));
-	opacity: 1;
-}
-
-.ash-sessions-navigation.vertical > .ash-action-view-item-separator {
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-strokeThickness);
-}
-
-.ash-sessions-activity-host.top .ash-action-view-item-separator {
-	width: calc(100% - 2 * var(--ash-sessions-sidebar-row-inset));
-	margin-block: var(--ash-spacing-size40);
 }
 
 .ash-sessions-navigation.vertical {
@@ -271,43 +141,4 @@
 	justify-content: flex-start;
 	padding-inline: var(--ash-sessions-sidebar-item-inset);
 	font-size: var(--ash-fontSize-body1);
-}
-
-/* Keep the two-button layout when the shared menu stylesheet loads later. */
-.ash-menu.ash-sessions-navigation-menu > .ash-sessions-navigation-menu-row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.ash-menu
-	.ash-sessions-navigation-menu-row
-	> .ash-sessions-navigation-menu-pin {
-	justify-content: center;
-	padding: 0;
-	width: var(--ash-list-rowHeight);
-	opacity: 0;
-}
-
-.ash-sessions-navigation-menu-row.focused > .ash-sessions-navigation-menu-pin {
-	opacity: 1;
-}
-
-.ash-menu .ash-sessions-navigation-menu-row.focused {
-	color: var(
-		--ash-menu-style-selection-foreground-color,
-		var(--ash-menu-selectionForeground)
-	);
-	background: var(
-		--ash-menu-style-selection-background-color,
-		var(--ash-menu-selectionBackground)
-	);
-}
-
-.ash-menu
-	.ash-sessions-navigation-menu-row.focused
-	> :is(
-		.ash-sessions-navigation-menu-primary,
-		.ash-sessions-navigation-menu-pin
-	) {
-	background: transparent;
 }

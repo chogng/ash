@@ -978,9 +978,8 @@ test(
 	},
 );
 
-const topNavigationTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'top' } });
 
-topNavigationTest('Projects navigation opens the creation dialog from its trailing action', async ({ target, workbench }) => {
+test('Projects navigation opens the creation dialog from its trailing action', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const row = page.locator('[data-action-id="sessions.open.projects"]');
 	const toolbar = row.getByRole('toolbar');

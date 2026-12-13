@@ -46,7 +46,6 @@ import { hasDevelopmentPermissions } from '../../platform/workspace/common/works
 import { ISessionFolderAuthorizationService } from '../services/workspace/common/sessionFolderAuthorizationService.js';
 import { WorkspaceTrustPrompt } from '../../workbench/contrib/workspace/browser/workspace.contribution.js';
 import { ElectronContextMenuService } from '../../workbench/services/contextmenu/electron-browser/contextMenuService.js';
-import { ActivityBarWindow } from './activityBarWindow.js';
 import * as nativeContextMenu from '../../base/parts/contextmenu/electron-browser/contextmenu.js';
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import type { Workbench } from '../browser/workbench.js';
@@ -373,8 +372,8 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 					'sessions.contrib.wslAgentHostContribution',
 					'sessions.contrib.tunnelAgentHostContribution',
 					'sessions.contrib.automationsCustomView',
-					'sessions.projects.titleBar',
 					'sessions.contrib.titleBarWidget',
+					'sessions.projects.titleBar',
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.inboxOne',
 					'sessions.contrib.botsSearch',
@@ -479,7 +478,6 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 				nativeHostApi: api.nativeHost,
 				createAuxiliaryWindowService: (opener, root, services) =>
 					services.createInstance(ElectronAuxiliaryWindowService, opener, root),
-				createExternalActivityBarHost: root => new ActivityBarWindow(root),
 				keyboardLayoutProvider: api.keyboardLayout,
 				userKeyboardLayoutApi: api.userKeyboardLayout,
 				returnToWorkbench: () => {

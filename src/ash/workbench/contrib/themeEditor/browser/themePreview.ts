@@ -36,7 +36,6 @@ export const themePreviewConfigurationKeys = [
 	'breadcrumbs.enabled',
 	'window.commandCenter',
 	'window.density',
-	'sessions.activityBar.location',
 	'sessions.activityBar.compact',
 ] as const;
 

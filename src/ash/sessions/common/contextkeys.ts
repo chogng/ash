@@ -1,7 +1,6 @@
 import { ContextKeyExpr, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
 import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
 import type { AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
-import type { SessionsActivityBarLocation } from './configuration.js';
 
 /** The artifact owning a toolbar or context menu, scoped to its editor rather than global focus. */
 export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefined>('sessions.artifacts.kind', undefined);
@@ -28,8 +27,6 @@ export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('se
 /** The navigation action whose context menu is being resolved. */
 export const ActivityBarItemContext = new RawContextKey<string>('sessions.activityBar.actionId', '');
 
-/** Layout projection for the actions shared by the navigation footer and title bar. */
-export const SessionsActivityBarLocationContext = new RawContextKey<SessionsActivityBarLocation | undefined>('sessions.activityBar.location', undefined);
 
 /** Describes the row that opened a Sessions context menu. */
 export const SessionsMenuActiveConversationContext = new RawContextKey<boolean>('sessions.menu.activeConversation', false);

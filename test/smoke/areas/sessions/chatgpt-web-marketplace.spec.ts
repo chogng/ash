@@ -14,7 +14,7 @@ const test = base.extend({
 	},
 });
 test.skip(!distribution || !trustedRoot || process.platform === 'win32', 'Supply ASH_CHATGPT_WEB_DISTRIBUTION and ASH_CHATGPT_WEB_TRUSTED_ROOT on a host with Node shebang support.');
-test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en', 'sessions.activityBar.location': 'left' } });
+test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en' } });
 
 const newChat = (page: Page) => page.locator('[data-action-id="sessions.newSession"] button');
 const customize = (page: Page) => page.locator('[data-action-id="sessions.open.customize"] button');

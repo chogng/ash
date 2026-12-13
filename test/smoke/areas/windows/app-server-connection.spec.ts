@@ -528,7 +528,6 @@ for (const surface of ['workbench', 'agents'] as const) {
 	test.describe(`${surface} Workspace Trust`, () => {
 		test.use({ connectionSurface: surface, connectionWorkspace: 'restricted', electronWindowMode: 'inactive' });
 		if (surface === 'agents') {
-			test.use({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
 			test('Agents has no Restricted Mode entry in Chat or Code', async ({
 				connectionHarness: { page },
 			}, testInfo) => {

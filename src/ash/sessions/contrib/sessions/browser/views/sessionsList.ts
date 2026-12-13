@@ -63,8 +63,6 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
-import { SessionsConfiguration } from '../../../../common/configuration.js';
-import { ActivityBarPosition } from '../../../../../workbench/common/configuration.js';
 import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
 import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
@@ -589,16 +587,7 @@ export class SessionsList extends DomWidget {
 	private createNavigation(configurationService: IConfigurationService, keybindings: IKeybindingService | undefined) {
 		const container = h(this.domNode.ownerDocument, 'div', { className: 'ash-sessions-list-navigation' });
 		this.domNode.append(container);
-		// The expanded dock already provides the same draft action above the sidebar list.
-		if (!this.entry) {
-			const updateVisibility = () => {
-				container.hidden = configurationService.getValue(SessionsConfiguration.activityBarLocation) === ActivityBarPosition.TOP;
-			};
-			updateVisibility();
-			this._register(configurationService.onDidChangeConfiguration(event => {
-				if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) updateVisibility();
-			}));
-		}
+		container.hidden = !this.entry;
 		const id = 'sessions.newSession';
 		const label = this.mode === 'code'
 			? localize({ bundle: 'ash.sessions', key: 'sessions.list.newSession' }, 'New Session')

@@ -674,9 +674,9 @@ test('Sessions resolves its registered appearance metadata in the active languag
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	using reset = toDisposable(resetNlsResolver);
 	const defaults = new DefaultSettings();
-	assert.equal(defaults.get(SessionsConfiguration.activityBarLocation).title, '侧边导航坞');
+	assert.equal(defaults.get(SessionsConfiguration.backgroundColor).title, '背景色');
 	assert.equal(
-		defaults.all.some(setting => setting.id === SessionsConfiguration.activityBarLocation),
+		defaults.all.some(setting => setting.id === SessionsConfiguration.backgroundColor),
 		false,
 	);
 });

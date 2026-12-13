@@ -12,14 +12,13 @@ export function showSessionsSplash(document: Document, splash: IPartsSplash): vo
 
 	const titlebar = parts.find(part => part.id === 'titlebar');
 	const sidebar = parts.find(part => part.id === 'sidebar');
-	const navigation = sidebar ?? parts.find(part => part.id === 'window-edge-activitybar');
-	if (!titlebar || !navigation || titlebar.top + titlebar.height !== navigation.top) return;
+	if (!titlebar || !sidebar || titlebar.top + titlebar.height !== sidebar.top) return;
 
 	// The cache flattens transparency. Restore the navigation fill behind the
 	// controls, then let the full-height content columns cover their own area.
-	titlebarRegion.style.backgroundColor = navigation.background;
-	const border = sidebar?.borders[1];
-	if (!sidebar || !border?.width || border.style === 'none' || border.color === sidebar.background) return;
+	titlebarRegion.style.backgroundColor = sidebar.background;
+	const border = sidebar.borders[1];
+	if (!border?.width || border.style === 'none' || border.color === sidebar.background) return;
 
 	const separator = document.createElement('div');
 	separator.className = 'ash-sessions-splash-titlebar-separator';

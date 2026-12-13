@@ -22,7 +22,10 @@ import { desktopEditorGroupOptions, EditorPart, type ISessionsEditorPage } from 
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
+import { COLLAB_CONTAINER_ID } from '../../../workbench/contrib/collab/common/collab.js';
 import { SessionsConfiguration, type SessionsDetailsPosition } from '../../common/configuration.js';
+
+export const SESSIONS_FILES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.filesContainer';
 
 const DEFAULT_FILES_TREE_WIDTH = 300;
 const DEFAULT_FILES_TREE_HEIGHT = 240;
@@ -158,13 +161,23 @@ export class DesktopMainEditorPart extends EditorPart {
 		return pane?.titlebarContent;
 	}
 
-	public get detailsVisible(): boolean {
-		const group = this.activeGroup;
-		const input = group.activeInput;
-		if (!input || !this.hostVisible || !this.supportsFilesDetails() || this.isGroupVisible(this.pageGroupId)
-			|| !this.fileGroups.includes(group) || !this.isGroupVisible(group.id)) return false;
-		return this.detailsRequested && input.resource.scheme !== 'ash-session-changes';
+	/** A collaboration pane can occupy an empty group without opening a Files tab. */
+	public get standaloneDetails(): boolean {
+		return this.detailsRequested && !this.activeGroup.activeInput && this.canShowDetails;
 	}
+
+	private get canShowDetails(): boolean {
+		const group = this.activeGroup;
+		if (!this.supportsFilesDetails() || this.isGroupVisible(this.pageGroupId)
+			|| !this.fileGroups.includes(group) || !this.isGroupVisible(group.id)) return false;
+		return this.auxiliary.value?.activeCompositeId === COLLAB_CONTAINER_ID
+			|| (!!group.activeInput && group.activeInput.resource.scheme !== 'ash-session-changes');
+	}
+
+	public get detailsVisible(): boolean {
+		return this.hostVisible && this.detailsRequested && this.canShowDetails;
+	}
+
 	public get isEditorVisible(): boolean { return this.showEditors; }
 	public get fileGroups(): readonly IEditorGroupView[] {
 		return this.groups.filter(group => this.inWorkingSet(group.id) && group.id !== this.pageGroupId);
@@ -179,10 +192,10 @@ export class DesktopMainEditorPart extends EditorPart {
 		});
 	}
 
-	public showDetails(): void {
-		const changed = !this.detailsRequested;
+	public showDetails(containerId?: string): void {
+		const changed = !this.detailsRequested || (containerId !== undefined && this.auxiliaryBar.activeCompositeId !== containerId);
 		const part = this.auxiliaryBar;
-		const composite = part.activeCompositeId ?? part.getCompositeIdToRestore();
+		const composite = containerId ?? part.activeCompositeId ?? part.getCompositeIdToRestore();
 		if (composite) part.showComposite(composite);
 		this.detailsRequested = true;
 		this.showEditors = this.fileGroups.some(group => !!group.activeInput);
@@ -211,7 +224,7 @@ export class DesktopMainEditorPart extends EditorPart {
 
 	public async openFiles(target?: { readonly groupId: number; }): Promise<void> {
 		await this.openEditor(new EmptyFileEditorInput(), { pinned: true }, target);
-		this.showDetails();
+		this.showDetails(SESSIONS_FILES_CONTAINER_ID);
 		this.auxiliaryBar.focus();
 	}
 
@@ -235,7 +248,7 @@ export class DesktopMainEditorPart extends EditorPart {
 		} else if (files || this.dockedAuxiliaryBar) {
 			const minimumWidth = files?.minimumWidth ?? 0;
 			const minimumEditorWidth = Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth));
-			const position = this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
+			const position = files?.activeCompositeId === COLLAB_CONTAINER_ID ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
 			const vertical = position === 'top' || position === 'bottom';
 			const preferredSize = vertical ? this.preferredDetailsHeight : this.preferredDetailsWidth;
 			this.getDockedAuxiliaryBar().layout(this.detailsDimension, {

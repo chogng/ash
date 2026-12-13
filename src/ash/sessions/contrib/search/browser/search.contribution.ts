@@ -26,8 +26,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { ActivityBarPosition } from '../../../../workbench/common/configuration.js';
-import { SessionsActivityBarLocationContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
+import { SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { EmptyFileEditorInput } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -84,10 +83,9 @@ registerAction2(class FindInFolderAction extends Action2 {
 	}
 });
 
-const searchInDock = SessionsActivityBarLocationContext.isEqualTo(ActivityBarPosition.TOP);
 MenusRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: 'sessions.search', title: localize2('sessions.search.title', 'Search'), icon: Lxicon.search },
-	group: 'navigation', order: 15, when: searchInDock,
+	group: 'navigation', order: 15,
 });
 
 registerAction2(
@@ -100,7 +98,7 @@ registerAction2(
 				f1: true,
 				menu: {
 					id: Menus.TitleBarLeftLayout, group: 'navigation', order: 3,
-					when: ContextKeyExpr.or(ContextKeyExpr.notEquals(SessionsActivityBarLocationContext.key, ActivityBarPosition.TOP), SideBarVisibleContext.isEqualTo(false)),
+					when: SideBarVisibleContext.isEqualTo(false),
 				},
 				keybinding: {
 					weight: KeybindingWeight.SessionsContrib,

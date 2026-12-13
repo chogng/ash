@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { customizeSidebar, openSidebarItem } from '../../../automation/sidebar.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -90,16 +90,9 @@ test('Chat and Code scope the command palette and user shortcuts to the active m
 	await expect(page.locator('.ash-sessions-design-view')).toBeVisible();
 });
 
-const sidebarActivityBarTest = test.extend({ electronUserSettings: { 'sessions.activityBar.location': 'default' } });
-
-sidebarActivityBarTest('Activity Bar keeps pointer focus on navigation and transfers keyboard focus to the page', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Activity Bar keeps pointer focus on navigation and transfers keyboard focus to the page', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'chat');
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const more = navigation.getByRole('button', { name: 'More', exact: true });
-	const openFromMore = async (name: string) => {
-		await more.click();
-		await page.getByRole('menuitemradio', { name, exact: true }).click();
-	};
 	const openPage = async (name: string, selector: string) => {
 		const button = navigation.getByRole('button', { name, exact: true });
 		await button.click();
@@ -111,23 +104,20 @@ sidebarActivityBarTest('Activity Bar keeps pointer focus on navigation and trans
 	await openPage('Artifacts', '.ash-artifacts-home');
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
 	await expect(page.locator('.ash-artifacts')).toBeFocused();
-	await openFromMore('Collab');
-	await expect(page.locator('[data-part="sidebar"] .ash-sidebar-title-label')).toHaveText('Collab');
-	await expect(more).toBeFocused();
 	if (target.appServerMode !== 'disabled') {
 		await openPage('Scheduled', '[data-custom-view-id="sessions.customView.scheduled"]');
 	}
 	await openPage('Customize', '.ash-customize');
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+	await openSidebarItem(page, 'Collab');
+	await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
 	await openPage('Bots', '.ash-bots-page');
 	if (target.appServerMode !== 'disabled') {
-		await openFromMore('Routines');
+		await openSidebarItem(page, 'Routines');
 		await expect(page.locator('[data-custom-view-id="sessions.customView.automations"]')).toBeVisible();
-		await expect(more).toBeFocused();
 	}
-	await openFromMore('Symphony');
+	await openSidebarItem(page, 'Symphony');
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
-	await expect(more).toBeFocused();
 });
 
 test('Symphony, Customize and Bots stay out of editor tabs when switching pages', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
@@ -157,7 +147,7 @@ test('Symphony, Customize and Bots stay out of editor tabs when switching pages'
 	await expect(traceTab).toBeHidden();
 });
 
-sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+test('Bots replaces the Code sessions view below the Activity Bar', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const modeControl = page.locator('.ash-window-mode-control');
 	const code = modeControl.getByRole('button', { name: 'Code', exact: true });
@@ -228,351 +218,6 @@ sidebarActivityBarTest('Bots replaces the Code sessions view below the Activity 
 	await expect(chat.locator('.ash-bots-page')).toBeHidden();
 	await expect(chat.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(chat.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Bots', exact: true })).toHaveCount(0);
-});
-
-test.describe('Bots with Side navigation', () => {
-	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'sessions.activityBar.location': 'default' } });
-
-	test('opening Bots preserves Side navigation and its Code actions', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
-		const page = await workbench.openAgentsWindow(target.kind, 'code');
-		const sidebar = page.locator('[data-part="sidebar"]');
-		const rail = sidebar.locator(':scope > .ash-sessions-activity-host.side');
-		const navigation = rail.locator('.ash-sessions-activity-content');
-		const actions = () => navigation.getByRole('button').evaluateAll(buttons => buttons.map(button => button.closest<HTMLElement>('[data-action-id]')?.dataset.actionId));
-		const bots = navigation.getByRole('button', { name: '机器人', exact: true });
-		const newConversation = navigation.locator('[data-action-id="sessions.newSession"]').getByRole('button');
-		const botsPage = page.locator('.ash-bots-page');
-		await expect(bots).toBeVisible();
-		await expect(bots).toHaveClass(/\bicon-only\b/u);
-		const railBounds = (await rail.boundingBox())!;
-		const listBounds = (await sidebar.locator('.ash-sessions-list:visible').boundingBox())!;
-		expect(railBounds.x + railBounds.width).toBeLessThanOrEqual(listBounds.x);
-		const order = await actions();
-		await bots.press('Enter');
-		await expect(botsPage).toBeVisible();
-		await expect(page.getByRole('toolbar', { name: '聊天与代码', exact: true })
-			.getByRole('button', { name: '代码', exact: true })).toHaveAttribute('aria-pressed', 'true');
-		await expect(bots).toHaveAttribute('aria-current', 'page');
-		await expect.poll(actions).toEqual(order);
-		await expect(rail.getByRole('button', { name: '账户', exact: true })).toBeVisible();
-		await testInfo.attach('bots-activity-bar-side', { body: await sidebar.screenshot(), contentType: 'image/png' });
-		await newConversation.press('Enter');
-		await expect(botsPage).toBeHidden();
-	});
-});
-
-test.describe('Window Edge Activity Bar', () => {
-	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'sessions.activityBar.location': 'default' } });
-
-	test('keeps Agent Window navigation, Inbox and Accounts outside the collapsed sidebar', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
-		const page = await workbench.openAgentsWindow(target.kind);
-		const sidebar = page.locator('[data-part="sidebar"]');
-		const edge = page.locator('[data-part="window-edge-activitybar"]');
-		const projects = edge.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
-		const defaultProjects = sidebar.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
-		const hideSidebar = page.getByRole('button', { name: '隐藏侧边栏', exact: true });
-		await expect(edge).toBeHidden();
-		if (!('windows' in application)) throw new Error('Expected Electron');
-		const owner = await application.browserWindow(page);
-		const bounds = await owner.evaluate(window => window.getBounds());
-		const screenLeft = await application.evaluate(({ screen }, bounds) => screen.getDisplayMatching(bounds).workArea.x, bounds);
-		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), screenLeft);
-		await new Menus(page).select(application, () => sidebar.getByRole('button', { name: '账户', exact: true }).click(), ['侧边导航坞', '浮动']);
-		await expect(projects).toBeVisible();
-		await expect(defaultProjects).toHaveCount(0);
-		await expect.poll(() => edge.evaluate(element => {
-			const rail = element.getBoundingClientRect();
-			const sidebar = document.querySelector('[data-part="sidebar"]')!.getBoundingClientRect();
-			const titlebar = document.querySelector('[data-part="titlebar"]')!.getBoundingClientRect();
-			return { positiveWidth: rail.width > 0, besideSidebar: Math.abs(rail.right - sidebar.left) < 1, belowTitlebar: Math.abs(rail.top - titlebar.bottom) < 1 };
-		})).toEqual({ positiveWidth: true, besideSidebar: true, belowTitlebar: true });
-		await projects.press('Enter');
-		await expect(page.locator('.ash-projects')).toBeVisible();
-		await hideSidebar.click();
-		await expect(sidebar).toBeHidden();
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(page.locator('.ash-projects')).toBeVisible();
-		await edge.locator('[data-action-id="sessions.newSession"]').getByRole('button').press('Enter');
-		await expect(page.locator('.ash-projects')).toBeHidden();
-		await projects.press('Enter');
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(sidebar).toBeHidden();
-		await projects.press('Alt+F1');
-		const help = page.getByRole('dialog', { name: '无障碍帮助', exact: true });
-		await expect(help.getByRole('textbox')).toHaveValue(/浮动时，收件箱和账户位于导航下方/u);
-		await expect(help.getByRole('textbox')).toHaveValue(/收起侧栏后仍可使用浮动导航/u);
-		await help.press('Escape');
-		await expect(projects).toBeFocused();
-		const inbox = edge.getByRole('button', { name: '收件箱', exact: true });
-		const accounts = edge.getByRole('button', { name: '账户', exact: true });
-		await inbox.press('Enter');
-		await expect(inbox).toHaveAttribute('aria-expanded', 'true');
-		await expect(sidebar).toBeHidden();
-		await page.keyboard.press('Escape');
-		await expect(inbox).toBeFocused();
-		await accounts.press('Enter');
-		await expect(accounts).toHaveAttribute('aria-expanded', 'true');
-		await page.keyboard.press('Escape');
-		await expect(accounts).toBeFocused();
-		await testInfo.attach('window-edge-with-sidebar-collapsed', { body: await page.screenshot(), contentType: 'image/png' });
-		const restored = await workbench.reopenAgentsWindow(application, page);
-		const restoredSidebar = restored.locator('[data-part="sidebar"]');
-		const restoredEdge = restored.locator('[data-part="window-edge-activitybar"]');
-		const restoredProjects = restoredEdge.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
-		await expect(restoredSidebar).toBeHidden();
-		await expect(restoredProjects).toBeVisible();
-		await new Menus(restored).select(application, () => restoredProjects.press('Shift+F10'), ['侧边导航坞', '侧边']);
-		await expect(restoredEdge).toBeHidden();
-		await expect(restoredSidebar).toBeHidden();
-		await restored.getByRole('button', { name: '显示侧边栏', exact: true }).click();
-		await expect(restoredSidebar.locator('[data-action-id="sessions.open.projects"]').getByRole('button')).toBeVisible();
-	});
-});
-
-test.describe('Outside Window Activity Bar', () => {
-	test.use({
-		electronWindowMode: 'active',
-		electronUserSettings: { 'workbench.locale': 'zh-CN', 'workbench.colorTheme': 'ash-light' },
-		electronArgs: process.platform === 'linux' ? ['--ozone-platform=x11'] : [],
-	});
-
-	test('Outside Window Activity Bar fits its items and stays centered without taking focus', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {
-		if (!('windows' in application)) throw new Error('Expected Electron');
-		const page = await workbench.openAgentsWindow(target.kind);
-		const owner = await application.browserWindow(page);
-		const ownerId = await owner.evaluate(window => window.id);
-		const workArea = await application.evaluate(({ BrowserWindow, screen }, id) => screen.getDisplayMatching(BrowserWindow.fromId(id)!.getBounds()).workArea, ownerId);
-		const outsideX = workArea.x + 160;
-		const focusOwner = async (): Promise<void> => {
-			await application.evaluate(({ app, BrowserWindow }, id) => {
-				if (process.platform === 'darwin') app.focus({ steal: true });
-				BrowserWindow.fromId(id)!.focus();
-			}, ownerId);
-			await expect.poll(() => owner.evaluate(window => window.isFocused())).toBe(true);
-		};
-		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX);
-		await focusOwner();
-
-		let discoveredRail: Page | undefined;
-		await expect.poll(async () => {
-			for (const candidate of application.windows()) {
-				if (candidate.url() !== 'about:blank') continue;
-				if (await candidate.evaluate(() => window.name.startsWith('ash-sessions-activity-bar-')).catch(() => false)) {
-					discoveredRail = candidate;
-					return true;
-				}
-			}
-			return false;
-		}).toBe(true);
-		const rail = discoveredRail;
-		if (!rail) throw new Error('Activity Bar window not found');
-		const nativeRail = await application.browserWindow(rail);
-		const surface = rail.locator('.ash-sessions-external-activity-bar .ash-sessions-window');
-		const inside = page.locator('[data-part="window-edge-activitybar"]');
-		const projects = rail.locator('[data-action-id="sessions.open.projects"]').getByRole('button');
-		await expect(projects).toBeVisible();
-		await expect(inside).toBeHidden();
-		if (process.platform === 'darwin') {
-			await expect(surface).toHaveCSS('box-shadow', 'none');
-			await expect.poll(() => surface.evaluate(element => {
-				const { x, y, right, bottom } = element.getBoundingClientRect();
-				return Math.max(Math.abs(x), Math.abs(y), Math.abs(innerWidth - right), Math.abs(innerHeight - bottom));
-			})).toBeLessThanOrEqual(1);
-		} else {
-			await expect(surface).not.toHaveCSS('box-shadow', 'none');
-			expect((await surface.boundingBox())!.x).toBeGreaterThan(0);
-		}
-		const railBounds = await nativeRail.evaluate(window => ({ bounds: window.getBounds(), owner: window.getParentWindow()?.id, focusable: window.isFocusable() }));
-		expect(railBounds.owner).toBe(ownerId);
-		expect(railBounds.focusable).toBe(false);
-		const ownerBounds = await owner.evaluate(window => window.getBounds());
-		const expectCenteredFit = async () => {
-			await expect.poll(async () => {
-				const main = await owner.evaluate(window => window.getBounds());
-				const child = await nativeRail.evaluate(window => ({ bounds: window.getBounds(), zoom: window.webContents.getZoomFactor() }));
-				const frame = await surface.evaluate(element => {
-					const { x, y, width, height } = element.getBoundingClientRect();
-					const border = height - element.clientHeight;
-					return { x, y, width, height, contentHeight: (element.firstElementChild?.getBoundingClientRect().height ?? 0) + border };
-				});
-				const right = child.bounds.x + (frame.x + frame.width) * child.zoom;
-				const center = child.bounds.y + (frame.y + frame.height / 2) * child.zoom;
-				return Math.max(Math.abs(main.x - right - 8), Math.abs(main.y + main.height / 2 - center), Math.abs(frame.height - frame.contentHeight));
-			}).toBeLessThanOrEqual(1);
-		};
-		await expectCenteredFit();
-
-		const railFocus = await nativeRail.evaluateHandle(window => {
-			const observed = { focused: window.isFocused() };
-			window.once('focus', () => { observed.focused = true; });
-			return observed;
-		});
-		await test.step('The floating dock leaves native focus on the owner', async () => {
-			const focus = await application.evaluateHandle(({ app, BrowserWindow }, id) => {
-				const owner = BrowserWindow.fromId(id)!;
-				let ownerBlurred = false;
-				let appDeactivated = false;
-				const onBlur = () => { ownerBlurred = true; };
-				const onDeactivate = () => { appDeactivated = true; };
-				owner.on('blur', onBlur);
-				app.on('did-resign-active', onDeactivate);
-				return {
-					begin: () => { ownerBlurred = appDeactivated = false; return owner.isFocused(); },
-					read: () => ({ ownerFocused: owner.isFocused(), ownerBlurred, appDeactivated }),
-					dispose: () => { owner.off('blur', onBlur); app.off('did-resign-active', onDeactivate); },
-				};
-			}, ownerId);
-			try {
-				for (let attempt = 0; attempt < 2; attempt++) {
-					await focusOwner();
-					if (!await focus.evaluate(observed => observed.begin())) continue;
-					await nativeRail.evaluate(window => window.focus());
-					const afterFocusRequest = await focus.evaluate(observed => observed.read());
-					if (afterFocusRequest.appDeactivated) continue;
-					expect(afterFocusRequest).toMatchObject({ ownerFocused: true, ownerBlurred: false });
-					await projects.click();
-					await expect(page.locator('.ash-projects')).toBeVisible();
-					const afterClick = await focus.evaluate(observed => observed.read());
-					// A foreground application switch invalidates this sample. Repeat the idempotent click with Ash active.
-					if (afterClick.appDeactivated) continue;
-					expect(afterClick).toMatchObject({ ownerFocused: true, ownerBlurred: false });
-					return;
-				}
-				throw new Error('The Agents Window could not stay foregrounded during the dock focus check');
-			} finally {
-				await focus.evaluate(observed => observed.dispose());
-				await focus.dispose();
-			}
-		});
-		await page.getByRole('button', { name: '隐藏侧边栏', exact: true }).click();
-		await expect(page.locator('[data-part="sidebar"]')).toBeHidden();
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-
-		const accounts = rail.getByRole('button', { name: '账户', exact: true });
-		const inbox = rail.getByRole('button', { name: '收件箱', exact: true });
-		const lastNavigationButton = rail.locator('.ash-sessions-navigation').getByRole('button').last();
-		const footer = surface.locator('.ash-sessions-sidebar-footer');
-		await expect(inbox).toBeVisible();
-		await expect(accounts).toBeVisible();
-		const navigationBox = (await lastNavigationButton.boundingBox())!;
-		const inboxBox = (await inbox.boundingBox())!;
-		const accountsBox = (await accounts.boundingBox())!;
-		const gap = inboxBox.y - (navigationBox.y + navigationBox.height);
-		expect(gap).toBeGreaterThan(0);
-		expect(gap).toBeLessThanOrEqual(20);
-		expect(accountsBox.y - (inboxBox.y + inboxBox.height)).toBe(8);
-		const divider = await footer.evaluate(element => {
-			const divider = getComputedStyle(element, '::before');
-			return { display: divider.display, height: divider.height, width: parseFloat(divider.width), color: divider.backgroundColor };
-		});
-		expect(divider).toMatchObject({ display: 'block', height: '1px' });
-		expect(divider.width).toBeGreaterThan(0);
-		expect(divider.width).toBeLessThan(inboxBox.width);
-		expect(divider.color).not.toBe('rgba(0, 0, 0, 0)');
-		const menus = new Menus(page);
-		const initialHeight = (await surface.boundingBox())!.height;
-		const navigation = rail.locator('.ash-sessions-navigation');
-		const more = navigation.getByRole('button', { name: '更多', exact: true });
-		const unpinnedMore = navigation.locator('[role="separator"] + [data-action-id="sessions.activity.more"]').getByRole('button');
-		await expect(unpinnedMore).toBeVisible();
-		const pinSelector = '[data-action-id="sessions.open.collaboration"]';
-		const pinLayout = await surface.evaluateHandle((element, selector) => {
-			// Sample the first DOM change, before the toolbar's ResizeObserver requests new native bounds.
-			const result: { overflowY?: string; tallerThanViewport?: boolean; } = {};
-			const observer = new MutationObserver(() => {
-				if (!element.querySelector(selector)) return;
-				result.overflowY = getComputedStyle(element).overflowY;
-				result.tallerThanViewport = element.scrollHeight > element.clientHeight;
-				observer.disconnect();
-			});
-			observer.observe(element, { childList: true, subtree: true });
-			return result;
-		}, pinSelector);
-		await more.click();
-		await page.getByRole('menuitemradio', { name: 'Collab', exact: true }).press('ArrowRight');
-		await page.getByRole('menuitem', { name: '将 Collab 固定到侧栏', exact: true }).press('Enter');
-		await page.keyboard.press('Escape');
-		const pinned = navigation.locator(pinSelector).getByRole('button');
-		await expect(pinned).toBeVisible();
-		expect(await pinLayout.jsonValue()).toEqual({ overflowY: 'hidden', tallerThanViewport: true });
-		await pinLayout.dispose();
-		await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.open.collaboration"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
-		const pinnedBox = (await pinned.boundingBox())!;
-		expect((await more.boundingBox())!.y - (pinnedBox.y + pinnedBox.height)).toBe(8);
-		await expect.poll(async () => (await surface.boundingBox())!.height).toBeGreaterThan(initialHeight);
-		await expectCenteredFit();
-		await expect(surface).toHaveCSS('overflow-y', 'hidden');
-		await testInfo.attach('activity-bar-with-pinned-item', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
-
-		await owner.evaluate((window, top) => window.setBounds({ ...window.getBounds(), y: top, height: window.getMinimumSize()[1] }), workArea.y);
-		await expect(surface).toHaveCSS('overflow-y', 'auto');
-		await surface.hover();
-		await rail.mouse.wheel(0, 200);
-		await expect.poll(() => surface.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-		await owner.evaluate((window, bounds) => window.setBounds(bounds), ownerBounds);
-		await expectCenteredFit();
-		await expect(surface).toHaveCSS('overflow-y', 'hidden');
-
-		await menus.select(application, () => pinned.click({ button: 'right' }), ['从侧栏取消固定']);
-		await expect(pinned).toHaveCount(0);
-		await expect(unpinnedMore).toBeVisible();
-		await expect.poll(async () => (await surface.boundingBox())!.height).toBe(initialHeight);
-		await expectCenteredFit();
-		await accounts.click();
-		await expect(page.getByRole('menu')).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(accounts).toHaveAttribute('aria-expanded', 'false');
-		await inbox.click();
-		await expect(inbox).toHaveAttribute('aria-expanded', 'true');
-		await page.keyboard.press('Escape');
-		await expect(inbox).toHaveAttribute('aria-expanded', 'false');
-		await new QuickAccess(page).runCommand('sessions.action.activityBar.focus');
-		const picker = new QuickAccess(page);
-		await expect(page.locator('.ash-quick-input-title')).toHaveText('活动栏');
-		await picker.search('新建聊天');
-		await expect(picker.items).toHaveCount(1);
-		await page.keyboard.press('Enter');
-		await expect(page.locator('.ash-projects')).toBeHidden();
-		await projects.click();
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await testInfo.attach('external-activity-bar', { body: await rail.screenshot({ omitBackground: true }), contentType: 'image/png' });
-		await testInfo.attach('agent-window-with-external-activity-bar', { body: await page.screenshot(), contentType: 'image/png' });
-		await testInfo.attach('native-window-bounds', { body: JSON.stringify({ main: ownerBounds, rail: railBounds.bounds }, null, 2), contentType: 'application/json' });
-
-		await owner.evaluate((window, x) => {
-			const bounds = window.getBounds();
-			window.setBounds({ ...bounds, x, y: bounds.y + 24, height: bounds.height - 96 });
-		}, outsideX + 32);
-		await expectCenteredFit();
-		expect((await surface.boundingBox())!.height).toBe(initialHeight);
-
-		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), workArea.x);
-		await expect(inside.locator('[data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
-		await expect.poll(() => nativeRail.evaluate(window => window.isVisible())).toBe(false);
-		const insideFooter = inside.locator('.ash-sessions-sidebar-footer');
-		await expect(insideFooter).toBeVisible();
-		expect(await insideFooter.evaluate(element => getComputedStyle(element, '::before').content)).toBe('none');
-		const insideAccountsBox = (await inside.getByRole('button', { name: '账户', exact: true }).boundingBox())!;
-		const insideBox = (await inside.boundingBox())!;
-		expect(insideBox.y + insideBox.height - (insideAccountsBox.y + insideAccountsBox.height)).toBeLessThanOrEqual(10);
-		await owner.evaluate((window, x) => window.setBounds({ ...window.getBounds(), x }), outsideX);
-		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expectCenteredFit();
-		await accounts.click();
-		await page.getByRole('menuitem', { name: '侧边导航坞', exact: true }).click();
-		const positions = page.getByRole('menuitemradio');
-		await expect(positions).toHaveText(['浮动', '侧边', '顶部']);
-		await expect(positions.and(page.locator('[aria-checked="true"]'))).toHaveText('浮动');
-		await testInfo.attach('navigation-dock-menu', { body: await page.screenshot(), contentType: 'image/png' });
-		const closed = rail.waitForEvent('close');
-		await page.getByRole('menuitemradio', { name: '侧边', exact: true }).click();
-		await closed;
-		await expect(inside).toBeHidden();
-		await page.getByRole('button', { name: '显示侧边栏', exact: true }).click();
-		await expect(page.locator('[data-part="sidebar"] [data-action-id="sessions.open.projects"] button')).toHaveAttribute('aria-current', 'page');
-		expect(await railFocus.jsonValue()).toEqual({ focused: false });
-		await railFocus.dispose();
-	});
 });
 
 test('Sessions discards an unavailable saved entry and completes restoration without losing the draft', async ({ application, target, workbench }) => {
@@ -1068,7 +713,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const items = navigation.locator('.ash-sessions-navigation > .ash-action-view-item:not([role="separator"])');
 	const readOrder = () => items.evaluateAll(elements => elements.map(element => (element as HTMLElement).dataset.actionId)
-		.filter(id => id !== 'sessions.activity.more' && id !== 'sessions.open.collaboration'));
+		.filter(id => id !== 'sessions.open.collaboration'));
 	const trace = navigation.getByRole('button', { name: 'Trace', exact: true });
 	await expect(trace).toHaveCount(0);
 	const chat = navigation.getByRole('button', { name: 'New Chat', exact: true });
@@ -1082,9 +727,9 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const [first, ...remaining] = await readOrder();
 	expect(first).toBe('sessions.newSession');
 	const otherActions = remaining.filter(id => id !== 'sessions.open.artifacts');
-	await navigation.locator('[data-action-id="sessions.open.artifacts"]').dragTo(navigation.locator('[data-action-id="sessions.newSession"]'), { targetPosition: { x: 8, y: 2 } });
-	await expect(items.first()).toHaveAttribute('draggable', 'true');
-	await expect.poll(readOrder).toEqual(['sessions.open.artifacts', first, ...otherActions]);
+	await navigation.locator('[data-action-id="sessions.open.artifacts"]').dragTo(navigation.locator('[data-action-id="sessions.search"]'), { targetPosition: { x: 8, y: 2 } });
+	await expect(items.first()).not.toHaveAttribute('draggable', 'true');
+	await expect.poll(readOrder).toEqual([first, 'sessions.open.artifacts', ...otherActions]);
 	await expect.poll(() => chat.getAttribute('aria-current')).toBe(currentBeforeDrag);
 	expect(await chat.evaluate((element, retained) => element === retained, retainedChat)).toBe(true);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
@@ -1113,7 +758,7 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const currentBeforeKeyboardMove = await chat.getAttribute('aria-current');
 	await new Menus(page).select(application, () => page.keyboard.press('Shift+F10'), ['Move later']);
 	await expect(creator).toBeFocused();
-	await expect.poll(readOrder).toEqual([first, 'sessions.open.artifacts', ...otherActions]);
+	await expect.poll(readOrder).toEqual([first, otherActions[0], 'sessions.open.artifacts', ...otherActions.slice(1)]);
 	await expect.poll(() => chat.getAttribute('aria-current')).toBe(currentBeforeKeyboardMove);
 	await page.keyboard.press('Home');
 	await expect(chat).toBeFocused();
@@ -1121,25 +766,15 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await navigation.getByRole('button', { name: 'New Session', exact: true }).focus();
 	const codeAuxiliary = page.locator('[data-part="auxiliarybar"]');
 	const codeAuxiliaryWasVisible = await codeAuxiliary.isVisible();
-	await page.keyboard.press('End');
-	const more = navigation.getByRole('button', { name: 'More', exact: true });
-	await expect(more).toBeFocused();
-	await page.keyboard.press('Enter');
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).press('ArrowRight');
-	await expect(page.getByRole('menuitem', { name: 'Pin Symphony to Sidebar', exact: true })).toBeFocused();
-	await page.keyboard.press('Enter');
-	await expect(page.getByRole('menuitem', { name: 'Unpin Symphony from Sidebar', exact: true })).toBeFocused();
+	const dialog = await customizeSidebar(page);
+	await dialog.getByRole('button', { name: 'Pin Symphony to Sidebar', exact: true }).click();
 	await page.keyboard.press('Escape');
-	await expect(more).toBeFocused();
 	const pinnedSymphony = navigation.getByRole('button', { name: 'Symphony', exact: true });
-	await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.open.symphony"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
-	await pinnedSymphony.press('End');
-	await expect(more).toBeFocused();
+	await expect(navigation.locator('[role="separator"]')).toHaveCount(0);
 	await pinnedSymphony.click();
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await expect(pinnedSymphony).toHaveCount(0);
-	await expect(navigation.locator('[role="separator"] + [data-action-id="sessions.activity.more"]')).toBeVisible();
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(pinnedSymphony).toBeVisible();
 	await expect(page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -1148,15 +783,14 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	await expect.poll(() => codeAuxiliary.isVisible()).toBe(codeAuxiliaryWasVisible);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await editor.waitForEditorContents(text => text === 'Retain the navigation draft');
-	await new Menus(page).select(application, () => chat.click({ button: 'right' }), ['Navigation Dock', 'Top']);
 	await expect(page.locator('.ash-sessions-activity-host.top')).toBeVisible();
 	await expect(navigation.locator('.ash-sessions-navigation[role="toolbar"]')).toHaveAttribute('aria-orientation', 'vertical');
 	const currentBeforeTopDrag = await chat.getAttribute('aria-current');
 	await navigation.locator('[data-action-id="sessions.open.projects"]').dragTo(navigation.locator('[data-action-id="sessions.open.artifacts"]'), { targetPosition: { x: 2, y: 8 } });
-	const topOrder = [first, 'sessions.open.projects', 'sessions.open.artifacts', ...otherActions.filter(id => id !== 'sessions.open.projects'), 'sessions.search'];
+	const topOrder = [first, 'sessions.search', 'sessions.open.projects', 'sessions.open.artifacts', ...otherActions.slice(1).filter(id => id !== 'sessions.open.projects')];
 	await expect.poll(readOrder).toEqual(topOrder);
 	await expect.poll(() => chat.getAttribute('aria-current')).toBe(currentBeforeTopDrag);
-	await chat.focus();
+	await navigation.getByRole('button', { name: 'Search', exact: true }).focus();
 	await page.keyboard.press('ArrowDown');
 	await expect(navigation.getByRole('button', { name: 'Projects', exact: true })).toBeFocused();
 	await page.reload();
@@ -1171,8 +805,6 @@ test('Sessions registered pages coordinate Parts and retain drafts through drag 
 	const offline = { formatVersion: 3, sessionId: 'shell-navigation-offline', historyPrefixes: [], threads: [{ threadId: 'shell-thread', events: [{ eventId: 'shell-event', sequence: 1, recordedAt: 1, event: { type: 'threadCreated', threadId: 'shell-thread', title: 'Shell navigation offline fixture' } }] }] };
 	await viewer.locator('input[type=file]').setInputFiles({ name: 'shell-navigation.trace.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(offline)) });
 	await expect(viewer.getByRole('status')).toContainText('Imported');
-	// Debug Logs hides its unused sidebar, including the Top navigation host.
-	await new Menus(page).select(application, () => page.getByRole('button', { name: 'Accounts', exact: true }).click({ button: 'right' }), ['Navigation Dock', 'Side']);
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 	await expect(viewer).toBeHidden();
 	await expect(page.getByRole('tab', { name: 'Untitled-1', exact: true })).toBeVisible();

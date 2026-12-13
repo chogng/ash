@@ -448,10 +448,7 @@
 
 .ash-sessions-window
 	.ash-menu
-	:is(
-		.ash-button:not(:where(.ash-menu-row-actions .ash-button)),
-		.ash-sessions-navigation-menu-row
-	) {
+	.ash-button:not(:where(.ash-menu-row-actions .ash-button)) {
 	border-radius: var(--ash-cornerRadius-large);
 }
 

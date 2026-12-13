@@ -505,21 +505,21 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
 	const entries = [
-		['sessions.newSession', 'new-session', 'new-session-filled'],
-		['sessions.open.projects', 'projects', 'projects-filled'],
-		['sessions.open.customize', 'briefcase', 'briefcase-filled'],
+		['sessions.newSession', 'add'],
+		['sessions.open.projects', 'projects'],
+		['sessions.open.customize', 'briefcase'],
 	] as const;
 	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 	await artifacts.click();
 	await expect(artifacts).toHaveAttribute('aria-current', 'page');
-	await expect(artifacts.locator('.ash-icon-artifacts-filled')).toBeVisible();
-	for (const [id, outline, filled] of entries) {
+	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
+	for (const [id, outline] of entries) {
 		const entry = navigation.locator(`[data-action-id="${id}"]`).getByRole('button');
 		await expect(entry).toHaveAccessibleName(/\S/u);
 		await expect(entry.locator(`.ash-icon-${outline}`)).toBeVisible();
 		await entry.press('Enter');
 		await expect(entry).toHaveAttribute('aria-current', 'page');
-		const icon = entry.locator(`.ash-icon-${filled}`);
+		const icon = entry.locator(`.ash-icon-${outline}`);
 		await expect(icon).toBeVisible();
 		const font = await icon.evaluate(async element => {
 			const style = getComputedStyle(element, '::before');
@@ -527,7 +527,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 			return faces.map(face => face.family);
 		});
 		expect(font).toEqual(['Ash UI Variable']);
-		await navigation.screenshot({ path: testInfo.outputPath(`${filled}.png`) });
+		await navigation.screenshot({ path: testInfo.outputPath(`${outline}.png`) });
 		await artifacts.click();
 		await expect(entry).not.toHaveAttribute('aria-current', 'page');
 		await expect(entry.locator(`.ash-icon-${outline}`)).toBeVisible();

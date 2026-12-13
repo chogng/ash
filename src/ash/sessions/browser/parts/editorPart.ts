@@ -131,7 +131,7 @@ class ToolPartView extends WorkbenchPartView<DesktopEditorTool> implements ISeri
 
 type ToolBranch = Extract<SerializedGridDescriptor, { type: 'branch'; }>;
 type ToolLeaf = Extract<SerializedGridDescriptor, { type: 'leaf'; }>;
-type EditorAreaContent = 'none' | 'empty' | 'tools';
+type EditorAreaContent = 'none' | 'empty' | 'details' | 'tools';
 
 function toolLeaves(node: SerializedGridDescriptor): ToolLeaf[] {
 	return node.type === 'leaf' ? [node] : node.children.flatMap(toolLeaves);
@@ -332,7 +332,7 @@ export class EditorArea extends Part {
 	private initialToolWeight(): number {
 		const saved = this.firstTool && this.toolStorage.getNumber(`sessions.layout.toolShare.${this.firstTool}`, StorageScope.PROFILE);
 		if (typeof saved === 'number' && saved > 0 && saved < 1) return conversationWeight * saved / (1 - saved);
-		return this.firstTool === 'terminal' || this.firstTool === 'chat' ? 1 : 3;
+		return this.content === 'details' || this.firstTool === 'terminal' || this.firstTool === 'chat' ? 1 : 3;
 	}
 
 	/** Allocate the conversation and the visible tool columns on the same width budget. */

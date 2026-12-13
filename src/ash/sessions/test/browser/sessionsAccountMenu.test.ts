@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { SubmenuAction, type IAction } from '../../../base/common/actions.js';
+import { type IAction } from '../../../base/common/actions.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { Event } from '../../../base/common/event.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
@@ -16,7 +16,6 @@ import { CommandService } from '../../../workbench/services/commands/common/comm
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { SessionsAccountMenu } from '../../contrib/accounts/browser/sessionsAccountMenu.js';
 import { OpenSettingsCommandId } from '../../../workbench/contrib/preferences/common/preferences.js';
-import { SessionsActivityBarLocationContext } from '../../common/contextkeys.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../common/sessionCommands.js';
 import '../../browser/parts/activitybar/activityBarPart.js';
 
@@ -29,11 +28,10 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		const commands = resources.add(services.createInstance(CommandService));
 		services.registerInstance(ICommandService, commands);
 		const contextKeys = resources.add(new ContextKeyService());
-		SessionsActivityBarLocationContext.bindTo(contextKeys).set('auto');
 		services.registerInstance(IContextKeyService, contextKeys);
 		const menus = new MenuService(commands, contextKeys);
 		const invoked: string[] = [];
-		const expectedCommands = [OpenSettingsCommandId, 'workbench.action.manageAccounts', OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID];
+		const expectedCommands = [OpenSettingsCommandId, 'workbench.action.manageAccounts', 'sessions.customizeSidebar', OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID];
 		for (const id of expectedCommands) {
 			resources.add(CommandsRegistry.register(id, () => { invoked.push(id); }));
 		}
@@ -55,13 +53,8 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		const menu = services.createInstance(SessionsAccountMenu);
 		menu.show(anchor);
 		assert.deepEqual(actions.map(action => action.label), locale === 'zh-CN'
-			? ['设置', '账号', '侧边导航坞', '打开 IDE', '快捷键']
-			: ['Settings', 'Account', 'Navigation Dock', 'Open IDE', 'Shortcuts']);
-		const dock = actions[2];
-		assert.ok(dock instanceof SubmenuAction);
-		assert.deepEqual(dock.actions.map(action => [action.label, action.checked]), locale === 'zh-CN'
-			? [['浮动', true], ['侧边', false], ['顶部', false]]
-			: [['Floating', true], ['Side', false], ['Top', false]]);
+			? ['设置', '账号', '自定义侧边栏…', '打开 IDE', '快捷键']
+			: ['Settings', 'Account', 'Customize Sidebar…', 'Open IDE', 'Shortcuts']);
 		assert.ok(actions.every(action => action.enabled));
 		assert.equal(actions.at(-1)?.icon, Lxicon.recordKeys);
 		assert.match(localize('sessions.activity.help', ''), locale === 'zh-CN' ? /保留 Agent 窗口及其中未发送的草稿/u : /keeping the Agents window and its unsent drafts open/u);

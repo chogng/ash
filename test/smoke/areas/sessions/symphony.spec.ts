@@ -1,3 +1,4 @@
+import { openSidebarItem } from '../../../automation/sidebar.js';
 import type { Page } from '@playwright/test';
 import type { BaseWindow, OpenDialogOptions } from 'electron';
 import { QuickAccess } from '../../../automation/quickaccess.js';
@@ -64,8 +65,7 @@ for (const [theme, scheme] of [['ash-dark', 'dark'], ['ash-high-contrast-light',
 		test('keeps the project draft, assignment and actions usable in a narrow window', { tag: ['@electron-app-server'] }, async ({ target, application, workbench }) => {
 			if (!('windows' in application)) throw new Error('Expected Electron');
 			const page = await workbench.openAgentsWindow(target.kind, 'code');
-			await page.locator('[data-action-id="sessions.activity.more"] button').click();
-			await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+			await openSidebarItem(page, 'Symphony');
 			await expect(page.locator('#app')).toHaveAttribute('data-color-scheme', scheme);
 			const form = page.getByRole('form', { name: 'New project' });
 			await expect(form.getByRole('heading', { name: 'Create your first project' })).toBeVisible();
@@ -113,8 +113,7 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 	await mkdir(agents, { recursive: true });
 	await writeFile(join(agents, 'planner.md'), '---\nname: planner\ndescription: Plans project tasks.\n---\nPlan the next step.\n');
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const form = page.getByRole('form', { name: 'New project' });
 	await form.getByRole('textbox', { name: 'Project name' }).fill('Roadmap');
 	await form.getByRole('button', { name: 'Use Symphony settings' }).click();
@@ -150,8 +149,7 @@ test('Symphony creates one pinned project with the selected Bots and no issues',
 
 test('Symphony dispatches an Issue to the selected software development team in one session', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const form = page.getByRole('form', { name: 'New project' });
 	await form.getByRole('textbox', { name: 'Project name' }).fill('Delivery');
 	await form.getByRole('button', { name: 'Use Symphony settings' }).click();
@@ -209,8 +207,7 @@ test.describe('Symphony project menu', () => {
 				};
 			}, folders);
 			const page = await workbench.openAgentsWindow(target.kind, 'code');
-			await page.locator('[data-action-id="sessions.activity.more"] button').click();
-			await page.getByRole('menuitemradio', { name: '交响曲', exact: true }).click();
+			await openSidebarItem(page, '交响曲');
 			const projects = page.getByRole('tree', { name: '项目', exact: true });
 			const heading = projects.getByRole('treeitem', { name: '项目', exact: true });
 			const create = heading.getByRole('button', { name: '新建项目', exact: true });
@@ -345,8 +342,7 @@ test.describe('Symphony project menu', () => {
 
 	test('creates and sorts projects from the sidebar and groups pinned projects above them', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
-		await page.locator('[data-action-id="sessions.activity.more"] button').click();
-		await page.getByRole('menuitemradio', { name: '交响曲', exact: true }).click();
+		await openSidebarItem(page, '交响曲');
 		const projects = page.getByRole('tree', { name: '项目', exact: true });
 		const heading = projects.getByRole('treeitem', { name: '项目', exact: true });
 		const toolbar = heading.getByRole('toolbar', { name: '项目操作' });
@@ -414,8 +410,7 @@ test.describe('Symphony project menu', () => {
 			const codeActionBounds = (await codeToolbar.getByRole('button').last().boundingBox())!;
 			const codeActionInset = codeRowBounds.x + codeRowBounds.width - codeActionBounds.x - codeActionBounds.width;
 			await page.screenshot({ path: testInfo.outputPath('code-project-row-zh-cn.png') });
-			await page.locator('[data-action-id="sessions.activity.more"] button').click();
-			await page.getByRole('menuitemradio', { name: '交响曲', exact: true }).click();
+			await openSidebarItem(page, '交响曲');
 			const projects = page.getByRole('tree', { name: '项目', exact: true });
 			const project = projects.getByRole('treeitem', { name: 'Delivery', exact: true });
 			await expect(project).toHaveCount(0);
@@ -552,8 +547,7 @@ test.describe('Symphony project menu', () => {
 
 test('Symphony display options update the project board and save its shared default', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Delivery');
 	await name.press('Enter');
@@ -668,8 +662,7 @@ test('Symphony display options update the project board and save its shared defa
 test('Symphony uses the built-in workflow and moves a backlog task through review and acceptance', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const openSymphony = async (): Promise<void> => {
-		await page.locator('[data-action-id="sessions.activity.more"] button').click();
-		await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+		await openSidebarItem(page, 'Symphony');
 	};
 	await openSymphony();
 	const board = page.getByRole('region', { name: 'Issue board', exact: true });
@@ -786,8 +779,7 @@ test('Symphony uses the built-in workflow and moves a backlog task through revie
 
 test('Symphony settings apply issue rules before project creation and offer only built-in workflows', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
 	await expect(name).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+,');
@@ -920,8 +912,7 @@ test('Symphony settings apply issue rules before project creation and offer only
 
 test('Symphony keeps feature development behind plan approval', { tag: ['@electron-app-server'] }, async ({ target, workbench, testWorkspace, symphonyModel }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const name = page.getByRole('form', { name: 'New project' }).getByRole('textbox', { name: 'Project name' });
 	await name.fill('Products');
 	await name.press('Enter');
@@ -967,8 +958,7 @@ test('Symphony keeps saved repository labels editable when automatic fetching is
 			projectId, repository, directory: testWorkspace.directory, requiredLabels: ['documentation', '前端', 'needs review'],
 		});
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
-		await page.locator('[data-action-id="sessions.activity.more"] button').click();
-		await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+		await openSidebarItem(page, 'Symphony');
 		await page.getByRole('button', { name: 'Pull issues', exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'Pull issues' });
 		await expect(dialog.getByText(repository, { exact: true })).toBeVisible();
@@ -995,8 +985,7 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 		});
 	} finally { await connection.close(); }
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const projects = page.getByRole('tree', { name: 'Projects', exact: true });
 	const firstProject = projects.getByRole('treeitem', { name: 'first-project', exact: true });
 	const secondProject = projects.getByRole('treeitem', { name: 'second-project', exact: true });
@@ -1139,8 +1128,7 @@ test('Symphony scopes issues to project folders and pulls GitHub issues without 
 test('built-in Symphony concurrently runs tasks, pauses, resumes and preserves cumulative conversation totals', { tag: ['@electron-app-server'] }, async ({ target, application, workbench, testWorkspace, symphonyModel }) => {
 	await writeFile(join(testWorkspace.directory, 'WORKFLOW.md'), 'This file must not control Symphony.');
 	let page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+	await openSidebarItem(page, 'Symphony');
 	const board = () => page.getByRole('region', { name: 'Issue board', exact: true });
 	const slow = () => board().getByRole('button', { name: /Slow task/ });
 	const fast = () => board().getByRole('button', { name: /Fast task/ });
@@ -1216,8 +1204,7 @@ test('Symphony keyboard help and controls use Chinese in the Agents Window', asy
 	await expect(language).toHaveText('简体中文');
 	({ application, workbench } = await restartWorkbench());
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
-	await page.locator('[data-action-id="sessions.activity.more"] button').click();
-	await page.getByRole('menuitemradio', { name: '交响曲', exact: true }).click();
+	await openSidebarItem(page, '交响曲');
 	if (webAppServer) {
 		const monitor = page.locator('.ash-symphony-monitor');
 		await expect(monitor.getByRole('heading', { name: '当前连接无法访问交响曲项目。', exact: true })).toBeVisible();
@@ -1412,8 +1399,7 @@ test('Execution and permissions settings persist defaults, govern ordinary chats
 		await expect(settings).toBeHidden();
 		const input = page.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)').first();
 		await expect(input.getByRole('button', { name: 'Permissions: Auto', exact: true })).toBeVisible();
-		await page.locator('[data-action-id="sessions.activity.more"] button').click();
-		await page.getByRole('menuitemradio', { name: 'Symphony', exact: true }).click();
+		await openSidebarItem(page, 'Symphony');
 		if (webAppServer) {
 			await expect(page.getByRole('heading', { name: 'Symphony projects are unavailable on this connection.', exact: true })).toBeVisible();
 		} else {

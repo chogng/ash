@@ -47,6 +47,7 @@ export class DesktopAuxiliaryBarPart extends AuxiliaryBarPart {
 				const composite = this.services.createInstance(PaneComposite, this.domNode, {
 					viewContainer: container, model: this.descriptors.getViewContainerModel(container.id),
 					...this.getPaneCompositeOptions(),
+					...(container.mergeViewWithContainerWhenSingleView === false ? { paneHeaders: 'visible' as const } : {}),
 				});
 				this.addComposite(composite);
 				for (const pane of composite.panes) {

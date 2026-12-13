@@ -12,7 +12,6 @@ interface ICustomViewOptions {
 	/** Navigation shown in the window sidebar while this page is active. */
 	readonly sidebarContainerId?: string;
 	/** Temporarily hides the window-edge or sidebar-side Activity Bar. */
-	readonly hideActivityBarRail?: true;
 	/** Temporarily hides the window mode control. */
 	readonly hideWindowModeControl?: true;
 	/** Returning to the covered visit reveals it without replaying its open operation. */

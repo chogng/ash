@@ -6,7 +6,6 @@ import { localize } from '../../nls.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
 import { observableConfigValue } from '../../platform/observable/common/platformObservableUtils.js';
 import { Registry } from '../../platform/registry/common/platform.js';
-import { ActivityBarPosition } from '../../workbench/common/configuration.js';
 
 export type SessionsBackgroundColor = 'warm' | 'cool';
 const detailsPositions = ['top', 'bottom', 'left', 'right', 'floating'] as const;
@@ -47,16 +46,6 @@ export function parseGitInstructions(value: unknown): string {
 }
 
 export const SESSIONS_GENERAL_SETTINGS_TAG = 'sessionsGeneral';
-
-export type SessionsActivityBarLocation = 'auto' | ActivityBarPosition.DEFAULT | ActivityBarPosition.TOP;
-
-export function getSessionsActivityBarLocationOptions(): readonly { value: SessionsActivityBarLocation; label: string; }[] {
-	return [
-		{ value: 'auto', get label() { return localize('sessions.activityBar.location.auto', 'Floating'); } },
-		{ value: ActivityBarPosition.DEFAULT, get label() { return localize('sessions.activityBar.location.sidebar', 'Side'); } },
-		{ value: ActivityBarPosition.TOP, get label() { return localize('workbench.activityBarPositionTop', 'Top'); } },
-	];
-}
 
 /** Appearance preferences owned by the dedicated Sessions window. */
 export const SessionsConfiguration = Object.freeze({
@@ -211,25 +200,6 @@ export const SessionsConfiguration = Object.freeze({
 					{ value: 'cool', label: localize('sessions.backgroundColor.cool', 'Cool') },
 				] as const;
 			},
-		},
-	}),
-	activityBarLocation: configurationRegistry.registerConfiguration<SessionsActivityBarLocation>({
-		key: 'sessions.activityBar.location',
-		defaultValue: 'auto',
-		schema: { type: 'string', enum: getSessionsActivityBarLocationOptions().map(option => option.value) },
-		parse(value: unknown): SessionsActivityBarLocation {
-			if (value === 'auto' || value === ActivityBarPosition.DEFAULT || value === ActivityBarPosition.TOP) return value;
-			// Map retired positions at the settings boundary so layout only receives supported modes.
-			if (value === 'left' || value === 'right') return ActivityBarPosition.DEFAULT;
-			if (value === 'windowEdge' || value === ActivityBarPosition.HIDDEN) return 'auto';
-			throw new TypeError(`Unknown Sessions Activity Bar location: ${String(value)}`);
-		},
-		setting: {
-			included: false,
-			valueType: 'select',
-			get title() { return localize('sessions.activityBar.location.title', 'Navigation Dock'); },
-			get description() { return localize('sessions.activityBar.location.description', 'Floating places the navigation dock outside the window when space allows and along the inside left edge otherwise.'); },
-			get options() { return getSessionsActivityBarLocationOptions(); },
 		},
 	}),
 	storageCleanupSuggestion: configurationRegistry.registerConfiguration<boolean>({

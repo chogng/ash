@@ -216,7 +216,7 @@ import '../../workbench/services/textresourceProperties/common/textResourcePrope
 import { NativeChatPaneFactory } from '../contrib/chat/browser/nativeChatPaneFactory.js';
 import { ISessionsConversationService } from '../services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
-import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, SessionsActivityBarLocationContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
 import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
 import { readNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -360,7 +360,6 @@ import { AppServerTeamsProvider } from '../contrib/providers/agentHost/browser/a
 import { TeamsManagementService } from '../services/teams/browser/teamsManagementService.js';
 import { ITeamsManagementService } from '../../workbench/services/teams/common/teamsManagement.js';
 import { SessionsAccountMenu } from '../contrib/accounts/browser/sessionsAccountMenu.js';
-import '../../workbench/browser/parts/activitybar/media/activityBarRail.css';
 import { ISessionsPreferences, SessionsPreferences } from '../contrib/preferences/browser/sessionsPreferences.js';
 import { registerWorktreeStorageSuggestion } from '../contrib/sessions/browser/worktreeStorageSuggestion.js';
 import { WorktreeCleanupAction } from '../contrib/sessions/browser/worktreeCleanupAction.js';
@@ -368,8 +367,7 @@ import { IProfileStorageService } from '../../platform/storage/common/profileSto
 import type { SessionsProfile } from '../common/sessionsProfile.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../common/windowNavigation.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID } from '../common/sessionCommands.js';
-import { SessionsConfiguration, type SessionsActivityBarLocation, type SessionsBackgroundColor } from '../common/configuration.js';
-import { ActivityBarPosition } from '../../workbench/common/configuration.js';
+import { SessionsConfiguration, type SessionsBackgroundColor } from '../common/configuration.js';
 import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -393,7 +391,7 @@ import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snipp
 import { ITerminalProfileService } from '../../workbench/contrib/terminal/common/terminal.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { disposableWindowTimeout } from '../../base/browser/scheduler.js';
-import { ActivityBar, ActivityBarPart, type IExternalActivityBarHost } from './parts/activitybar/activityBarPart.js';
+import { ActivityBar } from './parts/activitybar/activityBarPart.js';
 import { SessionActivityBar } from './parts/sessionActivityBar.js';
 import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompositePart.js';
 import { PaneCompositePartService } from '../../workbench/browser/parts/paneCompositePartService.js';
@@ -431,7 +429,6 @@ export interface IWorkbenchOptions {
 	readonly nativeHostApi?: INativeHostApi;
 	readonly openArtifactLinkInHost?: (resource: URI) => Promise<boolean>;
 	readonly createAuxiliaryWindowService?: (opener: Window, root: HTMLElement, services: IInstantiationService) => IAuxiliaryWindowService;
-	readonly createExternalActivityBarHost?: (root: HTMLElement) => IExternalActivityBarHost;
 	readonly keyboardLayoutProvider?: IKeyboardLayoutProvider;
 	readonly userKeyboardLayoutApi?: IUserKeyboardLayoutApi;
 	readonly returnToWorkbench: () => void;
@@ -519,8 +516,8 @@ export abstract class Workbench extends Disposable {
 			? commandService.executeCommand('sessions.open.code', 'conversation')
 			: services.get(IAgentWindowService).open('chat');
 		this.openLinkedArtifact = resource => commandService.executeCommand<boolean>(openLinkedArtifactCommand, resource);
-		const activitybar = this._register(services.createInstance(ActivityBarPart, this.domNode));
-		const setActivityBarLocation = this.createActivityBar(services, sidebar, activitybar, accountMenu, !!options.api.agentHosts, options.createExternalActivityBarHost);
+
+		this.createActivityBar(services, sidebar, accountMenu, !!options.api.agentHosts);
 
 		this.sessionsPart = this.createSessionsPart(services);
 		this.registerConversationNavigation(services, providerId);
@@ -528,9 +525,9 @@ export abstract class Workbench extends Disposable {
 		const browsers = this.registerEditorServices(services, options, editor, preferences, ownerWindow);
 		const { auxiliarybar, customViewPart } = this.createViewParts(services, options, sidebar, serviceContributionReady);
 
-		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, activitybar, auxiliarybar, customview: customViewPart });
+		this.createWorkbenchLayout(services, editor, { titlebar, sidebar, auxiliarybar, customview: customViewPart });
 		if (browsers) this.registerBrowserTool(services, editor, browsers);
-		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart, setActivityBarLocation);
+		this.registerWorkbenchListeners(services, editor, titlebar, customViewPart);
 
 		const { contributions, terminalContribution } = this.startContributions(services, options, editor);
 		this.layoutService.layout();
@@ -1263,83 +1260,24 @@ export abstract class Workbench extends Disposable {
 	private createActivityBar(
 		services: InstantiationService,
 		sidebar: SidebarPart,
-		windowEdge: ActivityBarPart,
 		accountMenu: SessionsAccountMenu,
 		hasAgentHosts: boolean,
-		createExternalHost: IWorkbenchOptions['createExternalActivityBarHost'],
-	): (location: SessionsActivityBarLocation, hideRail: boolean | undefined) => void {
+	): void {
 		const configurationService = this.configurationService;
 		const contextKeys = services.get(IContextKeyService);
 		const accessibleViewService = services.get(IAccessibleViewService);
-		const activitybar = this._register(services.createInstance(ActivityBar, sidebar.domNode));
-		// The external rail's empty space sits outside the compact navigation content.
-		this._register(addDisposableListener(windowEdge.host, 'contextmenu', event => {
-			if (event.target === windowEdge.host) activitybar.showContextMenu(event);
-		}));
+		const activitybar = this._register(services.createInstance(ActivityBar, sidebar.topActivityBarHost));
 		this._register(accountMenu.registerActionViewItem(services.get(IActionViewItemService), event => activitybar.showContextMenu(event)));
-		const locationContext = SessionsActivityBarLocationContext.bindTo(contextKeys);
-		const activityBarVisible = contextKeys.createKey<boolean>('sessions.activityBarVisible', true);
+		this._register(CommandsRegistry.register('sessions.customizeSidebar', () => activitybar.customize(this.domNode)));
 		const layout = this.layoutService;
-		const externalHost = this._register(new MutableDisposable<IDisposable & { host: IExternalActivityBarHost; }>());
-		const keyboardPicker = this._register(new MutableDisposable<DisposableStore>());
-		let externalContainer: HTMLElement | undefined;
-		let currentLocation: SessionsActivityBarLocation | undefined;
-		let visible = true;
-		const setHost = (container: HTMLElement | undefined, atWindowEdge: boolean): void => {
-			externalContainer = container;
-			const insideWindow = visible && atWindowEdge && !container;
-			if (insideWindow) layout.showPart('window-edge-activitybar');
-			windowEdge.moveHost(container);
-			layout.setExternalActivityBarWindow(container?.ownerDocument.defaultView ?? undefined);
-			if (!insideWindow) layout.hidePart('window-edge-activitybar');
-		};
-		const setActivityBarLocation = (location: SessionsActivityBarLocation, hideRail: boolean | undefined): void => {
-			const atWindowEdge = location === 'auto';
-			const show = !hideRail || !(atWindowEdge || location === ActivityBarPosition.DEFAULT);
-			if (currentLocation === location && visible === show) return;
-			currentLocation = location;
-			visible = show;
-			activityBarVisible.set(show);
-			setHost(atWindowEdge && externalHost.value ? externalContainer : undefined, atWindowEdge);
-			if (!atWindowEdge) externalHost.clear();
-			this.domNode.toggleAttribute('data-window-edge-activitybar', atWindowEdge && show);
-			windowEdge.host.inert = !show;
-			const host = sidebar.setNavigationLocation(location, windowEdge.host, show);
-			activitybar.setLocation(location, host);
-			locationContext.set(location);
-			if (atWindowEdge && createExternalHost && !externalHost.value) {
-				const host = createExternalHost(this.domNode);
-				const listener = host.onDidChangeHost(container => layout.updateParts(() => setHost(container, true)));
-				externalHost.value = Object.assign(toDisposable(() => { listener.dispose(); host.dispose(); }), { host });
-			}
-			externalHost.value?.host.setVisible(show);
-		};
 		const focusActivityBar = 'sessions.action.activityBar.focus';
 		this._register(activitybar.registerRestoreOrderCommand());
 		this._register(CommandsRegistry.register(focusActivityBar, () => {
-			if (!visible) return;
-			if (externalContainer) {
-				// Native focus stays in the main window. Run the same navigation actions through a keyboard picker.
-				const lifetime = keyboardPicker.value = new DisposableStore();
-				const picker = lifetime.add(services.get(IQuickInputService).createQuickPick<{ label: string; run: () => Promise<void>; }>());
-				picker.title = localize('sessions.activityBar.windowTitle', 'Activity Bar');
-				picker.items = activitybar.getNavigationActions().map(action => ({ label: action.label, run: async () => { await action.run(); } }));
-				lifetime.add(picker.onDidAccept(() => {
-					const selected = picker.selectedItems[0];
-					if (!selected) return;
-					picker.hide();
-					void selected.run().catch(onUnexpectedError);
-				}));
-				lifetime.add(picker.onDidHide(() => { if (keyboardPicker.value === lifetime) keyboardPicker.clear(); }));
-				picker.show();
-				return;
-			}
 			if (sidebar.domNode.contains(activitybar.domNode) && !layout.isPartVisible('sidebar')) layout.showPart('sidebar');
 			activitybar.focus();
 		}));
 		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: focusActivityBar, get title() { return localize('sessions.activity.focus', 'Focus Activity Bar'); } },
-			when: ContextKeyExpr.has('sessions.activityBarVisible'),
 		}));
 		const activityBarContext = this._register(contextKeys.createScoped(activitybar.domNode));
 		activityBarContext.createKey('sessionsActivityBarFocused', true);
@@ -1353,7 +1291,7 @@ export abstract class Workbench extends Disposable {
 				return new AccessibleContentProvider(
 					AccessibleViewProviderId.SessionsActivityBar,
 					{ type: AccessibleViewType.Help },
-					() => localize('sessions.activity.sidebarHelp', 'In Side, navigation icons sit to the left of the sidebar views. Use Focus Activity Bar in the Command Palette to reach navigation. When the Activity Bar is outside, this opens a keyboard picker in the main window. In Chat, use Create project beside the Projects list heading. Open Scheduled to manage Chat tasks and their run history. Floating places Inbox and Accounts below navigation and keeps focus in the main window. If there is no room outside, the dock sits along the inside left edge. Floating keeps navigation visible when the sidebar is collapsed. In Side, Inbox and Accounts are at the bottom of the Activity Bar. In Top, navigation labels appear beside the icons and Inbox and Accounts stay in the sidebar footer. Use the title bar sidebar toggle to collapse or expand the sidebar and its controls. New Chat in Chat and New Session in Code open a draft and focus the message input. New Chat stays selected while viewing a chat or editing a draft. The sidebar shows Pinned, Projects and recent chats or sessions. Enter or Space toggles a group, Left Arrow collapses it and Right Arrow expands it. Code subgroups use folder icons and their chat rows have leading icons. Use Up and Down Arrow, Home and End to move through visible rows. Right-click a chat or press Shift+F10 to pin or unpin it. Fork Chat is available in the Command Palette. Input tips appear above the message input.') + ' ' + localize('sessions.list.menuHelp', 'Use Tab to reach the change icon button on a saved chat. Hover or focus a chat to reveal More actions, or press Shift+F10. The menu offers pin, rename, archive, project and group actions, delete and open in new window. In the Copy submenu, copy a deep link, the chat as Markdown, or its working directory when available. Rename selects the current name for editing in the row. Press Enter to confirm or Escape to cancel. Saved chats can be moved to a project or removed from their current project. Dragging a pinned chat to Recents unpins it and keeps its memberships. Organizing a chat preserves its draft and does not send a message. A separate Agent chat window keeps the same chat and draft. Return to main window or close it to bring the chat back; Keep window on top pins the desktop window above others.') + ' ' + localize('sessions.list.automationFilterHelp', 'Open More Chat Actions in Chat or More Sessions Actions in Code to find Group By, Sort By, and Show. The menu reads the current choices alongside their labels. Use Right Arrow to enter a submenu and Left Arrow to return. Sort By offers a sort field and direction. Show controls comparison groups and the chats or sessions created by tasks. Scheduled and Routines keep their run history when these items are hidden.') + ' ' + localize('sessions.list.groupAppearanceHelp', 'Focus a group title and press Shift+F10 to change its icon or color. Select Default in the picker to reset it. Choose Pin to move it to Pinned or Unpin to return it to Projects. On a project row, press Tab to reach More project actions. The button and the context menu offer Edit in Code and Project settings in Chat. Use the project form to change the name. Archive and Delete are available when supported. Archive asks for confirmation and archives the project and its active chats. Deleting a project also requires confirmation.') + ' ' + localize('sessions.list.workspaceProjectHelp', 'In the Chat or Code sidebar, focus a project row and press Tab past More project actions to reach New chat in this project or New session in this project. Press Enter to open the draft and focus the message input. Use Tab to reach Create project beside the Projects heading. Use Add folder to choose source folders. If you leave the project name blank, it uses the first source folder’s name. Use Change project appearance next to the name to choose an icon and color. Escape closes the picker and returns focus to its button. Right-click a folder group in Recents or press Shift+F10 to copy its path. Use the Command Palette to run Link Unassigned Code Sessions to Folder Projects and review the sessions to link.') + ' ' + localize('sessions.search.navigationHelp', 'Use Search in the top navigation or Global Search in the title bar. With focus in the sidebar, press Control+F or Command+F to open Search. Search by name, draft, or linked pull request number. Use arrow keys to choose a result and Enter to open it. Escape closes Search and restores focus. In Code, open a draft and use More Sessions Actions in the title bar to manage it.') + ' ' + localize({ bundle: 'ash', key: 'windowMode.help' }, 'The title bar workspace mode control switches between Chat / Agents and Code in this window, retaining the current session and draft. The sidebar and Activity Bar actions follow the selected mode. The workspace mode control is hidden when the sidebar is collapsed. New Chat in Chat and New Session in Code open a draft in the selected mode. On pages with the mode control, select the current mode again to return to its chat or session. Use arrow keys, Home and End to focus a mode, then Enter or Space to switch pages. In narrow title bars, Back and Forward are available in the Go menu.') + ' ' + localize('sessions.activity.help', 'Sessions Activity Bar\nUse Tab and Shift+Tab to enter navigation and Accounts. Use arrow keys, Home and End to move between actions. Press Enter or Space to open the focused action. Drag icons within their group to reorder them, or choose Move earlier and Move later with the Context Menu key or Shift+F10. Navigation order is saved across restarts and Activity Bar positions. Choose Restore Default Navigation Order in the Command Palette or in the More button’s context menu. This resets the shared order for Chat and Code. Open Accounts and use Right Arrow on Navigation Dock to choose Floating, Side, or Top. The current position is checked. The chat sidebar groups chats by project, workspace or connected Agent host. In a new Code chat, use the Run on menu to choose its host before sending. Use arrow keys and Enter to choose, or Escape to close the menu. Each draft keeps its chosen host when switching chats. Code custom group headings organize tasks; use Tab to reach a task and Enter to open it. Application tools can create, rename and remove groups without deleting tasks. Chats retain their history, unsent text and attachments when you switch pages. Each session restores its editor tabs. Toggle details, Hide editor and Show editor change the side panel. Use the side panel button at the right edge of the title bar to show or hide the current mode’s panel while keeping its tabs open. Chat and Code remember their panel visibility separately. Files opens the file tree in its editor group. Closing the last tab closes the side panel. Use arrow keys on separators to resize. Collab opens the channel preview and Calls in the sidebar. In Settings, choose Assistant and then Agents to manage roles and teams. Use Left and Right to move between its tabs, then Enter or Space to open a view. Projects and Artifacts are product pages selected from the Activity Bar. Projects retains its selected project. Materials are organized inside each project. Artifacts opens seven workspaces. Artifacts home returns to the mode list. Each workspace retains its document, selection and viewport. Code retains its own file and comparison tabs when you leave the page. Accounts opens Settings, Account, Navigation Dock, Open IDE and Shortcuts. On Desktop, Open IDE opens or focuses the IDE while keeping the Agents window and its unsent drafts open. Use arrow keys to move through the menu, Enter to choose an action and Escape to close it and return focus to Accounts.') + ' ' + localize('sessions.browser.tabsHelp', 'On Desktop, open a link in Chat to view it in a browser tab beside the chat. To open a blank browser tab, show the side panel and choose Browser from Add Tab.') + ' ' + localize('sessions.layout.partHelp', 'In Code, use Add Tab in the editor header to open Files, open Changes, or create a terminal tab in the current group. Press Enter to open the menu, use the arrow keys to choose an action, and press Escape to return to the button. In Chat and Code, when the side panel is open, use Maximize Side Panel at the right edge of the window title bar to hide the chat. Use Restore Side Panel Size in the same place to bring it back. When several tools are open, use Hide tool in a tool header to hide that tool and retain its tabs. Closing a tab leaves other tools open. Open Sources in a project to browse and open its files. Artifact page controls close the whole editor area and return focus to the chat.') + ' ' + localize('sessions.update.help', 'After an update finishes downloading, Restart to Update appears at the bottom of the sidebar. Tab to the button and press Enter or Space to install the update and restart.') + ' ' + localize('sessions.activity.moreHelp', 'Open More for Collab in Chat, or Routines and Symphony in Code when available. Use Up or Down Arrow to browse, Enter to open an item, or Escape to return to More. Press Right Arrow and Enter to pin or unpin a focused item. Pinned items appear before More and remain available in its menu. You can also unpin an item from its Activity Bar context menu.') + ' ' + localize('customize.activityHelp', 'Customize opens a sidebar with Discover, installed plugins and skills, and Connections. Select an item to open it in the main area.') + ' ' + localize('automations.activityHelp', 'Routines opens Code plans and run history. Create or edit a plan, run it now, pause future runs, or open a result in its session.') + ' ' + localize('symphony.activityHelp', 'Symphony shows issues, Agent execution and linked pull requests on a task board.') + ' ' + localize('pinnedCanvas.activityHelp', 'Use Add Canvas to Sidebar from a Canvas tab menu or the Command Palette to keep a registered Canvas in navigation. Choose its sidebar item to open the full page without switching chats. Selecting an unavailable Canvas tries to reopen its saved instance. Its page header and sidebar context menu offer Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps its page in the chat. Up to five Canvases can be pinned.') + ' ' + localize('agentTrace.activityHelp', 'View Execution Trace opens saved execution from the session menu or Command Palette.') + (hasAgentHosts ? ' ' + localize({ bundle: 'ash.workbench', key: 'agentHosts.help' }, 'Use Agents: Manage Connected Hosts in the Command Palette to open Connections in Settings. Press Tab to reach the connection actions and Escape to return to the app.') : ''),
+					() => localize('sessions.activity.sidebarHelp', 'Use Focus Activity Bar in the Command Palette to reach sidebar navigation. New Chat and New Session open a draft. Use Accounts, Customize Sidebar to choose items for Chat and Code. Drag an item or press Alt+Up or Alt+Down to move it. Use Tab to reach its pin button. Escape closes the dialog.') + ' ' + localize('sessions.list.menuHelp', 'Use Tab to reach the change icon button on a saved chat. Hover or focus a chat to reveal More actions, or press Shift+F10. The menu offers pin, rename, archive, project and group actions, delete and open in new window. In the Copy submenu, copy a deep link, the chat as Markdown, or its working directory when available. Rename selects the current name for editing in the row. Press Enter to confirm or Escape to cancel. Saved chats can be moved to a project or removed from their current project. Dragging a pinned chat to Recents unpins it and keeps its memberships. Organizing a chat preserves its draft and does not send a message. A separate Agent chat window keeps the same chat and draft. Return to main window or close it to bring the chat back; Keep window on top pins the desktop window above others.') + ' ' + localize('sessions.list.automationFilterHelp', 'Open More Chat Actions in Chat or More Sessions Actions in Code to find Group By, Sort By, and Show. The menu reads the current choices alongside their labels. Use Right Arrow to enter a submenu and Left Arrow to return. Sort By offers a sort field and direction. Show controls comparison groups and the chats or sessions created by tasks. Scheduled and Routines keep their run history when these items are hidden.') + ' ' + localize('sessions.list.groupAppearanceHelp', 'Focus a group title and press Shift+F10 to change its icon or color. Select Default in the picker to reset it. Choose Pin to move it to Pinned or Unpin to return it to Projects. On a project row, press Tab to reach More project actions. The button and the context menu offer Edit in Code and Project settings in Chat. Use the project form to change the name. Archive and Delete are available when supported. Archive asks for confirmation and archives the project and its active chats. Deleting a project also requires confirmation.') + ' ' + localize('sessions.list.workspaceProjectHelp', 'In the Chat or Code sidebar, focus a project row and press Tab past More project actions to reach New chat in this project or New session in this project. Press Enter to open the draft and focus the message input. Use Tab to reach Create project beside the Projects heading. Use Add folder to choose source folders. If you leave the project name blank, it uses the first source folder’s name. Use Change project appearance next to the name to choose an icon and color. Escape closes the picker and returns focus to its button. Right-click a folder group in Recents or press Shift+F10 to copy its path. Use the Command Palette to run Link Unassigned Code Sessions to Folder Projects and review the sessions to link.') + ' ' + localize('sessions.search.navigationHelp', 'Use Search in the top navigation or Global Search in the title bar. With focus in the sidebar, press Control+F or Command+F to open Search. Search by name, draft, or linked pull request number. Use arrow keys to choose a result and Enter to open it. Escape closes Search and restores focus. In Code, open a draft and use More Sessions Actions in the title bar to manage it.') + ' ' + localize({ bundle: 'ash', key: 'windowMode.help' }, 'The title bar workspace mode control switches between Chat / Agents and Code in this window, retaining the current session and draft. The sidebar and Activity Bar actions follow the selected mode. The workspace mode control is hidden when the sidebar is collapsed. New Chat in Chat and New Session in Code open a draft in the selected mode. On pages with the mode control, select the current mode again to return to its chat or session. Use arrow keys, Home and End to focus a mode, then Enter or Space to switch pages. In narrow title bars, Back and Forward are available in the Go menu.') + ' ' + localize('sessions.activity.help', 'Sessions Activity Bar\nUse Tab and Shift+Tab to enter navigation and Accounts. Use arrow keys, Home and End to move between actions. Press Enter or Space to open the focused action. Drag items to reorder them, or use Move earlier and Move later in the context menu. Navigation order and pins are saved separately for Chat and Code. Restore Default Layout applies only to the selected mode. The chat sidebar groups chats by project, workspace or connected Agent host. In a new Code chat, use the Run on menu to choose its host before sending. Use arrow keys and Enter to choose, or Escape to close the menu. Each draft keeps its chosen host when switching chats. Code custom group headings organize tasks; use Tab to reach a task and Enter to open it. Application tools can create, rename and remove groups without deleting tasks. Chats retain their history, unsent text and attachments when you switch pages. Each session restores its editor tabs. Toggle details, Hide editor and Show editor change the side panel. Use the side panel button at the right edge of the title bar to show or hide the current mode’s panel while keeping its tabs open. Chat and Code remember their panel visibility separately. Files opens the file tree in its editor group. Closing the last tab closes the side panel. Use arrow keys on separators to resize. Collab opens channels and calls on the right in Code. In Settings, choose Assistant and then Agents to manage roles and teams. Use Left and Right to move between its tabs, then Enter or Space to open a view. Projects and Artifacts are product pages selected from the Activity Bar. Projects retains its selected project. Materials are organized inside each project. Artifacts opens seven workspaces. Artifacts home returns to the mode list. Each workspace retains its document, selection and viewport. Code retains its own file and comparison tabs when you leave the page. Accounts opens Settings, Account, Customize Sidebar, Open IDE and Shortcuts. On Desktop, Open IDE opens or focuses the IDE while keeping the Agents window and its unsent drafts open. Use arrow keys to move through the menu, Enter to choose an action and Escape to close it and return focus to Accounts.') + ' ' + localize('sessions.browser.tabsHelp', 'On Desktop, open a link in Chat to view it in a browser tab beside the chat. To open a blank browser tab, show the side panel and choose Browser from Add Tab.') + ' ' + localize('sessions.layout.partHelp', 'In Code, use Add Tab in the editor header to open Files, open Changes, or create a terminal tab in the current group. Press Enter to open the menu, use the arrow keys to choose an action, and press Escape to return to the button. In Chat and Code, when the side panel is open, use Maximize Side Panel at the right edge of the window title bar to hide the chat. Use Restore Side Panel Size in the same place to bring it back. When several tools are open, use Hide tool in a tool header to hide that tool and retain its tabs. Closing a tab leaves other tools open. Open Sources in a project to browse and open its files. Artifact page controls close the whole editor area and return focus to the chat.') + ' ' + localize('sessions.update.help', 'After an update finishes downloading, Restart to Update appears at the bottom of the sidebar. Tab to the button and press Enter or Space to install the update and restart.') + ' ' + localize('customize.activityHelp', 'Customize opens a sidebar with Discover, installed plugins and skills, and Connections. Select an item to open it in the main area.') + ' ' + localize('automations.activityHelp', 'Routines opens Code plans and run history. Create or edit a plan, run it now, pause future runs, or open a result in its session.') + ' ' + localize('symphony.activityHelp', 'Symphony shows issues, Agent execution and linked pull requests on a task board.') + ' ' + localize('pinnedCanvas.activityHelp', 'Use Add Canvas to Sidebar from a Canvas tab menu or the Command Palette to keep a registered Canvas in navigation. Choose its sidebar item to open the full page without switching chats. Selecting an unavailable Canvas tries to reopen its saved instance. Its page header and sidebar context menu offer Go to Chat, Reconnect Canvas, Remove from Sidebar and Close Canvas. Removing a pin keeps its page in the chat. Up to five Canvases can be pinned.') + ' ' + localize('agentTrace.activityHelp', 'View Execution Trace opens saved execution from the session menu or Command Palette.') + (hasAgentHosts ? ' ' + localize({ bundle: 'ash.workbench', key: 'agentHosts.help' }, 'Use Agents: Manage Connected Hosts in the Command Palette to open Connections in Settings. Press Tab to reach the connection actions and Escape to return to the app.') : ''),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsActivityBar,
 				);
@@ -1364,7 +1302,6 @@ export abstract class Workbench extends Disposable {
 			if (event.affectsConfiguration(AccessibilityVerbositySettingId.SessionsActivityBar)) updateActivityBarHelpHint();
 		}));
 		updateActivityBarHelpHint();
-		return setActivityBarLocation;
 	}
 
 	private createSessionsPart(services: InstantiationService): SessionsPart<SessionsGridContent> {
@@ -1684,13 +1621,12 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, activitybar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; activitybar: ActivityBarPart; auxiliarybar: Part; customview: Part; },
+		{ titlebar, sidebar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; auxiliarybar: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
 		const parts = new Map<SessionsPartId, Part>([
 			['titlebar', titlebar],
-			['window-edge-activitybar', activitybar],
 			['sidebar', sidebar],
 			['sessions', this.sessionsPart],
 			['editor', editor.area],
@@ -1782,14 +1718,11 @@ export abstract class Workbench extends Disposable {
 		editor: EditorParts,
 		titlebar: TitlebarPart,
 		customViewPart: CustomViewGridPart,
-		setActivityBarLocation: (location: SessionsActivityBarLocation, hideRail: boolean | undefined) => void,
 	): void {
 		const layout = this.layoutService;
-		const configurationService = this.configurationService;
 		const textModels = services.get(IFileTextModelService);
 		const workingCopies = services.get(IWorkingCopyService);
 		const customViews = services.get(ICustomViewService);
-		const getActivityBarLocation = () => configurationService.getValue<SessionsActivityBarLocation>(SessionsConfiguration.activityBarLocation);
 		// Capture focus before the layout observer covers any of the existing Parts.
 		services.get(IAgentWindowService);
 		this._register(autorun(reader => {
@@ -1799,7 +1732,6 @@ export abstract class Workbench extends Disposable {
 			layout.updateParts(() => {
 				layout.setCustomViewVisible(!!opening, descriptor?.editorInput ? 'editor' : 'customView');
 				titlebar.setWindowModeControlHidden(descriptor?.hideWindowModeControl === true);
-				setActivityBarLocation(getActivityBarLocation(), descriptor?.hideActivityBarRail);
 			});
 			if (opening?.source === 'explicit' && !opening.preserveFocus) customViewPart.focusActiveView();
 		}));
@@ -1813,11 +1745,7 @@ export abstract class Workbench extends Disposable {
 				copy.backupKind === 'text' && reviews.some(entry => entry.hasPendingSave && entry.resources.some(resource => identity.isEqual(resource, copy.resource))));
 			if (!recoverable) event.veto(editor.confirmCloseAllEditors().then(confirmed => !confirmed), 'Sessions unsaved files');
 		}));
-		this._register(configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(SessionsConfiguration.activityBarLocation)) {
-				layout.updateParts(() => setActivityBarLocation(getActivityBarLocation(), customViews.activeCustomView.get()?.hideActivityBarRail));
-			}
-		}));
+
 	}
 
 	private startContributions(
@@ -1989,7 +1917,6 @@ function sameWorkspace(first: SessionWorkspaceSelection, second: SessionWorkspac
 
 export interface IAgentWorkbenchLayoutService extends ILayoutService {
 	getSideBarPosition(): Position;
-	setExternalActivityBarWindow(window: Window | undefined): void;
 	createWorkbenchLayout(parts: ReadonlyMap<SessionsPartId, Part>, editorParts?: EditorParts): void;
 	layout(dimension?: IDimension): void;
 	readonly onDidChangePartVisibility: Event<SessionsPartVisibilityChangeEvent>;
