@@ -480,6 +480,10 @@
 	cursor: pointer;
 }
 
+.plugin-tool-row .ash-segmented-control-icon {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+}
+
 .plugin-tool-row + .plugin-tool-row {
 	border-top: var(--ash-strokeThickness) solid
 		var(--ash-sessions-page-separator);

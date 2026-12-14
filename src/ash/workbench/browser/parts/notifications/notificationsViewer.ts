@@ -6,7 +6,7 @@ import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/acti
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { appendIcon, getRegisteredIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { parseLinkedText } from '../../../../base/common/linkedText.js';
 import { Separator, type IAction, type IActionRunner } from '../../../../base/common/actions.js';
@@ -59,14 +59,17 @@ export class NotificationTemplateRenderer extends Disposable {
 		severity.setAttribute('role', 'img');
 		const toast = presentation === 'toast';
 		const infoIcon = toast ? Lxicon.infoFilled : Lxicon.info;
+		const successIcon = item.success && getRegisteredIcon(Lxicon.passFilled.id, container.ownerDocument)
+			? (toast ? Lxicon.passFilled : Lxicon.pass)
+			: undefined;
 		const severityIcons = {
 			[Severity.Ignore]: infoIcon,
-			[Severity.Info]: infoIcon,
+			[Severity.Info]: successIcon ?? infoIcon,
 			[Severity.Warning]: toast ? Lxicon.warningFilled : Lxicon.warning,
 			[Severity.Error]: toast ? Lxicon.errorFilled : Lxicon.error,
 		};
 		const severityLabels: Partial<Record<Severity, string>> = {
-			[Severity.Info]: localize('notifications.info', 'Information'),
+			[Severity.Info]: successIcon ? localize('notifications.success', 'Success') : localize('notifications.info', 'Information'),
 			[Severity.Warning]: localize('notifications.warning', 'Warning'),
 			[Severity.Error]: localize('notifications.error', 'Error'),
 		};
@@ -172,6 +175,7 @@ export class NotificationTemplateRenderer extends Disposable {
 			if (presentation === 'toast') this.domNode.className = `ash-notification ash-notification-${severityName}`;
 			this.domNode.classList.toggle('expanded', current.expanded);
 			severity.className = `ash-notification-severity ash-notification-severity-${severityName}`;
+			severity.classList.toggle('ash-notification-severity-success', !!successIcon && current.severity === Severity.Info);
 			severity.setAttribute('aria-label', severityLabels[current.severity] ?? '');
 			severity.replaceChildren();
 			appendIcon(severityIcons[current.severity], severity);

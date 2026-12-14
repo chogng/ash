@@ -66,6 +66,8 @@ export interface INotificationActions {
 /** Input for one user-visible notification. */
 export interface INotification {
 	readonly severity: Severity;
+	/** Marks an informational notification as a completed action. */
+	readonly success?: boolean;
 	readonly message: NotificationMessage;
 	readonly source?: string | INotificationSource;
 	readonly priority?: NotificationPriority;

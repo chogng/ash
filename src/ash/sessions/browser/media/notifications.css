@@ -151,6 +151,9 @@
 .ash-sessions-window .ash-notification-severity-info {
 	color: var(--ash-accent-foreground);
 }
+.ash-sessions-window .ash-notification-severity-success {
+	color: var(--ash-success-foreground);
+}
 .ash-sessions-window .ash-notification-details {
 	grid-column: 2 / -1;
 	grid-row: 2;
