@@ -8,6 +8,7 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import './media/sessionChatInputToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { computeAggregateIssueIcon, computeIssueIcon } from '../../../../workbench/common/chatIssue.js';
@@ -77,6 +78,7 @@ export class SessionChatInputToolbar extends Disposable {
 		this.issueIconDomNode = h(container.ownerDocument, 'span');
 		this.issueLabelDomNode = h(container.ownerDocument, 'span');
 		this.issueSummaryDomNode.append(this.issueIconDomNode, this.issueLabelDomNode);
+		this._register(setupLabelHover(this.issueLabelDomNode, this.issueSummaryDomNode));
 		this.issueListDomNode = h(container.ownerDocument, 'div');
 		this.issueListDomNode.className = 'ash-session-chat-input-issue-list';
 		this.issueListDomNode.hidden = true;
@@ -161,7 +163,6 @@ export class SessionChatInputToolbar extends Disposable {
 		const summary = localize('sessions.github.issueSummary', '{0} issues · {1} open · {2} closed · {3} unavailable', issues.length, open, issues.length - open - unresolved, unresolved);
 		this.issueLabelDomNode.textContent = summary;
 		this.issueSummaryDomNode.setAttribute('aria-label', summary);
-		this.issueSummaryDomNode.title = summary;
 		this.issueEntries.update(issues);
 		if (focusWithin && !issues.length) { this.focusFallback(); }
 		else if (focusWithin && !focused?.isConnected) { this.issueSummaryDomNode.focus(); }
@@ -361,6 +362,7 @@ class IssueEntry extends Disposable implements IChatPill<IResolvedSessionIssue> 
 		this.labelDomNode = h(document, 'span');
 		this.labelDomNode.className = 'ash-session-chat-input-issue-label';
 		this.linkDomNode.append(this.iconDomNode, this.labelDomNode);
+		this._register(setupLabelHover(this.labelDomNode, this.linkDomNode));
 		this.removeDomNode = this._register(createChatPillButton(this.element, {
 			label: localize('sessions.github.remove', 'Remove'), presentation: 'secondary',
 		})).element;
@@ -382,7 +384,6 @@ class IssueEntry extends Disposable implements IChatPill<IResolvedSessionIssue> 
 		this.entry = entry;
 		const label = getIssueLabel(entry);
 		this.linkDomNode.href = entry.uri.toString();
-		this.linkDomNode.title = label;
 		this.linkDomNode.setAttribute('aria-label', label);
 		this.labelDomNode.textContent = label;
 		const icon = computeIssueIcon(entry.issue?.state === 'closed' ? 'closed' : 'open', entry.issue?.stateReason);

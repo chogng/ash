@@ -30,7 +30,7 @@ export class PromptTimelineGutterRail extends Disposable implements IPromptTimel
 		handle.append(this.marks);
 		this.panel = document.createElement('div');
 		this.panel.className = 'ash-prompt-timeline-panel';
-		this.card = new PromptTimelineCard(this.panel, actions, () => this.close(), false);
+		this.card = this._register(new PromptTimelineCard(this.panel, actions, () => this.close(), false));
 		this.rail.append(handle, this.panel);
 		handle.onclick = event => {
 			event.preventDefault();

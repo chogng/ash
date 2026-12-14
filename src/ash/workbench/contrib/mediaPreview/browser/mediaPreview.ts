@@ -1,5 +1,6 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
@@ -78,6 +79,7 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 		this.viewportDomNode = h(parent.ownerDocument, 'div', { className: 'ash-media-preview-viewport' });
 		this.replacePlayer();
 		this.summaryDomNode = h(parent.ownerDocument, 'div', { className: 'ash-media-preview-summary' });
+		this._register(setupLabelHover(this.summaryDomNode));
 		this.failureDomNode = h(parent.ownerDocument, 'div', { className: 'ash-media-preview-failure' });
 		this.failureDomNode.setAttribute('role', 'alert');
 		this.failureDomNode.hidden = true;
@@ -263,7 +265,6 @@ export class MediaPreview extends EditorPane implements IEditorPaneWithViewState
 		this.retryButton.hidden = this.failure === undefined || this.input === undefined;
 		this.textButton.hidden = this.retryButton.hidden;
 		this.summaryDomNode.textContent = this.input && this.failure === undefined ? localize('media.playback.summary', '{0} · {1} bytes', this.input.label ?? basename(this.input.resource), this.byteLength) : '';
-		this.summaryDomNode.title = this.summaryDomNode.textContent;
 	}
 
 	private replacePlayer(): void {

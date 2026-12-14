@@ -1,5 +1,6 @@
 import './media/agentsessionsviewer.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -198,6 +199,7 @@ class AgentSessionRow extends Disposable {
 		this.description = h(document, 'span');
 		this.description.className = 'ash-agent-session-description';
 		this.button.append(this.title, this.description);
+		this._register(setupLabelHover(this.title));
 		this.domNode.append(this.button);
 		const openMenu = (anchor: ContextMenuAnchor) => {
 			if (!this.item) return;
@@ -243,7 +245,6 @@ class AgentSessionRow extends Disposable {
 		this.title.textContent = sessionLabel(item);
 		this.description.textContent = sessionDescription(item);
 		this.description.hidden = this.description.textContent.length === 0;
-		this.button.title = this.title.textContent;
 		if (item.active) this.button.setAttribute('aria-current', 'page');
 		else this.button.removeAttribute('aria-current');
 	}

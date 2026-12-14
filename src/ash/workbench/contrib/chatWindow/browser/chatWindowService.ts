@@ -8,6 +8,7 @@ import {
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { addDisposableListener, Dimension, h, isHTMLElement } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { AriaLiveRegion } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -547,6 +548,7 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 		this._register(toDisposable(() => window.container.classList.remove('ash-chat-auxiliary-window')));
 		this.header = h(window.window.document, 'header', { className: 'ash-chat-auxiliary-titlebar' });
 		this.title = h(window.window.document, 'span', { className: 'ash-chat-auxiliary-title' });
+		this._register(setupLabelHover(this.title));
 		this.title.id = `chat-window-title-${window.id}`;
 		this.setTitle(title);
 		const toolbar = h(window.window.document, 'div', { className: 'ash-chat-auxiliary-actions' });
@@ -636,7 +638,7 @@ class ChatWindowTitlebar extends Disposable implements ITitlebarPart {
 
 	/** The opener retains the conversation; this host owns only its mount presentation. */
 	setTitle(title: string): void {
-		this.title.textContent = this.title.title = this.window.window.document.title = title;
+		this.title.textContent = this.window.window.document.title = title;
 		this.window.container.setAttribute('aria-label', title);
 	}
 }

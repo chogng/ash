@@ -293,10 +293,11 @@ export class SessionWorkspacePicker extends Disposable {
 					if (rows.has(key)) continue;
 					const button = h(document, 'button', {
 						className: 'ash-sessions-environment-card-folder',
-						attributes: { type: 'button', title: target.root },
+						attributes: { type: 'button' },
 					});
 					appendIcon(Lxicon.folder, button);
 					button.append(h(document, 'span', { className: 'ash-sessions-environment-card-folder-label' }, label));
+					rowListeners.add(getHoverDelegate().setupDelayedHover(button, { content: target.root }));
 					const check = appendIcon(Lxicon.check, button);
 					rows.set(key, { button, check });
 					rowListeners.add(addDisposableListener(button, 'click', () => {

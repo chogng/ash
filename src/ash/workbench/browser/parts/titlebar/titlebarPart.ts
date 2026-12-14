@@ -1,5 +1,6 @@
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { getWCOTitlebarAreaRect, isStandalone, isWCOEnabled } from '../../../../base/browser/browser.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { localize } from '../../../../nls.js';
@@ -294,9 +295,9 @@ export class BrowserTitlebarPart extends WebTitlebarPart implements ITitlebarPar
 		const windowTitleDomNode = h(ownerDocument, 'span');
 		windowTitleDomNode.className = 'ash-titlebar-window-title';
 		centerDomNode.append(windowTitleDomNode);
+		this._register(setupLabelHover(windowTitleDomNode));
 		const updateWindowTitle = (): void => {
 			windowTitleDomNode.textContent = options.windowTitle.value;
-			windowTitleDomNode.title = options.windowTitle.value;
 		};
 		this._register(options.windowTitle.onDidChange(updateWindowTitle));
 		updateWindowTitle();

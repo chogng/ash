@@ -76,7 +76,9 @@ test('HoverService resolves action keycaps on display and clears them for unboun
 			return binding;
 		},
 	});
-	using hover = service.setupHover({ target, content: 'Toggle', commandId: 'toggle' });
+	using hover = service.setupHover({ target, content: 'First', commandId: 'toggle' });
+	hover.show();
+	assert.equal(hover.visible, false);
 	const keys = () => Array.from(views.container.querySelectorAll('kbd'), key => key.textContent);
 	binding = resolveKeybinding(shortcut, OperatingSystem.Macintosh);
 	hover.show();
@@ -89,7 +91,11 @@ test('HoverService resolves action keycaps on display and clears them for unboun
 	assert.deepEqual(keys(), []);
 	assert.equal(views.container.querySelector('[role="tooltip"]')?.hasAttribute('aria-label'), false);
 	binding = undefined;
+	hover.update('First');
+	assert.equal(hover.visible, false);
 	hover.update('Toggle');
+	hover.show();
+	assert.equal(hover.visible, true);
 	assert.deepEqual(keys(), []);
 });
 
@@ -370,8 +376,8 @@ test('HoverService uses an explicit initial delay and skips it between grouped t
 		using service = new HoverService(configuration, contextViews, contextMenus);
 		const firstTarget = requiredElement<HTMLButtonElement>('#first');
 		const secondTarget = requiredElement<HTMLButtonElement>('#second');
-		using first = service.setupHover({ target: firstTarget, content: 'First', delay: 300, groupId: 'test.items' });
-		using second = service.setupHover({ target: secondTarget, content: 'Second', delay: 300, groupId: 'test.items' });
+		using first = service.setupHover({ target: firstTarget, content: 'First hint', delay: 300, groupId: 'test.items' });
+		using second = service.setupHover({ target: secondTarget, content: 'Second hint', delay: 300, groupId: 'test.items' });
 
 		firstTarget.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
 		mock.timers.tick(299);
@@ -836,6 +842,24 @@ suite('HoverService browser interaction', () => {
 		await expect(parent).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	});
+
+	test('repeated button text only appears as a hint when the caption is clipped', async () => {
+		const { page } = browser;
+		await page.goto('/hover.html');
+		await page.clock.install();
+		await page.clock.pauseAt(new Date());
+		const button = page.getByRole('button', { name: 'Full caption' });
+		await button.hover();
+		await page.clock.runFor(150);
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		await page.mouse.move(0, 0);
+		await button.locator('.ash-button-label').evaluate(label => {
+			label.style.cssText = 'display: block; width: 24px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis';
+		});
+		await button.hover();
+		await page.clock.runFor(150);
+		await expect(page.getByRole('tooltip')).toHaveText('Full caption');
 	});
 
 	test('independent toolbars each wait before showing their first hint', async () => {

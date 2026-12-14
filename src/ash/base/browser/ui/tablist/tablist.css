@@ -253,8 +253,7 @@
 	white-space: nowrap;
 }
 
-.ash-tab-list-navigation .ash-tab:hover,
-.ash-tab-list-underline .ash-tab:hover {
+.ash-tab-list-navigation .ash-tab:hover {
 	background: var(--ash-tabList-hoverBackground);
 }
 

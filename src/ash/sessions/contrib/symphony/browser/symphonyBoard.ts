@@ -1,9 +1,10 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate, setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { safeIntl } from '../../../../base/common/date.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
@@ -107,6 +108,7 @@ interface BoardActions {
 }
 
 interface Card {
+	readonly hovers: DisposableStore;
 	readonly row: HTMLLIElement;
 	readonly button: HTMLButtonElement;
 	content: string;
@@ -121,6 +123,7 @@ function renderCard(card: Card, item: SymphonyConversation, selected: boolean, f
 	const content = JSON.stringify([item.title, stageIcon.id, fields]);
 	if (content === card.content) return;
 	card.content = content;
+	card.hovers.clear();
 	const document = card.button.ownerDocument;
 	const header = h(document, 'span', { className: 'ash-symphony-card-header' });
 	const title = h(document, 'span', { className: 'ash-symphony-card-title' });
@@ -130,10 +133,11 @@ function renderCard(card: Card, item: SymphonyConversation, selected: boolean, f
 	const dates = h(document, 'span', { className: 'ash-symphony-card-dates' });
 	card.button.replaceChildren(header, title);
 	for (const { key, text, label } of fields) {
-		const field = h(document, 'span', { className: 'ash-symphony-property', attributes: { 'data-property': key, title: label } });
+		const field = h(document, 'span', { className: 'ash-symphony-property', attributes: { 'data-property': key } });
 		const icon = propertyIcons[key];
 		if (icon) appendIcon(icon, field);
 		field.append(h(document, 'span', {}, text));
+		card.hovers.add(getHoverDelegate().setupDelayedHover(field, { content: label }));
 		if (key === 'id' || key === 'assignee') header.append(field);
 		else if (key === 'created' || key === 'updated') dates.append(field);
 		else properties.append(field);
@@ -164,11 +168,15 @@ export class SymphonyBoard extends Disposable {
 	readonly visibleCards = this.visible;
 	private cards = new Map<string, Card[]>();
 
+	private readonly headingHovers = this._register(new DisposableMap<number>());
 	private readonly grid: HTMLElement;
 	private readonly hiddenColumns: HTMLDetailsElement;
 
 	constructor(parent: HTMLElement, actions: BoardActions) {
 		super();
+		this._register(toDisposable(() => {
+			for (const copies of this.cards.values()) for (const card of copies) card.hovers.dispose();
+		}));
 		this.scrollable = this._register(new ScrollableElement(parent, {
 			ariaLabel: localize('symphony.issueBoard', 'Issue board'), scrollbarTabStop: false, wheel: { scrollYToX: false },
 		}));
@@ -299,8 +307,9 @@ export class SymphonyBoard extends Disposable {
 						heading.dataset.icon = icon.id;
 						appendIcon(icon, summary);
 					}
-					summary.append(h(document, 'span', { className: 'ash-symphony-group-label', attributes: { title: label } }, label),
-						h(document, 'span', { className: 'ash-symphony-column-count' }));
+					const name = h(document, 'span', { className: 'ash-symphony-group-label' }, label);
+					this.headingHovers.set(index, setupLabelHover(name));
+					summary.append(name, h(document, 'span', { className: 'ash-symphony-column-count' }));
 					if (controls) {
 						heading.classList.add('has-actions');
 						const menu = columnButton(document, 'ash-symphony-column-menu', Lxicon.ellipsis, localize('symphony.board.actions', '{0} column actions', label));
@@ -324,6 +333,7 @@ export class SymphonyBoard extends Disposable {
 			if (element?.localName !== 'div' || (element.childElementCount > 1) !== add) {
 				const cell = h(document, 'div', { className: 'ash-symphony-cell' }, h(document, 'ul', { className: 'ash-symphony-column-list' }));
 				if (add) cell.append(createButton(document));
+				this.headingHovers.deleteAndDispose(index);
 				if (element) element.replaceWith(cell);
 				else grid.append(cell);
 				element = cell;
@@ -339,7 +349,7 @@ export class SymphonyBoard extends Disposable {
 				let card = this.cards.get(item.id)?.[copies.length];
 				if (!card) {
 					const button = h(document, 'button', { className: 'ash-symphony-card', attributes: { type: 'button', 'data-conversation': item.id } });
-					card = { row: h(document, 'li', {}, button), button, content: '' };
+					card = { row: h(document, 'li', {}, button), button, content: '', hovers: new DisposableStore() };
 					this.intersection?.observe(button);
 				}
 				copies.push(card);
@@ -348,11 +358,15 @@ export class SymphonyBoard extends Disposable {
 				if (current !== card.row) list.insertBefore(card.row, current);
 			});
 		});
-		while (grid.childElementCount > blocks.length) grid.lastElementChild!.remove();
+		while (grid.childElementCount > blocks.length) {
+			this.headingHovers.deleteAndDispose(grid.childElementCount - 1);
+			grid.lastElementChild!.remove();
+		}
 		for (const [id, previous] of this.cards) {
 			for (const card of previous.slice(cards.get(id)?.length ?? 0)) {
 				this.intersection?.unobserve(card.button);
 				this.intersecting.delete(card.button);
+				card.hovers.dispose();
 				card.row.remove();
 			}
 		}

@@ -1,4 +1,5 @@
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -70,6 +71,7 @@ export class StartDebugActionViewItem extends ActionViewItem {
 				ariaLabel: localize('debug.configuration', 'Debug configuration'),
 			},
 		}));
+		this._register(setupLabelHover(label, dropdown.element));
 		dropdown.element.classList.add('ash-debug-configuration');
 		this._register(observeElementSize(label, ({ width }) => {
 			// Below one text em, even an ellipsis can leave a clipped glyph beside the arrow.
@@ -128,7 +130,6 @@ export class StartDebugActionViewItem extends ActionViewItem {
 		const selected = this.debug.getConfigurationManager().selectedConfiguration;
 		const label = selected ? this.configurationLabel(selected) : localize('debug.noConfigurations', 'No debug configurations');
 		this.label.textContent = label;
-		this.dropdown.element.title = label;
 		this.dropdown.element.setAttribute('aria-label', localize('debug.configurationSelected', 'Debug configuration: {0}', label));
 		this.dropdown.setEnabled(selected !== undefined);
 		this.startButton.disabled = !selected || this.debug.session?.state === 'starting';

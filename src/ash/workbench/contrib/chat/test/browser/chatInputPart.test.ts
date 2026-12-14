@@ -5120,7 +5120,8 @@ suite('chatInput browser component', () => {
 			const openWithPhotos = dialog.getByRole('button', { name: '用 Photos 打开', exact: true });
 			await openWithPhotos.focus();
 			await expect(openWithPhotos).toBeFocused();
-			await expect(openWithPhotos).toHaveAttribute('aria-describedby', /ash-hover-/u);
+			await expect(openWithPhotos).toHaveText('打开');
+			await expect(openWithPhotos).not.toHaveAttribute('aria-describedby', /ash-hover-/u);
 			await page.keyboard.press('Escape');
 			await expect(dialog).toHaveCount(0);
 			await expect(preview).toBeFocused();

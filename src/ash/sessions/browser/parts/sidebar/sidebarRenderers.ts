@@ -1,10 +1,11 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import { ObjectTreeElementCollapseState } from '../../../../base/browser/ui/tree/tree.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import type { WorkbenchObjectTree, WorkbenchObjectTreeOptions } from '../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { SidebarGroup } from './sidebarGroup.js';
@@ -34,6 +35,7 @@ interface NavigationRendererOptions<T> {
 /** Shared row layout for grouped navigation. Each view owns its tree and actions. */
 export function sidebarNavigationRenderer<T extends NavigationItem>(document: Document, options: NavigationRendererOptions<T>) {
 	const { getRowKind, getIcon, getTooltip, getGroupToolbar, getItemToolbar } = options;
+	const hovers = new WeakMap<HTMLElement, IDisposable>();
 	return {
 		styles: sidebarListStyles,
 		modelOptions: { identityProvider: { getId: item => item.id } },
@@ -61,12 +63,16 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 				appendIcon(state.expanded ? Lxicon.chevronDownCompact : Lxicon.chevronRightCompact, twistie);
 			}
 		},
+		onDidRemoveRow: row => {
+			const label = row.querySelector<HTMLElement>('.ash-sidebar-tree-label');
+			if (label) hovers.get(label)?.dispose();
+		},
 		renderElement: (item, node) => {
 			const title = item.label;
 			const label = h(document, 'span', { className: 'ash-sidebar-tree-label' }, title);
-			const tooltip = getTooltip?.(item);
+			const tooltip = getTooltip?.(item) ?? title;
+			hovers.set(label, getHoverDelegate().setupDelayedHover(label, { content: tooltip }));
 			if (getRowKind(item) === 'group') {
-				if (tooltip && tooltip !== title) label.title = tooltip;
 				const group = new SidebarGroup(document, label, 'trailing');
 				group.button.tabIndex = -1;
 				group.icon.classList.add('ash-tree-twistie');
@@ -78,7 +84,6 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 				}
 				return group.element;
 			}
-			label.title = tooltip ?? title;
 			const row = h(document, 'span', { className: 'ash-sidebar-tree-item' });
 			const icon = getIcon?.(item);
 			if (icon) {

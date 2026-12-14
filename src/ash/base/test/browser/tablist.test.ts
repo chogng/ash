@@ -243,7 +243,17 @@ suite('TabList incremental updates', () => {
 			assert.equal(button.parentElement!.dataset.state, 'dirty');
 			tabs.setTabs([{ ...initial, panelId: undefined }], 'first');
 			assert.equal(button.id, initial.tabId);
-			assert.equal(button.title, initial.label);
+			assert.equal(button.title, '');
+			tabs.setPresentation('underline');
+			assert.equal(button.title, '');
+			tabs.setTabs([{ ...initial, tooltip: initial.label }], 'first');
+			assert.equal(button.title, '');
+			tabs.setTabs([{ ...initial, tooltip: 'Extra details' }], 'first');
+			assert.equal(button.title, 'Extra details');
+			tabs.setTabs([{ ...initial, panelId: undefined }], 'first');
+			assert.equal(button.title, '');
+			tabs.setPresentation('navigation');
+			assert.equal(button.title, '');
 			assert.equal(button.getAttribute('aria-label'), initial.label);
 			assert.equal(button.getAttribute('aria-description'), null);
 			assert.equal(button.getAttribute('aria-controls'), null);
@@ -372,6 +382,10 @@ suite('TabList rendered layout', () => {
 			const tabs = page.locator('#categories').getByRole('tab');
 			for (const presentation of ['inset', 'flush', 'navigation', 'underline'] as const) {
 				await page.evaluate(value => window.ashTabListIntegration.presentation(value), presentation);
+				if (presentation === 'underline') {
+					await tabs.nth(1).hover();
+					await expect(tabs.nth(1).locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				}
 				for (const tab of await tabs.all()) {
 					const geometry = await tab.evaluate(element => {
 						const bounds = element.getBoundingClientRect();

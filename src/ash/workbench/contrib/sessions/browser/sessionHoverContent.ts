@@ -1,4 +1,5 @@
 import { h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeIntersection } from '../../../../base/browser/observer.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -70,13 +71,18 @@ export class SessionListPreview extends Disposable {
 		super();
 	}
 
-	get registered(): boolean { return this.hover.value !== undefined; }
+	setFallback(text: string): void {
+		if (this.key !== undefined) return;
+		if (this.hover.value) this.hover.value.update(text);
+		else this.hover.value = getHoverDelegate().setupHover({ target: this.button, content: text });
+	}
 
 	update(hoverService: IHoverService | undefined, preview: SessionListPreviewContent): void {
 		if (!hoverService) return;
 		const branch = preview.kind === 'codeConversation' ? preview.branch : undefined;
 		const key = JSON.stringify(branch ? { ...preview, branch: undefined } : preview);
 		if (this.key === key && this.branch === branch) return;
+		if (this.key === undefined) this.hover.clear();
 		this.key = key;
 		this.branch = branch;
 		const content = createSessionPreviewHover(this.button.ownerDocument, preview);
@@ -88,7 +94,6 @@ export class SessionListPreview extends Disposable {
 			this.hover.value.update(content);
 			return;
 		}
-		this.button.removeAttribute('title');
 		this.hover.value = hoverService.setupHover({
 			target: this.button,
 			anchor: this.anchor,

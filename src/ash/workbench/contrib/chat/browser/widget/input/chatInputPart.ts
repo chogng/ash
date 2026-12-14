@@ -16,6 +16,7 @@ import { IChatSlashCommandService } from '../../../common/participants/chatSlash
 import { IChatService, type QueuedMessage } from '../../../../../services/chat/common/chatService.js';
 import type { IChatWidget } from '../../chat.js';
 import { InputBox } from '../../../../../../base/browser/ui/inputbox/inputbox.js';
+import { setupLabelHover } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Button } from '../../../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../../../base/browser/ui/dialog/dialog.js';
 import { defaultInputBoxStyles } from '../../../../../../platform/theme/browser/defaultStyles.js';
@@ -505,6 +506,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.status.append(this.workingLogo.domNode);
 		}
 		this.status.append(this.statusLabel);
+		this._register(setupLabelHover(this.status));
 		this.dictationPreview = h(ownerDocument, 'div');
 		this.dictationPreview.className = 'ash-chat-dictation-preview';
 		this.dictationPreview.setAttribute('aria-hidden', 'true');
@@ -2361,7 +2363,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		this.footerContextToolbar.element.hidden = !showMeter;
 		this.footerContextToolbar.element.classList.toggle('empty', !showMeter);
-		this.status.title = this.status.textContent ?? '';
 		this.footerChanged.fire();
 	}
 

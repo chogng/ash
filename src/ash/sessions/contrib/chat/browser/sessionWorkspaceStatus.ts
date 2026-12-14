@@ -1,5 +1,6 @@
 import './media/chatInputCard.css';
 import { h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -20,6 +21,7 @@ export class SessionWorkspaceStatus extends Disposable {
 			properties: { hidden: true },
 		});
 		footer.prepend(directory);
+		const hover = this._register(getHoverDelegate().setupHover({ target: directory, content: '' }));
 		this._register(toDisposable(() => directory.remove()));
 		const update = () => {
 			const session = model.threadId && sessions.sessions.find(candidate => candidate.sessionId === model.sessionId);
@@ -33,7 +35,7 @@ export class SessionWorkspaceStatus extends Disposable {
 			}
 			directory.hidden = !label;
 			if (directory.textContent !== label) directory.textContent = label;
-			directory.title = root;
+			hover.update(root);
 		};
 		this._register(model.onDidChange(update));
 		this._register(sessions.onDidChange(update));

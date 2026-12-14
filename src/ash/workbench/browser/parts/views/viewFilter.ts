@@ -1,5 +1,6 @@
 import './media/paneviewlet.css';
 import { addDisposableListener, getActiveDocument, h } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { HistoryInputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Emitter } from '../../../../base/common/event.js';
 import type { IHistory } from '../../../../base/common/history.js';
@@ -42,6 +43,7 @@ export class FilterWidget extends Disposable {
 		this.input.value = options.text ?? '';
 		this.input.inputElement.maxLength = 32_768;
 		this.badge = h(document, 'span');
+		this._register(setupLabelHover(this.badge));
 		this.badge.className = 'ash-view-filter-badge';
 		this.badge.hidden = true;
 		this.badge.setAttribute('role', 'status');
@@ -79,7 +81,6 @@ export class FilterWidget extends Disposable {
 		if (this.badge.textContent === text) return;
 		this.badge.textContent = text;
 		this.badge.hidden = !message;
-		this.badge.title = text;
 	}
 
 	layout(width: number): void {

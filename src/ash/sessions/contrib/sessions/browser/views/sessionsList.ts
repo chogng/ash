@@ -2117,10 +2117,7 @@ class SessionListItem extends AbstractDisposable {
 
 	private updateDescription(): void {
 		const parts = [this.row.title, this.managementDescription, this.pullRequestDescription].filter(Boolean);
-		if (!this.preview.registered) {
-			const title = parts.join('\n');
-			if (this.button.title !== title) this.button.title = title;
-		}
+		this.preview.setFallback(parts.join('\n'));
 		setAriaAttribute(this.button, 'label', parts.join('. '));
 	}
 

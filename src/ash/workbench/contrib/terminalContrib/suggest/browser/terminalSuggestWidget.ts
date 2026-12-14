@@ -1,7 +1,8 @@
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
+import { getHoverDelegate, setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { List } from '../../../../../base/browser/ui/list/listWidget.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import type { IXtermTerminal } from '../../../terminal/browser/terminal.js';
 import type { ITerminalWidget } from '../../../terminal/browser/widgets/widgets.js';
@@ -26,19 +27,23 @@ export class TerminalSuggestWidget<T extends { readonly label: string; readonly 
 		const instructions = localize('terminal.suggest.instructions', 'Enter inserts without running. Tab completes in the shell. Escape closes suggestions.');
 		const listHost = document.createElement('div');
 		this.element.append(listHost);
+		const hints = this._register(new DisposableMap<HTMLDivElement>());
 		this.list = this._register(new List<T>(listHost, {
 			ariaLabel: localize('terminal.suggest.ariaLabel', 'Terminal suggestions'), role: 'listbox', domFocusable: false,
 			keyboardNavigation: false, scrolling: 'managed', acceptOnClick: true, getHeight: () => SuggestionRowHeight,
 			accessibilityProvider: { getAriaLabel: item => item.label },
-			renderItem: item => {
+			onDidRemoveRow: row => hints.deleteAndDispose(row),
+			renderItem: (item, _index, listRow) => {
 				const row = document.createElement('div'); row.className = 'ash-terminal-suggest-item';
-				row.title = item.description ? `${item.label} — ${item.description}` : item.label;
+				const content = item.description ? `${item.label} — ${item.description}` : item.label;
 				const label = document.createElement('span'); label.textContent = item.label; row.append(label);
 				if (item.description) { const detail = document.createElement('span'); detail.className = 'ash-terminal-suggest-detail'; detail.textContent = item.description; row.append(detail); }
+				hints.set(listRow, getHoverDelegate().setupDelayedHover(row, { content }));
 				return row;
 			},
 		}));
-		const footer = this.footer = document.createElement('div'); footer.title = instructions; footer.className = 'ash-terminal-suggest-instructions'; footer.textContent = instructions;
+		const footer = this.footer = document.createElement('div'); footer.className = 'ash-terminal-suggest-instructions'; footer.textContent = instructions;
+		this._register(setupLabelHover(footer));
 		this.element.append(footer);
 		this._register(this.list.onDidAccept(event => { if (event.item) this.accept?.(event.item); }));
 		this._register(this.list.onDidChangeActive(() => this.syncAria()));

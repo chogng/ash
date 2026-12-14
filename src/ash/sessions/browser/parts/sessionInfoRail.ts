@@ -44,6 +44,7 @@ export class SessionInfoRail extends Disposable {
 	private readonly interaction = this._register(new DisposableStore());
 	private readonly body: HTMLElement;
 	private readonly environment: HTMLElement;
+	private readonly environmentHovers = this._register(new DisposableStore());
 	private readonly environmentActions: ISessionInfoRailActions;
 	private readonly summary: HTMLElement;
 	private readonly contextValue: HTMLElement;
@@ -311,6 +312,7 @@ export class SessionInfoRail extends Disposable {
 			[Lxicon.folder, folder ? basename(folder) : localize('sessions.info.noWorkspace', 'No project folder selected')],
 			...(branch ? ([[Lxicon.gitBranch, branch]] as const) : []),
 		] as const;
+		this.environmentHovers.clear();
 		this.environment.replaceChildren(
 			...rows.map(([icon, text]) => {
 				const row = h(this.host.ownerDocument, 'div');
@@ -318,8 +320,9 @@ export class SessionInfoRail extends Disposable {
 				appendIcon(icon, row);
 				const label = h(this.host.ownerDocument, 'span');
 				label.textContent = text;
-				row.title = icon === Lxicon.folder && folder ? folder.scheme === 'file' ? folder.fsPath : folder.toString() : text;
+				const content = icon === Lxicon.folder && folder ? folder.scheme === 'file' ? folder.fsPath : folder.toString() : text;
 				row.append(label);
+				this.environmentHovers.add(getHoverDelegate().setupDelayedHover(row, { content }));
 				return row;
 			}),
 		);

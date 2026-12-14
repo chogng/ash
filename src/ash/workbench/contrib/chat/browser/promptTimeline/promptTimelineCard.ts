@@ -1,4 +1,6 @@
+import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { getChangesStatsFilesLabel } from '../../../../browser/changesStatsWidget.js';
 import type { IPromptTimelineActions } from './promptTimelineRail.js';
 import type { PromptTick } from './promptTimelineModel.js';
@@ -7,14 +9,15 @@ export function promptLabel(tick: PromptTick): string {
 	return tick.prompt.text.replace(/\s+/gu, ' ').trim() || localize('chat.stickyScroll.emptyPrompt', 'User message');
 }
 
-export class PromptTimelineCard {
+export class PromptTimelineCard extends Disposable {
+	private readonly hovers = this._register(new DisposableStore());
 	private contentKey: string | undefined;
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly actions: IPromptTimelineActions,
 		private readonly close: () => void,
 		private readonly showFiles: boolean,
-	) { }
+	) { super(); }
 
 	show(ticks: readonly PromptTick[]): void {
 		const detail = this.showFiles ? 'files' : 'summary';
@@ -25,6 +28,7 @@ export class PromptTimelineCard {
 		]));
 		if (this.contentKey === key) return;
 		this.contentKey = key;
+		this.hovers.clear();
 		const document = this.container.ownerDocument;
 		const focused = document.activeElement;
 		const focusedRow = focused?.parentElement;
@@ -37,7 +41,7 @@ export class PromptTimelineCard {
 			reveal.type = 'button';
 			reveal.className = 'ash-prompt-timeline-jump';
 			reveal.textContent = promptLabel(tick);
-			reveal.title = reveal.textContent;
+			this.hovers.add(setupLabelHover(reveal));
 			reveal.onclick = () => { this.close(); this.actions.reveal(tick.prompt.id); };
 			row.append(reveal);
 			if (changes) {
@@ -68,7 +72,7 @@ export class PromptTimelineCard {
 					const button = document.createElement('button');
 					button.type = 'button';
 					button.textContent = file.path;
-					button.title = file.path;
+					this.hovers.add(setupLabelHover(button));
 					button.onclick = () => {
 						this.close();
 						this.actions.changes?.(tick.prompt.id, 'files')?.fileDiffs.find(candidate => candidate.id === file.id)?.review();

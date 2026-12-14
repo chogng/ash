@@ -44,6 +44,12 @@ test('Conversation title keeps one history picker open and restores focus when d
 		control.update('Another conversation', 'other-panel');
 		assert.equal(button.querySelector('span'), label);
 		assert.equal(button.getAttribute('aria-label'), 'Switch session: Another conversation');
+		button.dispatchEvent(new dom.window.Event('pointerenter'));
+		assert.equal(button.hasAttribute('title'), false);
+		const caption = button.querySelector<HTMLElement>('.ash-chat-view-title-label')!;
+		Object.defineProperties(caption, { clientWidth: { value: 50 }, scrollWidth: { value: 140 } });
+		button.dispatchEvent(new dom.window.Event('pointerenter'));
+		assert.equal(button.title, 'Another conversation');
 		button.blur();
 		await dismissed.complete();
 		await new Promise<void>(resolve => setImmediate(resolve));

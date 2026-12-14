@@ -85,12 +85,12 @@ export class TabActionViewItem<T> extends ActionViewItem {
 		tab.className = 'ash-tab-label';
 		tab.type = 'button';
 		tab.setAttribute('role', 'tab');
-		this.hover = this.setupHover(tab, this.tabAction.tooltip);
 		if (item.renderLabel) {
 			this._register(item.renderLabel(tab));
 		} else {
 			this.label = this._register(new IconLabel(tab, { label: item.label, icon: item.icon, description: item.description }));
 		}
+		this.hover = this.setupHover(tab, this.tabAction.tooltip);
 		container.append(tab);
 
 		this._register(addDisposableListener(tab, 'click', (event) => {
@@ -163,12 +163,12 @@ export class TabActionViewItem<T> extends ActionViewItem {
 			}
 		}
 		// Managed hover and IconLabel were initialized by render; unchanged content needs no DOM work.
-		if (previous && (previous.tooltip ?? previous.label) !== this.tabAction.tooltip) {
-			this.hover?.update(this.tabAction.tooltip);
-		}
 		this.rendered = item;
 		if (this.label && previous && (previous.label !== item.label || previous.description !== item.description || previous.icon !== item.icon)) {
 			this.label.setLabel(item.label, item.description, { icon: item.icon });
+		}
+		if (previous && (previous.label !== item.label || previous.tooltip !== item.tooltip)) {
+			this.hover?.update(this.tabAction.tooltip);
 		}
 		if (previous && previous.label === item.label && previous.actions === item.actions && previous.primaryAction === item.primaryAction && previous.closeActionTooltip === item.closeActionTooltip) {
 			return;

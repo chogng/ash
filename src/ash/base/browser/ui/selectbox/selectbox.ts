@@ -7,6 +7,7 @@ import { isModifierKey } from '../../keyboardEvent.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
 import { AnchorAlignment, type IContextViewProvider } from '../contextview/contextview.js';
 import { Dropdown } from '../dropdown/dropdown.js';
+import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
 import { List } from '../list/listWidget.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 import './selectbox.css';
@@ -51,6 +52,7 @@ export interface SelectBoxSelection {
 export class SelectBox extends Disposable {
 	readonly element: HTMLDivElement;
 	private readonly dropdown: Dropdown;
+	private readonly selectionHover: IManagedHover;
 	private readonly popupLifetime = this._register(new MutableDisposable<DisposableStore>());
 	private optionList: List<SelectOption> | undefined;
 	private currentOptions: readonly SelectOption[] = [];
@@ -72,6 +74,7 @@ export class SelectBox extends Disposable {
 			contextViewProvider: options.contextViewProvider,
 		}));
 		this.dropdown = dropdown;
+		this.selectionHover = this._register(getHoverDelegate().setupHover({ target: dropdown.button, content: '' }));
 		this.element = dropdown.element;
 		const presentation = options.presentation ?? 'default';
 		this.element.classList.add('ash-select-box', `ash-select-box-${presentation}`);
@@ -269,7 +272,7 @@ export class SelectBox extends Disposable {
 		this.setActiveIndex(index);
 		const option = this.options[index];
 		this.dropdown.setLabel(option?.label ?? '');
-		this.dropdown.button.title = option?.label ?? '';
+		this.selectionHover.update(option?.label ?? '');
 		for (const [optionIndex, element] of this.optionElements().entries()) {
 			const selected = optionIndex === index;
 			element.classList.toggle('ash-select-box-option-selected', selected);

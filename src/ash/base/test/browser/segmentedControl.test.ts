@@ -32,6 +32,7 @@ suite('SegmentedControl contract', () => {
 			onActivate: id => activations.push(id),
 		});
 		const buttons = [...control.domNode.querySelectorAll('button')];
+		assert.ok(buttons.every(button => !button.hasAttribute('title')));
 		buttons[1]!.click();
 		assert.deepEqual(activations, ['grid']);
 		assert.deepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);

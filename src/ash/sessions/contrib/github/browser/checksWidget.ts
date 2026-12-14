@@ -1,5 +1,6 @@
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { h, addDisposableListener } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -95,7 +96,7 @@ export class ChecksWidget extends Disposable {
 				const label = localize('sessions.changes.checkLabel', '{0} · {1} · {2}', check.name, getCheckStateLabel(check), pullRequest);
 				const link = h(container.ownerDocument, 'a');
 				link.textContent = label;
-				link.title = label;
+				this.entries.add(setupLabelHover(link));
 				if (check.detailsUrl && /^https:\/\//i.test(check.detailsUrl)) {
 					link.href = check.detailsUrl;
 					this.entries.add(addDisposableListener(link, 'click', event => {

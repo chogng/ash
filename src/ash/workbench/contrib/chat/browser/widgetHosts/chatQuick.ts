@@ -1,5 +1,6 @@
 import './media/chatQuick.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Orientation, Sash } from '../../../../../base/browser/ui/sash/sash.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -63,7 +64,7 @@ export class QuickChatService extends Disposable implements IQuickChatService {
 		const title = h(document, 'span');
 		title.id = this.titleId;
 		title.textContent = localize('quickChat.title', 'Quick Chat');
-		title.title = title.textContent;
+		this._register(setupLabelHover(title));
 		header.append(title);
 		this._register(new Button(header, {
 			...defaultButtonStyles, size: 'small', presentation: 'quiet',

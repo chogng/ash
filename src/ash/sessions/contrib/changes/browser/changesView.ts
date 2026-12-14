@@ -2,6 +2,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import './media/changesView.css';
 import './media/changesViewActions.css';
 import { h, addDisposableListener } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getErrorMessage } from '../../../../base/common/errors.js';
@@ -23,7 +24,7 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { autorun, derived, observableValue } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { ISessionGitActionsService } from '../../../services/sessions/browser/sessionGitActionsService.js';
 import { IChangesViewService } from '../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -353,17 +354,18 @@ export class ChangesViewPane extends ViewPane {
 		].filter(Boolean).join('\n');
 	}
 
-	private renderFileDetails(element: HTMLElement, row: IChangesFileItem): void {
+	private renderFileDetails(element: HTMLElement, row: IChangesFileItem): IDisposable {
 		const state = h(element.ownerDocument, 'span', { className: 'ash-sessions-change-state' });
 		state.textContent = [
 			'summary' in row ? localize('sessions.changes.turn', 'Turn {0}', row.turnNumber) : row.repositoryLabel,
 			fileState(row),
 			this.viewState.reviewedFilesObs.get().has(row.uri.toString()) ? localize('sessions.changes.reviewed', 'Reviewed') : undefined,
 		].filter(Boolean).join(' · ');
-		state.title = [state.textContent, ...('summary' in row ? [row.summary.failureMessage, ...row.summary.warnings] : row.warnings)].filter(Boolean).join('\n');
+		const content = [state.textContent, ...('summary' in row ? [row.summary.failureMessage, ...row.summary.warnings] : row.warnings)].filter(Boolean).join('\n');
 		const counts = h(element.ownerDocument, 'span');
 		counts.textContent = `+${row.insertions} −${row.deletions}`;
 		element.append(state, counts);
+		return getHoverDelegate().setupDelayedHover(state, { content });
 	}
 
 	private updatePreviewSelection(): void {

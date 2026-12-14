@@ -40,6 +40,22 @@ suite('Button deferred content', () => {
 	});
 });
 
+test('Button suppresses repeated captions while preserving icon and clipped label titles', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using cleanup = { [Symbol.dispose]: () => dom.window.close() };
+	const options = { label: 'Save', title: 'Save', icon: Lxicon.menu, onClick: () => { } };
+	using icon = new Button(dom.window.document.body, { ...options, iconOnly: true });
+	assert.equal(icon.element.title, 'Save');
+	using button = new Button(dom.window.document.body, options);
+	assert.equal(button.element.title, '');
+	const label = button.element.querySelector('.ash-button-label')!;
+	Object.defineProperties(label, { clientWidth: { value: 20 }, scrollWidth: { value: 40 } });
+	button.element.dispatchEvent(new dom.window.Event('pointerenter'));
+	assert.equal(button.element.title, 'Save');
+	button.setTitle('Save changes');
+	assert.equal(button.element.title, 'Save changes');
+});
+
 test('Button only installs a Hover for an explicit title', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const contents: unknown[] = [];

@@ -11,6 +11,7 @@ import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybin
 import type { ResolvedKeybinding } from '../../../common/keybindings.js';
 import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 import { HoverPosition } from './hoverWidget.js';
+import { repeatsVisibleLabel } from './hoverDelegate.js';
 
 export type HoverContentValue = string | HTMLElement | undefined;
 /** A factory's token is cancelled when its content is replaced, hidden or disposed. */
@@ -474,6 +475,7 @@ export class Hover extends Disposable {
 		container.replaceChildren();
 		if (content === undefined || content === '') return false;
 		const keybinding = isText && isCompact ? this.getKeybinding?.() : undefined;
+		if (isText && !keybinding && !this.dialogLabel && repeatsVisibleLabel(this.element, content)) return false;
 		if (!this.dialogLabel) {
 			setAriaAttribute(container, 'label', keybinding ? `${content} ${getKeybindingLabel(keybinding, KeybindingLabelStyle.Aria)}` : undefined);
 		}

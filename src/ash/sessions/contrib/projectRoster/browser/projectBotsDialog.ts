@@ -1,4 +1,5 @@
 import { h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
@@ -192,7 +193,7 @@ export class ProjectBotsDialog {
 				const detail = botDetail(role);
 				if (query && !name.toLowerCase().includes(query) && !detail.toLowerCase().includes(query)) continue;
 				const { title, actions } = row(available, name, detail);
-				title.title = description || name;
+				candidates.add(getHoverDelegate().setupDelayedHover(title, { content: description || name }));
 				candidates.add(new Button(actions, {
 					...defaultButtonStyles, presentation: 'secondary', size: 'small', label: localize('sessions.projectBots.addAction', 'Add'),
 					ariaLabel: localize('sessions.projectBots.addBot', 'Add {0}', name),

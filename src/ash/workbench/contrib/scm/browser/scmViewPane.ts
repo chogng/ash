@@ -1,5 +1,6 @@
 import { defaultButtonStyles, defaultCountBadgeStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button, ButtonWithDropdown } from '../../../../base/browser/ui/button/button.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
@@ -551,7 +552,7 @@ export class ScmViewPane extends ViewPane {
 		const label = h(document, 'span');
 		label.className = 'ash-scm-section-label';
 		label.textContent = group.label;
-		label.title = group.label;
+		resources.add(setupLabelHover(label));
 		heading.append(label);
 		resources.add(addDisposableListener(heading, 'contextmenu', event => {
 			event.preventDefault();

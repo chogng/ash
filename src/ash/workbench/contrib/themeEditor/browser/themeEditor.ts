@@ -1,4 +1,5 @@
 import { LayoutPriority } from '../../../../base/browser/ui/splitview/splitview.js';
+import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Orientation } from '../../../../base/browser/ui/sash/sash.js';
 import './media/themeEditor.css';
 import {
@@ -1270,8 +1271,9 @@ class ThemeColorGroup extends Disposable {
 			className: 'ash-theme-color-group-heading',
 			attributes: { type: 'button', 'aria-label': label, 'aria-controls': `theme-color-group-${id}` },
 		});
-		this.header.append(h(doc, 'span', { className: 'ash-theme-color-group-label' }, label));
-		this.header.title = label;
+		const caption = h(doc, 'span', { className: 'ash-theme-color-group-label' }, label);
+		this.header.append(caption);
+		this._register(setupLabelHover(caption));
 		const countContainer = h(doc, 'span', {
 			className: 'ash-theme-color-group-count',
 			attributes: { 'aria-hidden': 'true' },

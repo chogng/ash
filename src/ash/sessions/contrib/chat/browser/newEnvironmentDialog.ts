@@ -1,6 +1,7 @@
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import './media/newEnvironmentDialog.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeResize } from '../../../../base/browser/observer.js';
 import { Button, type ButtonPresentation } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
@@ -252,7 +253,9 @@ export class NewEnvironmentDialog extends Disposable {
 			add(targets);
 			addButton.focus();
 		});
+		const recentHovers = this._register(new DisposableStore());
 		const renderRecent = () => {
+			recentHovers.clear();
 			recentList.replaceChildren();
 			const query = filter.value.trim().toLowerCase();
 			const addChoice = (label: string, action: () => void, title?: string) => {
@@ -260,7 +263,7 @@ export class NewEnvironmentDialog extends Disposable {
 				choice.type = 'button';
 				choice.className = 'ash-button ash-button-secondary ash-button-small';
 				choice.textContent = label;
-				if (title) choice.title = title;
+				if (title) recentHovers.add(getHoverDelegate().setupDelayedHover(choice, { content: title }));
 				choice.onclick = action;
 				recentList.append(choice);
 			};
@@ -294,7 +297,7 @@ export class NewEnvironmentDialog extends Disposable {
 				appendIcon(Lxicon.folder, row);
 				const path = h(doc, 'span', { className: 'ash-environment-folder-name' });
 				path.textContent = folder.target.root.split(/[\\/]/).filter(Boolean).at(-1) ?? folder.target.root;
-				path.title = folder.target.root;
+				folderMenus.add(getHoverDelegate().setupDelayedHover(path, { content: folder.target.root }));
 				row.append(path);
 				let choices: Awaited<ReturnType<EnvironmentDialogOptions['worktrees']>> = [];
 				const worktreeLabel = () => choices.find(({ target }) => target.root === folder.worktree?.root)?.label ?? folder.worktree?.root ?? originalFolder;

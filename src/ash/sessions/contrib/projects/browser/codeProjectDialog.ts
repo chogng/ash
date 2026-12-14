@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -133,7 +134,9 @@ export class CodeProjectDialog {
 				const path = folder.resource.fsPath;
 				const row = h(document, 'li');
 				appendIcon(Lxicon.folder, row);
-				row.append(h(document, 'span', { className: 'ash-code-project-folder-name', attributes: { title: path } }, folder.name));
+				const nameLabelElement = h(document, 'span', { className: 'ash-code-project-folder-name' }, folder.name);
+				row.append(nameLabelElement);
+				rows.add(getHoverDelegate().setupDelayedHover(nameLabelElement, { content: path }));
 				const actions = h(document, 'div', { className: 'ash-code-project-folder-actions' });
 				row.append(actions);
 				list.append(row);

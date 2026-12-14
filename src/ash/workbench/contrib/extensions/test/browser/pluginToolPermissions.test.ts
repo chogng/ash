@@ -100,7 +100,9 @@ test('row disclosure shares a pending read, preserves localized text and keeps s
 	assert.equal(toggle.getAttribute('aria-controls'), fields.id);
 	assert.ok(fields.hidden);
 	assert.equal(requests.length, 0);
-	page.parent.querySelector<HTMLElement>('.plugin-tool-name')!.click();
+	const name = page.parent.querySelector<HTMLElement>('.plugin-tool-name')!;
+	assert.equal(name.hasAttribute('title'), false);
+	name.click();
 	assert.equal(toggle.getAttribute('aria-expanded'), 'true');
 	assert.ok(fields.querySelector('[role=status]'));
 	toggle.click();

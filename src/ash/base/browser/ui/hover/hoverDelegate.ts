@@ -67,14 +67,37 @@ export function setHoverDelegate(delegate: IHoverDelegate): IDisposable {
 	});
 }
 
+/** Measure only on activation so building a toolbar never forces layout. */
+export function repeatsVisibleLabel(target: HTMLElement, text: string, measure = true): boolean {
+	if (target.classList.contains('icon-only')) return false;
+	const label = measure ? target.innerText ?? target.textContent : target.textContent;
+	if (!label || label.trim() !== text.trim()) return false;
+	if (measure) {
+		// A nested caption or its wrapper can own the clipping.
+		if (target.scrollWidth > target.clientWidth || target.scrollHeight > target.clientHeight) return false;
+		for (const child of target.querySelectorAll<HTMLElement>('*')) {
+			if (child.clientWidth && (child.scrollWidth > child.clientWidth || child.scrollHeight > child.clientHeight) && child.textContent?.trim()) return false;
+		}
+	}
+	return true;
+}
+
+/** Read the current caption when a recycled row or a changing label is hovered. */
+export function setupLabelHover(label: HTMLElement, target = label): IDisposable {
+	return getHoverDelegate().setupDelayedHover(target, () => ({ content: label.textContent ?? '' }));
+}
+
 /** Native-title fallback for base controls used before Workbench startup. */
 class NativeTitleHover implements IManagedHover {
 	readonly visible = false;
 	private readonly previousTitle: string | null;
 	private disposed = false;
+	private content: HoverContent;
+	private readonly refresh = () => this.applyTitle(true);
 
 	constructor(private readonly target: HTMLElement, content: HoverContent) {
 		this.previousTitle = target.getAttribute('title');
+		target.addEventListener('pointerenter', this.refresh);
 		this.update(content);
 	}
 
@@ -84,9 +107,15 @@ class NativeTitleHover implements IManagedHover {
 
 	update(content: HoverContent): void {
 		if (this.disposed) return;
+		this.content = content;
+		this.applyTitle(false);
+	}
+
+	private applyTitle(measure: boolean): void {
+		const content = this.content;
 		const value = typeof content === 'function' ? content(CancellationToken.None) : content;
 		const title = typeof value === 'string' ? value : value?.textContent;
-		if (title) {
+		if (title && !repeatsVisibleLabel(this.target, title, measure)) {
 			this.target.setAttribute('title', title);
 		} else {
 			this.target.removeAttribute('title');
@@ -96,6 +125,7 @@ class NativeTitleHover implements IManagedHover {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.target.removeEventListener('pointerenter', this.refresh);
 		if (this.previousTitle === null) {
 			this.target.removeAttribute('title');
 		} else {

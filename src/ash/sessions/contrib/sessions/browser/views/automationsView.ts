@@ -19,6 +19,7 @@ import { ISessionsProvidersService } from '../../../../../workbench/contrib/sess
 import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope, type ScheduledScope } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
@@ -417,6 +418,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const prompt = h(this.element.ownerDocument, 'p', { className: 'ash-automation-prompt' });
 				const schedule = h(this.element.ownerDocument, 'p', { className: 'ash-automation-schedule' });
 				const directory = h(this.element.ownerDocument, 'p', { className: 'ash-automation-directory' });
+				lifetime.add(setupLabelHover(directory));
 				const detail = h(this.element.ownerDocument, 'p', { className: 'ash-automation-next' });
 				const metadata = h(this.element.ownerDocument, 'div', { className: 'ash-automation-metadata' });
 				metadata.append(detail, directory);
@@ -479,7 +481,6 @@ export class AutomationsCardsWidget extends Disposable {
 				: localize('automations.runsIn', 'Runs in {0}', plan.target.directory);
 			card.directory.textContent = plan.target.session.type === 'newChat' ? taskModeLabel(plan.target)
 				: localize('scheduled.modeDirectory', '{0} · {1}', taskModeLabel(plan.target), directory);
-			card.directory.title = card.directory.textContent;
 			card.detail.textContent = plan.nextRunAt === null ? localize('automations.noScheduledRun', 'No scheduled run') : localize('automations.nextRun', 'Next {0}', new Date(plan.nextRunAt).toLocaleString(getNLSLanguage()));
 			card.pause.label = plan.enabled ? localize('automations.pause', 'Pause') : localize('automations.enable', 'Enable');
 			const idle = !this.pending.has(plan.id);

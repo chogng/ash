@@ -1,4 +1,5 @@
 import { ActionBar } from '../../../../../base/browser/ui/actionbar/actionbar.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { setHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -23,6 +24,7 @@ const service = resources.add(new HoverService(configuration, views, {
 	hideContextMenu() { },
 }));
 resources.add(setHoverDelegate(service));
+resources.add(new Button(document.body, { label: 'Full caption', title: 'Full caption' }));
 const theme = resources.add(new TestThemeService(darkColorTheme));
 resources.add(bindTestColorTheme(theme, document.body));
 const card = document.createElement('div');

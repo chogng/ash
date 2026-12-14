@@ -7,6 +7,7 @@ import { IMenuService, MenuId } from '../../../../../../platform/actions/common/
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import type { PartTitleProjection } from '../../../../../browser/parts/views/viewPane.js';
 import { addDisposableListener, h, isElement } from '../../../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
 
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
@@ -65,6 +66,7 @@ export class ChatViewTitleControl extends Disposable {
 		this.titleButton.setAttribute('aria-haspopup', 'dialog');
 		this.titleButton.setAttribute('aria-expanded', 'false');
 		this.titleLabel = h(ownerDocument, 'span');
+		this._register(setupLabelHover(this.titleLabel, this.titleButton));
 		this.titleLabel.id = this.titleId;
 		this.titleLabel.className = 'ash-chat-view-title-label';
 		this.titleButton.append(this.titleLabel);
@@ -204,7 +206,6 @@ export class ChatViewTitleControl extends Disposable {
 	update(title: string | undefined, panelId?: string): void {
 		const label = title?.trim() || localize('chat.title.default', 'Chat');
 		this.titleLabel.textContent = label;
-		this.titleButton.title = label;
 		this.titleButton.setAttribute('aria-label', localize('chat.title.switch', 'Switch session: {0}', label));
 		if (panelId) this.titleButton.setAttribute('aria-controls', panelId);
 		else this.titleButton.removeAttribute('aria-controls');

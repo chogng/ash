@@ -1,4 +1,5 @@
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
+import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
@@ -22,6 +23,7 @@ export class PromptTimelineStickyHeader extends Disposable {
 		this.count = viewport.ownerDocument.createElement('span');
 		this.count.className = 'ash-chat-sticky-prompt-count';
 		this.domNode.append(this.label, this.count);
+		this._register(setupLabelHover(this.label));
 		viewport.before(this.domNode);
 		this._register(addDisposableListener(this.domNode, 'click', () => this._onDidActivate.fire()));
 		this._register(toDisposable(() => this.domNode.remove()));
@@ -31,7 +33,6 @@ export class PromptTimelineStickyHeader extends Disposable {
 		const label = text.replace(/\s+/gu, ' ').trim() || localize('chat.stickyScroll.emptyPrompt', 'User message');
 		this.label.textContent = label;
 		this.count.textContent = localize('chat.stickyScroll.position', '{0}/{1}', index, total);
-		this.domNode.title = label;
 		this.domNode.setAttribute('aria-label', localize('chat.stickyScroll.goToPrompt', 'Go to user message {0} of {1}: {2}', index, total, label));
 	}
 
