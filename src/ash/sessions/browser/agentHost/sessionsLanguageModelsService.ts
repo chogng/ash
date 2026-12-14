@@ -54,6 +54,10 @@ export class SessionsLanguageModelsService extends Disposable implements ILangua
 		const scope = this.scopes.getScope(); scope.assertCurrent();
 		return scope.services.models.saveReasoningEffort(...args);
 	}
+	runModelDiagnostics(...args: Parameters<ILanguageModelsService['runModelDiagnostics']>): ReturnType<ILanguageModelsService['runModelDiagnostics']> {
+		const scope = this.scopes.getScope(); scope.assertCurrent();
+		return scope.services.models.runModelDiagnostics(...args);
+	}
 	listModelCatalog(...args: Parameters<ILanguageModelsService['listModelCatalog']>): ReturnType<ILanguageModelsService['listModelCatalog']> {
 		const scope = this.scopes.getScope(); scope.assertCurrent();
 		return scope.services.models.listModelCatalog(...args);

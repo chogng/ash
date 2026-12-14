@@ -11,7 +11,7 @@
 - `review_exit_prompt`、`TURN_INTERRUPTED_PROMPT`：审查完成、中断、失败及普通 Turn 中断后的续接说明。
 - `PromptArtifact`、`RenderedPrompt`：正文、来源、版本与渲染结果；摘要大小接口供 Core 使用相同编码计算预算。
 
-Core 按实际运行状态选择模板、分配上下文预算并组装请求。角色正文归 `agent-roles`，完整模型正文登记在 `model-provider-info/models/<provider>.json`，由 `models-manager` 选择并冻结；本 crate 不读取配置、访问 Git、判断授权或调用模型。
+Core 按实际运行状态选择模板、分配上下文预算并组装请求。角色正文归 `agent-roles`，模型条目引用 `model-provider-info/model-messages.json` 的共享正文或内联专属指导，由 `models-manager` 选择并冻结；本 crate 不读取配置、访问 Git、判断授权或调用模型。
 
 共同核心、TUI 界面说明和任务流程的草案保存在 [drafts/](drafts/)。各份正文的设计理由见[提示词设计依据](docs/prompt-design.md)。
 

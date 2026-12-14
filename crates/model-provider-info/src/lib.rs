@@ -47,6 +47,7 @@ pub use input_token_count::NormalizedInputTokenCountConfig;
 pub use model_catalog::STATIC_MODEL_CATALOG;
 pub use model_catalog::find_static_model;
 pub use model_catalog::model_catalog_schema;
+pub use model_catalog::model_message_profiles_schema;
 pub use providers::bigmodel::BIGMODEL_CODING_PLAN_BASE_URL;
 pub use providers::zai::ZAI_CODING_PLAN_BASE_URL;
 pub use registry::ProviderConfigRegistry;

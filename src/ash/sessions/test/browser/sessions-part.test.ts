@@ -273,6 +273,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		removeCustomModelProvider: async () => { },
 		saveCustomModelProvider: async () => { },
 		testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		async setModelProviderApiKey() { },
 		async removeModelProviderApiKey() { },

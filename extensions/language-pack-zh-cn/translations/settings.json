@@ -941,7 +941,6 @@
     "codeReview.settings.keyword": "代码审查",
     "codeReview.settings.help": "审查模型设置\n按 Tab 移至模型选择器。按 Enter 或空格打开，用上、下方向键浏览。在模型上按右方向键查看推理档位，再按 Enter 保存。“跟随当前模型”会清除代码审查专用模型。此选择适用于后续代码审查，包括“查找问题”中的当前改动、暂存改动、分支改动和自定义审查。模型和接入在“模型”中管理。已保存但不可用的模型会保留显示，请在审查前选择可用模型。Escape 关闭帮助并返回焦点。",
     "codeReview.settings.follow": "跟随当前模型",
-    "codeReview.settings.unavailable": "{0}（不可用）",
     "codeReview.settings.selector": "模型",
     "codeReview.settings.loading": "正在加载审查模型…",
     "codeReview.settings.loadFailed": "无法加载审查模型：{0}",

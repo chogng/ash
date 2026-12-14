@@ -51,6 +51,7 @@ test('retirement-only catalog changes notify consumers and keep date-only eviden
 function modelEntry(model = 'example', provider = 'openai'): ModelListResult['models'][number] {
 	return {
 		model: { provider, model },
+		source: { provider_id: provider, connection_id: provider, metadata: 'providerLive' },
 		display_name: 'Example',
 		description: null,
 		context_window: null,
@@ -85,6 +86,17 @@ function modelEntry(model = 'example', provider = 'openai'): ModelListResult['mo
 		},
 	};
 }
+
+test('model listing requests the backend picker view and only forces discovery on refresh', async () => {
+	const reads: unknown[] = [];
+	const api = modelCatalogApi(async picker => {
+		reads.push(picker);
+		return { models: [modelEntry('untested')] };
+	});
+	assert.deepEqual((await api.listModels()).models.map(entry => entry.model.model), ['untested']);
+	await api.listModels(true);
+	assert.deepEqual(reads, ['auto', 'refresh']);
+});
 
 test('model picker and management use the catalog display name after a refresh', async () => {
 	using resources = new DisposableStore();
@@ -182,6 +194,7 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 		accountReads: 0,
 		readAccount: undefined as (() => Promise<AccountReadResult>) | undefined,
 		discoveries: [] as string[],
+		probes: [] as string[],
 		selectionWrites: 0,
 		configWrites: 0,
 		changes: 0,
@@ -207,6 +220,12 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 			async (connection: string) => { source.discoveries.push(connection); return source.readDiscovery ? source.readDiscovery(connection) : []; },
 			events.event,
 		),
+		testProviderModel: async (provider, model) => {
+			assert.ok('connection' in provider);
+			source.probes.push(provider.connection + '/' + model);
+			if (model === 'denied') return { type: 'failed', message: 'denied' };
+			return { type: 'passed' };
+		},
 		setModel: async () => { source.configWrites++; },
 	});
 	services.registerInstance(ILanguageModelsConfigurationService, {
@@ -221,6 +240,52 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 	resources.add(models.onDidChangeModels(() => { source.changes++; }));
 	return { source, models, events, states };
 }
+
+test('connection management and pickers share untested discovery rows', async () => {
+	using resources = new DisposableStore();
+	const { source, models } = catalogFixture(resources);
+	const entry = modelEntry('pending', 'custom-gateway');
+	entry.discovered = true;
+	source.catalog = [entry];
+	assert.deepEqual((await models.listModelCatalog()).map(item => item.model), [entry.model]);
+	assert.deepEqual((await models.listModels()).map(item => item.model), [entry.model]);
+	assert.deepEqual((await models.discoverProviderModels('custom-gateway', 'cached')).map(item => item.model), [entry.model]);
+	assert.deepEqual(source.discoveries, []);
+});
+
+test('optional diagnostics confirm once and never mutate or reload the catalog', async () => {
+	using resources = new DisposableStore();
+	const { source, models } = catalogFixture(resources);
+	const names = ['denied', 'working'];
+	source.catalog = names.map(name => {
+		const item = modelEntry(name);
+		item.source!.connection_id = 'chatgpt-subscription';
+		return item;
+	});
+	assert.deepEqual((await models.listModels()).map(item => item.model.model), names);
+	const changes = source.changes;
+	const controller = new AbortController();
+	assert.equal(await models.runModelDiagnostics(async () => false, controller.signal), undefined);
+	assert.deepEqual(source.probes, []);
+	assert.deepEqual(await models.runModelDiagnostics(async count => count === 2, controller.signal), { failed: [{ provider: 'openai', model: 'denied' }], total: 2 });
+	assert.deepEqual(source.probes, ['chatgpt-subscription/denied', 'chatgpt-subscription/working']);
+	assert.deepEqual((await models.listModels()).map(item => item.model.model), names);
+	assert.equal(source.catalogReads, 1);
+	assert.equal(source.changes, changes);
+});
+
+test('changing credentials during confirmation cancels diagnostics for the previous catalog', async () => {
+	using resources = new DisposableStore();
+	const { source, models, events } = catalogFixture(resources);
+	source.catalog = [modelEntry('pending')];
+	const result = await models.runModelDiagnostics(async () => {
+		events.fire({ method: 'provider/apiKey/changed', params: { connection: 'openai', apiKeyConfigured: false } });
+		return true;
+	}, new AbortController().signal);
+	assert.equal(result, undefined);
+	assert.deepEqual(source.probes, []);
+	await settleCatalogEvents();
+});
 
 function modelsUpdated(result: ProviderModelsListResult = { type: 'empty' }): ServerNotification {
 	return {
@@ -754,7 +819,7 @@ test('a late external snapshot cannot restore credentials retired by a scope not
 });
 
 function modelCatalogApi(
-	readCatalog: () => Promise<ModelListResult>,
+	readCatalog: (picker?: string) => Promise<ModelListResult>,
 	readProviders: () => Promise<ProviderListResult> = async () => ({ providers: [] }),
 	readDiscovery: (connection: string) => Promise<ModelListResult['models']> = async () => [],
 	notifications: Event<ServerNotification> = Event.None,
@@ -762,9 +827,9 @@ function modelCatalogApi(
 	return createAppServerAgentModelsService({
 		isReady: true,
 		onNotification: notifications,
-		async request(definition: { method: string; }, params: { connection?: string; }): Promise<unknown> {
+		async request(definition: { method: string; }, params: { connection?: string; picker?: string; }): Promise<unknown> {
 			switch (definition.method) {
-				case 'model/list': return readCatalog();
+				case 'model/list': return readCatalog(params.picker);
 				case 'provider/list': return readProviders();
 				case 'provider/models/list': return { type: 'models', models: await readDiscovery(params.connection!) };
 				default: throw new Error(`Unexpected model request: ${definition.method}`);

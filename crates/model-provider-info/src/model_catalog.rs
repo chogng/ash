@@ -1,3 +1,4 @@
+use crate::ModelMessages;
 use crate::StaticModelSpec;
 use ash_protocol::ContextWindow;
 use ash_protocol::ModelId;
@@ -5,10 +6,11 @@ use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use serde::Deserialize;
 use serde::de::Error;
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-/// The sole bundled text model catalog. JSON owns specs and complete per-model base prompts.
+/// Bundled metadata and offline defaults. Connected catalogs supply the model IDs and names.
 /// Providers stay grouped and releases are ordered newest first; unknown metadata stays unknown.
 pub static STATIC_MODEL_CATALOG: LazyLock<Vec<StaticModelSpec>> =
     LazyLock::new(|| parse_catalogs(&BUNDLED_CATALOGS).expect("bundled model catalog is valid"));
@@ -31,6 +33,42 @@ struct ModelCatalog {
     #[serde(rename = "$schema")]
     schema: Option<String>,
     models: Vec<StaticModelSpec>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MessageProfiles {
+    #[serde(rename = "$schema")]
+    _schema: Option<String>,
+    profiles: BTreeMap<String, ModelMessages>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum MessageSource {
+    Profile(String),
+    Inline(Box<ModelMessages>),
+}
+
+pub fn model_message_profiles_schema() -> schemars::Schema {
+    schemars::schema_for!(MessageProfiles)
+}
+
+pub(crate) fn model_messages<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ModelMessages, D::Error> {
+    static MESSAGES: LazyLock<MessageProfiles> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../model-messages.json"))
+            .expect("bundled model-messages.json is valid")
+    });
+    match MessageSource::deserialize(deserializer)? {
+        MessageSource::Inline(messages) => Ok(*messages),
+        MessageSource::Profile(name) => MESSAGES
+            .profiles
+            .get(&name)
+            .cloned()
+            .ok_or_else(|| D::Error::custom(format!("unknown model message profile {name:?}"))),
+    }
 }
 
 /// Schema of the editable catalog, including its nullable capability declarations.
@@ -98,9 +136,6 @@ fn validate_model(spec: &StaticModelSpec) -> Result<(), serde_json::Error> {
     ProviderId::new(&spec.provider_id).map_err(serde_json::Error::custom)?;
     ModelId::new(&spec.model_id).map_err(serde_json::Error::custom)?;
     spec.model().validate().map_err(serde_json::Error::custom)?;
-    if spec.display_name.trim().is_empty() {
-        return Err(serde_json::Error::custom("model display name is empty"));
-    }
     match (spec.context_window, spec.max_context_window) {
         (ContextWindow::Known(default), ContextWindow::Known(maximum)) if maximum < default => {
             return Err(serde_json::Error::custom(

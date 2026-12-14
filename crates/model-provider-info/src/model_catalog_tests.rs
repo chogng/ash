@@ -89,7 +89,7 @@ fn provider_catalog_errors_identify_the_source_and_model() {
     assert!(error.contains("models/openai.json"), "{error}");
 
     let mut invalid = row();
-    invalid["display_name"] = json!(" ");
+    invalid["max_context_window"] = json!(100);
     let invalid = json!({"models":[invalid]}).to_string();
     let error = parse_catalogs(&[("openai", &invalid)])
         .unwrap_err()
@@ -98,7 +98,10 @@ fn provider_catalog_errors_identify_the_source_and_model() {
         error.contains("models/openai.json: model openai/gpt-6.1-sol"),
         "{error}"
     );
-    assert!(error.contains("model display name is empty"), "{error}");
+    assert!(
+        error.contains("maximum context window is below the default"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -126,7 +129,8 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
     for (field, invalid) in [
         ("provider_id", json!("")),
         ("model_id", json!("")),
-        ("display_name", json!(" ")),
+        ("display_name", json!("Local alias")),
+        ("model_messages", json!("unknown-profile")),
         ("description", json!(" ")),
         ("supported_reasoning_efforts", json!(["low", "medium"])),
         ("ultra_reasoning_effort", json!("minimal")),
@@ -223,7 +227,14 @@ fn editable_catalog_schema_matches_its_generated_file_and_wire_defaults() {
     assert!(fields.get("default_reasoning_effort").is_some());
     assert!(fields.get("model_reasoning_effort").is_none());
     assert!(fields.get("instructions").is_none());
-    assert_eq!(fields["model_messages"]["$ref"], "#/$defs/ModelMessages");
+    assert!(fields.get("display_name").is_none());
+    assert_eq!(fields["model_messages"]["$ref"], "#/$defs/MessageSource");
+    let profiles: serde_json::Value =
+        serde_json::from_str(include_str!("../model-messages.schema.json")).unwrap();
+    assert_eq!(
+        serde_json::to_value(model_message_profiles_schema()).unwrap(),
+        profiles
+    );
     assert_eq!(
         generated["$defs"]["ModelMessages"]["required"],
         json!(["system_instructions"])
@@ -268,7 +279,7 @@ fn context_preferences_are_explicit_data_independent_of_the_model_name() {
 #[test]
 fn sparse_declarations_preserve_unknowns_and_known_capacity_without_presets() {
     let minimal = json!({
-        "provider_id":"example", "model_id":"plain-model", "display_name":"Plain Model",
+        "provider_id":"example", "model_id":"plain-model",
         "model_messages":{"system_instructions":"Independent base instructions"}
     });
     let parsed = parse_catalog(&json!({"models":[minimal.clone()]}).to_string()).unwrap();

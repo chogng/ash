@@ -43,13 +43,15 @@ test('Saved connection tests use configured endpoints and server-side credential
 			if (definition.method === 'config/read') return { connections: { 'custom-1': configured } };
 			assert.equal(definition.method, 'provider/probe');
 			probes.push(params);
-			return { type: 'models', models: ['fixture-model'] };
+			return params.model ? { type: 'passed' } : { type: 'models', models: ['fixture-model'] };
 		},
 	} as unknown as AppServerProtocolClient);
 	const builtin = { connection: 'anthropic-api', provider: 'anthropic' };
 	await api.testProviderConnection(builtin);
 	await api.testProviderConnection({ connection: 'custom-1', provider: 'custom-1' });
 	assert.deepEqual(probes, [builtin, configured].map(config => ({ config, apiKey: null, model: null })));
+	await api.testProviderModel({ connection: 'custom-1', provider: 'custom-1' }, 'fixture-model');
+	assert.deepEqual(probes.at(-1), { config: configured, apiKey: null, model: 'fixture-model' });
 });
 
 test('Draft connection tests send the selected protocol and ephemeral key without configuring a provider', async () => {

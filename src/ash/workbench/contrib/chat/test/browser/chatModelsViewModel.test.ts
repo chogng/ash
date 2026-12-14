@@ -140,7 +140,6 @@ test('A single configured provider retains its heading and all models', async ()
 	await view.refresh();
 	assert.deepEqual(view.viewModelEntries.map(entry => entry.type), ['vendor', 'model', 'model']);
 	assert.equal(view.viewModelEntries.find(isLanguageModelProviderEntry)?.label, 'First Provider');
-	assert.deepEqual(view.getCatalogProviders(), [{ id: 'first', label: 'First Provider' }]);
 });
 
 test('Catalog refresh is independent of a pending provider credential observation', async () => {

@@ -6,7 +6,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
 import { modelRefIdentity } from '../../../services/chat/common/modelCatalog.js';
-import { ModelCatalogConfiguration, isModelVisibleByDefault, type ModelVisibilityPreference } from '../common/languageModelsConfiguration.js';
+import { ModelCatalogConfiguration, type ModelVisibilityPreference } from '../common/languageModelsConfiguration.js';
 import type { ILanguageModelsConfigurationService } from '../common/languageModelsConfiguration.js';
 
 export const ChatModelPreferences = Object.freeze({ selectedModelStorageKey: 'chat.currentLanguageModel.chat' });
@@ -47,7 +47,7 @@ export class LanguageModelsConfigurationService extends Disposable implements IL
 
 	public isModelVisible(model: ModelRef): boolean {
 		const preference = this.modelVisibility.get(modelRefIdentity(model));
-		return preference ? preference.visible === true : isModelVisibleByDefault(model);
+		return !preference || preference.visible === true;
 	}
 
 	public setModelVisible(model: ModelRef, visible: boolean): Promise<void> {
@@ -56,7 +56,7 @@ export class LanguageModelsConfigurationService extends Disposable implements IL
 			const identity = modelRefIdentity(model);
 			if (visible === this.isModelVisible(model)) { return; }
 			const models = [...this.modelVisibility.values()].filter(candidate => modelRefIdentity(candidate) !== identity);
-			if (visible !== isModelVisibleByDefault(model)) { models.push(visible ? { ...model, visible: true } : { ...model }); }
+			if (!visible) { models.push({ ...model }); }
 			await this.configuration.updateValue(ModelCatalogConfiguration.hiddenModels, models);
 		});
 	}

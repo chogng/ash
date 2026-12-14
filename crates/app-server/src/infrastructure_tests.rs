@@ -773,6 +773,144 @@ fn assert_trace_rpc(server: &crate::AppServer, address: std::net::SocketAddr, to
 }
 
 #[test]
+fn picker_catalog_loads_on_key_change_and_ignores_inference_diagnostics() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    #[derive(Default)]
+    struct Responding {
+        listings: AtomicUsize,
+        probes: AtomicUsize,
+    }
+    impl ash_client::OperationClient for Responding {
+        fn execute(
+            &self,
+            request: &ash_client::ClientRequest,
+        ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
+            self.listings.fetch_add(1, Ordering::SeqCst);
+            let key = request
+                .headers()
+                .iter()
+                .find(|h| h.name().eq_ignore_ascii_case("authorization"))
+                .unwrap()
+                .value();
+            let id = match key {
+                "Bearer unsupported" => {
+                    return Ok(ash_client::ClientResponse::new(404, vec![], vec![]));
+                }
+                "Bearer unavailable" => {
+                    return Ok(ash_client::ClientResponse::new(503, vec![], vec![]));
+                }
+                "Bearer empty" => {
+                    return Ok(ash_client::ClientResponse::new(
+                        200,
+                        vec![],
+                        br#"{"data":[]}"#.to_vec(),
+                    ));
+                }
+                "Bearer changed-key" => "gpt-6-astra",
+                _ => "gpt-6-luna",
+            };
+            Ok(ash_client::ClientResponse::new(
+                200,
+                vec![],
+                serde_json::to_vec(&json!({"data":[{"id":id,"description":"Provider description"},{"id":"text-embedding-3-large"}]}))
+                    .unwrap(),
+            ))
+        }
+        fn execute_streaming(
+            &self,
+            _: &ash_client::ClientRequest,
+            _: &mut dyn ash_client::OperationStreamSink,
+        ) -> Result<ash_client::ClientResponse, ash_client::ClientError> {
+            self.probes.fetch_add(1, Ordering::SeqCst);
+            Ok(ash_client::ClientResponse::new(403, vec![], vec![]))
+        }
+    }
+    let client = Arc::new(Responding::default());
+    let profile = tempfile::tempdir().unwrap();
+    let server = crate::open_app_server(
+        crate::AppServerOptions::new(profile.path())
+            .with_codex_home(profile.path().join("codex"))
+            .without_built_in_skills()
+            .with_model_operation_client(client.clone()),
+        crate::TEST_ADAPTERS,
+    )
+    .unwrap();
+    let mut connection = server.connection();
+    let mut request = |id: u32, method: &str, params: serde_json::Value| {
+        let response = call(
+            &server,
+            &mut connection,
+            json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params}),
+        );
+        assert!(response.get("result").is_some(), "{response}");
+        response["result"].clone()
+    };
+    let ids = |result: serde_json::Value| {
+        result["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["model"]["model"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    request(
+        1,
+        "initialize",
+        json!({"clientInfo":{"name":"picker-test","version":"1"},"capabilities":{}}),
+    );
+    let auto = || json!({"picker":"auto"});
+    assert!(ids(request(2, "model/list", auto())).is_empty());
+    request(
+        3,
+        "provider/apiKey/set",
+        json!({"connection":"openai","apiKey":"test-key"}),
+    );
+    let first = request(4, "model/list", auto());
+    assert_eq!(first["models"][0]["display_name"], "gpt-6-luna");
+    assert_eq!(first["models"][0]["description"], "Provider description");
+    assert_eq!(ids(first), ["gpt-6-luna"]);
+    assert_eq!(ids(request(5, "model/list", auto())), ["gpt-6-luna"]);
+    assert_eq!(client.listings.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        ids(request(6, "model/list", json!({"picker":"refresh"}))),
+        ["gpt-6-luna"]
+    );
+    assert_eq!(client.listings.load(Ordering::SeqCst), 2);
+    assert_eq!(client.probes.load(Ordering::SeqCst), 0);
+    let result = request(
+        7,
+        "provider/probe",
+        json!({"config":{"provider":"openai","connection":"openai"}, "model":"gpt-6-luna"}),
+    );
+    assert_eq!(result["type"], "failed", "{result}");
+    assert_eq!(client.probes.load(Ordering::SeqCst), 1);
+    assert_eq!(ids(request(8, "model/list", auto())), ["gpt-6-luna"]);
+    request(
+        9,
+        "provider/apiKey/set",
+        json!({"connection":"openai","apiKey":"changed-key"}),
+    );
+    assert_eq!(ids(request(10, "model/list", auto())), ["gpt-6-astra"]);
+    request(11, "provider/apiKey/remove", json!({"connection":"openai"}));
+    assert!(ids(request(12, "model/list", auto())).is_empty());
+    // Only a connection without a listing API can fall back to the bundled catalog.
+    for (request_id, key) in [(13, "unavailable"), (15, "empty"), (17, "unsupported")] {
+        request(
+            request_id,
+            "provider/apiKey/set",
+            json!({"connection":"openai","apiKey":key}),
+        );
+        let models = ids(request(request_id + 1, "model/list", auto()));
+        if key == "unsupported" {
+            assert!(models.iter().any(|id| id == "gpt-6-luna"));
+        } else {
+            assert!(models.is_empty(), "{key}: {models:?}");
+        }
+    }
+    server.close_connection(connection);
+}
+
+#[test]
 fn local_provider_diagnostics_reach_the_reviewed_feedback_bundle() {
     struct Rejected;
     impl ash_client::OperationClient for Rejected {

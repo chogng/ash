@@ -84,7 +84,10 @@ impl DiscoveredModel {
         }
     }
 
-    pub fn with_metadata(mut self, metadata: ModelMetadataPatch) -> Self {
+    pub fn with_metadata(mut self, mut metadata: ModelMetadataPatch) -> Self {
+        // Blank presentation fields carry no evidence and must not invalidate the catalog.
+        metadata.description = metadata.description.filter(|text| !text.trim().is_empty());
+        metadata.display_name = metadata.display_name.filter(|text| !text.trim().is_empty());
         self.metadata = metadata;
         self
     }

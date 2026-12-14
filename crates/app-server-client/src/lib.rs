@@ -1235,7 +1235,7 @@ impl<T: JsonRpcTransport> AppServerClient<T> {
     pub fn list_models(&mut self) -> Result<ModelListResult, ClientError> {
         self.call(
             ClientMethod::ModelList,
-            ash_app_server_protocol::protocol::model::ModelListParams {},
+            ash_app_server_protocol::protocol::model::ModelListParams::default(),
         )
     }
 

@@ -661,12 +661,11 @@ test('Review settings select an independent connection, model and effort through
 	const selections: ApprovalReviewModelSelection[] = [];
 	const models = {
 		readApprovalReviewModel: async () => ({ type: 'automatic' }),
-		listModelProviders: async () => [{ provider: 'openai', connection: 'openai', displayName: 'OpenAI API', configured: true }],
-		listModelCatalog: async () => [{ model: { provider: 'openai', model: 'gpt-6-luna' }, displayName: 'GPT-6 Luna', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'medium' }] }],
+		listModels: async () => [{ source: { providerId: 'openai', connectionId: 'openai' }, model: { provider: 'openai', model: 'gpt-6-luna' }, displayName: 'GPT-6 Luna', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'medium' }] }],
 		setApprovalReviewModel: async (selection: ApprovalReviewModelSelection) => { selections.push(selection); },
 	};
 	services.registerInstance(ILanguageModelsService, models as unknown as ILanguageModelsService);
-	const input = new TestQuickInputService(['OpenAI API', 'GPT-6 Luna', 'low', '自动（连接默认值）']);
+	const input = new TestQuickInputService(['GPT-6 Luna', 'low', '自动（连接默认值）']);
 	services.registerInstance(IQuickInputService, input);
 	using commands = new CommandService(services);
 	try {

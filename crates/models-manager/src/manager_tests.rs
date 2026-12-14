@@ -134,7 +134,7 @@ fn gpt_6_1_sol_is_selectable_and_resolves_its_declared_metadata() {
         .resolve_static(&model, &ModelRequirements::agent())
         .unwrap();
     let info = resolved.entry().info();
-    assert_eq!(info.display_name, "Sol 6.1");
+    assert_eq!(info.display_name, "gpt-6.1-sol");
     assert_eq!(info.context_window, ContextWindow::Known(872_000));
     assert_eq!(info.capabilities.tools, CapabilitySupport::Supported);
     assert_eq!(info.default_reasoning_effort, Some(ReasoningEffort::Medium));
@@ -741,7 +741,7 @@ async fn changed_provider_definitions_replace_seed_cache_and_keep_unaffected_dis
 }
 
 #[tokio::test]
-async fn curated_model_names_survive_live_discovery_and_cache_restore() {
+async fn provider_names_override_bundled_metadata_and_survive_cache_restore() {
     let directory = tempfile::tempdir().unwrap();
     let manager = || {
         ModelsManager::new(ProviderConfigRegistry::builtin())
@@ -754,7 +754,8 @@ async fn curated_model_names_survive_live_discovery_and_cache_restore() {
             ..Default::default()
         })
     };
-    let live = manager()
+    let current = manager();
+    let live = current
         .refresh(
             scope.clone(),
             Arc::new(QueueSource::new([Ok(modified(
@@ -763,6 +764,8 @@ async fn curated_model_names_survive_live_discovery_and_cache_restore() {
                 [
                     discovered("gpt-6.1-sol", "GPT-6.1 Sol"),
                     discovered("remote-only", "Provider model"),
+                    discovered("gpt-6-luna", " "),
+                    DiscoveredModel::new(model_id("id-only")),
                 ],
             ))])),
         )
@@ -771,8 +774,10 @@ async fn curated_model_names_survive_live_discovery_and_cache_restore() {
     let restored = manager().snapshot(&scope).unwrap();
     for snapshot in [live, restored] {
         for (id, name) in [
-            ("gpt-6.1-sol", "Sol 6.1"),
+            ("gpt-6.1-sol", "GPT-6.1 Sol"),
             ("remote-only", "Provider model"),
+            ("gpt-6-luna", "gpt-6-luna"),
+            ("id-only", "id-only"),
         ] {
             let entry = snapshot
                 .entries()
@@ -781,6 +786,26 @@ async fn curated_model_names_survive_live_discovery_and_cache_restore() {
                 .unwrap();
             assert_eq!(entry.info().display_name, name);
         }
+    }
+    let id_only = current
+        .refresh(
+            scope.clone(),
+            Arc::new(QueueSource::new([Ok(modified(
+                &scope,
+                DiscoveryCoverage::Partial,
+                [DiscoveredModel::new(model_id("gpt-6.1-sol"))],
+            ))])),
+        )
+        .await
+        .unwrap();
+    for snapshot in [id_only, manager().snapshot(&scope).unwrap()] {
+        let row = snapshot
+            .entries()
+            .iter()
+            .find(|entry| entry.model().model == model_id("gpt-6.1-sol"))
+            .unwrap();
+        assert_eq!(row.info().display_name, "gpt-6.1-sol");
+        assert_eq!(row.info().capabilities.tools, CapabilitySupport::Supported);
     }
 }
 

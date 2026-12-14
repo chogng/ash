@@ -147,7 +147,7 @@ impl PreparedCommand {
             Command::Initialize => Self::Initialize,
             Command::ModelList => Self::Request {
                 method: ClientMethod::ModelList.as_str().into(),
-                params: serde_json::to_value(ModelListParams {})?,
+                params: serde_json::to_value(ModelListParams::default())?,
                 follow: Follow::Finish,
             },
             Command::SessionList => Self::Request {

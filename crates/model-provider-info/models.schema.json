@@ -21,6 +21,16 @@
     "models"
   ],
   "$defs": {
+    "MessageSource": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/ModelMessages"
+        }
+      ]
+    },
     "ModelAcceleration": {
       "oneOf": [
         {
@@ -491,9 +501,6 @@
             "null"
           ]
         },
-        "display_name": {
-          "type": "string"
-        },
         "max_context_window": {
           "description": "Maximum context budget when long context is enabled; omission means no larger budget.",
           "type": [
@@ -508,7 +515,8 @@
           "type": "string"
         },
         "model_messages": {
-          "$ref": "#/$defs/ModelMessages"
+          "description": "Name in model-messages.json, or inline guidance for this model alone.",
+          "$ref": "#/$defs/MessageSource"
         },
         "provider_id": {
           "description": "Exact model vendor ID, independent of API-key or subscription connection identity.",
@@ -550,7 +558,6 @@
       "required": [
         "provider_id",
         "model_id",
-        "display_name",
         "model_messages"
       ]
     }

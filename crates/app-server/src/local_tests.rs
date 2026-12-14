@@ -935,6 +935,22 @@ fn chatgpt_model_catalog_is_shared_by_login_picker_and_disk_cache() {
     );
     let initial = call("model/list", serde_json::json!({}));
     assert!(initial["models"].as_array().unwrap().len() > 10);
+    let picker = call("model/list", serde_json::json!({"picker":"auto"}));
+    let mut ids = picker["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["model"]["model"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    ids.sort();
+    assert_eq!(ids, ["gpt-5.6", "gpt-6-astra"]);
+    let astra = picker["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["model"]["model"] == "gpt-6-astra")
+        .unwrap();
+    assert_eq!(astra["display_name"], "Newer Subscription Test");
     let saved = call(
         "provider/apiKey/set",
         serde_json::json!({"connection":"openai","apiKey":"catalog-api-key"}),
@@ -4864,6 +4880,17 @@ fn custom_provider_discovery_controls_discovered_view_without_mutating_config() 
     );
     assert_eq!(fetched[0].discovered, Some(true));
     assert_eq!(fetched[0].maximum_context_window, None);
+    let picker = model
+        .picker_snapshot(ash_app_server_protocol::protocol::model::ModelPickerRead::Auto)
+        .unwrap();
+    assert_eq!(
+        picker
+            .models
+            .iter()
+            .map(|entry| entry.model.model.as_str())
+            .collect::<Vec<_>>(),
+        ["custom-model", "private-first", "private-second"]
+    );
     let listed = model.list().unwrap();
     assert_eq!(
         listed

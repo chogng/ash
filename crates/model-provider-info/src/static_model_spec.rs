@@ -66,11 +66,13 @@ pub struct StaticModelSpec {
     pub provider_id: String,
     /// Exact catalog model ID; connection-specific upstream aliases are configured separately.
     pub model_id: String,
-    pub display_name: String,
     pub description: Option<String>,
     /// Ash-recommended task uses. Omission means no recommendation; this grants no model access.
     #[serde(default)]
     pub recommended_for: Vec<ModelPurpose>,
+    /// Name in model-messages.json, or inline guidance for this model alone.
+    #[serde(deserialize_with = "crate::model_catalog::model_messages")]
+    #[schemars(with = "crate::model_catalog::MessageSource")]
     pub model_messages: ModelMessages,
     /// Default context budget in tokens; null or omission means unknown, not unlimited.
     #[serde(
@@ -121,7 +123,7 @@ impl StaticModelSpec {
     pub fn model(&self) -> Model {
         let mut model = Model::new(
             ModelId::new(&self.model_id).expect("catalog model ID is valid"),
-            &self.display_name,
+            &self.model_id,
         );
         // Catalog observations carry capacity. The default execution budget stays in the spec.
         model.context_window = match self.max_context_window {

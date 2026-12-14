@@ -827,11 +827,11 @@ suite('automations browser component', () => {
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('padding', '0px');
 			await expect(name).toBeFocused();
 			const instructions = dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true });
-			const composer = dialog.locator('.ash-automation-composer');
-			const fill = await composer.evaluate(element => getComputedStyle(element).backgroundColor);
-			await expect(composer).toHaveCSS('border-radius', '8px');
+			const fill = await instructions.evaluate(element => getComputedStyle(element).backgroundColor);
+			await expect(instructions).toHaveCSS('border-radius', '8px');
 			await page.keyboard.press('Tab');
 			await expect(instructions).toBeFocused();
+			await expect(instructions).toHaveCSS('outline-style', 'solid');
 			await expect(name).toHaveCSS('background-color', fill);
 			if (theme === 'light' || theme === 'dark') await expect(name).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
 			await name.fill('Keyboard review');
@@ -1199,7 +1199,7 @@ suite('automations browser component', () => {
 		}))).toEqual({ title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
 	});
 
-	test('Scheduled Chat keeps project and model choices with the prompt and the schedule on one line', async function () {
+	test('Scheduled Chat places project and model below the prompt and keeps the schedule on one line', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1214,17 +1214,41 @@ suite('automations browser component', () => {
 			return rect.y + rect.height / 2;
 		});
 		expect(Math.abs(await center(frequency) - await center(time))).toBeLessThan(2);
+		const instructions = dialog.getByLabel('Instructions');
+		const project = dialog.getByRole('combobox', { name: 'Project' });
+		const model = dialog.locator('.ash-chat-input-model-action');
+		await instructions.focus();
+		await expect(instructions).toHaveCSS('outline-style', 'solid');
+		const promptBottom = await instructions.evaluate(node => node.getBoundingClientRect().bottom);
+		expect(await project.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThan(promptBottom);
+		expect(Math.abs(await center(project) - await center(model))).toBeLessThan(2);
+		expect(await center(model)).toBeLessThan(await center(frequency));
 		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-chat.png') });
 		await dialog.getByLabel('Name', { exact: true }).fill('Morning check');
-		await dialog.getByLabel('Instructions').fill('Summarize changes');
-		const project = dialog.getByRole('combobox', { name: 'Project' });
-		await project.click();
+		await instructions.fill('Summarize changes');
+		await instructions.press('Tab');
+		await expect(project).toBeFocused();
+		await project.press('Enter');
 		const list = page.locator('.ash-select-box-list');
 		await expect(list).not.toContainText('Archived project');
+		const rowMetrics = (row: typeof project) => row.evaluate(node => {
+			const style = getComputedStyle(node);
+			const check = node.querySelector('[data-ash-icon-id="check"]')!;
+			const checkStyle = getComputedStyle(check);
+			return [style.height, style.paddingInline, style.borderRadius, checkStyle.width, checkStyle.color,
+				node.getBoundingClientRect().right - check.getBoundingClientRect().right];
+		});
+		const selectRow = await rowMetrics(list.getByRole('option', { selected: true }));
 		await list.getByText('Briefings', { exact: true }).click();
-		const model = dialog.getByRole('combobox', { name: 'Model' });
 		await model.press('Enter');
-		await list.getByText('Review model', { exact: true }).click();
+		const search = page.getByRole('searchbox', { name: 'Search models' });
+		await expect(search).toBeFocused();
+		const defaultModel = page.getByRole('menuitemradio', { name: 'Default model' });
+		await expect(defaultModel).toBeChecked();
+		await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-picker.png') });
+		expect(await rowMetrics(defaultModel)).toEqual(selectRow);
+		await search.fill('review');
+		await page.getByRole('menuitemradio', { name: /Review model/ }).click();
 		await expect(model).toContainText('Review model');
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
@@ -1236,8 +1260,17 @@ suite('automations browser component', () => {
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(project).toContainText('Briefings');
 		await expect(model).toContainText('Review model');
+		await model.click();
+		await expect(page.getByRole('menuitemradio', { name: /Review model/ })).toBeChecked();
+		await expect(page.getByRole('slider')).toHaveCount(0);
 		await page.keyboard.press('Escape');
+		await expect(model).toBeFocused();
+		await model.click();
+		await defaultModel.click();
+		await expect(model).toHaveText('Default model');
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
 	});
 
 	test('Weekly schedules keep the day buttons in line and save only selected days', async function () {

@@ -218,6 +218,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		removeCustomModelProvider: async () => { },
 		saveCustomModelProvider: async () => { },
 		testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [],
 		readProviderSubscriptionQuota: async () => [],

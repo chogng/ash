@@ -843,9 +843,9 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		await client.request(APP_SERVER_METHODS['config/update'], {
 			commandId: 'effort-profile', expectedRevision: config.revision, model, modelReasoningEffort: 'high',
 		});
-		const catalog = await client.request(APP_SERVER_METHODS['model/list'], {});
+		const catalog = await client.request(APP_SERVER_METHODS['model/list'], { picker: 'auto' });
 		expect(catalog.models.find(entry => entry.model.provider === model.provider && entry.model.model === model.model)).toMatchObject({
-			default_reasoning_effort: 'medium', effective_reasoning_effort: 'high',
+			display_name: model.model, default_reasoning_effort: 'medium', effective_reasoning_effort: 'high',
 		});
 		const page = await workbench.openAgentsWindow(target.kind, 'code');
 		const composer = page.locator('.ash-sessions-chat-slot.active:visible .ash-chat');
@@ -855,10 +855,10 @@ defaultsTest('Effective effort reaches direct and queued model requests', { tag:
 		const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 		await expandChatModelList(picker);
 		await picker.getByRole('searchbox').fill(model.model);
-		await picker.getByRole('menuitemradio', { name: 'Sol 6.1', exact: true }).click();
+		await picker.getByRole('menuitemradio', { name: model.model, exact: true }).click();
 		await expect(picker.getByRole('slider', { name: 'Effort', exact: true })).toHaveAttribute('aria-valuetext', 'High');
 		await page.keyboard.press('Escape');
-		await expect(modelButton).toHaveAccessibleName('Sol 6.1 High');
+		await expect(modelButton).toHaveAccessibleName(`${model.model} High`);
 
 		const input = composer.locator('.stanza-editor-input');
 		await input.focus();

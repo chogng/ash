@@ -1,7 +1,7 @@
 import type { AgentModelCatalog, AgentModelProviders, AgentModelDefaults, ModelReasoningEffort, ModelCatalogStatus, ModelSelectionAvailability } from '../../../../platform/models/common/agentModels.js';
 import { TaskQueue } from '../../../../base/common/async.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
-import { canceled } from '../../../../base/common/errors.js';
+import { canceled, isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IAgentModelsService, type CustomModelProvider, type ModelProviderConnectionTest, type ModelProviderConnectionTestResult, type ModelProviderTestResult } from '../../../../platform/models/common/agentModels.js';
@@ -12,6 +12,11 @@ import { IAccountService, type AccountState, type SubscriptionQuotaLimit } from 
 import { ILanguageModelsConfigurationService } from './languageModelsConfiguration.js';
 import type { ModelRef, ModelProviderCredentialStatus } from '../../../services/chat/common/chatService.js';
 import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
+
+export interface ModelDiagnosticSummary {
+	readonly failed: readonly ModelRef[];
+	readonly total: number;
+}
 
 /** Model catalog, provider credentials and picker preferences shared by both windows. */
 export interface ILanguageModelsService {
@@ -25,7 +30,9 @@ export interface ILanguageModelsService {
 	readModelDefaults(): Promise<AgentModelDefaults>;
 	rememberSelectedModel(model: ModelRef | undefined): Promise<void>;
 	saveReasoningEffort(effort: ModelReasoningEffort | undefined): Promise<void>;
+	/** All selectable models, including ones hidden from pickers. */
 	listModelCatalog(): Promise<readonly ModelCatalogEntry[]>;
+	runModelDiagnostics(confirm: (count: number) => Promise<boolean>, signal: AbortSignal): Promise<ModelDiagnosticSummary | undefined>;
 	listCustomModelProviders(): Promise<readonly CustomModelProvider[]>;
 	saveCustomModelProvider(provider: CustomModelProvider): Promise<void>;
 	testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult>;
@@ -36,11 +43,11 @@ export interface ILanguageModelsService {
 	setModelProviderApiKey(connection: string, apiKey: string): Promise<void>;
 	removeModelProviderApiKey(connection: string): Promise<void>;
 	listAdvisorModels(): Promise<readonly ModelCatalogEntry[]>;
-	refreshModels(): Promise<readonly ModelCatalogEntry[]>;
+	refreshModels(forceDiscovery?: boolean): Promise<readonly ModelCatalogEntry[]>;
 	isModelVisible(model: ModelRef): boolean;
 	setModelVisible(model: ModelRef, visible: boolean): Promise<void>;
 	removeCustomModelProvider(connection: string): Promise<void>;
-	discoverProviderModels(connection: string): Promise<readonly ModelCatalogEntry[]>;
+	discoverProviderModels(connection: string, mode?: 'cached' | 'refresh'): Promise<readonly ModelCatalogEntry[]>;
 }
 
 export const ILanguageModelsService = createServiceIdentifier<ILanguageModelsService>('languageModelsService');
@@ -58,6 +65,7 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 	private defaultsGeneration = 0;
 	// A close/crash invalidates work even when no replacement transport generation has started.
 	private connectionEpoch = 0;
+	private diagnosticEpoch = 0;
 	private modelCatalog: readonly ModelCatalogEntry[] = [];
 	private catalogStatuses: readonly ModelCatalogStatus[] = [];
 	private modelCatalogLoad: Promise<void> | undefined;
@@ -79,6 +87,7 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		this._register(preferences.onDidChangeModels(() => this.changed.fire()));
 		this._register(modelApi.onDidChangeModels(event => {
 			if (event.reason === 'configuration') {
+				this.diagnosticEpoch++;
 				this.defaultsGeneration++;
 				this.modelDefaults = undefined;
 				this.changed.fire();
@@ -183,7 +192,10 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		try { await this.preferences.removeProviderPreferences(connection); }
 		finally { this.invalidateModelCatalog(); await this.refreshModels(); }
 	}
-	public async discoverProviderModels(connection: string): Promise<readonly ModelCatalogEntry[]> {
+	public async discoverProviderModels(connection: string, mode?: 'cached' | 'refresh'): Promise<readonly ModelCatalogEntry[]> {
+		if (mode === 'cached') {
+			return (await this.listModelCatalog()).filter(entry => entry.source?.connectionId === connection && entry.discovered);
+		}
 		// An older catalog request may predate the completed endpoint observation.
 		try { return await this.modelApi.listProviderModels(connection); }
 		finally {
@@ -224,6 +236,33 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		return this.modelApi.testProviderModel(provider, model);
 	}
 
+	public async runModelDiagnostics(confirm: (count: number) => Promise<boolean>, signal: AbortSignal): Promise<ModelDiagnosticSummary | undefined> {
+		const epoch = this.diagnosticEpoch;
+		const generation = this.appServer.connectionGeneration;
+		const current = () => !this.isDisposed && !signal.aborted && epoch === this.diagnosticEpoch && generation === this.appServer.connectionGeneration;
+		const catalog = await this.listModelCatalog();
+		const targets = new Map<string, { connection: string; provider: string; model: string }>();
+		for (const { source, model, retirement } of catalog) {
+			if (retirement || !source) continue;
+			const target = { connection: source.connectionId, provider: source.providerId, model: model.model };
+			targets.set(JSON.stringify([target.connection, target.model]), target);
+		}
+		if (!current() || (targets.size && !await confirm(targets.size))) return;
+		const failed: ModelRef[] = [];
+		for (const { model, ...provider } of targets.values()) {
+			if (!current()) return;
+			try {
+				const result = await this.modelApi.testProviderModel(provider, model);
+				if (result.type === 'passed') continue;
+			} catch (error) {
+				if (isCancellationError(error)) return;
+				// A transport failure counts against this target only.
+			}
+			failed.push({ provider: provider.provider, model });
+		}
+		return current() ? { failed, total: targets.size } : undefined;
+	}
+
 	public async listModelProviders(): Promise<readonly ModelProviderCredentialStatus[]> {
 		const result = await this.modelApi.listProviders();
 		return modelProviderStatuses(result, this.catalogStatuses);
@@ -243,12 +282,13 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 	}
 
 	public async listAdvisorModels(): Promise<readonly ModelCatalogEntry[]> {
-		return modelsRecommendedFor(await this.listModelCatalog(), ModelPurpose.Advisor);
+		return modelsRecommendedFor(await this.listModels(), ModelPurpose.Advisor);
 	}
 
-	public async refreshModels(): Promise<readonly ModelCatalogEntry[]> {
+	public async refreshModels(forceDiscovery = false): Promise<readonly ModelCatalogEntry[]> {
 		this.assertNotDisposed();
-		const load = this.modelCatalogLoad ?? this.loadModelCatalog(++this.catalogGeneration, this.appServer.connectionGeneration);
+		if (forceDiscovery && this.modelCatalogLoad) { await this.modelCatalogLoad.catch(() => { }); }
+		const load = this.modelCatalogLoad ?? this.loadModelCatalog(++this.catalogGeneration, this.appServer.connectionGeneration, forceDiscovery);
 		this.modelCatalogLoad = load;
 		const generation = this.catalogGeneration;
 		const connectionGeneration = this.appServer.connectionGeneration;
@@ -281,6 +321,7 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 	}
 
 	private retireModelCatalog(forceNotification = false): void {
+		this.diagnosticEpoch++;
 		this.catalogGeneration++;
 		this.modelCatalogLoad = undefined;
 		const hadModels = this.modelCatalog.length > 0 || this.providerState !== '[]';
@@ -297,12 +338,12 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		return generation === this.catalogGeneration && connectionGeneration === this.appServer.connectionGeneration;
 	}
 
-	private async loadModelCatalog(generation: number, connectionGeneration: number): Promise<void> {
+	private async loadModelCatalog(generation: number, connectionGeneration: number, forceDiscovery: boolean): Promise<void> {
 		while (this.isCurrentCatalogLoad(generation, connectionGeneration)) {
 			const revision = this.catalogRevision;
 			this.catalogAttemptRevision = revision;
 			try {
-				const [catalog, providers, account] = await Promise.all([this.modelApi.listModels(), this.modelApi.listProviders(), this.accountState ?? this.accounts.read()]);
+				const [catalog, providers, account] = await Promise.all([this.modelApi.listModels(forceDiscovery), this.modelApi.listProviders(), this.accountState ?? this.accounts.read()]);
 				if (!this.isCurrentCatalogLoad(generation, connectionGeneration)) { break; }
 				if (revision !== this.catalogRevision) { continue; }
 				// A hot daemon may have published its account event before this window subscribed.

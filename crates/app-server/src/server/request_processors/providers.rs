@@ -293,14 +293,9 @@ impl<'a> ProviderRequestProcessor<'a> {
         self.configured_credentials()?
             .set_api_key(&connection, params.api_key.into_bytes())
             .map_err(provider_credential_error)?;
-        self.updates
-            .publish_provider_api_key_changed(ProviderApiKeySetResult {
-                connection: connection.to_string(),
-                api_key_configured: true,
-            });
         // Saving a credential does not choose the request route. Each model binding reads the
         // available connections and applies the subscription-first policy.
-        store.apply(ash_config::ConfigCommandRequest {
+        let saved = store.apply(ash_config::ConfigCommandRequest {
             command_id: ash_protocol::CommandId::new(format!(
                 "connect-{connection}-{}",
                 snapshot.revision.get()
@@ -311,7 +306,13 @@ impl<'a> ProviderRequestProcessor<'a> {
                 connection: connection.clone(),
                 config,
             },
-        })?;
+        });
+        self.updates
+            .publish_provider_api_key_changed(ProviderApiKeySetResult {
+                connection: connection.to_string(),
+                api_key_configured: true,
+            });
+        saved?;
         result(&ProviderApiKeySetResult {
             connection: connection.to_string(),
             api_key_configured: true,

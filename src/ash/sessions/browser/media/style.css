@@ -46,6 +46,15 @@
 	--snapshot-presentation: neutral;
 }
 
+.ash-sessions-window
+	.ash-chat-model-picker-control
+	> .ash-chat-input-picker-button {
+	border-radius: var(
+		--ash-button-border-radius,
+		var(--ash-cornerRadius-small)
+	);
+}
+
 .ash-sessions-window .ash-switch {
 	--ash-switch-height: var(--ash-spacing-size200);
 	--ash-switch-inset: var(--ash-strokeThickness);
@@ -200,6 +209,7 @@
 	:is(
 		.ash-menu-leading-check,
 		.ash-menu-trailing-check,
+		.ash-select-box-option-check,
 		.ash-menu-action-icon
 	)
 	> .ash-icon {
@@ -402,7 +412,7 @@
 }
 
 .ash-sessions-window .ash-select-box-list.ash-list {
-	--ash-list-hoverBackground: var(--ash-menu-hoverBackground);
+	--ash-list-hoverBackground: var(--ash-menu-selectionBackground);
 	padding: var(--ash-menu-padding);
 	color: inherit;
 	background: inherit;
@@ -410,12 +420,29 @@
 
 .ash-sessions-window .ash-select-box-option {
 	padding-inline: var(--ash-menu-item-padding-inline);
-	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-sessions-window .ash-select-box-option-active {
+	color: var(--ash-menu-selectionForeground);
+}
+
+.ash-sessions-window .ash-select-box-option-content {
+	display: flex;
+}
+
+.ash-sessions-window .ash-select-box-option-label {
+	flex: 1;
+}
+
+.ash-sessions-window .ash-select-box-option-check {
+	flex: 0 0 var(--ash-menu-trailing-icon-size);
+	color: var(--ash-menu-check-foreground, currentColor);
 }
 
 .ash-sessions-window .ash-select-box-list,
 .ash-sessions-window .ash-menu {
 	--ash-menu-min-width: 160px;
+	--ash-menu-item-padding-inline: var(--ash-spacing-size100);
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-menu-padding: var(--ash-spacing-size60);
 }
@@ -433,7 +460,6 @@
 }
 
 .ash-sessions-window .ash-menu {
-	--ash-menu-item-padding-inline: var(--ash-spacing-size100);
 	--ash-menu-divider-color: var(
 		--ash-contrastBorder,
 		var(--ash-menu-style-separator-color, var(--ash-border))
@@ -443,6 +469,7 @@
 	);
 }
 
+.ash-sessions-window .ash-select-box-option-content,
 .ash-sessions-window
 	.ash-menu
 	> .ash-action-view-item
@@ -485,10 +512,11 @@
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
 	.ash-context-view
-	.ash-menu:not(.ash-canvas-editor-menu) {
+	:is(.ash-menu:not(.ash-canvas-editor-menu), .ash-select-box-list) {
 	--ash-menu-selectionBackground: var(--ash-menu-hoverBackground);
 }
 
+.ash-sessions-window .ash-select-box-option,
 .ash-sessions-window
 	.ash-menu
 	.ash-button:not(:where(.ash-menu-row-actions .ash-button)) {

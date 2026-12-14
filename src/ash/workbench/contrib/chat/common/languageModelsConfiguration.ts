@@ -9,16 +9,7 @@ import type { ModelRef } from '../../../services/chat/common/chatService.js';
 const MaximumHiddenModels = 2_048;
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 
-const DefaultVisibleModels = new Set([
-	'openai\0gpt-6.1-sol',
-	'openai\0gpt-6-astra',
-	'openai\0gpt-6-luna',
-	'anthropic\0claude-opus-5-5',
-	'anthropic\0claude-sonnet-5-5',
-	'xai\0grok-4.7',
-]);
-
-/** Existing models.hidden entries remain explicit exclusions; visible enables a model over the product default. */
+/** Preserve explicit visibility overrides written by previous versions. */
 export interface ModelVisibilityPreference extends ModelRef {
 	readonly visible?: boolean;
 }
@@ -34,10 +25,6 @@ export const ModelCatalogConfiguration = Object.freeze({
 			: { provider: model.provider, model: model.model }),
 	}),
 });
-
-export function isModelVisibleByDefault(model: ModelRef): boolean {
-	return DefaultVisibleModels.has(modelRefIdentity(model));
-}
 
 function parseHiddenModels(value: unknown): readonly ModelVisibilityPreference[] {
 	if (!Array.isArray(value)) throw new TypeError('Hidden models must be an array');

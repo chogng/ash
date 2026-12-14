@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MessageProfiles",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ModelMessages"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "profiles"
+  ],
+  "$defs": {
+    "ModelAgentMessages": {
+      "description": "Model-specific Agent responsibility guidance; it cannot enable delegation.",
+      "type": "object",
+      "properties": {
+        "root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subagent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ModelMessages": {
+      "description": "Model-owned prompt text, assembled with runtime instructions before provider encoding.",
+      "type": "object",
+      "properties": {
+        "multi_agent": {
+          "description": "Guidance selected by the Thread's actual root or delegated identity, separate from its task role.",
+          "$ref": "#/$defs/ModelAgentMessages"
+        },
+        "system_instructions": {
+          "description": "Complete model-specific Agent instructions; runtime permission and project instructions are separate.",
+          "type": "string"
+        },
+        "task_commands": {
+          "description": "Additional guidance for the task command or default task execution.",
+          "type": "object",
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "ask": {
+              "type": "string"
+            },
+            "debug": {
+              "type": "string"
+            },
+            "plan": {
+              "type": "string"
+            },
+            "swarm": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "default": {}
+        },
+        "tools": {
+          "description": "Additional model-specific descriptions for tools actually exposed by the host; parameters remain tool-owned.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ModelToolMessage"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "system_instructions"
+      ]
+    },
+    "ModelToolMessage": {
+      "description": "Model-specific wording added to a tool's authoritative description.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "description"
+      ]
+    }
+  }
+}

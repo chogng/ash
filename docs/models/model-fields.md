@@ -14,6 +14,8 @@ Ash 接入多个 provider，通过适配器把不同来源的模型资料和调�
 | Ash 运行时派生值         | `usable_context_window`、`available_context_window`                           | App Server 的 `ModelContext` 根据有效模型资料、配置和 Core 预算计算                 | 供 Ash 展示和执行消费，不作为同名厂商请求字段发送                                   |
 | Ash 单次调用意图         | `ModelRequest.max_output_tokens`、`ModelRequest.reasoning`                    | 调用方经过模型与接入约束检查后构造                                                  | 经对应协议编码器转换为厂商接受的字段、位置和取值                                    |
 
+模型选择器以当前连接的发现结果为准。展示名优先采用供应商返回的非空名称，缺失时使用模型 ID。静态规格按准确身份补充能力和默认值，新增动态型号无需先登记。
+
 这是一种语义分类，不要求把所有相关数据放进模型目录。用户偏好、账户权益、运行时预算和调用记录继续由各自负责方维护，不能因为界面把它们显示在同一模型下就另存一份。
 
 同名字段在不同契约中也可能表示不同阶段的值；不能仅凭字段名判断其来源。字段说明应区分原始容量证据、Ash 选定的默认预算、配置覆盖和最终生效结果。
@@ -45,7 +47,7 @@ Ash 的 [`ModelRequest.max_output_tokens`](../../crates/protocol/src/model/invoc
 
 ### 内部推荐与指导
 
-`recommended_for` 由 Ash 维护，供 Advisor、Review、Commit 等用途的选择器筛选；它不授予执行权限，也不作为厂商请求参数。`model_messages` 保存 Ash 为模型配置的基础指导，选择后的正文可以进入最终模型指令；厂商收到的是协议编码后的指令内容，不是这个本地字段结构。
+`recommended_for` 由 Ash 维护，供 Advisor、Review、Commit 等用途的选择器筛选；它不授予执行权限，也不作为厂商请求参数。`model_messages` 引用 [共享提示词](../../crates/model-provider-info/model-messages.json) 或内联模型专属指导，选择后的正文可以进入最终模型指令；厂商收到的是协议编码后的指令内容，不是这个本地字段结构。
 
 `default_reasoning_effort` 是 Ash 选择的请求默认档位，必须来自已声明的可选集合；它不自动代表厂商省略参数时采用的默认值。其他 `settings.default_*` 字段同样按各自的 Ash 定义解释。
 

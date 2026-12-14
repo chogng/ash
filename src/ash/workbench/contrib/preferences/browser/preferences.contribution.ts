@@ -475,7 +475,8 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 	private readonly cloudConnection: DictationForm;
 	private readonly instructions: DictationForm;
 	private readonly subscription: DictationForm;
-	private cleanupModels: readonly ISelectSettingOption[] = [];
+	private readonly cleanupSelector: DictationForm;
+	private cleanupModels: readonly { value: string; label: string }[] = [];
 	private microphones: readonly ISelectSettingOption[] = [];
 	private languages: readonly ISelectSettingOption[] = [];
 	private connectionStatus = '';
@@ -502,6 +503,17 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 				itemId, categoryId: 'voice-input', groupId: null, title, description, help: description, showDescription: true, keywords,
 				get fields() { return fields(); },
 			},
+		});
+		const cleanupId = DictationConfiguration.llmCleanupModel;
+		const cleanupLabel = localize('dictation.cleanup.model', 'Cleanup model');
+		this.cleanupSelector = form(cleanupId, cleanupLabel, '', () => {
+			const options = [{ value: 'auto', label: localize('dictation.cleanup.default', 'Default chat model') }, ...this.cleanupModels];
+			const value = this.configuration.getValue<string>(cleanupId);
+			return [{
+				id: 'model', settingId: cleanupId, kind: 'menu', label: cleanupLabel, enabled: true, options, value,
+				valueLabel: options.find(option => option.value === value)?.label ?? value,
+				setValue: next => { void this.configuration.updateValue(cleanupId, next); },
+			}];
 		});
 		this.cloudModel = form('dictation.cloudModel', localize('dictation.cloudModel.title', 'Transcription model'),
 			localize('dictation.cloudModel.description', 'The transcription model follows the selected service and is separate from the cleanup model.'),
@@ -561,12 +573,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 			setting(DictationConfiguration.llmCleanup),
 		];
 		const cleanup = this.configuration.getValue<boolean>(DictationConfiguration.llmCleanup);
-		if (cleanup) {
-			const options = [{ value: 'auto', label: localize('dictation.cleanup.default', 'Default chat model') }, ...this.cleanupModels];
-			const selected = this.configuration.getValue<string>(DictationConfiguration.llmCleanupModel);
-			if (!options.some(option => option.value === selected)) options.push({ value: selected, label: selected });
-			items.push({ kind: 'setting', setting: this.selector(DictationConfiguration.llmCleanupModel, localize('dictation.cleanup.model', 'Cleanup model'), options) });
-		}
+		if (cleanup) items.push(this.cleanupSelector);
 		items.push(setting(DictationConfiguration.backend));
 		if (!this.speechProviders.hasSpeechProvider) {
 			items.push({ kind: 'setting', setting: this.selector(DictationConfiguration.inputDevice, localize({ bundle: 'ash', key: 'dictation.microphone' }, 'Microphone'), this.microphones) });

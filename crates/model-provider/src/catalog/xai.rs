@@ -154,6 +154,8 @@ impl ModelCatalogSource for XaiApiCatalogSource {
                 #[derive(serde::Deserialize)]
                 struct Entry {
                     id: String,
+                    display_name: Option<String>,
+                    description: Option<String>,
                     context_length: Option<u32>,
                 }
                 let catalog: Catalog = serde_json::from_slice(response.body()).map_err(|_| {
@@ -174,6 +176,8 @@ impl ModelCatalogSource for XaiApiCatalogSource {
                     if ids.insert(id.clone()) {
                         models.push(DiscoveredModel::new(id).with_metadata(ModelMetadataPatch {
                             access: Some(ModelAccess::ApiKey),
+                            display_name: entry.display_name,
+                            description: entry.description,
                             context_window: entry.context_length.map(ContextWindow::Known),
                             ..ModelMetadataPatch::default()
                         }));

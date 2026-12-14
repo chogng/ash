@@ -3527,7 +3527,7 @@ test('instruction references reach Turn start, queue and steering without becomi
 	assert.deepEqual(fake.turnSteerRequests[0]?.input, input);
 });
 
-test('Language models service applies product visibility defaults and persists manual changes', async () => {
+test('Language models service defaults discovered models to visible and persists manual changes', async () => {
 	const enabled = [
 		{ provider: 'openai', model: 'gpt-6.1-sol', displayName: 'GPT-6.1 Sol' },
 		{ provider: 'openai', model: 'gpt-6-astra', displayName: 'GPT-6 Astra' },
@@ -3543,25 +3543,19 @@ test('Language models service applies product visibility defaults and persists m
 	using configuration = new WorkbenchConfigurationService();
 	using chat = createChatService(fake.api, configuration);
 
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), enabled);
-	assert.deepEqual((await modelsFor(chat).listModelCatalog()).map(({ model, displayName }) => ({ model, displayName })), catalog);
+	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog);
 	assert.equal(fake.modelListRequests.length, 1);
-	await modelsFor(chat).setModelVisible(older.model, true);
 	await modelsFor(chat).setModelVisible(enabled[0]!.model, false);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), [...enabled.slice(1), older]);
-	assert.deepEqual(configuration.getValue(ModelCatalogConfiguration.hiddenModels), [
-		{ ...older.model, visible: true }, enabled[0]!.model,
-	]);
+	assert.deepEqual(await modelsFor(chat).listModels(), (await modelsFor(chat).listModelCatalog()).slice(1));
+	assert.deepEqual(configuration.getValue(ModelCatalogConfiguration.hiddenModels), [enabled[0]!.model]);
 	using restored = createChatService(fake.api, configuration);
-	assert.deepEqual((await modelsFor(restored).listModels()).map(({ model, displayName }) => ({ model, displayName })), [...enabled.slice(1), older]);
-	await modelsFor(restored).setModelVisible(older.model, false);
+	assert.deepEqual((await modelsFor(restored).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog.slice(1));
 	await modelsFor(restored).setModelVisible(enabled[0]!.model, true);
 	assert.deepEqual(configuration.getValue(ModelCatalogConfiguration.hiddenModels), []);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), enabled);
 	await configuration.updateValue(ModelCatalogConfiguration.hiddenModels, [older.model, enabled[0]!.model]);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), enabled.slice(1));
+	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), [...enabled.slice(1), custom]);
 	await configuration.updateValue(ModelCatalogConfiguration.hiddenModels, [{ ...older.model, visible: true }, enabled[0]!.model]);
-	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), [...enabled.slice(1), older]);
+	assert.deepEqual((await modelsFor(chat).listModels()).map(({ model, displayName }) => ({ model, displayName })), catalog.slice(1));
 	await modelsFor(chat).refreshModels();
 	assert.equal(fake.modelListRequests.length, 3);
 	const definition = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(ModelCatalogConfiguration.hiddenModels)!;
@@ -3785,8 +3779,9 @@ test('New Code defaults save staged model and effort changes for the captured wo
 	using settings = services.createInstance(CodeConversationDefaultsSettings);
 	const select = (id: string) => {
 		const field = settings.fields.find(field => field.id === id);
-		assert.equal(field?.kind, 'select');
-		return field;
+		assert.ok(field?.kind === 'select' || field?.kind === 'menu');
+		assert.equal(field.kind, id.endsWith('-model') ? 'menu' : 'select');
+		return { ...field, options: field.options.flatMap(option => 'value' in option ? [option] : []) };
 	};
 	const read = () => configuration.getValue<CodeConversationDefaults>(codeConversationDefaultsSetting);
 	settings.setVisible(true);
@@ -3852,7 +3847,7 @@ test('Model discovery refreshes the picker after an older catalog request comple
 	assert.deepEqual(await oldCatalog, []);
 	const pickerEntry = {
 		model: discovered.model, displayName: discovered.display_name, description: discovered.description, discovered: true,
-		capabilities: { toolCalling: 'supported', agentMode: 'unknown' }, source: undefined, pricing: [], recommendedFor: [],
+		capabilities: { toolCalling: 'supported', agentMode: 'unknown' }, source: { providerId: 'custom-gateway', connectionId: 'custom-gateway', metadata: 'providerLive' }, pricing: [], recommendedFor: [],
 		inputModalities: null, retirement: undefined,
 		contextWindow: null, usableContextWindow: null, defaultContextWindow: null, maximumContextWindow: null, longContext: null,
 		selectedAcceleration: null, accelerationOptions: [{ id: 'priority', name: 'Priority lane', description: 'Faster processing' }],
@@ -3860,6 +3855,8 @@ test('Model discovery refreshes the picker after an older catalog request comple
 	} satisfies ModelCatalogEntry;
 	assert.deepEqual(await discovery, [pickerEntry]);
 	assert.deepEqual(await models.listModelCatalog(), [pickerEntry]);
+	assert.deepEqual(await models.listModels(), [pickerEntry]);
+	await models.setModelVisible(discovered.model, false);
 	assert.deepEqual(await models.listModels(), []);
 	await models.setModelVisible(discovered.model, true);
 	assert.deepEqual(await models.listModels(), [pickerEntry]);
@@ -5341,6 +5338,7 @@ test('Advisor command selects a model and the off switch preserves its settings'
 		models: [{ model: { provider: 'openai', model: 'reviewer' }, displayName: 'Reviewer', recommendedFor: [ModelPurpose.Advisor] }],
 	});
 	using chat = createChatService(fake.api);
+	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, true);
 	using sessions = new SessionsManagementService(fake.api);
 	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
 	await model.initialize();
@@ -5383,7 +5381,7 @@ test('Advisor picker toggles Advisor while keeping its selected model', async ()
 	}
 });
 
-test('Advisor choices come from recommended catalog rows before connection setup', async () => {
+test('Advisor choices come from visible recommended models', async () => {
 	const fake = fakeApi({
 		configuredProviders: ['openai'],
 		models: [
@@ -5392,7 +5390,10 @@ test('Advisor choices come from recommended catalog rows before connection setup
 		],
 	});
 	using chat = createChatService(fake.api);
+	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, true);
 	assert.deepEqual((await modelsFor(chat).listAdvisorModels()).map(entry => entry.displayName), ['Reviewer']);
+	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, false);
+	assert.deepEqual(await modelsFor(chat).listAdvisorModels(), []);
 });
 
 test('Advisor transcript groups the call and renders advice as a disclosure', () => {
@@ -5566,6 +5567,7 @@ for (const kind of ['Code', 'Cowork', 'Code and Cowork']) {
 			await write(key, value);
 		};
 		const entries = ['first', 'second'].map(model => ({ model: { provider: 'custom', model }, displayName: model }));
+		await write(ModelCatalogConfiguration.hiddenModels, entries.map(entry => entry.model));
 		const fake = fakeApi({ models: entries });
 		using storage = createTestStorage();
 		using chat = createChatService(fake.api, configuration, storage);
@@ -5758,7 +5760,11 @@ test('Chat footer permission changes use the current model and confirm full acce
 });
 function agentModelCatalog(models: ModelListResult['models']) {
 	return createAppServerAgentModelsService({
-		async request(): Promise<ModelListResult> { return { models }; },
+		async request(): Promise<ModelListResult> {
+			return { models: models.map(entry => ({
+				...entry, source: { provider_id: entry.model.provider, connection_id: entry.model.provider, metadata: 'providerLive', ...entry.source },
+			})) };
+		},
 	} as unknown as AppServerProtocolClient).listModels();
 }
 

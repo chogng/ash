@@ -10,7 +10,7 @@ Core 按独立来源组装指令。工具、目录和外部服务的授权由对
 
 | 内容                      | 表达什么                                                         | 目标 owner                                                                      |
 | ------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 基础提示词                | 保留无关修改、核验交付、如实报告、遵守宿主授权                   | `models/<provider>.json` 按模型独立维护；未登记模型用 Prompts 的 base_prompt.md |
+| 基础提示词                | 保留无关修改、核验交付、如实报告、遵守宿主授权                   | `models/<provider>.json` 按模型选择指导；未登记模型用 Prompts 的 base_prompt.md |
 | 窗口提示词                | IDE 或 Agents Window 发起本轮对话时，选用该窗口的正文            | [窗口提示词](../templates/surfaces/)                                            |
 | 任务命令                  | 当前 Turn 的任务处理方式，作为独立指令资产保存                   | [内置任务命令模板](../../task-command-templates/README.md#指令模板)             |
 | 模型差异                  | 针对确定模型有效的表达与工具使用指导，写在该模型的完整基础正文中 | `models/<provider>.json`；Models Manager 选择并冻结                             |
@@ -108,7 +108,7 @@ Core 接收：冻结基础正文 + 当前发送窗口的提示词 + 按实际模
 
 ## 内置模型指导初版
 
-当前内置模型的完整基础提示词与规格统一登记在 [模型目录](../../model-provider-info/models/)。每条 `model_messages.system_instructions` 正文都可以独立修改；初始正文由原共同规则与对应模型指导合并而来。未登记模型使用 [`base_prompt.md`](../templates/agent/base_prompt.md)，命中 JSON 时不会再加入这份默认正文。
+[模型目录](../../model-provider-info/models/) 通过 `model_messages` 引用[共享提示词](../../model-provider-info/model-messages.json) 或内联独立正文。未登记模型使用 [`base_prompt.md`](../templates/agent/base_prompt.md)，命中 JSON 时不会再加入这份默认正文。
 
 目录不填写 revision，`models-manager` 按每段正文的 SHA-256 摘要生成冻结资产的 revision。历史保存完整正文与当时的标识，恢复时不重新读取当前目录。基础正文中的委托协调章节已移入 `multi_agent`，由真实根／子 Agent 身份选择；`tools` 的说明只用于当前可用工具，`task_commands` 按默认执行方式或任务命令选择。宿主指令、参数和权限契约继续保留。当前基础正文保留原有模型指导，并包含任务完成、环境调查、工具使用、编辑、验证、权限、上下文和沟通规则。运行时传入的 Role、权限与工具仍决定实际可执行范围；正文不授予新能力。结构与调用链测试不等于效果评测。
 
@@ -125,7 +125,7 @@ Core 接收：冻结基础正文 + 当前发送窗口的提示词 + 按实际模
 
 ### 修改、生效与检查
 
-- 修改一个模型只编辑 JSON 中它的 `model_messages` 对应正文分组；新增沿用现有协议的模型只增加 JSON 条目。具体入口见 [crate README](../../models-manager/README.md#初版模板与修改入口)。
+- 单独调整一个模型时，可以内联完整的 `model_messages` 或引用新的共享正文。具体入口见 [crate README](../../models-manager/README.md#初版模板与修改入口)。
 - `model-provider-info` 校验 JSON 并提供共享规格；`models-manager` 生成准确指令目录和内容摘要。选择不扫描目录、不查询网络；未知型号、自定义 provider 与不同大小写不会自动套用已知模型正文。
 - `for_turn` 在新 Turn 接受前选好完整基础正文；宿主自定义基础正文优先，产品任务只替换共享 Agent 基础正文。Core 渲染冻结资产，选中模型正文不会重复加入；已保存的独立指导资产仍按其保存含义组合。
 - `ModelInstructionCatalog::default()` 为明确的空目录。嵌入方通过 `with_model_instructions` 整体替换目录，也可用空目录建立同模型 Generic 对照。

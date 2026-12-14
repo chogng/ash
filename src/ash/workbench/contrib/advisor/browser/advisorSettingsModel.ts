@@ -2,6 +2,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { ILanguageModelsService } from '../../chat/common/languageModels.js';
+import { modelPickerEffortLabel } from '../../chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { taskModelMenuRows } from '../../chat/browser/taskModelMenu.js';
 import { updateAdvisorConfig } from '../../../services/chat/common/advisor.js';
 import { IChatService, type AdvisorConfig } from '../../../services/chat/common/chatService.js';
@@ -50,6 +51,11 @@ export class AdvisorSettingsModel extends Disposable implements ManagementFormMo
 		if (models.length) options.push({ separator: true });
 		let selected: { value: string; label: string; labelDescription?: string; } = advisor?.enabled ? inherit : disabled;
 		const savedModel = advisor?.model;
+		if (advisor?.enabled && savedModel) {
+			const value = modelRefIdentity(savedModel);
+			const label = this.models.find(entry => modelRefIdentity(entry.model) === value)?.displayName ?? `${savedModel.provider}/${savedModel.model}`;
+			selected = { value, label, labelDescription: advisor.reasoningEffort ? modelPickerEffortLabel(advisor.reasoningEffort) : undefined };
+		}
 		for (const { id, summary, option } of models) {
 			options.push(option);
 			if (advisor?.enabled && savedModel && id === modelRefIdentity(savedModel)) {
@@ -68,12 +74,8 @@ export class AdvisorSettingsModel extends Disposable implements ManagementFormMo
 		const entries = [...modelsRecommendedFor(this.models, ModelPurpose.Advisor).filter(entry => this.languageModels.isModelVisible(entry.model))];
 		const saved = this.savedAdvisor;
 		const savedModel = saved?.model;
-		// Recommendation and visibility updates never replace a saved selection.
-		if (savedModel && !entries.some(entry => modelRefIdentity(entry.model) === modelRefIdentity(savedModel))) {
-			entries.push(this.models.find(entry => modelRefIdentity(entry.model) === modelRefIdentity(savedModel)) ?? {
-				model: savedModel, displayName: `${savedModel.provider}/${savedModel.model}`, longContext: null,
-			});
-		}
+		const savedEntry = savedModel && this.models.find(entry => modelRefIdentity(entry.model) === modelRefIdentity(savedModel));
+		if (savedEntry && this.languageModels.isModelVisible(savedEntry.model) && !entries.includes(savedEntry)) entries.push(savedEntry);
 		return taskModelMenuRows(entries, savedModel && { ...savedModel, reasoningEffort: saved?.reasoningEffort });
 	}
 

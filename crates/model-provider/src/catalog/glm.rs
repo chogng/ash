@@ -41,12 +41,8 @@ pub(crate) fn glm_catalog_binding(
     );
     let models = match config.connection.as_str() {
         "bigmodel-start-plan" | "zai-start-plan" => &[][..],
-        "bigmodel-coding-plan" => &[("glm-5.1", "GLM-5.1")][..],
-        "zai-coding-plan" => &[
-            ("glm-5.3", "GLM-5.3"),
-            ("glm-5.3-flash", "GLM-5.3 Flash"),
-            ("glm-5.1", "GLM-5.1"),
-        ][..],
+        "bigmodel-coding-plan" => &["glm-5.1"][..],
+        "zai-coding-plan" => &["glm-5.3", "glm-5.3-flash", "glm-5.1"][..],
         _ => {
             return Err(ModelProviderError::Unavailable(
                 "unknown GLM subscription".into(),
@@ -68,7 +64,7 @@ struct GlmCatalogSource {
     scope: CatalogScopeKey,
     identity: String,
     auth: Arc<GlmOAuth>,
-    models: &'static [(&'static str, &'static str)],
+    models: &'static [&'static str],
 }
 
 impl ModelCatalogSource for GlmCatalogSource {
@@ -144,11 +140,10 @@ impl ModelCatalogSource for GlmCatalogSource {
             } else {
                 self.models
                     .iter()
-                    .map(|(id, name)| {
+                    .map(|id| {
                         DiscoveredModel::new(ModelId::new(*id).expect("constant model ID"))
                             .with_metadata(ModelMetadataPatch {
                                 access: Some(ModelAccess::Subscription),
-                                display_name: Some((*name).into()),
                                 ..ModelMetadataPatch::default()
                             })
                     })

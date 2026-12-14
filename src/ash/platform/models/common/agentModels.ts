@@ -259,8 +259,8 @@ export interface IAgentModelsService {
 	saveCustomProvider(provider: CustomModelProvider): Promise<void>;
 	removeCustomProvider(connection: string): Promise<void>;
 	testProviderConnection(target: ModelProviderConnectionTest): Promise<ModelProviderConnectionTestResult>;
-	testProviderModel(provider: CustomModelProvider, model: string): Promise<ModelProviderTestResult>;
-	listModels(): Promise<AgentModelCatalog>;
+	testProviderModel(provider: CustomModelProvider | Pick<ModelProviderCredentialStatus, 'connection' | 'provider'>, model: string): Promise<ModelProviderTestResult>;
+	listModels(refresh?: boolean): Promise<AgentModelCatalog>;
 	listProviders(): Promise<AgentModelProviders>;
 	readProviderSubscriptionQuota(connection: string, signal?: AbortSignal): Promise<readonly SubscriptionQuotaLimit[]>;
 	setProviderSubscriptionReuse(connection: string, enabled: boolean): Promise<void>;

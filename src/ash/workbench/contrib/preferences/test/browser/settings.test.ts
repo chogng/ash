@@ -2799,6 +2799,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 		removeCustomModelProvider: async () => { },
 		saveCustomModelProvider: async () => { },
 		testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		listModelProviders: async () => [],
 		readProviderSubscriptionQuota: async () => [],
@@ -3942,11 +3943,8 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	root.querySelector<HTMLElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]')?.click();
 	assert.deepEqual(
 		menuActions.filter(action => !(action instanceof Separator)).map(action => action.label),
-		['Inherit from chat', 'Disable', 'GPT-6.1 Sol', 'Muse Spark 1.3'],
+		['Inherit from chat', 'Disable', 'GPT-6.1 Sol'],
 	);
-	const hiddenModel = menuActions.find(action => action.label === 'Muse Spark 1.3');
-	assert.ok(hiddenModel instanceof SubmenuAction);
-	assert.equal(hiddenModel.actions.find(action => action.checked)?.label, 'High');
 	hideMenu?.(true);
 	assert.equal(advisorWrites.length, 4, 'Hiding a model must not change the saved preference');
 	assert.equal(root.querySelector('.ash-settings-section[data-settings-item-id="chat.advisor"] > .ash-settings-card-title')?.textContent, 'Advisor');
@@ -4168,18 +4166,18 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.equal(dictationToggle(cleanupKey).checked, false);
 	dictationToggle(cleanupKey).click();
 	await nextTurn();
-	const picker = root.querySelector<HTMLButtonElement>('[data-configuration-key="dictation.experimental.llmCleanupModel"] [role="combobox"]')!;
+	const picker = root.querySelector<HTMLButtonElement>('[data-settings-item-id="dictation.experimental.llmCleanupModel"] [aria-haspopup="menu"]')!;
 	picker.click();
-	const list = ownerDocument.getElementById(picker.getAttribute('aria-controls')!)!;
-	const choices = list.querySelectorAll<HTMLElement>('[role="option"]');
-	assert.match(choices[1].textContent ?? '', /GPT Test/);
-	choices[1].click();
+	const choice = menuActions.find(action => action.label.includes('GPT Test'));
+	assert.ok(choice);
+	hideMenu?.(false);
+	await choice.run();
 	await nextTurn();
 	assert.equal(configuration.getValue('dictation.experimental.llmCleanupModel'), 'openai/gpt-test');
 	assert.ok(root.querySelector('[data-settings-item-id="dictation.instructions"]'));
 	dictationToggle(cleanupKey).click();
 	await nextTurn();
-	assert.equal(root.querySelector('[data-configuration-key="dictation.experimental.llmCleanupModel"]'), null);
+	assert.equal(root.querySelector('[data-settings-item-id="dictation.experimental.llmCleanupModel"]'), null);
 	dictationToggle('dictation.showButton').click();
 	await nextTurn();
 	assert.equal(configuration.getValue('dictation.showButton'), false);

@@ -90,7 +90,7 @@ fn codex_binary() -> PathBuf {
 #[serde(rename_all = "camelCase")]
 struct CodexModel {
     id: String,
-    display_name: String,
+    display_name: Option<String>,
     description: Option<String>,
     hidden: bool,
     default_reasoning_effort: Option<String>,
@@ -106,7 +106,7 @@ impl CodexModel {
         CatalogEntry {
             slug: self.id,
             priority: None,
-            display_name: Some(self.display_name),
+            display_name: self.display_name,
             description: self.description,
             visibility: (!self.hidden).then_some("list".into()),
             context_window: None,

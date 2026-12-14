@@ -316,6 +316,7 @@ const renderer: IWorkbenchHost = parameters.has('hosts') ? {
 } : { ...disconnected, automation: parameters.get('available') === '0' ? undefined : backend };
 registerTestWorkbenchHostServices(services, renderer);
 services.registerInstance(ILanguageModelsService, {
+	onDidChangeModels: Event.None,
 	listModels: async () => [{ model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null }],
 } as unknown as ILanguageModelsService);
 services.registerInstance(IProjectService, {
@@ -396,6 +397,7 @@ services.registerInstance(IChatSessionNavigationService, {
 
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 services.registerInstance(IKeybindingService, createLabelKeybindingService());
+services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root, undefined, 'leading-with-trailing-check')));
 services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
 
@@ -415,7 +417,6 @@ if (parameters.has('hosts')) {
 	const { SSHAgentHostContribution } = await import('../../../../providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
 	resources.add(services.createInstance(SSHAgentHostContribution));
 	await import('../../../../preferences/browser/sessionsPreferences.js');
-	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IDialogService, {} as IDialogService);
 	const connectionSettings = resources.add(new MutableDisposable<DisposableStore>());
 	resources.add(CommandsRegistry.register(OpenSettingsCommandId, (_accessor, options) => {

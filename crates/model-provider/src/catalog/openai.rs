@@ -207,6 +207,7 @@ impl ModelCatalogSource for HttpModelCatalogSource {
                         id: String,
                         #[serde(default)]
                         display_name: Option<String>,
+                        description: Option<String>,
                         // Compatible endpoints may omit this field. Only explicit null withdraws
                         // an announcement; an API date never becomes a subscription-wide fact.
                         #[serde(default)]
@@ -230,6 +231,7 @@ impl ModelCatalogSource for HttpModelCatalogSource {
                             models.push(DiscoveredModel::new(id).with_metadata(
                                 ash_models_manager::ModelMetadataPatch {
                                     display_name: entry.display_name,
+                                    description: entry.description,
                                     retirement: entry.shutdown_date.map(|date| {
                                         ash_protocol::ModelRetirement {
                                             shutdown_date: Some(date),

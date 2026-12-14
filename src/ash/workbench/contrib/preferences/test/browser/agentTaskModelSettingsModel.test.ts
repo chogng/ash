@@ -117,7 +117,8 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 		pending = settled(); model.setVisible(true); await pending;
 		assert.equal(selector().value, high.value);
 		const restored = selector();
-		if (restored.kind === 'menu') {
+		assert.equal(restored.kind, 'menu');
+		if (kind !== 'commitMessageModel') {
 			assert.equal(restored.valueDescription, 'High');
 			const submenu = restored.options.find(option => 'options' in option);
 			assert.ok(submenu && 'options' in submenu);
@@ -166,8 +167,9 @@ test('Task model labels and help use Chinese localization', () => {
 		assert.equal(commit.title, '提交');
 		assert.ok(commit.description.includes('授权'));
 		assert.ok(commit.help.startsWith('提交信息设置'));
-		const commitSelector = commit.fields.find(field => field.kind === 'select') as Extract<ManagementFormField, { kind: 'select'; }>;
-		assert.equal(commitSelector.options[0].label, '继承会话模型');
+		const commitSelector = modelSelector(commit);
+		assert.equal(commitSelector.kind, 'menu');
+		assert.equal(commitSelector.valueLabel, '继承会话模型');
 		assert.equal(commit.fields[0].kind, 'boolean');
 		using titles = new AgentTaskModelSettingsModel('threadTitleModel', {} as IAgentModelsService, { onDidChangeModels: Event.None } as ILanguageModelsService);
 		assert.equal(titles.title, '会话标题');

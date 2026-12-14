@@ -137,6 +137,14 @@ pub(crate) trait ModelCatalog: Send + Sync {
         })
     }
 
+    /// The picker uses active connections. Discovery must never submit a generation request.
+    fn picker_snapshot(
+        &self,
+        _read: ash_app_server_protocol::protocol::model::ModelPickerRead,
+    ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
+        self.catalog_snapshot()
+    }
+
     /// Reads an external connection's opaque cache identity without refreshing it.
     fn external_scope(
         &self,

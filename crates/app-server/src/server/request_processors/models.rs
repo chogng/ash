@@ -28,11 +28,15 @@ impl<'a> ModelRequestProcessor<'a> {
         }
     }
     pub(super) fn model_list(&self, params: &Value) -> Result<Value, RpcError> {
-        let _: ModelListParams = decode(params)?;
+        let params: ModelListParams = decode(params)?;
         // The catalog resolves connection readiness from credentials. Preserve a typed storage
         // failure before that domain resolution turns it into a general model error.
         self.secret_processor.check_availability()?;
-        result(&self.model_catalog.catalog_snapshot().map_err(core_error)?)
+        let snapshot = match params.picker {
+            Some(read) => self.model_catalog.picker_snapshot(read),
+            None => self.model_catalog.catalog_snapshot(),
+        };
+        result(&snapshot.map_err(core_error)?)
     }
     pub(super) fn model_availability(&self, params: &Value) -> Result<Value, RpcError> {
         let params: ModelAvailabilityParams = decode(params)?;

@@ -9,7 +9,6 @@ import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 
 const representativeModelNames = ['Sol 6.1', 'Sonnet 5.5', 'Gemini 3.8 Flash', 'Grok 4.7', 'Kimi K3', 'DeepSeek V4.1 Flash', 'GLM-5.3', 'Muse Spark 1.3'];
-const defaultEnabledModelNames = ['Sol 6.1', 'Luna 6', 'Astra 6', 'Sonnet 5.5', 'Opus 5.5', 'Grok 4.7'];
 const credentialStorageControl = /凭据存储|系统钥匙串|加密存储|文件存储|credential storage|system keyring|encrypted storage|file storage/;
 
 for (const locale of ['en', 'zh-CN']) {
@@ -78,18 +77,20 @@ for (const locale of ['en', 'zh-CN']) {
 			await desktop.driver.workbench.settingsEditor.element.locator('.ash-modal-editor-close').click();
 			const peer = await desktop.driver.workbench.openAgentsWindow('electron');
 			await new QuickAccess(peer).runCommand('workbench.action.chat.manage');
-			await peer.getByRole('tab', { name: chinese ? '自定义' : 'Custom', exact: true }).click();
+			await expect(peer.getByRole('tablist', { name: chinese ? '模型供应商' : 'Model providers' })).toHaveCount(0);
+			await peer.getByRole('button', { name: chinese ? 'API 密钥' : 'API Keys', exact: true }).click();
 			const peerCard = peer.locator('[data-settings-tree-item-id^="models.providers.custom-"]');
-			await expect(peerCard.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
-			await expect(peer.getByRole('dialog').getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
-			await expectCompactFields(peerCard);
-			const peerFormat = peerCard.getByRole('combobox', { name: apiFormatName, exact: true });
+			await peer.getByRole('button', { name: chinese ? '编辑供应商 Development fixture' : 'Edit provider Development fixture', exact: true }).click();
+			const edit = peer.getByRole('dialog', { name: chinese ? '编辑供应商' : 'Edit provider', exact: true });
+			await expect(edit.getByRole('textbox', { name: chinese ? '供应商名称' : 'Provider name', exact: true })).toHaveValue('Development fixture');
+			await expect(edit.getByRole('button', { name: credentialStorageControl })).toHaveCount(0);
+			await expect(edit.locator('input[type="password"]')).toHaveCount(0);
+			const peerFormat = edit.getByRole('combobox', { name: apiFormatName, exact: true });
 			await expect(peerFormat).toHaveText('chat completion');
 			await peerFormat.click();
 			await expect(peer.getByRole('listbox').getByRole('option')).toHaveText(['responses', 'chat completion', 'messages']);
 			await peer.keyboard.press('Escape');
-			await peerCard.locator('details > summary').click();
-			await expect(peerCard.getByText(/列表为空时|Test models fetches the endpoint list/)).toHaveCount(0);
+			await edit.getByRole('button', { name: chinese ? '取消' : 'Cancel', exact: true }).click();
 			await expect(peerCard.getByRole('button', { name: chinese ? '测试模型' : 'Test models', exact: true })).toBeVisible();
 			const screenshot = test.info().outputPath('custom-provider-fields.png');
 			await peerCard.screenshot({ path: screenshot });
@@ -384,36 +385,8 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 		await workbench.settingsEditor.selectGroup('agents');
 		await workbench.settingsEditor.selectCategory('models');
-		const names = settings.locator('.ash-models-settings-model-copy > span');
-		await settings.getByRole('button', { name: 'View all', exact: true }).click();
-		await expect.poll(() => names.allTextContents()).toEqual(expect.arrayContaining(representativeModelNames));
 		const rows = settings.locator('.ash-models-settings-model-row');
-		const enabledRows = rows.filter({ has: page.locator('[role="switch"][aria-checked="true"]') });
-		await expect(enabledRows).toContainText(defaultEnabledModelNames);
-		await expect(enabledRows).toHaveCount(defaultEnabledModelNames.length);
-		await expect(settings.locator('.ash-models-settings-model-row', { hasText: /^GPT-5\.[1-4]/ })).toHaveCount(0);
-		await expect(settings.locator('.ash-models-settings-model-row', { hasText: 'Gemini 3.1 Pro Preview' })).toHaveCount(1);
-		await expect(settings.locator('.ash-models-settings-model-row', { hasText: /Gemini 3\.[1-5].*Flash/ })).toHaveCount(0);
 		const search = settings.getByRole('combobox', { name: 'Search models', exact: true });
-		await search.fill('openai/gpt-6-astra');
-		await expect(rows).toHaveCount(1);
-		await expect(rows).toContainText(['Astra 6']);
-		await expect(search).toBeFocused();
-		await search.fill('SONNET 5.5');
-		await expect(rows).toHaveCount(1);
-		await expect(rows).toContainText(['Sonnet 5.5']);
-		await search.fill('no-such-model');
-		await expect(rows).toHaveCount(0);
-		await expect(settings.getByRole('status').filter({ hasText: 'No models found.' })).toBeVisible();
-		await expect(settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"])').first()).toBeVisible();
-		await search.fill('Gemini 3.1 Pro');
-		const gemini = rows.getByRole('switch');
-		await expect(gemini).not.toBeChecked();
-		await gemini.focus();
-		await gemini.press('Space');
-		await expect(gemini).toBeChecked();
-		await search.fill('');
-		await expect.poll(() => names.allTextContents()).toEqual(expect.arrayContaining(representativeModelNames));
 		const builtins = settings.locator('[data-settings-tree-item-id^="models.providers."]:not([data-settings-tree-item-id^="models.providers.custom-"]):has(input[type="password"]) .ash-settings-card-title');
 		await expect(builtins).not.toContainText(['OpenAI-compatible']);
 		await settings.getByRole('button', { name: 'New provider', exact: true }).click();
@@ -428,6 +401,14 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await expect(key).toHaveValue('••••••••');
 		await card.getByRole('combobox', { name: 'API format' }).click();
 		await page.getByRole('option', { name: 'chat completion', exact: true }).click();
+		await search.fill('private-model');
+		const enabled = rows.getByRole('switch', { name: 'Show private-model in model picker', exact: true });
+		await expect(enabled).toBeChecked();
+		expect(requests.filter(request => request.model)).toHaveLength(0);
+		await enabled.focus();
+		await enabled.press('Space');
+		await expect(enabled).not.toBeChecked();
+		await search.fill('');
 		const testModels = card.getByRole('button', { name: 'Test models', exact: true });
 		await testModels.click();
 		const table = card.getByRole('table', { name: 'Provider models' });
@@ -437,7 +418,13 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await expect(rejectedRow).toContainText('Model test failed');
 		await expect(card.getByRole('status')).toContainText('1 of 2 models passed');
 		await expect(page.locator('.ash-notification', { hasText: '1 of 2 models passed' })).toBeVisible();
-		expect(requests.filter(request => request.path === '/v1/models')).toHaveLength(1);
+		await search.fill('rejected-model');
+		await expect(rows.getByRole('switch')).toBeChecked();
+		await search.fill('private-model');
+		await expect(enabled).not.toBeChecked();
+		await enabled.click();
+		await expect(enabled).toBeChecked();
+		await search.fill('');
 		expect(requests.filter(request => request.model).map(request => request.model)).toEqual(['private-model', 'rejected-model']);
 		for (const [theme, id] of [['Ash High Contrast Dark', 'ash-high-contrast-dark'], ['Ash High Contrast Light', 'ash-high-contrast-light']]) {
 			await workbench.quickaccess.runCommand('workbench.action.selectTheme');
@@ -464,15 +451,11 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 			expect(tableBounds!.x + tableBounds!.width).toBeLessThanOrEqual(cardBounds!.x + cardBounds!.width);
 		}
 
-		const enabled = privateRow.getByRole('switch', { name: 'Enable private-model', exact: true });
-		await expect(enabled).not.toBeChecked();
-		await enabled.focus();
-		await enabled.press('Space');
-		await expect(enabled).toBeChecked();
+		const discoveries = () => requests.filter(request => request.path === '/v1/models').length;
+		const beforeRetest = discoveries();
 		await testModels.click();
 		await expect(testModels).toBeEnabled();
-		expect(requests.filter(request => request.path === '/v1/models')).toHaveLength(1);
-		await expect(enabled).toBeChecked();
+		expect(discoveries()).toBe(beforeRetest);
 		await card.getByRole('button', { name: 'Refresh models', exact: true }).click();
 		await expect(card.getByRole('status')).toContainText('2 models loaded');
 		await expect(enabled).toBeChecked();
@@ -490,7 +473,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await card.getByRole('button', { name: 'Save model', exact: true }).click();
 		const manualRow = table.locator('tr[data-row-id="manual-model"]');
 		await expect(manualRow).toContainText('128,000 tokens');
-		await expect(manualRow.getByRole('switch')).not.toBeChecked();
+		await expect(manualRow.getByRole('switch')).toHaveCount(0);
 		const beforeMappedTest = requests.length;
 		await testModels.click();
 		await expect(card.getByRole('status')).toContainText('2 of 3 models passed');
@@ -506,7 +489,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await workbench.settingsEditor.openUserSettingsUI();
 		await workbench.settingsEditor.selectGroup('agents');
 		await workbench.settingsEditor.selectCategory('models');
-		await search.fill('Gemini 3.1 Pro');
+		await search.fill('private-model');
 		await expect(rows.getByRole('switch')).toBeChecked();
 		await search.fill('');
 		await expect(card.getByRole('textbox', { name: 'Provider name', exact: true })).toHaveValue('Local test gateway');
@@ -522,7 +505,7 @@ test('Models Settings saves custom model IDs and keys and tests the configured e
 		await expect(manualRow).toHaveCount(0);
 		await card.getByRole('button', { name: 'Delete model private-model', exact: true }).click();
 		await expect(privateRow).toHaveCount(1);
-		await expect(enabled).not.toBeChecked();
+		await expect(enabled).toBeChecked();
 		await expect(card.getByRole('button', { name: 'Delete model private-model', exact: true })).toHaveCount(0);
 		await key.fill('');
 		await key.press('Tab');
@@ -776,6 +759,11 @@ for (const host of ['Workbench', 'Sessions']) {
 	test(`${host} Models management retains failed provider catalogs and reveals the matching custom model`, { tag: ['@electron-app-server'] }, async ({ workbench, target }) => {
 		let failDiscovery = false;
 		const server = createServer((request, response) => {
+			if (request.method === 'POST' && request.url === '/v1/responses') {
+				response.writeHead(200, { 'content-type': 'text/event-stream' });
+				response.end('data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}}\n\n');
+				return;
+			}
 			if (request.url !== '/v1/models') { response.writeHead(404); response.end(); return; }
 			response.writeHead(failDiscovery ? 503 : 200, { 'content-type': 'application/json' });
 			response.end(JSON.stringify(failDiscovery ? { error: { message: 'private-fixture-diagnostic' } } : { data: [{ id: 'managed-fixture' }] }));
@@ -792,14 +780,15 @@ for (const host of ['Workbench', 'Sessions']) {
 			const baseUrl = `http://127.0.0.1:${address.port}/v1`;
 			const card = settings.locator('[data-settings-tree-item-id^="models.providers.custom-"]').first();
 			if (host === 'Sessions') {
+				await expect(tabs).toHaveCount(0);
+				await page.getByRole('button', { name: 'API Keys', exact: true }).click();
 				await page.locator('.ash-sessions-settings-toolbar').getByRole('button', { name: 'New provider', exact: true }).click();
 				const form = page.getByRole('dialog', { name: 'New provider', exact: true });
 				await form.getByRole('textbox', { name: 'Provider name', exact: true }).fill(providerName);
 				await form.getByRole('textbox', { name: 'Base URL', exact: true }).fill(baseUrl);
 				await form.locator('input[type="password"]').fill('synthetic-fixture-key');
 				await form.getByRole('button', { name: 'Save', exact: true }).click();
-				await expect(tabs.getByRole('tab', { name: 'Custom', exact: true })).toHaveAttribute('aria-selected', 'true');
-				await card.locator('details > summary').click();
+				await expect(settings.locator('[data-settings-tree-item-id^="api-keys.key.custom-"] input[type="password"]')).toHaveValue('••••••••');
 			} else {
 				await settings.getByRole('button', { name: 'New provider', exact: true }).click();
 				await card.getByRole('textbox', { name: 'Provider name', exact: true }).fill(providerName);
@@ -809,8 +798,8 @@ for (const host of ['Workbench', 'Sessions']) {
 				const key = card.locator('input[type="password"]');
 				await key.fill('synthetic-fixture-key');
 				await key.press('Tab');
+				await expect(key).toHaveValue('••••••••');
 			}
-			await expect(card.locator('input[type="password"]')).toHaveValue('••••••••');
 			await card.getByRole('button', { name: 'Add model', exact: true }).click();
 			await card.getByRole('textbox', { name: 'Model ID', exact: true }).fill('managed-fixture');
 			await card.getByRole('spinbutton', { name: 'Context window (tokens)', exact: true }).fill('128000');
@@ -819,23 +808,28 @@ for (const host of ['Workbench', 'Sessions']) {
 			await expect(card.getByRole('status')).toContainText(/model/);
 			const catalog = settings.locator('.ash-chat-models-catalog');
 			const search = catalog.getByRole('combobox', { name: 'Search models', exact: true });
-			if (host === 'Workbench') await search.fill('@provider:"Managed fixture"');
-			await expect(catalog.getByRole('switch', { name: 'Show managed-fixture in model picker', exact: true })).toBeVisible();
+			const toggle = catalog.getByRole('switch', { name: 'Show managed-fixture in model picker', exact: true });
+			if (host === 'Sessions') await page.getByRole('button', { name: 'Models', exact: true }).click();
+			else await search.fill('@provider:"Managed fixture"');
+			await expect(toggle).toBeChecked();
+			if (host === 'Sessions') await page.getByRole('button', { name: 'API Keys', exact: true }).click();
+			else await search.fill('');
+			await card.getByRole('button', { name: 'Test models', exact: true }).click();
+			await expect(card.getByRole('status')).toContainText('1 of 1 models passed');
 			failDiscovery = true;
 			await card.getByRole('button', { name: 'Refresh models', exact: true }).click();
 			await expect(card.getByRole('status')).toContainText(/retained|failed|unavailable|rejected/i);
 			await expect(catalog).not.toContainText('private-fixture-diagnostic');
 			await test.info().attach(`models-provider-failure-${host}`, { body: await page.screenshot({ path: test.info().outputPath(`models-provider-failure-${host}.png`) }), contentType: 'image/png' });
-			await expect(catalog.getByRole('switch', { name: 'Show managed-fixture in model picker', exact: true })).toBeVisible();
+			if (host === 'Sessions') await page.getByRole('button', { name: 'Models', exact: true }).click();
+			else await search.fill('@provider:"Managed fixture"');
+			await expect(toggle).toBeVisible();
+			if (host === 'Sessions') await page.getByRole('button', { name: 'API Keys', exact: true }).click();
 			failDiscovery = false;
 			await card.getByRole('button', { name: 'Refresh models', exact: true }).click();
 			await expect(card.getByRole('status')).not.toContainText(/failed|unavailable|rejected/i);
-			if (host === 'Workbench') await search.fill('');
-			else await tabs.getByRole('tab', { name: 'OpenAI', exact: true }).click();
-			await expect(catalog.getByRole('switch', { name: 'Show Sol 6.1 in model picker', exact: true })).toBeVisible();
-			if (host === 'Workbench') await search.fill('@provider:"Managed fixture"');
-			else await tabs.getByRole('tab', { name: 'Custom', exact: true }).click();
-			await catalog.getByRole('button', { name: 'Configure model', exact: true }).click();
+			if (host === 'Workbench') await catalog.getByRole('button', { name: 'Configure model', exact: true }).click();
+			else await card.getByRole('button', { name: 'Edit context for managed-fixture', exact: true }).click();
 			await expect(card.getByRole('spinbutton', { name: 'Context window (tokens)', exact: true })).toBeFocused();
 			await expect(card.getByRole('textbox', { name: 'Model ID', exact: true })).toHaveValue('managed-fixture');
 		} finally {

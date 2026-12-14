@@ -178,13 +178,15 @@ test.describe('Settings in Simplified Chinese', () => {
 		await expect(catalog.locator(':scope > .ash-settings-card')).toHaveCSS('outline-style', 'none');
 		await expect(catalog.locator('.ash-chat-models-list')).toHaveCSS('outline-style', 'none');
 		const providerTabs = page.getByRole('tablist', { name: '模型供应商', exact: true });
-		await expect(providerTabs).toBeVisible();
+		await expect(providerTabs).toHaveCount(0);
+		await expect(page.getByRole('button', { name: '测试模型', exact: true })).toBeVisible();
 		await search.fill('Sol');
 		await expect(search).toHaveValue('Sol');
 		await expect(providerTabs).toHaveCount(0);
 		await search.press('Escape');
 		await expect(search).toHaveValue('');
-		await expect(providerTabs).toBeVisible();
+		await expect(providerTabs).toHaveCount(0);
+		await expect(page.getByRole('button', { name: '测试模型', exact: true })).toBeVisible();
 		await expect(models).toHaveAttribute('aria-current', 'page');
 		await navigation.getByRole('button', { name: '通用', exact: true }).click();
 		await expect(catalog).toHaveCount(0);

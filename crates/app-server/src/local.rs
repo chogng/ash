@@ -101,6 +101,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 mod model_context;
+mod picker_catalog;
 
 use model_context::ModelContext;
 use model_context::ModelContextCatalog;
@@ -3622,45 +3623,14 @@ impl ModelCatalog for ConfigBackedModelService {
                 },
             );
         }
-        Ok(ash_app_server_protocol::protocol::model::ModelListResult {
-            models,
-            catalog_statuses: contexts
-                .catalog_snapshots()
-                .map(|(connection, snapshot)| {
-                    use ash_app_server_protocol::protocol::model::ModelCatalogIssue;
-                    use ash_app_server_protocol::protocol::model::ModelCatalogStatus;
-                    use ash_models_manager::CatalogWarningCode;
-                    ModelCatalogStatus {
-                        provider: snapshot.scope().provider().to_string(),
-                        connection: connection.to_owned(),
-                        freshness: snapshot.freshness(),
-                        issues: snapshot
-                            .warnings()
-                            .iter()
-                            .map(|warning| match warning.code() {
-                                CatalogWarningCode::RefreshFailed => {
-                                    ModelCatalogIssue::RefreshFailed
-                                }
-                                CatalogWarningCode::DiscoveryUnsupported => {
-                                    ModelCatalogIssue::DiscoveryUnsupported
-                                }
-                                CatalogWarningCode::AuthenticationRequired => {
-                                    ModelCatalogIssue::AuthenticationRequired
-                                }
-                                CatalogWarningCode::StaleCatalog => ModelCatalogIssue::StaleCatalog,
-                                CatalogWarningCode::UnknownCapability => {
-                                    ModelCatalogIssue::UnknownCapability
-                                }
-                                CatalogWarningCode::UnlistedModel => {
-                                    ModelCatalogIssue::UnlistedModel
-                                }
-                            })
-                            .collect(),
-                    }
-                })
-                .collect(),
-            catalog_scopes: Some(scopes),
-        })
+        Ok(catalog_result(&contexts, models, scopes))
+    }
+
+    fn picker_snapshot(
+        &self,
+        read: ash_app_server_protocol::protocol::model::ModelPickerRead,
+    ) -> Result<ash_app_server_protocol::protocol::model::ModelListResult, CoreError> {
+        self.picker_catalog(read)
     }
 
     fn current_access(&self, model: &ash_protocol::ModelRef) -> Result<ModelAccess, CoreError> {
@@ -3964,6 +3934,48 @@ fn resolve_local_config(
         Some(DirConfigInput::new(dir_config.scope(), revision, &document)),
     )
     .map(|resolved| resolved.values)
+}
+
+fn catalog_result(
+    contexts: &ModelContextCatalog,
+    models: Vec<ash_app_server_protocol::protocol::model::ModelCatalogEntry>,
+    scopes: Vec<ash_app_server_protocol::protocol::model::ModelCatalogScope>,
+) -> ash_app_server_protocol::protocol::model::ModelListResult {
+    ash_app_server_protocol::protocol::model::ModelListResult {
+        models,
+        catalog_statuses: contexts
+            .catalog_snapshots()
+            .map(|(connection, snapshot)| {
+                use ash_app_server_protocol::protocol::model::ModelCatalogIssue;
+                use ash_app_server_protocol::protocol::model::ModelCatalogStatus;
+                use ash_models_manager::CatalogWarningCode;
+                ModelCatalogStatus {
+                    provider: snapshot.scope().provider().to_string(),
+                    connection: connection.to_owned(),
+                    freshness: snapshot.freshness(),
+                    issues: snapshot
+                        .warnings()
+                        .iter()
+                        .map(|warning| match warning.code() {
+                            CatalogWarningCode::RefreshFailed => ModelCatalogIssue::RefreshFailed,
+                            CatalogWarningCode::DiscoveryUnsupported => {
+                                ModelCatalogIssue::DiscoveryUnsupported
+                            }
+                            CatalogWarningCode::AuthenticationRequired => {
+                                ModelCatalogIssue::AuthenticationRequired
+                            }
+                            CatalogWarningCode::StaleCatalog => ModelCatalogIssue::StaleCatalog,
+                            CatalogWarningCode::UnknownCapability => {
+                                ModelCatalogIssue::UnknownCapability
+                            }
+                            CatalogWarningCode::UnlistedModel => ModelCatalogIssue::UnlistedModel,
+                        })
+                        .collect(),
+                }
+            })
+            .collect(),
+        catalog_scopes: Some(scopes),
+    }
 }
 
 fn runtime_catalog_entry(

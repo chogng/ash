@@ -64,7 +64,9 @@ test('Advisor marks its saved model, Disable when disabled and its saved value w
 			button.focus();
 			button.click();
 			const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
-			assert.equal(menu.querySelector('[aria-checked="true"]')?.textContent, state.label);
+			assert.equal(button.textContent, state.label);
+			assert.equal(menu.querySelector('[aria-checked="true"]')?.textContent, state.visible ? state.label : undefined);
+			assert.equal(menu.textContent?.includes('Custom Advisor'), state.visible);
 			assert.equal(menu.textContent?.includes('Unmarked'), false);
 			menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 			assert.equal(document.activeElement, button);

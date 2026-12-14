@@ -7,7 +7,11 @@ import { SelectBox, type SelectOption } from '../../../../base/browser/ui/select
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
-import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
+import { Emitter } from '../../../../base/common/event.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ModelPickerWidget } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerWidget.js';
+import { findModelForChatInput } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputModelUtils.js';
+import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
@@ -27,8 +31,7 @@ export class AutomationDialog extends Disposable {
 	private readonly directory?: HTMLInputElement;
 	private providerId: string;
 	private readonly conversation?: SelectBox;
-	private readonly model?: SelectBox;
-	private readonly models = new Map<string, ModelRef>();
+	private model: ModelRef | undefined;
 	private readonly project?: SelectBox;
 	private readonly schedule: SelectBox;
 	private readonly selectors: SelectBox[] = [];
@@ -48,6 +51,7 @@ export class AutomationDialog extends Disposable {
 		@IContextKeyService contexts: IContextKeyService,
 		@ILanguageModelsService models: ILanguageModelsService,
 		@IProjectService projects: IProjectService,
+		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();
 		const document = parent.ownerDocument;
@@ -58,9 +62,9 @@ export class AutomationDialog extends Disposable {
 		this.form.id = generateUuid();
 		this.name = this.input(this.form, localize('automations.name', 'Name'));
 		this.name.maxLength = 200;
-		const composer = h(document, 'div', { className: 'ash-automation-composer ash-sessions-text-field' });
+		const composer = h(document, 'div', { className: 'ash-automation-composer' });
 		this.form.append(composer);
-		this.prompt = h(document, 'textarea', { attributes: { 'aria-label': localize('automations.instructions', 'Instructions') } });
+		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field', attributes: { 'aria-label': localize('automations.instructions', 'Instructions') } });
 		this.prompt.placeholder = localize('automations.promptPlaceholder', 'Describe what the task should do');
 		this.prompt.required = true;
 		this.prompt.maxLength = 100_000;
@@ -77,15 +81,8 @@ export class AutomationDialog extends Disposable {
 				projectId ? { value: projectId, label: localize('automations.unavailableProject', 'Unavailable project') } : undefined, available);
 		}
 		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID || !options.existing && providers.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID)) {
-			const selected = initial?.target?.model;
-			if (selected) this.models.set(modelRefIdentity(selected), selected);
-			const available = models.listModels().then(items => items.map(item => {
-				const value = modelRefIdentity(item.model);
-				this.models.set(value, item.model);
-				return { value, label: item.displayName, description: item.model.provider };
-			}));
-			this.model = this.catalogPicker(toolbar, localize('automations.model', 'Model'), localize('automations.defaultModel', 'Default model'),
-				selected && { value: modelRefIdentity(selected), label: selected.model }, available);
+			this.model = initial?.target?.model;
+			this.renderModelPicker(toolbar, instantiation, models);
 		}
 		toolbar.hidden = this.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID;
 		if (!chat) {
@@ -161,7 +158,7 @@ export class AutomationDialog extends Disposable {
 		this.message = h(document, 'p', { attributes: { role: 'status', 'aria-label': localize('automations.saveStatus', 'Save status') } });
 		this.form.append(this.message);
 		const fields = [...this.form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')];
-		const values = () => [...fields.map(field => field.type === 'checkbox' && 'checked' in field ? field.checked : field.value), ...this.selectors.map(selector => selector.value)];
+		const values = () => [this.model && modelRefIdentity(this.model), ...fields.map(field => field.type === 'checkbox' && 'checked' in field ? field.checked : field.value), ...this.selectors.map(selector => selector.value)];
 		const initialValues = values();
 		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
 		const dialogOptions = createWorkbenchDialogOptions({
@@ -264,7 +261,7 @@ export class AutomationDialog extends Disposable {
 	private read(): IAutomationDialogResult {
 		const previous = (this.options.existing ?? this.options.initialValues)?.target;
 		const model = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID
-			? this.models.get(this.model?.value ?? '')
+			? this.model
 			: previous?.providerId === this.providerId ? previous.model : undefined;
 		const projectId = this.project?.value;
 		const session: AutomationTarget['session'] = !this.conversation ? { type: 'newChat' }
@@ -311,6 +308,45 @@ export class AutomationDialog extends Disposable {
 		const select = this._register(new SelectBox(parent, { ariaLabel, options, selectedValue, compactIndicator: true }));
 		this.selectors.push(select);
 		return select;
+	}
+
+	private renderModelPicker(toolbar: HTMLElement, instantiation: IInstantiationService, models: ILanguageModelsService): void {
+		const changed = this._register(new Emitter<void>());
+		let catalog: readonly ModelCatalogEntry[] = [];
+		const select = async (model: ModelRef | undefined) => {
+			this.model = model;
+			changed.fire();
+		};
+		const picker = this._register(instantiation.createInstance(ModelPickerWidget, {
+			menuOnly: true,
+			defaultModelLabel: localize('automations.defaultModel', 'Default model'),
+			onDidChangePresentation: changed.event,
+			getModels: () => catalog,
+			getSelectedModel: () => this.model,
+			getSelectedModelEntry: () => findModelForChatInput(catalog, this.model),
+			isAutomaticModel: () => !this.model,
+			selectModel: select,
+			selectAutomaticModel: () => select(undefined),
+		}));
+		picker.setEnabled(false);
+		picker.render(toolbar);
+		let revision = 0;
+		const refresh = async () => {
+			const current = ++revision;
+			try {
+				const items = await models.listModels();
+				if (this.isDisposed || revision !== current) return;
+				catalog = items;
+			} catch {
+				if (this.isDisposed || revision !== current) return;
+				catalog = [];
+				this.message.textContent = localize('automations.catalogFailed', 'Could not load {0}.', localize('automations.model', 'Model'));
+			}
+			changed.fire();
+			picker.setEnabled(catalog.length > 0 || !!this.model);
+		};
+		this._register(models.onDidChangeModels(() => void refresh()));
+		void refresh();
 	}
 
 	private catalogPicker(parent: HTMLElement, label: string, fallback: string, saved: SelectOption | undefined, catalog: Promise<SelectOption[]>): SelectBox {

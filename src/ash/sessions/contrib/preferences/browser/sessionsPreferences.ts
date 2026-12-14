@@ -19,8 +19,9 @@ import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sess
 import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { ISecretStorageStatusService, secretStorageStateMessage } from '../../../../platform/secrets/common/secrets.js';
-import { LanguageModelSettings, ModelProviderForm, providerSecretField } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
+import { LanguageModelSettings, ModelProviderForm, ProviderSettingsModel, providerSecretField } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
 import { getModelSettingsProviderId } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
+import { modelMenu } from '../../../../workbench/contrib/chat/browser/taskModelMenu.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
 import { type CustomModelProvider, IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -332,7 +333,7 @@ export class SessionsPreferences extends Disposable {
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
-						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle(), apiKeysTitle(), subscriptionsTitle()) + '\n\n'
+						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle(), subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -1931,16 +1932,12 @@ export class CodeConversationDefaultsSettings extends Disposable implements Mana
 		const entries = this.models;
 		const entry = entries.find(candidate => modelRefIdentity(candidate.model) === modelValue);
 		const effortOptions = entry?.supportedReasoningEfforts ?? [];
-		const modelOptions = [
-			{ value: '', label: workspace ? localize('sessions.code.defaults.inheritProfile', 'Use personal defaults') : localize('sessions.code.defaults.inheritLast', 'Inherit last selection') },
-			...entries.map(model => ({ value: modelRefIdentity(model.model), label: model.displayName })),
-		];
-		if (saved?.model && !entry) modelOptions.push({ value: modelValue, label: localize('sessions.code.defaults.unavailable', '{0} (unavailable)', saved.model.model) });
+		const automatic = { value: '', label: workspace ? localize('sessions.code.defaults.inheritProfile', 'Use personal defaults') : localize('sessions.code.defaults.inheritLast', 'Inherit last selection') };
 		return [
 			{
-				id: `${prefix}-model`, kind: 'select', value: modelValue, options: modelOptions, enabled,
+				id: `${prefix}-model`, ...modelMenu(entries, saved?.model, automatic), enabled,
 				label: workspace ? localize('sessions.code.defaults.workspaceModel', 'Workspace model') : localize('sessions.code.defaults.model', 'Personal default model'),
-				setValue: value => {
+				setValue: (value: string) => {
 					if (!enabled) return;
 					if (!value) { this.setSelection(workspace, undefined); return; }
 					const next = entries.find(model => modelRefIdentity(model.model) === value);
@@ -2554,6 +2551,7 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly tests = new Map<string, { busy: boolean; text: string; error: boolean; }>();
+	private readonly declarations = this._register(new DisposableMap<string, ProviderSettingsModel>());
 	private visible = false;
 	private version = 0;
 	private fields = new Map<string, ManagementFormField>([
@@ -2572,18 +2570,19 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 					enabled: true, hasPopup: 'dialog', run: () => this.providerDialog(),
 				}],
 			},
-			children: Array.from(this.fields, ([id, field]) => ({
-				kind: 'form', transient: true, model: {
+			children: [...Array.from(this.fields, ([id, field]) => ({
+				kind: 'form' as const, transient: true, model: {
 					categoryId: 'api-keys', itemId: 'api-keys.' + id, groupId: null, hideInnerTitle: true,
 					title: field.kind === 'secret' ? field.label : apiKeysTitle(), description: '', help,
 					get fields() { return settings.rowFields(id); },
 				},
-			})),
+			})), ...[...this.declarations].map(([, model]) => ({ kind: 'form' as const, transient: true, model }))],
 		}];
 	}
 
 	constructor(
 		private readonly openFormDialog: SettingsSectionContext['openFormDialog'],
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@ILanguageModelsService private readonly models: ILanguageModelsService,
 		@ISecretStorageStatusService private readonly storage: ISecretStorageStatusService,
@@ -2692,7 +2691,20 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 			const text = secretStorageStateMessage(state);
 			if (text) fields.push({ kind: 'status', id: 'storage', text });
 			if (state.status === 'available' || state.storageType === 'in-memory') {
-				const providers = await this.models.listModelProviders();
+				const [providers, custom] = await Promise.all([this.models.listModelProviders(), this.models.listCustomModelProviders()]);
+				if (this.isDisposed || version !== this.version) return;
+				for (const [id] of this.declarations) {
+					if (!custom.some(provider => provider.id === id)) this.declarations.deleteAndDispose(id);
+				}
+				for (const provider of custom) {
+					const existing = this.declarations.get(provider.id);
+					if (existing) existing.updateModelProvider(provider);
+					else {
+						const card = this.instantiation.createInstance(ProviderSettingsModel, provider, undefined, false);
+						this.declarations.set(provider.id, card);
+						void card.initialize();
+					}
+				}
 				for (const provider of providers) {
 					if (provider.access === 'subscription' || provider.apiKeyPolicy === 'unsupported' || provider.connection === 'openai-compatible') continue;
 					const id = 'key.' + provider.connection;

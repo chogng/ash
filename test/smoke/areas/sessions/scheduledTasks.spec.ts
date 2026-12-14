@@ -3,7 +3,6 @@ import { createServer } from 'node:http';
 import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/typescript/index.js';
 import { Editor } from '../../../automation/editor.js';
 import { expect, test } from '../../../automation/test.js';
-import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { openSidebarItem } from '../../../automation/sidebar.js';
 import { connectProfile } from './sessionProfileFixture.js';
 
@@ -78,8 +77,6 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			},
 		});
 		await client.request(methods['provider/apiKey/set'], { connection: model.provider, apiKey: 'fixture-key' });
-		const settings = await readUserSettings(workbench.page);
-		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'models.hidden': [{ ...model, visible: true }] }), settings.revision);
 		await client.request(methods['config/update'], { commandId: 'scheduled-default', expectedRevision: await revision(), model: defaultModel });
 
 		await client.request(methods['project/create'], {
@@ -110,8 +107,8 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat.png') });
 				await form.getByRole('combobox', { name: 'Project' }).click();
 				await page.locator('.ash-select-box-list').getByText('Briefings', { exact: true }).click();
-				await form.getByRole('combobox', { name: 'Model' }).click();
-				await page.locator('.ash-select-box-option').filter({ hasText: model.model }).click();
+				await form.getByRole('button', { name: 'Default model' }).click();
+				await page.getByRole('menuitemradio').filter({ hasText: model.model }).click();
 				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat-selected.png') });
 			}
 			await form.getByRole('combobox', { name: 'Schedule' }).click();

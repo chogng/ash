@@ -99,18 +99,6 @@ export class ChatModelsViewModel extends Disposable {
 		return [...new Map([...this.getConfiguredVendors().map(provider => provider.vendor), ...this.vendors].map(vendor => [vendor.vendor, vendor])).values()];
 	}
 
-	public getCatalogProviders(previous: readonly { readonly id: string; }[] = []): readonly { readonly id: string; readonly label: string; }[] {
-		// A retired catalog clears the rows before its replacement arrives. Keep tabs for
-		// known connections so an empty list cannot blur and submit a credential draft.
-		const ids = this.catalog.length
-			? this.catalog.map(entry => getModelSettingsProviderId(entry.model.provider))
-			: previous.map(option => option.id).filter(id => this.catalogProviderNames.has(id));
-		return [...new Set(ids)].map(id => ({
-			id,
-			label: this.catalogProviderNames.get(id) ?? (id === 'kimi' ? 'Kimi' : this.provider(id).group.name),
-		}));
-	}
-
 	public filter(searchValue: string): readonly IViewModelEntry[] {
 		if (this.query !== searchValue || this.dirty) {
 			this.query = searchValue;
@@ -127,7 +115,7 @@ export class ChatModelsViewModel extends Disposable {
 			const vendors = new Map<string, ILanguageModelProvider['vendor']>();
 			const providerNames = new Map<string, string>();
 			for (const provider of providers) {
-				// A subscription label describes a connection. Prefer the vendor's canonical entry for the catalog tab.
+				// Prefer the canonical vendor label when several connections share a provider.
 				if (!providerNames.has(provider.provider) || provider.connection === provider.provider) {
 					providerNames.set(provider.provider, provider.displayName);
 				}
@@ -141,7 +129,7 @@ export class ChatModelsViewModel extends Disposable {
 			this.rebuild();
 		}).catch(() => { /* Connection IDs remain usable labels when provider metadata is unavailable. */ });
 		try {
-			const catalog = await (reloadCatalog ? this.models.refreshModels() : this.models.listModelCatalog());
+			const catalog = await (reloadCatalog ? this.models.refreshModels(true) : this.models.listModelCatalog());
 			if (this.isDisposed || generation !== this.generation) { return; }
 			this.catalog = catalog;
 			this.failure = undefined;
@@ -169,7 +157,7 @@ export class ChatModelsViewModel extends Disposable {
 
 	private provider(id: string): ILanguageModelProvider {
 		const vendor = this.vendors.find(vendor => vendor.vendor === id) ?? { vendor: id, displayName: id };
-		return { vendor, group: { vendor: id, name: vendor.displayName } };
+		return { vendor, group: { vendor: id, name: this.catalogProviderNames.get(id) ?? vendor.displayName } };
 	}
 
 	private model(entry: ModelCatalogEntry): ILanguageModel {

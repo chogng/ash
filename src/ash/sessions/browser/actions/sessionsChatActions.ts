@@ -59,31 +59,25 @@ registerAction2(class SelectApprovalReviewModel extends Action2 {
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const models = accessor.get(ILanguageModelsService);
 		const input = accessor.get(IQuickInputService);
-		const [selection, providers] = await Promise.all([models.readApprovalReviewModel(), models.listModelProviders()]);
-		const connection = await selectReviewItem(input, localize('sessions.chat.permission.reviewConnection', 'Choose the review connection'), [
-			{ label: localize('sessions.chat.permission.reviewDefault', 'Automatic (connection default)'), id: 'automatic', description: localize('sessions.chat.permission.reviewDefaults', 'ChatGPT subscription: codex-auto-review; OpenAI API: GPT-6 Luna, low') },
-			...providers.filter(provider => provider.configured).map(provider => ({ label: provider.displayName, id: provider.connection, description: provider.connection })),
-		], selection.type === 'explicit' ? selection.connection : 'automatic');
-		if (!connection) { return; }
-		if (connection.id === 'automatic') { await models.setApprovalReviewModel({ type: 'automatic' }); return; }
-		const provider = providers.find(provider => provider.connection === connection.id)!;
-		const catalog = (await models.listModelCatalog()).filter(entry => entry.model.provider === provider.provider);
+		const [selection, entries] = await Promise.all([models.readApprovalReviewModel(), models.listModels()]);
+		const catalog = entries.filter(entry => entry.source);
+		const identity = (connection: string, model: string) => JSON.stringify([connection, model]);
 		const choice = await selectReviewItem(input, localize('sessions.chat.permission.reviewModel', 'Review model…'), [
-			...catalog.map(entry => ({ label: entry.displayName, id: entry.model.model, description: entry.model.model })),
-			{ label: localize('sessions.chat.permission.reviewCustom', 'Enter model ID…'), id: 'custom-model-id' },
-		], selection.type === 'explicit' ? selection.model.model : undefined);
-		if (!choice) { return; }
-		const modelId = choice.id === 'custom-model-id' ? (await input.input({ title: localize('sessions.chat.permission.reviewCustomPrompt', 'Model ID supported by this connection'), value: selection.type === 'explicit' ? selection.model.model : '' }))?.trim() : choice.id;
-		if (!modelId) { return; }
-		const entry = catalog.find(entry => entry.model.model === modelId);
-		const efforts = entry?.supportedReasoningEfforts ?? [];
+			{ label: localize('sessions.chat.permission.reviewDefault', 'Automatic (connection default)'), id: 'automatic', description: localize('sessions.chat.permission.reviewDefaults', 'ChatGPT subscription: codex-auto-review; OpenAI API: GPT-6 Luna, low') },
+			...catalog.map(entry => ({ label: entry.displayName, id: identity(entry.source!.connectionId, entry.model.model), description: entry.source!.connectionId })),
+		], selection.type === 'explicit' ? identity(selection.connection ?? selection.model.provider, selection.model.model) : 'automatic');
+		if (!choice) return;
+		if (choice.id === 'automatic') { await models.setApprovalReviewModel({ type: 'automatic' }); return; }
+		const entry = catalog.find(entry => identity(entry.source!.connectionId, entry.model.model) === choice.id);
+		if (!entry?.source) return;
+		const efforts = entry.supportedReasoningEfforts ?? [];
 		const effort = await selectReviewItem(input, localize('sessions.chat.permission.reviewEffort', 'Review thinking effort'), [
 			{ label: localize('sessions.chat.permission.reviewEffortDefault', 'Automatic (review default)'), id: 'automatic' },
 			...efforts.map(option => ({ label: option.effort, id: option.effort, description: option.description ?? undefined })),
 		], selection.type === 'explicit' ? selection.reasoningEffort : 'automatic');
 		if (!effort) { return; }
 		await models.setApprovalReviewModel({
-			type: 'explicit', connection: connection.id, model: { provider: provider.provider, model: modelId },
+			type: 'explicit', connection: entry.source.connectionId, model: { provider: entry.source.providerId, model: entry.model.model },
 			...(effort.id !== 'automatic' ? { reasoningEffort: effort.id as ModelReasoningEffort } : {}),
 		});
 	}

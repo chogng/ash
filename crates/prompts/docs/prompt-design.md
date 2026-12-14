@@ -127,7 +127,7 @@ Dot 参考中的 Dreamer 是后台研究角色，负责向主助手报告。它�
 
 ## 当前实现与后续接入边界
 
-Ash 当前由 `models-manager` 为准确 provider/model 选择完整基础正文。已登记模型使用 `model-provider-info/models/<provider>.json` 的正文，未登记模型使用 `prompts/templates/agent/base_prompt.md`；命中模型正文时不会再叠加默认基础。Role、任务命令、授权、工具与上下文独立组合，正文和来源按现有契约冻结。
+Ash 当前由 `models-manager` 为准确 provider/model 选择完整基础正文。已登记模型使用 `model-provider-info/models/<provider>.json` 引用或内联的正文，未登记模型使用 `prompts/templates/agent/base_prompt.md`；命中模型正文时不会再叠加默认基础。Role、任务命令、授权、工具与上下文独立组合，正文和来源按现有契约冻结。
 
 因此，`core.md` 首先是共同规则的写作与评测基线，不能直接再叠到所有已有完整基础正文上。首轮接入应按这份基线修订适用模型的完整正文和默认正文，保留有证据的模型表达差异；界面与任务说明的选择、归属和预算需进入真实组装链路的验证。若以后改为共同核心加精简模型指导，需要单独修改组合契约并评测，不通过文本草案暗中完成迁移。
 

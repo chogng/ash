@@ -42,7 +42,7 @@
 | `ApprovalReviewModelDefault`                 | automatic review default                | active model 或 provider-declared model                                                        |
 | `ProviderConfigError`                        | static/normalization error              | 不包含 transport/auth failure                                                                  |
 
-`model_provider_config_schema()`、`provider_definition_schema()` 与 `model_catalog_schema()` 从 Rust types 生成 JSON Schema；
+`model_provider_config_schema()`、`provider_definition_schema()`、`model_catalog_schema()` 和 `model_message_profiles_schema()` 从 Rust 类型生成 JSON Schema；
 schema 没有第二份手写来源。
 
 `ProviderConfigRegistry::with_configs` 只接受内置接入、已注册供应商或具有完整声明的自定义接入。未知供应商返回 `UnknownProvider`；插件定义必须先注册，不能仅靠配置中的 ID 声明。配置存储在保存、导入和严格读取时校验连接，规则见 [模型接入配置](../../docs/config.md#模型接入配置)。
@@ -151,13 +151,14 @@ Meta 使用 `meta` API Key 连接和 `https://api.meta.ai/v1`，按[官方 API �
 
 JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.rs) 的解析类型定义，字段注释进入生成 Schema。目录、共享模型声明、模型列表结果和模型偏好请求的字段统一使用 `snake_case`，包括嵌套字段和加速机制标签 `service_tier`；目录与模型设置拒绝旧的驼峰字段。前端适配器转换为 TypeScript 业务类型的 `camelCase` 字段。请求参数值和推理档位值保留各自约定，例如等级 ID `priority` 和档位 `extraHigh`。共享协议按数据职责组织，阅读关系见 [protocol 目录说明](../protocol/README.md#模型目录从哪里定义)。这两个入口一起维护：修改文件名不会自动改变 JSON，修改解析声明必须重新生成 Schema。
 
-产品内置文本模型按准确厂商 `provider_id` 登记在 [模型目录](models/) 的各个 JSON 文件中；API、订阅和不同服务商接入共享同一厂商文件，GLM 条目只在 `models/glm.json` 维护。一个条目包含准确 provider/model 身份、规格和 `model_messages` 的基础、工具、模式与根／子 Agent 指导，每个模型的正文可以独立修改。目录不填写 revision；`models-manager` 根据每段正文的 SHA-256 摘要生成冻结资产的版本标识。`STATIC_MODEL_CATALOG` 按 `src/model_catalog.rs` 中显式登记的文件顺序聚合，保留各文件的模型顺序，完成校验后成为进程共享数据。Rust 只登记资源入口，不维护另一份模型条目或模板枚举。
+[模型目录](models/) 按厂商维护能力、上下文、用途推荐和请求默认值。API 和订阅共用同一份补充资料，按准确的 `provider_id` 和 `model_id` 匹配。供应商提供的模型可以直接进入动态目录，无需在本地登记。展示名取自供应商，缺失时显示原始 ID。完整离线目录和不支持模型发现的内置连接仍使用静态条目。
+
+`model_messages` 可以引用 [共享提示词](model-messages.json) 的 `profiles` 键，也可以内联单个模型的完整指导。修改共享正文会影响所有引用该键的模型。每个模型仍按自己的身份冻结指令，revision 取自正文的 SHA-256 摘要。`STATIC_MODEL_CATALOG` 按 `src/model_catalog.rs` 中登记的文件顺序聚合，保留各文件中的模型顺序。
 
 ```json
 {
   "provider_id": "provider-id",
   "model_id": "model-id",
-  "display_name": "Display Name",
   "description": "A short description of the model",
   "recommended_for": ["advisor", "review", "commit"],
   "context_window": 200000,
@@ -172,19 +173,7 @@ JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.
     { "effort": "high", "description": "Greater reasoning depth for complex problems" }
   ],
   "default_reasoning_effort": "medium",
-  "model_messages": {
-    "system_instructions": "Complete Agent base instructions for this model.\n",
-    "tools": {
-      "spawn_agent": { "description": "Delegate one bounded task and verify its result." }
-    },
-    "task_commands": {
-      "plan": "Inspect the task and produce a concrete plan within the active constraints."
-    },
-    "multi_agent": {
-      "root": "Own the overall outcome and verify delegated results.",
-      "subagent": "Complete the assigned task and return results and verification evidence."
-    }
-  }
+  "model_messages": "default"
 }
 ```
 
@@ -197,7 +186,7 @@ just generate-model-catalog-schema --check
 
 `description` 是可选的模型简介；每个推理选项包含请求值 `effort` 和可选的 `description`。缺少说明表示未知，不生成型号能力或固定 token 预算；已填写说明不能空白，同一档位不能重复。App Server revision 16／capability version 19 使用 `snake_case` 模型字段，并以 `default_reasoning_effort` 表示目录默认档位，旧客户端会在初始化时拒绝不兼容的版本，服务端与客户端需一起更新。目录、App Server、桌面和 TUI 保留这些信息，模型选择器显示简介，推理菜单向读屏提供档位说明，TUI 推理面板显示档位说明。已与 Codex 准确匹配的型号保留原始简介和说明，其他型号使用 Ash 的通用档位说明；同名档位不保证跨供应商有相同推理投入。
 
-只有身份、显示名和完整提示词必填；省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `supported_reasoning_efforts`、`default_reasoning_effort` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
+条目只要求模型身份和提示词引用或正文。省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `supported_reasoning_efforts`、`default_reasoning_effort` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
 
 `default_reasoning_effort` 声明该模型在 Ash 中的默认档位，省略后没有目录默认值，不会自动设为 `medium`。用户配置中的 `model_reasoning_effort` 保存用户选择，单次请求中的 `reasoning_effort` 保存本次选择；优先级为单次请求、用户配置、模型目录默认值。目录解析器只接受 `default_reasoning_effort`；Codex 返回的 `default_reasoning_level` 和 `supported_reasoning_levels` 由供应商接入层转换。
 
@@ -238,13 +227,13 @@ Ultra Fast 是服务等级。加速档位、[模型推理档位](../model-provid
 
 `context_window` 是默认上下文预算，`max_context_window` 是长上下文开启后的最大预算；最大值不得小于默认值，未知默认值不能声明最大值。省略最大值表示没有更大的档位。长上下文默认关闭，用户偏好保存 `modelContext.<model>.longContext` 布尔值；手工 `contextWindow` 数值与布尔偏好互斥。后端根据当前连接的目录容量限制有效预算，GUI 和 TUI 不根据型号或容量猜测开关。压缩推荐使用有效预算的 90%，显式压缩阈值也受这一上限限制。
 
-`model_messages` 中的 `system_instructions` 必填；`tools`、`task_commands` 和 `multi_agent` 可省略，省略表示没有额外的模型专用指导，保留所属模块的现有规则。声明的正文不得空白，全部文本合计最多 64 KiB。`tools` 按准确工具名声明，只接受 `description`；`task_commands` 使用[内置任务命令 ID](../task-command-templates/README.md#指令模板)；`multi_agent` 只接受 `root`、`subagent`。这些字段不能声明工具参数、开关或授权。
+共享提示词和内联对象均要求填写 `system_instructions`。`tools`、`task_commands` 和 `multi_agent` 可省略，省略表示没有额外的模型专用指导，保留所属模块的现有规则。声明的正文不得空白，全部文本合计最多 64 KiB。`tools` 按准确工具名声明，只接受 `description`；`task_commands` 使用[内置任务命令 ID](../task-command-templates/README.md#指令模板)；`multi_agent` 只接受 `root`、`subagent`。这些字段不能声明工具参数、开关或授权。
 
 Core 在现有工具说明之后加入模型专用 `description`，保留工具参数、动态角色信息和原绑定。只有本次实际可用的工具会得到这段说明，Code Mode 的 `ALL_TOOLS` 同样使用冻结的模型说明。当前任务命令选择对应指导，Thread 的真实父子关系选择根或子 Agent 指导；额外正文保留宿主的任务执行限制、Role 与权限。上下文检查与执行使用同一组装路径，并将工具说明计入工具预算。
 
 `model_messages` 是本地模型指令声明，不是聊天消息数组，也不会整块发给供应商。Core 将基础、当前任务命令和身份指导与运行时指令组装成 `ModelRequest.instructions`，工具指导进入对应的工具说明；Responses 编码为顶层 `instructions`，Claude Messages 编码为顶层 `system`，Chat Completions 编码为 `system` 消息。当前 Gemini 接入使用 Chat Completions；官方 Gemini 协议的字段对照见通用模型声明规范。
 
-`ash-models-manager` 按准确身份选择正文，在新 Turn 接受前冻结所选基础提示词及分组指导；没有登记的模型使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。权限、Role、任务命令、项目指令与工具由运行时另行加入。目录自身不含凭据、执行适配器或端点；订阅和 API 共享同一个厂商＋模型身份。JSON 通过 `include_str!` 编译嵌入，Bazel 从 `models/*.json` 收集编译资源，行尾规则在根 `.gitattributes`。修改后需重编译并重启；不存在运行时文件扫描或额外生成的合并 JSON。新增厂商目录时创建 `models/<provider>.json`，并在 `src/model_catalog.rs` 的 `BUNDLED_CATALOGS` 登记厂商与文件入口；新增同厂商模型只编辑对应文件。
+`ash-models-manager` 按准确身份选择正文，在新 Turn 接受前冻结所选基础提示词及分组指导；没有登记的模型使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。权限、Role、任务命令、项目指令与工具由运行时另行加入。目录自身不含凭据、执行适配器或端点；订阅和 API 共享同一个厂商＋模型身份。JSON 通过 `include_str!` 编译嵌入，Bazel 收集 `models/*.json` 和 `model-messages.json`，行尾规则在根 `.gitattributes`。修改后需重编译并重启；不存在运行时文件扫描或额外生成的合并 JSON。新增厂商目录时创建 `models/<provider>.json`，并在 `src/model_catalog.rs` 的 `BUNDLED_CATALOGS` 登记厂商与文件入口；为同厂商新型号补充静态资料时，编辑对应文件。
 
 `connection.rs` 维护 `ModelConnectionDefinition`，包含独立 `ModelConnectionId`、所属厂商、订阅/API 类型和执行声明。端点、协议、认证、计数能力和限制属于接入的 transport 定义。GLM 四个服务 ID 共享 `glm` 厂商的唯一模型目录，凭据仍各自独立。`NormalizedModelProviderConfig::upstream_model` 显式处理上游 ID 差异。
 

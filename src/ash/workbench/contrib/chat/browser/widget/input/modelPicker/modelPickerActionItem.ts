@@ -8,6 +8,7 @@ import { ModelPickerWidget } from './modelPickerWidget.js';
 import type { ChatInputModelSelectionController } from '../chatInputModelSelectionController.js';
 
 export interface IModelPickerDelegate {
+	readonly menuOnly?: false;
 	canSelectModel?(): boolean;
 	readonly keybindingTarget?: HTMLElement;
 	readonly configureInMenu?: boolean;
@@ -28,6 +29,14 @@ export interface IModelPickerDelegate {
 	selectAutomaticModel?(): Promise<void>;
 	selectReasoningEffort(effort: ModelReasoningEffort | undefined): Promise<void>;
 	openSettings(): Promise<void>;
+}
+
+/** Hosts that persist only a model reference use the same catalog without preference controls. */
+export interface IModelMenuDelegate extends Omit<IModelPickerDelegate, 'menuOnly' | 'chatModelSlider' | 'getSelectedReasoningEffort' | 'getModelsError' | 'selectReasoningEffort' | 'openSettings'> {
+	readonly menuOnly: true;
+	readonly chatModelSlider?: false;
+	readonly defaultModelLabel: string;
+	selectAutomaticModel(): Promise<void>;
 }
 
 /** Adapts the combined picker to the input toolbar's focus contract. */

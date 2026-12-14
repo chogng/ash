@@ -212,6 +212,7 @@ services.registerInstance(ILanguageModelsService, {
 	readApprovalReviewModel: async () => ({ type: 'automatic' }), setApprovalReviewModel: async () => { },
 	removeCustomModelProvider: async () => { },
 	testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+	runModelDiagnostics: async () => undefined,
 	saveCustomModelProvider: async () => { }, testProviderModel: async () => ({ type: 'passed' }),
 	setModelProviderApiKey: async () => { }, removeModelProviderApiKey: async () => { }, discoverProviderModels: async () => [],
 });

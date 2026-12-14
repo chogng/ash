@@ -25,7 +25,7 @@ export class PromptHeaderAutocompletion implements LanguageCompletionProvider {
 		@ILanguageModelToolsService private readonly toolsService: ILanguageModelToolsService,
 		@IPromptsService private readonly prompts: IPromptsService,
 		@IInstructionService private readonly instructions: IInstructionService,
-		@ILanguageModelsService private readonly models?: Pick<ILanguageModelsService, 'listModelCatalog'>,
+		@ILanguageModelsService private readonly models?: Pick<ILanguageModelsService, 'listModels'>,
 	) { }
 
 	public async provideCompletions(request: LanguageCompletionProviderRequest, signal: AbortSignal): Promise<LanguageCompletionProviderResult | undefined> {
@@ -44,7 +44,7 @@ export class PromptHeaderAutocompletion implements LanguageCompletionProvider {
 			const start = 'model:'.length + modelLine[1].length;
 			const token = prefix.slice(start + modelLine[2].length).replace(/['"]$/u, '');
 			const range = new Range(request.position.lineNumber, start + 1, request.position.lineNumber, line.length + 1);
-			const catalog = await this.models.listModelCatalog();
+			const catalog = await this.models.listModels();
 			if (signal.aborted) return undefined;
 			const items = catalog.flatMap(entry => {
 				const reference = `${entry.model.provider}/${entry.model.model}`;

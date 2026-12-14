@@ -5,7 +5,7 @@ import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUp
 import { ILanguageModelsService } from '../common/languageModels.js';
 import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../services/chat/common/modelCatalog.js';
 import type { ManagementMenuOption, ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
-import { taskModelMenuRows } from './taskModelMenu.js';
+import { modelMenu, taskModelMenuRows } from './taskModelMenu.js';
 
 /** Edits a backend task default without changing the conversation model. */
 export class AgentTaskModelSettingsModel extends Disposable implements ManagementFormModel {
@@ -97,13 +97,8 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 				&& entry.discovered !== false && !entry.retirement)]
 			: recommended;
 		const entries = candidates.filter(entry => this.languageModels.isModelVisible(entry.model));
-		const selectedId = selected ? modelRefIdentity(selected) : '';
-		if (selected && !entries.some(entry => modelRefIdentity(entry.model) === selectedId)) {
-			entries.push(this.models.find(entry => modelRefIdentity(entry.model) === selectedId) ?? {
-				model: selected, longContext: null,
-				displayName: localize('codeReview.settings.unavailable', '{0} (unavailable)', `${selected.provider}/${selected.model}`),
-			});
-		}
+		const savedEntry = selected && this.models.find(entry => modelRefIdentity(entry.model) === modelRefIdentity(selected));
+		if (savedEntry && this.languageModels.isModelVisible(savedEntry.model) && !entries.includes(savedEntry)) entries.push(savedEntry);
 		const common = {
 			id: fieldId,
 			settingId: this.itemId,
@@ -113,10 +108,9 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		};
 		const automatic = { value: '', label: defaultLabel };
 		const selector: ManagementFormField = this.kind === 'commitMessageModel' ? {
-			...common, kind: 'select', value: selectedId,
-			options: [automatic, ...entries.map(entry => ({ value: modelRefIdentity(entry.model), label: entry.displayName }))],
-			setValue: value => {
-				const model = this.models.find(entry => modelRefIdentity(entry.model) === value)?.model;
+			...common, ...modelMenu(entries, selected, automatic),
+			setValue: (value: string) => {
+				const model = entries.find(entry => modelRefIdentity(entry.model) === value)?.model;
 				if (value && !model) return;
 				void this.save({ commitMessageModel: model ?? null });
 			},
@@ -155,8 +149,8 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 		const options: ManagementMenuOption[] = [automatic];
 		if (rows.length) options.push({ separator: true }, ...rows.map(row => row.option));
 		return {
-			...common, kind: 'menu', options, value: summary?.value ?? automatic.value,
-			valueLabel: summary?.label ?? automatic.label, valueDescription: summary?.labelDescription,
+			...common, kind: 'menu', options, value: summary?.value ?? savedId ?? automatic.value,
+			valueLabel: summary?.label ?? saved?.model ?? automatic.label, valueDescription: summary?.labelDescription,
 			setValue: value => {
 				if (value === automatic.value) {
 					void this.save({ [kind]: null });

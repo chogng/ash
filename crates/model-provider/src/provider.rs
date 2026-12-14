@@ -1363,6 +1363,32 @@ impl ModelProviderRuntime {
         api_key: Option<Vec<u8>>,
         model: Option<&str>,
     ) -> Result<Option<Vec<String>>, ModelProviderError> {
+        // Use the real subscription adapter and account, including provider-specific authentication.
+        if let Some(id) = model
+            && api_key.is_none()
+            && config.access_mode() == ProviderAccessMode::Subscription
+        {
+            let id = ModelId::new(id)
+                .map_err(|error| ModelProviderError::InvalidRequest(error.to_string()))?;
+            let provider = self.instantiate(config)?;
+            let info = match self.catalog_binding(config)? {
+                Some(binding) => provider
+                    .models
+                    .resolve(binding.scope(), &id, &ModelRequirements::agent())
+                    .map(|entry| entry.entry().info().clone())
+                    .map_err(model_resolution_error)?,
+                None => provider.resolve_model(&id)?,
+            };
+            let mut request = ModelRequest::text("Reply with OK.");
+            request.max_output_tokens = Some(1024);
+            provider.execute_model_with_cancellation(
+                &info,
+                &request,
+                &CancellationSource::new().token(),
+                &mut DiscardModelEvents,
+            )?;
+            return Ok(None);
+        }
         let diagnostic = DiagnosticClient::new(
             self.client.clone(),
             self.diagnostics.clone(),

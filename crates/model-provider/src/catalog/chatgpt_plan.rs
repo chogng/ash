@@ -112,6 +112,7 @@ impl ModelCatalogSource for PlanCatalogSource {
                         Ok(DiscoveredModel::new(id).with_metadata(ModelMetadataPatch {
                             access: Some(ModelAccess::Subscription),
                             display_name: model.display_name,
+                            description: model.description,
                             ..ModelMetadataPatch::default()
                         }))
                     }).collect::<Result<Vec<_>, CatalogSourceError>>()?;
@@ -145,5 +146,6 @@ struct Catalog {
 struct CatalogModel {
     slug: String,
     display_name: Option<String>,
+    description: Option<String>,
     visibility: String,
 }

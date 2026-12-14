@@ -225,7 +225,7 @@ test('Cancelling Agent reference completion cancels the Skill catalog read and d
 test('Agent model completion inserts an exact catalog reference and validation requires a provider', async () => {
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected tool read'); } });
 	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions, {
-		listModelCatalog: async () => [{ model: { provider: 'custom', model: 'vendor/reviewer' }, displayName: 'Reviewer', longContext: null }],
+		listModels: async () => [{ model: { provider: 'custom', model: 'vendor/reviewer' }, displayName: 'Reviewer', longContext: null }],
 	});
 	for (const [line, start, expected] of [
 		['model:', 7, ' "custom/vendor/reviewer"'],

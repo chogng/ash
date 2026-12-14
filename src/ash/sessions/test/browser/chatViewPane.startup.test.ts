@@ -309,6 +309,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 		removeCustomModelProvider: async () => { },
 		saveCustomModelProvider: async () => { },
 		testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+		runModelDiagnostics: async () => undefined,
 		testProviderModel: async () => ({ type: 'passed' }),
 		setModelProviderApiKey: () => pending as Promise<void>,
 		removeModelProviderApiKey: async () => { },

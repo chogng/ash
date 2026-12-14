@@ -220,15 +220,19 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 			return result.type === 'failed' ? result : { type: 'passed', modelIds: result.type === 'models' ? result.models : [] };
 		},
 		testProviderModel: async (provider, model) => {
+			const config = 'connection' in provider
+				? (await appServerRequest(connection, 'config/read', {})).connections[provider.connection] ?? provider
+				: customProviderConfig(provider);
 			const result = await appServerRequest(connection, 'provider/probe', {
-				config: customProviderConfig(provider),
+				config,
 				apiKey: null,
 				model
 			});
-			return result.type === 'failed' ? result : { type: 'passed' };
+			if (result.type === 'models') throw new Error('Expected an inference result');
+			return result;
 		},
-		listModels: async () => {
-			const result = await withSecretStorageErrors(appServerRequest(connection, 'model/list', {}));
+		listModels: async (refresh = false) => {
+			const result = await withSecretStorageErrors(appServerRequest(connection, 'model/list', { picker: refresh ? 'refresh' : 'auto' }));
 			return {
 				models: result.models.map(modelCatalogEntry),
 				statuses: Object.freeze((result.catalog_statuses ?? []).map(status => Object.freeze({

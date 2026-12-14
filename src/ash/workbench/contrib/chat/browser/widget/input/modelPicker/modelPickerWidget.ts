@@ -10,7 +10,7 @@ import { IInstantiationService } from '../../../../../../../platform/instantiati
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../../../../base/browser/ui/hover/hoverDelegate.js';
 import type { ModelRef } from '../../../../../../services/chat/common/chatService.js';
-import type { IModelPickerDelegate } from './modelPickerActionItem.js';
+import type { IModelMenuDelegate, IModelPickerDelegate } from './modelPickerActionItem.js';
 import { renderModelConfigurationButton } from './modelPickerConfiguration.js';
 import { getModelPickerLabel } from './modelPickerPresentation.js';
 import { getModelConfigEffortLabel, modelPickerEffortOptions } from './modelPickerModelConfig.js';
@@ -34,7 +34,7 @@ export class ModelPickerWidget extends Disposable {
 	private readonly selection: ChatInputModelSelectionController;
 
 	constructor(
-		private readonly delegate: IModelPickerDelegate,
+		private readonly delegate: IModelPickerDelegate | IModelMenuDelegate,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IAccessibleViewService private readonly accessibleViewService: IAccessibleViewService,
 	) {
@@ -53,7 +53,7 @@ export class ModelPickerWidget extends Disposable {
 		this.configurationButton = options;
 		name.classList.add('ash-chat-input-model-action');
 		appendIcon(Lxicon.model, name).classList.add('ash-chat-input-model-action-icon');
-		if (this.delegate.configureInMenu || this.delegate.chatModelSlider) {
+		if (this.delegate.menuOnly || this.delegate.configureInMenu || this.delegate.chatModelSlider) {
 			const labelGroup = h(container.ownerDocument, 'span', { className: 'ash-chat-input-model-label' });
 			this.effortLabel = h(container.ownerDocument, 'span', {
 				className: 'ash-chat-input-picker-label ash-chat-input-model-effort',
@@ -117,21 +117,22 @@ export class ModelPickerWidget extends Disposable {
 		if (!enabled) { this.hide(); }
 	}
 
-	private updateButtons(sliderOpen = this.sliderPicker?.isVisible === true): void {
-		if (this.delegate.chatModelSlider) this.picker?.hide();
+	private updateButtons(sliderOpen = !this.delegate.menuOnly && this.sliderPicker?.isVisible === true): void {
+		if (this.delegate.menuOnly || this.delegate.chatModelSlider) this.picker?.hide();
 		else this.sliderPicker?.hide();
 		const selected = this.delegate.getSelectedModel();
 		const model = this.delegate.getSelectedModelEntry();
 		const automatic = this.delegate.isAutomaticModel();
-		const selectedEffort = this.delegate.getSelectedReasoningEffort();
+		const selectedEffort = this.delegate.menuOnly ? undefined : this.delegate.getSelectedReasoningEffort();
 		const selectedPresetId = this.delegate.getSelectedPreset?.();
 		const selectedPreset = model?.presets?.find(p => p.id === selectedPresetId);
-		const label = sliderOpen ? localize('chat.modelPicker.selectModel', 'Select model') : getModelPickerLabel(automatic, model, selected);
+		const label = sliderOpen ? localize('chat.modelPicker.selectModel', 'Select model')
+			: this.delegate.menuOnly && automatic ? this.delegate.defaultModelLabel : getModelPickerLabel(automatic, model, selected);
 		const showPreset = this.delegate.chatModelSlider && selectedPreset && (model?.presets?.length ?? 0) > 1;
 		const displayedEffort = this.delegate.chatModelSlider && this.delegate.useWorkbenchModelManagement !== false
 			? model?.reasoningEffortOverride ?? selectedEffort
 			: selectedEffort;
-		const effort = this.effortLabel && !sliderOpen && !automatic && model
+		const effort = this.effortLabel && !this.delegate.menuOnly && !sliderOpen && !automatic && model
 			? (showPreset ? selectedPreset.label : getModelConfigEffortLabel(model, displayedEffort))
 			: undefined;
 		this.nameButton!.querySelector('.ash-chat-input-picker-label')!.textContent = label;
@@ -152,7 +153,7 @@ export class ModelPickerWidget extends Disposable {
 			keybindingTarget: this.delegate.keybindingTarget,
 			groupId: this.hoverGroupId,
 		});
-		renderModelConfigurationButton(this.configurationButton!, model, selectedEffort, this.delegate.configureInMenu === true || this.delegate.chatModelSlider === true || automatic,
+		renderModelConfigurationButton(this.configurationButton!, model, selectedEffort, this.delegate.menuOnly === true || this.delegate.configureInMenu === true || this.delegate.chatModelSlider === true || automatic,
 			this.accessibleViewService.getOpenAriaHint(AccessibilityVerbositySettingId.ChatModelConfiguration));
 		this.configurationHover.clear();
 		this.configurationHover.value = getHoverDelegate().setupHover({
@@ -193,9 +194,9 @@ export class ModelPickerWidget extends Disposable {
 
 	public show(anchor: HTMLElement = this.nameButton!, detailsModel?: ModelRef, initialFocus: ChatModelSliderFocus = 'model'): void {
 		if (!this.enabled || this.visible) { return; }
-		if (this.delegate.chatModelSlider) {
+		if (this.delegate.menuOnly || this.delegate.chatModelSlider) {
 			this.sliderPicker ??= this._register(this.instantiationService.createInstance(ChatModelSliderWidget, this.delegate, this.selection));
-			const width = this.nameButton && this.reserveSliderWidth();
+			const width = this.nameButton && !this.delegate.menuOnly ? this.reserveSliderWidth() : undefined;
 			// Lay out the fixed trigger label before the popup reads its anchor bounds.
 			if (width) this.updateButtons(true);
 			this.sliderPicker.show(anchor, () => {

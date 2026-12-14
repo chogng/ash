@@ -17,7 +17,6 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { SecretStorageError } from '../../../../../platform/secrets/common/secrets.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultToggleStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { SettingsCompositionItem } from '../../../preferences/browser/settingsTree.js';
-import type { ManagementFormField } from '../../../../services/management/common/managementForms.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
 import { renderMarkdown, type IRenderedMarkdown } from '../../../../../base/browser/markdownRenderer.js';
@@ -44,11 +43,7 @@ interface ModelRow {
 	readonly commands: DisposableMap<string, Button>;
 }
 
-type ProviderTabs = Extract<ManagementFormField, { kind: 'tabs'; }>;
 type ModelSettingItem = Extract<SettingsCompositionItem, { kind: 'control'; }>;
-export const customProvidersTab = 'custom';
-
-const providerTabId = (provider: string): string => `provider:${encodeURIComponent(provider)}`;
 
 function modelSearchKeywords(model: ILanguageModel): readonly string[] {
 	const { provider, model: id } = model.model;
@@ -140,10 +135,6 @@ export class ChatModelsWidget extends Disposable {
 	private loading = false;
 	private readonly loadingChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeLoading = this.loadingChanged.event;
-	private readonly providersChanged = this._register(new Emitter<void>());
-	public readonly onDidChangeProviderTabs = this.providersChanged.event;
-	private providerOptions: ProviderTabs['options'] = [];
-	private selectedProvider: string | undefined;
 	private loaded = false;
 	private count = 0;
 	private reportedCount = -1;
@@ -157,7 +148,7 @@ export class ChatModelsWidget extends Disposable {
 		private readonly host: {
 			readonly matches?: (entry: ILanguageModel, id: string, keywords: readonly string[]) => boolean;
 			readonly isSearching?: () => boolean;
-			readonly useProviderTabs?: boolean;
+			readonly useSettingsSearch?: boolean;
 			readonly onStorageError?: (error: SecretStorageError) => void;
 			readonly onConfigure?: (connection: string, model?: string) => Promise<void>;
 		},
@@ -172,7 +163,7 @@ export class ChatModelsWidget extends Disposable {
 		this.viewModel = this._register(instantiation.createInstance(ChatModelsViewModel));
 		this.element = h(document, 'section');
 		this.element.className = 'ash-chat-models-catalog';
-		const card = host.useProviderTabs ? h(document, 'div') : this.element;
+		const card = host.useSettingsSearch ? h(document, 'div') : this.element;
 		card.classList.add('ash-settings-card');
 		if (card !== this.element) this.element.append(card);
 		const scopedKeys = this._register(contextKeys.createScoped(this.element));
@@ -180,7 +171,7 @@ export class ChatModelsWidget extends Disposable {
 		this._register(addDisposableListener(this.element, 'focusin', event => { rowFocus.set(isHTMLElement(event.target) && !!event.target.closest('.ash-models-settings-model-row')); }));
 		this._register(addDisposableListener(this.element, 'focusout', event => { if (!this.element.contains(event.relatedTarget as Node | null)) { rowFocus.set(false); } }));
 		this.element.setAttribute('aria-label', localize('sessions.settings.chatModels', 'Chat models'));
-		if (host.useProviderTabs) {
+		if (host.useSettingsSearch) {
 			this.element.tabIndex = -1;
 		} else {
 			const { input, completions } = this.createSearch(document);
@@ -195,7 +186,7 @@ export class ChatModelsWidget extends Disposable {
 		this.expansionButton = this._register(new Button(h(document, 'div'), {
 			...defaultButtonStyles,
 			label: localize('models.catalog.viewAll', 'View all'),
-			presentation: host.useProviderTabs ? 'secondary' : 'quiet',
+			presentation: host.useSettingsSearch ? 'secondary' : 'quiet',
 		}));
 		this.expansionButton.element.classList.add('ash-models-settings-expand');
 		this.expansionButton.element.setAttribute('aria-controls', this.list.id);
@@ -308,33 +299,6 @@ export class ChatModelsWidget extends Disposable {
 			description: '', element: this.anchor,
 		}];
 	}
-	public get activeProviderId(): string | undefined {
-		return this.host.isSearching?.() ? undefined : this.providerSelection;
-	}
-
-	private get providerSelection(): string | undefined { return this.selectedProvider ?? this.providerOptions[0]?.id; }
-
-	public get providerTabs(): ProviderTabs | undefined {
-		const provider = this.providerSelection;
-		if (provider === undefined) return undefined;
-		return {
-			kind: 'tabs', id: 'providers', label: localize('models.catalog.providers', 'Model providers'), value: providerTabId(provider),
-			options: this.providerOptions.map(({ id, label }) => ({ id: providerTabId(id), label })),
-			setValue: tab => {
-				const provider = this.providerOptions.find(({ id }) => providerTabId(id) === tab)?.id;
-				if (provider !== undefined) this.selectProvider(provider);
-			},
-		};
-	}
-
-	public selectProvider(provider: string): void {
-		if (provider === this.selectedProvider || !this.providerOptions.some(option => option.id === provider)) return;
-		this.selectedProvider = provider;
-		this.updateRows(true);
-		this.fireItemCount();
-		this.providersChanged.fire();
-	}
-
 	public focusSearch(): void {
 		if (this.searchInput) this.searchInput.focus();
 		else this.element.focus({ preventScroll: true });
@@ -364,8 +328,8 @@ export class ChatModelsWidget extends Disposable {
 	}
 
 	public getHelp(): string {
-		if (this.host.useProviderTabs) {
-			return localize('models.catalog.providerTabsHelp', 'Use Left and Right Arrow to move between provider tabs, then Enter or Space to show that provider’s models. Use API Keys to manage providers and keys. Manage custom models on the Custom tab. The list initially shows up to five models. Use View all or View less below the list to expand or collapse it. Model switches control which models appear in the model picker. Focus a switch and use <keybinding:workbench.action.showHover> to read model details. Use Settings search in the sidebar to find models by name or ID. Refresh model list keeps the selected provider and list expansion.');
+		if (this.host.useSettingsSearch) {
+			return localize('models.catalog.pickerHelp', 'Models load automatically after sign-in or API key setup. Switches control which models appear in pickers. Test models sends a short request to each listed model and leaves visibility unchanged. Use Settings search to find a model or provider. Manage custom models in API Keys.');
 		}
 		return localize('models.catalog.managementHelp', 'The Model list card initially shows the first five models. Use View all to expand the list and View less to collapse it. Search always shows all matching models. When you enter Models settings, enabled models appear first, with catalog order preserved within each group. The order stays fixed while you change switches, search, expand or collapse the list. Re-enter Models settings to sort by the current enabled state. Search matches names and IDs, including word prefixes and camel-case initials. Use @provider: followed by a connection ID or quoted provider name to filter providers, and @capability:vision, @capability:tools or @capability:agent to require explicitly supported capabilities. Type @ for suggestions; use Up and Down then Enter to insert a filter. Escape dismisses suggestions before clearing the search. Model switches control individual picker visibility; Space toggles the focused switch. Models that support context switching show a capacity text button beside their name. It shows the usable input capacity after output and safety reservations, independently of the compaction threshold. Context size saves automatically for this model. Use Enter or Space to switch between default and extended context; the value updates after saving. Use Tab to reach the controls. Configure model reveals the custom model editor. Use account management for subscription sign-in and sign-out. Hover a model switch or focus it and use <keybinding:workbench.action.showHover> for its full description, capabilities, source and reference prices; Accessible View also includes this information. Tool calling and Multi-step Agent workflows are independent; unknown is not unsupported. Reference prices retain currency, tier, region, input interval and review date; they do not describe subscription bills. Use Tab and Shift+Tab to move between controls. The API keys section manages provider credentials, endpoints, and custom models.')
 			+ '\n' + localize('models.catalog.refreshHelp', 'Use Refresh model list to reload the catalog. The model search and list expansion are preserved.');
@@ -410,21 +374,7 @@ export class ChatModelsWidget extends Disposable {
 		}
 	}
 
-	private updateRows(providerChanged = false): void {
-		if (this.host.useProviderTabs) {
-			const options = [...this.viewModel.getCatalogProviders(this.providerOptions).filter(({ id }) => !id.startsWith('custom-')),
-			{ id: customProvidersTab, label: localize('models.catalog.customProviders', 'Custom') }];
-			if (!equals(this.providerOptions, options)) {
-				const previousProvider = this.providerSelection;
-				this.providerOptions = options;
-				if (this.selectedProvider !== undefined && !options.some(option => option.id === this.selectedProvider)) {
-					this.selectedProvider = undefined;
-				}
-				if (options[0].id !== customProvidersTab) this.selectedProvider ??= options[0].id;
-				providerChanged ||= previousProvider !== this.providerSelection;
-				this.providersChanged.fire();
-			}
-		}
+	private updateRows(): void {
 		const entries = this.viewModel.viewModelEntries;
 		const previous = new Map(this.rows.map(row => [row.entry.id, row]));
 		const modelEntries = entries.filter((entry): entry is ILanguageModelEntry => entry.type === 'model');
@@ -439,8 +389,8 @@ export class ChatModelsWidget extends Disposable {
 				return existing;
 			}
 			const row = existing ?? this.createRow(entry, entry.id);
-			if (!existing || existing.entry.model.displayName !== entry.model.displayName || !equals(existing.entry.modelNameMatches, entry.modelNameMatches)) {
-				row.nameLabel.setLabel(entry.model.displayName, undefined, { matches: entry.modelNameMatches });
+			if (!existing || getManageModelsProviderLabel(existing.entry.model) !== getManageModelsProviderLabel(entry.model) || existing.entry.model.displayName !== entry.model.displayName || !equals(existing.entry.modelNameMatches, entry.modelNameMatches)) {
+				row.nameLabel.setLabel(entry.model.displayName, this.host.useSettingsSearch ? getManageModelsProviderLabel(entry.model) : undefined, { matches: entry.modelNameMatches });
 			}
 			row.entry = entry;
 			const actions = this.modelActions(entry.model);
@@ -455,12 +405,7 @@ export class ChatModelsWidget extends Disposable {
 			return row;
 		});
 		const settingsSearch = this.host.isSearching?.() === true;
-		const provider = this.activeProviderId;
-		const shown = this.rows
-			.filter(row => {
-				const id = row.entry.model.model.provider;
-				return provider === undefined || (provider === customProvidersTab ? id.startsWith('custom-') : getModelSettingsProviderId(id) === provider);
-			})
+		const shown = [...this.rows]
 			.sort((a, b) => a.entry.order - b.entry.order)
 			.flatMap(({ entry, element }): ModelSettingItem[] => {
 				const { model } = entry;
@@ -469,8 +414,7 @@ export class ChatModelsWidget extends Disposable {
 				return this.host.matches?.(model, id, keywords) === false ? [] : [{ kind: 'control', id, title: model.displayName, description: '', keywords, element }];
 			});
 		const isSearching = !!this.searchInput?.value.trim() || settingsSearch;
-		const canExpand = !isSearching && shown.length > 5;
-		const inlineExpansion = canExpand && !this.host.useProviderTabs;
+		const canExpand = !this.host.useSettingsSearch && !isSearching && shown.length > 5;
 		const visible = canExpand && !this.isExpanded ? shown.slice(0, 5) : shown;
 		const desired = visible.map(row => row.element);
 		const focused = this.element.ownerDocument.activeElement;
@@ -479,24 +423,16 @@ export class ChatModelsWidget extends Disposable {
 			const label = this.isExpanded ? localize('models.catalog.viewLess', 'View less') : localize('models.catalog.viewAll', 'View all');
 			if (this.expansionButton.label !== label) { this.expansionButton.label = label; }
 			this.expansionButton.element.setAttribute('aria-expanded', String(this.isExpanded));
-			if (inlineExpansion) desired.push(this.expansionButton.element);
-		}
-		if (this.host.useProviderTabs) {
-			const button = this.expansionButton.element;
-			if (canExpand && button.parentElement !== this.element) this.element.append(button);
-			if (!canExpand && button.parentElement === this.element) {
-				button.remove();
-				if (focused === button) this.focusSearch();
-			}
+			if (canExpand) desired.push(this.expansionButton.element);
 		}
 		const titles = visible.map(row => row.title);
-		if (inlineExpansion) titles.push(this.expansionButton.label);
+		if (canExpand) titles.push(this.expansionButton.label);
 		const rowsChanged = desired.length !== this.shownElements.length
 			|| desired.some((element, index) => element !== this.shownElements[index] || titles[index] !== this.shownTitles[index]);
 		this.shownTitles = titles;
 		this.shownElements = desired;
 		this.shownItems = visible;
-		if (inlineExpansion) this.shownItems = [...this.shownItems, {
+		if (canExpand) this.shownItems = [...this.shownItems, {
 			kind: 'control', id: 'models.catalog.expand', title: this.expansionButton.label,
 			description: '', element: this.expansionButton.element,
 		}];
@@ -509,10 +445,11 @@ export class ChatModelsWidget extends Disposable {
 		const role = failure ? 'alert' : 'status';
 		if (this.message.getAttribute('role') !== role) { this.message.setAttribute('role', role); }
 		const message = failure?.message ?? (this.loaded
-			? this.viewModel.getConfiguredVendors().length ? localize('models.catalog.noMatches', 'No models found.') : localize('sessions.settings.noModels', 'No models available.')
+			? this.host.useSettingsSearch && !isSearching ? localize('models.catalog.noSelectable', 'No models to show. Check Subscriptions or API Keys, then refresh the list.')
+				: this.viewModel.getConfiguredVendors().length ? localize('models.catalog.noMatches', 'No models found.') : localize('sessions.settings.noModels', 'No models available.')
 			: localize('sessions.settings.modelsLoading', 'Loading models…'));
 		if (this.message.textContent !== message) { this.message.textContent = message; }
-		if (rowsChanged || providerChanged) {
+		if (rowsChanged) {
 			this.rowsChanged.fire();
 			if (hadModelFocus && !this.list.contains(focused)) {
 				if (canExpand) this.expansionButton.focus();

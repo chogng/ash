@@ -131,6 +131,7 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
             struct ModelEntry {
                 id: String,
                 display_name: Option<String>,
+                description: Option<String>,
             }
             let list: ModelList = serde_json::from_slice(response.body()).map_err(|_| {
                 CatalogSourceError::new(
@@ -163,6 +164,7 @@ impl ModelCatalogSource for KimiExternalCatalogSource {
                     models.push(DiscoveredModel::new(id).with_metadata(ModelMetadataPatch {
                         access: Some(ModelAccess::Subscription),
                         display_name: entry.display_name,
+                        description: entry.description,
                         ..ModelMetadataPatch::default()
                     }));
                 }
@@ -248,7 +250,6 @@ impl ModelCatalogSource for KimiCatalogSource {
                     )
                     .with_metadata(ModelMetadataPatch {
                         access: Some(ModelAccess::Subscription),
-                        display_name: Some("Kimi K2.7 Code".into()),
                         ..ModelMetadataPatch::default()
                     }),
                 ])

@@ -106,7 +106,10 @@ ModelsManager::refresh(scope, source)
 
 ## 合并、缓存与失败
 
-当前合并来源是 provider seed 与 provider live observation。Live 的明确字段覆盖 seed。OpenAI、Anthropic 和 xAI 已登记型号的展示名使用 seed 中的 `display_name`，只通过发现取得的型号使用上游名称。
+供应商返回的有效字段优先，缺少的能力和描述由静态资料补充。展示名使用供应商的 `display_name`，缺失或空白时显示原始模型 ID。持久缓存恢复时采用同一规则。
+
+App Server 的 `model/list` 使用 `picker: "auto"` 读取当前连接的可选目录，`picker: "refresh"` 请求重新发现。供应商返回的空列表保持为空。内置连接没有发现接口或明确报告不支持发现时，使用静态型号。自定义连接可以补充手动登记的 ID。推理诊断和选择器可见性均不改变目录成员。不传 `picker` 的调用保留完整目录视图。
+
 `ContextWindow::Unknown` 和 `CapabilitySupport::Unknown` 不擦除 known 值。Provenance 与
 `ModelMetadataQuality` 随 snapshot entry 暴露。Static seed 的 availability 是 `Unverified`，不是
 账号 entitlement 证明。
@@ -174,14 +177,14 @@ App Server DTO/schema fixture。
 | `model-provider-info` 的供应商声明、默认值和校验                 | `model-provider-info`                                                                                           |
 | `model-provider-info` 的凭据读取、请求 Header 和 API target 转换 | `model-provider`、登录服务和 client                                                                             |
 | `models-manager/model_info` 的模型信息与配置覆盖                 | 本 crate 的 `model_info.rs`                                                                                     |
-| 模型专化指导                                                     | 本 crate 的 `instructions.rs` 选择；完整正文在 `model-provider-info/models/<provider>.json`，默认正文在 prompts |
+| 模型专化指导                                                     | 本 crate 的 `instructions.rs` 选择；共享正文在 `model-provider-info/model-messages.json`，默认正文在 prompts |
 
 供应商与模型声明统一归 `model-provider-info`；本 crate 与请求实现共享这份数据，不重复维护声明，也不读取凭据或创建客户端。
 Codex 针对未知模型写入的固定规格不适用于这里的多供应商目录。
 
 ## Agent 指令边界
 
-- 模型规格和完整基础提示词统一来自 [模型目录](../model-provider-info/models/)，本 crate 不维护第二份模型 ID 清单。
+- [模型目录](../model-provider-info/models/) 按模型引用[共享提示词](../model-provider-info/model-messages.json)或声明独立正文。
 - `ModelInstructionCatalog::built_in()` 从 JSON 条目建立共享目录；每个模型的正文与资产身份独立，冻结资产 revision 由正文的 SHA-256 摘要生成。`resolve` 按准确 provider/model 匹配，不按型号前缀、显示名或 API 地址推断。
 - `for_turn` 在接受新 Turn 前选好并冻结基础提示词。命中模型条目时替换默认 Agent 正文；未登记时使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。宿主显式指定的基础正文优先；产品任务保留自己的正文，只替换共享的 Agent 基础正文。
 - 权限、Role、任务命令、项目指令、历史和工具定义仍由对应运行时组合。模型提示词不授予工具或权限。
@@ -190,12 +193,12 @@ Codex 针对未知模型写入的固定规格不适用于这里的多供应商�
 
 ### 初版模板与修改入口
 
-1. 调整某个模型：编辑 `models/<provider>.json` 中该模型的 `model_messages` 对应正文，正文修改会自动改变冻结资产的 revision，无需填写版本号。`system_instructions` 是完整基础正文，不会自动拼入 `base_prompt.md`；公共要求的修改要同步相关模型条目。工具说明放入 `tools.<tool>.description`，任务命令指导放入 `task_commands`，根／子 Agent 指导放入 `multi_agent`；这些文本随选择冻结，由 Core 按实际状态使用。
-2. 新增沿用现有协议的模型：只在 JSON 的 `models` 数组增加规格与完整提示词；无需增加模板枚举、Markdown 或指令选择分支。新增供应商协议仍需实现对应接入。
+1. 修改共享正文时，编辑 `model-messages.json` 对应的 profile。只调整一个模型时，在该模型的 `model_messages` 中内联完整指导，或引用新的 profile。正文变化会自动更新冻结资产的 revision。
+2. 新型号通过供应商目录发现。需要补充静态规格、推荐用途或专属指导时，在对应的 `models/<provider>.json` 中按准确 ID 登记。
 3. 修改未登记模型的默认行为：编辑 `base_prompt.md` 并提升 `prompts/src/agent.rs` 的资产 revision，不会影响已有模型条目的正文。
 4. 编译并重启宿主。新建 Agent 按新目录选择基础提示词；已有 Agent 在模型未变时沿用保存的正文，已接受的 Turn 保留本轮快照。验证新正文时创建新的相应 Agent。
 5. 运行 `just verify ash-model-provider-info`、`just verify ash-models-manager`、`just verify ash-agent`，以及 Core 指令组合和 App Server 根/子 Agent 的调用链验证。
 
-现有模型的初始正文来自原共同规则与对应模型指导的组合，后续可逐模型调优。旧 `templates/instructions/*.md`、模板枚举和 Rust 模型条目已退场；新归属为 `model-provider-info/models/<provider>.json`。默认 `prompts/templates/agent/common.md` 改为 `base_prompt.md`。
+现有模型的初始正文来自原共同规则与对应模型指导的组合，后续可逐模型调优。旧 `templates/instructions/*.md`、模板枚举和 Rust 模型条目已退场；共享正文由 `model-provider-info/model-messages.json` 维护。默认 `prompts/templates/agent/common.md` 改为 `base_prompt.md`。
 
 JSON 与 Markdown 均编译嵌入，资源清单和 LF 行尾属性随所属 crate 维护。正文上限 64 KiB；本接口不包含运行时模板语言。质量、延迟和成本收益尚未实测；来源和后续评测见 [模型初版指导](../prompts/docs/agent-instructions.md#内置模型指导初版)。供应商请求参数、推理元数据、历史重放与工具协议仍归 provider adapter 和 Core。

@@ -598,6 +598,7 @@ services.registerInstance(ILanguageModelsService, {
 	removeCustomModelProvider: async () => { },
 	saveCustomModelProvider: async () => { },
 	testProviderConnection: async () => ({ type: 'passed', modelIds: [] }),
+	runModelDiagnostics: async () => undefined,
 	testProviderModel: async () => ({ type: 'passed' }),
 	readProviderSubscriptionQuota: async () => [],
 	setProviderSubscriptionReuse: async () => { },
