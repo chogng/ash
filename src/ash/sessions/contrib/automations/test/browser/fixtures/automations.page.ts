@@ -465,7 +465,7 @@ declare global {
 			selectDirectory(value: string): void; help(): { help: string; view: string; }; rejectSave(): void;
 			remoteEdit(): Promise<void>; disconnect(): void; reopen(): Promise<unknown>; stops(): number; finish(): Promise<void>;
 			back(): void; forward(): void; openDraft(): void; selectedTitle(): string | undefined;
-			failHistory(): void; recoverHistory(): void; deferRun(): void; failRun(): Promise<void>;
+			failHistory(): void; recoverHistory(): void; deferRun(): void; failRun(): Promise<void>; setRunNotifications(success: boolean, failure: boolean): Promise<void>;
 		};
 	}
 }
@@ -491,6 +491,11 @@ window.ashAutomations = {
 	failHistory() { historyUnavailable = true; },
 	recoverHistory() { historyUnavailable = false; },
 	deferRun() { deferNextRun = true; },
+	async setRunNotifications(success, failure) {
+		const configuration = services.get(IConfigurationService);
+		await configuration.updateValue('sessions.automations.notifyOnSuccess', success);
+		await configuration.updateValue('sessions.automations.notifyOnFailure', failure);
+	},
 	async failRun() { run = { ...run, status: 'failed', message: 'Could not create session' }; await services.get(IAutomationService).refresh(); },
 	back() { return sessions.openPreviousSession(); },
 	forward() { return sessions.openNextSession(); },

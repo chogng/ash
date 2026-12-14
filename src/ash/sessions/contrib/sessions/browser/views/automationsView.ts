@@ -254,23 +254,12 @@ export class AutomationsCardsWidget extends Disposable {
 		this.history = h(document, 'div', { className: 'ash-automation-history' });
 		historySection.append(historyHeader, historyNotice.element, historyEmpty, this.history);
 		const overview = h(document, 'div', { className: 'ash-automation-overview' });
-		const notificationPreference = h(document, 'label', { className: 'ash-automation-notification-preference' });
-		const notifySuccess = h(document, 'input', { properties: { type: 'checkbox' } });
-		notificationPreference.append(notifySuccess, h(document, 'span', {}, localize('automations.notifySuccess', 'Notify when a run succeeds')));
 		const sessionVisibilityChanged = observableSignalFromEvent(this, this.listModel.onDidChange);
 		const sessionCatalogChanged = observableSignalFromEvent(this, this.sessions.onDidChange);
-		const configurationChanged = observableSignalFromEvent(this, configuration.onDidChangeConfiguration);
-		this._register(autorun(reader => {
-			configurationChanged.read(reader);
-			notifySuccess.checked = configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true;
-		}));
-		this._register(addDisposableListener(notifySuccess, 'change', () => {
-			void configuration.updateValue('sessions.automations.notifyOnSuccess', notifySuccess.checked).catch(error => this.notifications.error(String(error)));
-		}));
 		this.attention = h(document, 'section', { className: 'ash-automation-attention', attributes: { 'aria-label': localize('automations.attention', 'Needs attention') } });
 		this.attention.append(h(document, 'h2', {}, localize('automations.attention', 'Needs attention')));
 		this.details = h(document, 'section', { className: 'ash-automation-details', attributes: { 'aria-label': localize('scheduled.details', 'Scheduled task details') } });
-		overview.append(this.attention, plansSection, historySection, notificationPreference);
+		overview.append(this.attention, plansSection, historySection);
 		this.element.append(catalogueNotice.element, overview, this.details);
 		this._register(autorun(reader => {
 			const selected = this.selection.read(reader);
@@ -1030,7 +1019,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 				notices.delete(run.id);
 				// The first history snapshot stays in the page; later status changes produce a toast once.
 				if (!knownProviders.has(run.providerId)) continue;
-				const severity = run.status === 'failed' ? Severity.Error
+				const severity = run.status === 'failed' && configuration.getValue<boolean>('sessions.automations.notifyOnFailure') !== false ? Severity.Error
 					: run.status === 'needsInput' ? Severity.Warning
 						: run.status === 'completed' && configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true ? Severity.Info : undefined;
 				if (severity === undefined) continue;

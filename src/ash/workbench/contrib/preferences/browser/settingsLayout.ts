@@ -679,6 +679,7 @@ export const SettingsNavigation = [
 							'chat.notifyWindowOnConfirmation',
 							'chat.notifyWindowOnResponseReceived',
 							'sessions.automations.notifyOnSuccess',
+							'sessions.automations.notifyOnFailure',
 							'task.allowAutomaticTasks',
 						],
 					},

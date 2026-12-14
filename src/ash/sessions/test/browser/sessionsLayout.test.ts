@@ -1496,7 +1496,7 @@ suite('sessions browser component', () => {
 		await expect(models).toHaveCount(0);
 	});
 
-	test('notification settings expose the existing automation preference in Chinese', async () => {
+	test('notification settings expose scheduled task preferences in Chinese', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?locale=zh-CN');
 		await page.getByRole('button', { name: '账户', exact: true }).click();
@@ -1508,6 +1508,11 @@ suite('sessions browser component', () => {
 		await expect(notifications.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'bell');
 		await expect(settings.getByRole('heading', { name: '通知', exact: true, level: 1 })).toBeVisible();
 		const notifyOnSuccess = settings.getByRole('switch', { name: '运行成功时通知', exact: true });
+		await expect(settings.getByText('定时任务', { exact: true })).toBeVisible();
+		const notifyOnFailure = settings.getByRole('switch', { name: '运行失败时通知', exact: true });
+		await expect(notifyOnFailure).toBeChecked();
+		await notifyOnFailure.press('Space');
+		await expect(notifyOnFailure).not.toBeChecked();
 		await expect(notifyOnSuccess).not.toBeChecked();
 		await notifyOnSuccess.press('Space');
 		await expect(notifyOnSuccess).toBeChecked();
@@ -1518,9 +1523,12 @@ suite('sessions browser component', () => {
 		await navigation.getByRole('button', { name: '通用', exact: true }).click();
 		await expect(notifyOnSuccess).toHaveCount(0);
 		await notifications.click();
+		await expect(notifyOnFailure).not.toBeChecked();
 		await expect(notifyOnSuccess).toBeChecked();
 		await navigation.getByRole('searchbox', { name: '搜索设置' }).fill('@id:sessions.automations.notifyOnSuccess');
 		await expect(notifyOnSuccess).toBeChecked();
+		await navigation.getByRole('searchbox', { name: '搜索设置' }).fill('@id:sessions.automations.notifyOnFailure');
+		await expect(notifyOnFailure).not.toBeChecked();
 	});
 
 	suite('Sessions settings components', () => {

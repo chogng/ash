@@ -334,7 +334,7 @@ export class SessionsPreferences extends Disposable {
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
 						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Use provider tabs to browse models or use the Settings search in the sidebar to find a model.', modelsTitle(), apiKeysTitle(), subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
-						+ localize('sessions.settings.notificationsHelp', 'Use Notifications to control reminders for successful automation runs. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
+						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
 					AccessibilityVerbositySettingId.SessionsSettings,
 				);
@@ -904,10 +904,15 @@ export class SessionsPreferences extends Disposable {
 			...isNative ? [defaults.get(ScreenshotGlobalShortcutSetting)] : [],
 			{ ...defaults.get(LocalizationConfiguration.locale), hideDescription: true },
 		];
+		const notificationGroups: readonly ISettingsGroup[] = [{
+			id: 'scheduledTasks',
+			title: localize('sessions.settings.scheduledTasks', 'Scheduled tasks'),
+			description: '',
+			settings: [defaults.get('sessions.automations.notifyOnSuccess'), defaults.get('sessions.automations.notifyOnFailure')],
+		}];
 		const notificationSettingIds = [
 			ChatConfiguration.NotifyWindowOnConfirmation,
 			ChatConfiguration.NotifyWindowOnResponseReceived,
-			'sessions.automations.notifyOnSuccess',
 			'sessions.showApplicationBadge',
 		];
 		const registeredSettings = defaults.all;
@@ -941,7 +946,7 @@ export class SessionsPreferences extends Disposable {
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings, settingGroups: generalGroups },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
 				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
-				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings },
+				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings, settingGroups: notificationGroups },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
 		}, {

@@ -209,6 +209,15 @@
 	white-space: nowrap;
 }
 
+/* Browser windows may have only the scheduled tasks group under Notifications. */
+.ash-sessions-settings-page
+	.ash-settings-tree-group.is-settings-root[data-settings-tree-group-id="sessions.category.notifications"]
+	> .ash-configuration-settings-list
+	> .ash-settings-tree-group:only-child
+	> .ash-settings-tree-group-title:not([hidden]) {
+	display: block;
+}
+
 .ash-sessions-settings-page-title,
 .ash-sessions-settings-page .ash-settings-tree-group-title {
 	font-size: var(--ash-fontSize-heading3);

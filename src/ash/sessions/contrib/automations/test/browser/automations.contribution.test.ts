@@ -1181,7 +1181,7 @@ suite('automations browser component', () => {
 		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([]);
 		await page.evaluate(() => window.ashAutomations.finish());
 		expect(await page.evaluate(() => window.ashAutomations.notifications())).toEqual([]);
-		await page.getByLabel('Notify when a run succeeds').check();
+		await expect(page.getByLabel('Notify when a run succeeds')).toHaveCount(0);
 		await page.evaluate(() => window.ashAutomations.failRun());
 		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications().length)).toBe(1);
 		await page.evaluate(() => window.ashAutomations.refresh());
@@ -1197,11 +1197,14 @@ suite('automations browser component', () => {
 		await page.evaluate(() => window.ashAutomations.forward());
 		await expect(details.getByRole('heading', { name: 'Scheduled review', exact: true })).toBeVisible();
 		await expect(details).toContainText('Could not create session');
+		await page.evaluate(() => window.ashAutomations.setRunNotifications(true, false));
 		await page.evaluate(() => window.ashAutomations.finish());
 		await expect.poll(() => page.evaluate(() => window.ashAutomations.notifications())).toEqual([
 			{ message: 'Scheduled task Scheduled review: Could not create session', closed: true },
 			{ message: 'Scheduled task Scheduled review: Completed', closed: false },
 		]);
+		await page.evaluate(() => window.ashAutomations.failRun());
+		expect(await page.evaluate(() => window.ashAutomations.notifications().length)).toBe(2);
 	});
 
 	for (const [locale, theme] of [['en', 'hcLight'], ['zh-CN', 'dark']] as const) {

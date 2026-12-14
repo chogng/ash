@@ -9,20 +9,28 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { localize } from '../../../../nls.js';
 
-Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+for (const { key, defaultValue, title, description } of [{
 	key: 'sessions.automations.notifyOnSuccess',
-	scope: ConfigurationScope.APPLICATION,
 	defaultValue: false,
-	parse: value => {
-		if (typeof value !== 'boolean') throw new TypeError(localize('automations.notificationBoolean', 'Run completion notifications must be a boolean.'));
-		return value;
-	},
-	setting: {
-		valueType: 'boolean',
-		title: localize('automations.notifySuccess', 'Notify when a run succeeds'),
-		description: localize('automations.notifyDescription', 'Notify when a scheduled task succeeds in this window. Failures and requests for input are always notified while the window is open.')
-	}
-});
+	title: localize('automations.notifySuccess', 'Notify when a run succeeds'),
+	description: localize('automations.notifyDescription', 'Show a notification in this window when a scheduled task succeeds.'),
+}, {
+	key: 'sessions.automations.notifyOnFailure',
+	defaultValue: true,
+	title: localize('automations.notifyFailure', 'Notify when a run fails'),
+	description: localize('automations.notifyFailureDescription', 'Show a notification in this window when a scheduled task fails. Requests for input always trigger a notification.'),
+}]) {
+	Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
+		key,
+		scope: ConfigurationScope.APPLICATION,
+		defaultValue,
+		parse: value => {
+			if (typeof value !== 'boolean') throw new TypeError(localize('automations.notificationBoolean', 'Run completion notifications must be a boolean.'));
+			return value;
+		},
+		setting: { valueType: 'boolean', title, description },
+	});
+}
 
 registerSingleton(IAutomationService, ProviderAutomationService, InstantiationType.Delayed);
 
