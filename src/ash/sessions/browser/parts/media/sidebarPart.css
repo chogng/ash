@@ -1,7 +1,10 @@
 .ash-sessions-window {
 	--ash-sessions-sidebar-divider: var(
 		--ash-contrastBorder,
-		var(--ash-sideBar-border, color-mix(in srgb, var(--ash-foreground) 10%, transparent))
+		var(
+			--ash-sideBar-border,
+			color-mix(in srgb, var(--ash-foreground) 10%, transparent)
+		)
 	);
 }
 
@@ -76,7 +79,8 @@
 
 .ash-workbench-part-content > .ash-sessions-sidebar-footer {
 	margin-top: auto;
-	border-top: var(--ash-strokeThickness) solid var(--ash-sessions-sidebar-divider);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-sessions-sidebar-divider);
 }
 
 .ash-sessions-sidebar-links {
@@ -97,7 +101,8 @@
 	flex: 0 0 auto;
 	margin-top: auto;
 	padding: var(--ash-spacing-size80);
-	border-top: var(--ash-strokeThickness) solid var(--ash-sessions-sidebar-divider);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-sessions-sidebar-divider);
 }
 
 .ash-sessions-update-status[hidden] {

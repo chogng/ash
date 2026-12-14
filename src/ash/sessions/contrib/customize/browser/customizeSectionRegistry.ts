@@ -66,9 +66,9 @@ export type CustomizeSectionContribution = {
 	readonly supportsSourceFilter?: boolean;
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;
 } & (
-		| { readonly title: string; readonly description: string; readonly discoverIn?: never; }
+		| { readonly title: string; readonly description: string; readonly discoverySectionId?: never; }
 		// Installed connections have their own management surface but share the plugin catalog.
-		| { readonly discoverIn: string; }
+		| { readonly discoverySectionId: string; }
 	);
 
 /** Registration order determines the order of type filters and the preferred rendition of a shared package. */

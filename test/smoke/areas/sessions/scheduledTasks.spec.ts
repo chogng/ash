@@ -22,9 +22,11 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 	const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
 	expect(Math.abs(popup.x + popup.width - button.x - button.width)).toBeLessThanOrEqual(1);
 	expect(popup.y - button.y - button.height).toBeCloseTo(8, 0);
-	await page.screenshot({ path: testInfo.outputPath('new-task-menu.png'), clip: {
-		x: popup.x - 20, y: button.y - 16, width: popup.width + 40, height: popup.y + popup.height - button.y + 36,
-	} });
+	await page.screenshot({
+		path: testInfo.outputPath('new-task-menu.png'), clip: {
+			x: popup.x - 20, y: button.y - 16, width: popup.width + 40, height: popup.y + popup.height - button.y + 36,
+		}
+	});
 	await create.click();
 	const modes = page.locator('.ash-window-mode-control');
 	await expect(modes.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');

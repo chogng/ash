@@ -337,7 +337,8 @@
 
 .ash-sessions-settings-page
 	.ash-settings-multiline-field
-	> .ash-input-box textarea {
+	> .ash-input-box
+	textarea {
 	min-height: calc(
 		3lh + 2 * (var(--ash-spacing-size80) - var(--ash-strokeThickness))
 	);

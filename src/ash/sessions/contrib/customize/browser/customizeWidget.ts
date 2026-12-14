@@ -71,7 +71,7 @@ export class CustomizeWidget extends Disposable {
 	private more!: Button;
 	private retry!: Button;
 	private readonly sections = customizeSectionRegistry.all;
-	private readonly catalogs = this.sections.filter(section => section.discoverIn === undefined);
+	private readonly catalogs = this.sections.filter(section => section.discoverySectionId === undefined);
 	private readonly sectionInstances = this._register(new DisposableMap<string, CustomizeSection>());
 	private readonly discoverLabel = localize('customize.discover', 'Discover');
 	private readonly all = {
@@ -236,8 +236,8 @@ export class CustomizeWidget extends Disposable {
 
 	public openCatalog(category: string, collection: Collection, query = '', focus = true): void {
 		const requested = customizeSectionRegistry.get(category);
-		const section = collection === 'discover' && requested?.discoverIn
-			? customizeSectionRegistry.get(requested.discoverIn) : requested;
+		const section = collection === 'discover' && requested?.discoverySectionId
+			? customizeSectionRegistry.get(requested.discoverySectionId) : requested;
 		if (!section && category !== 'all') {
 			return;
 		}
@@ -287,7 +287,7 @@ export class CustomizeWidget extends Disposable {
 			id, label, value: id, tabId: `ash-customize-${id}`, panelId: this.panel.id,
 		})), this.collection);
 		this.panel.setAttribute('aria-labelledby', section ? this.heading.id : `ash-customize-${this.collection}`);
-		this.toolbar.setCatalog(section?.discoverIn ? 'all' : type.id, discover, !!type.supportsSourceFilter);
+		this.toolbar.setCatalog(section?.discoverySectionId ? 'all' : type.id, discover, !!type.supportsSourceFilter);
 		for (const [id, introduction] of this.introductions) {
 			introduction.inert = id !== (discover ? type.id : 'yours');
 		}
@@ -295,7 +295,7 @@ export class CustomizeWidget extends Disposable {
 		this.heading.textContent = discover
 			? section ? localize('customize.discoverResources', 'Discover {0}', label) : localize('customize.discoverAll', 'Discover plugins and skills')
 			: !section ? localize('customize.installedResources', 'Installed resources and connections')
-				: section.discoverIn ? section.label : localize('customize.yourResources', 'Your {0}', label);
+				: section.discoverySectionId ? section.label : localize('customize.yourResources', 'Your {0}', label);
 	}
 
 	private async load(mode: 'read' | 'refresh' | 'append' = 'read'): Promise<void> {

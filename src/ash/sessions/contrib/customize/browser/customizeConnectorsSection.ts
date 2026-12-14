@@ -24,7 +24,7 @@ import type { CustomizeAddAction, CustomizeCatalog, CustomizeSection, CustomizeS
 
 export const connectorsSection: CustomizeSectionContribution = {
 	id: 'connectors',
-	discoverIn: 'plugins',
+	discoverySectionId: 'plugins',
 	label: localize('customize.connections', 'Connections'),
 	icon: Lxicon.connectors,
 	create: (service, host) => service.createInstance(CustomizeConnectorsSection, host),
