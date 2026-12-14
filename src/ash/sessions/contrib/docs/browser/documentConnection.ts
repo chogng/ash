@@ -32,11 +32,21 @@ interface Provider {
 interface Binding {
 	readonly provider: Provider;
 	readonly id: string;
-	readonly name: string;
+}
+
+interface Application extends Provider {
+	readonly threads: Map<string, Promise<string | undefined>>;
+	readonly targeted: boolean;
+}
+
+function sameProvider(current: Provider | undefined, provider: Provider): boolean {
+	return current?.serverId === provider.serverId && current.connector === provider.connector
+		&& current.installation.installationId === provider.installation.installationId
+		&& current.installation.package.digest === provider.installation.package.digest;
 }
 
 function unavailable(): Error {
-	return new Error(localize({ bundle: 'ash.docs', key: 'providerUnavailable' }, 'The document is unavailable. Reconnect from the plugin.'));
+	return new Error(localize({ bundle: 'ash.docs', key: 'providerUnavailable' }, 'The document is unavailable. Select a document again.'));
 }
 
 function label(value: unknown): value is string {
@@ -57,6 +67,7 @@ function providerError(reply: Record<string, unknown>): Error {
 
 /** Live handles never enter the workspace store, chat context or model input. */
 export class DocumentConnection extends Disposable {
+	private readonly applications = new Map<string, Application>();
 	private binding?: Binding;
 	private connecting = false;
 	private readonly lifetime = new AbortController();
@@ -69,26 +80,74 @@ export class DocumentConnection extends Disposable {
 		super();
 		this._register(toDisposable(() => {
 			this.lifetime.abort();
-			void this.disconnect();
+			for (const app of this.applications.values()) void this.disconnect(app);
+			void this.releaseBinding();
 		}));
 		this._register(extensions.onDidChangeInstalled(() => {
-			const current = this.binding;
-			if (!current) return;
+			const current = new Set<Provider>(this.applications.values());
+			if (this.binding) current.add(this.binding.provider);
+			if (!current.size) return;
 			void Promise.all([extensions.listInstalled(), extensions.listEditorExtensions()]).then(([installed, policy]) => {
-				const { installationId, package: pkg } = current.provider.installation;
-				const enabled = !policy.extensions.some(item => item.installationId === installationId && !item.enabled);
-				const present = installed.some(item => item.state === 'installed'
-					&& item.installationId === installationId && item.package.digest === pkg.digest
-					&& item.capabilities.some(cap => cap.reference.id === current.provider.connector));
-				if (this.binding === current && (!present || !enabled)) {
-					void this.disconnect();
+				for (const provider of current) {
+					const { installationId, package: pkg } = provider.installation;
+					const enabled = !policy.extensions.some(item => item.installationId === installationId && !item.enabled);
+					const present = installed.some(item => item.state === 'installed'
+						&& item.installationId === installationId && item.package.digest === pkg.digest
+						&& item.capabilities.some(cap => cap.reference.id === provider.connector));
+					if (!present || !enabled) void this.disconnect(provider);
 				}
-			}, () => { if (this.binding === current) void this.disconnect(); });
+			}, () => { for (const provider of current) void this.disconnect(provider); });
 		}));
 	}
 
-	public name(provider: Provider): string | undefined {
-		return this.binding?.provider.connector === provider.connector ? this.binding.name : undefined;
+	public application(provider: Provider): Provider | undefined {
+		const current = this.applications.get(provider.serverId);
+		return sameProvider(current, provider) ? current : undefined;
+	}
+
+	public document(provider: Provider): Provider | undefined {
+		return sameProvider(this.binding?.provider, provider) ? this.binding?.provider : undefined;
+	}
+
+	public async connectApplication(provider: Provider, isCurrent: () => boolean): Promise<void> {
+		// The v1 connect request pins a document. Only probe the application here.
+		const info = await this.describe(provider);
+		if (!isCurrent() || this.lifetime.signal.aborted) return;
+		if (!info.available) throw new Error(localize({ bundle: 'ash.docs', key: 'appUnavailable' }, '{0} is unavailable.', info.name));
+		this.applications.set(provider.serverId, { ...provider, targeted: info.targeted, threads: new Map() });
+	}
+
+	/** Authorize the ordinary local chat, without selecting a file or narrowing its tool catalog. */
+	public async prepareChat(sessionId: string, threadId: string): Promise<void> {
+		const key = JSON.stringify([sessionId, threadId]);
+		for (const app of this.applications.values()) {
+			if (!app.targeted) continue;
+			let pending = app.threads.get(key);
+			if (!pending) {
+				// An unavailable optional plugin must not prevent sending an unrelated message.
+				pending = this.bindApplication(app, sessionId, threadId).catch(() => undefined);
+				app.threads.set(key, pending);
+			}
+			if (!await pending && app.threads.get(key) === pending) app.threads.delete(key);
+		}
+	}
+
+	private async bindApplication(app: Application, sessionId: string, threadId: string): Promise<string | undefined> {
+		return this.leased(app, async () => {
+			if (this.application(app) !== app) return;
+			const grant = await this.invoke(app, { action: 'connect' });
+			if (!token(grant.id)) return;
+			let bound = false;
+			try {
+				if (grant.kind !== 'application' || this.application(app) !== app) return;
+				const reply = await this.invoke(app, { action: 'bind', id: grant.id, sessionId, threadId });
+				if (reply.kind !== 'bound' || !isDocumentToolList(reply.tools)) return;
+				bound = true;
+				return grant.id;
+			} finally {
+				if (!bound) await this.release(app, grant.id);
+			}
+		});
 	}
 
 	private async invoke(provider: Provider, request: DocumentProviderRequest, signal: AbortSignal = this.lifetime.signal) {
@@ -113,7 +172,7 @@ export class DocumentConnection extends Disposable {
 		return this.leased(provider, async () => {
 			const reply = await this.invoke(provider, { action: 'describe' });
 			if (reply.kind !== 'provider' || reply.version !== 1 || !label(reply.name) || typeof reply.available !== 'boolean') throw unavailable();
-			return { name: reply.name, available: reply.available };
+			return { name: reply.name, available: reply.available, targeted: reply.scope === 'application' };
 		});
 	}
 
@@ -121,13 +180,25 @@ export class DocumentConnection extends Disposable {
 		await this.invoke(provider, { action: 'disconnect', id }, AbortSignal.timeout(5000)).catch(() => undefined);
 	}
 
-	public async disconnect(): Promise<void> {
+	public async disconnect(provider: Provider): Promise<void> {
+		const app = this.applications.get(provider.serverId);
+		if (app === provider) {
+			this.applications.delete(app.serverId);
+			await Promise.all([...app.threads.values()].map(async pending => {
+				const id = await pending;
+				if (id) await this.release(app, id);
+			}));
+		}
+		if (this.binding?.provider === provider) await this.releaseBinding();
+	}
+
+	private async releaseBinding(): Promise<void> {
 		const current = this.binding;
 		this.binding = undefined;
 		if (current) await this.release(current.provider, current.id);
 	}
 
-	public async connect(provider: Provider, application: string, isCurrent: () => boolean): Promise<void> {
+	public async useDocument(provider: Provider, application: string, isCurrent: () => boolean): Promise<void> {
 		if (this.connecting || !isCurrent()) return;
 		this.connecting = true;
 		try {
@@ -160,9 +231,9 @@ export class DocumentConnection extends Disposable {
 					const resource = URI.from({ scheme: EXTERNAL_DOCUMENT_SCHEME, path: '/' + generateUuid() });
 					await saveArtifactSessionBinding(this.services.get(IStorageService), { resource, kind: 'docs', sessionId, threadId, documentTools: bound.tools });
 					if (!isCurrent()) return;
-					await this.disconnect();
+					await this.releaseBinding();
 					if (!isCurrent() || this.lifetime.signal.aborted) return;
-					this.binding = { provider, id, name };
+					this.binding = { provider, id };
 					this.services.get(ISessionsService).selectChatThread(sessionId, threadId);
 					await this.services.get(ICommandService).executeCommand(SHOW_ASH_CHAT_COMMAND);
 				} catch (error) {
@@ -197,14 +268,18 @@ export async function documentConnectorAction(accessor: ServicesAccessor, instal
 	const provider = { installation, connector: connector.reference.id, mcp: mcp.reference.id, serverId: getMarketplaceMcpServerId(installation.package.id, mcp.id) };
 	const info = await connection.describe(provider).catch(() => undefined);
 	const application = info?.name ?? installation.summary?.displayName ?? installation.package.id;
-	const name = connection.name(provider);
+	const app = connection.application(provider);
+	const separateSelection = installation.package.id === 'ash.docs@ash' && (mcp.id === 'word-live' || mcp.id === 'word');
+	const connected = separateSelection ? app : connection.document(provider);
 	return {
-		status: name ? 'connected' as const : info?.available ? 'disconnected' as const : 'unavailable' as const,
+		status: connected ? 'connected' as const : info?.available ? 'disconnected' as const : 'unavailable' as const,
 		name: application, serverId: provider.serverId,
 		async run(isCurrent: () => boolean) {
 			if (!isCurrent() || !inChat()) return;
-			if (name) { await connection.disconnect(); return; }
-			if (info?.available) await connection.connect(provider, application, () => isCurrent() && inChat());
+			if (connected) return connection.disconnect(connected);
+			if (!info?.available) return;
+			if (separateSelection) return connection.connectApplication(provider, () => isCurrent() && inChat());
+			await connection.useDocument(provider, application, () => isCurrent() && inChat());
 		},
 	};
 }

@@ -18,6 +18,8 @@ import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../browser/chatWidgetModel.js';
 import { AshChatModel } from '../../contrib/chat/browser/ashChatModel.js';
+import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
+import { IDocumentConnection, type DocumentConnection } from '../../contrib/docs/browser/documentConnection.js';
 import { codeConversationWorkspaceKey } from '../../common/codeConversationDefaults.js';
 import { SessionsChatService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionsChatService.js';
 import type { ISessionProviderScope, ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -457,6 +459,24 @@ test('Code sends a restored draft as written when it contains a legacy Chat crea
 	await model.send('Write a guide');
 	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Write a guide' }]);
 	assert.equal(readPendingCreationKind(f.storage, { session: f.session, threadId: 'A' }), undefined);
+});
+
+test('ordinary Chat prepares connected applications on the existing thread without restricting file tools', async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	using services = new InstantiationService();
+	const prepared: string[][] = [];
+	services.registerInstance(IDocumentConnection, {
+		prepareChat: async (sessionId: string, threadId: string) => {
+			assert.equal(f.starts.length, 0);
+			prepared.push([sessionId, threadId]);
+		},
+	} as DocumentConnection);
+	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'compact',
+		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
+	await model.initialize();
+	await model.send('Edit Report.docx and Budget.docx');
+	assert.deepEqual(prepared, [['session', 'A']]);
+	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
 });
 
 test('external documents scope the submitted tools without sharing a local binding or naming a specific app', async () => {

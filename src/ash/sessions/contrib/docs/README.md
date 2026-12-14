@@ -19,19 +19,15 @@ Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏
 
 ## 连接外部文档应用
 
-[documentConnection.ts](browser/documentConnection.ts) 通过[文档提供程序协议](../../../../../sdk/typescript/README.md#local-document-providers)发现已安装插件，在桌面 Chat 中确认文档名，按安装实例、会话和线程绑定读写权限。Ash 在工作区保存随机资源标识和公开工具名，关闭、卸载、断开或重启后，历史对话不能借此恢复访问。插件负责查找应用、固定文档对象、验证修订、实施编辑和报告保存状态。
+[documentConnection.ts](browser/documentConnection.ts) 通过[文档提供程序协议](../../../../../sdk/typescript/README.md#local-document-providers)发现已安装插件。Word 连接器只连接应用，无需启动 Word、选择文档或创建聊天。Word 0.12.0 起声明 `scope: "application"`。普通本地聊天首次发送消息时按线程绑定实时工具，已有聊天仍可使用文件工具。断开、禁用、卸载或关闭窗口时释放授权。旧版 Word 插件只支持文件工具，其他单文档提供程序仍按文档名确认后绑定专用聊天。
 
-市场中的 Word 插件 0.9.0（`ash.docs`）通过 `document-provider` 连接器绑定 `word-live` 服务，并提供 `$word` 技能。在 Windows 中打开文档，从插件详情选择「连接」并确认文档名。插件通过 PowerShell 和 COM 读取未保存的正文。切换窗口后仍可读原文档，写入前须切回原文档。保存和撤销由 Word 负责。
-
-`document_provider` 仅供宿主发现、连接、绑定和断开。确认后，后端从当前服务目录选出工具，聊天限定在这些工具内。读取用 `mcp_ash_word_read_document`，批注用 `mcp_ash_word_add_comment`，修订用 `mcp_ash_word_accept_revision` 等独立工具。写入直接传入工具参数和最新 `revision`。宿主核对会话、线程和服务后通过 MCP 元数据附加句柄，插件在写入前复核文档。
-
-在独立测试环境中打开空白 Word 文档，将 `ASH_DOCS_WORD_FIXTURE` 设为它在 Word 中的名称，配合下方签名分发运行桌面测试，可检查应用连接的确认、取消及断开操作。
+`mcp_ash_word_document_status` 按指定名称或路径查询一份或多份文档。已打开的文档按 `document` 读取和修改，包括未保存的更改。实时工具按文档核对 `revision`，切换窗口不改变目标。批量替换按顺序执行，逐份返回结果。保存和撤销由 Word 负责。已关闭的 DOCX 使用完整路径和文件摘要，`edit_file` 更新原文件，`edit_copy` 另存副本。状态不明时暂停写入。
 
 ## 打开本地 Word 文件
 
 在 Chat 的文件菜单或命令面板中选择「连接本地 Word 文档…」。选择的本地 `.docx` 通过 `sessions.docs.connectLocal` 绑定到 Docs 对话，作品卡片和恢复入口继续使用原文件。关闭编辑器后，单凭存储中的绑定无法读取或编辑文件。「导入文档文件」校验 DOCX 并按原始字节创建独立副本，保留样式、图片和页眉等部件。
 
-本地文件编辑独立于插件安装。聊天通过 `read_bound_artifact` 和 `edit_bound_document` 访问工作副本。插件的独立文件工具由 Python 运行。Windows 使用宿主管理的 Python 启动打包的脚本。未启用该运行时时，Word 应用连接和内置文件编辑器仍可使用。Word 插件 0.9.0 的 `word-files` 服务提供只读的 `read_file`，以及通过 python-docx 写入新文件的 `create_document` 和 `edit_copy`。文件与实时操作共用 Word 命名空间，例如 `mcp_ash_word_read_file`。
+本地文件编辑独立于插件安装。聊天通过 `read_bound_artifact` 和 `edit_bound_document` 访问工作副本。Word 插件的 `word-files` 服务在 Windows 上由宿主管理的 Python 运行。未启用该运行时时，Word 应用连接和内置文件编辑器仍可使用。文件与实时操作共用 Word 命名空间，例如 `mcp_ash_word_read_file`。
 
 市场发现页读取已发布的签名目录。联调未发布的版本时，在独立扩展仓库构建并验证测试分发，将分发目录和对应公开信任根文件的绝对路径分别设为 `ASH_DOCS_DISTRIBUTION` 和 `ASH_DOCS_TRUSTED_ROOT`。在 Ash 仓库运行 `pnpm run smoketest test/smoke/areas/sessions/sessions-docs-plugin.spec.ts`，测试使用独立配置和本地 HTTPS 市场，覆盖发现、安装、连接、自动保存、撤销、重启及卸载。
 

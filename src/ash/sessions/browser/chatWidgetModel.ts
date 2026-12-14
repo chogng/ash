@@ -1053,6 +1053,10 @@ export class ChatWidgetModel extends Disposable {
 			}
 			const turn = activeTurn(thread);
 			const { boundArtifact, toolScope } = this.captureToolScope(active);
+			if (!boundArtifact && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID) {
+				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
+				if (preparation) await this.awaitOperationPreparation(preparation, operation);
+			}
 			const artifactContext = boundArtifact ? {
 				name: 'ash.boundArtifact',
 				content: boundArtifact.resource.scheme === EXTERNAL_DOCUMENT_SCHEME
@@ -2091,6 +2095,8 @@ export class ChatWidgetModel extends Disposable {
 	private get activeSession(): IActiveSessionThread | undefined {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
 	}
+
+	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 
 	private captureToolScope({ session, threadId }: IActiveSessionThread) {
 		if ((session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) !== LOCAL_AGENT_HOST_PROVIDER_ID) {

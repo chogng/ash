@@ -76,10 +76,11 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 		@IStorageService storage: IStorageService,
 		@IContextKeyService contexts: IContextKeyService,
 		@INativeChatModelPreferencesService modelPreferences: INativeChatModelPreferencesService,
+		@IInstantiationService services: IInstantiationService,
 	) {
 		const initial = view.getChatSelection();
 		if (!initial) throw new Error('The compact Chat view needs a restored Sessions selection');
-		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences);
+		super(initial, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, modelPreferences, services);
 		let previous: ReturnType<typeof view.chatSelection.get>;
 		this._register(autorun(reader => {
 			const selection = view.getChatSelection(reader);

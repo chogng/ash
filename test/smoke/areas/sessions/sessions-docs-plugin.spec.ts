@@ -178,17 +178,16 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	await expect(reopened.locator('.ash-docx-status')).toContainText('已保存到本地');
 });
 
-test('Signed Word connects to the confirmed running Word application without a file picker', { tag: ['@electron-app-server'] }, async ({ target, workbench, backendFixture }) => {
-	test.skip(!wordFixture || process.platform !== 'win32', 'Open an isolated Microsoft Word test document and set ASH_DOCS_WORD_FIXTURE to its name.');
-	const registry = backendFixture as SignedExtensionRegistry;
+test('Signed Word connects without selecting a document or opening a chat', { tag: ['@electron-app-server'] }, async ({ target, workbench }) => {
+	test.skip(process.platform !== 'win32', 'Desktop Word requires Windows.');
+	test.setTimeout(120_000);
 	const page = await workbench.openAgentsWindow(target.kind);
 	const customize = page.locator('[data-action-id="sessions.open.customize"] button');
 	await customize.click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('tab', { name: '发现', exact: true }).click();
 	await root.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
-	const row = root.locator(`[data-resource-id="${registry.packageId}/${wordVersion}"]`);
-	await row.locator('.ash-customize-row-name').click();
+	await root.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true }).click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();
 	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
 	const card = root.locator('.extension-connector').filter({ hasText: 'Microsoft Word' });
@@ -198,14 +197,12 @@ test('Signed Word connects to the confirmed running Word application without a f
 	await expect(status).toHaveText('待连接');
 	await expect(root.getByRole('button', { name: '连接本地 Word 文档…' })).toHaveCount(0);
 	await connect.click();
+	await expect(status).toHaveText('连通');
+	const select = card.getByRole('button', { name: '使用当前文档…' });
 	const consent = page.getByRole('dialog').filter({ hasText: '包括尚未保存的更改' });
-	await expect(consent).toContainText(wordFixture!);
-	await consent.getByRole('button', { name: '取消', exact: true }).click();
-	await connect.click();
-	await expect(consent).toContainText(wordFixture!);
-	await consent.getByRole('button', { name: '连接', exact: true }).click();
-	await expect(root).toBeHidden();
-	await customize.click();
+	await expect(select).toHaveCount(0);
+	await expect(consent).toHaveCount(0);
+	await expect(root).toBeVisible();
 	await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
 	await root.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true }).click();
 	await expect(status).toHaveText('连通');

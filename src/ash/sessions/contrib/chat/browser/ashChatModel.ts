@@ -14,6 +14,8 @@ import { ChatWidgetModel, type ChatWidgetSelection } from '../../../browser/chat
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { IUntitledChatSession } from '../../../../workbench/services/sessions/common/session.js';
 import { INativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IDocumentConnection } from '../../docs/browser/documentConnection.js';
 
 /** Ash Chat's conversation policy for the Session pane, reply editor and projects. */
 export class AshChatModel extends ChatWidgetModel {
@@ -48,8 +50,12 @@ export class AshChatModel extends ChatWidgetModel {
 		@ICommandService commands: ICommandService,
 		@IContextKeyService contexts: IContextKeyService | undefined,
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
+		@IInstantiationService services?: IInstantiationService,
 	) {
 		super(chat, { selection }, management, prompts, models, execution, configuration, storage, commands, presentation === 'compact' ? contexts : undefined);
+		if (services) {
+			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentConnection)?.prepareChat(sessionId, threadId);
+		}
 		if (preferences) this._register(preferences.onDidChangeModels(() => {
 			this.applyDefaultNewChatModel();
 			this.notifyModelChoicesChanged();

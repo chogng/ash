@@ -4,6 +4,7 @@ import { buildOpenSessionLinkUri } from '../../../../platform/agentHost/common/o
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -29,8 +30,9 @@ export class ProjectChatModel extends AshChatModel {
 		@ICommandService commands: ICommandService,
 		@INotificationService notifications: INotificationService,
 		@IOpenerService opener: IOpenerService,
+		@IInstantiationService services: IInstantiationService,
 	) {
-		super({ kind: 'untitled', session: draft }, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, undefined);
+		super({ kind: 'untitled', session: draft }, 'compact', management, primary.chat, primary.prompts, primary.models, primary.execution, configuration, storage, commands, contexts, undefined, services);
 		// Let the shared input clear the accepted draft before navigation hides it.
 		this.reveal = this._register(new RunOnceScheduler(() => {
 			const open = draft.kind === 'chat'

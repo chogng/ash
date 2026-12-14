@@ -371,7 +371,7 @@ enable the plugin under `ash.extensions.manageLocal`.
 
 ## Local document providers
 
-A desktop Chat plugin can connect one open document to a thread. Declare a
+A desktop Chat plugin can bind live operations to a thread. Declare a
 `document-provider` connector with `authentication: "none"`. Set `mcpServer` to
 the live stdio MCP capability in that package, for example `word-live`.
 Application-specific connectors (`word`, `excel`, or `powerpoint`) require a
@@ -381,16 +381,24 @@ connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 b
 
 | Action                 | Behavior                                                                                                                                                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe`             | Return `{kind:"provider", version:1, name, available}` without opening a document.                                                                                    |
-| `connect`              | Pin the document and return `{kind:"document", id, name}`. Wait for user confirmation before allowing reads.                                                          |
-| `bind` with `id`       | Confirm the pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread and supplies the tool list from that server's catalog. |
-| `disconnect` with `id` | Release the document and return `{kind:"disconnected"}`. Also release it on idle expiry or process exit.                                                              |
+| `describe` | Return `{kind:"provider", version:1, name, available}` without opening a document. |
+| `connect` | Single-document providers pin a document and return `{kind:"document", id, name}`. Reads require confirmation. |
+| `bind` with `id` | Confirm a pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread. |
+| `disconnect` with `id` | Release the handle and its document workers. Return `{kind:"disconnected"}`. |
+
+The Word application provider adds `scope:"application"` to `describe`. After the
+user connects Word, each ordinary local chat obtains its own opaque
+`{kind:"application", id}` from `connect` and binds it before submitting a turn.
+Neither step selects a document. Each live operation requires an explicit
+`document` name or path and each write requires that document's revision.
+The model can check the requested targets through `document_status`, including
+closed files. Only send user-designated paths. File operations remain independent.
 
 Expose each live operation separately with `_meta.ui.visibility: ["model"]`.
 Declare typed fields directly in `inputSchema` and mark reads with
 `annotations.readOnlyHint`. Require the opaque handle supplied by the host in
 `params._meta["ash/document"]`. Reject missing, unconfirmed or expired handles.
-Keep handles and local paths out of arguments, results and messages. Session and
+Keep handles out of arguments, results and messages. Session and
 thread identifiers stay in Ash. The active window cannot select a different document.
 
 Start reads without a revision. Return content, revision and editing instructions.
