@@ -5,6 +5,7 @@ When the user challenges your work, evaluate the feedback on its merits. If your
 ## Common rules
 
 - 文案用直白、简洁的第三人称。`✅` 和 `❌` 仅用于二元判断。
+- Agent Window 的界面设计、实现和评审先读 [Agent Window 设计](.agents/skills/agent-window-design/SKILL.md)。
 
 ## Maintaining instructions
 

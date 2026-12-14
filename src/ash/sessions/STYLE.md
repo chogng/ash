@@ -1,6 +1,6 @@
 # Sessions 设计与样式
 
-本文规定 Agent Window（含 Chat 和 Code）的[共享设计规范](../../../.agents/skills/design-philosophy/SKILL.md)补充项，适用于专供该窗口使用的界面。独立 IDE 沿用共享默认值，状态、权限与生命周期由各模块的契约定义。
+本文记录 Agent Window（含 Chat 和 Code）的组件约定与样式实现边界。设计取舍见 [Agent Window 设计](../../../.agents/skills/agent-window-design/SKILL.md)。状态、权限与生命周期由各模块的契约定义。
 
 ## 样式边界
 

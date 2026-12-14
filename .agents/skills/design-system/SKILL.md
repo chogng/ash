@@ -16,7 +16,7 @@ For component guidance, read any existing `*.design.md` beside the implementatio
 
 Find shared guidance in [foundations](foundations/) and [patterns](patterns/) using ordinary repository search. With repository dependencies available, `node .agents/skills/design-system/scripts/validate.mts --list` can optionally list specification paths, titles, kinds, and readiness.
 
-Use the [shared design instructions](../../../.github/instructions/design-philosophy.instructions.md) and [token rules](../../../.github/instructions/design-tokens.instructions.md) for established product-wide requirements. Check [Sessions style](../../../src/ash/sessions/STYLE.md) for the Agent Window's role and host overrides. Draft topics in this skill provide guidance within those contracts.
+Use the [IDE design instructions](../../../.github/instructions/design-philosophy.instructions.md) for the standalone IDE and [Agent Window design](../agent-window-design/SKILL.md) for Agent Window. Check [token rules](../../../.github/instructions/design-tokens.instructions.md) and [Sessions style](../../../src/ash/sessions/STYLE.md) for implementation constraints.
 
 For a contract such as the shared Button's root element, see the [Button implementation](../../../src/ash/base/browser/ui/button/button.ts) and [its tests](../../../src/ash/base/test/browser/button.test.ts). For sizing, look up the control role and confirm the rendered size in its host.
 

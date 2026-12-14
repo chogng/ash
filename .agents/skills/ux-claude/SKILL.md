@@ -1,6 +1,6 @@
 ---
 name: ux-claude
-description: 借鉴 Claude UI 的视觉层次、空间节奏和交互反馈，设计、评审或打磨 Ash 界面。适用于用户要求参考 Claude 的产品界面，或反馈界面像表单、卡片太多、控件抢眼、层次太平、不够精致时。Claude 模型接入和品牌宣传页不在此范围。
+description: 借鉴 Claude UI 的视觉层次、空间节奏和交互反馈，设计、评审或打磨 Ash 界面。适用于用户明确要求参考 Claude 的产品界面，或反馈独立 IDE 像表单、卡片太多、控件抢眼、层次太平、不够精致时。Claude 模型接入和品牌宣传页不在此范围。
 ---
 
 # Claude UI 设计风格

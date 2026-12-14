@@ -1,11 +1,11 @@
 ---
-description: Ash design philosophy — the shared Values→Principles→Moves vocabulary for reasoning about UI in design terms rather than raw pixels. Use when creating, editing, or reviewing any visual surface (CSS, DOM, theming, icons, motion). Name the value/principle before reaching for a token.
-applyTo: "src/ash/**/browser/**/*.{ts,css}"
+description: Design principles for creating, editing, and reviewing Ash IDE surfaces.
+applyTo: "src/ash/{base,code,editor,platform,workbench}/**/browser/**/*.{ts,css}"
 ---
 
 # Design philosophy
 
-These visual rules are shared by IDE and Agent Window. [Sessions style](../../src/ash/sessions/STYLE.md) defines Agent Window-only additions and overrides, including sizes for shared controls hosted there; unoverridden rules keep the shared defaults.
+These rules apply to the standalone IDE, including the IDE presentation of shared controls.
 
 When you touch a visual surface, reason about it in **design terms, not pixels**. Design-system spacing, radii, type roles, and colors use named tokens/ramps where available. Raw literals remain valid for structural measurements or when no token exists.
 

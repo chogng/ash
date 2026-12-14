@@ -17,7 +17,7 @@ description: Build or review Ash Agent Window components and shared Workbench co
 - 标题栏、窗格标题和成组操作优先复用操作栏基座。按动作来源选择 `WorkbenchToolBar` 或 `MenuWorkbenchToolBar`，低层组件使用已有的 `ActionBar`。用同类生产控件核对纯图标按钮的方形点击区域、焦点和悬停样式。检查[行内操作](../design-system/patterns/inline-actions.design.md)时，分别验证行主体、按钮、键盘焦点和窄宽度下的文字与快捷键。
 - 用组件的实际职责选择实现。例如命令列表检查共享 `Menu`，带查询输入的选择器检查 `ActionWidget`，锚定与浮层生命周期检查 `ContextView`。优先通过现有变体表达页面需求；共享能力确实缺失时，在负责该行为的基座补齐并验证现有调用方。
 - 菜单可用两种不同的图标布局。例如需要左侧动作图标与右侧勾选或展开箭头的菜单可用 `leading-with-trailing-check`；命令图标也需要放右侧的菜单可用 `trailing`。从当前页面的行语义选变体。
-- 按任务使用 [设计](../design-philosophy/SKILL.md)、[无障碍](../accessibility/SKILL.md)、[布局](../ux-css-layout/SKILL.md) 和 [主题](../ux-theming/SKILL.md) 技能。涉及的业务状态继续由现有模型或服务持有。
+- 按任务使用 [设计](../agent-window-design/SKILL.md)、[无障碍](../accessibility/SKILL.md)、[布局](../ux-css-layout/SKILL.md) 和 [主题](../ux-theming/SKILL.md) 技能。涉及的业务状态继续由现有模型或服务持有。
 
 ## 设置页控件与验收
 

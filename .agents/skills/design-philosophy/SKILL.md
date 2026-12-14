@@ -1,11 +1,9 @@
 ---
 name: design-philosophy
-description: The Ash design philosophy — a shared Values→Principles→Moves vocabulary for reasoning about UI in design terms instead of raw pixels. Use when designing, building, reviewing, or giving feedback on IDE or Agent Window surfaces; when deciding a radius, spacing, type role, icon size, border, color, or motion; or when translating a "this feels off" observation into a concrete, principled fix.
+description: Design, build, and review standalone Ash IDE surfaces. Use the IDE design principles to assess hierarchy, typography, spacing, icons, color, and motion.
 ---
 
-# Ash Design Philosophy
-
-IDE and Agent Window share the design principles, interaction rules, and token system below. Unmarked rules apply to both. **IDE default** assignments apply unless an Agent Window override is defined in [Sessions style](../../../src/ash/sessions/STYLE.md); those overrides affect only the specified window or component.
+# Ash IDE Design Philosophy
 
 As more and more of the UI is implemented via agents and tooling, the pixels increasingly take care of themselves, and the scarce, human part becomes the design judgment behind them.
 

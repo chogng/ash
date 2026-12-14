@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agent Window 设计"
+  short_description: "设计、实现与评审 Ash Agent Window 的 Chat 和 Code 界面"
+  default_prompt: "使用 $agent-window-design，结合当前任务和实际使用场景独立判断设计取舍。"
