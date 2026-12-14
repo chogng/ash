@@ -85,9 +85,12 @@ fn scan(
         .current_dir(dir.canonical_path())
         .require_git(false)
         .add_custom_ignore_filename(".rgignore")
-        .max_filesize(Some(ripgrep::MAX_FILE_BYTES))
         .overrides(overrides.build().map_err(failed)?)
         .sort_by_file_name(|a, b| a.cmp(b));
+    // On macOS, stream the sorted walk directly to the readers. Asking the walker
+    // for each length serializes a stat that the open file already supplies.
+    #[cfg(not(target_os = "macos"))]
+    walker.max_filesize(Some(ripgrep::MAX_FILE_BYTES));
     let walk = walker.build();
     let matcher = RegexMatcherBuilder::new()
         .multi_line(true)
@@ -125,7 +128,7 @@ fn scan(
         };
         let mut stream = OrderedOutput {
             walk,
-            parallel_tail: Some(walker),
+            parallel_tail: (!cfg!(target_os = "macos")).then_some(walker),
             tail_paths: None,
             last_path: None,
             prefix_remaining: PREFIX_FILES,
@@ -274,6 +277,33 @@ impl Scanner<'_> {
         handle.open_with(name, &self.options)
     }
 
+    #[cfg(target_os = "macos")]
+    fn open(&self, relative: &Path) -> io::Result<cap_std::fs::File> {
+        use rustix::fs::Mode;
+        use rustix::fs::OFlags;
+        use std::path::Component;
+
+        let root = self.dir.directory().handle();
+        // Resolve normal components in a single lookup under the directory handle.
+        // NOFOLLOW_ANY alone would permit absolute paths and parent traversal.
+        if !relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOFOLLOW_ANY;
+        match rustix::fs::openat(root, relative, flags, Mode::empty()) {
+            Ok(file) => Ok(cap_std::fs::File::from_std(file.into())),
+            // Explicit scopes may contain links. Resolve those and paths too long
+            // for a single openat component by component under the same root.
+            Err(rustix::io::Errno::LOOP | rustix::io::Errno::NAMETOOLONG) => {
+                root.open_with(relative, &self.options)
+            }
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn scan(
         &mut self,
         path: &Path,
@@ -287,12 +317,28 @@ impl Scanner<'_> {
             .map_err(io::Error::other)?;
         #[cfg(windows)]
         let file = self.open(relative, _phase)?;
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let file = self
             .dir
             .directory()
             .handle()
             .open_with(relative, &self.options)?;
+        #[cfg(target_os = "macos")]
+        let file = match self.open(relative) {
+            Ok(file) => file,
+            // An unreadable oversized file would have been filtered by the walker.
+            Err(_)
+                if self
+                    .dir
+                    .directory()
+                    .handle()
+                    .symlink_metadata(relative)
+                    .is_ok_and(|meta| meta.is_file() && meta.len() > ripgrep::MAX_FILE_BYTES) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         let metadata = file.metadata()?;
         if !metadata.is_file() || metadata.len() > ripgrep::MAX_FILE_BYTES {
             return Ok(());
@@ -455,7 +501,6 @@ impl ChunkOutput<'_> {
 
 impl Write for ChunkOutput<'_> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
-        self.control.check_io()?;
         let count = input.len().min(OUTPUT_CHUNK - self.buffer.len());
         self.buffer.extend_from_slice(&input[..count]);
         if self.buffer.len() == OUTPUT_CHUNK {
@@ -466,6 +511,9 @@ impl Write for ChunkOutput<'_> {
 
     fn flush(&mut self) -> io::Result<()> {
         if !self.buffer.is_empty() {
+            // serde_json writes individual tokens. Check once per bounded chunk
+            // instead of contending on the cancellation state for each token.
+            self.control.check_io()?;
             let buffer = std::mem::replace(&mut self.buffer, Vec::with_capacity(OUTPUT_CHUNK));
             self.send(Ok(buffer))?;
         }
@@ -516,7 +564,7 @@ impl OrderedOutput<'_, '_> {
                 };
                 match next {
                     Ok(Some(path)) => {
-                        if self.prefix_remaining > 0 {
+                        if self.parallel_tail.is_some() && self.prefix_remaining > 0 {
                             self.prefix_remaining -= 1;
                             if self.prefix_remaining == 0 {
                                 self.last_path = Some(path.clone());

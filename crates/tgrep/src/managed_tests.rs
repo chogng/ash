@@ -682,3 +682,56 @@ fn managed_content_recovers_when_an_ash_hint_batch_exceeds_the_engine_queue() {
     session.paths_changed(&changed);
     assert_eq!(search(&session, "bulk_marker").matches.len(), 96);
 }
+
+#[test]
+fn managed_discovery_preserves_inherited_and_local_ignores_in_small_and_wide_directories() {
+    let root = tempfile::tempdir().unwrap();
+    git(root.path(), &["init", "-b", "main"]);
+    fs::write(root.path().join(".gitignore"), "*.tmp\n").unwrap();
+    for (name, count) in [("small", 1), ("boundary", 16), ("wide", 32)] {
+        let dir = root.path().join(name);
+        fs::create_dir(&dir).unwrap();
+        for n in 0..count {
+            fs::write(dir.join(format!("item{n}.rs")), "checkout_marker\n").unwrap();
+        }
+        fs::write(dir.join("denied.tmp"), "checkout_marker\n").unwrap();
+    }
+    fs::write(root.path().join("wide/.ignore"), "item31.rs\n").unwrap();
+    commit(root.path());
+
+    let token = CancellationSource::new().token();
+    let index = tempfile::tempdir().unwrap();
+    let session = SearchSession::open(
+        Executable::resolve(&InstallContext::current()).unwrap(),
+        root.path(),
+        index.path(),
+        &token,
+    )
+    .unwrap();
+    assert!(matches!(session.registration, Registration::Managed(_)));
+    let paths = session.files(&token).unwrap();
+    assert!(paths.contains(&PathBuf::from("small/item0.rs")));
+    assert!(!paths.iter().any(|path| path.ends_with("denied.tmp")));
+    assert!(!paths.contains(&PathBuf::from("wide/item31.rs")));
+    assert_eq!(search(&session, "checkout_marker").matches.len(), 48);
+
+    let rules = session.root.join("small/.ignore");
+    fs::write(&rules, "item0.rs\n").unwrap();
+    session.paths_changed(std::slice::from_ref(&rules));
+    assert!(
+        !session
+            .files(&token)
+            .unwrap()
+            .contains(&PathBuf::from("small/item0.rs"))
+    );
+    assert_eq!(search(&session, "checkout_marker").matches.len(), 47);
+    fs::remove_file(&rules).unwrap();
+    session.paths_changed(&[rules]);
+    assert!(
+        session
+            .files(&token)
+            .unwrap()
+            .contains(&PathBuf::from("small/item0.rs"))
+    );
+    assert_eq!(search(&session, "checkout_marker").matches.len(), 48);
+}

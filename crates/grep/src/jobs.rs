@@ -10,6 +10,7 @@ use ash_file_access::Dir;
 use ash_file_access::Permission;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
@@ -30,7 +31,7 @@ pub struct Jobs {
     authorization: Option<Authorization>,
     search: Arc<dyn Search>,
     next_search_id: AtomicU64,
-    jobs: Mutex<HashMap<String, Job>>,
+    jobs: Arc<JobStore>,
 }
 
 impl Jobs {
@@ -41,7 +42,7 @@ impl Jobs {
             authorization: None,
             search,
             next_search_id: AtomicU64::new(1),
-            jobs: Mutex::new(HashMap::new()),
+            jobs: Arc::default(),
         }
     }
 
@@ -56,7 +57,7 @@ impl Jobs {
             authorization: Some(dir),
             search,
             next_search_id: AtomicU64::new(1),
-            jobs: Mutex::new(HashMap::new()),
+            jobs: Arc::default(),
         })
     }
 
@@ -70,9 +71,9 @@ impl Jobs {
         {
             return Err(JobError::Unavailable);
         }
-        let mut jobs = self.jobs.lock().map_err(|_| JobError::Busy)?;
-        cleanup_jobs(&mut jobs);
-        if jobs.len() >= MAX_ACTIVE_SEARCHES {
+        let mut jobs = self.jobs.entries.lock().map_err(|_| JobError::Busy)?;
+        jobs.cleanup();
+        if jobs.items.len() >= MAX_ACTIVE_SEARCHES {
             return Err(JobError::Busy);
         }
 
@@ -82,18 +83,22 @@ impl Jobs {
         );
         let cancellation = CancellationSource::new();
         let state = Arc::new(Mutex::new(JobState::default()));
-        jobs.insert(
+        jobs.items.insert(
             search_id.clone(),
             Job {
                 owner,
                 cancellation: cancellation.clone(),
                 state: state.clone(),
-                created_at: Instant::now(),
+                expires_at: Instant::now() + SEARCH_RETENTION,
             },
         );
         let dir = self.dir.clone();
         let search = Arc::clone(&self.search);
-        thread::spawn(move || run_search(dir, authorization, search, query, cancellation, state));
+        let store = Arc::clone(&self.jobs);
+        thread::spawn(move || {
+            run_search(dir, authorization, search, query, cancellation, state);
+            store.expire_completed();
+        });
         Ok(search_id)
     }
 
@@ -115,9 +120,9 @@ impl Jobs {
         if max_matches == 0 || max_matches > 200 {
             return Err(JobError::InvalidInput);
         }
-        let mut jobs = self.jobs.lock().map_err(|_| JobError::Busy)?;
-        cleanup_jobs(&mut jobs);
-        let job = jobs.get(search_id).ok_or(JobError::NotFound)?;
+        let mut jobs = self.jobs.entries.lock().map_err(|_| JobError::Busy)?;
+        jobs.cleanup();
+        let job = jobs.items.get(search_id).ok_or(JobError::NotFound)?;
         if job.owner != owner {
             return Err(JobError::NotOwner);
         }
@@ -141,27 +146,84 @@ impl Jobs {
 
     /// Cancels and releases one owner-bound job.
     pub fn cancel(&self, owner: Owner, search_id: &str) -> Result<(), JobError> {
-        let mut jobs = self.jobs.lock().map_err(|_| JobError::Busy)?;
-        cleanup_jobs(&mut jobs);
-        let job = jobs.get(search_id).ok_or(JobError::NotFound)?;
+        let mut jobs = self.jobs.entries.lock().map_err(|_| JobError::Busy)?;
+        jobs.cleanup();
+        let job = jobs.items.get(search_id).ok_or(JobError::NotFound)?;
         if job.owner != owner {
             return Err(JobError::NotOwner);
         }
         let job = jobs
+            .items
             .remove(search_id)
             .expect("search job existed immediately before removal");
         job.cancellation.cancel();
+        self.jobs.changed.notify_one();
         Ok(())
     }
 
     /// Cancels and releases every active job, for example when its dir is retired.
     pub fn cancel_all(&self) {
-        let Ok(mut jobs) = self.jobs.lock() else {
+        let Ok(mut jobs) = self.jobs.entries.lock() else {
             return;
         };
-        for (_, job) in jobs.drain() {
+        for (_, job) in jobs.items.drain() {
             job.cancellation.cancel();
         }
+        self.jobs.changed.notify_one();
+    }
+}
+
+#[derive(Default)]
+struct JobStore {
+    entries: Mutex<Entries>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Entries {
+    items: HashMap<String, Job>,
+    waiting: bool,
+}
+
+impl Entries {
+    fn cleanup(&mut self) -> Option<Instant> {
+        let now = Instant::now();
+        let mut next = None;
+        self.items.retain(|_, job| {
+            if job.state.lock().is_ok_and(|state| !state.completed) {
+                return true;
+            }
+            let deadline = job.expires_at;
+            if deadline <= now {
+                return false;
+            }
+            next = Some(deadline.min(next.unwrap_or(deadline)));
+            true
+        });
+        next
+    }
+}
+
+impl JobStore {
+    // Reuse one finished supervisor until the last retained result expires.
+    // The wait holds only the job table. run_search has released the engine and grant.
+    fn expire_completed(&self) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.waiting {
+            // A newly completed job may expire earlier than the current deadline.
+            self.changed.notify_one();
+            return;
+        }
+        entries.waiting = true;
+        while let Some(deadline) = entries.cleanup() {
+            let delay = deadline.saturating_duration_since(Instant::now());
+            entries = self
+                .changed
+                .wait_timeout(entries, delay)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        entries.waiting = false;
     }
 }
 
@@ -169,14 +231,7 @@ struct Job {
     owner: Owner,
     cancellation: CancellationSource,
     state: Arc<Mutex<JobState>>,
-    created_at: Instant,
-}
-
-impl Job {
-    fn is_expired(&self, now: Instant) -> bool {
-        let completed = self.state.lock().map_or(true, |state| state.completed);
-        completed && now.duration_since(self.created_at) >= SEARCH_RETENTION
-    }
+    expires_at: Instant,
 }
 
 #[derive(Default)]
@@ -187,11 +242,6 @@ struct JobState {
     error: Option<String>,
     freshness: Option<crate::Freshness>,
     index_stats: Option<crate::IndexStats>,
-}
-
-fn cleanup_jobs(jobs: &mut HashMap<String, Job>) {
-    let now = Instant::now();
-    jobs.retain(|_, job| !job.is_expired(now));
 }
 
 impl Drop for Jobs {
@@ -249,3 +299,7 @@ fn run_search(
         state.completed = true;
     }
 }
+
+#[cfg(test)]
+#[path = "jobs_tests.rs"]
+mod tests;

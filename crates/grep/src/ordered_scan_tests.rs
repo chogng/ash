@@ -80,6 +80,14 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         .unwrap();
     }
     fs::write(root.join("src/binary.rs"), b"needle\0").unwrap();
+    let oversized = root.join("src/oversized.rs");
+    fs::write(&oversized, "needle\n").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&oversized)
+        .unwrap()
+        .set_len(ripgrep::MAX_FILE_BYTES + 1)
+        .unwrap();
     fs::create_dir(root.join("src/m")).unwrap();
     fs::write(root.join("src/m/z.rs"), "needle café needle\r\nnext\r\n").unwrap();
     fs::write(root.join("src/m.rs"), "needle café needle\r\nnext\r\n").unwrap();
@@ -216,4 +224,57 @@ fn current_search_benchmark() {
             times[10], times[18]
         );
     }
+}
+
+#[test]
+#[ignore = "manual Current traversal measurement"]
+fn current_tree_benchmark() {
+    let path =
+        std::env::var_os("ASH_BENCH_ROOT").expect("set ASH_BENCH_ROOT to the directory to scan");
+    let dir = Dir::open_local(Path::new(&path)).unwrap();
+    let token = CancellationSource::new().token();
+    let query = Query {
+        query: concat!("absent_ash_", "identifier_980122").into(),
+        pattern: Pattern::Literal,
+        case_sensitivity: CaseSensitivity::Sensitive,
+        scope: PathBuf::new(),
+        include_patterns: vec![],
+        exclude_patterns: vec![],
+        max_results: 100,
+        freshness: Freshness::Current,
+    };
+    let regex = crate::service::validate(&query).unwrap();
+    for _ in 0..4 {
+        let start = std::time::Instant::now();
+        let result = scan(&dir, &query, regex.as_str(), &token, 8).unwrap();
+        assert!(result.matches.is_empty() && !result.limit_hit);
+        eprintln!("elapsed_us={}", start.elapsed().as_micros());
+    }
+}
+
+#[test]
+fn cancellation_discards_buffered_output_before_sending_a_chunk() {
+    use std::io::Write;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    let source = CancellationSource::new();
+    let token = source.token();
+    let stop = AtomicBool::new(false);
+    let (send, receive) = mpsc::sync_channel(1);
+    let mut output = super::ChunkOutput {
+        send,
+        control: super::Control {
+            cancellation: &token,
+            deadline: Instant::now() + ripgrep::TIMEOUT,
+            stop: &stop,
+        },
+        buffer: Vec::new(),
+    };
+    output.write_all(b"partial").unwrap();
+    source.cancel();
+    assert!(output.write_all(&vec![b'x'; super::OUTPUT_CHUNK]).is_err());
+    assert!(output.flush().is_err());
+    assert!(receive.try_recv().is_err());
 }

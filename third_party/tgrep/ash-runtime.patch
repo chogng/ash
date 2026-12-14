@@ -85,10 +85,10 @@ index 8a81e09..c317c0b 100644
 
 diff --git a/tgrep-cli/src/ash.rs b/tgrep-cli/src/ash.rs
 new file mode 100644
-index 0000000..34b054a
+index 0000000..b624b96
 --- /dev/null
 +++ b/tgrep-cli/src/ash.rs
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,126 @@
 +//! Ash packaging additions; indexing and worktree lifecycle remain upstream-owned.
 +use anyhow::{Context, Result, ensure};
 +use serde_json::json;
@@ -113,6 +113,33 @@ index 0000000..34b054a
 +            .args(args)
 +            .output()
 +    };
++    // Resolve a committed worktree in one Git process. Preserve individual
++    // discovery for unborn HEADs, bare repositories and multiline paths.
++    let combined = git(&[
++        "rev-parse",
++        "--path-format=absolute",
++        "--git-common-dir",
++        "--show-toplevel",
++        "--verify",
++        "--quiet",
++        "HEAD",
++    ])?;
++    if combined.status.success() {
++        let output = std::str::from_utf8(&combined.stdout)?;
++        let mut lines = output.lines();
++        if let (Some(common), Some(top), Some(revision), None) =
++            (lines.next(), lines.next(), lines.next(), lines.next())
++            && !revision.is_empty()
++        {
++            if std::fs::canonicalize(top)? != root {
++                plain();
++                return Ok(());
++            }
++            let directory = std::fs::canonicalize(common)?;
++            println!("{}", json!({"directory":directory,"revision":revision}));
++            return Ok(());
++        }
++    }
 +    let common = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
 +    if !common.status.success() {
 +        ensure!(
@@ -190,10 +217,10 @@ index 0000000..34b054a
 +}
 diff --git a/tgrep-cli/src/ash_files.rs b/tgrep-cli/src/ash_files.rs
 new file mode 100644
-index 0000000..0e19022
+index 0000000..f7b1895
 --- /dev/null
 +++ b/tgrep-cli/src/ash_files.rs
-@@ -0,0 +1,502 @@
+@@ -0,0 +1,499 @@
 +//! Metadata-only file membership owned by each serving root.
 +
 +use crate::ash_request::Cancellation;
@@ -455,7 +482,7 @@ index 0000000..0e19022
 +                    .as_ref()
 +                    .is_some_and(|metadata| metadata.file_type().is_dir())
 +                {
-+                    let walk = tgrep_core::walker::walk_file_metadata_interruptible(
++                    let walk = tgrep_core::walker::walk_file_names(
 +                        &self.root,
 +                        &self.options,
 +                        Some(&absolute),
@@ -511,7 +538,7 @@ index 0000000..0e19022
 +            }
 +        }
 +        let walked = if full {
-+            let walk = tgrep_core::walker::walk_file_metadata_interruptible(
++            let walk = tgrep_core::walker::walk_file_names(
 +                &self.root,
 +                &self.options,
 +                None,
@@ -529,7 +556,9 @@ index 0000000..0e19022
 +                    self.options.no_require_git,
 +                )
 +            };
-+            Some((walk, ignore))
++            let discovered: BTreeSet<_> = walk.listed_files.into_iter().collect();
++            let sources = walk.gitignore_files.into_iter().chain(walk.ignore_files).collect();
++            Some((discovered, ignore, sources))
 +        } else {
 +            None
 +        };
@@ -541,16 +570,11 @@ index 0000000..0e19022
 +        }
 +        let mut snapshot = self.snapshot.write().expect("filename snapshot");
 +        let mut membership_changed = false;
-+        if let Some((walk, ignore)) = walked {
-+            let discovered: BTreeSet<_> = walk.listed_files.into_iter().collect();
++        if let Some((discovered, ignore, sources)) = walked {
 +            membership_changed = snapshot.observed == 0 || snapshot.paths != discovered;
 +            snapshot.paths = discovered;
 +            snapshot.ignore = ignore;
-+            snapshot.ignore_sources = walk
-+                .gitignore_files
-+                .into_iter()
-+                .chain(walk.ignore_files)
-+                .collect();
++            snapshot.ignore_sources = sources;
 +            snapshot.full_reconciliations += 1;
 +        } else {
 +            for (path, replacement) in updates {
@@ -848,10 +872,38 @@ index 8cc0db1..232012a 100644
                  .map(|mb| mb.saturating_mul(1024 * 1024))
                  .unwrap_or_else(mem::default_memory_cap_bytes);
 diff --git a/tgrep-cli/src/serve.rs b/tgrep-cli/src/serve.rs
-index 725544c..bda4cfd 100644
+index 725544c..25ce5f9 100644
 --- a/tgrep-cli/src/serve.rs
 +++ b/tgrep-cli/src/serve.rs
-@@ -549,6 +549,7 @@ impl RecentReindexCache {
+@@ -430,18 +430,19 @@ impl ContentCache {
+
+     fn evict_to_fit(&mut self) {
+         while self.bytes > self.max_bytes {
+-            match self.lru.pop_lru() {
+-                Some((_, evicted)) => {
+-                    self.bytes = self.bytes.saturating_sub(evicted.heap_bytes());
+-                }
+-                None => {
+-                    self.bytes = 0;
+-                    break;
+-                }
++            if self.evict_oldest().is_none() {
++                self.bytes = 0;
++                break;
+             }
+         }
+     }
+
++    fn evict_oldest(&mut self) -> Option<(String, Arc<DecodedFile>)> {
++        let entry = self.lru.pop_lru()?;
++        self.bytes = self.bytes.saturating_sub(entry.1.heap_bytes());
++        Some(entry)
++    }
++
+     fn pop(&mut self, key: &str) {
+         if let Some(old) = self.lru.pop(key) {
+             self.bytes = self.bytes.saturating_sub(old.heap_bytes());
+@@ -549,6 +550,7 @@ impl RecentReindexCache {
  }
 
  struct ServerState {
@@ -859,7 +911,7 @@ index 725544c..bda4cfd 100644
      index: RwLock<HybridIndex>,
      /// Read under the index lock so visibility and content change together at
      /// publication. Native events update it using metadata they already read.
-@@ -833,6 +834,7 @@ impl ServerState {
+@@ -833,6 +835,7 @@ impl ServerState {
  /// Production builds construct every field from the request so a new one can
  /// never be silently left at its zero value.
  #[cfg_attr(test, derive(Default))]
@@ -867,7 +919,7 @@ index 725544c..bda4cfd 100644
  struct SearchOpts {
      files_only: bool,
      invert_match: bool,
-@@ -1004,6 +1006,16 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1004,6 +1007,16 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      );
 
      let state = Arc::new(ServerState {
@@ -884,7 +936,7 @@ index 725544c..bda4cfd 100644
          index: RwLock::new(hybrid),
          visibility: RwLock::new(discovery.visibility),
          hidden_complete: std::sync::atomic::AtomicBool::new(discovery.hidden_complete),
-@@ -1144,6 +1156,19 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1144,9 +1157,24 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          start_file_watcher(watcher_state, &watcher_root, watcher_queue_cap);
      }
 
@@ -902,9 +954,23 @@ index 725544c..bda4cfd 100644
 +    }
 +
      // Start auto-save thread
++    let slots = Arc::new(ConnectionSlots::new(MAX_CONNECTIONS));
++    let save_slots = Arc::clone(&slots);
      let save_state = Arc::clone(&state);
-     thread::spawn(move || auto_save_loop(save_state));
-@@ -1700,7 +1725,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+-    thread::spawn(move || auto_save_loop(save_state));
++    thread::spawn(move || auto_save_loop(save_state, save_slots));
+
+     // Bound how long a change the watcher never heard about can stay wrong.
+     // Pointless without a watcher: `--no-watch` means the index is only ever
+@@ -1165,7 +1193,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+     // `MAX_CONNECTIONS` at once: past that the accept loop waits for a slot,
+     // and further clients queue in the listen backlog rather than each
+     // costing the server a thread and a search's worth of memory.
+-    let slots = Arc::new(ConnectionSlots::new(MAX_CONNECTIONS));
+     for stream in listener.incoming() {
+         match stream {
+             Ok(stream) => {
+@@ -1700,7 +1727,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
          let line = match read_bounded_line(&mut reader) {
              Ok(Some(line)) => line,
              Ok(None) => break,
@@ -912,7 +978,7 @@ index 725544c..bda4cfd 100644
              Err(error) if is_timeout(&error) => break,
              Err(error) => return Err(error),
          };
-@@ -1713,7 +1737,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1713,7 +1739,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
              part_lost.set(!sent);
              sent
          };
@@ -934,7 +1000,7 @@ index 725544c..bda4cfd 100644
          if part_lost.get() {
              // Nobody is left to read the rest of the reply.
              break;
-@@ -1753,7 +1790,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
+@@ -1753,7 +1792,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
 
  #[cfg(test)]
  fn process_request(request: &str, state: &Arc<ServerState>) -> String {
@@ -948,7 +1014,7 @@ index 725544c..bda4cfd 100644
  }
 
  /// Serve one request. `send_part` sends an early part of a reply that the
-@@ -1764,6 +1806,7 @@ fn process_request_streaming(
+@@ -1764,6 +1808,7 @@ fn process_request_streaming(
      request: &str,
      state: &Arc<ServerState>,
      send_part: &dyn Fn(&str) -> bool,
@@ -956,7 +1022,7 @@ index 725544c..bda4cfd 100644
  ) -> String {
      let req: serde_json::Value = match serde_json::from_str(request) {
          Ok(v) => v,
-@@ -1782,12 +1825,59 @@ fn process_request_streaming(
+@@ -1782,12 +1827,59 @@ fn process_request_streaming(
      match method {
          "search" => handle_search_streaming(id, &params, state, send_part),
          "files" => handle_files(id, &params, state),
@@ -1016,7 +1082,7 @@ index 725544c..bda4cfd 100644
  fn handle_files(
      id: Option<serde_json::Value>,
      params: &serde_json::Value,
-@@ -1888,6 +1978,8 @@ struct SearchRequest {
+@@ -1888,6 +1980,8 @@ struct SearchRequest {
      scope: SearchScope,
      /// Stop after the file in which this many matching lines have been found.
      max_results: Option<u64>,
@@ -1025,7 +1091,7 @@ index 725544c..bda4cfd 100644
      /// Send the rows of each chunk of candidates as soon as it is searched,
      /// as `partial` replies ahead of the final one.
      stream: bool,
-@@ -2145,6 +2237,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2145,6 +2239,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
                  .ok_or_else(|| "max_results must be a non-negative integer".to_string())?,
          ),
      };
@@ -1046,7 +1112,7 @@ index 725544c..bda4cfd 100644
      let stream = match params.get("stream") {
          None | Some(serde_json::Value::Null) => false,
          Some(value) => value
-@@ -2163,6 +2269,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2163,6 +2271,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
          encoding,
          scope: SearchScope::parse(params)?,
          max_results,
@@ -1054,7 +1120,7 @@ index 725544c..bda4cfd 100644
          stream,
          opts: SearchOpts {
              files_only,
-@@ -2264,13 +2371,14 @@ fn search_with_budget(
+@@ -2264,13 +2373,14 @@ fn search_with_budget(
          Err(e) => return json_rpc_error(id, -32602, &e),
      };
 
@@ -1070,7 +1136,7 @@ index 725544c..bda4cfd 100644
      let pattern = req.pattern;
      let case_insensitive = req.case_insensitive;
      let scope = req.scope;
-@@ -2285,13 +2393,14 @@ fn search_with_budget(
+@@ -2285,13 +2395,14 @@ fn search_with_budget(
          (query, _) => query,
      };
 
@@ -1088,7 +1154,7 @@ index 725544c..bda4cfd 100644
          }
          let visibility = state.visibility.read().unwrap();
 
-@@ -2311,7 +2420,7 @@ fn search_with_budget(
+@@ -2311,7 +2422,7 @@ fn search_with_budget(
          let mut first_glob_rejected: Option<String> = None;
          let mut filtered_count: usize = 0;
 
@@ -1097,7 +1163,7 @@ index 725544c..bda4cfd 100644
              .iter()
              .filter_map(|&fid| {
                  let rel_path = match index.resolve_path(fid, &reader_snapshot) {
-@@ -2347,8 +2456,8 @@ fn search_with_budget(
+@@ -2347,8 +2458,8 @@ fn search_with_budget(
                  // Match local-index stats: count after path filters, before
                  // size checks or reads can discard candidates.
                  filtered_count += 1;
@@ -1107,7 +1173,7 @@ index 725544c..bda4cfd 100644
                      match open_within_root(state, &full_path).and_then(|file| file.metadata()) {
                          Ok(metadata) if metadata.len() <= limit => {}
                          Ok(_) => return None,
-@@ -2358,7 +2467,7 @@ fn search_with_budget(
+@@ -2358,7 +2469,7 @@ fn search_with_budget(
                          }
                      }
                  }
@@ -1116,7 +1182,7 @@ index 725544c..bda4cfd 100644
              })
              .collect();
 
-@@ -2381,19 +2490,20 @@ fn search_with_budget(
+@@ -2381,19 +2492,20 @@ fn search_with_budget(
      // Resolve file contents from cache (LRU) or disk.
      // Two-phase approach: read-lock for cache hits, then disk I/O outside the
      // lock, then a single write-lock to promote hits and insert misses.
@@ -1140,7 +1206,7 @@ index 725544c..bda4cfd 100644
                  && file.metadata()?.len() > limit
              {
                  return Ok(None);
-@@ -2468,31 +2578,31 @@ fn search_with_budget(
+@@ -2468,31 +2580,31 @@ fn search_with_budget(
              .filter_map(|(rel_path, file)| Some((rel_path, file?)))
              .collect()
      };
@@ -1184,7 +1250,7 @@ index 725544c..bda4cfd 100644
                      misses.push(rel_path.clone());
                  }
              }
-@@ -2506,21 +2616,14 @@ fn search_with_budget(
+@@ -2506,21 +2618,14 @@ fn search_with_budget(
              update_content_cache(state, cache_generation, &hit_keys, &disk_results);
          }
 
@@ -1212,7 +1278,7 @@ index 725544c..bda4cfd 100644
              })
              .collect()
      };
-@@ -2540,11 +2643,20 @@ fn search_with_budget(
+@@ -2540,11 +2645,20 @@ fn search_with_budget(
      let mut search_stats = Vec::new();
      let mut matched_lines = 0u64;
      let mut truncated = false;
@@ -1234,7 +1300,7 @@ index 725544c..bda4cfd 100644
          STREAM_FIRST_CHUNK_FILES
      } else {
          SEARCH_CHUNK_FILES
-@@ -2584,6 +2696,7 @@ fn search_with_budget(
+@@ -2584,6 +2698,7 @@ fn search_with_budget(
                  return json_rpc_error(id, -32000, "search abandoned: the client stopped reading");
              }
              remaining.store(reply_budget, Ordering::Release);
@@ -1242,7 +1308,7 @@ index 725544c..bda4cfd 100644
          }
          let (chunk, later) = unsearched.split_at(chunk_files.min(unsearched.len()));
          unsearched = later;
-@@ -2592,39 +2705,64 @@ fn search_with_budget(
+@@ -2592,39 +2707,64 @@ fn search_with_budget(
          let candidate_contents = resolve_chunk(chunk);
          resolve_time += t_resolve.elapsed();
 
@@ -1337,7 +1403,7 @@ index 725544c..bda4cfd 100644
          search_time += t_search.elapsed();
          let per_file = match per_file {
              Ok(per_file) => per_file,
-@@ -2638,6 +2776,7 @@ fn search_with_budget(
+@@ -2638,6 +2778,7 @@ fn search_with_budget(
                  unsearched = &candidate_info[searched..];
                  chunk_files = chunk.len() / 2;
                  remaining.store(reply_budget, Ordering::Release);
@@ -1345,7 +1411,7 @@ index 725544c..bda4cfd 100644
                  continue;
              }
              Err(e) => return json_rpc_error(id, -32603, &format!("{e}")),
-@@ -2657,8 +2796,11 @@ fn search_with_budget(
+@@ -2657,8 +2798,11 @@ fn search_with_budget(
              file_stats.extend(file.stats);
              search_stats.extend(file.search_stats);
          }
@@ -1359,7 +1425,7 @@ index 725544c..bda4cfd 100644
              chunk_files = (chunk_files * 4).min(SEARCH_CHUNK_FILES);
          }
      }
-@@ -2681,7 +2823,6 @@ fn search_with_budget(
+@@ -2681,7 +2825,6 @@ fn search_with_budget(
      );
 
      let mut result = serde_json::json!({
@@ -1367,7 +1433,7 @@ index 725544c..bda4cfd 100644
          // The number of rows in `matches`, which is not a ripgrep-style match
          // count: it spans the whole indexed tree (the client applies any
          // subdirectory argument to the reply) and includes context rows.
-@@ -2697,6 +2838,7 @@ fn search_with_budget(
+@@ -2697,6 +2840,7 @@ fn search_with_budget(
          "match_context": true,
          "report_replacements": true,
      });
@@ -1375,7 +1441,7 @@ index 725544c..bda4cfd 100644
      if truncated {
          // `max_results` ended the search before every candidate was searched.
          result["truncated"] = serde_json::json!(true);
-@@ -2722,7 +2864,7 @@ fn search_with_budget(
+@@ -2722,7 +2866,7 @@ fn search_with_budget(
  fn update_content_cache(
      state: &ServerState,
      expected_generation: u64,
@@ -1384,7 +1450,7 @@ index 725544c..bda4cfd 100644
      disk_results: &[(String, Arc<DecodedFile>)],
  ) {
      let mut cache = state.cache.write().unwrap();
-@@ -3106,12 +3248,15 @@ fn collect_match_rows_bounded(
+@@ -3106,12 +3250,15 @@ fn collect_match_rows_bounded(
  }
 
  fn handle_status(id: Option<serde_json::Value>, state: &ServerState) -> String {
@@ -1400,7 +1466,7 @@ index 725544c..bda4cfd 100644
          "num_files": index.num_files(),
          "num_trigrams": index.num_trigrams(),
          "cache_size": cache.len(),
-@@ -3684,6 +3829,17 @@ fn start_file_watcher_using(
+@@ -3684,6 +3831,17 @@ fn start_file_watcher_using(
                          .paths
                          .retain(|path| !path.starts_with(&callback_state.index_dir));
                      if !event.paths.is_empty() || event.need_rescan() {
@@ -1418,7 +1484,7 @@ index 725544c..bda4cfd 100644
                          enqueue_watcher_event(
                              &tx,
                              &callback_overflow,
-@@ -3699,6 +3855,7 @@ fn start_file_watcher_using(
+@@ -3699,6 +3857,7 @@ fn start_file_watcher_using(
                  // watcher stopped working" from the outside, and silence makes it
                  // impossible to tell apart from a bug in our own filtering.
                  Err(e) => {
@@ -1426,7 +1492,55 @@ index 725544c..bda4cfd 100644
                      eprintln!("[trace] warning: file watcher error: {e}");
                      if native_capacity_error(&e) {
                          request_polling(&callback_state, watch_failure_reason(&e));
-@@ -6551,12 +6708,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6503,7 +6662,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
+     true
+ }
+
+-fn auto_save_loop(state: Arc<ServerState>) {
++// Keep a small hot set in supervised directory servers. A broad search can
++// otherwise pin up to 1 GiB of decoded source until the process exits.
++fn trim_idle_cache(state: &ServerState, slots: &ConnectionSlots) {
++    const QUIET: Duration = Duration::from_secs(30);
++    const KEEP_BYTES: u64 = 8 * 1024 * 1024;
++    const KEEP_FILES: usize = 1024;
++    const BATCH: usize = 256;
++
++    if !crate::ash::parent_watched() {
++        return;
++    }
++    let mut retired = Vec::new();
++    while state.quiet_for() >= QUIET && slots.active.try_lock().is_ok_and(|active| *active == 0) {
++        let Ok(mut cache) = state.cache.try_write() else {
++            break;
++        };
++        while retired.len() < BATCH && (cache.byte_len() > KEEP_BYTES || cache.len() > KEEP_FILES) {
++            let Some(entry) = cache.evict_oldest() else {
++                break;
++            };
++            retired.push(entry);
++        }
++        drop(cache);
++        if retired.len() < BATCH {
++            break;
++        }
++        // Release buffers outside the lock and yield to newly arriving clients.
++        retired.clear();
++    }
++}
++
++fn auto_save_loop(state: Arc<ServerState>, slots: Arc<ConnectionSlots>) {
+     let mut last_save = Instant::now();
+
+     loop {
+@@ -6522,6 +6712,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
+             continue;
+         }
+
++        trim_idle_cache(&state, &slots);
+         let dirty = {
+             let index = state.index.read().unwrap();
+             index.live.dirty_count()
+@@ -6551,12 +6742,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
  }
 
  fn json_rpc_result(id: Option<serde_json::Value>, result: serde_json::Value) -> String {
@@ -1442,7 +1556,7 @@ index 725544c..bda4cfd 100644
  }
 
  fn json_rpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> String {
-@@ -10180,6 +10334,13 @@ mod tests {
+@@ -10180,6 +10368,13 @@ mod tests {
      fn test_server_state_from_index(root: &Path, index_dir: &Path) -> Arc<ServerState> {
          let hybrid = HybridIndex::open(index_dir, root).expect("open index");
          Arc::new(ServerState {
@@ -1456,7 +1570,7 @@ index 725544c..bda4cfd 100644
              index: RwLock::new(hybrid),
              visibility: RwLock::new(Default::default()),
              hidden_complete: std::sync::atomic::AtomicBool::new(true),
-@@ -10334,6 +10495,67 @@ mod tests {
+@@ -10334,6 +10529,67 @@ mod tests {
          assert_eq!(row_files(&tight), expected);
      }
 
@@ -1525,7 +1639,7 @@ index 725544c..bda4cfd 100644
      /// ends with an error, after parts with every file ahead of it.
      #[test]
 diff --git a/tgrep-cli/src/serve/shared/managed.rs b/tgrep-cli/src/serve/shared/managed.rs
-index b048044..bd57bf8 100644
+index b048044..8b9d824 100644
 --- a/tgrep-cli/src/serve/shared/managed.rs
 +++ b/tgrep-cli/src/serve/shared/managed.rs
 @@ -111,7 +111,8 @@ fn hello(namespace: &Namespace) -> Result<Value> {
@@ -1563,7 +1677,7 @@ index b048044..bd57bf8 100644
          let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
              #[cfg(feature = "managed-test-hooks")]
              if suppress.load(Ordering::Acquire) {
-@@ -1368,13 +1373,21 @@ fn sync_monitor(
+@@ -1368,13 +1373,37 @@ fn sync_monitor(
              let Some(slot) = weak.upgrade() else {
                  return;
              };
@@ -1575,6 +1689,22 @@ index b048044..bd57bf8 100644
 +                        && !matches!(event.kind, EventKind::Any | EventKind::Other) =>
 +                {
 +                    for path in &event.paths {
++                        // Repacking the object store and writing daemon files
++                        // do not change checkout membership. Keep Git config,
++                        // info/exclude, index and ambiguous events observable.
++                        if path.starts_with(&storage)
++                            || metadata.iter().any(|directory| {
++                                path.strip_prefix(directory).is_ok_and(|relative| {
++                                    relative.starts_with("objects")
++                                        || relative.starts_with("logs")
++                                        || [MARKER, AUTH_MARKER, VIEW_MARKER, super::protocol::VIEW_MARKER]
++                                            .iter()
++                                            .any(|name| relative == Path::new(name))
++                                })
++                            })
++                        {
++                            continue;
++                        }
 +                        filenames.invalidate_path(path);
 +                    }
 +                }
@@ -1591,7 +1721,7 @@ index b048044..bd57bf8 100644
              );
              if let Err(error) = result {
                  eprintln!("managed watcher invalidation {}: {error}", slot.id());
-@@ -1493,6 +1506,52 @@ impl State {
+@@ -1493,6 +1522,52 @@ impl State {
          Ok(status)
      }
 
@@ -1644,7 +1774,7 @@ index b048044..bd57bf8 100644
      fn legacy_registration(&self) -> super::protocol::Registration {
          super::protocol::Registration {
              protocol: 1,
-@@ -1676,7 +1735,7 @@ impl State {
+@@ -1676,7 +1751,7 @@ impl State {
                      namespace: request.namespace.clone(), instance: request.instance.clone(),
                      repository: request.repository.clone(), id: request.id.clone(), method: request.method.clone(),
                      params: json!({"root":input.root,"view":input.view,"expected_version":record.version,"query":input.query}),
@@ -1653,7 +1783,7 @@ index b048044..bd57bf8 100644
              }
              _ => Err(Error::invalid("unknown legacy management method").into()),
          }
-@@ -1985,7 +2044,7 @@ impl State {
+@@ -1985,7 +2060,7 @@ impl State {
                      .and_then(|pin| pin.incarnation.as_ref());
                  Ok(
                      json!({"root":input.root,"view":view.id,"generation":intent.key,"version":view.version,
@@ -1662,7 +1792,7 @@ index b048044..bd57bf8 100644
                  )
              }
              "stop-if-idle" => {
-@@ -2046,16 +2105,49 @@ impl State {
+@@ -2046,16 +2121,49 @@ impl State {
                      )
                      .into());
                  }
@@ -1718,7 +1848,7 @@ index b048044..bd57bf8 100644
                      self.views
                          .drain_released()
                          .map_err(|error| error.committed(managed::CommitState::Committed))?;
-@@ -2081,7 +2173,11 @@ impl State {
+@@ -2081,7 +2189,11 @@ impl State {
          }
      }
 
@@ -1731,7 +1861,7 @@ index b048044..bd57bf8 100644
          #[derive(Deserialize)]
          #[serde(deny_unknown_fields)]
          struct Query {
-@@ -2100,14 +2196,88 @@ impl State {
+@@ -2100,14 +2212,88 @@ impl State {
              )
              .into());
          }
@@ -1822,7 +1952,7 @@ index b048044..bd57bf8 100644
                  "root":slot.root(),"view":slot.id(),"generation":pin.key,"version":status.authoritative.version,
                  "ready":status.ready,"serving":status.serving,"epoch":status.input_epoch,"backend":"shared-v2","status":status,
                  "watch_mode":watch["watch_mode"],
-@@ -2527,6 +2697,9 @@ impl State {
+@@ -2527,6 +2713,9 @@ impl State {
  fn failure(error: anyhow::Error) -> Value {
      let failure = match error.downcast::<Error>() {
          Ok(error) => error,
@@ -1832,7 +1962,7 @@ index b048044..bd57bf8 100644
          Err(error) => match error.downcast::<std::io::Error>() {
              Ok(error) => Error::io(error),
              Err(error) => match error.downcast::<tgrep_core::Error>() {
-@@ -2547,9 +2720,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
+@@ -2547,9 +2736,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
              data["repository"] = json!(state.registration.repository);
              json!({"jsonrpc":"2.0","id":id,"result":data})
          }
@@ -1849,7 +1979,7 @@ index b048044..bd57bf8 100644
          Err(error) => json!({"jsonrpc":"2.0","id":id,"error":failure(error)}),
      };
      let result = (|| -> Result<()> {
-@@ -2679,6 +2856,13 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2679,6 +2872,13 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          };
          let sentinel_identity = managed::publish_private_control_file(&sentinel, &sentinel_value)?;
          let monitor = Arc::new(Mutex::new(Monitor {
@@ -1863,7 +1993,7 @@ index b048044..bd57bf8 100644
              watcher: None,
              watched: HashSet::new(),
              fallback: None,
-@@ -2754,6 +2938,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2754,6 +2954,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          jobs: JobQueue::new(policy.work.queue_items as usize),
          queued: Mutex::new(HashMap::new()),
          admission: Mutex::new(true),
@@ -1871,7 +2001,7 @@ index b048044..bd57bf8 100644
          requests: AtomicU64::new(0),
          queries: AtomicU64::new(0),
          background_batches: AtomicU64::new(0),
-@@ -2861,7 +3046,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2861,7 +3062,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                              let result = if request.protocol == 1 {
                                  query_state.legacy(&request)
                              } else {
@@ -1884,7 +2014,7 @@ index b048044..bd57bf8 100644
                              };
                              respond(stream, Some(&request), &query_state, result);
                          }
-@@ -2954,7 +3143,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2954,7 +3159,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                          }
                      };
                      if request.protocol == 1
@@ -1901,7 +2031,7 @@ index b048044..bd57bf8 100644
                      {
                          let sender = if request.protocol == 1
                              && matches!(request.method.as_str(), "attach" | "detach" | "refresh")
-@@ -3005,6 +3202,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3005,6 +3218,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
              let mut pacer = IdlePacer::default();
              while !scheduler.stopping.load(Ordering::Acquire) {
                  thread::sleep(SCHEDULER_TICK);
@@ -1918,7 +2048,7 @@ index b048044..bd57bf8 100644
                  let signature = (|| -> Result<(u64, u64, usize, usize)> {
                      let slots = scheduler.views.slots()?;
                      let epochs = slots.iter().fold(0_u64, |sum, slot| sum.wrapping_add(slot.input_epoch()));
-@@ -3041,6 +3248,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3041,6 +3264,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                      // Each phase fails independently: unproductive or failing
                      // maintenance must never stop view reconciliation.
                      let mut failures = PhaseFailures::default();
@@ -1926,7 +2056,7 @@ index b048044..bd57bf8 100644
                      if recovery_schedule.due(now, retry) {
                          match scheduler.namespace.recover_pass(recovery.clone()) {
                              Ok(progress) => {
-@@ -3309,6 +3517,20 @@ mod watch_tests {
+@@ -3309,6 +3533,20 @@ mod watch_tests {
      use super::*;
      use std::fs;
 
@@ -3206,11 +3336,103 @@ index da53cdd..367f110 100644
      for (key, value) in metadata.as_object().expect("metadata object") {
          result[key] = value.clone();
      }
+diff --git a/tgrep-core/src/generations/git.rs b/tgrep-core/src/generations/git.rs
+index d449259..f454342 100644
+--- a/tgrep-core/src/generations/git.rs
++++ b/tgrep-core/src/generations/git.rs
+@@ -83,12 +83,46 @@ pub(super) fn worktree_root(root: &Path) -> Result<PathBuf> {
+     discover_directory(root, "--show-toplevel", None)
+ }
+
++/// Read linked-worktree paths and object format in one bounded invocation.
++/// Fall back to separate path reads when a native path contains a newline.
++pub(super) fn repository_info(
++    root: &Path,
++    control: Option<&Control>,
++) -> Result<Option<(PathBuf, PathBuf, usize)>> {
++    let bytes = controlled_output(
++        command().current_dir(root).args([
++            "rev-parse",
++            "--path-format=absolute",
++            "--git-common-dir",
++            "--absolute-git-dir",
++            "--show-object-format",
++        ]),
++        "discover repository",
++        control,
++        2 * 128 * 1024 + 128,
++    )?;
++    let mut lines = bytes.split_inclusive(|&byte| byte == b'\n');
++    let (Some(common), Some(git), Some(format), None) =
++        (lines.next(), lines.next(), lines.next(), lines.next())
++    else {
++        return Ok(None);
++    };
++    if common.len() > 128 * 1024 || git.len() > 128 * 1024 {
++        return Ok(None);
++    }
++    Ok(Some((
++        decode_directory(common.to_vec())?,
++        decode_directory(git.to_vec())?,
++        decode_object_format(format)?,
++    )))
++}
++
+ pub(super) fn discover_directory(
+     root: &Path,
+     option: &str,
+     control: Option<&Control>,
+ ) -> Result<PathBuf> {
+-    let mut bytes = controlled_output(
++    let bytes = controlled_output(
+         command()
+             .current_dir(root)
+             .args(["rev-parse", "--path-format=absolute", option]),
+@@ -96,6 +130,10 @@ pub(super) fn discover_directory(
+         control,
+         128 * 1024,
+     )?;
++    decode_directory(bytes)
++}
++
++fn decode_directory(mut bytes: Vec<u8>) -> Result<PathBuf> {
+     if bytes.pop() != Some(b'\n') {
+         return Err(GenerationError::Unsupported("unterminated Git path".into()));
+     }
+@@ -160,7 +198,11 @@ pub(super) fn object_format_controlled(
+         control,
+         128,
+     )?;
+-    match bytes.as_slice() {
++    decode_object_format(&bytes)
++}
++
++fn decode_object_format(bytes: &[u8]) -> Result<usize> {
++    match bytes {
+         b"sha1\n" => Ok(40),
+         b"sha256\n" => Ok(64),
+         _ => Err(GenerationError::Unsupported(
 diff --git a/tgrep-core/src/generations/mod.rs b/tgrep-core/src/generations/mod.rs
-index c3e917a..1f8d6ad 100644
+index c3e917a..b468189 100644
 --- a/tgrep-core/src/generations/mod.rs
 +++ b/tgrep-core/src/generations/mod.rs
-@@ -763,6 +763,25 @@ impl GenerationManager {
+@@ -130,6 +130,15 @@ impl Repository {
+         control: Option<&crate::managed::process::Control>,
+     ) -> Result<Self> {
+         let root = fs::canonicalize(root)?;
++        if let Some((common_dir, git_dir, oid_length)) = git::repository_info(&root, control)? {
++            let identity = Self::identity_of(&common_dir)?;
++            return Ok(Self {
++                common_dir,
++                git_dir,
++                identity,
++                oid_length,
++            });
++        }
+         let common_dir = git::discover_directory(&root, "--git-common-dir", control)?;
+         let git_dir = git::discover_directory(&root, "--absolute-git-dir", control)?;
+         let identity = Self::identity_of(&common_dir)?;
+@@ -763,6 +772,25 @@ impl GenerationManager {
          })
      }
 
@@ -3330,6 +3552,67 @@ index c40f8a5..8730aad 100644
  pub struct ViewQuery {
      slot: Arc<ViewSlot>,
      published: Arc<PublishedView>,
+diff --git a/tgrep-core/src/output.rs b/tgrep-core/src/output.rs
+index 290a62c..9e1209e 100644
+--- a/tgrep-core/src/output.rs
++++ b/tgrep-core/src/output.rs
+@@ -103,19 +103,10 @@ impl Output {
+         name: &str,
+         value: &impl serde::Serialize,
+     ) -> Result<[u8; 32]> {
+-        let mut file = BufWriter::new(self.create(name)?);
+-        let mut hasher = blake3::Hasher::new();
+-        {
+-            let mut writer = HashingWriter {
+-                writer: &mut file,
+-                hasher: &mut hasher,
+-                permit: self.control(),
+-            };
+-            serde_json::to_writer(&mut writer, value)?;
+-        }
+-        file.flush()?;
+-        file.get_ref().sync()?;
+-        Ok(*hasher.finalize().as_bytes())
++        let mut file = self.create(name)?;
++        let checksum = hash_json(value, self.control(), &mut file)?;
++        file.sync()?;
++        Ok(checksum)
+     }
+     pub(crate) fn open_base(&self) -> Result<crate::shared::SharedBase> {
+         let Some(permit) = self.control() else {
+@@ -211,15 +202,26 @@ impl<W: Write> Write for HashingWriter<'_, W> {
+ pub(crate) fn checksum(
+     value: &impl serde::Serialize,
+     permit: Option<&Arc<WorkPermit>>,
++) -> Result<[u8; 32]> {
++    hash_json(value, permit, &mut std::io::sink())
++}
++
++// Buffer before the hash and work checks. The serializer writes even individual
++// punctuation bytes separately. Only successfully written bytes enter the hash.
++fn hash_json(
++    value: &impl serde::Serialize,
++    permit: Option<&Arc<WorkPermit>>,
++    writer: &mut impl Write,
+ ) -> Result<[u8; 32]> {
+     let mut hasher = blake3::Hasher::new();
+-    serde_json::to_writer(
+-        HashingWriter {
+-            writer: &mut std::io::sink(),
++    {
++        let mut buffered = BufWriter::new(HashingWriter {
++            writer,
+             hasher: &mut hasher,
+             permit,
+-        },
+-        value,
+-    )?;
++        });
++        serde_json::to_writer(&mut buffered, value)?;
++        buffered.flush()?;
++    }
+     Ok(*hasher.finalize().as_bytes())
+ }
 diff --git a/tgrep-core/src/visibility.rs b/tgrep-core/src/visibility.rs
 index 52a8d4f..3d8bd33 100644
 --- a/tgrep-core/src/visibility.rs
@@ -3353,7 +3636,7 @@ index 52a8d4f..3d8bd33 100644
          self.hidden.is_empty()
      }
 diff --git a/tgrep-core/src/walker.rs b/tgrep-core/src/walker.rs
-index 40fc927..8823ae0 100644
+index 40fc927..82b6ddd 100644
 --- a/tgrep-core/src/walker.rs
 +++ b/tgrep-core/src/walker.rs
 @@ -733,7 +733,7 @@ pub(crate) fn walk_file_metadata_with_rules(
@@ -3361,11 +3644,11 @@ index 40fc927..8823ae0 100644
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
  ) -> (MetaWalkResult, WalkRules) {
 -    let (walk, _, matcher) = walk_metadata_inner(root, opts, ignorecase, None, None)
-+    let (walk, _, matcher) = walk_metadata_inner(root, opts, ignorecase, None, None, None, &|| false)
++    let (walk, _, matcher) = walk_metadata_inner(root, opts, ignorecase, None, None, None, WalkPurpose::Metadata)
          .expect("an uncontrolled metadata walk has no work-budget failure");
      (
          walk,
-@@ -744,6 +744,40 @@ pub(crate) fn walk_file_metadata_with_rules(
+@@ -744,6 +744,61 @@ pub(crate) fn walk_file_metadata_with_rules(
      )
  }
 
@@ -3376,19 +3659,41 @@ index 40fc927..8823ae0 100644
 +    scope: &Path,
 +) -> MetaWalkResult {
 +    let ignorecase = git_ignorecase_filter(root, opts.no_ignore, false, false, false);
-+    walk_file_metadata_scoped_with_ignorecase(root, opts, ignorecase, Some(scope), &|| false)
++    walk_file_metadata_scoped_with_ignorecase(root, opts, ignorecase, Some(scope))
 +}
 +
-+/// Stop metadata discovery cooperatively without publishing its incomplete result.
-+/// The caller checks cancellation again before using the returned metadata.
-+pub fn walk_file_metadata_interruptible(
++/// File membership has no size or extension filter and needs no content evidence.
++pub struct FileNames {
++    pub listed_files: Vec<String>,
++    pub gitignore_files: Vec<PathBuf>,
++    pub ignore_files: Vec<PathBuf>,
++    pub skipped_error: usize,
++}
++
++#[derive(Clone, Copy)]
++enum WalkPurpose<'a> {
++    Metadata,
++    Names(&'a (dyn Fn() -> bool + Sync)),
++}
++
++/// The caller checks cancellation again before publishing the discovered names.
++pub fn walk_file_names(
 +    root: &Path,
 +    opts: &MetaWalkOptions,
 +    scope: Option<&Path>,
 +    should_stop: &(dyn Fn() -> bool + Sync),
-+) -> MetaWalkResult {
++) -> FileNames {
 +    let ignorecase = git_ignorecase_filter(root, opts.no_ignore, false, false, false);
-+    walk_file_metadata_scoped_with_ignorecase(root, opts, ignorecase, scope, should_stop)
++    let (walk, _, _) = walk_metadata_inner(
++        root, opts, ignorecase, None, None, scope, WalkPurpose::Names(should_stop),
++    )
++    .expect("an uncontrolled filename walk has no work-budget failure");
++    FileNames {
++        listed_files: walk.listed_files,
++        gitignore_files: walk.gitignore_files,
++        ignore_files: walk.ignore_files,
++        skipped_error: walk.skipped_error,
++    }
 +}
 +
 +pub(crate) fn walk_file_metadata_scoped_with_ignorecase(
@@ -3396,9 +3701,8 @@ index 40fc927..8823ae0 100644
 +    opts: &MetaWalkOptions,
 +    ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
 +    scope: Option<&Path>,
-+    should_stop: &(dyn Fn() -> bool + Sync),
 +) -> MetaWalkResult {
-+    walk_metadata_inner(root, opts, ignorecase, None, None, scope, should_stop)
++    walk_metadata_inner(root, opts, ignorecase, None, None, scope, WalkPurpose::Metadata)
 +        .expect("an uncontrolled metadata walk has no work-budget failure")
 +        .0
 +}
@@ -3406,25 +3710,25 @@ index 40fc927..8823ae0 100644
  pub(crate) fn walk_file_metadata_controlled(
      root: &Path,
      opts: &MetaWalkOptions,
-@@ -766,7 +800,7 @@ pub(crate) fn walk_file_metadata_controlled(
+@@ -766,7 +821,7 @@ pub(crate) fn walk_file_metadata_controlled(
              .map(std::sync::Arc::new)
          };
          let (walk, charge, matcher) =
 -            walk_metadata_inner(root, opts, ignorecase, Some(permit), Some(control))?;
-+            walk_metadata_inner(root, opts, ignorecase, Some(permit), Some(control), None, &|| false)?;
++            walk_metadata_inner(root, opts, ignorecase, Some(permit), Some(control), None, WalkPurpose::Metadata)?;
          Ok((
              walk,
              charge.expect("controlled walk owns its memory charge"),
-@@ -791,6 +825,8 @@ fn walk_metadata_inner(
+@@ -791,6 +846,8 @@ fn walk_metadata_inner(
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
      permit: Option<&std::sync::Arc<crate::managed::WorkPermit>>,
      read_control: Option<std::sync::Arc<dyn ignore::gitignore::FileReadControl>>,
 +    scope: Option<&Path>,
-+    should_stop: &(dyn Fn() -> bool + Sync),
++    purpose: WalkPurpose<'_>,
  ) -> crate::managed::Result<(
      MetaWalkResult,
      Option<crate::managed::work::MemoryCharge>,
-@@ -824,6 +860,7 @@ fn walk_metadata_inner(
+@@ -824,6 +881,7 @@ fn walk_metadata_inner(
      let match_root = root.to_path_buf();
      let root = root.to_path_buf();
      let exclude_paths = opts.exclude_paths.clone();
@@ -3432,7 +3736,7 @@ index 40fc927..8823ae0 100644
 
      let parallelism = permit
          .map(|permit| permit.parallelism(walker_thread_count()))
-@@ -848,6 +885,11 @@ fn walk_metadata_inner(
+@@ -848,6 +906,11 @@ fn walk_metadata_inner(
                  permit.cancel();
                  return false;
              }
@@ -3444,18 +3748,33 @@ index 40fc927..8823ae0 100644
              if exclude_paths
                  .iter()
                  .any(|path| entry.path().starts_with(path))
-@@ -911,6 +953,10 @@ fn walk_metadata_inner(
+@@ -901,6 +964,7 @@ fn walk_metadata_inner(
+         let skipped_error = &skipped_error;
+         let failure = &failure;
+         let memory = &memory;
++        let mut until_check = 0;
+         Box::new(move |entry| {
+             if let Some(permit) = permit
+                 && let Err(error) = permit.check()
+@@ -911,6 +975,17 @@ fn walk_metadata_inner(
                      .get_or_insert(error);
                  return ignore::WalkState::Quit;
              }
-+            if should_stop() {
-+                return ignore::WalkState::Quit;
++            if let WalkPurpose::Names(should_stop) = purpose {
++                // The callback probes the client socket. Bound the gap per worker.
++                if until_check == 0 {
++                    if should_stop() {
++                        return ignore::WalkState::Quit;
++                    }
++                    until_check = 128;
++                }
++                until_check -= 1;
 +            }
 +
              let entry = match entry {
                  Ok(e) => e,
                  Err(_) => {
-@@ -924,7 +970,7 @@ fn walk_metadata_inner(
+@@ -924,7 +999,7 @@ fn walk_metadata_inner(
              }
 
              let is_dir = entry.file_type().is_some_and(|ft| ft.is_dir());
@@ -3464,8 +3783,37 @@ index 40fc927..8823ae0 100644
                  return ignore::WalkState::Skip;
              }
              if !is_dir && !entry.file_type().is_some_and(|ft| ft.is_file()) {
+@@ -954,7 +1029,12 @@ fn walk_metadata_inner(
+             };
+
+             if is_dir {
+-                record_visibility(visibility, &root, &entry);
++                if matches!(purpose, WalkPurpose::Metadata) {
++                    record_visibility(visibility, &root, &entry);
++                }
++                if entry.no_dot_entries() {
++                    return ignore::WalkState::Continue;
++                }
+                 // Probing each descended directory finds ignore files the walk
+                 // itself filters out; see `gitignore::ignore_files_in`.
+                 let (gitignore, dot_ignore) = if controlled_inputs {
+@@ -974,9 +1054,13 @@ fn walk_metadata_inner(
+                 return ignore::WalkState::Continue;
+             }
+
++            let rel_path = relative.replace('\\', "/");
++            if matches!(purpose, WalkPurpose::Names(_)) {
++                listed_files.lock().unwrap().push(rel_path);
++                return ignore::WalkState::Continue;
++            }
+             let path = entry.path();
+             record_visibility(visibility, &root, &entry);
+-            let rel_path = relative.replace('\\', "/");
+
+             if is_binary_extension(path) {
+                 // Managed reconciliation plans verification batches by size.
 diff --git a/tgrep-core/src/worktrees.rs b/tgrep-core/src/worktrees.rs
-index 331dd39..f95bdd5 100644
+index 331dd39..bef6d5c 100644
 --- a/tgrep-core/src/worktrees.rs
 +++ b/tgrep-core/src/worktrees.rs
 @@ -19,6 +19,7 @@ use std::time::Instant;
@@ -3867,7 +4215,7 @@ index 331dd39..f95bdd5 100644
                      && !hinted
                      && version.is_trusted()
                      && previous.is_some_and(|entry| entry.version.as_ref() == Some(&version))
-@@ -2170,6 +2301,239 @@ impl WorktreeView {
+@@ -2170,6 +2301,238 @@ impl WorktreeView {
          Ok(chunk)
      }
 
@@ -4038,7 +4386,6 @@ index 331dd39..f95bdd5 100644
 +                        options,
 +                        admission.ignorecase.clone(),
 +                        Some(&self.root.join(&effective)),
-+                        &|| false,
 +                    );
 +                    if walk.skipped_error != 0 {
 +                        return Err(WorktreeError::IncompleteWalk(walk.skipped_error));
@@ -4107,7 +4454,7 @@ index 331dd39..f95bdd5 100644
      /// Hold the readiness, overlay, visibility and membership guards together.
      /// Owned paths and read-only file handles may escape; live IDs never do.
      /// Do not reenter this view (including invalidation) from the closure.
-@@ -2879,6 +3243,7 @@ struct Prepared {
+@@ -2879,6 +3242,7 @@ struct Prepared {
      visibility: PathVisibility,
      whitelisted_hidden: BTreeSet<String>,
      excluded: BTreeMap<String, ExcludedFile>,
@@ -4115,7 +4462,7 @@ index 331dd39..f95bdd5 100644
      upserts: BTreeMap<String, PreparedUpsert>,
      stats: ReconcileStats,
  }
-@@ -3233,6 +3598,28 @@ fn validate_checkpoint_directory(
+@@ -3233,6 +3597,28 @@ fn validate_checkpoint_directory(
      Ok(())
  }
 
@@ -4144,3 +4491,168 @@ index 331dd39..f95bdd5 100644
  fn is_hinted(path: &str, hints: &BTreeSet<String>, lookups: &mut u64) -> bool {
      if hints.is_empty() {
          return false;
+diff --git a/vendor/ignore/src/dir.rs b/vendor/ignore/src/dir.rs
+index 4ccebf3..5a44a41 100644
+--- a/vendor/ignore/src/dir.rs
++++ b/vendor/ignore/src/dir.rs
+@@ -226,7 +226,7 @@ impl Ignore {
+                     continue;
+                 }
+             }
+-            let (mut igtmp, err) = ig.add_child_path(parent);
++            let (mut igtmp, err) = ig.add_child_path(parent, false);
+             errs.maybe_push(err);
+             igtmp.is_absolute_parent = true;
+             igtmp.absolute_base = Some(absolute_base.clone());
+@@ -258,13 +258,26 @@ impl Ignore {
+         &self,
+         dir: P,
+     ) -> (Ignore, Option<Error>) {
+-        let (ig, err) = self.add_child_path(dir.as_ref());
++        self.add_listed_child(dir.as_ref(), false)
++    }
++
++    pub(crate) fn add_listed_child(
++        &self,
++        dir: &Path,
++        no_dot_entries: bool,
++    ) -> (Ignore, Option<Error>) {
++        let (ig, err) = self.add_child_path(dir, no_dot_entries);
+         (Ignore(Arc::new(ig)), err)
+     }
+
+     /// Like add_child, but takes a full path and returns an IgnoreInner.
+-    fn add_child_path(&self, dir: &Path) -> (IgnoreInner, Option<Error>) {
+-        let check_vcs_dir = self.0.opts.require_git
++    fn add_child_path(
++        &self,
++        dir: &Path,
++        no_dot_entries: bool,
++    ) -> (IgnoreInner, Option<Error>) {
++        let check_vcs_dir = !no_dot_entries
++            && self.0.opts.require_git
+             && (self.0.opts.git_ignore || self.0.opts.git_exclude);
+         let git_type = if check_vcs_dir {
+             dir.join(".git").metadata().ok().map(|md| md.file_type())
+@@ -288,7 +301,7 @@ impl Ignore {
+             errs.maybe_push(err);
+             m
+         };
+-        let ig_matcher = if !self.0.opts.ignore {
++        let ig_matcher = if no_dot_entries || !self.0.opts.ignore {
+             Gitignore::empty()
+         } else {
+             let (m, err) = create_gitignore(
+@@ -301,7 +314,7 @@ impl Ignore {
+             errs.maybe_push(err);
+             m
+         };
+-        let gi_matcher = if !self.0.opts.git_ignore {
++        let gi_matcher = if no_dot_entries || !self.0.opts.git_ignore {
+             Gitignore::empty()
+         } else {
+             let (m, err) = create_gitignore(
+@@ -315,7 +328,7 @@ impl Ignore {
+             m
+         };
+
+-        let gi_exclude_matcher = if !self.0.opts.git_exclude {
++        let gi_exclude_matcher = if no_dot_entries || !self.0.opts.git_exclude {
+             Gitignore::empty()
+         } else {
+             match resolve_git_commondir(
+diff --git a/vendor/ignore/src/walk.rs b/vendor/ignore/src/walk.rs
+index d53efb9..3ec22b2 100644
+--- a/vendor/ignore/src/walk.rs
++++ b/vendor/ignore/src/walk.rs
+@@ -27,13 +27,19 @@ use crate::{
+ /// The error typically refers to a problem parsing ignore files in a
+ /// particular directory.
+ #[derive(Clone, Debug)]
+ pub struct DirEntry {
++    no_dot_entries: bool,
+     dent: DirEntryInner,
+     err: Option<Error>,
+ }
+
+ impl DirEntry {
++    /// A complete, unfiltered directory listing ruled out local dotfiles.
++    pub fn no_dot_entries(&self) -> bool {
++        self.no_dot_entries
++    }
++
+     /// The full path that this entry represents.
+     pub fn path(&self) -> &Path {
+         self.dent.path()
+     }
+@@ -103,17 +109,17 @@ impl DirEntry {
+         self.dent.is_dir()
+     }
+
+     fn new_stdin() -> DirEntry {
+-        DirEntry { dent: DirEntryInner::Stdin, err: None }
++        DirEntry { no_dot_entries: false, dent: DirEntryInner::Stdin, err: None }
+     }
+
+     fn new_walkdir(dent: walkdir::DirEntry, err: Option<Error>) -> DirEntry {
+-        DirEntry { dent: DirEntryInner::Walkdir(dent), err }
++        DirEntry { no_dot_entries: false, dent: DirEntryInner::Walkdir(dent), err }
+     }
+
+     fn new_raw(dent: DirEntryRaw, err: Option<Error>) -> DirEntry {
+-        DirEntry { dent: DirEntryInner::Raw(dent), err }
++        DirEntry { no_dot_entries: false, dent: DirEntryInner::Raw(dent), err }
+     }
+ }
+
+ /// DirEntryInner is the implementation of DirEntry.
+@@ -1506,22 +1512,45 @@ impl Work {
+     /// If there was a problem with reading the directory contents, then
+     /// an error is returned. If there was a problem reading the ignore
+     /// rules for this directory, then the error is attached to this
+     /// work item's directory entry.
+-    fn read_dir(&mut self) -> Result<fs::ReadDir, Error> {
+-        let readdir = match fs::read_dir(self.dent.path()) {
++    fn read_dir(
++        &mut self,
++    ) -> Result<impl Iterator<Item = io::Result<fs::DirEntry>> + use<>, Error> {
++        let mut readdir = match fs::read_dir(self.dent.path()) {
+             Ok(readdir) => readdir,
+             Err(err) => {
+                 let err = Error::from(err)
+                     .with_path(self.dent.path())
+                     .with_depth(self.dent.depth());
+                 return Err(err);
+             }
+         };
+-        let (ig, err) = self.ignore.add_child(self.dent.path());
++        // Small directories dominate deep checkouts. Reuse the enumeration
++        // before filtering, without buffering wide directories. Any dot entry
++        // (including case aliases), error or incomplete listing needs normal
++        // ignore discovery. Replay all entries in their original order.
++        let mut prefix = Vec::new();
++        for _ in 0..16 {
++            let Some(entry) = readdir.next() else {
++                self.dent.no_dot_entries = true;
++                break;
++            };
++            let plain = entry.as_ref().is_ok_and(|entry| {
++                !entry.file_name().as_encoded_bytes().starts_with(b".")
++            });
++            prefix.push(entry);
++            if !plain {
++                break;
++            }
++        }
++        let (ig, err) = self.ignore.add_listed_child(
++            self.dent.path(),
++            self.dent.no_dot_entries,
++        );
+         self.ignore = ig;
+         self.dent.err = err;
+-        Ok(readdir)
++        Ok(prefix.into_iter().chain(readdir))
+     }
+ }
+
+ /// A work-stealing stack.

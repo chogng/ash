@@ -2484,3 +2484,116 @@ fn filename_root_is_admitted_even_when_its_name_is_an_excluded_directory() {
     assert_eq!(indexed.matches.len(), 1);
     assert_eq!(indexed.matches[0].path, Path::new("source.rs"));
 }
+
+#[test]
+#[ignore = "waits for the real directory server maintenance interval"]
+fn idle_directory_cache_releases_decoded_files_and_refills_on_reuse() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let text = format!("idle_marker\n{}", "padding\n".repeat(1536));
+    for i in 0..1500 {
+        fs::write(root.path().join(format!("source_{i:04}.rs")), &text).unwrap();
+    }
+    let session = Session::open(
+        Executable::resolve(&InstallContext::current()).unwrap(),
+        root.path(),
+        index.path(),
+        &token,
+    )
+    .unwrap();
+    let run = || {
+        session
+            .search(
+                &Query {
+                    pattern: "idle_marker",
+                    scope: Path::new(""),
+                    case_insensitive: false,
+                    include: &[],
+                    max_results: 2000,
+                    current: false,
+                    exclude: &[],
+                },
+                &token,
+            )
+            .unwrap()
+    };
+    let cache = || {
+        let status = session
+            .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
+            .unwrap();
+        (
+            status["cache_size"].as_u64().unwrap(),
+            status["cache_bytes"].as_u64().unwrap(),
+        )
+    };
+    let first = run();
+    assert!(first.indexed && !first.limit_hit);
+    assert_eq!(first.matches.len(), 1500);
+    let warm = cache();
+    assert_eq!(warm.0, 1500);
+    assert!(warm.1 > 8 * 1024 * 1024);
+
+    let deadline = Instant::now() + Duration::from_secs(130);
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let (files, bytes) = cache();
+        if files <= 1024 && bytes <= 8 * 1024 * 1024 {
+            assert!(files > 0 && bytes > 0);
+            eprintln!("warm={warm:?} idle=({files}, {bytes})");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "idle cache retained {files} files, {bytes} bytes"
+        );
+    }
+    let again = run();
+    assert!(again.indexed && !again.limit_hit);
+    assert_eq!(again.matches, first.matches);
+    assert_eq!(cache(), warm);
+}
+
+#[test]
+#[ignore = "manual managed Git startup and filename query measurement"]
+fn managed_cold_benchmark() {
+    let (root, index) = benchmark_repository();
+    let token = CancellationSource::new().token();
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    let start = Instant::now();
+    let session = Session::open(executable, root.path(), index.path(), &token).unwrap();
+    let Registration::Managed(managed) = &session.registration else {
+        panic!("expected managed repository");
+    };
+    let attach = start.elapsed();
+    let files = session.file_fuzzy("main", 100, &token).unwrap();
+    let first = start.elapsed();
+    assert_eq!(files.scanned_file_count, 10_000);
+    assert_eq!(files.total_match_count, 10_000);
+    assert_eq!(files.matches.len(), 100);
+    eprintln!(
+        "attach_ms={} first_ms={}",
+        attach.as_millis(),
+        first.as_millis()
+    );
+    let result = search(&session, "operation_9999");
+    let ready = start.elapsed();
+    assert!(result.indexed);
+    assert_eq!(result.matches.len(), 64);
+    eprintln!("ready_ms={}", ready.as_millis());
+    for _ in 0..5 {
+        let now = Instant::now();
+        managed.lookup(&token, now + TIMEOUT).unwrap();
+        let lookup = now.elapsed();
+        let now = Instant::now();
+        let again = session.file_fuzzy("main", 100, &token).unwrap();
+        let reuse = now.elapsed();
+        assert_eq!(again.scanned_file_count, files.scanned_file_count);
+        assert_eq!(again.matches.len(), files.matches.len());
+        eprintln!(
+            "lookup_us={} reuse_us={}",
+            lookup.as_micros(),
+            reuse.as_micros()
+        );
+    }
+}
