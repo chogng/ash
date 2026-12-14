@@ -91,11 +91,11 @@
 	padding-inline: var(--ash-spacing-size120);
 	border: var(--ash-strokeThickness) solid
 		var(--ash-input-border, var(--ash-widget-border));
-	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-editor-background);
+	background: var(--ash-input-background);
 }
 
 .ash-project-text-viewport {
+	--ash-editor-background: transparent;
 	block-size: 100%;
 }
 
@@ -212,10 +212,6 @@
 
 .ash-project-memory-dialog p.ash-projects-muted {
 	margin: 0;
-}
-
-.ash-project-memory-dialog .ash-input-box-field {
-	border-radius: var(--ash-cornerRadius-large);
 }
 
 .ash-project-memory-dialog .ash-input-box-field input:focus,

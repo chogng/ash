@@ -612,6 +612,46 @@
 	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
 }
 
+/* InputBox owns focus and validation. Native and composite form fields opt
+ * into the same defaults on the element that paints their background. */
+.ash-sessions-window
+	:is(
+		.ash-input-box-field:where(:not(
+			.ash-input-box-compact,
+			.ash-input-box-search,
+			.ash-color-picker-input *,
+			:has(> input[type="search"])
+		)),
+		.ash-editor-setting-number,
+		input.ash-general-setting-control,
+		.ash-editor-setting-text,
+		.ash-sessions-text-field
+	) {
+	border-radius: var(--ash-cornerRadius-large);
+
+	&:not(:focus-within, .has-validation, [aria-invalid="true"]) {
+		&:where([data-color-scheme="light"] *) {
+			--ash-input-background: color-mix(in srgb, var(--ash-foreground) 4%, transparent);
+			--ash-input-border: var(--ash-contrastBorder, transparent);
+		}
+
+		&:where([data-color-scheme="dark"] *) {
+			--ash-input-background: color-mix(in srgb, var(--ash-foreground) 7%, transparent);
+			--ash-input-border: var(--ash-contrastBorder, transparent);
+		}
+	}
+
+	&:focus-within:where(.ash-high-contrast *) {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: var(--ash-spacing-size20);
+	}
+
+	&.ash-input-box:not(.ash-input-box-with-leading-icon) :is(input, textarea),
+	&:is(input, textarea) {
+		padding-inline: calc(var(--ash-spacing-size120) - var(--ash-strokeThickness));
+	}
+}
+
 .ash-sessions-window .ash-simple-find-query > .ash-input-box {
 	border-radius: var(--ash-cornerRadius-medium);
 }

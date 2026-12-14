@@ -37,6 +37,8 @@
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
 	border: var(--ash-strokeThickness) solid var(--ash-input-border);
+}
+.ash-sessions-window .ash-automation-form select {
 	border-radius: var(--ash-cornerRadius-small);
 }
 .ash-sessions-window .ash-automation-form :focus-visible {

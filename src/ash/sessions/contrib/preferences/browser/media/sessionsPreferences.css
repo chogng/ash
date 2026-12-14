@@ -330,12 +330,18 @@
 .ash-sessions-settings-page
 	:is(
 		.ash-select-box-field > .ash-select-box-button,
-		.ash-configuration-setting > .ash-color-picker-input,
-		.ash-input-box-field,
-		input.ash-general-setting-control,
-		.ash-editor-setting-text
+		.ash-configuration-setting > .ash-color-picker-input
 	) {
 	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-sessions-settings-page
+	.ash-settings-multiline-field
+	> .ash-input-box textarea {
+	min-height: calc(
+		3lh + 2 * (var(--ash-spacing-size80) - var(--ash-strokeThickness))
+	);
+	padding-block: calc(var(--ash-spacing-size80) - var(--ash-strokeThickness));
 }
 
 .ash-sessions-settings-page

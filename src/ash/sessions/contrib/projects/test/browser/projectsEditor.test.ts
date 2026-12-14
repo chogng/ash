@@ -480,8 +480,19 @@ suite('Projects toolbar', () => {
 			const close = dialog.getByRole('button', { name: locale === 'zh-CN' ? '关闭对话框' : 'Close Dialog', exact: true });
 			// Loading the base widget last must not replace the host's geometry.
 			const lateBaseStyles = await page.addStyleTag({ path: 'src/ash/base/browser/ui/dialog/dialog.css' });
+			const name = dialog.locator('.ash-project-name');
+			const instructions = dialog.locator('.ash-project-instructions-editor');
+			await close.focus();
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				const fill = await name.evaluate(element => getComputedStyle(element).backgroundColor);
+				await expect(instructions).toHaveCSS('background-color', fill);
+				await expect(instructions.locator('.stanza-editor')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+				for (const field of [name, instructions]) {
+					await expect(field).toHaveCSS('border-radius', '8px');
+					if (theme.includes('high-contrast')) await expect(field).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+					else await expect(field).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+				}
 				for (const { width, height } of [{ width: 1280, height: 720 }, { width: 500, height: 360 }]) {
 					await page.setViewportSize({ width, height });
 					await expect(dialog).toHaveCSS('width', `${Math.min(520, width - 40)}px`);

@@ -118,7 +118,7 @@ export class ProjectMemoryDialog extends Disposable {
 		const contentLabel = localize('projects.textContent', 'Content');
 		const bodyLabel = h(document, 'label', {}, contentLabel);
 		const viewport = h(document, 'div', { className: 'ash-project-text-viewport' });
-		const host = h(document, 'div', { className: 'ash-project-memory-editor' }, viewport);
+		const host = h(document, 'div', { className: 'ash-project-memory-editor ash-sessions-text-field' }, viewport);
 		const bodyField = h(document, 'div', { className: 'ash-project-form-field' }, bodyLabel, host);
 		const style = getWindow(owner).getComputedStyle(owner);
 		const fontSize = Number.parseFloat(style.fontSize);

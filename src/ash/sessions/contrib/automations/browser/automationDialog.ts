@@ -62,7 +62,7 @@ export class AutomationDialog extends Disposable {
 		this.form.append(h(document, 'h3', {}, localize('automations.taskSection', 'What to do')));
 		this.name = this.input(this.form, localize('automations.name', 'Name'));
 		this.name.maxLength = 200;
-		this.prompt = h(document, 'textarea');
+		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field' });
 		this.prompt.required = true;
 		this.prompt.maxLength = 100_000;
 		this.prompt.rows = 4;
@@ -328,6 +328,7 @@ export class AutomationDialog extends Disposable {
 		const input = h(parent.ownerDocument, 'input');
 		input.type = type;
 		input.required = type !== 'checkbox';
+		if (type !== 'checkbox') input.classList.add('ash-sessions-text-field');
 		this.field(parent, label, input);
 		return input;
 	}

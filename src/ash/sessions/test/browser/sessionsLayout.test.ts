@@ -1652,6 +1652,7 @@ suite('sessions browser component', () => {
 			const picker = row.locator('.ash-color-picker-input');
 			await expect(picker).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
 			await expect(picker).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(picker.locator('.ash-color-picker-input-value')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			for (const key of ['sessions.backgroundColor', 'sessions.interfaceFontFamily']) {
 				await expect(settings.locator(`[data-settings-item-id="${key}"]`).getByRole('combobox')).toHaveCSS('border-radius', '8px');
 			}
@@ -1735,6 +1736,39 @@ suite('sessions browser component', () => {
 			await sessionsSettingsNavigation(settings).getByRole('searchbox').fill('@modified');
 			await expect(button).toHaveCount(0);
 			await expect(page.locator('.ash-workbench')).toHaveCSS('--ash-description-foreground', '#345678');
+		});
+
+		test('settings text fields share a fill and keep focus visible as instructions grow', async function () {
+			const { page } = browserTests;
+			const settings = page.locator('.ash-sessions-settings');
+			const navigation = sessionsSettingsNavigation(settings);
+			const instructions = page.getByRole('textbox', { name: 'Commit instructions' });
+			const field = settings.locator('.ash-input-box-field').filter({ has: instructions });
+			const clear = 'rgba(0, 0, 0, 0)';
+			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark'] as const) {
+				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+				await navigation.getByRole('button', { name: 'Git', exact: true }).click();
+				await expect(field).toHaveCSS('height', '88px');
+				await expect(field).toHaveCSS('border-radius', '8px');
+				const fill = await field.evaluate(element => getComputedStyle(element).backgroundColor);
+				expect(fill).not.toBe(clear);
+				const highContrast = theme.includes('high-contrast');
+				if (highContrast) await expect(field).not.toHaveCSS('border-color', clear);
+				else await expect(field).toHaveCSS('border-color', clear);
+				await instructions.fill('One\nTwo\nThree\nFour');
+				await expect(field).toHaveCSS('height', '112px');
+				await expect(field).not.toHaveCSS('border-color', clear);
+				if (highContrast) await expect(field).toHaveCSS('outline-style', 'solid');
+				else await expect(field).not.toHaveCSS('background-color', fill);
+				await instructions.fill('');
+				await instructions.press('Tab');
+				await expect(field).toHaveCSS('height', '88px');
+				await expect(field).toHaveCSS('background-color', fill);
+				await navigation.getByRole('button', { name: 'Code Intelligence', exact: true }).click();
+				const model = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Embedding model' }) });
+				await expect(model).toHaveCSS('background-color', fill);
+				await expect(model).toHaveCSS('border-radius', '8px');
+			}
 		});
 
 		test('settings search keeps its size and restores the input surface on focus across themes', async function () {

@@ -802,8 +802,13 @@ suite('automations browser component', () => {
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('display', 'flex');
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('padding', '0px');
 			await expect(name).toBeFocused();
+			const instructions = dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true });
+			const fill = await instructions.evaluate(element => getComputedStyle(element).backgroundColor);
+			await expect(instructions).toHaveCSS('border-radius', '8px');
 			await page.keyboard.press('Tab');
-			await expect(dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true })).toBeFocused();
+			await expect(instructions).toBeFocused();
+			await expect(name).toHaveCSS('background-color', fill);
+			if (theme === 'light' || theme === 'dark') await expect(name).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
 			await name.fill('Keyboard review');
 			await dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true }).fill('Review changes');
 			await page.evaluate(() => window.ashAutomations.selectDirectory('/other'));

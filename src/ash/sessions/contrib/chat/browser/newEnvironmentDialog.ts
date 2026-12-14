@@ -60,6 +60,7 @@ export class NewEnvironmentDialog extends Disposable {
 		const field = (parent: HTMLElement, text: string, input: HTMLElement) => {
 			const label = doc.createElement('label');
 			label.className = 'ash-environment-field';
+			input.classList.add('ash-sessions-text-field');
 			label.append(text, input);
 			parent.append(label);
 		};
