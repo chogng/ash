@@ -9,6 +9,7 @@ import type { ChatInputModelSelectionController } from '../chatInputModelSelecti
 
 export interface IModelPickerDelegate {
 	canSelectModel?(): boolean;
+	readonly keybindingTarget?: HTMLElement;
 	readonly configureInMenu?: boolean;
 	readonly useWorkbenchModelManagement?: boolean;
 	readonly chatModelSlider?: boolean;
@@ -54,7 +55,7 @@ export class ModelPickerActionItem extends ActionViewItem {
 
 	public openModelPicker(anchor?: HTMLElement): void {
 		this.focus();
-		this.pickerWidget.show(anchor);
+		this.pickerWidget.show(anchor, undefined, 'effort');
 	}
 
 	public hide(): void { this.pickerWidget.hide(); }

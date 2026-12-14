@@ -218,6 +218,7 @@
     "chat.modelPicker.context": "上下文：{0} 个词元",
     "chat.modelPicker.efforts": "思考等级：{0}",
     "chat.modelPicker.selectModel": "选择模型",
+    "chat.modelPicker.selectEffort": "选择推理强度",
     "chat.modelPicker.configuration": "模型选项",
     "chat.modelPicker.configurationAriaLabel": "模型选项：{0}",
     "chat.modelPicker.contextSize": "上下文大小",

@@ -18,6 +18,21 @@ test('a shared alternative cannot satisfy the proof of a window-scoped shortcut'
 	}
 });
 
+test('window exclusions require a negative condition in every alternative', () => {
+	const keys = new Set(['isSessionsWindow']);
+	for (const [condition, excluded] of [
+		['!isSessionsWindow && inChatInput', true],
+		['!(isSessionsWindow || editorFocus)', true],
+		['!(isSessionsWindow && editorFocus)', false],
+		['isSessionsWindow == false || (isSessionsWindow != true && editorFocus)', true],
+		['!isSessionsWindow || editorFocus', false],
+		['isSessionsWindow && !editorFocus', false],
+		['inChatInput', false],
+	] as const) {
+		assert.equal(ContextKeyExpr.requiresFalsyKeyFrom(ContextKeyExpr.deserialize(condition)!, keys), excluded, condition);
+	}
+});
+
 test('serialized shortcut conditions retain values, operators and grouping after editing', () => {
 	using context = new ContextKeyService();
 	const expressions = [

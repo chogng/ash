@@ -1029,6 +1029,40 @@ suite('sessions browser component', () => {
 		}
 	});
 
+	test('Agent Window shortcuts track registrations outside the current focus in both views', async () => {
+		const { page } = browserTests;
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		const register = (enabled: boolean) => page.evaluate(value => window.ashSessionsIntegration.setTestShortcut(value), enabled);
+		const command = 'fixture.unclassifiedShortcut';
+		await accounts.click();
+		await page.getByRole('menuitem', { name: 'Shortcuts', exact: true }).click();
+		const modal = page.getByRole('dialog', { name: 'Agent Window Keyboard Shortcuts' });
+		const search = modal.getByRole('searchbox');
+		await search.fill(command);
+		const row = modal.getByRole('listitem');
+		await expect(row).toHaveCount(0);
+		await register(true);
+		await expect(modal.getByRole('heading', { name: 'Other' })).toBeVisible();
+		await expect(row).toHaveText(/Unclassified Shortcut/);
+		await expect(row.locator('kbd')).toHaveCount(2);
+		await expect(search).toBeFocused();
+		await register(false);
+		await expect(row).toHaveCount(0);
+		await search.press('Escape');
+		await search.press('Escape');
+		await accounts.click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+		const navigation = sessionsSettingsNavigation(page.locator('.ash-sessions-settings'));
+		await navigation.getByRole('button', { name: 'Keyboard Shortcuts', exact: true }).click();
+		await navigation.getByRole('searchbox').fill(command);
+		const setting = page.locator('.ash-settings-shortcut-row').filter({ hasText: 'Unclassified Shortcut' });
+		await expect(setting).toHaveCount(0);
+		await register(true);
+		await expect(setting).toHaveCount(1);
+		await register(false);
+		await expect(setting).toHaveCount(0);
+	});
+
 	for (const locale of ['en', 'zh-CN']) test(`Agent Window shortcuts open from Accounts (${locale})`, async function () {
 		const { page, info } = browserTests;
 		const chinese = locale === 'zh-CN';
@@ -1120,8 +1154,9 @@ suite('sessions browser component', () => {
 		}
 		await general.press('ArrowDown');
 		await expect(search).toBeFocused();
+		const terminalRow = shortcuts.getByRole('listitem').filter({ hasText: chinese ? /^切换终端/u : /^Toggle terminal/u });
 		await search.fill(chinese ? '切换终端' : 'toggle terminal');
-		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
+		await expect(terminalRow).toHaveCount(1);
 		await apps.click();
 		await expect(search).toHaveValue(chinese ? '切换终端' : 'toggle terminal');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(0);
@@ -1132,7 +1167,7 @@ suite('sessions browser component', () => {
 		await expect(shortcuts.getByRole('listitem').locator('kbd')).not.toHaveCount(0);
 		await search.fill(chinese ? '切换终端' : 'toggle terminal');
 		await all.click();
-		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
+		await expect(terminalRow).toHaveCount(1);
 		await search.press('Escape');
 		await all.focus();
 		await page.keyboard.press('Tab');
@@ -1173,22 +1208,24 @@ suite('sessions browser component', () => {
 		}
 		const designCanvas = shortcuts.getByRole('heading', { name: chinese ? '设计画布' : 'Design Canvas', exact: true }).locator('+ ul');
 		await expect(designCanvas.getByRole('listitem').filter({ hasText: chinese ? '保存设计' : 'Save design' }).locator('kbd')).toHaveCount(2);
-		await expect(shortcuts.getByText(chinese ? '保存' : 'Save', { exact: true })).toHaveCount(0);
+		await expect(designCanvas.getByText(chinese ? '保存' : 'Save', { exact: true })).toHaveCount(0);
 		await shortcuts.getByRole('heading', { name: chinese ? '设计原型预览' : 'Design Prototype Preview' }).scrollIntoViewIfNeeded();
 		await expect(search).toBeInViewport();
 		await expect(tabs).toBeInViewport();
 		const rightColumn = shortcuts.getByRole('heading', { name: chinese ? '设计图层' : 'Design Layers', exact: true }).locator('+ ul');
 		expect((await rightColumn.boundingBox())!.x + (await rightColumn.boundingBox())!.width).toBeLessThanOrEqual((await scrollRail.boundingBox())!.x);
 		await search.fill(chinese ? '切换终端' : 'toggle terminal');
-		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? 'Code 终端' : 'Terminal in Code');
-		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
+		await expect(shortcuts.getByRole('heading', { name: chinese ? 'Code 终端' : 'Terminal in Code', exact: true })).toBeVisible();
+		await expect(terminalRow).toHaveCount(1);
 		await search.fill('primary+k');
-		await expect(shortcuts.getByRole('listitem')).toHaveCount(2);
+		await expect(picker).toBeVisible();
+		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '聚焦环境选择器' : 'Focus Environment Picker' })).toBeVisible();
 		await search.fill('primary + k primary + f');
 		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '新建 Code 会话' : 'New Code Session');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 		await expect(picker).toBeVisible();
-		if ((await picker.locator('kbd').allTextContents()).includes('⌘')) {
+		const mac = (await picker.locator('kbd').allTextContents()).includes('⌘');
+		if (mac) {
 			await search.fill('⌘ K ⌘ F');
 			await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 			await expect(picker).toBeVisible();
@@ -1197,11 +1234,19 @@ suite('sessions browser component', () => {
 		await expect(shortcuts.getByRole('heading')).toHaveText(chinese ? '设计原型预览' : 'Design Prototype Preview');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(3);
 		await search.fill('Page Up');
-		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
+		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '按页滚动原型预览' : 'Scroll the prototype preview by a page' })).toBeVisible();
 		await search.fill('+');
 		await expect(shortcuts.getByRole('listitem')).toHaveCount(1);
 		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '放大' : 'Zoom in' })).toBeVisible();
 		await search.fill(chinese ? '拆分编辑器' : 'split editor');
+		await expect(shortcuts.getByRole('listitem').filter({ hasText: chinese ? '拆分编辑器' : 'Split Editor' })).toBeVisible();
+		const modelPickerTitle = chinese ? '聊天：打开模型选择器' : 'Chat: Open Model Picker';
+		const pickerQueries = ['workbench.action.chat.openModelPicker', chinese ? '选择推理强度' : 'Select effort', mac ? '⌥⌘.' : 'Ctrl+Alt+.'];
+		for (const query of pickerQueries) {
+			await search.fill(query);
+			await expect(shortcuts.getByRole('listitem').filter({ hasText: modelPickerTitle }).locator('kbd')).toHaveCount(3);
+		}
+		await search.fill('workbench.action.chat.openAgentPicker');
 		await expect(shortcuts.getByRole('heading')).toHaveCount(0);
 		await expect(shortcuts.getByText(chinese ? '没有符合搜索条件的 Agent 窗口快捷键。' : 'No Agent Window shortcuts match your search.')).toBeVisible();
 		await search.press('Escape');
@@ -1317,6 +1362,10 @@ suite('sessions browser component', () => {
 		await more.press('ArrowLeft');
 		await expect(edit).toBeFocused();
 		const searchSettings = navigation.getByRole('searchbox');
+		for (const query of pickerQueries) {
+			await searchSettings.fill(query);
+			await expect(rows.filter({ hasText: modelPickerTitle }).locator('kbd')).toHaveCount(3);
+		}
 		await searchSettings.fill('@id:sessions.shortcuts.conversations.cancelDictation');
 		const fixed = settings.locator('.ash-settings-field-row').filter({ hasText: chinese ? '取消当前聊天听写' : 'Cancel active chat dictation' });
 		await expect(fixed.locator('kbd')).toHaveCount(1);

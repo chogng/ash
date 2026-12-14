@@ -2387,6 +2387,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private createModelPickerActionItem(action: IAction): ModelPickerActionItem {
 		const options = this.options;
 		return this.instantiationService.createInstance(ModelPickerActionItem, action, {
+			keybindingTarget: this.input.element,
 			configureInMenu: options.configureModelInMenu,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 			get chatModelSlider() { return options.chatModelSlider; },

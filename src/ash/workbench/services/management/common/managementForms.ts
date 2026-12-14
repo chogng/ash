@@ -53,6 +53,7 @@ export interface ManagementFormListRow {
 	readonly id?: string;
 	/** Stable identity for a record projected into the settings tree. */
 	readonly nodeId?: string;
+	readonly keywords?: readonly string[];
 	readonly shortcut?: {
 		readonly bindings: readonly ResolvedKeybinding[];
 		readonly modifiedLabel?: string;

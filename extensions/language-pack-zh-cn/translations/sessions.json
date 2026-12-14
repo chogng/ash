@@ -879,6 +879,7 @@
     "sessions.shortcuts.help": "输入功能名称或按键组合来筛选当前分类的快捷键。连续的按键组合之间用空格分隔。选择「全部」可跨分类搜索，并按功能分组查看结果。按 Tab 可移到关闭按钮、分类标签和结果。在标签栏中，按左键或右键移动，按 Enter 或空格选择，按下键返回搜索框。使用屏幕阅读器的列表导航朗读快捷键。焦点在搜索框中时，按 Esc 清空搜索。搜索框为空时，按 Esc 关闭快捷键列表。",
     "sessions.shortcuts.categories": "快捷键分类",
     "sessions.shortcuts.general": "通用",
+    "sessions.shortcuts.other": "其他",
     "sessions.shortcuts.browser": "浏览器",
     "sessions.shortcuts.debug": "调试",
     "sessions.shortcuts.diff": "差异",

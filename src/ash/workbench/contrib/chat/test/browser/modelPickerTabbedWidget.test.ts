@@ -5,6 +5,35 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('model picker browser component', () => {
 	const browserTests = useBrowserTests();
 
+	test('the Chat picker command focuses the effort slider when the model has multiple levels', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?chatModelSlider&contextHover&locale=zh-CN');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const trigger = page.locator('.ash-chat-input-model-action');
+		await trigger.hover();
+		await expect(page.getByRole('tooltip')).toHaveText('选择推理强度');
+		await page.evaluate(() => window.ashChatInputIntegration.openModels());
+		const slider = page.getByRole('slider', { name: '推理强度' });
+		await expect(slider).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		await expect(slider).toHaveAttribute('aria-valuetext', '高');
+		await page.keyboard.press('Escape');
+		await expect(trigger).toBeFocused();
+		await expect(trigger).toHaveAccessibleName('Test Model 高');
+	});
+
+	test('the Chat picker offers model selection when there is no effort slider', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?chatModelSlider&contextHover&modelOptions=none');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		await page.locator('.ash-chat-input-model-action').hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Select model');
+		await page.evaluate(() => window.ashChatInputIntegration.openModels());
+		const picker = page.getByRole('dialog', { name: 'Choose a chat model' });
+		await expect(picker.getByRole('slider')).toHaveCount(0);
+		await expect(picker.getByRole('menuitemradio', { checked: true })).toBeFocused();
+	});
+
 	test('the shared Chat slider gives Code searchable model choices and management', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?chatModelSlider&modelMenuConfiguration&locale=zh-CN&theme=hcDark');

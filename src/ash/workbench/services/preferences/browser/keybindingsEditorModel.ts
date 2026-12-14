@@ -3,7 +3,7 @@ import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/commo
 import { serializeKeybinding } from '../../../../base/common/keybindingParser.js';
 import { commandActionLabel } from '../../../../platform/action/common/action.js';
 import { isMenuItem, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import { CommandsRegistry, type CommandId, type CommandRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, type CommandDefinition, type CommandId, type CommandRegistry } from '../../../../platform/commands/common/commands.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { KeybindingRuleKind, KeybindingsRegistry, KeybindingSource, type KeybindingRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { EditorModel } from '../../../common/editor/editorModel.js';
@@ -99,15 +99,7 @@ export class KeybindingsEditorModel extends EditorModel {
 		const items: RankedShortcut[] = [];
 		const assignedCommands = new Set<CommandId>();
 		const commands = this.commandRegistry.getCommands();
-		const labels = new Map<CommandId, string>();
-		for (const [id, command] of commands) {
-			if (command.metadata?.title) labels.set(id, commandActionLabel(command.metadata.title));
-		}
-		// Commands registered before display titles were supported can still contribute a menu label.
-		for (const item of MenusRegistry.getMenuItems(MenuId.CommandPalette)) {
-			if (isMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
-		}
-		const commandLabel = (command: CommandId) => labels.get(command) ?? fallbackCommandLabel(command);
+		const commandLabel = getKeybindingCommandLabelProvider(commands);
 		const bindings = this.keybindings.getKeybindings();
 		const removals = bindings.filter(item => item.isRemoval);
 		const removed = new Map<ResolvedKeybindingItem, ResolvedKeybindingItem>();
@@ -217,6 +209,18 @@ export class KeybindingsEditorModel extends EditorModel {
 		this.allItems = items.sort(compareItems);
 		this._onDidChange.fire(this.items);
 	}
+}
+
+export function getKeybindingCommandLabelProvider(commands: ReadonlyMap<CommandId, CommandDefinition>): (command: CommandId) => string {
+	const labels = new Map<CommandId, string>();
+	for (const [id, command] of commands) {
+		if (command.metadata?.title) labels.set(id, commandActionLabel(command.metadata.title));
+	}
+	// Commands registered before display titles were supported can still contribute a menu label.
+	for (const item of MenusRegistry.getMenuItems(MenuId.CommandPalette)) {
+		if (isMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
+	}
+	return (command: CommandId) => labels.get(command) ?? fallbackCommandLabel(command);
 }
 
 function fallbackCommandLabel(command: CommandId): string {

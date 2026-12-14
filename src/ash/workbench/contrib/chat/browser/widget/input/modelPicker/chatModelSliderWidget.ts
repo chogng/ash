@@ -32,6 +32,8 @@ import { autorun } from '../../../../../../../base/common/observable.js';
 import type { ChatInputModelSelectionController } from '../chatInputModelSelectionController.js';
 import { findModelForChatInput, sameModel } from '../chatInputModelUtils.js';
 
+export type ChatModelSliderFocus = 'model' | 'effort' | 'panel';
+
 /** Presents the Agent Window's model list and the selected model's effort or presets. */
 export class ChatModelSliderWidget extends Disposable {
 	private readonly panel: TabbedActionListWidget;
@@ -72,7 +74,7 @@ export class ChatModelSliderWidget extends Disposable {
 		}));
 	}
 
-	public show(anchor: HTMLElement, onClose?: () => void, focusModelOnOpen = true): void {
+	public show(anchor: HTMLElement, onClose?: () => void, initialFocus: ChatModelSliderFocus = 'model'): void {
 		this.panel.showContent({
 			anchor,
 			anchorAlignment: AnchorAlignment.Center,
@@ -81,12 +83,15 @@ export class ChatModelSliderWidget extends Disposable {
 			ariaLabel: localize('chat.modelPicker.aria', 'Choose a chat model'),
 			render: (container, layout) => this.renderContent(container, layout),
 			focus: container => {
-				if (focusModelOnOpen) {
-					this.focusModelPicker(container);
-				} else {
+				const slider = initialFocus === 'effort' && container.querySelector<HTMLElement>('[role="slider"]');
+				if (slider) {
+					slider.focus({ preventScroll: true });
+				} else if (initialFocus === 'panel') {
 					// Keep Tab and Escape in the dialog without focusing a model on pointer open.
 					container.tabIndex = -1;
 					container.focus({ preventScroll: true });
+				} else {
+					this.focusModelPicker(container);
 				}
 			},
 			onClose,

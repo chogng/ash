@@ -259,7 +259,7 @@ export class HoverService extends Disposable implements IHoverService {
 				content: options.content,
 				appearance: options.appearance,
 				getHoverOptions,
-				getKeybinding: commandId && lookup ? () => lookup(commandId, target) : undefined,
+				getKeybinding: commandId && lookup ? () => lookup(commandId, options.keybindingTarget ?? target) : undefined,
 				delayMs: compact => this.resolveDelay(options.delay, options.groupId, compact),
 				persistence: options.persistence,
 				enabled: () => !this.contextMenuVisible,

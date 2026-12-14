@@ -15,7 +15,8 @@ import { renderModelConfigurationButton } from './modelPickerConfiguration.js';
 import { getModelPickerLabel } from './modelPickerPresentation.js';
 import { getModelConfigEffortLabel, modelPickerEffortOptions } from './modelPickerModelConfig.js';
 import { TabbedModelPicker } from './modelPickerTabbedWidget.js';
-import { ChatModelSliderWidget } from './chatModelSliderWidget.js';
+import { OpenModelPickerAction } from '../../../actions/chatExecuteActions.js';
+import { ChatModelSliderWidget, type ChatModelSliderFocus } from './chatModelSliderWidget.js';
 import { renderChatInputPickerSplit, trackChatInputPickerFocus } from '../chatInputPickerActionItem.js';
 import { ChatInputModelSelectionController } from '../chatInputModelSelectionController.js';
 
@@ -66,7 +67,7 @@ export class ModelPickerWidget extends Disposable {
 		this._register(bindActionWidgetActivation(name, source => {
 			name.focus();
 			if (this.visible) { this.hide(); }
-			else { this.show(name, undefined, source !== 'pointer'); }
+			else { this.show(name, undefined, source === 'pointer' ? 'panel' : 'model'); }
 		}, () => this.enabled));
 		this._register(bindActionWidgetActivation(options, () => {
 			this.hide();
@@ -141,7 +142,16 @@ export class ModelPickerWidget extends Disposable {
 		const buttonLabel = effort ? `${label} ${effort}` : label;
 		this.nameButton!.setAttribute('aria-label', buttonLabel);
 		this.nameHover.clear();
-		this.nameHover.value = getHoverDelegate().setupHover({ target: this.nameButton!, content: buttonLabel, groupId: this.hoverGroupId });
+		const hasEffortChoices = !automatic && (model?.presets?.length || model?.supportedReasoningEfforts?.length || 0) > 1;
+		this.nameHover.value = getHoverDelegate().setupHover({
+			target: this.nameButton!,
+			content: !this.delegate.chatModelSlider ? buttonLabel : hasEffortChoices
+				? OpenModelPickerAction.effortLabel.value
+				: localize('chat.modelPicker.selectModel', 'Select model'),
+			commandId: this.delegate.chatModelSlider ? OpenModelPickerAction.ID : undefined,
+			keybindingTarget: this.delegate.keybindingTarget,
+			groupId: this.hoverGroupId,
+		});
 		renderModelConfigurationButton(this.configurationButton!, model, selectedEffort, this.delegate.configureInMenu === true || this.delegate.chatModelSlider === true || automatic,
 			this.accessibleViewService.getOpenAriaHint(AccessibilityVerbositySettingId.ChatModelConfiguration));
 		this.configurationHover.clear();
@@ -181,7 +191,7 @@ export class ModelPickerWidget extends Disposable {
 		return toDisposable(() => samples.remove());
 	}
 
-	public show(anchor: HTMLElement = this.nameButton!, detailsModel?: ModelRef, focusModelOnOpen = true): void {
+	public show(anchor: HTMLElement = this.nameButton!, detailsModel?: ModelRef, initialFocus: ChatModelSliderFocus = 'model'): void {
 		if (!this.enabled || this.visible) { return; }
 		if (this.delegate.chatModelSlider) {
 			this.sliderPicker ??= this._register(this.instantiationService.createInstance(ChatModelSliderWidget, this.delegate, this.selection));
@@ -191,7 +201,7 @@ export class ModelPickerWidget extends Disposable {
 			this.sliderPicker.show(anchor, () => {
 				width?.dispose();
 				if (width && !this.isDisposed) { this.updateButtons(); }
-			}, focusModelOnOpen);
+			}, initialFocus);
 		} else {
 			this.picker ??= this._register(this.instantiationService.createInstance(TabbedModelPicker, this.delegate, this.selection));
 			this.picker.show(anchor, detailsModel, this.delegate.configureInMenu === true);
