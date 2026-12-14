@@ -253,6 +253,7 @@
 
 .ash-sessions-window,
 .ash-sessions-directory-permission-dialog {
+	--ash-sessions-control-height: var(--ash-spacing-size280);
 	--ash-button-border-radius: var(--ash-cornerRadius-large);
 }
 
@@ -609,8 +610,10 @@
 		.ash-button-primary,
 		.ash-button-secondary,
 		.ash-button-danger
-	) {
-	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+	):where(:not(.icon-only)),
+.ash-sessions-window .ash-button-small {
+	min-height: var(--ash-sessions-control-height);
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
 }
 
 .ash-sessions-window .ash-button-standard:where(.icon-only) {
@@ -618,9 +621,29 @@
 	padding: var(--ash-spacing-size40);
 }
 
-.ash-sessions-window .ash-button-small {
-	min-height: var(--ash-spacing-size280);
-	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+/* Size the painted field, including its border. Leave multiline editors to their host. */
+.ash-sessions-window .ash-select-box > .ash-select-box-button,
+.ash-sessions-window
+	input:is(
+		.ash-sessions-text-field,
+		.ash-general-setting-control,
+		.ash-editor-setting-text
+	) {
+	box-sizing: border-box;
+	min-height: var(--ash-sessions-control-height);
+	padding-block: 0;
+}
+
+.ash-sessions-window .ash-input-box.ash-input-box-field:where(:has(> input)),
+.ash-sessions-window .ash-editor-setting-number {
+	min-height: var(--ash-sessions-control-height);
+}
+
+.ash-sessions-window .ash-input-box.ash-input-box-field > input {
+	min-height: calc(
+		var(--ash-sessions-control-height) - 2 * var(--ash-strokeThickness)
+	);
+	padding-block: 0;
 }
 
 /* InputBox owns focus and validation. Native and composite form fields opt

@@ -14,6 +14,7 @@ fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> UnixMillis {
 
 fn weekly(timezone: &str, hour: u8, minute: u8) -> AutomationSchedule {
     AutomationSchedule::Weekly {
+        range: None,
         timezone: timezone.into(),
         weekdays: vec![7],
         hour,
@@ -46,6 +47,7 @@ fn weekly_uses_only_the_first_repeated_autumn_clock_time() {
 #[test]
 fn local_daily_rules_cross_leap_day_and_utc_date() {
     let rule = AutomationSchedule::Weekly {
+        range: None,
         timezone: "Asia/Shanghai".into(),
         weekdays: (1..=7).collect(),
         hour: 0,
@@ -60,6 +62,7 @@ fn local_daily_rules_cross_leap_day_and_utc_date() {
 #[test]
 fn interval_keeps_its_anchor_and_handles_exact_boundaries() {
     let rule = AutomationSchedule::Interval {
+        range: None,
         anchor: UnixMillis::new(10_000).unwrap(),
         minutes: 3,
     };
@@ -81,6 +84,7 @@ fn invalid_rules_and_out_of_range_timestamps_are_rejected() {
     let zero = UnixMillis::new(0).unwrap();
     for rule in [
         AutomationSchedule::Interval {
+            range: None,
             anchor: zero,
             minutes: 0,
         },
@@ -89,6 +93,7 @@ fn invalid_rules_and_out_of_range_timestamps_are_rejected() {
         weekly("UTC", 24, 0),
         weekly("UTC", 9, 60),
         AutomationSchedule::Weekly {
+            range: None,
             timezone: "UTC".into(),
             weekdays: vec![1, 1],
             hour: 9,
@@ -105,6 +110,7 @@ fn invalid_rules_and_out_of_range_timestamps_are_rejected() {
 #[test]
 fn weekly_occurrences_respect_the_last_supported_day() {
     let rule = AutomationSchedule::Weekly {
+        range: None,
         timezone: "UTC".into(),
         weekdays: (1..=7).collect(),
         hour: 23,
@@ -141,6 +147,7 @@ fn previews_share_dst_rules_and_do_not_repeat_once_or_interval_occurrences() {
             .is_empty()
     );
     let interval = AutomationSchedule::Interval {
+        range: None,
         anchor: UnixMillis::new(1000).unwrap(),
         minutes: 1,
     };
@@ -154,5 +161,82 @@ fn previews_share_dst_rules_and_do_not_repeat_once_or_interval_occurrences() {
     );
     assert!(
         preview_occurrences(&weekly("Invalid/Zone", 9, 0), UnixMillis::new(0).unwrap()).is_err()
+    );
+}
+
+fn range(start: &str, end: &str) -> ash_protocol::AutomationDateRange {
+    ash_protocol::AutomationDateRange {
+        timezone: "America/New_York".into(),
+        starts_on: Some(start.into()),
+        ends_on: Some(end.into()),
+    }
+}
+
+#[test]
+fn interval_range_includes_the_whole_local_dst_day_and_preserves_anchor() {
+    let rule = AutomationSchedule::Interval {
+        anchor: at(2024, 1, 1, 0, 15),
+        minutes: 60,
+        range: Some(range("2024-03-10", "2024-03-10")),
+    };
+    assert_eq!(
+        next_occurrence(&rule, at(2024, 1, 1, 0, 0)).unwrap(),
+        Some(at(2024, 3, 10, 5, 15))
+    );
+    assert_eq!(
+        preview_occurrences(&rule, at(2024, 3, 11, 3, 0)).unwrap(),
+        vec![at(2024, 3, 11, 3, 15)]
+    );
+    assert_eq!(next_occurrence(&rule, at(2024, 3, 11, 4, 0)).unwrap(), None);
+}
+
+#[test]
+fn monthly_skips_short_months_and_stops_after_end_date() {
+    let rule = AutomationSchedule::Monthly {
+        timezone: "America/New_York".into(),
+        day: 31,
+        hour: 9,
+        minute: 0,
+        range: Some(range("2024-01-31", "2024-03-31")),
+    };
+    assert_eq!(
+        preview_occurrences(&rule, at(2023, 10, 1, 0, 0)).unwrap(),
+        vec![at(2024, 1, 31, 14, 0), at(2024, 3, 31, 13, 0)]
+    );
+}
+
+#[test]
+fn weekly_range_rejects_reversed_or_invalid_dates_and_supports_open_ends() {
+    let mut rule = weekly("America/New_York", 9, 0);
+    for end in ["2024-02-29", "2024-02-31"] {
+        if let AutomationSchedule::Weekly { range: field, .. } = &mut rule {
+            *field = Some(range("2024-03-01", end));
+        }
+        assert!(next_occurrence(&rule, at(2024, 1, 1, 0, 0)).is_err());
+    }
+    if let AutomationSchedule::Weekly {
+        range: Some(field), ..
+    } = &mut rule
+    {
+        field.ends_on = None;
+    }
+    assert_eq!(
+        next_occurrence(&rule, at(2024, 1, 1, 0, 0)).unwrap(),
+        Some(at(2024, 3, 3, 14, 0))
+    );
+}
+
+#[test]
+fn end_only_range_preserves_an_unset_start_and_includes_the_last_day() {
+    let json = serde_json::json!({
+        "type": "weekly", "weekdays": [7], "timezone": "America/New_York",
+        "hour": 23, "minute": 30,
+        "range": { "timezone": "America/New_York", "endsOn": "2024-03-10" }
+    });
+    let rule: AutomationSchedule = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&rule).unwrap(), json);
+    assert_eq!(
+        preview_occurrences(&rule, at(2024, 3, 1, 0, 0)).unwrap(),
+        vec![at(2024, 3, 4, 4, 30), at(2024, 3, 11, 3, 30)]
     );
 }

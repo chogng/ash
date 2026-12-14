@@ -623,6 +623,7 @@
 		"--ash-sessions-catalog-gutter",
 		"--ash-sessions-catalog-max-width",
 		"--ash-sessions-chat-content-bottom",
+		"--ash-sessions-control-height",
 		"--ash-sessions-conversation-width",
 		"--ash-sessions-description-on-gray",
 		"--ash-sessions-files-icon-gap",

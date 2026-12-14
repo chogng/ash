@@ -3075,6 +3075,8 @@ use ash_protocol::AudioMediaType;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::Automation;
 #[cfg(any(test, feature = "export"))]
+use ash_protocol::AutomationDateRange;
+#[cfg(any(test, feature = "export"))]
 use ash_protocol::AutomationDefinition;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::AutomationEvent;
@@ -8232,6 +8234,7 @@ typescript_bindings! {
     AgentMergePolicy,
     AutomationCondition,
     AutomationEvent,
+    AutomationDateRange,
     AutomationSchedule,
     AutomationSession,
     AutomationStatus,

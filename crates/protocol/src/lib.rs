@@ -51,6 +51,7 @@ pub use attachment::ImageAttachmentRef;
 pub use attachment::ImageMediaType;
 pub use automation::Automation;
 pub use automation::AutomationCondition;
+pub use automation::AutomationDateRange;
 pub use automation::AutomationDefinition;
 pub use automation::AutomationEvent;
 pub use automation::AutomationRun;

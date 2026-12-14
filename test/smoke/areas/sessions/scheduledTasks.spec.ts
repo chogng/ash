@@ -100,7 +100,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			await page.getByRole('menuitem', { name: 'Set up manually', exact: true }).click();
 			const form = page.locator('.ash-automation-form');
 			await expect(form).toHaveAttribute('data-automation-kind', task.kind);
-			await form.getByLabel('Name', { exact: true }).fill(task.title);
+			await form.getByLabel('Title', { exact: true }).fill(task.title);
 			await form.getByLabel('Instructions').fill(task.prompt);
 			if (task.kind === 'code') await form.getByLabel('Directory').fill(testWorkspace.directory);
 			if (task.kind === 'chat') {

@@ -7,6 +7,7 @@ export type AutomationPlanStatus = 'enabled' | 'paused' | 'running' | 'completed
 export function automationPlanStatus(plan: IAutomationDescriptor, runs: readonly IAutomationRun[]): AutomationPlanStatus {
 	if (!plan.enabled) return 'paused';
 	const { schedule } = plan;
+	if ('range' in schedule && schedule.range?.endsOn && plan.nextRunAt === null) return 'completed';
 	if (schedule.type !== 'once' || plan.nextRunAt !== null) return 'enabled';
 	// History is newest first. Include retries after the deadline, never early manual runs or older revisions.
 	const latest = runs.find(run => run.automationId === plan.id && run.revision === plan.revision && run.scheduledAt >= schedule.at);

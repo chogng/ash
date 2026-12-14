@@ -893,14 +893,28 @@ export class AutomationsCardsWidget extends Disposable {
 	}
 
 	private scheduleLabel(schedule: IAutomationSchedule, localZone = localAutomationTimeZone()): string {
+		const label = this.frequencyLabel(schedule, localZone);
+		if (!('range' in schedule) || !schedule.range) return label;
+		const { startsOn, endsOn } = schedule.range;
+		if (startsOn && endsOn) return localize('automations.rangeLabel', '{0} · {1} – {2}', label, startsOn, endsOn);
+		if (startsOn) return localize('automations.startLabel', '{0} · From {1}', label, startsOn);
+		return endsOn ? localize('automations.endLabel', '{0} · Through {1}', label, endsOn) : label;
+	}
+
+	private frequencyLabel(schedule: IAutomationSchedule, localZone: string): string {
 		switch (schedule.type) {
+			case 'manual': return localize('automations.manual', 'Manual');
 			case 'once': return localize('automations.scheduleOnce', 'Once · {0}', new Date(schedule.at).toLocaleString(getNLSLanguage()));
-			case 'interval': return localize('automations.scheduleInterval', 'Every {0} minutes', schedule.minutes);
+			case 'interval': return schedule.minutes === 60 ? localize('automations.hourly', 'Hourly')
+				: schedule.minutes % 60 === 0 ? localize('automations.scheduleHours', 'Every {0} hours', schedule.minutes / 60)
+					: localize('automations.scheduleInterval', 'Every {0} minutes', schedule.minutes);
+			case 'monthly':
 			case 'weekly': {
 				const days = [localize('automations.mon', 'Mon'), localize('automations.tue', 'Tue'), localize('automations.wed', 'Wed'), localize('automations.thu', 'Thu'), localize('automations.fri', 'Fri'), localize('automations.sat', 'Sat'), localize('automations.sun', 'Sun')];
-				const dayLabel = schedule.weekdays.length === 7 ? localize('automations.everyDay', 'Every day')
-					: schedule.weekdays.length === 5 && [1, 2, 3, 4, 5].every(day => schedule.weekdays.includes(day)) ? localize('automations.weekdays', 'Weekdays')
-						: schedule.weekdays.map(day => days[day - 1]).join(', ');
+				const dayLabel = schedule.type === 'monthly' ? localize('automations.scheduleMonthly', 'Monthly on day {0}', schedule.day)
+					: schedule.weekdays.length === 7 ? localize('automations.everyDay', 'Every day')
+						: schedule.weekdays.length === 5 && [1, 2, 3, 4, 5].every(day => schedule.weekdays.includes(day)) ? localize('automations.weekdays', 'Weekdays')
+							: schedule.weekdays.map(day => days[day - 1]).join(', ');
 				const label = localize('automations.scheduleWeekly', '{0} · {1}:{2}', dayLabel, String(schedule.hour).padStart(2, '0'), String(schedule.minute).padStart(2, '0'));
 				return schedule.timezone === localZone ? label : localize('automations.scheduleWithZone', '{0} ({1})', label, schedule.timezone);
 			}

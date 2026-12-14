@@ -95,3 +95,23 @@ test('PR follow-up refuses an older backend before sending a conditional plan', 
 	await service.save('follow-up', 0, definition, 'enabled');
 	assert.equal(writes, 1);
 });
+
+test('Hosts must support schedule ranges before saving or previewing a bounded interval', async () => {
+	const requests: unknown[] = [];
+	const client = {
+		capabilities: { contracts: {} as Record<string, { version: number; }> },
+		onStateChange: Event.None, onNotification: Event.None,
+		async request(_method: string, params: unknown) { requests.push(params); return {}; },
+	};
+	using service = new AppServerAutomationService(client as unknown as AppServerProtocolClient);
+	const definition = {
+		title: 'Review', prompt: 'Review changes', directory: '/workspace', session: { type: 'new' as const },
+		schedule: { type: 'interval' as const, anchor: 1, minutes: 60, range: { timezone: 'UTC', startsOn: '2030-01-01', endsOn: '2030-01-07' } },
+	};
+	await assert.rejects(service.save('review', 0, definition, 'enabled'), /Update the connected host/);
+	await assert.rejects(service.preview(definition.schedule), /Update the connected host/);
+	assert.equal(requests.length, 0);
+	client.capabilities.contracts.automationSchedules = { version: 1 };
+	await service.save('review', 0, definition, 'enabled');
+	assert.equal(requests.length, 1);
+});

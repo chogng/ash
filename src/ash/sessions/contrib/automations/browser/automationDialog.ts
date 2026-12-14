@@ -38,6 +38,12 @@ export class AutomationDialog extends Disposable {
 	private readonly schedule: SelectBox;
 	private readonly selectors: SelectBox[] = [];
 	private readonly minutes: HTMLInputElement;
+	private readonly hours: HTMLInputElement;
+	private readonly monthDay: HTMLInputElement;
+	private readonly rangeRow: HTMLElement;
+	private readonly startsOn: HTMLInputElement;
+	private readonly endsOn: HTMLInputElement;
+	private readonly timezone: string;
 	private readonly once: HTMLInputElement;
 	private readonly time: HTMLInputElement;
 	private readonly weekdays: HTMLInputElement[];
@@ -62,7 +68,7 @@ export class AutomationDialog extends Disposable {
 		this.form = h(document, 'form', { className: 'ash-automation-form' });
 		this.form.dataset.automationKind = chat ? 'chat' : 'code';
 		this.form.id = generateUuid();
-		this.name = this.input(this.form, localize('automations.name', 'Name'));
+		this.name = this.input(this.form, localize('automations.title', 'Title'));
 		this.name.maxLength = 200;
 		const composer = h(document, 'div', { className: 'ash-automation-composer' });
 		this.form.append(composer);
@@ -72,7 +78,9 @@ export class AutomationDialog extends Disposable {
 		this.prompt.maxLength = 100_000;
 		this.prompt.rows = 4;
 		const toolbar = h(document, 'div', { className: 'ash-automation-pickers' });
-		composer.append(this.prompt, toolbar);
+		const instructions = h(document, 'label');
+		instructions.append(localize('automations.instructions', 'Instructions'), this.prompt);
+		composer.append(instructions, toolbar);
 		this.providerId = initial?.target?.providerId ?? providers[0]!.id;
 		if (chat) {
 			const projectId = initial?.target?.projectId;
@@ -113,19 +121,44 @@ export class AutomationDialog extends Disposable {
 			}));
 		}
 		const timing = h(document, 'div', { className: 'ash-automation-timing' });
-		this.form.append(timing);
-		timing.append(h(document, 'span', { className: 'ash-automation-timing-label' }, localize('automations.timingSection', 'When to run')));
-		this.schedule = this.select(timing, localize('automations.schedule', 'Schedule'), [
-			{ value: 'daily', label: localize('automations.everyDay', 'Every day') },
+		const section = h(document, 'div', { className: 'ash-automation-schedule' });
+		this.form.append(section);
+		const label = localize('automations.schedule', 'Schedule');
+		section.append(label, timing);
+		this.schedule = this.select(timing, label, [
+			{ value: 'interval', label: localize('automations.minutely', 'Minutely') },
+			{ value: 'hourly', label: localize('automations.hourly', 'Hourly') },
+			{ value: 'daily', label: localize('automations.daily', 'Daily') },
 			{ value: 'weekdays', label: localize('automations.weekdays', 'Weekdays') },
-			{ value: 'weekly', label: localize('automations.weekly', 'Days of the week') },
-			{ value: 'interval', label: localize('automations.interval', 'Every N minutes') },
-			{ value: 'once', label: localize('automations.once', 'Once') },
-		]);
-		this.minutes = this.input(timing, localize('automations.intervalMinutes', 'Interval in minutes'), 'number');
-		this.minutes.min = '1';
-		this.minutes.max = '525600';
-		this.minutes.value = '60';
+			{ value: 'weekly', label: localize('automations.weekly', 'Weekly') },
+			{ value: 'monthly', label: localize('automations.monthly', 'Monthly') },
+			{ value: 'once', label: localize('automations.once', 'Once'), separatorBefore: true },
+			{ value: 'manual', label: localize('automations.manual', 'Manual') },
+		], 'daily');
+		const numberField = (name: string, max: number, initial: number, prefix: string) => {
+			const field = h(document, 'label', { className: 'ash-automation-number' });
+			timing.append(field);
+			field.append(prefix);
+			const input = this.input(field, name, 'number');
+			input.min = '1';
+			input.max = String(max);
+			input.value = String(initial);
+			return input;
+		};
+		const every = localize('automations.every', 'Every');
+		this.minutes = numberField(localize('automations.intervalMinutes', 'Interval in minutes'), 525600, 15, every);
+		this.hours = numberField(localize('automations.intervalHours', 'Interval in hours'), 8760, 1, every);
+		const addUnit = (input: HTMLInputElement, singular: string, plural: string) => {
+			const unit = document.createTextNode('');
+			input.after(unit);
+			const refresh = () => unit.data = input.valueAsNumber === 1 ? singular : plural;
+			this._register(addDisposableListener(input, 'input', refresh));
+			return refresh;
+		};
+		const refreshMinutes = addUnit(this.minutes, localize('automations.minute', 'minute'), localize('automations.minutes', 'minutes'));
+		const refreshHours = addUnit(this.hours, localize('automations.hour', 'hour'), localize('automations.hours', 'hours'));
+		const dayLabel = localize('automations.monthDay', 'Day');
+		this.monthDay = numberField(dayLabel, 31, 1, dayLabel);
 		this.once = this.input(timing, localize('automations.dateTime', 'Date and time'), 'datetime-local');
 		this.days = h(document, 'div', { className: 'ash-automation-days', attributes: { role: 'group', 'aria-label': localize('automations.runOn', 'Run on') } });
 		timing.append(this.days);
@@ -148,13 +181,43 @@ export class AutomationDialog extends Disposable {
 		this.name.value = initial?.name ?? '';
 		this.prompt.value = initial?.prompt ?? '';
 		const schedule = initial?.schedule;
+		const range = schedule && 'range' in schedule ? schedule.range : undefined;
+		this.timezone = schedule && 'timezone' in schedule ? schedule.timezone : range?.timezone ?? localAutomationTimeZone();
+		this.rangeRow = h(document, 'div', { className: 'ash-automation-range' });
+		section.append(this.rangeRow);
+		const dateField = (label: string, value?: string) => {
+			const field = h(document, 'label');
+			field.append(label);
+			this.rangeRow.append(field);
+			const input = this.input(field, label, 'date');
+			input.required = false;
+			input.max = '9999-12-31';
+			input.value = value ?? '';
+			return input;
+		};
+		this.startsOn = dateField(localize('automations.startsOn', 'Start'), range?.startsOn);
+		this.endsOn = dateField(localize('automations.endsOn', 'End'), range?.endsOn);
+		this.endsOn.min = this.startsOn.value;
+		this._register(addDisposableListener(this.startsOn, 'input', () => this.endsOn.min = this.startsOn.value));
 		this.schedule.value = schedule?.type ?? 'daily';
-		if (schedule?.type === 'interval') this.minutes.value = String(schedule.minutes);
+		if (schedule?.type === 'interval') {
+			if (schedule.minutes % 60 === 0) {
+				this.schedule.value = 'hourly';
+				this.hours.value = String(schedule.minutes / 60);
+			} else {
+				this.minutes.value = String(schedule.minutes);
+			}
+		}
+		refreshHours();
+		refreshMinutes();
+		if (schedule?.type === 'monthly') this.monthDay.value = String(schedule.day);
+		if (schedule?.type === 'monthly' || schedule?.type === 'weekly') {
+			this.time.value = [schedule.hour, schedule.minute].map(value => String(value).padStart(2, '0')).join(':');
+		}
 		if (schedule?.type === 'once') this.once.value = new Date(schedule.at - new Date(schedule.at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 		if (schedule?.type === 'weekly') {
 			this.schedule.value = schedule.weekdays.length === 7 ? 'daily'
 				: schedule.weekdays.length === 5 && [1, 2, 3, 4, 5].every(day => schedule.weekdays.includes(day)) ? 'weekdays' : 'weekly';
-			this.time.value = `${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`;
 			for (const day of this.weekdays) day.checked = schedule.weekdays.includes(Number(day.value));
 		}
 		this.message = h(document, 'p', { attributes: { role: 'status', 'aria-label': localize('automations.saveStatus', 'Save status') } });
@@ -232,32 +295,39 @@ export class AutomationDialog extends Disposable {
 	}
 
 	private readSchedule(): IAutomationSchedule {
-		let schedule: IAutomationSchedule;
-		if (this.schedule.value === 'once') {
+		const type = this.schedule.value;
+		if (type === 'manual') return { type };
+		if (type === 'once') {
 			const at = new Date(this.once.value).getTime();
 			if (!Number.isFinite(at) || at <= Date.now()) throw new Error(localize('automations.futureDate', 'Choose a future date and time.'));
-			schedule = { type: 'once', at };
-		} else if (this.schedule.value !== 'interval') {
-			const weekdays = this.schedule.value === 'daily' ? [1, 2, 3, 4, 5, 6, 7]
-				: this.schedule.value === 'weekdays' ? [1, 2, 3, 4, 5]
+			return { type: 'once', at };
+		}
+		const timezone = this.timezone;
+		const startsOn = this.startsOn.value;
+		const endsOn = this.endsOn.value;
+		const range = startsOn || endsOn ? {
+			range: { timezone, ...(startsOn && { startsOn }), ...(endsOn && { endsOn }) }
+		} : {};
+		if (type !== 'interval' && type !== 'hourly') {
+			const [hour, minute] = this.time.value.split(':').map(Number);
+			if (hour === undefined || minute === undefined) throw new Error(localize('automations.chooseTime', 'Choose a time.'));
+			if (type === 'monthly') return { type, timezone, day: this.monthDay.valueAsNumber, hour, minute, ...range };
+			const weekdays = type === 'daily' ? [1, 2, 3, 4, 5, 6, 7]
+				: type === 'weekdays' ? [1, 2, 3, 4, 5]
 					: this.weekdays.filter(day => day.checked).map(day => Number(day.value));
 			if (!weekdays.length) throw new Error(localize('automations.chooseDay', 'Select at least one day.'));
-			const [hour, minute] = this.time.value.split(':').map(Number);
-			if (!this.time.value) throw new Error(localize('automations.chooseTime', 'Choose a time.'));
-			const saved = (this.options.existing ?? this.options.initialValues)?.schedule;
-			const timezone = saved?.type === 'weekly' ? saved.timezone : localAutomationTimeZone();
-			schedule = { type: 'weekly', timezone, weekdays, hour: hour!, minute: minute! };
+			return { type: 'weekly', timezone, weekdays, hour, minute, ...range };
 		} else {
-			const minutes = Number(this.minutes.value);
+			const minutes = type === 'hourly' ? this.hours.valueAsNumber * 60 : this.minutes.valueAsNumber;
 			if (!Number.isInteger(minutes) || minutes < 1 || minutes > 525600) throw new Error(localize('automations.chooseInterval', 'Choose an interval between 1 and 525600 minutes.'));
 			const previous = this.options.existing?.schedule;
-			schedule = {
+			return {
 				type: 'interval',
+				...range,
 				minutes,
 				anchor: previous?.type === 'interval' && previous.minutes === minutes ? previous.anchor : Date.now() + minutes * 60_000
 			};
 		}
-		return schedule;
 	}
 
 	private read(): IAutomationDialogResult {
@@ -286,9 +356,13 @@ export class AutomationDialog extends Disposable {
 
 	private updateSections(): void {
 		const type = this.schedule.value;
-		this.minutes.hidden = this.minutes.disabled = type !== 'interval';
+		for (const [input, mode] of [[this.minutes, 'interval'], [this.hours, 'hourly'], [this.monthDay, 'monthly']] as const) {
+			input.parentElement!.hidden = input.disabled = type !== mode;
+		}
+		const recurring = type !== 'once' && type !== 'manual';
+		this.rangeRow.hidden = this.startsOn.disabled = this.endsOn.disabled = !recurring;
 		this.once.parentElement!.hidden = this.once.disabled = type !== 'once';
-		this.time.parentElement!.hidden = this.time.disabled = type === 'once' || type === 'interval';
+		this.time.parentElement!.hidden = this.time.disabled = !recurring || type === 'interval' || type === 'hourly';
 		this.days.hidden = type !== 'weekly';
 	}
 

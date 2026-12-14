@@ -6,6 +6,7 @@ use chrono::DateTime;
 use chrono::Datelike;
 use chrono::Days;
 use chrono::FixedOffset;
+use chrono::NaiveDate;
 use tz::TimeZoneRef;
 use tz::datetime::FoundDateTimeKind;
 
@@ -147,18 +148,101 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
             ));
         }
     }
-    validate_schedule(&definition.schedule)
+    validate_schedule(&definition.schedule).map(|_| ())
 }
 
-fn validate_schedule(schedule: &AutomationSchedule) -> Result<(), AutomationError> {
+fn midnight(date: NaiveDate, zone: TimeZoneRef<'_>) -> Result<i64, AutomationError> {
+    let candidates = tz::DateTime::find(
+        date.year(),
+        date.month() as u8,
+        date.day() as u8,
+        0,
+        0,
+        0,
+        0,
+        zone,
+    )
+    .map_err(|_| AutomationError::Invalid("invalid midnight".into()))?;
+    let first = candidates
+        .into_inner()
+        .into_iter()
+        .next()
+        .ok_or_else(|| AutomationError::Invalid("missing midnight".into()))?;
+    let instant = match first {
+        FoundDateTimeKind::Normal(value) => value,
+        FoundDateTimeKind::Skipped {
+            after_transition, ..
+        } => after_transition,
+    };
+    Ok(instant.unix_time() * 1000)
+}
+
+fn calendar_date(value: &str) -> Result<NaiveDate, AutomationError> {
+    value
+        .parse::<NaiveDate>()
+        .ok()
+        .filter(|date| date.year() > 0 && date.to_string() == value && value.len() == 10)
+        .ok_or_else(|| AutomationError::Invalid("expected YYYY-MM-DD".into()))
+}
+
+fn validate_schedule(
+    schedule: &AutomationSchedule,
+) -> Result<std::ops::Range<i64>, AutomationError> {
+    let (range, zone) = match schedule {
+        AutomationSchedule::Once { .. } | AutomationSchedule::Manual => (None, None),
+        AutomationSchedule::Interval { range, .. } => (range.as_ref(), None),
+        AutomationSchedule::Weekly {
+            range, timezone, ..
+        }
+        | AutomationSchedule::Monthly {
+            range, timezone, ..
+        } => (range.as_ref(), Some(timezone)),
+    };
+    let mut bounds = 0..UnixMillis::MAX as i64 + 1;
+    if let Some(range) = range {
+        if zone.is_some_and(|name| name != &range.timezone) {
+            return Err(AutomationError::Invalid(
+                "date range timezone mismatch".into(),
+            ));
+        }
+        let zone = parse_timezone(&range.timezone)?;
+        if let Some(start) = &range.starts_on {
+            bounds.start = midnight(calendar_date(start)?, zone)?;
+        }
+        if let Some(end) = &range.ends_on {
+            let after = calendar_date(end)?
+                .succ_opt()
+                .ok_or_else(|| AutomationError::Invalid("invalid end date".into()))?;
+            bounds.end = midnight(after, zone)?;
+            if bounds.is_empty() {
+                return Err(AutomationError::Invalid("invalid date range".into()));
+            }
+        }
+    }
     match schedule {
-        AutomationSchedule::Once { .. } => Ok(()),
+        AutomationSchedule::Manual | AutomationSchedule::Once { .. } => Ok(()),
+        AutomationSchedule::Monthly {
+            timezone,
+            day,
+            hour,
+            minute,
+            ..
+        } => {
+            parse_timezone(timezone)?;
+            if !(1..=31).contains(day) || *hour > 23 || *minute > 59 {
+                return Err(AutomationError::Invalid(
+                    "invalid monthly clock or day".into(),
+                ));
+            }
+            Ok(())
+        }
         AutomationSchedule::Interval { minutes, .. } if (1..=525_600).contains(minutes) => Ok(()),
         AutomationSchedule::Weekly {
             timezone,
             weekdays,
             hour,
             minute,
+            ..
         } => {
             parse_timezone(timezone)?;
             if *hour > 23
@@ -180,7 +264,8 @@ fn validate_schedule(schedule: &AutomationSchedule) -> Result<(), AutomationErro
         _ => Err(AutomationError::Invalid(
             "interval must be at least one minute".into(),
         )),
-    }
+    }?;
+    Ok(bounds)
 }
 
 fn parse_timezone(value: &str) -> Result<TimeZoneRef<'static>, AutomationError> {
@@ -196,10 +281,25 @@ pub fn next_occurrence(
     schedule: &AutomationSchedule,
     from: UnixMillis,
 ) -> Result<Option<UnixMillis>, AutomationError> {
-    validate_schedule(schedule)?;
+    let bounds = validate_schedule(schedule)?;
+    let start = bounds.start.max(from.get() as i64);
+    if start >= bounds.end || start > UnixMillis::MAX as i64 {
+        return Ok(None);
+    }
+    let from = UnixMillis::new(start as u64).map_err(|e| AutomationError::Invalid(e.into()))?;
+    Ok(next_unbounded(schedule, from)?.filter(|next| (next.get() as i64) < bounds.end))
+}
+
+fn next_unbounded(
+    schedule: &AutomationSchedule,
+    from: UnixMillis,
+) -> Result<Option<UnixMillis>, AutomationError> {
     match schedule {
+        AutomationSchedule::Manual => Ok(None),
         AutomationSchedule::Once { at } => Ok((*at >= from).then_some(*at)),
-        AutomationSchedule::Interval { anchor, minutes } => {
+        AutomationSchedule::Interval {
+            anchor, minutes, ..
+        } => {
             let interval = u64::from(*minutes) * 60_000;
             let count = from.get().saturating_sub(anchor.get()).div_ceil(interval);
             let next = count
@@ -209,9 +309,15 @@ pub fn next_occurrence(
         }
         AutomationSchedule::Weekly {
             timezone,
-            weekdays,
             hour,
             minute,
+            ..
+        }
+        | AutomationSchedule::Monthly {
+            timezone,
+            hour,
+            minute,
+            ..
         } => {
             let timezone = parse_timezone(timezone)?;
             let now = DateTime::from_timestamp_millis(from.get() as i64)
@@ -222,9 +328,21 @@ pub fn next_occurrence(
                 .and_then(|local| FixedOffset::east_opt(local.ut_offset()))
                 .ok_or_else(|| AutomationError::Invalid("unsupported time zone offset".into()))?;
             let mut date = now.with_timezone(&offset).date_naive();
-            // Weekly rules have at least one selected day. Two weeks spans a skipped DST date.
-            for _ in 0..15 {
-                if weekdays.contains(&(date.weekday().number_from_monday() as u8)) {
+            // Skip short months and nonexistent wall times, including a DST gap on the 31st.
+            let limit = if matches!(schedule, AutomationSchedule::Monthly { .. }) {
+                150
+            } else {
+                15
+            };
+            for _ in 0..limit {
+                let selected = match schedule {
+                    AutomationSchedule::Weekly { weekdays, .. } => {
+                        weekdays.contains(&(date.weekday().number_from_monday() as u8))
+                    }
+                    AutomationSchedule::Monthly { day, .. } => date.day() == u32::from(*day),
+                    _ => unreachable!(),
+                };
+                if selected {
                     let candidates = tz::DateTime::find(
                         date.year(),
                         date.month() as u8,
@@ -258,7 +376,7 @@ pub fn next_occurrence(
                 date = next;
             }
             Err(AutomationError::Invalid(
-                "no occurrence within the supported weekly window".into(),
+                "no occurrence within the supported calendar window".into(),
             ))
         }
     }
@@ -283,4 +401,11 @@ pub fn preview_occurrences(
         cursor = after;
     }
     Ok(occurrences)
+}
+
+pub(crate) fn has_ended(
+    schedule: &AutomationSchedule,
+    now: UnixMillis,
+) -> Result<bool, AutomationError> {
+    Ok(now.get() as i64 >= validate_schedule(schedule)?.end)
 }

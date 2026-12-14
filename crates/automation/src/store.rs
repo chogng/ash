@@ -164,7 +164,8 @@ impl AutomationStore {
             None
         } else {
             let next = next_occurrence(&request.definition.schedule, now)?;
-            if next.is_none() {
+            if next.is_none() && !matches!(request.definition.schedule, AutomationSchedule::Manual)
+            {
                 return Err(AutomationError::Invalid(
                     "schedule has no future occurrence".into(),
                 ));
@@ -307,7 +308,8 @@ impl AutomationStore {
             let id = format!("scheduled:{}:{}:{}", plan.id, plan.revision, due.get());
             let mut run = new_run(&plan, id, due, now);
             let once = matches!(plan.definition.schedule, AutomationSchedule::Once { .. });
-            let missed = due < last_checked && !once;
+            let expired = crate::schedule::has_ended(&plan.definition.schedule, now)?;
+            let missed = expired || (due < last_checked && !once);
             let busy = has_active_run(&transaction, &plan.id)?;
             if missed || busy {
                 run.status = AutomationRunStatus::Skipped;

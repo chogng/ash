@@ -22,7 +22,7 @@
 .ash-new-environment-dialog :is(input, textarea) {
 	box-sizing: border-box;
 	min-inline-size: 0;
-	padding: var(--ash-spacing-size60) var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size80);
 	color: var(--ash-input-foreground);
 	background: var(--ash-input-background);
 	border: var(--ash-strokeThickness) solid var(--ash-input-border);
@@ -31,6 +31,7 @@
 }
 
 .ash-new-environment-dialog .ash-environment-field textarea {
+	padding-block: var(--ash-spacing-size60);
 	resize: vertical;
 	font-family: var(--ash-font-family-monospace, monospace);
 }
@@ -116,7 +117,6 @@
 
 .ash-new-environment-dialog .ash-environment-menu-field {
 	justify-content: space-between;
-	min-block-size: var(--ash-spacing-size320);
 	min-inline-size: 0;
 	text-align: start;
 }

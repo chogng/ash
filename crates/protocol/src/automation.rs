@@ -29,6 +29,19 @@ impl<'de> Deserialize<'de> for UnixMillis {
     }
 }
 
+/// Inclusive calendar dates in the schedule's IANA time zone.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationDateRange {
+    pub timezone: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub starts_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub ends_on: Option<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(
     tag = "type",
@@ -36,6 +49,7 @@ impl<'de> Deserialize<'de> for UnixMillis {
     rename_all_fields = "camelCase"
 )]
 pub enum AutomationSchedule {
+    Manual,
     Once {
         at: UnixMillis,
     },
@@ -43,6 +57,18 @@ pub enum AutomationSchedule {
         anchor: UnixMillis,
         #[ts(type = "number")]
         minutes: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        range: Option<AutomationDateRange>,
+    },
+    Monthly {
+        timezone: String,
+        day: u8,
+        hour: u8,
+        minute: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        range: Option<AutomationDateRange>,
     },
     Weekly {
         timezone: String,
@@ -50,6 +76,9 @@ pub enum AutomationSchedule {
         weekdays: Vec<u8>,
         hour: u8,
         minute: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        range: Option<AutomationDateRange>,
     },
 }
 

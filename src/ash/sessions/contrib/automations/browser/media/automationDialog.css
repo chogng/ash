@@ -37,7 +37,6 @@
 	& .ash-sessions-text-field {
 		box-sizing: border-box;
 		min-width: 0;
-		padding-block: var(--ash-spacing-size60);
 		font: inherit;
 		color: var(--ash-input-foreground);
 		background: var(--ash-input-background);
@@ -50,7 +49,6 @@
 	}
 
 	& .ash-select-box-button {
-		min-height: var(--ash-spacing-size320);
 		border-radius: var(--ash-cornerRadius-large);
 		border-color: var(--ash-contrastBorder, transparent);
 		gap: var(--ash-spacing-size40);
@@ -85,8 +83,7 @@
 }
 
 .ash-automation-pickers,
-.ash-automation-destination,
-.ash-automation-timing {
+.ash-automation-destination {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
@@ -110,18 +107,22 @@
 	}
 }
 
+.ash-automation-schedule {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size40);
+}
+
+.ash-automation-range,
 .ash-automation-timing {
-	& .ash-automation-timing-label {
-		margin-inline-end: auto;
-	}
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
 
-	& input[type="number"] {
-		width: 8em;
-	}
-
-	&:has(.ash-automation-days:not([hidden])) .ash-automation-timing-label {
-		display: none;
-	}
+.ash-automation-range {
+	margin-block-start: var(--ash-spacing-size40);
 }
 
 .ash-automation-date-time {
@@ -166,6 +167,16 @@
 	}
 }
 
+.ash-automation-timing label.ash-automation-number:not([hidden]) {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+
+	& input {
+		width: 7em;
+	}
+}
+
 .ash-automation-days {
 	display: flex;
 	justify-content: space-between;
@@ -206,15 +217,6 @@
 }
 
 @container (width < 500px) {
-	.ash-automation-timing {
-		flex-wrap: wrap;
-		justify-content: space-between;
-	}
-
-	.ash-automation-timing-label {
-		display: none;
-	}
-
 	.ash-automation-days {
 		order: 1;
 		flex-basis: 100%;

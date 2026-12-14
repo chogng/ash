@@ -414,7 +414,7 @@ suite('Projects toolbar', () => {
 			const searchDialog = page.locator('.ash-sessions-search-dialog');
 			const search = searchDialog.getByRole('combobox');
 			await search.fill('Search project fixture');
-			await searchDialog.getByRole('option', { name: /Search project fixture/ }).click();
+			await searchDialog.getByRole('option', { name: 'Search project fixture', exact: true }).click();
 			await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');
 			await editor.waitForEditorContents(text => text === 'Draft for this projec!t');
 			expect(await originalEditor!.evaluate(element => element.isConnected)).toBe(true);
@@ -482,6 +482,7 @@ suite('Projects toolbar', () => {
 			// Loading the base widget last must not replace the host's geometry.
 			const lateBaseStyles = await page.addStyleTag({ path: 'src/ash/base/browser/ui/dialog/dialog.css' });
 			const name = dialog.locator('.ash-project-name');
+			await expect(name).toHaveCSS('height', '28px');
 			const instructions = dialog.locator('.ash-project-instructions-editor');
 			await close.focus();
 			for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {

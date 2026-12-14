@@ -266,7 +266,7 @@
 	.ash-models-settings-model-row {
 	box-sizing: border-box;
 	min-block-size: calc(
-		var(--ash-spacing-size280) + 2 * var(--ash-spacing-size80)
+		var(--ash-sessions-control-height) + 2 * var(--ash-spacing-size80)
 	);
 	padding-block: var(--ash-spacing-size80);
 }
@@ -346,21 +346,6 @@
 }
 
 .ash-sessions-settings-page
-	:is(
-		.ash-input-box-compact,
-		input.ash-general-setting-control,
-		.ash-editor-setting-text
-	) {
-	min-height: var(--ash-spacing-size280);
-}
-
-.ash-sessions-settings-page .ash-input-box-field.ash-input-box-compact > input {
-	min-height: calc(
-		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
-	);
-}
-
-.ash-sessions-settings-page
 	.ash-configuration-setting
 	> .ash-color-picker-input {
 	justify-self: end;
@@ -389,7 +374,6 @@
 	align-self: center;
 	flex: 0 1 auto;
 	width: auto;
-	min-height: var(--ash-spacing-size280);
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
@@ -397,9 +381,6 @@
 	field-sizing: content;
 	width: auto;
 	min-inline-size: 6ch;
-	min-height: calc(
-		var(--ash-spacing-size280) - 2 * var(--ash-strokeThickness)
-	);
 	text-align: end;
 	padding: 0 var(--ash-spacing-size60);
 }
@@ -426,7 +407,6 @@
 	--ash-select-style-select-background: transparent;
 	--ash-select-style-select-border: var(--ash-contrastBorder, transparent);
 	--ash-select-style-select-foreground: var(--ash-foreground);
-	min-height: var(--ash-spacing-size280);
 }
 
 .ash-sessions-settings-page

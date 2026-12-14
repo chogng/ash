@@ -1899,7 +1899,7 @@ suite('sessions browser component', () => {
 			] as const) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				await general.click();
-				await expect(field).toHaveCSS('height', '30px');
+				await expect(field).toHaveCSS('height', '28px');
 				await expect(field).toHaveCSS('border-radius', '8px');
 				await expect(field).toHaveCSS('background-color', idle);
 				await expect(field).toHaveCSS('border-color', border);
@@ -2038,6 +2038,25 @@ suite('sessions browser component', () => {
 			await track.click();
 			await expect.poll(thumb).toEqual({ ...on, translate: '0px' });
 			await expect(track).toHaveCSS('border-style', 'none');
+		});
+
+		test('settings single-line controls share the same outer height across sections', async function () {
+			const { page, info } = browserTests;
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const navigation = sessionsSettingsNavigation(settings);
+			await expect(settings.getByRole('combobox', { name: 'Interface language' })).toHaveCSS('height', '28px');
+			await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
+			await expect(settings.locator('.ash-color-picker-input-value').first()).toHaveCSS('height', '28px');
+			await navigation.getByRole('button', { name: 'Code Intelligence', exact: true }).click();
+			const model = settings.locator('.ash-input-box-field').filter({ has: page.getByRole('textbox', { name: 'Embedding model' }) });
+			await expect(model).toHaveCSS('height', '28px');
+			await navigation.getByRole('button', { name: 'Connections', exact: true }).click();
+			const connect = settings.getByRole('button', { name: 'Connect: GitHub', exact: true });
+			await expect(connect).toHaveCSS('height', '28px');
+			await connect.focus();
+			await expect(connect).toBeFocused();
+			await expect(connect).toHaveCSS('height', '28px');
+			await settings.screenshot({ path: info.outputPath('settings-control-height.png') });
 		});
 
 		test('settings dropdowns highlight on hover and while open without moving the selected value', async function () {
@@ -3779,11 +3798,12 @@ suite('sessions browser component', () => {
 		await expect(dialog).not.toHaveAttribute('aria-modal', 'true');
 		await expect(name).toBeFocused();
 		await expect(name).toHaveValue('host-a');
+		await expect(name).toHaveCSS('height', '28px');
 		const runInLabel = chinese ? '运行位置' : 'Run in';
 		const runIn = dialog.getByRole('button', { name: runInLabel, exact: true });
 		const hosts = dialog.getByRole('menu', { name: runInLabel, exact: true });
 		const thisComputer = hosts.getByRole('menuitemradio', { name: chinese ? '此电脑' : 'This Computer', exact: true });
-		await expect(runIn).toBeVisible();
+		await expect(runIn).toHaveCSS('height', '28px');
 		const worktreePath = URI.file('/workspace/host-a').fsPath;
 		const worktreeLabel = chinese ? `${worktreePath} 的工作树` : `Worktree for ${worktreePath}`;
 		const worktree = dialog.getByRole('button', { name: worktreeLabel, exact: true });

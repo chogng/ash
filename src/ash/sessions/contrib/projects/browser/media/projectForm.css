@@ -5,8 +5,8 @@
 	box-sizing: border-box;
 	border: var(--ash-strokeThickness) solid
 		var(--ash-input-border, var(--ash-widget-border));
-	border-radius: var(--ash-cornerRadius-small);
-	padding: var(--ash-spacing-size120);
+	border-radius: var(--ash-cornerRadius-large);
+	padding: 0 var(--ash-spacing-size120);
 	background: var(--ash-input-background);
 	color: var(--ash-input-foreground);
 	font: inherit;
@@ -176,13 +176,6 @@
 	gap: var(--ash-spacing-size80);
 }
 
-.ash-projects-form input:not(.ash-input-box input) {
-	border-radius: var(--ash-cornerRadius-large);
-	min-height: var(--ash-spacing-size360);
-	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
-	line-height: 1.5;
-}
-
 .ash-projects-conflicts:not([hidden]) {
 	display: flex;
 	flex-direction: column;
@@ -237,6 +230,7 @@
 
 .ash-project-name {
 	display: flex;
+	min-block-size: var(--ash-sessions-control-height);
 	align-items: stretch;
 	border: var(--ash-strokeThickness) solid
 		var(--ash-input-border, var(--ash-widget-border));
@@ -254,6 +248,8 @@
 
 .ash-project-name > .ash-project-appearance-trigger {
 	min-inline-size: 0;
+	min-block-size: 0;
+	padding: 0;
 	border-start-start-radius: var(--ash-cornerRadius-large);
 	border-end-start-radius: var(--ash-cornerRadius-large);
 	border-start-end-radius: 0;
@@ -293,7 +289,6 @@
 	--ash-select-style-select-border: var(--ash-contrastBorder, transparent);
 	--ash-select-style-select-background: transparent;
 	--ash-select-style-select-foreground: var(--ash-foreground);
-	min-block-size: var(--ash-spacing-size280);
 	padding-inline: var(--ash-spacing-size80);
 	border-radius: var(--ash-cornerRadius-large);
 }

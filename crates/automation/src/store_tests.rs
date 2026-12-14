@@ -20,6 +20,7 @@ fn request(directory: &Path) -> AutomationWrite {
             project_id: None,
             condition: None,
             schedule: AutomationSchedule::Interval {
+                range: None,
                 anchor: time(60_000),
                 minutes: 1,
             },
@@ -389,4 +390,40 @@ fn older_clients_cannot_turn_a_conditional_plan_into_an_unconditional_schedule()
         Err(AutomationError::Invalid(_))
     ));
     assert_eq!(store.list().unwrap(), [plan]);
+}
+
+#[test]
+fn manual_plans_only_run_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let mut request = request(dir.path());
+    request.definition.schedule = AutomationSchedule::Manual;
+    let plan = store.write(&request, time(0)).unwrap();
+    assert_eq!(plan.next_run_at, None);
+    assert!(!store.poll(time(0), time(100_000)).unwrap());
+    store.run_now(&plan.id, "manual", time(100_001)).unwrap();
+    assert_eq!(store.active_runs().unwrap().len(), 1);
+}
+
+#[test]
+fn late_poll_skips_a_trigger_outside_its_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = AutomationStore::open(&dir.path().join("state.db")).unwrap();
+    let mut request = request(dir.path());
+    request.definition.schedule = AutomationSchedule::Interval {
+        anchor: time(86_399_000),
+        minutes: 1,
+        range: Some(ash_protocol::AutomationDateRange {
+            timezone: "UTC".into(),
+            starts_on: None,
+            ends_on: Some("1970-01-01".into()),
+        }),
+    };
+    let plan = store.write(&request, time(0)).unwrap();
+    assert!(store.poll(time(86_398_000), time(86_400_000)).unwrap());
+    assert_eq!(
+        store.runs(&plan.id, 1).unwrap()[0].status,
+        AutomationRunStatus::Skipped
+    );
+    assert_eq!(store.list().unwrap()[0].next_run_at, None);
 }

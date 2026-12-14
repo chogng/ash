@@ -31,19 +31,28 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 		return this.client.capabilities?.contracts?.chatSchedules?.version === 1;
 	}
 
+	private scheduleForHost(schedule: AutomationSchedule) {
+		// Older hosts silently ignore unknown fields on interval and weekly schedules.
+		if ((schedule.type === 'manual' || schedule.type === 'monthly' || ('range' in schedule && schedule.range))
+			&& this.client.capabilities?.contracts?.automationSchedules?.version !== 1) {
+			throw new Error(localize('automations.scheduleUnavailable', 'Update the connected host to use this schedule.'));
+		}
+		return schedule.type === 'weekly' ? { ...schedule, weekdays: [...schedule.weekdays] } : schedule;
+	}
+
 	public async list(): Promise<readonly Automation[]> {
 		const params = this.supportsChatSchedules ? { includeChat: true } : {};
 		return (await this.client.request(APP_SERVER_METHODS['automation/list'], params).catch(explain)).automations;
 	}
 
-	public save(id: string, revision: number, definition: AutomationDefinition, status: AutomationStatus): Promise<Automation> {
+	public async save(id: string, revision: number, definition: AutomationDefinition, status: AutomationStatus): Promise<Automation> {
 		if (definition.session.type === 'newChat' && !this.supportsChatSchedules) {
 			return Promise.reject(new Error(localize('automations.chatHostUnavailable', 'Chat schedules require a connected host that supports them.')));
 		}
 		if (definition.condition && (!this.supportsPullRequestFollowUp || definition.condition.agentMerge && !this.supportsAgentMerge)) {
 			return Promise.reject(new Error(localize('automations.followUpUnavailable', 'PR follow-up requires a backend that supports conditional execution. Update or reconnect to the owning host.')));
 		}
-		const schedule = definition.schedule.type === 'weekly' ? { ...definition.schedule, weekdays: [...definition.schedule.weekdays] } : definition.schedule;
+		const schedule = this.scheduleForHost(definition.schedule);
 		return this.client.request(APP_SERVER_METHODS['automation/write'], { id, expectedRevision: revision, commandId: generateUuid(), definition: { ...definition, schedule }, status }).catch(explain);
 	}
 
@@ -68,7 +77,7 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 	}
 
 	public async preview(schedule: AutomationSchedule): Promise<readonly number[]> {
-		const value = schedule.type === 'weekly' ? { ...schedule, weekdays: [...schedule.weekdays] } : schedule;
+		const value = this.scheduleForHost(schedule);
 		return (await this.client.request(APP_SERVER_METHODS['automation/preview'], { schedule: value }).catch(explain)).occurrences;
 	}
 
