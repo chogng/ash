@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { exportArchive, SignedExtensionRegistry, zip } from '../../../automation/extensionRegistry.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
@@ -209,10 +209,16 @@ test.describe('Signed Agent plugins', () => {
 		},
 	});
 
-	for (const [name, id, version, date] of [
-		['Commit', 'ash.commit', '1.0.3', '2026-12-12'],
-		['Markdown', 'ash.markdown-editing', '1.0.0', '2026-12-13'],
-	]) {
+	async function listedRelease(id: string) {
+		const listings: { id: string; version: string; updatedAt: string; }[] = JSON.parse(await readFile(resolve(distribution!, 'catalog-data.json'), 'utf8'));
+		const release = listings.find(item => item.id === id);
+		if (!release) { throw new Error('Missing Marketplace release for ' + id); }
+		const metadata = JSON.parse(await readFile(resolve(distribution!, 'metadata/publishers%2Fash.json'), 'utf8'));
+		const target = metadata.signed.targets['packages/' + id + '/' + release.version + '.zip'];
+		return { ...release, digest: target.custom.marketplacePackage.packageDigest as string };
+	}
+
+	for (const [name, id] of [['Commit', 'ash.commit'], ['Markdown', 'ash.markdown-editing']]) {
 		test(`Signed skill details keep the verified developer and identifier after installation of ${name}`, { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
 			const registry = backendFixture as SignedExtensionRegistry;
 			const page = await workbench.openAgentsWindow(target.kind, 'chat');
@@ -224,17 +230,19 @@ test.describe('Signed Agent plugins', () => {
 			await row.click();
 			const detail = root.locator('.ash-customize-resource-details:visible');
 			const info = detail.locator('.extension-detail-info');
+			const { version, updatedAt: date, digest } = await listedRelease(id.replace('.', '/'));
 			const expectRelease = async () => {
 				await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
-				for (const field of [id, version, date, 'Marketplace']) {
+				for (const field of [id, version, date]) {
 					await expect(info.getByText(field, { exact: true })).toBeVisible();
 				}
+				await expect(info.getByText('Marketplace', { exact: true })).toHaveCount(0);
 				await expect(info).not.toContainText('@ash');
 			};
 			await expectRelease();
 			await detail.getByRole('button', { name: 'Install', exact: true }).click();
 			await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
-			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version }, state: 'installed' }]);
+			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version, digest }, state: 'installed' }]);
 			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 			await row.click();
 			await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
@@ -256,16 +264,17 @@ test.describe('Signed Agent plugins', () => {
 			const info = details.locator('.extension-detail-info');
 			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
 			await expect(info.getByText(id, { exact: true })).toBeVisible();
-			await expect(info.getByText('Marketplace', { exact: true })).toBeVisible();
+			await expect(info.getByText('Marketplace', { exact: true })).toHaveCount(0);
 			await expect(info).not.toContainText('@ash');
 			await test.info().attach(`${id}-details.png`, { body: await info.screenshot(), contentType: 'image/png' });
 		};
-		for (const [name, id, connector] of [['Linear', 'ash.linear', 'Linear'], ['Word', 'ash.docs', 'Microsoft Word']]) {
+		for (const [name, id] of [['Linear', 'ash.linear'], ['Word', 'ash.docs']]) {
 			await openPlugin(name, id);
 			const overview = details.getByRole('tabpanel', { name: 'Overview' });
 			await expect(overview.getByRole('heading', { name: 'Connectors' })).toBeVisible();
 			const card = overview.locator('.extension-connector');
-			await expect(card.locator('.extension-connector-name')).toHaveText(connector);
+			// Before installation only the signed package name is available for a single connector.
+			await expect(card.locator('.extension-connector-name')).toHaveText(name);
 			await expect(card.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
 			await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
 			await expect(details.locator('.extension-detail-icon img')).toBeVisible();
@@ -277,7 +286,10 @@ test.describe('Signed Agent plugins', () => {
 		await expect(details.locator('.extension-plugin-connectors')).toHaveCount(0);
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
-		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.1' }, state: 'installed' }]);
+		const { version, digest } = await listedRelease('ash/chatgpt-web');
+		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version, digest }, state: 'installed' }]);
+		const [installation] = await registry.installations();
+		expect(installation.capabilities.filter(cap => cap.descriptor.kind === 'mcp')).toHaveLength(3);
 		await details.getByRole('button', { name: 'More Actions', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
