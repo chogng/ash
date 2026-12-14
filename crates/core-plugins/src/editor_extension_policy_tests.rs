@@ -6,6 +6,33 @@ use crate::CapabilityRef;
 use crate::PackageRef;
 
 #[test]
+fn marketplace_rules_survive_restart_and_stay_scoped_to_source_and_definition() {
+    use super::BuiltInToolPermission::{Allow, Ask};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("permissions.json");
+    let policy = EditorExtensionPolicy::open(path.clone()).unwrap();
+    let name = "mcp_ash_word_read_file";
+    let digest = "d".repeat(64);
+    policy
+        .set_tool_permission(
+            "ash.docs@ash",
+            &std::collections::BTreeMap::from([(name.to_owned(), digest.clone())]),
+            Allow,
+            policy.generation(),
+        )
+        .unwrap();
+    drop(policy);
+    let policy = EditorExtensionPolicy::open(path).unwrap();
+    assert_eq!(policy.tool_permission("ash.docs@ash", name, &digest), Allow);
+    assert_eq!(policy.tool_permission("ash.docs@other", name, &digest), Ask);
+    assert_eq!(policy.tool_permission("ash.docs", name, &digest), Ask);
+    assert_eq!(
+        policy.tool_permission("ash.docs@ash", name, &"a".repeat(64)),
+        Ask
+    );
+}
+
+#[test]
 fn consent_is_separate_persistent_and_bound_to_the_exact_artifact() {
     let profile = tempfile::tempdir().unwrap();
     let path = profile.path().join("editor-policy.json");

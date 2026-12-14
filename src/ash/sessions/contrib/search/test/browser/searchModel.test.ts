@@ -28,7 +28,7 @@ function fixture() {
 	const sessions = { onDidChange: Event.None, sessions: [session, { ...session, sessionId: 'old', title: 'Old review', status: 'archived' }, { ...session, sessionId: 'chat-only', kind: 'chat', status: 'archived' }], untitledSessions: [], state: 'ready' } as unknown as ISessionsManagementService;
 	const projectState = observableValue<ProjectsState>('projects', {
 		projects: [{ id: 'beta', revision: 1, name: 'Beta project', archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 }],
-		sortOrder: 'updated', loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
+		sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, selectedId: undefined, selected: undefined, message: undefined,
 	});
 	const projects = { state: projectState, reload: async () => { } } as unknown as IProjectsViewService;
 	const automations = {

@@ -13,7 +13,7 @@ import { IExtensionManagementService, type ExtensionsBuiltInProviders, type Plug
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import type { BuiltInAgentPlugin, BuiltInProviderModel } from './agentPluginItems.js';
+import type { BuiltInAgentPlugin, PluginToolModel } from './agentPluginItems.js';
 
 const choices: readonly SegmentedControlItem<PluginToolPermission>[] = [
 	{ id: 'allow', label: localize({ bundle: 'ash.extensions', key: 'toolAllow' }, 'Always allow'), icon: Lxicon.pass },
@@ -30,8 +30,8 @@ export class PluginToolPermissions extends Disposable {
 
 	constructor(
 		parent: HTMLElement,
-		private readonly backend: BuiltInProviderModel,
-		private readonly plugin: Pick<BuiltInAgentPlugin, 'tools' | 'inputDescriptions'>,
+		private readonly backend: PluginToolModel,
+		private readonly plugin: Pick<BuiltInAgentPlugin, 'tools' | 'inputDescriptions'> | undefined,
 		private readonly reload: () => Promise<void>,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@IContextMenuService private readonly menus: IContextMenuService,
@@ -96,7 +96,7 @@ export class PluginToolPermissions extends Disposable {
 	}
 
 	private addRow(list: HTMLElement, tool: PluginTool): void {
-		const text = this.plugin.tools.get(tool.name);
+		const text = this.plugin?.tools.get(tool.name);
 		const doc = list.ownerDocument;
 		const label = text?.label ?? tool.title ?? tool.name;
 		const row = h(doc, 'div', { className: 'plugin-tool-row' });
@@ -136,7 +136,7 @@ export class PluginToolPermissions extends Disposable {
 				const result = await this.extensions.getToolDetails(this.backend.provider.get().id, tool.name);
 				if (this.isDisposed) { return; }
 				status.remove();
-				renderToolInputs(fields, result, text ? this.plugin.inputDescriptions : undefined);
+				renderToolInputs(fields, result, text ? this.plugin?.inputDescriptions : undefined);
 				if (!text?.description) { description.textContent = result.description; }
 			} catch {
 				requested = false;

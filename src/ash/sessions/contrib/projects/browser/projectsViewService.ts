@@ -23,6 +23,7 @@ export interface ProjectsState {
 	readonly conversationProjectId?: string;
 	readonly selected: Project | undefined;
 	readonly sortOrder: ProjectSortOrder;
+	readonly hasLoaded: boolean;
 	readonly loading: boolean;
 	readonly busy: boolean;
 	readonly message: string | undefined;
@@ -53,7 +54,7 @@ export interface IProjectsViewService {
 export const IProjectsViewService = createServiceIdentifier<IProjectsViewService>('projectsService');
 
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
-	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', loading: false, busy: false, message: undefined });
+	private readonly browsing = observableValue<ProjectsState>(this, { projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
 	private loadSequence = 0;
 	private reloadRequested = false;
@@ -126,7 +127,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
 			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId, 'chat') : undefined;
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
-			this.patch({ projects, selected, selectedId: selected ? selectedId : undefined, loading: false });
+			this.patch({ projects, selected, selectedId: selected ? selectedId : undefined, hasLoaded: true, loading: false });
 		} catch (error) {
 			if (!this.isDisposed && sequence === this.loadSequence) {
 				this.patch({ loading: false, message: error instanceof Error ? error.message : localize('projects.loadFailed', 'Could not load projects. Try again.') });

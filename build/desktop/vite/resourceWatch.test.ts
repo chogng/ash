@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { cp, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -11,7 +11,7 @@ import { createLogger, createServer, type HMRPayload } from 'vite';
 import { localizationPlugin } from '../../resources/localization.ts';
 import { browserExtensionRoots } from '../../builtin/extensions.ts';
 import { browserExtensionsPlugin } from './extensionsPlugin.ts';
-import { productIconsPlugin } from './productIconsPlugin.ts';
+import { canReuseCommittedIcons, productIconsPlugin } from './productIconsPlugin.ts';
 
 const repository = resolve(import.meta.dirname, '../../..');
 const execute = promisify(execFile);
@@ -45,6 +45,40 @@ async function iconFixture(t: TestContext, minimal = false) {
 	}
 	return { root, sourceDirectory, outputFile: join(root, 'icons.ts'), fontDirectory: join(root, 'fonts') };
 }
+
+test('a clean checkout reuses both fonts until artwork, compiler inputs or outputs change', async t => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-committed-icons-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const git = (...args: string[]) => execute('git', args, { cwd: root, windowsHide: true });
+	const svg = 'resources/icons/20/verified.svg';
+	const font = 'src/ash/base/browser/ui/lxicons/lxicon-variable.woff2';
+	const compiler = '.agents/skills/svg-icon-font/scripts/build_font.py';
+	for (const path of [
+		svg, compiler, font, 'src/ash/base/browser/ui/lxicons/lxicon.woff2',
+		'resources/icons/manifest.json', 'resources/icons/font/manifest.json', 'src/ash/base/common/lxiconsLibrary.ts',
+	]) {
+		await mkdir(dirname(join(root, path)), { recursive: true });
+		await writeFile(join(root, path), 'original');
+	}
+	assert.equal(await canReuseCommittedIcons(root), false, 'no Git checkout');
+	await git('init', '--quiet');
+	await git('add', '.');
+	await git('-c', 'user.name=Ash', '-c', 'user.email=ash@example.com', 'commit', '--no-gpg-sign', '-qm', 'icons');
+	await writeFile(join(root, 'unrelated.ts'), 'edit');
+	assert.equal(await canReuseCommittedIcons(root), true);
+	const imported = join(root, 'resources/icons/20/imported.svg');
+	await writeFile(imported, 'new');
+	assert.equal(await canReuseCommittedIcons(root), false, 'untracked import');
+	await unlink(imported);
+	for (const path of [compiler, font, svg]) {
+		await writeFile(join(root, path), 'changed');
+		assert.equal(await canReuseCommittedIcons(root), false, path);
+		await writeFile(join(root, path), 'original');
+	}
+	await unlink(join(root, svg));
+	await git('add', svg);
+	assert.equal(await canReuseCommittedIcons(root), false, 'staged deletion');
+});
 
 test('icon generation watches the font compiler and formatter inputs', async () => {
 	const inputs = [join(repository, 'tsfmt.json'), join(repository, '.prettierrc.toml'), join(repository, 'build/format.ts'), join(repository, 'build/lib/generatedTypeScript.ts')];

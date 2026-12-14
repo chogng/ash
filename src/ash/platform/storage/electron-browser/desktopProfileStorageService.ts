@@ -9,6 +9,7 @@ import type { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
+import { artifactFilesLocation } from '../../artifactCatalog/common/artifactFiles.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration } from '../../projects/common/projectMaterialFiles.js';
 import type { DesktopStorageMeasureRequest, DesktopStorageUsage, DesktopStorageWatchEvent, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
@@ -37,9 +38,9 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
-		this.latestOverview.set(readSavedOverview(storage.get(overviewStorageKey, StorageScope.APPLICATION), this.projectFilesRoot()));
+		this.latestOverview.set(readSavedOverview(storage.get(overviewStorageKey, StorageScope.APPLICATION), this.projectFilesRoot(), configuration.getValue<string>(artifactFilesLocation)));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (!event.affectsConfiguration(projectMaterialFilesLocation)) return;
+			if (!event.affectsConfiguration(projectMaterialFilesLocation) && !event.affectsConfiguration(artifactFilesLocation)) return;
 			this.latestOverview.set(undefined);
 			// The previous estimate includes different files and must not be reused for the new folder.
 			if (this.watch.value) void this.refreshOverview().catch(() => undefined);
@@ -89,7 +90,7 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 			if (!structuralEquals(this.latestOverview.get(), overview)) {
 				this.latestOverview.set(overview);
 				const { worktreeAvailableBytes: _, worktrees: _worktrees, ...usage } = overview;
-				this.storage.store(overviewStorageKey, JSON.stringify({ ...usage, projectFilesRoot }), StorageScope.APPLICATION, StorageTarget.MACHINE);
+				this.storage.store(overviewStorageKey, JSON.stringify({ ...usage, projectFilesRoot, artifactRoot: this.configuration.getValue<string>(artifactFilesLocation) }), StorageScope.APPLICATION, StorageTarget.MACHINE);
 			}
 			return overview;
 		}).finally(() => {
@@ -129,7 +130,11 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 			signal.removeEventListener('abort', cancel);
 		}
 		return {
-			...overview, desktop: desktop && { root: desktop.root, bytes: desktop.bytes }, worktreeAvailableBytes: desktop?.worktreeAvailableBytes,
+			...overview,
+			// The server already included profile-local artifacts in otherBytes.
+			otherBytes: Math.max(0, overview.otherBytes - (desktop?.artifactsInProfile ? desktop.artifactBytes ?? 0 : 0)),
+			...(desktop?.artifactBytes !== undefined && { artifactBytes: desktop.artifactBytes }),
+			desktop: desktop && { root: desktop.root, bytes: desktop.bytes }, worktreeAvailableBytes: desktop?.worktreeAvailableBytes,
 			complete: overview.complete && (desktop?.complete ?? false), worktrees: worktrees.map(({ title, identity, sizeBytes }) => ({
 				title, sizeBytes, sessionId: identity.sessionId, threadId: identity.threadId, path: identity.checkoutRoot, revision: identity.expectedSequence,
 			}))
@@ -164,12 +169,13 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	}
 }
 
-function readSavedOverview(raw: string | undefined, projectFilesRoot: string): ProfileStorageUsage | undefined {
+function readSavedOverview(raw: string | undefined, projectFilesRoot: string, artifactRoot: string | undefined): ProfileStorageUsage | undefined {
 	if (!raw) return undefined;
 	try {
 		const value: unknown = JSON.parse(raw);
-		if (!isRecord(value) || value.projectFilesRoot !== projectFilesRoot) return undefined;
-		const { profileRoot, worktreeRoot, desktop, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete } = value;
+		if (!isRecord(value) || value.projectFilesRoot !== projectFilesRoot || (value.artifactRoot ?? '') !== (artifactRoot ?? '')) return undefined;
+		const { profileRoot, worktreeRoot, artifactBytes, desktop, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete } = value;
+		if (artifactBytes !== undefined && !isByteCount(artifactBytes)) return undefined;
 		if (!isStoragePath(profileRoot) || !isStoragePath(worktreeRoot) || typeof complete !== 'boolean'
 			|| !isByteCount(worktreeBytes) || !isByteCount(sessionBytes) || !isByteCount(projectFilesBytes) || !isByteCount(otherBytes)) return undefined;
 		let desktopUsage: ProfileStorageUsage['desktop'];
@@ -178,7 +184,7 @@ function readSavedOverview(raw: string | undefined, projectFilesRoot: string): P
 			desktopUsage = { root: desktop.root, bytes: desktop.bytes };
 		}
 		if (complete && !desktopUsage) return undefined;
-		return { profileRoot, worktreeRoot, desktop: desktopUsage, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete };
+		return { profileRoot, worktreeRoot, ...(artifactBytes !== undefined && { artifactBytes }), desktop: desktopUsage, worktreeBytes, sessionBytes, projectFilesBytes, otherBytes, complete };
 	} catch {
 		return undefined;
 	}

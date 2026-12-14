@@ -78,6 +78,10 @@ import { ipcBrowserViewChannelName } from '../../platform/browserView/common/bro
 import { browserViewChannel } from '../../platform/browserView/electron-main/browserViewIpc.js';
 import { isBrowserFavicon } from '../../platform/browserView/common/browserHistory.js';
 import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/browserView/electron-main/browserViewMainService.js';
+import { artifactFilesChannel } from '../../platform/artifactCatalog/common/artifactFiles.js';
+import { ArtifactProjectsChannel } from '../../platform/artifactCatalog/electron-main/artifactProjectsChannel.js';
+import { artifactProjectsChannel } from '../../platform/artifactCatalog/common/artifactProjects.js';
+import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
 import { ProjectMaterialFilesChannel } from '../../platform/projects/electron-main/projectMaterialFilesChannel.js';
 import { readFile } from 'node:fs/promises';
@@ -662,6 +666,22 @@ export class AshApplication extends Disposable {
 				return !result.canceled && result.filePath ? URI.file(result.filePath) : undefined;
 			},
 		)));
+		const artifactFiles = this._register(this.windowServices.createInstance(
+			ArtifactFilesChannel, URI.file(this.profileRoot),
+			(context: string) => this.isSessionsWindowContext(context),
+			async (context: string, defaultPath: string) => {
+				const window = this.sessionsWindow.value?.windowState?.window;
+				if (!window || window.isDestroyed() || !this.isSessionsWindowContext(context)) return undefined;
+				const result = await this.dialogs.showOpenDialog({
+					title: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsPick' }, 'Choose a parent folder for Artifacts'),
+					defaultPath, properties: ['openDirectory', 'createDirectory'],
+				}, window);
+				return result.canceled ? undefined : result.filePaths[0];
+			},
+		));
+		this.mainProcessIpcServer.registerChannel(artifactFilesChannel, artifactFiles);
+		const sessionsOwner = (context: string) => this.isSessionsWindowContext(context) ? this.sessionsWindow.value?.windowState?.window : undefined;
+		this.mainProcessIpcServer.registerChannel(artifactProjectsChannel, new ArtifactProjectsChannel(artifactFiles, sessionsOwner));
 		this.mainProcessIpcServer.registerChannel(projectMaterialFilesChannel, this._register(this.windowServices.createInstance(
 			ProjectMaterialFilesChannel, URI.file(this.profileRoot),
 			(context: string) => this.isSessionsWindowContext(context),
@@ -746,6 +766,7 @@ export class AshApplication extends Disposable {
 			],
 			context => this.isSessionsWindowContext(context),
 			error => this.logService.warn('files', 'Failed to watch desktop storage', error),
+			() => artifactFiles.directory,
 		)));
 		const launchServices = this._register(new InstantiationService());
 		launchServices.registerInstance(IStateService, this.services.state);

@@ -1645,6 +1645,33 @@ suite('Customize page', () => {
 		await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
 	});
 
+	test('Discover opens the installed release and shares its tool permissions with Yours', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&upgradeDocs');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+		await root.getByRole('button', { name: 'Word', exact: true }).click();
+		const details = root.locator('.ash-customize-resource-details:visible');
+		await expect(details.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
+		await expect(details).toContainText('0.2.0');
+		const permissions = details.getByRole('tab', { name: 'Permissions' });
+		await permissions.click();
+		await expect(details).toContainText('This plugin has no configurable permissions.');
+		await details.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(details).toContainText('0.9.0');
+		await permissions.click();
+		const row = details.locator('.plugin-tool-row').filter({ hasText: 'Read document' });
+		const deny = row.getByRole('button', { name: 'Disable', exact: true });
+		await expect(row.getByRole('button', { name: 'Ask every time' })).toHaveAttribute('aria-pressed', 'true');
+		await deny.click();
+		await expect(deny).toHaveAttribute('aria-pressed', 'true');
+		await root.getByRole('button', { name: 'Back to Discover' }).click();
+		await openPlugin(page, 'Word');
+		await permissions.click();
+		await expect(deny).toHaveAttribute('aria-pressed', 'true');
+	});
+
 	test('updates from the installed plugin when its original release is offline', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&upgradeDocs');
@@ -1682,6 +1709,10 @@ suite('Customize page', () => {
 		await page.goto('/sessions.html?customize&standaloneMcp');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
+		await root.getByRole('button', { name: 'Document studio', exact: true }).click();
+		await expect(root.getByRole('tab', { name: 'Features' })).toBeVisible();
+		await expect(root.getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
+		await root.getByRole('button', { name: 'Back to Discover' }).click();
 		for (const name of ['Data explorer', 'Document studio']) {
 			const toolbar = root.getByRole('toolbar', { name, exact: true });
 			const install = toolbar.getByRole('button', { name: 'Install ' + name, exact: true });

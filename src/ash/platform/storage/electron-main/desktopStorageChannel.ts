@@ -23,6 +23,7 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 		private readonly getSessions: () => Promise<readonly Pick<Session, 'clearCache' | 'clearCodeCaches'>[]>,
 		private readonly canWatch: (context: string) => boolean,
 		private readonly onWatchError: (error: string) => void,
+		private readonly artifactRoot?: () => string,
 	) { super(); }
 
 	async call<T>(context: string, command: string, value: unknown, token = CancellationToken.None): Promise<T> {
@@ -128,35 +129,45 @@ export class DesktopStorageChannel extends Disposable implements IServerChannel 
 			projectFilesRoot === undefined ? undefined : realpath(projectFilesRoot).catch(() => undefined),
 		]);
 		throwIfCancelled(token);
+		const artifactRoot = this.artifactRoot?.();
+		const artifacts = artifactRoot && await realpath(artifactRoot).catch(() => undefined);
 		const covered = [profile];
 		if (worktrees && !isWithin(worktrees, profile)) covered.push(worktrees);
 		if (projectFiles) covered.push(projectFiles);
-		const externalRoots = [worktrees && isWithin(worktrees, profile) ? undefined : worktrees ?? worktreeRoot, projectFiles ?? projectFilesRoot]
+		// A library inside an already counted project or checkout remains in that bucket.
+		const library = artifacts && !covered.slice(1).some(path => isWithin(path, artifacts)) ? artifacts : undefined;
+		if (library) covered.push(library);
+		const externalRoots = [artifactRoot, worktrees && isWithin(worktrees, profile) ? undefined : worktrees ?? worktreeRoot, projectFiles ?? projectFilesRoot]
 			.filter((path): path is string => path !== undefined && !isWithin(root, path) && !isWithin(profile, path));
 		this.watches.get(context)?.setExternalRoots(externalRoots);
 		const stats = worktrees && await statfs(worktrees).catch(() => undefined);
-		let bytes = 0;
 		let complete = true;
-		const pending = [root];
-		while (pending.length) {
-			throwIfCancelled(token);
-			const path = pending.pop()!;
-			if (covered.some(parent => isWithin(parent, path))) continue;
-			try {
-				const stat = await lstat(path);
-				if (stat.isFile()) bytes += stat.size;
-				else if (stat.isDirectory()) {
-					for await (const entry of await opendir(path)) {
-						throwIfCancelled(token);
-						if (!entry.isSymbolicLink()) pending.push(join(path, entry.name));
-					}
-				}
-			} catch (error) {
+		const measure = async (directory: string, excluded: readonly string[]) => {
+			let bytes = 0;
+			const pending = [directory];
+			while (pending.length) {
 				throwIfCancelled(token);
-				if ((error as NodeJS.ErrnoException).code !== 'ENOENT') complete = false;
+				const path = pending.pop()!;
+				if (excluded.some(parent => isWithin(parent, path))) continue;
+				try {
+					const stat = await lstat(path);
+					if (stat.isFile()) bytes += stat.size;
+					else if (stat.isDirectory()) {
+						for await (const entry of await opendir(path)) {
+							throwIfCancelled(token);
+							if (!entry.isSymbolicLink()) pending.push(join(path, entry.name));
+						}
+					}
+				} catch (error) {
+					throwIfCancelled(token);
+					if ((error as NodeJS.ErrnoException).code !== 'ENOENT') complete = false;
+				}
 			}
-		}
-		return { root, bytes, complete, ...(stats ? { worktreeAvailableBytes: stats.bavail * stats.bsize } : {}) };
+			return bytes;
+		};
+		const bytes = await measure(root, covered);
+		const artifactBytes = library ? await measure(library, covered.filter(path => path !== library && path !== profile)) : 0;
+		return { root, bytes, complete, ...(library ? { artifactBytes, artifactsInProfile: isWithin(profile, library) } : {}), ...(stats ? { worktreeAvailableBytes: stats.bavail * stats.bsize } : {}) };
 	}
 }
 

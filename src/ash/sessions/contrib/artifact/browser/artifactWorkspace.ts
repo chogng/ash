@@ -1,3 +1,4 @@
+import { ArtifactVersions, canvasVersions } from './artifactVersions.js';
 import './artifactWorkspace.css';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Action } from '../../../../base/common/actions.js';
@@ -78,6 +79,9 @@ export class ArtifactWorkspace extends Disposable implements IArtifactWorkspace 
 	}
 	public get delete(): (() => Promise<void>) | undefined {
 		return this.document.artifactKind && !this.document.isBusy ? () => this.artifactCanvasEditors.deleteArtifactDocument(this.document) : undefined;
+	}
+	public get showVersions(): (() => Promise<void>) | undefined {
+		return this.document.artifactKind ? () => this.instantiation.createInstance(ArtifactVersions).show(this.title, canvasVersions(this.document)) : undefined;
 	}
 	public getCodeAttachment(): { readonly name: string; readonly content: string; } {
 		return { name: `${this.title}.ash-design.json`, content: this.document.backup() };

@@ -488,6 +488,10 @@ pub struct ExtensionsBuiltInProvidersResult {
     /// Whether this authenticated connection may change backend provider enablement.
     pub can_change_enablement: bool,
     pub providers: Vec<ExtensionsBuiltInProviderDto>,
+    /// Live marketplace tools by exact installation, sharing the policy revision above.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub installed_tools: Option<std::collections::BTreeMap<String, Vec<ExtensionsProviderToolDto>>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

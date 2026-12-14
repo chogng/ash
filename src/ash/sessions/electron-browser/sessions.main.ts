@@ -61,6 +61,8 @@ import { invoke, subscribe } from '../../platform/ipc/electron-browser/rendererI
 import { ProxyChannel } from '../../base/parts/ipc/common/ipc.js';
 import { IBrowserPasswordService } from '../../platform/browserView/common/browserPasswordService.js';
 import { IBrowserViewService, ipcBrowserViewChannelName } from '../../platform/browserView/common/browserView.js';
+import { artifactFilesChannel, artifactFolder } from '../../platform/artifactCatalog/common/artifactFiles.js';
+import { DiskFileSystemProviderClient } from '../../platform/files/common/diskFileSystemProviderClient.js';
 import { IMainProcessService } from '../../platform/ipc/common/mainProcessService.js';
 import { URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
 import { ISecretStorageService } from '../../platform/secrets/common/secrets.js';
@@ -485,7 +487,10 @@ export async function main(profile: SessionsProfile, chatContributionIds: readon
 				},
 				openIdeExtensions: options => invoke<void>(OPEN_IDE_EXTENSIONS_CHANNEL, options),
 				createUserDataFileSystemProvider: async () =>
-					new FileUserDataProvider(api.localFiles, api.userDataHome),
+					new FileUserDataProvider(api.localFiles, api.userDataHome, {
+						folder: artifactFolder,
+						provider: sessions.add(new DiskFileSystemProviderClient(mainProcessService.getChannel(artifactFilesChannel))),
+					}),
 				// Keep custom styling while allowing menus to render above native page views.
 				createContextMenuService: services => services.createInstance(ElectronContextMenuService, nativeContextMenu, 'custom'),
 				createHostColorSchemeService: services => {

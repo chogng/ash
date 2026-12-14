@@ -18,7 +18,7 @@ export function createTestArtifactCatalogService(): IArtifactCatalogService {
 
 export function createTestDocsService(): IDocsService {
 	return {
-		onDidChange: Event.None, error: undefined,
+		onDidChange: Event.None, drafts: [], error: undefined,
 		recoverImports: async () => { }, isProfileDocumentPath: () => false,
 		importMarkdown: async () => { throw new Error('Unexpected document import'); },
 	};

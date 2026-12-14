@@ -13,7 +13,11 @@ import type { ISessionProviderScopeService } from '../../../workbench/contrib/se
 import { IProjectService, type Project } from '../../../platform/projects/common/projectService.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import type { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
-import { IFileDialogService, type IDialogService } from '../../../platform/dialogs/common/dialogs.js';
+import { IFileDialogService, IDialogService } from '../../../platform/dialogs/common/dialogs.js';
+import { ITerminalProcessService } from '../../../platform/terminal/common/terminal.js';
+import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { SessionArtifactType } from '../../../platform/agentHost/common/sessionArtifacts.js';
+import { createSessionWorkspaceActions } from '../../browser/agentSessionsModel.js';
 import { NullLoggerService, type LogEntry } from '../../../platform/log/common/log.js';
 import { LogService } from '../../../platform/log/common/logServiceImpl.js';
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
@@ -1006,14 +1010,27 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 		get sessions() { return [source, destination]; },
 		untitledSessions: [], state: 'ready', onDidChange: Event.None,
 		canChangeDirectory: (id: string, options?: { ignoreActivity?: true; }) => id === 'target' && (!busy || options?.ignoreActivity === true),
+		canClearDirectory: () => true,
 		changeDirectory: async (id: string, path: string | null) => { workspaceChanges.push([id, path]); },
 		getChatMoveDestinations: (id: string, threadId: string) => id === 'source' && threadId === 'original' ? [destination] : [],
 	} as unknown as ISessionsManagementService;
 	const view = { onDidChange: Event.None, activeSelection: undefined, visibleSelections: [] } as unknown as ISessionsService;
 	let menu: IContextMenuDelegate | undefined;
 	const invoked: unknown[][] = [];
+	let confirmChange = false;
+	let preview = false;
+	const dirtyWorkingCopies: { resource: URI; }[] = [];
+	const warnings: string[] = [];
 	using services = new InstantiationService(new ServiceCollection(
 		[ISessionsManagementService, management],
+		[IWorkingCopyService, { dirtyWorkingCopies }],
+		[ITerminalProcessService, { backgroundShells: async () => ({ commands: preview ? [{ command: 'preview' }] : [] }) }],
+		[IDialogService, {
+			confirm: async ({ detail }: { detail: string; }) => {
+				warnings.push(detail);
+				return { confirmed: confirmChange };
+			}
+		}],
 		[IFileDialogService, { showOpenDialog: async () => [URI.file('/new-workspace')] }],
 	));
 	const commands = {
@@ -1041,14 +1058,40 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	target.focus();
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.changeDirectory')?.label, '更改工作区…');
+	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.clearDirectory')?.label, '移除工作区');
+	const artifact = { id: 'file', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri: URI.file('/workspace-other/plan.md').toString() };
+	menu?.onHide?.(true);
+	destination = { ...destination, artifacts: constObservable([artifact]) };
+	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['更改工作区…', '移除工作区']);
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
 	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]]);
-	destination = { ...destination, workspace: null };
+	assert.deepEqual(warnings, []);
+	destination = { ...destination, artifacts: constObservable([{ ...artifact, uri: URI.file('/workspace/plan.md').toString() }]) };
+	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
+	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]], 'Saved links do not interrupt a switch');
+	dirtyWorkingCopies.push({ resource: URI.file('/workspace/plan.md') });
+	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
+	assert.match(warnings[0], /文件会保留在 \/workspace/);
+	assert.deepEqual(workspaceChanges, []);
+	dirtyWorkingCopies.length = 0;
+	preview = true;
+	confirmChange = true;
+	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
+	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]]);
+	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.clearDirectory')!, 'target');
+	assert.equal(warnings.length, 3);
+	assert.deepEqual(workspaceChanges.splice(0), [['target', null]]);
 	busy = true;
+	assert.ok(createSessionWorkspaceActions('target', 'target', management, commands).every(action => !action.enabled));
+	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.clearDirectory')!, 'target');
+	assert.equal(warnings.length, 3);
+	destination = { ...destination, workspace: null };
+	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['设置工作区…']);
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	const disabled = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');
-	assert.equal(disabled?.enabled, false);
+	assert.equal(disabled?.enabled, false, disabled?.label);
 	assert.equal(disabled?.badge, '空闲时可用');
+	menu?.onHide?.(true);
 	busy = false;
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	const setWorkspace = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');

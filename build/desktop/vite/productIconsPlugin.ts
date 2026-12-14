@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { Plugin } from 'vite';
@@ -7,7 +8,41 @@ import { pythonCommand } from '../../python.ts';
 
 const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, '../../..');
-const scripts = resolve(repository, '.agents/skills/svg-icon-font/scripts');
+const skill = '.agents/skills/svg-icon-font';
+const scripts = resolve(repository, skill, 'scripts');
+const sourceInputs = ['font/sessions.json', 'variable/sidebar/manifest.yaml', 'variable/sidebar/preview.html'];
+const compilerInputs = [
+	`${skill}/requirements.txt`,
+	'build/resources/icons/generate.ts',
+	'build/resources/icons/generate-to-ts.ts',
+	'build/lib/generatedTypeScript.ts',
+	'build/format.ts',
+	'pnpm-lock.yaml',
+	'tsfmt.json',
+	'.prettierrc.toml',
+];
+const fonts = ['lxicon.woff2', 'lxicon-variable.woff2'];
+const media = 'src/ash/base/browser/ui/lxicons';
+const library = 'src/ash/base/common/lxiconsLibrary.ts';
+
+// A cold compiler cache after checkout does not imply stale fonts. Native SVG
+// converters can emit slightly different outlines for the same artwork.
+export async function canReuseCommittedIcons(root: string): Promise<boolean> {
+	const outputs = ['resources/icons/manifest.json', 'resources/icons/font/manifest.json', library, ...fonts.map(name => `${media}/${name}`)];
+	if (!outputs.every(path => existsSync(resolve(root, path)))) return false;
+	try {
+		const { stdout } = await execute('git', [
+			'--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--ignored=traditional', '--',
+			':(glob)resources/icons/16/*.svg', ':(glob)resources/icons/20/*.svg',
+			`:(glob)${skill}/scripts/*.py`, `:(exclude,glob)${skill}/scripts/test_*.py`,
+			...sourceInputs.map(path => `resources/icons/${path}`), ...compilerInputs, ...outputs,
+		], { cwd: root, windowsHide: true });
+		return stdout.length === 0;
+	} catch {
+		// Source archives and environments without Git still use the compiler.
+		return false;
+	}
+}
 
 interface ProductIconsPluginOptions {
 	readonly sourceDirectory?: string;
@@ -32,20 +67,12 @@ export type AshProductIconsPlugin = Omit<Plugin, 'configureServer' | 'handleHotU
  * schedules it and reloads after the complete generation succeeds.
  */
 export function productIconsPlugin(options: ProductIconsPluginOptions = {}): AshProductIconsPlugin {
-	const sourceDirectory = resolve(options.sourceDirectory ?? resolve(import.meta.dirname, '../../../resources/icons'));
-	const outputFile = resolve(options.outputFile ?? resolve(import.meta.dirname, '../../../src/ash/base/common/lxiconsLibrary.ts'));
-	const fontDirectory = resolve(options.fontDirectory ?? resolve(repository, 'src/ash/base/browser/ui/lxicons'));
+	const sourceDirectory = resolve(options.sourceDirectory ?? resolve(repository, 'resources/icons'));
+	const outputFile = resolve(options.outputFile ?? resolve(repository, library));
+	const fontDirectory = resolve(options.fontDirectory ?? resolve(repository, media));
 	const inputs = [
-		resolve(sourceDirectory, 'font/sessions.json'),
-		resolve(sourceDirectory, 'variable/sidebar/manifest.yaml'),
-		resolve(scripts, '../requirements.txt'),
-		resolve(repository, 'build/resources/icons/generate.ts'),
-		resolve(repository, 'build/resources/icons/generate-to-ts.ts'),
-		resolve(repository, 'build/lib/generatedTypeScript.ts'),
-		resolve(repository, 'build/format.ts'),
-		resolve(repository, 'pnpm-lock.yaml'),
-		resolve(repository, 'tsfmt.json'),
-		resolve(repository, '.prettierrc.toml'),
+		...sourceInputs.map(path => resolve(sourceDirectory, path)),
+		...compilerInputs.map(path => resolve(repository, path)),
 	];
 	const accepts = (path: string): boolean =>
 		isDirectSvgChild(path, resolve(sourceDirectory, '16')) ||
@@ -56,6 +83,10 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 	let stopWatching: (() => Promise<void>) | undefined;
 
 	async function rebuild(): Promise<boolean> {
+		if (!options.sourceDirectory && !options.outputFile && !options.fontDirectory && await canReuseCommittedIcons(repository)) {
+			// A checkout can replace the fonts together with the watched sources.
+			return true;
+		}
 		const { command, args } = pythonCommand([
 			'-B',
 			resolve(scripts, 'build_product_font.py'),
@@ -97,7 +128,7 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 		handleHotUpdate({ file }) {
 			// Vite must not reload individual files from a partially published generation.
 			// Generated outputs are deliberately not compiler inputs, preventing loops.
-			if (accepts(file) || samePath(resolve(file), outputFile) || ['lxicon.woff2', 'lxicon-variable.woff2'].some(name => samePath(resolve(file), resolve(fontDirectory, name)))) {
+			if (accepts(file) || samePath(resolve(file), outputFile) || fonts.some(name => samePath(resolve(file), resolve(fontDirectory, name)))) {
 				return [];
 			}
 		},

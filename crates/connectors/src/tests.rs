@@ -130,7 +130,7 @@ fn discovery_and_live_grants_share_ownership_and_definition_identity() {
     };
     let binding = ToolPermissionBinding::new(notes.id(), "a".repeat(64), policy.clone());
     let connected = || ConnectedTool {
-        app_id: binding.app_id,
+        app_id: &binding.app_id,
         definition: &definition,
         digest: &binding.digest,
         read_only: true,

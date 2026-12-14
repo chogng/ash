@@ -13,6 +13,8 @@ export interface DesktopStorageMeasureRequest {
 export interface DesktopStorageUsage {
 	readonly root: string;
 	readonly bytes: number;
+	readonly artifactBytes?: number;
+	readonly artifactsInProfile?: boolean;
 	readonly complete: boolean;
 	readonly worktreeAvailableBytes?: number;
 }
@@ -24,6 +26,7 @@ export interface ProfileStorageUsage {
 	readonly worktreeBytes: number;
 	readonly sessionBytes: number;
 	readonly projectFilesBytes: number;
+	readonly artifactBytes?: number;
 	readonly otherBytes: number;
 	readonly complete: boolean;
 }

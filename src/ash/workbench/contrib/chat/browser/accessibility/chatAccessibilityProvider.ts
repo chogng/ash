@@ -14,6 +14,7 @@ export class ChatAccessibilityProvider {
 			case 'voiceTranscript': return localize('chat.voice.transcript.label', 'Voice transcript');
 			case 'hook': return 'Hook';
 			case 'skillLoad': return localize('chat.skills.activity', 'Loaded Skill');
+			case 'workspaceChange': return localize('chat.transcript.workspace', 'Workspace');
 			case 'userMessage':
 			case 'userContext':
 			case 'userImage':

@@ -4,10 +4,10 @@ import {
 	CustomizationMarketplaceMediaType,
 	type ICustomizationMarketplaceService,
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import type { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { findPackageInstallation, type IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { getInstallTarget } from './customizeItems.js';
+import { getInstallTarget, installedPackageInput } from './customizeItems.js';
 import type { CustomizeCatalog, CustomizeDiscoveryQuery } from './customizeSectionRegistry.js';
 
 /** Map marketplace pages to installable resources while preserving source identity. */
@@ -36,20 +36,16 @@ export async function readMarketplace(
 				description: resource.description,
 				installTarget: getInstallTarget(installed, selectionId, resource.version),
 				getInput: async () => {
-					const [details, installations] = await Promise.all([
-						extensions.get(selectionId, resource.version),
-						extensions.listInstalled(),
-					]);
-					const installation = installations.find(item =>
-						item.package.id === details.package.id && item.package.version === details.package.version,
-					);
+					const installation = findPackageInstallation(await extensions.listInstalled(), selectionId);
+					if (installation) return installedPackageInput(installation, resource.displayName);
+					const details = await extensions.get(selectionId, resource.version);
 					return new ExtensionsInput({
 						id: details.package.id,
 						version: details.package.version,
 						displayName: details.displayName,
 						description: details.description,
 						packageType: details.packageType,
-					}, installation?.installationId);
+					});
 				},
 			};
 		}),

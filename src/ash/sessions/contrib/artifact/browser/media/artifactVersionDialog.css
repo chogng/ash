@@ -1,0 +1,83 @@
+.ash-dialog.ash-artifact-versions {
+	width: 920px;
+}
+
+.ash-artifact-versions .version-content {
+	display: grid;
+	grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+	gap: var(--ash-spacing-size160);
+	margin-block-end: var(--ash-spacing-size80);
+}
+
+.ash-artifact-versions :is(.version-timeline, .version-diff) {
+	block-size: min(54dvh, 520px);
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.ash-artifact-versions .version-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 4em 4em;
+	align-items: center;
+	padding: var(--ash-spacing-size80);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-widget-border);
+}
+
+.ash-artifact-versions .version-row > :not(:first-child) {
+	justify-self: center;
+}
+
+.ash-artifact-versions .version-row:has(:checked) {
+	background: var(--ash-list-inactiveSelectionBackground);
+	color: var(--ash-list-inactiveSelectionForeground);
+}
+
+.ash-artifact-versions .version-header {
+	position: sticky;
+	top: 0;
+	background: var(--ash-dialog-background);
+	font-weight: 600;
+}
+
+.ash-artifact-versions .version-diff {
+	font-family: var(--ash-font-family-monospace, monospace);
+	background: var(--ash-editor-background);
+	color: var(--ash-editor-foreground);
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.ash-artifact-versions .version-diff > div {
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+}
+
+.ash-artifact-versions .version-added {
+	background: var(
+		--ash-diffEditor-insertedTextBackground,
+		rgba(40, 180, 80, 0.17)
+	);
+}
+
+.ash-artifact-versions .version-removed {
+	background: var(
+		--ash-diffEditor-removedTextBackground,
+		rgba(230, 60, 60, 0.17)
+	);
+}
+
+.ash-artifact-versions .version-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+	.ash-artifact-versions .version-content {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.ash-artifact-versions :is(.version-timeline, .version-diff) {
+		block-size: 27dvh;
+	}
+}

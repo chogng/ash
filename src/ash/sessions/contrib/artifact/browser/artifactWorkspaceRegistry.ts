@@ -20,6 +20,7 @@ export interface IArtifactWorkspace extends IDisposable {
 	readonly onDidChangeTitle?: Event<void>;
 	readonly detailsContainerId?: string;
 	readonly exportActions?: readonly IAction[];
+	readonly showVersions?: () => Promise<void>;
 	getCodeAttachment?(): { readonly name: string; readonly content: string; };
 	rename?(title: string): Promise<void>;
 	delete?(): Promise<void>;
@@ -51,7 +52,7 @@ export interface ArtifactWorkspaceContribution {
 
 export interface ArtifactCard {
 	readonly title: string;
-	readonly kind: ChatCreationKind;
+	readonly kind: ChatCreationKind | 'project';
 	readonly detail: string;
 	/** Ownership relative to the current user. Missing ownership stays unknown. */
 	readonly owner?: 'you' | 'others';
@@ -61,10 +62,12 @@ export interface ArtifactCard {
 	readonly modifiedAt?: number;
 	readonly workspaceKey?: string;
 	readonly artifactResource?: string;
+	readonly taskCommand?: { readonly id: string; readonly args: readonly unknown[]; };
 	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
 }
 
 export interface ArtifactCatalogSource {
+	readonly projectCatalog?: boolean;
 	readonly cards: IObservable<readonly ArtifactCard[]>;
 	readonly isRestoring?: IObservable<boolean>;
 	readonly error?: IObservable<string | undefined>;

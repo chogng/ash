@@ -173,6 +173,7 @@ export interface ExtensionsBuiltInProviders {
 	/** The connected backend decides whether this connection may change provider enablement. */
 	readonly canChangeEnablement: boolean;
 	readonly providers: readonly ExtensionsBuiltInProvider[];
+	readonly installedTools?: Readonly<Record<string, readonly PluginTool[]>>;
 }
 
 /** Renderer-ready catalog projection retained by the Workbench Extensions service. */

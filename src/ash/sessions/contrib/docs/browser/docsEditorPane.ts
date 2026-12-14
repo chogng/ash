@@ -1,3 +1,5 @@
+import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { ArtifactVersions, markdownVersions } from '../../artifact/browser/artifactVersions.js';
 import { matchesWorkingCopyBackup } from '../../../../workbench/services/workingCopy/common/workingCopyBackupTracker.js';
 import './docsEditorPane.css';
 import { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
@@ -87,10 +89,18 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'), undefined));
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
 		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.titlebar.closeTitleMenu(); this.titlebar.refreshTitleActions(); }));
-		this.titlebar.setTitleActions(() => this.documentInput ? [
-			...this.docsToolbar.getDocumentActions(), new Separator(),
-			...titleActions.getActions({ title: this.documentInput.label ?? basename(this.documentInput.resource), getCodeAttachment: () => ({ name: resourceFileName(basename(this.documentInput!.resource).replace(/\.docx$/iu, '.md'), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }) }),
-		] : []);
+		this.titlebar.setTitleActions(() => {
+			if (!this.documentInput) return [];
+			const title = this.documentInput.label ?? basename(this.documentInput.resource);
+			return [
+				...this.docsToolbar.getDocumentActions(), new Separator(),
+				...titleActions.getActions({
+					title,
+					showVersions: this.versionAction(title),
+					getCodeAttachment: () => ({ name: resourceFileName(basename(this.documentInput!.resource).replace(/\.docx$/iu, '.md'), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }),
+				}),
+			];
+		});
 		this.body = h(document, 'div', { className: 'ash-docs-workspace-body ash-artifact-surface' });
 		const context = this._register(this.contextKeys.createScoped(this.root));
 		ArtifactKindContext.bindTo(context).set('docs');
@@ -213,6 +223,19 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 	async exportArtifact(format: string, signal: AbortSignal): Promise<Uint8Array> {
 		if (format === 'docx' && this.workingCopy instanceof DocsWorkingCopy) return this.workingCopy.serialize(signal);
 		return exportDocsDocument(this.exportText('markdown'), format, this.root.ownerDocument, signal);
+	}
+
+	private versionAction(title: string): (() => Promise<void>) | undefined {
+		const copy = this.workingCopy;
+		if (!copy || this.editor.isReadonly) return undefined;
+		const canEdit = () => this.workingCopy === copy && !this.editor.isReadonly;
+		if (copy instanceof DocsWorkingCopy) {
+			return copy.supportsVersions ? () => this.instantiation.createInstance(ArtifactVersions).showDocument(title, copy, canEdit) : undefined;
+		}
+		const home = getArtifactDraftHome(this.profiles.currentProfile.location).joinPathSegment('docs');
+		if (!extUri.isEqualOrParent(copy.resource, home) || !/\.md$/iu.test(copy.resource.path)) return undefined;
+		const model = this.models.getModel(copy.resource);
+		return model ? () => this.instantiation.createInstance(ArtifactVersions).show(title, markdownVersions(copy, model, canEdit)) : undefined;
 	}
 
 	private refreshActions(): void {

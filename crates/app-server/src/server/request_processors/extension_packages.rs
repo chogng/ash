@@ -232,10 +232,16 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             policy,
             connected
                 .values()
+                .filter(|tool| tool.installation_id.is_none())
                 .filter_map(ash_mcp_extension::PluginTool::connected_tool),
         )
         .into_iter()
-        .map(|tool| ExtensionsProviderToolDto {
+        .map(Self::tool_dto)
+        .collect()
+    }
+
+    fn tool_dto(tool: ash_connectors::ToolSummary) -> ExtensionsProviderToolDto {
+        ExtensionsProviderToolDto {
             name: tool.name,
             title: tool.title,
             description: tool.description,
@@ -246,8 +252,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
                 BuiltInToolPermission::Deny => ExtensionsToolPermission::Deny,
             },
             definition_digest: tool.digest,
-        })
-        .collect()
+        }
     }
 
     pub(super) fn extension_packages_tool_details(
@@ -256,15 +261,19 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
     ) -> Result<Value, RpcError> {
         let params: ExtensionsToolDetailsParams = decode(params)?;
         let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
-        let app = self.require_tool_provider(&params.id)?;
         let connected = self.plugin_tools();
-        let details = app
-            .tool_details(
-                &params.tool,
-                connected
-                    .get(&params.tool)
-                    .and_then(ash_mcp_extension::PluginTool::connected_tool),
-            )
+        let tool = connected.get(&params.tool);
+        let details =
+            if let Some(installation) = tool.and_then(|tool| tool.installation_id.as_ref()) {
+                if installation != &params.id {
+                    return Err(invalid());
+                }
+                tool.and_then(|tool| tool.connected_tool())
+                    .map(|tool| tool.details())
+            } else {
+                self.require_tool_provider(&params.id)?
+                    .tool_details(&params.tool, tool.and_then(|tool| tool.connected_tool()))
+            }
             .ok_or_else(invalid)?;
         result(&ExtensionsToolDetailsResult {
             description: details.description,
@@ -280,7 +289,6 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
         let params: ExtensionsSetToolPermissionParams = decode(params)?;
         let _change = self.updates.lock_extension_packages_change();
         let invalid = || RpcError::new(-32602, AppServerErrorName::InvalidParams);
-        let app = self.require_tool_provider(&params.id)?;
         let policy = self
             .editor_extension_policy
             .as_ref()
@@ -291,15 +299,36 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             ExtensionsToolPermission::Allow => BuiltInToolPermission::Allow,
             ExtensionsToolPermission::Deny => BuiltInToolPermission::Deny,
         };
-        app.set_tool_permission(
-            policy,
-            connected
-                .values()
-                .filter_map(ash_mcp_extension::PluginTool::connected_tool),
-            &params.tools,
-            permission,
-            params.expected_revision,
-        )
+        let mut installed = connected
+            .values()
+            .filter(|tool| tool.installation_id.as_ref() == Some(&params.id))
+            .filter_map(ash_mcp_extension::PluginTool::connected_tool);
+        if let Some(first) = installed.next() {
+            let id = first.app_id;
+            let tools = std::iter::once(first)
+                .chain(installed)
+                .map(|tool| tool.summary(policy))
+                .collect();
+            ash_connectors::set_provider_permission(
+                id,
+                policy,
+                tools,
+                &params.tools,
+                permission,
+                params.expected_revision,
+            )
+        } else {
+            self.require_tool_provider(&params.id)?.set_tool_permission(
+                policy,
+                connected
+                    .values()
+                    .filter(|tool| tool.installation_id.is_none())
+                    .filter_map(ash_mcp_extension::PluginTool::connected_tool),
+                &params.tools,
+                permission,
+                params.expected_revision,
+            )
+        }
         .map_err(|error| match error {
             ash_core_plugins::EditorExtensionPolicyError::RevisionConflict => {
                 RpcError::new(-32041, AppServerErrorName::PluginRevisionConflict)
@@ -338,8 +367,21 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             .language
             .lock()
             .map_err(|_| RpcError::new(-32000, AppServerErrorName::ServerOverloaded))?;
+        let revision = policy.generation();
+        let mut installed_tools = BTreeMap::<String, Vec<_>>::new();
+        for tool in self.plugin_tools().values() {
+            if let Some(id) = &tool.installation_id
+                && let Some(connected) = tool.connected_tool()
+            {
+                installed_tools
+                    .entry(id.clone())
+                    .or_default()
+                    .push(Self::tool_dto(connected.summary(policy)));
+            }
+        }
         Ok(ExtensionsBuiltInProvidersResult {
-            revision: policy.generation(),
+            revision,
+            installed_tools: (!installed_tools.is_empty()).then_some(installed_tools),
             can_change_enablement: connection.allows_product_host_capabilities(),
             providers: self
                 .built_in_extension_runtimes

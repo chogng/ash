@@ -953,7 +953,7 @@ fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists(
     assert_eq!(list().len(), 2);
     policy
         .set_tool_permission(
-            report.binding.app_id,
+            &report.binding.app_id,
             &BTreeMap::from([(
                 report.definition.name.to_string(),
                 report.binding.digest.clone(),
@@ -966,6 +966,103 @@ fn bundled_connector_projects_model_tools_and_respects_permissions_in_app_lists(
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0]["name"], "edit");
     assert_eq!(composition.tools.definitions().len(), 1);
+}
+
+#[test]
+fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_at_dispatch() {
+    use crate::connector::InstalledToolOwner;
+    use crate::connector::RuntimeInvocationFence;
+    use crate::connector::RuntimeInvocationLease;
+    use ash_core::ToolAuthorization;
+    use ash_core_plugins::BuiltInToolPermission;
+    use ash_core_plugins::EditorExtensionPolicy;
+
+    struct Installed(InstalledToolOwner);
+    struct Lease;
+    impl RuntimeInvocationLease for Lease {}
+    impl RuntimeInvocationFence for Installed {
+        fn installed_tool_owner(&self) -> Option<&InstalledToolOwner> {
+            Some(&self.0)
+        }
+        fn authorizes(&self) -> bool {
+            true
+        }
+        fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+            Some(Box::new(Lease))
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let policy = Arc::new(EditorExtensionPolicy::open(dir.path().join("policy.json")).unwrap());
+    let package = "ash.docs@ash";
+    let compose = |installation: &str| {
+        let server = McpServerId::new("marketplace:ash.docs@ash:mcp:word-files").unwrap();
+        let definition = McpServerDefinition::new(
+            server.clone(),
+            "Word",
+            McpServerTransport::Stdio(StdioServerCommand::new("unused")),
+        )
+        .unwrap();
+        let authority = McpInvocationAuthority {
+            display_name: "Word".into(),
+            transport: McpInvocationTransport::Stdio {
+                executable: "/test/mcp".into(),
+            },
+            connector_fence: None,
+            runtime_fence: Some(Arc::new(Installed(InstalledToolOwner {
+                package_id: package.into(),
+                installation_id: installation.into(),
+                policy: policy.clone(),
+            }))),
+        };
+        start_mcp_tools(
+            vec![definition],
+            BTreeMap::from([(server, authority)]),
+            7,
+            Some(Arc::new(FakeFactory)),
+        )
+        .unwrap()
+    };
+    let original = compose("original");
+    let call = ToolCall {
+        id: ToolCallId::new("call-1").unwrap(),
+        name: original.tools.definitions().remove(0).name,
+        arguments: serde_json::json!({}),
+    };
+    let token = CancellationSource::new().token();
+    let tool = &original.plugin_tools[call.name.as_str()];
+    assert_eq!(tool.installation_id.as_deref(), Some("original"));
+    let requested = BTreeMap::from([(call.name.to_string(), tool.binding.digest.clone())]);
+    let set = |permission| {
+        ash_connectors::set_provider_permission(
+            package,
+            &policy,
+            vec![tool.connected_tool().unwrap().summary(&policy)],
+            &requested,
+            permission,
+            policy.generation(),
+        )
+        .unwrap()
+    };
+    set(BuiltInToolPermission::Allow);
+    let request = original.tools.prepare(&call).unwrap();
+    let ExecutionDecision::RunUnsandboxed { grant_id } =
+        original.policy.decide(&request, &token).unwrap()
+    else {
+        panic!("expected a saved grant")
+    };
+    let grant = ToolAuthorization::UnsandboxedGrant { grant_id };
+    original.tools.execute(&call, &grant, &token).unwrap();
+    let upgrade = compose("upgrade");
+    let next = &upgrade.plugin_tools[call.name.as_str()];
+    assert_eq!(next.permission(), BuiltInToolPermission::Ask);
+    assert!(upgrade.tools.execute(&call, &grant, &token).is_err());
+    set(BuiltInToolPermission::Deny);
+    assert!(original.tools.definitions().is_empty());
+    assert!(original.tools.execute(&call, &grant, &token).is_err());
+    assert!(tool.connected_tool().is_some());
+    set(BuiltInToolPermission::Ask);
+    assert_eq!(original.tools.definitions().len(), 1);
 }
 
 #[test]

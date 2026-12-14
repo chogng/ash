@@ -152,7 +152,7 @@ for (const initialMode of ['chat', 'code'] as const) {
 			const mode = AgentWindowModeContext.bindTo(contextKeys);
 			mode.set(initialMode);
 			const storage = lifetime.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: `${initialMode}-${finalMode}`, flushInterval: 0 }));
-			const resource = URI.parse('ash-userdata:/user/documents/report.docx');
+			const resource = URI.parse('ash-userdata:/user/Artifacts/documents/report.docx');
 			const refreshed = new DeferredPromise<void>();
 			const opened: ITextResourceEditorInput[] = [];
 			const entries: IAgentWindowEntry[] = [];
@@ -219,7 +219,7 @@ test('Chat creates DOCX directly without a Markdown mode picker', async () => {
 	const input = entries[0].editorInput!;
 	assert.ok(input.resource.path.endsWith('.docx'));
 	assert.equal(input.resource.scheme, 'file');
-	assert.ok(input.resource.path.startsWith('/profile/creator/docs-test/docs/'));
+	assert.ok(input.resource.path.startsWith('/profile/Artifacts/docs/'));
 	assert.equal(await documentText(persisted.get(input.resource.toString())!), '');
 	assert.equal(input.contentType, DOCX_CONTENT_TYPE);
 	assert.equal(EditorPanes.getEditorPane(input)?.id, DOCS_EDITOR_ID);

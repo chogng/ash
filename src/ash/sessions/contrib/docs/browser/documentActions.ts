@@ -1,5 +1,4 @@
 import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -43,8 +42,7 @@ export function newDocsResource(name: string): URI {
 export async function createDocsDraftFile(accessor: ServicesAccessor, filename: string, content: string | Uint8Array = ''): Promise<URI> {
 	const files = accessor.get(IFileService);
 	const profiles = accessor.get(IUserDataProfileService);
-	const workspace = accessor.get(IWorkspaceContextService);
-	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id), 'docs', generateUuid());
+	const home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs', generateUuid());
 	const bytes = typeof content === 'string' ? createDocsPackage(content, accessor.get(IEditorPart).domNode.ownerDocument) : content;
 	await files.createDirectory(home);
 	const resource = URI.joinPath(home, filename);

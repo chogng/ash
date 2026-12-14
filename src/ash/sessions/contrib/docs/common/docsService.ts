@@ -6,6 +6,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 /** Docs creation and import recovery, independent of catalog membership and editor state. */
 export interface IDocsService {
 	readonly onDidChange: Event<void>;
+	readonly drafts: readonly URI[];
 	readonly error: string | undefined;
 	importMarkdown(source: ArtifactSource, markdown: string, title?: string): Promise<ArtifactResource>;
 	recoverImports(): Promise<void>;

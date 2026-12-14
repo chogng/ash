@@ -7,15 +7,15 @@ use crate::ConnectorMcpRuntimeProvider;
 use crate::RuntimeInvocationFence;
 use crate::RuntimeInvocationLease;
 use crate::StandaloneMcpServer;
+use crate::connector::InstalledToolOwner;
 use ash_config::McpServerId;
 use ash_core_plugins::AcquireCapabilityRequest;
 use ash_core_plugins::ActivationSpec;
 use ash_core_plugins::CapabilityKind;
 use ash_core_plugins::CapabilityRef;
+use ash_core_plugins::EditorExtensionPolicy;
 use ash_core_plugins::ExtensionPackageManager;
 use ash_core_plugins::ExtensionPackageService;
-use ash_core_plugins::InstallationState;
-use ash_core_plugins::ListInstalledRequest;
 use ash_core_plugins::LocalCapabilitySource;
 use ash_core_plugins::ReleaseCapabilityRequest;
 use ash_core_plugins::RuntimeKind;
@@ -93,13 +93,21 @@ impl ExtensionsConnectorCatalog {
         include_package: impl Fn(&str) -> bool,
         has_provider: impl Fn(&ConnectorId) -> bool,
     ) -> Result<Self, String> {
-        Self::from_manager_with_runtimes(manager, || None, || None, include_package, has_provider)
+        Self::from_manager_with_runtimes(
+            manager,
+            None,
+            || None,
+            || None,
+            include_package,
+            has_provider,
+        )
     }
 
     /// The product supplies verified Node and Python executables and owns runtime selection.
     /// A package cannot select an interpreter on the host PATH.
     pub fn from_manager_with_runtimes(
         manager: Arc<ExtensionPackageManager>,
+        policy: Option<Arc<EditorExtensionPolicy>>,
         node: fn() -> Option<(std::path::PathBuf, bool)>,
         python: impl Fn() -> Option<PythonRuntime> + Send + Sync + 'static,
         include_package: impl Fn(&str) -> bool,
@@ -152,6 +160,7 @@ impl ExtensionsConnectorCatalog {
             issues,
             provider: Arc::new(ExtensionsConnectorMcpRuntimeProvider {
                 manager,
+                policy,
                 servers: active.servers,
                 connector_servers: active.connector_servers,
                 referenced_servers,
@@ -202,6 +211,8 @@ impl PackageContributions {
             package.servers.insert(
                 id,
                 ExtensionsMcpServer {
+                    installation_id: source.installation_id(),
+                    package_id: source.package().id.clone(),
                     tool_set: ash_connectors::PackageSource::Marketplace
                         .tool_set(&source.package().id),
                     display_name: format!("{}: {}", source.package().id, source.id()),
@@ -319,6 +330,7 @@ fn read_connector(
 }
 
 struct ExtensionsConnectorMcpRuntimeProvider {
+    policy: Option<Arc<EditorExtensionPolicy>>,
     manager: Arc<ExtensionPackageManager>,
     servers: BTreeMap<McpServerId, ExtensionsMcpServer>,
     connector_servers: BTreeMap<ConnectorId, McpServerId>,
@@ -437,17 +449,8 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                 let definition =
                     McpServerDefinition::new(id.clone(), &server.display_name, transport?)
                         .map_err(|error| runtime_error(error.to_string()))?;
-                Ok(
-                    StandaloneMcpServer::new(definition).with_invocation_fence(Arc::new(
-                        ExtensionsInvocationFence {
-                            _runtime_lease: runtime_lease,
-                            manager: Arc::clone(&self.manager),
-                            tool_set: server.tool_set.clone(),
-                            capability: server.capability.clone(),
-                            session_digest: server.session_digest.clone(),
-                        },
-                    )),
-                )
+                Ok(StandaloneMcpServer::new(definition)
+                    .with_invocation_fence(Arc::new(self.fence(server, runtime_lease))))
             })
             .collect()
     }
@@ -459,17 +462,35 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
         let server = self
             .servers
             .get(self.connector_servers.get(connector.id())?)?;
-        Some(Arc::new(ExtensionsInvocationFence {
-            _runtime_lease: None,
+        Some(Arc::new(self.fence(server, None)))
+    }
+}
+
+impl ExtensionsConnectorMcpRuntimeProvider {
+    fn fence(
+        &self,
+        server: &ExtensionsMcpServer,
+        runtime_lease: Option<Box<dyn Send + Sync>>,
+    ) -> ExtensionsInvocationFence {
+        ExtensionsInvocationFence {
+            _runtime_lease: runtime_lease,
             manager: Arc::clone(&self.manager),
             tool_set: server.tool_set.clone(),
             capability: server.capability.clone(),
             session_digest: server.session_digest.clone(),
-        }))
+            installation_id: server.installation_id.clone(),
+            owner: self.policy.as_ref().map(|policy| InstalledToolOwner {
+                package_id: server.package_id.clone(),
+                installation_id: server.installation_id.clone(),
+                policy: Arc::clone(policy),
+            }),
+        }
     }
 }
 
 struct ExtensionsMcpServer {
+    installation_id: String,
+    package_id: String,
     tool_set: String,
     display_name: String,
     transport: ExtensionsMcpTransport,
@@ -478,6 +499,8 @@ struct ExtensionsMcpServer {
 }
 
 struct ExtensionsInvocationFence {
+    installation_id: String,
+    owner: Option<InstalledToolOwner>,
     _runtime_lease: Option<Box<dyn Send + Sync>>,
     tool_set: String,
     manager: Arc<ExtensionPackageManager>,
@@ -494,18 +517,13 @@ impl RuntimeInvocationFence for ExtensionsInvocationFence {
         Some(&self.tool_set)
     }
 
+    fn installed_tool_owner(&self) -> Option<&InstalledToolOwner> {
+        self.owner.as_ref()
+    }
+
     fn authorizes(&self) -> bool {
         self.manager
-            .list_installed(ListInstalledRequest {})
-            .is_ok_and(|installed| {
-                installed.iter().any(|package| {
-                    package.state == InstallationState::Installed
-                        && package.capabilities.iter().any(|capability| {
-                            capability.reference == self.capability
-                                && capability.kind == CapabilityKind::Mcp
-                        })
-                })
-            })
+            .is_installed_mcp(&self.installation_id, &self.capability)
     }
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {

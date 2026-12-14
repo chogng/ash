@@ -1,3 +1,5 @@
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IDocsService } from '../common/docsService.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
@@ -5,7 +7,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
 import { localize } from '../../../../nls.js';
 import { IArtifactCatalogService } from '../../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
-import { OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { basename } from '../../../../base/common/resources.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -18,6 +20,20 @@ export function isRetainedDocsInput(input: IResourceEditorInput, generated: IArt
 	return (isDocsResource(resource) || input.editorId === DOCS_EDITOR_ID && /\.md$/iu.test(resource.path))
 		&& !docs.isProfileDocumentPath(resource) && !generated.hasResource(resource);
 }
+
+const openPublishedDocument = 'sessions.docs.openPublishedDocument';
+
+// Resolve the current account's catalog entry even when the original chat has been deleted.
+CommandsRegistry.register(openPublishedDocument, async (accessor, id) => {
+	if (typeof id !== 'string' || !/^[a-f0-9]{64}$/u.test(id)) throw new TypeError('Invalid generated file identity');
+	const catalog = accessor.get(IArtifactCatalogService);
+	const opener = accessor.get(IOpenerService);
+	await catalog.refresh();
+	const file = catalog.files.find(entry => entry.id === id && entry.contentType === DOCX_CONTENT_TYPE && isDocsResource(entry.resource));
+	if (!file || !await opener.open(file.resource, { fromUserGesture: true })) {
+		throw new Error(localize({ bundle: 'ash.artifacts', key: 'artifactUnavailable' }, 'This artifact is unavailable.'));
+	}
+});
 
 registerArtifactCatalogSource(accessor => {
 	const editors = accessor.get(IEditorPart);
@@ -36,7 +52,7 @@ registerArtifactCatalogSource(accessor => {
 				kind: 'docs',
 				detail: localize('document.output.docx', 'Word document (DOCX)'),
 				artifactResource: file.resource.toString(),
-				command: { id: OPEN_ARTIFACT_CONVERSATION_COMMAND_ID, args: [file.id] },
+				command: { id: openPublishedDocument, args: [file.id] },
 			}));
 			const documents = new Set<string>();
 			for (const binding of readArtifactSessionBindings(storage)) {
@@ -59,6 +75,15 @@ registerArtifactCatalogSource(accessor => {
 					title: input.label ?? basename(input.resource).replace(/\.docx$/iu, ''),
 					kind: 'docs', owner: 'you', resource: input.resource,
 					detail: getArtifactTitle('docs'),
+					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
+				});
+			}
+			for (const resource of docs.drafts) {
+				const identity = resource.toString();
+				if (documents.has(identity) || generated.hasResource(resource)) continue;
+				cards.push({
+					title: basename(resource) === 'document.docx' ? localize('sessions.artifacts.untitledDocument', 'Untitled document') : basename(resource).replace(/\.docx$/iu, ''),
+					kind: 'docs', owner: 'you', resource, detail: getArtifactTitle('docs'),
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}

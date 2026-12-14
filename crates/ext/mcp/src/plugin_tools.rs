@@ -21,6 +21,7 @@ use crate::runtime::McpRuntimeOwner;
 
 pub struct PluginTool {
     pub binding: ToolPermissionBinding,
+    pub installation_id: Option<String>,
     pub definition: ToolDefinition,
     pub title: String,
     pub read_only: bool,
@@ -40,19 +41,46 @@ impl PluginTool {
                 let binding = owner.resolve(&definition.name)?;
                 let server = binding.remote().server();
                 let authority = authorities.get(server)?;
-                let plugin = authority.runtime_fence.as_ref()?.built_in_connector()?;
+                let fence = authority.runtime_fence.as_ref()?;
+                let connector_digest = authority
+                    .connector_fence
+                    .as_ref()
+                    .map(|connector| connector.definition_digest.as_str());
+                let (app_id, policy, revision, installation_id) =
+                    if let Some(owner) = fence.installed_tool_owner() {
+                        // Keep marketplace approvals bound to the reviewed release and service,
+                        // even for two servers sharing a connector or remote tool name.
+                        let revision = ActionDigest::from_canonical_bytes(
+                            serde_json::to_vec(&(
+                                &owner.installation_id,
+                                server.as_str(),
+                                connector_digest,
+                            ))
+                            .expect("serializing installed tool source"),
+                        )
+                        .to_string();
+                        (
+                            owner.package_id.as_str(),
+                            &owner.policy,
+                            revision,
+                            Some(owner.installation_id.clone()),
+                        )
+                    } else {
+                        let owner = fence.built_in_connector()?;
+                        (
+                            owner.extension_id,
+                            owner.policy,
+                            connector_digest.unwrap_or(owner.revision).to_owned(),
+                            None,
+                        )
+                    };
                 let title = binding.title().unwrap_or(binding.remote().remote_name());
                 let read_only = binding.read_only_hint();
                 // Reconnecting an unchanged tool preserves its grant. A different endpoint,
                 // schema, description or presentation requires a new decision.
                 let digest = ActionDigest::from_canonical_bytes(
                     serde_json::to_vec(&(
-                        authority
-                            .connector_fence
-                            .as_ref()
-                            .map_or(plugin.revision, |connector| {
-                                connector.definition_digest.as_str()
-                            }),
+                        revision,
                         binding.remote().remote_name(),
                         binding.definition_digest().as_str(),
                         title,
@@ -64,11 +92,8 @@ impl PluginTool {
                 Some((
                     definition.name.to_string(),
                     Self {
-                        binding: ToolPermissionBinding::new(
-                            plugin.extension_id,
-                            digest,
-                            Arc::clone(plugin.policy),
-                        ),
+                        binding: ToolPermissionBinding::new(app_id, digest, Arc::clone(policy)),
+                        installation_id,
                         definition: definition.clone(),
                         title: title.to_owned(),
                         read_only,
@@ -109,7 +134,7 @@ impl PluginTool {
 
     pub fn connected_tool(&self) -> Option<ConnectedTool<'_>> {
         self.is_current().then_some(ConnectedTool {
-            app_id: self.binding.app_id,
+            app_id: &self.binding.app_id,
             definition: &self.definition,
             title: &self.title,
             read_only: self.read_only,

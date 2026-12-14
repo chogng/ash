@@ -187,7 +187,9 @@ CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, accessor => cre
 CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label) => {
 	const bound = readArtifactSessionBindings(accessor.get(IStorageService)).find(binding => binding.kind === 'docs' && binding.resource.toString() === value);
 	if (bound) return createDocsOpener(accessor)(bound.resource, { label: typeof label === 'string' ? label : isLocalDocx(bound.resource) ? basename(bound.resource) : localize('sessions.artifacts.untitledDocument', 'Untitled document') });
-	// Card targets must still belong to a retained document editor.
+	const draft = accessor.get(IDocsService).drafts.find(resource => resource.toString() === value);
+	if (draft) return createDocsOpener(accessor)(draft, { label: basename(draft) });
+	// Other card targets must still belong to a retained document editor.
 	const generated = accessor.get(IArtifactCatalogService);
 	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(editor => editor.input)).find(input =>
 		input.resource.toString() === value && isRetainedDocsInput(input, generated, accessor.get(IDocsService)));

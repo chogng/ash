@@ -70,6 +70,8 @@ export function getSessionWorkspaceMenuState(sessionId: string, threadId: string
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;
 	return {
 		enabled,
+		clearLabel: session.workspace && sessions.canClearDirectory?.(sessionId)
+			? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace') : undefined,
 		label: session.workspace ? localize('sessions.directory.change', 'Change Workspace…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
 		busyBadge: enabled ? undefined : localize({ bundle: 'ash.sessions', key: 'sessions.directory.wait' }, 'Available when idle'),
 	};
@@ -78,13 +80,21 @@ export function getSessionWorkspaceMenuState(sessionId: string, threadId: string
 export function createSessionWorkspaceActions(sessionId: string, threadId: string, sessions: ISessionsManagementService, commands: ICommandService): IAction[] {
 	const workspace = getSessionWorkspaceMenuState(sessionId, threadId, sessions);
 	if (!workspace) return [];
-	return [{
+	const actions: IAction[] = [{
 		id: 'agentSession.changeDirectory',
 		label: workspace.label,
 		tooltip: '', enabled: workspace.enabled, icon: Lxicon.folder,
 		badge: workspace.busyBadge,
 		run: () => commands.executeCommand('agentSession.changeDirectory', sessionId),
 	}];
+	if (workspace.clearLabel) actions.push({
+		id: 'agentSession.clearDirectory',
+		label: workspace.clearLabel,
+		tooltip: '', enabled: workspace.enabled, icon: Lxicon.remove,
+		badge: workspace.busyBadge,
+		run: () => commands.executeCommand('agentSession.clearDirectory', sessionId),
+	});
+	return actions;
 }
 
 /** Session menus share captured-target commands; the host supplies the project scope and window opener. */

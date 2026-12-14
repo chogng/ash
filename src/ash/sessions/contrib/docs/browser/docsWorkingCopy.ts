@@ -97,6 +97,20 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		return new DocsWorkingCopy(resource, files, owner, data.revision, input, managed, stat.readonly);
 	}
 
+	get supportsVersions(): boolean { return this.managed && !this.input.original; }
+
+	static async versionSource(bytes: Uint8Array, owner: Document, signal: AbortSignal): Promise<string> {
+		const input = await decode(bytes, true, owner, signal);
+		if (input.original) throw fileChanged();
+		return input.source;
+	}
+
+	async restoreVersion(version: string, source: string): Promise<void> {
+		if (this.isDisposed || this.changed || this.isReadonly || !this.supportsVersions || this.editVersion !== version) throw fileChanged();
+		this.model.applyOperations([{ range: this.model.getRangeAt(0, this.model.getValue().length), text: source }]);
+		await this.save(this.lifetime.signal);
+	}
+
 	get isDirty(): boolean { return this.model.getAlternativeVersionId() !== this.baseline; }
 	get hasExternalChange(): boolean { return this.changed; }
 	get isReadonly(): boolean { return this.fileReadonly || this.input.protectedDocument; }
@@ -142,7 +156,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 
-	async editFromChat(version: string, edits: readonly ArtifactDocumentEdit[], signal: AbortSignal): Promise<void> {
+	async editFromChat(version: string, edits: readonly ArtifactDocumentEdit[], signal: AbortSignal): Promise<string> {
 		signal.throwIfAborted();
 		if (this.isDisposed || this.changed || this.isReadonly || version !== this.editVersion) throw fileChanged();
 		const source = this.model.getValue();
@@ -158,7 +172,9 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 			range: this.model.getRangeAt(start, end - start),
 			text: start === end && source && text && !source.endsWith('\n') && !text.startsWith('\n') ? '\n' + text : text,
 		})));
+		const result = this.model.getValue();
 		await this.save(signal);
+		return result;
 	}
 
 	backup(): string {

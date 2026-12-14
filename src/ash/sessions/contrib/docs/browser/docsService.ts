@@ -1,3 +1,9 @@
+import { dirname } from '../../../../base/common/resources.js';
+import { ArtifactVersionHistory } from '../../artifact/browser/artifactVersionHistory.js';
+import { DocsWorkingCopy } from './docsWorkingCopy.js';
+import { getArtifactDraftHome } from '../../artifact/browser/artifactStorage.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
+import { isUuid } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -18,6 +24,10 @@ export class DocsService extends Disposable implements IDocsService {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly home: URI;
+	private readonly draftHome: URI;
+	private draftFiles: readonly URI[] = [];
+	get drafts(): readonly URI[] { return this.draftFiles; }
+	private scanGeneration = 0;
 	private readonly pendingHome: URI;
 	private readonly publishing = new Map<string, Promise<ArtifactResource>>();
 	private recovering: Promise<void> | undefined;
@@ -32,8 +42,16 @@ export class DocsService extends Disposable implements IDocsService {
 		@ILogService private readonly log: ILogService,
 	) {
 		super();
-		this.home = URI.joinPath(profiles.currentProfile.location, 'documents');
+		this.home = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'documents');
 		this.pendingHome = URI.joinPath(this.home, 'imports');
+		this.draftHome = URI.joinPath(getArtifactDraftHome(profiles.currentProfile.location), 'docs');
+		const scan = this._register(new RunOnceScheduler(() => {
+			void this.restoreDrafts().catch(error => this.log.warn('Could not list artifact documents', error));
+		}, 250));
+		this._register(fileService.onDidChangeFiles(event => {
+			if (event.affects(this.draftHome)) scan.schedule();
+		}));
+		scan.schedule(0);
 		this._register(catalog.onDidChange(() => {
 			if (!catalog.loading && !catalog.error) void this.recoverPending().catch(error => this.log.warn('Docs import recovery failed', error));
 		}));
@@ -41,6 +59,27 @@ export class DocsService extends Disposable implements IDocsService {
 		void Promise.resolve().then(() => this.isDisposed ? undefined : this.recoverImports()).catch(error => this.log.warn('Docs imports could not be restored', error));
 	}
 
+
+	/** Draft packages survive closing an editor or removing its source chat. */
+	private async restoreDrafts(): Promise<void> {
+		const generation = ++this.scanGeneration;
+		const read = (resource: URI) => this.fileService.readDirectory(resource).catch(error => {
+			if (error instanceof FileNotFoundError) return [];
+			throw error;
+		});
+		const drafts: URI[] = [];
+		for (const folder of await read(this.draftHome)) {
+			if (this.isDisposed || generation !== this.scanGeneration) return;
+			if (folder.kind !== FileKind.Directory || !isUuid(folder.name)) continue;
+			for (const entry of await read(folder.resource)) {
+				if (entry.kind === FileKind.File && /\.(?:docx|md)$/iu.test(entry.name)) drafts.push(entry.resource);
+			}
+		}
+		if (this.isDisposed || generation !== this.scanGeneration) return;
+		if (drafts.length === this.draftFiles.length && drafts.every((file, i) => file.toString() === this.draftFiles[i].toString())) return;
+		this.draftFiles = drafts;
+		this.changed.fire();
+	}
 
 	isProfileDocumentPath(resource: URI): boolean {
 		return resource.scheme === this.home.scheme && resource.authority === this.home.authority
@@ -145,7 +184,15 @@ export class DocsService extends Disposable implements IDocsService {
 	}
 
 	private async commitReceipt(file: ArtifactRegistration, markdown: string): Promise<ArtifactResource> {
-		await this.createOnce(file.resource, createDocsPackage(markdown, this.editors.domNode.ownerDocument));
+		const owner = this.editors.domNode.ownerDocument;
+		const bytes = createDocsPackage(markdown, owner);
+		await this.createOnce(file.resource, bytes);
+		const history = new ArtifactVersionHistory(this.fileService, dirname(this.home), file.resource);
+		try {
+			await history.record(await DocsWorkingCopy.versionSource(bytes, owner, new AbortController().signal), 'published');
+		} catch (error) {
+			this.log.warn('Could not keep the original published document version', error);
+		}
 		const stat = await this.fileService.stat(file.resource);
 		if (stat.kind !== FileKind.File) throw new Error('Docs import is not a file');
 		return this.catalog.register(file);

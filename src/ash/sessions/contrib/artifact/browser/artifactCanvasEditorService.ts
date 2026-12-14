@@ -8,7 +8,6 @@ import type { URI } from '../../../../base/common/uri.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
@@ -53,11 +52,10 @@ export class ArtifactCanvasEditorService extends Disposable implements IArtifact
 		@ILifecycleService private readonly lifecycle: ILifecycleService,
 		@IFileService private readonly files: IFileService,
 		@ILogService private readonly log: ILogService,
-		@IWorkspaceContextService workspace: IWorkspaceContextService,
 		@IUserDataProfileService profiles: IUserDataProfileService,
 	) {
 		super();
-		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id);
+		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location);
 		// Browser reload cannot wait for the final asynchronous write.
 		this._register(addDisposableListener(mainWindow, 'beforeunload', (event: BeforeUnloadEvent) => {
 			if (!this.lifecycle.willShutdown && [...this.artifacts.get().values()].some(document => document.isDirty || document.needsSaveRetry)) {

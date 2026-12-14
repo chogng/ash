@@ -15,27 +15,28 @@ use std::sync::Arc;
 /// review and dispatch so a revoked grant cannot survive a catalog refresh.
 #[derive(Clone)]
 pub struct ToolPermissionBinding {
-    pub app_id: &'static str,
+    pub app_id: String,
     pub digest: String,
     policy: Arc<EditorExtensionPolicy>,
 }
 
 impl ToolPermissionBinding {
-    pub fn new(app_id: &'static str, digest: String, policy: Arc<EditorExtensionPolicy>) -> Self {
+    pub fn new(app_id: &str, digest: String, policy: Arc<EditorExtensionPolicy>) -> Self {
         Self {
-            app_id,
+            app_id: app_id.to_owned(),
             digest,
             policy,
         }
     }
 
     pub fn enabled(&self) -> bool {
-        self.policy.is_extension_enabled(self.app_id)
+        self.policy.is_extension_enabled(&self.app_id)
     }
 
     pub fn current(&self, name: &str) -> BuiltInToolPermission {
         if self.enabled() {
-            self.policy.tool_permission(self.app_id, name, &self.digest)
+            self.policy
+                .tool_permission(&self.app_id, name, &self.digest)
         } else {
             BuiltInToolPermission::Deny
         }
@@ -83,25 +84,43 @@ impl<R> RegisteredApp<R> {
         permission: BuiltInToolPermission,
         expected_revision: u64,
     ) -> Result<u64, EditorExtensionPolicyError> {
-        if requested.is_empty() {
-            return Err(EditorExtensionPolicyError::InvalidBinding);
-        }
-        let tools = self.tools(policy, connected);
-        if requested.len() > tools.len() {
-            return Err(EditorExtensionPolicyError::InvalidBinding);
-        }
-        let definitions = tools
-            .into_iter()
-            .map(|tool| (tool.name, tool.digest))
-            .collect::<BTreeMap<_, _>>();
-        for (name, expected) in requested {
-            let digest = definitions
-                .get(name)
-                .ok_or(EditorExtensionPolicyError::InvalidBinding)?;
-            if digest != expected {
-                return Err(EditorExtensionPolicyError::RevisionConflict);
-            }
-        }
-        policy.set_tool_permission(self.id(), requested, permission, expected_revision)
+        set_provider_permission(
+            self.id(),
+            policy,
+            self.tools(policy, connected),
+            requested,
+            permission,
+            expected_revision,
+        )
     }
+}
+
+/// Check the whole reviewed batch before changing any saved decision.
+pub fn set_provider_permission(
+    id: &str,
+    policy: &EditorExtensionPolicy,
+    tools: Vec<crate::ToolSummary>,
+    requested: &BTreeMap<String, String>,
+    permission: BuiltInToolPermission,
+    expected_revision: u64,
+) -> Result<u64, EditorExtensionPolicyError> {
+    if requested.is_empty() {
+        return Err(EditorExtensionPolicyError::InvalidBinding);
+    }
+    if requested.len() > tools.len() {
+        return Err(EditorExtensionPolicyError::InvalidBinding);
+    }
+    let definitions = tools
+        .into_iter()
+        .map(|tool| (tool.name, tool.digest))
+        .collect::<BTreeMap<_, _>>();
+    for (name, expected) in requested {
+        let digest = definitions
+            .get(name)
+            .ok_or(EditorExtensionPolicyError::InvalidBinding)?;
+        if digest != expected {
+            return Err(EditorExtensionPolicyError::RevisionConflict);
+        }
+    }
+    policy.set_tool_permission(id, requested, permission, expected_revision)
 }

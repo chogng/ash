@@ -87,6 +87,20 @@ function savedUsage() {
 	return { storage, values };
 }
 
+test('device storage counts a profile library once and includes external artifact storage', async () => {
+	const fixture = storageFixture(Event.None);
+	using configuration = new InMemoryConfigurationService();
+	using storage = new DesktopProfileStorageService(fixture.desktop, fixture.connection, profile, savedUsage().storage, configuration);
+	for (const artifactsInProfile of [true, false]) {
+		const pending = fixture.blockNextRead();
+		const read = storage.refreshOverview();
+		await pending.complete({ root: '/desktop', bytes: 25, artifactBytes: 500, artifactsInProfile, complete: true });
+		const overview = await read;
+		assert.equal(overview.artifactBytes, 500);
+		assert.equal(overview.otherBytes, artifactsInProfile ? 2_500 : 3_000);
+	}
+});
+
 test('device storage reuses a snapshot and only measures again after grouped changes', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	using restoreTimers = toDisposable(() => mock.timers.reset());

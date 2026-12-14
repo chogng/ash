@@ -577,6 +577,12 @@ export class ChatWidgetModel extends Disposable {
 				return file ? { ...item, files: [{ resource: file.uri!, label: file.label }] } : item;
 			});
 		}
+		if (thread && this.session?.kind === 'chat' && thread.turns.length) {
+			const current = chatExecutionWorkspace(this.session, this.session.chats.find(chat => chat.threadId === thread.threadId));
+			if (!current || current.authorityId === 'local') {
+				transcript = withWorkspaceChanges(transcript, thread.turns, current?.root);
+			}
+		}
 		if (thread && this.isCodeConversation && (this._changeSets.length || this.comparableVersionTurns.size)) {
 			const captured = new Map<string, boolean>();
 			for (const change of this._changeSets) {
@@ -2225,6 +2231,34 @@ function cloneTranscriptEntry(entry: ThreadTranscriptEntry): ThreadTranscriptEnt
 		case 'turnError': return { ...entry, error: { ...entry.error } };
 		case 'toolOutput': return { ...entry };
 	}
+}
+
+/** Project effective changes from accepted turns. Repeated switches before sending collapse to the current folder. */
+function withWorkspaceChanges(items: readonly IChatListItem[], turns: readonly Turn[], current: string | undefined): readonly IChatListItem[] {
+	const changes = new Map<string | undefined, IChatListItem>();
+	for (const [index, turn] of turns.entries()) {
+		const next = turns[index + 1];
+		const root = next ? next.directory?.root : current;
+		if (root === turn.directory?.root) continue;
+		changes.set(next?.turnId, {
+			type: 'workspaceChange', id: 'workspace:' + turn.turnId, transient: false,
+			text: root ?? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Workspace removed.'),
+		});
+	}
+	if (!changes.size) return items;
+	const result: IChatListItem[] = [];
+	for (const item of items) {
+		const turnId = item.requestSource?.turnId ?? item.feedbackSource?.turnId;
+		const marker = turnId && changes.get(turnId);
+		if (marker) {
+			result.push(marker);
+			changes.delete(turnId);
+		}
+		result.push(item);
+	}
+	const pending = changes.get(undefined);
+	if (pending) result.push(pending);
+	return result;
 }
 
 /** Stable IDs deduplicate speech and overlaps. Callers clone incoming entries only,

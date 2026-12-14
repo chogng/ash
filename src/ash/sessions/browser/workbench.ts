@@ -371,6 +371,7 @@ import { SessionsConfiguration, type SessionsBackgroundColor } from '../common/c
 import { getSessionsWindowColorOverrides } from '../common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsService } from '../services/sessions/browser/sessionsService.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
@@ -1233,6 +1234,32 @@ export abstract class Workbench extends Disposable {
 
 	private registerConversationCommands(services: InstantiationService): void {
 		this._register(CommandsRegistry.register(handoffArtifactToCodeCommand, async (accessor, value) => {
+			if (URI.isUri(value) && value.scheme === 'file' && !value.authority && value.path.startsWith('/') && !value.query && !value.fragment) {
+				const context = accessor.get(IContextKeyService);
+				const commands = accessor.get(ICommandService);
+				const revision = this.sessionsView.navigationRevision;
+				const mode = context.getValue(AgentWindowModeContext.key);
+				const controller = new AbortController();
+				using navigation = this.sessionsView.onDidChange(() => {
+					if (this.sessionsView.navigationRevision !== revision) controller.abort();
+				});
+				using modes = context.onDidChangeContext(() => {
+					if (context.getValue(AgentWindowModeContext.key) !== mode) controller.abort();
+				});
+				if (!context.getValue(AppServerAvailableContext.key) || this.configurationService.getValue<boolean>(ChatAIDisabledSettingId)) return;
+				if (!await accessor.get(ISessionFolderAuthorizationService).authorize([value.fsPath], controller.signal) || this.isDisposed || controller.signal.aborted) return;
+				await commands.executeCommand('sessions.open.code', 'conversation');
+				if (this.isDisposed || context.getValue(AgentWindowModeContext.key) !== 'code') return;
+				const workspace = services.get(IWorkspaceContextService);
+				const matches = (folder: IWorkspace['folders'][number]) => services.get(IUriIdentityService).extUri.isEqual(folder.uri, value);
+				if (!workspace.getWorkspace().folders.some(matches)) {
+					this.sessionsView.openNewSession(undefined, { providerId: LOCAL_AGENT_HOST_PROVIDER_ID, workspace: { type: 'local', root: value.fsPath } });
+				}
+				const target = await workspace.getCompleteWorkspace?.() ?? workspace.getWorkspace();
+				if (this.isDisposed || context.getValue(AgentWindowModeContext.key) !== 'code' || !target.folders.some(matches)) return;
+				this.sessionsPart.focus();
+				return true;
+			}
 			if (!value || typeof value !== 'object' || !('name' in value) || !('content' in value)
 				|| typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
 				throw new TypeError('Invalid artifact attachment');

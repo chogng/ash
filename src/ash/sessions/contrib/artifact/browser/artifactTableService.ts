@@ -1,3 +1,5 @@
+import { dirname } from '../../../../base/common/resources.js';
+import { ArtifactVersionHistory } from './artifactVersionHistory.js';
 import { getArtifactDraftHome } from './artifactStorage.js';
 import { ArtifactTableModel, type ArtifactTableKind } from '../common/artifactTableModel.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
@@ -13,12 +15,11 @@ import { localize } from '../../../../nls.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 
-/** Owns editable tables and their workspace-local copies. The gallery lists these same drafts. */
+/** Owns editable tables and their profile-wide copies. The gallery lists these same drafts. */
 export class ArtifactTableService extends Disposable implements IArtifactTableService {
 	private readonly home: URI;
 	private readonly catalog = observableValue<ReadonlyMap<string, ArtifactTableModel>>(this, new Map());
@@ -41,11 +42,10 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 		@ILifecycleService lifecycle: ILifecycleService,
 		@ILogService private readonly log: ILogService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IWorkspaceContextService workspace: IWorkspaceContextService,
 		@IUserDataProfileService profiles: IUserDataProfileService,
 	) {
 		super();
-		this.home = getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id).joinPathSegment('tables');
+		this.home = getArtifactDraftHome(profiles.currentProfile.location).joinPathSegment('tables');
 		this.ready = this.restore().catch(error => this.log.error('artifacts', 'Failed to load table drafts', error))
 			.finally(() => { if (!this.isDisposed) this.restoring.set(false); });
 		this._register(lifecycle.onWillShutdown(event => {
@@ -128,6 +128,7 @@ export class ArtifactTableService extends Disposable implements IArtifactTableSe
 			const remaining = new Map(this.catalog.get());
 			remaining.delete(draft.id);
 			this.catalog.set(remaining, undefined);
+			await new ArtifactVersionHistory(this.files, dirname(this.home), this.resource(draft)).remove().catch(error => this.log.warn(error));
 		} catch (error) {
 			this.deleting.delete(draft);
 			this.queueSave(draft);

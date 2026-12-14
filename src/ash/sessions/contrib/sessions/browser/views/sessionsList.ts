@@ -1,6 +1,6 @@
 import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
+import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext } from '../../../../common/contextkeys.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
@@ -1087,6 +1087,7 @@ export class SessionsList extends DomWidget {
 		if (context && this.mode === 'code' && target && 'sessionId' in target && target.threadId) {
 			const { sessionId } = target;
 			SessionsMenuCanSetFolderContext.bindTo(context).set(!!workspace);
+			SessionsMenuCanClearFolderContext.bindTo(context).set(!!workspace?.clearLabel);
 			SessionsMenuWorkspaceIdleContext.bindTo(context).set(workspace?.enabled === true);
 			SessionsMenuCanMoveConversationContext.bindTo(context).set(!!this.sessionService.getChatMoveDestinations?.(sessionId, target.threadId).length);
 			CanContinueInPrimaryFolderContext.bindTo(context).set(!!continuation);
@@ -1107,8 +1108,9 @@ export class SessionsList extends DomWidget {
 						},
 					};
 				}
-				if (action.id === 'agentSession.changeDirectory' && workspace) {
-					return { ...action, label: workspace.label, tooltip: workspace.label, badge: workspace.busyBadge, run: () => action.run() };
+				if (workspace && (action.id === 'agentSession.changeDirectory' || action.id === 'agentSession.clearDirectory')) {
+					const label = action.id === 'agentSession.changeDirectory' ? workspace.label : workspace.clearLabel ?? action.label;
+					return { ...action, enabled: workspace.enabled, label, tooltip: label, badge: workspace.busyBadge, run: () => action.run() };
 				}
 				if (action.id === 'sessions.list.togglePin') return {
 					...action, run: async () => {

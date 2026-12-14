@@ -495,8 +495,13 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const nativeGitHub = new URL(location.href).searchParams.get('nativeGitHub');
 	let providerEnabled = nativeGitHub === 'enabled';
 	let providerRevision = 1;
+	const wordTool = {
+		name: 'mcp_ash_word_read_file', definitionDigest: 'd'.repeat(64), title: 'Read document',
+		description: 'Read the saved Word document.', readOnly: true, permission: 'ask' as 'allow' | 'ask' | 'deny',
+	};
 	const builtInProviders = () => ({
 		revision: providerRevision, canChangeEnablement: true,
+		installedTools: installed.some(item => item.installationId === 'new-docs') ? { 'new-docs': [wordTool] } : undefined,
 		providers: nativeGitHub ? [{ id: 'ash.github', enabled: providerEnabled, running: providerEnabled }] : [],
 	});
 	const withArtwork = new URL(location.href).searchParams.has('registryArtwork');
@@ -666,6 +671,15 @@ if (new URL(location.href).searchParams.has('customize')) {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,
 			builtInProviders: async () => builtInProviders(),
+			setToolPermission: async params => {
+				if (params.id !== 'new-docs' || params.expectedRevision !== providerRevision || params.tools[wordTool.name] !== wordTool.definitionDigest) {
+					throw new Error('Unexpected installation, revision or tool definition');
+				}
+				wordTool.permission = params.permission;
+				providerRevision++;
+				notifyExtensionsChanged();
+				return builtInProviders();
+			},
 			setBuiltInProviderEnablement: async params => {
 				if (params.id !== 'ash.github' || params.expectedRevision !== providerRevision) { throw new Error('Unexpected provider or revision'); }
 				setNativeGitHubEnabled(params.enabled);

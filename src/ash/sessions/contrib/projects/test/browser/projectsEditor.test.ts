@@ -786,31 +786,62 @@ suite('Projects loading states', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	const holdList = () => browser.page.evaluateHandle(() => {
+		const projects = globalThis.ashWebWorkbenchHost!.api.projects;
+		const original = projects.list;
+		let finish!: () => void;
+		const pending = new Promise<void>(resolve => {
+			finish = resolve;
+		});
+		projects.list = async scope => {
+			await pending;
+			return original.call(projects, scope);
+		};
+		return {
+			release: () => {
+				projects.list = original;
+				finish();
+			},
+		};
+	});
+
+	test('keeps the empty state visible while refreshing after returning from Scheduled', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?automations&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(async () => {
+			globalThis.ashWebWorkbenchHost!.api.projects.list = async () => [];
+			await window.ashSessionsIntegration.openChat();
+		});
+		const navigation = page.locator('.ash-sessions-activity-content');
+		const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
+		const empty = page.locator('.ash-projects-empty');
+		const list = page.locator('.ash-projects-view-list');
+		await projects.click();
+		await expect(list).toHaveAttribute('aria-busy', 'false');
+		await expect(empty).toBeVisible();
+		await navigation.getByRole('button', { name: 'Scheduled', exact: true }).click();
+		await expect(empty).toBeHidden();
+		const refresh = await holdList();
+		try {
+			await projects.click();
+			await expect(list).toHaveAttribute('aria-busy', 'true');
+			await expect(page.locator('.ash-projects-skeleton')).toHaveCount(0);
+			await expect(empty).toBeVisible();
+		} finally {
+			await refresh.evaluate(gate => gate.release());
+			await refresh.dispose();
+		}
+		await expect(list).toHaveAttribute('aria-busy', 'false');
+		await expect(empty).toBeVisible();
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		test(`shows the project immediately and preserves the draft during loading and refresh (${locale})`, async () => {
 			const { page, info } = browser;
 			const chinese = locale === 'zh-CN';
 			await page.goto(`/sessions.html?search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-			const holdList = () =>
-				page.evaluateHandle(() => {
-					const projects = globalThis.ashWebWorkbenchHost!.api.projects;
-					const original = projects.list;
-					let finish!: () => void;
-					const pending = new Promise<void>(resolve => {
-						finish = resolve;
-					});
-					projects.list = async () => {
-						await pending;
-						return original.call(projects);
-					};
-					return {
-						release: () => {
-							projects.list = original;
-							finish();
-						},
-					};
-				});
 			const projects = page.locator('.ash-projects');
 			const catalog = page.locator('.ash-projects-view');
 			const body = catalog.locator('.ash-projects-view-list');

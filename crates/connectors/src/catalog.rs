@@ -82,7 +82,7 @@ impl AppCatalog {
 /// Borrowed from a live transport binding. The owning adapter checks its lease
 /// before projecting a tool into the permission editor.
 pub struct ConnectedTool<'a> {
-    pub app_id: &'static str,
+    pub app_id: &'a str,
     pub definition: &'a ash_protocol::ToolDefinition,
     pub title: &'a str,
     pub read_only: bool,
@@ -101,6 +101,30 @@ pub struct ToolSummary {
 pub struct ToolDetails {
     pub description: String,
     pub input_schema: serde_json::Value,
+}
+
+impl ConnectedTool<'_> {
+    pub fn summary(&self, policy: &EditorExtensionPolicy) -> ToolSummary {
+        ToolSummary {
+            name: self.definition.name.to_string(),
+            title: Some(self.title.to_owned()),
+            description: self.definition.description.clone(),
+            read_only: self.read_only,
+            permission: policy.tool_permission(
+                self.app_id,
+                self.definition.name.as_str(),
+                self.digest,
+            ),
+            digest: self.digest.to_owned(),
+        }
+    }
+
+    pub fn details(&self) -> ToolDetails {
+        ToolDetails {
+            description: self.definition.description.clone(),
+            input_schema: self.definition.parameters.clone(),
+        }
+    }
 }
 
 impl<R> RegisteredApp<R> {
@@ -130,18 +154,7 @@ impl<R> RegisteredApp<R> {
             .chain(
                 connected
                     .filter(|tool| tool.app_id == id)
-                    .map(|tool| ToolSummary {
-                        name: tool.definition.name.to_string(),
-                        title: Some(tool.title.to_owned()),
-                        description: tool.definition.description.clone(),
-                        read_only: tool.read_only,
-                        permission: policy.tool_permission(
-                            id,
-                            tool.definition.name.as_str(),
-                            tool.digest,
-                        ),
-                        digest: tool.digest.to_owned(),
-                    }),
+                    .map(|tool| tool.summary(policy)),
             )
             .collect()
     }
@@ -154,10 +167,7 @@ impl<R> RegisteredApp<R> {
         if let Some(tool) = connected
             .filter(|tool| tool.app_id == self.id() && tool.definition.name.as_str() == name)
         {
-            return Some(ToolDetails {
-                description: tool.definition.description.clone(),
-                input_schema: tool.definition.parameters.clone(),
-            });
+            return Some(tool.details());
         }
         let (definition, _) = self
             .native_tools()

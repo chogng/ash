@@ -1016,7 +1016,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 		inputServices.registerInstance(IProjectsViewService, {
 			state: constObservable<ProjectsState>({
 				projects: [{ id: 'notes', name: 'Notes', revision: 1, archived: false, sessionCount: 0 }],
-				selectedId: undefined, selected: undefined, sortOrder: 'updated', loading: false, busy: false, message: undefined,
+				selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: true, loading: false, busy: false, message: undefined,
 			}),
 		} as IProjectsViewService);
 		const state = observableValue<ChatDraftProjectPickerState>('draft', { identity: 'draft', enabled: true });

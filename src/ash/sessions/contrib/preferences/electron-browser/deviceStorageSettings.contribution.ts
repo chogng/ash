@@ -3,6 +3,7 @@ import type { ManagementFormField, ManagementFormModel } from '../../../../workb
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { artifactFilesChannel, artifactFilesLocation, artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { projectMaterialFilesChannel, projectMaterialFilesLocation, projectMaterialFilesSetting, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration, type ProjectMaterialFilesRelocationResult } from '../../../../platform/projects/common/projectMaterialFiles.js';
@@ -27,7 +28,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	readonly groupId = null;
 	readonly title = localize({ bundle: 'ash.sessions', key: 'sessions.storage.usage' }, 'Disk space used');
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived. Under Project file copies, use Change to move existing copies and their PDF annotations to a new folder. Disk usage updates after the move.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.storage.help' }, 'Use Refresh to measure storage now. Use Open Location beside a directory to show it in the system file manager. Use Clear cache to clear Chromium’s web and code caches while keeping sign-ins and chats. Use Configure to open Worktrees settings or Manage to open Archived. Under Project file copies, use Change to move existing copies and their PDF annotations to a new folder. Disk usage updates after the move. Under Artifacts, choose a parent folder to copy the library and use the new location.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -38,6 +39,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 	private clearingCache = false;
 	private cacheStatus = '';
 	private isChangingProjectFilesFolder = false;
+	private changingArtifacts = false;
 
 	constructor(
 		@IProfileStorageService private readonly storage: IProfileStorageService,
@@ -56,7 +58,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			if (this.visible && !this.isChangingProjectFilesFolder) this.changed.fire();
 		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (!event.affectsConfiguration(projectMaterialFilesLocation) || this.isChangingProjectFilesFolder) return;
+			if (!event.affectsConfiguration(projectMaterialFilesLocation) && !event.affectsConfiguration(artifactFilesLocation) || this.isChangingProjectFilesFolder || this.changingArtifacts) return;
 			if (this.visible) void this.readOverview();
 			else this.changed.fire();
 		}));
@@ -74,6 +76,9 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 				{ label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.sessions' }, 'Session data'), weight: overview.sessionBytes },
 				{ label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.other' }, 'Other profile data'), weight: overview.otherBytes },
 			);
+			if (overview.artifactBytes !== undefined) {
+				entries.push({ label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifacts' }, 'Artifact storage'), weight: overview.artifactBytes });
+			}
 			if (overview.desktop) {
 				entries.push({ label: desktop, weight: overview.desktop.bytes });
 			}
@@ -83,6 +88,8 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 		}
 		const measuring = this.refreshing || !!this.read && !overview;
 		const projectFilesFolder = this.projectFilesFolder();
+		const profile = this.environment.userRoamingDataHome;
+		const artifacts = profile && artifactFilesRoot(profile, this.configuration.getValue<string>(artifactFilesLocation)).fsPath;
 		return [
 			{ kind: 'group', id: 'measurement', nodeId: 'deviceStorage.usage', label: this.title },
 			{ kind: 'breakdown', id: 'usage', parent: 'measurement', label: this.title, total, entries: entries.map(entry => ({ ...entry, value: formatStorageBytes(entry.weight) })) },
@@ -126,6 +133,15 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			this.location('profileLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.profileRoot' }, 'Ash profile directory'), overview?.profileRoot),
 			this.location('desktopLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data directory'), overview?.desktop?.root),
 			{
+				kind: 'action', id: 'artifact-files', nodeId: artifactFilesLocation, presentation: 'setting',
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifacts' }, 'Artifact storage'),
+				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsDescription' }, 'Copies the library to a new Artifacts folder in the selected location. The original files remain as a backup.'),
+				actionLabel: this.changingArtifacts ? localize('projects.localFilesChanging', 'Changing…') : localize('projects.localFilesChange', 'Change'),
+				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsChange' }, 'Change the artifact storage location'),
+				hasPopup: 'dialog', enabled: !!artifacts, run: () => this.changeArtifacts(),
+			},
+			this.location('artifactLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsOpen' }, 'Artifact directory'), artifacts),
+			{
 				kind: 'action', id: 'project-files', nodeId: projectMaterialFilesLocation, presentation: 'setting',
 				label: projectMaterialFilesSetting.title,
 				description: [projectMaterialFilesSetting.description, projectFilesFolder?.fsPath].filter(Boolean).join('\n'),
@@ -136,6 +152,29 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 				run: () => this.changeProjectFilesFolder(),
 			},
 		];
+	}
+
+	private async changeArtifacts(): Promise<void> {
+		if (this.changingArtifacts) return;
+		const profile = this.environment.userRoamingDataHome;
+		if (profile && this.workingCopies.isDirty(URI.joinPath(profile, 'settings.json'))) {
+			this.notifications.error(localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsDirty' }, 'Save settings.json before changing the artifact storage location.'));
+			return;
+		}
+		this.changingArtifacts = true;
+		this.changed.fire();
+		try {
+			const path = await this.mainProcess.getChannel(artifactFilesChannel).call<string | undefined>('relocate');
+			if (!path || this.isDisposed) return;
+			await this.configuration.reloadConfiguration(ConfigurationTarget.USER_LOCAL);
+			if (this.visible && !this.isDisposed) await this.readOverview();
+			status(localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsChanged' }, 'Artifacts are now stored in {0}.', path));
+		} catch {
+			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsFailed' }, 'Could not change the artifact storage location. Choose a writable folder without an existing Artifacts folder.'));
+		} finally {
+			this.changingArtifacts = false;
+			if (!this.isDisposed) this.changed.fire();
+		}
 	}
 
 	private projectFilesFolder(): URI | undefined {

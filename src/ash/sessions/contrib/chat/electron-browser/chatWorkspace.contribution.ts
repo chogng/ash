@@ -301,7 +301,7 @@ function registerAshChatAccessibility(): void {
 				return new AccessibleContentProvider(AccessibleViewProviderId.SessionsChat, { type },
 					() => type === AccessibleViewType.Help
 						? localize('sessions.chat.ashAccessibilityHelp', 'Ash Chat has its own chat history and drafts. Use Tab to reach the model picker and Enter to open it. Enter sends a message, Shift+Enter inserts a line break, and Stop interrupts a reply. Open Accessible View to read the transcript. The Chat sidebar opens saved chats. New Chat starts a draft.')
-						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'For a saved chat without a workspace, focus it in the sidebar and press Shift+F10, then choose Set Workspace. The input footer shows the bound folder. Once a folder is set, choose Continue in Code from the same menu to open the chat and its history in Code.')
+						+ '\n\n' + localize({ bundle: 'ash.sessions', key: 'sessions.workspace.chatMenuHelp' }, 'Focus a saved chat in the sidebar and press Shift+F10. When the chat is idle, choose Set Workspace, or change or remove the current local workspace. The input footer shows the current folder. Once a folder is set, choose Continue in Code from the same menu to open the chat and its history in Code.')
 						+ '\n\n' + getChatDraftProjectPickerHelp()
 						+ '\n\n' + getSessionsListNavigationHelp()
 						+ '\n\n' + getSessionsListGroupingHelp()

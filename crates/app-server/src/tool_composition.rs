@@ -592,7 +592,8 @@ pub(crate) fn compose_tool_generation(
                     runtime
                         .plugin_tools
                         .get(name.as_str())
-                        .map(|tool| tool.binding.app_id),
+                        .filter(|tool| tool.installation_id.is_none())
+                        .map(|tool| tool.binding.app_id.as_str()),
                     &runtime.package_tool_sets,
                     &collected.contribution.source_chain,
                 )

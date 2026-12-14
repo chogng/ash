@@ -19,6 +19,7 @@ export interface ArtifactTitleTarget {
 	readonly title: string;
 	readonly identity?: ArtifactIdentity;
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; };
+	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
 	readonly rename?: () => void;
 	readonly delete?: () => Promise<void>;
@@ -61,6 +62,12 @@ export class ArtifactTitleActions {
 					await this.clipboard.writeText(link);
 					this.accessibility.status(localize('sessions.artifacts.linkCopied', 'Artifact link copied to clipboard.'));
 				},
+			});
+		}
+		if (target.showVersions) {
+			openActions.push({
+				id: 'sessions.artifacts.versions', label: localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.title' }, 'Version history'), tooltip: '',
+				icon: Lxicon.history, enabled: true, run: target.showVersions,
 			});
 		}
 		if (getCodeAttachment && this.contextKeys.getValue(AppServerAvailableContext.key)

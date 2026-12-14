@@ -18,6 +18,49 @@ const test = base.extend({
 test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 test.skip(!distribution || !trustedRoot, 'Set ASH_DOCS_DISTRIBUTION and ASH_DOCS_TRUSTED_ROOT to the signed Word release.');
 
+test('Word permissions follow the installation from Discover to Yours', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }, testInfo) => {
+	test.setTimeout(120_000);
+	test.skip(!!wordFixture, 'Uses the signed Word package with independent file and live tools.');
+	const registry = backendFixture as SignedExtensionRegistry;
+	const page = await workbench.openAgentsWindow(target.kind);
+	await page.locator('[data-action-id="sessions.open.customize"] button').click();
+	const root = page.locator('.ash-customize');
+	await root.getByRole('tab', { name: '发现', exact: true }).click();
+	await root.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
+	const word = root.locator('.ash-customize-grid').getByRole('button', { name: 'Word', exact: true });
+	await word.click();
+	const details = root.locator('.ash-customize-resource-details:visible');
+	const permissions = details.getByRole('tab', { name: '权限', exact: true });
+	await expect(details.getByRole('tab', { name: '功能' })).toBeVisible();
+	await expect(permissions).toHaveCount(0);
+	await details.getByRole('button', { name: '安装', exact: true }).click();
+	await page.getByRole('dialog', { name: '安装', exact: true }).getByRole('button', { name: '安装', exact: true }).click();
+	await expect.poll(() => registry.installations(), { timeout: 60_000 }).toMatchObject([{ package: { id: registry.packageId }, state: 'installed' }]);
+	await expect(permissions).toBeVisible();
+	await root.getByRole('button', { name: /^返回/ }).click();
+	await word.click();
+	await permissions.click();
+	const file = details.locator('.plugin-tool-row').filter({ has: page.getByText('read_file', { exact: true }) });
+	await expect(file).toBeVisible({ timeout: 30_000 });
+	await expect(details.locator('.plugin-tool-name').filter({ hasText: /^document_provider$/ })).toHaveCount(0);
+	await page.screenshot({ path: testInfo.outputPath('word-permissions-zh.png') });
+	await file.locator('.plugin-tool-name').click();
+	await expect(file.getByText('mcp_ash_word_read_file', { exact: true })).toBeVisible();
+	await expect(file.getByText('输入参数', { exact: true })).toBeVisible();
+	const deny = file.getByRole('button', { name: '禁用', exact: true });
+	await deny.click();
+	await expect(deny).toHaveAttribute('aria-pressed', 'true');
+	await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
+	await word.click();
+	await permissions.click();
+	await expect(deny).toHaveAttribute('aria-pressed', 'true');
+	await details.getByRole('button', { name: '更多操作', exact: true }).click();
+	await page.getByRole('menuitem', { name: '卸载', exact: true }).click();
+	await page.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
+	await expect.poll(() => registry.installations()).toEqual([]);
+	await expect(permissions).toHaveCount(0);
+});
+
 test('Signed Word installs independently of the built-in local file editor', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, backendFixture, testWorkspace, reloadWorkbench }) => {
 	test.setTimeout(90000);
 	test.skip(!!wordFixture, 'The application fixture uses the Word connector release.');

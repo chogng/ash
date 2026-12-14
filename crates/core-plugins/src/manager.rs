@@ -222,6 +222,10 @@ impl LocalCapabilitySource {
         &self.package
     }
 
+    pub fn installation_id(&self) -> String {
+        installation_id(&self.package)
+    }
+
     pub fn capability(&self) -> &CapabilityRef {
         &self.capability
     }
@@ -433,6 +437,24 @@ impl ExtensionPackageManager {
     pub fn local_source_is_current(&self, source: &LocalCapabilitySource) -> bool {
         self.lock_runtime()
             .is_ok_and(|runtime| self.validate_local_source(&runtime.durable, source).is_ok())
+    }
+
+    /// Check the live installation without cloning the whole catalog for each tool.
+    /// Dispatch still acquires and verifies the actual capability.
+    pub fn is_installed_mcp(&self, installation: &str, capability: &CapabilityRef) -> bool {
+        self.lock_runtime().is_ok_and(|runtime| {
+            runtime
+                .durable
+                .installations
+                .get(installation)
+                .is_some_and(|entry| {
+                    entry.state == InstallationState::Installed
+                        && entry.capabilities.iter().any(|item| {
+                            item.descriptor.reference == *capability
+                                && item.descriptor.kind == CapabilityKind::Mcp
+                        })
+                })
+        })
     }
 
     fn validate_local_source(

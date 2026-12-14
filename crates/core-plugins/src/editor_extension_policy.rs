@@ -182,7 +182,7 @@ impl EditorExtensionPolicy {
         permission: BuiltInToolPermission,
         expected_revision: u64,
     ) -> Result<u64, EditorExtensionPolicyError> {
-        if !valid_built_in_id(id)
+        if !valid_plugin_id(id)
             || tools.is_empty()
             || tools.len() > 1024
             || tools
@@ -286,7 +286,7 @@ impl EditorExtensionPolicy {
             || durable.revision > 9_007_199_254_740_991
             || durable.tool_rules.len() > 1024
             || durable.tool_rules.iter().any(|(id, rules)| {
-                !valid_built_in_id(id)
+                !valid_plugin_id(id)
                     || rules.len() > 1024
                     || rules.iter().any(|(name, rule)| {
                         !valid_tool_name(name)
@@ -298,7 +298,7 @@ impl EditorExtensionPolicy {
             || durable
                 .disabled_extensions
                 .iter()
-                .any(|id| ash_utils_plugins::PluginId::parse(id).is_err() && !valid_built_in_id(id))
+                .any(|id| !valid_plugin_id(id))
             || durable.records.iter().any(|(key, record)| {
                 !valid_binding(&record.package, &CapabilityRef { id: key.clone() })
             })
@@ -465,6 +465,10 @@ fn valid_tool_name(name: &str) -> bool {
 
 fn valid_digest(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn valid_plugin_id(id: &str) -> bool {
+    valid_built_in_id(id) || ash_utils_plugins::PluginId::parse(id).is_ok()
 }
 
 fn valid_built_in_id(id: &str) -> bool {

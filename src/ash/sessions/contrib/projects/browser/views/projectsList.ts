@@ -170,7 +170,8 @@ export class ProjectsList extends Disposable {
 			const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
 				id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
 			});
-			empty.hidden = archived || hasProjects || state.loading || !!state.message;
+			const initialLoad = state.loading && !state.hasLoaded;
+			empty.hidden = archived || hasProjects || initialLoad || !!state.message;
 			this.body.hidden = !empty.hidden;
 			toolbar.hidden = archived;
 			this.archivedHeading.hidden = !archived;
@@ -187,7 +188,7 @@ export class ProjectsList extends Disposable {
 				for (const project of matches) grid.append(this.renderCard(project, state));
 				if (matches.length) feedback.append(grid);
 				else feedback.append(h(document, 'p', { attributes: { role: 'status' } }, localize('projects.noMatches', 'No matching projects.')));
-			} else if (state.loading && !state.projects.length) {
+			} else if (initialLoad) {
 				feedback.append(h(document, 'p', { className: 'ash-projects-feedback loading', attributes: { role: 'status' } },
 					localize('projects.loading', 'Loading projects…')));
 				this.renderLoading();

@@ -158,6 +158,7 @@ fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
     let interpreter = python.clone();
     let catalog = ExtensionsConnectorCatalog::from_manager_with_runtimes(
         Arc::clone(&manager),
+        None,
         || None,
         move || Some((interpreter.clone(), Box::new(Arc::clone(&marker)))),
         |_| true,
@@ -253,9 +254,18 @@ fn document_provider_requires_a_same_package_stdio_binding() {
             version: Some("1.0.0".into()),
         })
         .unwrap();
-    let catalog =
-        ExtensionsConnectorCatalog::from_manager(Arc::clone(&manager), |_| true, |_| false)
-            .unwrap();
+    let policy = Arc::new(
+        ash_core_plugins::EditorExtensionPolicy::open(root.path().join("policy.json")).unwrap(),
+    );
+    let catalog = ExtensionsConnectorCatalog::from_manager_with_runtimes(
+        Arc::clone(&manager),
+        Some(policy.clone()),
+        || None,
+        || None,
+        |_| true,
+        |_| false,
+    )
+    .unwrap();
     assert!(catalog.issues().is_empty());
     assert!(catalog.definitions().is_empty());
     let servers = catalog.provider().standalone_servers().unwrap();
@@ -277,6 +287,10 @@ fn document_provider_requires_a_same_package_stdio_binding() {
             .starts_with("ash_apps.marketplace.marketplace.writer_ash.")
     );
     assert!(fence.built_in_connector().is_none());
+    let owner = fence.installed_tool_owner().unwrap();
+    assert_eq!(owner.package_id, package.package.id);
+    assert_eq!(owner.installation_id, package.installation_id);
+    assert!(Arc::ptr_eq(&owner.policy, &policy));
     let capability = manager
         .acquire_capability(AcquireCapabilityRequest {
             capability: package.capabilities[0].reference.clone(),

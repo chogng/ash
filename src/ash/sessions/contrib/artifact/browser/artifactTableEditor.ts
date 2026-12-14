@@ -1,3 +1,4 @@
+import { ArtifactVersions, tableVersions } from './artifactVersions.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Action } from '../../../../base/common/actions.js';
 import { MutableDisposable } from '../../../../base/common/lifecycle.js';
@@ -67,6 +68,7 @@ export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPa
 			if (!source) return [];
 			return titleActions.getActions({
 				title: this.getDocumentTitle(source), identity: { type: 'table', id: source.id },
+				showVersions: () => this.instantiation.createInstance(ArtifactVersions).show(this.getDocumentTitle(source), tableVersions(this.tables, source)),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.csv`, content: this.toCsv(source) }),
 				rename: () => this.titlebar.beginRename(),
 				popOut: async () => {

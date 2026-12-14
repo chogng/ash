@@ -3,7 +3,6 @@ import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { registerWorkbenchServiceContribution } from '../../../../workbench/browser/workbenchServiceContributions.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -19,13 +18,12 @@ import { exampleText } from './artifactExampleText.js';
 /** Development hosts already use an isolated profile; test hosts supply their own file provider. */
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<Promise<void>>('test.artifactFixtures'),
-	dependencies: [IFileService, IUserDataProfileService, IWorkspaceContextService, IEditorPart],
+	dependencies: [IFileService, IUserDataProfileService, IEditorPart],
 	install: ({ container, blockRestorationUntil }) => {
 		const editors = container.get(IEditorPart);
 		if (!(editors instanceof EditorParts)) throw new Error('Artifact examples require the Sessions editor parts');
 		const files = container.get(IFileService);
-		const ready = prepareArtifactFixtures(files, container.get(IUserDataProfileService).currentProfile.location,
-			container.get(IWorkspaceContextService).getWorkspace().id).then(async resource => {
+		const ready = prepareArtifactFixtures(files, container.get(IUserDataProfileService).currentProfile.location).then(async resource => {
 			try { await files.stat(resource); } catch (error) { if (error instanceof FileNotFoundError) return; throw error; }
 			// The hidden product-page group exposes the sample to Artifacts without adding a Code document.
 			const pageGroup = editors.groups.find(group => group.id === editors.pageGroupId)!;
@@ -39,8 +37,8 @@ registerWorkbenchServiceContribution({
 });
 
 /** Seed once, including a completion marker so deleted fixtures stay deleted and edits survive reload. */
-export async function prepareArtifactFixtures(files: IFileService, profile: URI, workspaceId: string): Promise<URI> {
-	const home = getArtifactDraftHome(profile, workspaceId);
+export async function prepareArtifactFixtures(files: IFileService, profile: URI): Promise<URI> {
+	const home = getArtifactDraftHome(profile);
 	const marker = home.joinPathSegment('test-data-v3');
 	const docs = home.joinPathSegment('studio-launch.docx');
 	try { await files.stat(marker); return docs; } catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }

@@ -13,6 +13,7 @@ pub use catalog::PackageSource;
 pub use catalog::ToolDetails;
 pub use catalog::ToolSummary;
 pub use permissions::ToolPermissionBinding;
+pub use permissions::set_provider_permission;
 
 use ash_core_plugins::EditorExtensionPolicy;
 use ash_extension_api::CapabilityToolContribution;

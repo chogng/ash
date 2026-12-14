@@ -57,6 +57,14 @@ pub struct BuiltInToolOwner<'a> {
     pub revision: &'a str,
 }
 
+/// Package identity comes from the verified installation, never from MCP metadata.
+#[derive(Clone)]
+pub struct InstalledToolOwner {
+    pub(crate) package_id: String,
+    pub(crate) installation_id: String,
+    pub(crate) policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
+}
+
 /// Runtime-neutral fence checked before review and acquired immediately before MCP dispatch.
 pub trait RuntimeInvocationFence: Send + Sync {
     /// Package provenance comes from the package loader, never from server-supplied metadata.
@@ -66,6 +74,10 @@ pub trait RuntimeInvocationFence: Send + Sync {
 
     /// Only a host-provided connector may contribute to its plugin's tool permissions.
     fn built_in_connector(&self) -> Option<BuiltInToolOwner<'_>> {
+        None
+    }
+
+    fn installed_tool_owner(&self) -> Option<&InstalledToolOwner> {
         None
     }
 

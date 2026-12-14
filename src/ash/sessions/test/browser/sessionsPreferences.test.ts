@@ -1905,8 +1905,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		desktopLocation.click();
 		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', '项目文件副本']);
-		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置', '更改']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', 'Artifact 存储位置', 'Artifact 目录', '项目文件副本']);
+		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置', '更改', '打开位置', '更改']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();
 		clearCache.click();
@@ -1972,6 +1972,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(settingsPage()?.querySelector('[aria-label="取消归档 Archived Chat fixture"]')?.textContent, '取消归档');
 		await preferences.open({ query: '@id:window.startupWindow' });
 		assert.equal(settingsPage()?.querySelector(startupWindow)?.getAttribute('aria-label'), '启动时打开');
+		await preferences.open({ query: '@id:sessions.artifacts.storageLocation' });
+		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="sessions.artifacts.storageLocation"] .ash-configuration-setting-title')?.textContent, 'Artifact 存储位置');
 		await preferences.open({ query: `@id:${projectFilesItemId}` });
 		assert.equal(settingsPage()?.querySelector(projectFilesItem)?.querySelector('.ash-configuration-setting-title')?.textContent, '项目文件副本');
 		await preferences.open({ section: 'general' });

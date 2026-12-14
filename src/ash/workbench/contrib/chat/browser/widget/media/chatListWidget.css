@@ -234,7 +234,7 @@ article.ash-chat-user-message > pre {
 	padding-left: 8px;
 	color: var(--ash-description-foreground);
 }
-.ash-chat-skill-activity {
+.ash-chat-activity {
 	padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
 	overflow-wrap: anywhere;
 }

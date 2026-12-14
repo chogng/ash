@@ -1,3 +1,4 @@
+import { ArtifactVersionHistory, versionConflict } from './artifactVersionHistory.js';
 import { getArtifactDraftHome, readArtifactState } from './artifactStorage.js';
 import { loadArtifactCanvasVectorGeometry, isArtifactCanvasVectorGeometryReady } from './rendering/artifactCanvasVectorGeometry.js';
 import { mainWindow } from '../../../../base/browser/window.js';
@@ -124,7 +125,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 		});
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearArtifactCanvasTextMeasurements(); this.model.refreshTextLayout(); })); }
 		this.savedContent = this.artifact?.shapes ? '' : serializeArtifactCanvasDocument(this.model.value);
-		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location, workspace.getWorkspace().id);
+		this.draftHome = getArtifactDraftHome(profiles.currentProfile.location);
 		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isArtifactCanvasVectorGeometryReady() && flattenArtifactCanvasShapes(this.model.value.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { void loadArtifactCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
 		this._register(files.onDidChangeFiles(() => { void this.checkExternalChange(); }));
@@ -168,6 +169,10 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 			await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
 			// Retire the working copy before releasing the write lock so it cannot recreate the package.
 			this.dispose();
+			try { await new ArtifactVersionHistory(this.files, this.draftHome, this.resource).remove(); }
+			catch (error) {
+				await this.dialogs.error(localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.cleanup' }, 'The artifact was deleted, but its version history could not be removed.'), String(error));
+			}
 		} finally {
 			if (!this.isDisposed) {
 				this.isFileOperationRunning = false;
@@ -352,14 +357,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 			throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document'));
 		}
 		const root = isPackage ? selected : dirname(selected);
-		const media = new Map<string, Uint8Array>();
-		for (const asset of document.assets) {
-			for (const version of asset.versions) {
-				const data = await this.files.readFileBytes(URI.joinPath(root, version.path));
-				if (await hashArtifactCanvasMedia(data.bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Image content does not match its saved version: {0}', asset.name)); }
-				media.set(version.sha256, data.bytes);
-			}
-		}
+		const media = await this.readDocumentMedia(document, root);
 		if (this.isDisposed) { return; }
 		this.file = isPackage || basename(selected) === 'manifest.json' ? { resource: root, revision: read.revision } : undefined;
 		this.media = media;
@@ -368,6 +366,29 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 		this.model.replace(document);
 		this.savedContent = this.automaticallySaves && !this.file ? '' : serializeArtifactCanvasDocument(this.model.value);
 		this.changeEmitter.fire({ message: localize('sessions.design.opened', 'Opened {0}', basename(isPackage ? selected : read.resource)) });
+	}
+
+	/** Saved manifests share immutable, hash-verified media in the artifact package. */
+	public async restoreVersion(content: string, expected: ArtifactCanvasDocument): Promise<void> {
+		const document = parseArtifactCanvasDocument(content);
+		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || document.artifactId !== expected.artifactId) throw versionConflict();
+		const media = await this.readDocumentMedia(document, this.artifact.resource);
+		if (this.isDisposed || this.isBusy || this.hasExternalChange || this.model.value !== expected) throw versionConflict();
+		for (const [hash, bytes] of media) this.media.set(hash, bytes);
+		this.model.replace(document);
+		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
+	}
+
+	private async readDocumentMedia(document: ArtifactCanvasDocument, root: URI): Promise<Map<string, Uint8Array>> {
+		const media = new Map<string, Uint8Array>();
+		for (const asset of document.assets) {
+			for (const version of asset.versions) {
+				const data = await this.files.readFileBytes(URI.joinPath(root, version.path));
+				if (await hashArtifactCanvasMedia(data.bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Image content does not match its saved version: {0}', asset.name)); }
+				media.set(version.sha256, data.bytes);
+			}
+		}
+		return media;
 	}
 
 	public async saveDocument(target?: URI): Promise<boolean> {

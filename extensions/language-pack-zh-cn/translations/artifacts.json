@@ -297,7 +297,6 @@
     "sessions.artifacts.search": "搜索作品",
     "sessions.artifacts.closeSearch": "关闭作品搜索",
     "sessions.artifacts.layoutGrid": "网格布局",
-    "sessions.artifacts.sourceConversationUnavailable": "无法打开创建此作品的聊天。",
     "sessions.artifacts.docs": "文档",
     "sessions.artifacts.sheet": "电子表格",
     "sessions.artifacts.data": "数据",

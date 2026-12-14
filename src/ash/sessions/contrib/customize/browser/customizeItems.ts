@@ -2,6 +2,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { type ExtensionsInstalledPackage, type ExtensionsPackageSummary, canUpdatePackage, findPackageInstallation } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import type { AshVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
+import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 
 export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'version'> & { readonly update?: ExtensionsInstalledPackage; };
@@ -24,6 +25,14 @@ export interface CustomizeItem {
 	readonly installTarget?: CustomizeInstallTarget;
 	/** Resolve only when opened. The editor owns and disposes the resulting input. */
 	getInput(): EditorInput | Promise<EditorInput>;
+}
+
+/** Discovery and Yours open the same reviewed artifact, even when an update is offered. */
+export function installedPackageInput(installation: ExtensionsInstalledPackage, name: string): ExtensionsInput {
+	return new ExtensionsInput(installation.summary ?? {
+		id: installation.package.id, version: installation.package.version,
+		displayName: name, description: '', packageType: 'installed',
+	}, installation.installationId);
 }
 
 export function getInstallTarget(installed: readonly ExtensionsInstalledPackage[], id: string, version: string): CustomizeInstallTarget | undefined {

@@ -7,7 +7,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
+import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -20,7 +20,12 @@ import { projectFolders, IProjectService } from '../../../../../platform/project
 import { ISessionGroupsService } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
 import { pickSessionDestination } from '../sessionsPicker.js';
-import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { ITerminalProcessService } from '../../../../../platform/terminal/common/terminal.js';
+import { IWorkingCopyService } from '../../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
+import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
+import { URI } from '../../../../../base/common/uri.js';
+import { sessionWorkspaceUri, type ISession } from '../../../../../workbench/services/sessions/common/session.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
@@ -178,12 +183,88 @@ function resolveWorkspaceSessionId(sessions: ISessionsManagementService, argumen
 	return target && target.active.threadId === target.active.session.sessionId ? target.active.session.sessionId : undefined;
 }
 
+function workspaceServices(accessor: ServicesAccessor) {
+	return {
+		dialogs: accessor.get(IDialogService),
+		copies: accessor.get(IWorkingCopyService),
+		terminals: accessor.getOptional(ITerminalProcessService),
+	};
+}
+
+async function workspaceImpact(session: ISession, { copies, terminals }: ReturnType<typeof workspaceServices>): Promise<string | undefined> {
+	const roots = [session.workspace, ...session.chats.map(chat => chat.workspace)]
+		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
+	const dirty = copies.dirtyWorkingCopies.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
+	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current workspace has unsaved changes.');
+	// A background command can outlive the turn that started a preview.
+	if (!terminals?.backgroundShells || session.providerId && session.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) return undefined;
+	const signal = AbortSignal.timeout(2000);
+	for (const chat of session.chats) {
+		try {
+			const snapshot = await terminals.backgroundShells({ sessionId: session.sessionId, threadId: chat.threadId }, undefined, signal);
+			if (snapshot.commands.length) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.running' }, 'Background commands are still running in this workspace.');
+		} catch {
+			return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unknown' }, 'Ash could not check for running background commands.');
+		}
+	}
+	return undefined;
+}
+
+async function updateWorkspace(sessions: ISessionsManagementService, services: ReturnType<typeof workspaceServices>, session: ISession, path: string | null): Promise<void> {
+	const id = session.sessionId;
+	const current = () => {
+		const saved = sessions.sessions.find(candidate => candidate.sessionId === id);
+		return saved && saved.workspace?.root === session.workspace?.root && saved.workspace?.authorityId === session.workspace?.authorityId
+			&& sessions.canChangeDirectory?.(id) && (path !== null || sessions.canClearDirectory?.(id)) ? saved : undefined;
+	};
+	const saved = current();
+	if (!saved || !sessions.changeDirectory) return;
+	if (saved.workspace) {
+		if (path !== null && extUriBiasedIgnorePathCase.isEqual(sessionWorkspaceUri(saved.workspace), URI.file(path))) return;
+		const message = await workspaceImpact(saved, services);
+		if (!current()) return;
+		if (message) {
+			const { confirmed } = await services.dialogs.confirm({
+				message,
+				detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', saved.workspace.root),
+				primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Workspace'),
+			});
+			if (!confirmed || !current()) return;
+		}
+	}
+	try {
+		await sessions.changeDirectory(id, path);
+		status(path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Workspace removed.')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Workspace set to {0}.', path));
+	} catch (error) {
+		if (!isCancellationError(error)) throw error;
+	}
+}
+
+registerAction2(class ClearSessionDirectoryAction extends Action2 {
+	constructor() {
+		super({
+			id: 'agentSession.clearDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace'),
+			icon: Lxicon.remove, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
+			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', order: 2, when: SessionsMenuCanClearFolderContext.isEqualTo(true) },
+		});
+	}
+
+	override async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
+		const sessions = accessor.get(ISessionsManagementService);
+		const id = resolveWorkspaceSessionId(sessions, argument);
+		const session = sessions.sessions.find(candidate => candidate.sessionId === id);
+		if (session?.workspace) await updateWorkspace(sessions, workspaceServices(accessor), session, null);
+	}
+});
+
 registerAction2(class SetSessionDirectoryAction extends Action2 {
 	constructor() {
 		super({
 			id: 'agentSession.changeDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
 			icon: Lxicon.folder, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuCanSetFolderContext.isEqualTo(true) },
+			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', order: 1, when: SessionsMenuCanSetFolderContext.isEqualTo(true) },
 		});
 	}
 
@@ -191,9 +272,9 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 		const sessions = accessor.get(ISessionsManagementService);
 		const id = resolveWorkspaceSessionId(sessions, argument);
 		if (!id || !sessions.canChangeDirectory?.(id) || !sessions.changeDirectory) return;
-		const getSession = () => sessions.sessions.find(session => session.sessionId === id);
-		const session = getSession();
+		const session = sessions.sessions.find(session => session.sessionId === id);
 		if (!session) return;
+		const services = workspaceServices(accessor);
 		const pick = sessions.getDirectoryPicker?.(id);
 		let path: string | undefined;
 		if (pick) {
@@ -205,16 +286,7 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 			}) ?? [];
 			if (folder?.scheme === 'file' && !folder.authority) path = folder.fsPath;
 		}
-		if (!path) return;
-		// Another window may have switched directories while the picker was open.
-		const current = getSession();
-		if (!current || current.workspace?.root !== session.workspace?.root || current.workspace?.authorityId !== session.workspace?.authorityId) return;
-		try {
-			await sessions.changeDirectory(id, path);
-			status(localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Workspace set to {0}.', path));
-		} catch (error) {
-			if (!isCancellationError(error)) throw error;
-		}
+		if (path) await updateWorkspace(sessions, services, session, path);
 	}
 });
 

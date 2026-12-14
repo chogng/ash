@@ -79,6 +79,30 @@ test('storage watchers publish readiness, then detect desktop, profile and exter
 	}
 });
 
+test('desktop storage measures the active Artifact library separately from desktop and profile data', async () => {
+	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-library-usage-')));
+	try {
+		const profile = join(directory, 'profile');
+		let active = join(profile, 'Artifacts');
+		await mkdir(active, { recursive: true });
+		await writeFile(join(active, 'design'), 'abc');
+		using channel = new DesktopStorageChannel(directory, profile, join(directory, 'state'), async () => [], () => true, error => assert.fail(error), () => active);
+		const measure = () => channel.call<DesktopStorageUsage>('window:1', 'measure', { worktreeRoot: join(profile, 'worktrees') });
+		const first = await measure();
+		assert.equal(first.artifactBytes, 3);
+		assert.equal(first.artifactsInProfile, true);
+		active = join(directory, 'Artifacts');
+		await mkdir(active);
+		await writeFile(join(active, 'table'), '12345');
+		const second = await measure();
+		assert.equal(second.bytes, 0);
+		assert.equal(second.artifactBytes, 5);
+		assert.equal(second.artifactsInProfile, false);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test('desktop storage excludes project copies inside desktop data and watches a relocated copy directory', async () => {
 	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-desktop-project-usage-')));
 	const desktop = join(directory, 'desktop');

@@ -75,6 +75,7 @@
     "chat.image.invalid": "无法将 {0} 解码为图片",
     "chat.image.unsupported": "所选模型不支持图片",
     "chat.transcript.label": "聊天记录",
+    "chat.transcript.workspace": "工作区",
     "chat.selection.addToChat": "添加到聊天",
     "chat.selection.addToSideChat": "添加到侧边聊天",
     "chat.selection.copied": "已复制选中的文字。",

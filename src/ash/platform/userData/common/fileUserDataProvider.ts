@@ -9,66 +9,83 @@ import type { IFileSystemProvider, IFileStat, IFileEntry, IFileBytes, IFileWrite
 export class FileUserDataProvider extends Disposable implements IFileSystemProvider {
 	public get capabilities(): FileSystemProviderCapabilities { return this.files.capabilities; }
 	public get onDidChangeCapabilities(): Event<void> { return this.files.onDidChangeCapabilities; }
+	private readonly mountRoot: URI | undefined;
 	private readonly changes = this._register(new Emitter<IFileChangeEvent>());
 	public readonly onDidChangeFiles = this.changes.event;
 
-	constructor(private readonly files: IFileSystemProvider, private readonly home: URI) {
+	constructor(
+		private readonly files: IFileSystemProvider,
+		private readonly home: URI,
+		private readonly mount?: { readonly folder: string; readonly provider: IFileSystemProvider; },
+		private readonly root = URI.from({ scheme: Schemas.vscodeUserData, path: '/user' }),
+	) {
 		super();
-		this._register(files.onDidChangeFiles(event => {
+		this.mountRoot = mount && URI.joinPath(root, mount.folder);
+		const observe = (provider: IFileSystemProvider) => this._register(provider.onDidChangeFiles(event => {
 			if (!event.resources) { this.changes.fire(event); return; }
 			const resources = event.resources.filter(resource => extUri.isEqualOrParent(resource, home)).map(resource =>
-				URI.from({ scheme: Schemas.vscodeUserData, path: '/user' + resource.path.slice(home.path.replace(/\/$/u, '').length) }));
+				root.with({ path: root.path + resource.path.slice(home.path.replace(/\/$/u, '').length) })).filter(resource => this.provider(resource) === provider);
 			if (resources.length) {
 				this.changes.fire({ resources });
 			}
 		}));
+		observe(files);
+		if (mount) observe(mount.provider);
+	}
+
+	private provider(resource: URI, target?: URI): IFileSystemProvider {
+		if (!this.mount || !this.mountRoot) return this.files;
+		const mountRoot = this.mountRoot;
+		const mounted = (uri: URI) => extUri.isEqualOrParent(uri, mountRoot);
+		if (target && mounted(resource) !== mounted(target)) throw new Error('Cannot transfer across profile mounts');
+		return mounted(resource) ? this.mount.provider : this.files;
 	}
 
 	public async stat(resource: URI): Promise<IFileStat> {
-		return { ...await this.files.stat(this.toFile(resource)), resource };
+		return { ...await this.provider(resource).stat(this.toFile(resource)), resource };
 	}
 
 	public async readDirectory(resource: URI): Promise<readonly IFileEntry[]> {
-		return (await this.files.readDirectory(this.toFile(resource))).map(entry => ({ ...entry, resource: URI.joinPath(resource, entry.name) }));
+		return (await this.provider(resource).readDirectory(this.toFile(resource))).map(entry => ({ ...entry, resource: URI.joinPath(resource, entry.name) }));
 	}
 
 	public async readFile(resource: URI): Promise<IFileBytes> {
-		return { ...await this.files.readFile(this.toFile(resource)), resource };
+		return { ...await this.provider(resource).readFile(this.toFile(resource)), resource };
 	}
 
 	public watch(resource: URI, options: IWatchOptions): IDisposable {
-		return this.files.watch(this.toFile(resource), options);
+		return this.provider(resource).watch(this.toFile(resource), options);
 	}
 
 	public async writeFile(resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> {
-		const result = await this.files.writeFile(this.toFile(resource), bytes, options);
+		const result = await this.provider(resource).writeFile(this.toFile(resource), bytes, options);
 		return { ...result, stat: { ...result.stat, resource } };
 	}
 
 	public async createFile(resource: URI, existing: FileExistingTargetBehavior): Promise<IFileStat> {
-		return { ...await this.files.createFile(this.toFile(resource), existing), resource };
+		return { ...await this.provider(resource).createFile(this.toFile(resource), existing), resource };
 	}
 
 	public async createDirectory(resource: URI): Promise<IFileStat> {
-		return { ...await this.files.createDirectory(this.toFile(resource)), resource };
+		return { ...await this.provider(resource).createDirectory(this.toFile(resource)), resource };
 	}
 
 	public copy(source: URI, target: URI): Promise<void> {
-		return this.files.copy(this.toFile(source), this.toFile(target));
+		return this.provider(source, target).copy(this.toFile(source), this.toFile(target));
 	}
 
 	public rename(source: URI, target: URI, existing: FileExistingTargetBehavior): Promise<void> {
-		return this.files.rename(this.toFile(source), this.toFile(target), existing);
+		return this.provider(source, target).rename(this.toFile(source), this.toFile(target), existing);
 	}
 
 	public delete(resource: URI, missing: FileMissingTargetBehavior, mode: FileDeleteMode): Promise<void> {
-		return this.files.delete(this.toFile(resource), missing, mode);
+		return this.provider(resource).delete(this.toFile(resource), missing, mode);
 	}
 
 	private toFile(resource: URI): URI {
-		const segments = resource.path.split('/').slice(2);
-		if (resource.scheme !== Schemas.vscodeUserData || resource.authority || resource.query || resource.fragment ||
-			(resource.path !== '/user' && !resource.path.startsWith('/user/')) || segments.some(segment => !segment || segment === '.' || segment === '..' || segment.includes('\\'))) {
+		const segments = resource.path === this.root.path ? [] : resource.path.slice(this.root.path.length + 1).split('/');
+		if (resource.scheme !== this.root.scheme || resource.authority !== this.root.authority || resource.query || resource.fragment ||
+			(resource.path !== this.root.path && !resource.path.startsWith(this.root.path + '/')) || segments.some(segment => !segment || segment === '.' || segment === '..' || segment.includes('\\'))) {
 			throw new TypeError('Expected a current-profile resource');
 		}
 		return URI.joinPath(this.home, ...segments);

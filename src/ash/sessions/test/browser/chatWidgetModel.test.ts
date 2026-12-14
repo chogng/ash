@@ -681,6 +681,37 @@ for (const kind of ['chat', 'code'] as const) {
 	});
 }
 
+test('Chat keeps the original artifact and shows the current workspace after switching or removing it', async () => {
+	const value = creationHistory();
+	const first = { type: 'agentMessage' as const, itemId: 'first-reply', turnId: 'first', text: 'Before binding' };
+	const f = fixture('Cowork', async threadId => ({
+		thread: {
+			...value.thread, threadId, turns: [
+				{ ...value.thread.turns[0], turnId: first.turnId, items: [first] },
+				{ ...value.thread.turns[0], directory: { type: 'local', root: '/old' } },
+			]
+		},
+		transcript: {
+			...value.transcript, threadId, entries: [
+				{ type: 'item', turnId: first.turnId, entryId: first.itemId, transient: false, item: first },
+				...value.transcript.entries,
+			]
+		}, updates: [],
+	})); using resources = f.resources;
+	await f.model.initialize();
+	const uri = 'file:///old/plan.md';
+	f.artifacts.set([{ id: agentHostResponseArtifactId('A', 'document'), chat: 'A', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri }]);
+	const session = { ...f.session, kind: 'chat' as const };
+	await f.model.selectThread({ session, threadId: 'A' });
+	assert.equal(f.model.items.at(-1)?.type, 'workspaceChange');
+	assert.equal(f.model.items.at(-1)?.text, '/workspace');
+	await f.model.selectThread({ session: { ...session, workspace: null }, threadId: 'A' });
+	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old', 'Workspace removed.']);
+	assert.equal(f.model.items.find(item => item.files)?.files?.[0].resource, uri);
+	await f.model.selectThread({ session: { ...session, workspace: { authorityId: 'local', root: '/old' } }, threadId: 'A' });
+	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old']);
+});
+
 test('Chat observes published response files through the session artifact contract', async () => {
 	const value = creationHistory();
 	const f = fixture('Cowork', async threadId => ({

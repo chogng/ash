@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { findPackageInstallation, IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -14,7 +14,7 @@ import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { getInstallTarget, type CustomizeItem } from './customizeItems.js';
+import { getInstallTarget, installedPackageInput, type CustomizeItem } from './customizeItems.js';
 import { readMarketplace } from './customizeMarketplace.js';
 import { mountPluginUpload } from './customizePluginUpload.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
@@ -135,12 +135,10 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
 					description: summary.description,
 					installTarget,
-					getInput: () => new ExtensionsInput(
-						summary,
-						snapshot.installed.find(
-							item => item.package.id === summary.id && item.package.version === summary.version,
-						)?.installationId,
-					),
+					getInput: async () => {
+						const installed = findPackageInstallation(await this.extensions.listInstalled(), summary.id);
+						return installed ? installedPackageInput(installed, summary.displayName) : new ExtensionsInput(summary);
+					},
 				};
 			}),
 			note: snapshot.unavailableSources.filter(id => !sourceId || id === sourceId).join(' · '),
@@ -212,16 +210,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 						installation.state === 'pendingRemoval'
 							? localize('customize.removing', 'Removal pending')
 							: undefined,
-					getInput: () => new ExtensionsInput(
-						installation.summary ?? {
-							id: installation.package.id,
-							version: installation.package.version,
-							displayName: name,
-							description: '',
-							packageType: 'installed',
-						},
-						installation.installationId,
-					),
+					getInput: () => installedPackageInput(installation, name),
 				})),
 				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,

@@ -955,10 +955,10 @@ export class ChatListItemRenderer extends Disposable {
 			this.toolPart = part;
 			return;
 		}
-		if (item.type === 'skillLoad') {
-			const line = h(article.ownerDocument, 'div', { className: 'ash-chat-skill-activity' });
+		if (item.type === 'skillLoad' || item.type === 'workspaceChange') {
+			const line = h(article.ownerDocument, 'div', { className: 'ash-chat-activity' });
 			const icon = h(article.ownerDocument, 'span', { className: 'ash-chat-tool-status-icon', attributes: { 'aria-hidden': 'true' } });
-			appendIcon(Lxicon.skill, icon);
+			appendIcon(item.type === 'skillLoad' ? Lxicon.skill : Lxicon.folder, icon);
 			line.append(icon, this.accessibilityProvider.getAriaLabel(item), ' · ', item.text);
 			article.append(line);
 			return;

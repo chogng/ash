@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises';
+import { registerHooks } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { DOCX_CONTENT_TYPE } from '../../common/docs.js';
@@ -141,7 +144,7 @@ test('artifact catalog metadata reads and registrations never materialize docume
 	await catalog.refresh();
 	assert.deepEqual(catalog.files, [registered]);
 	await assert.rejects(fixture.files.stat(resource));
-	await assert.rejects(fixture.files.stat(URI.from({ scheme: Schemas.vscodeUserData, path: '/user/documents/pending' })));
+	await assert.rejects(fixture.files.stat(URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/documents/pending' })));
 });
 
 test('generated DOCX is a real file and replay after restart preserves user edits', async () => {
@@ -168,13 +171,30 @@ test('generated DOCX is a real file and replay after restart preserves user edit
 	assert.equal(new Set(fixture.scopes).size, 1);
 });
 
+test('Docs discovers independent drafts without an open editor, chat binding or catalog record', async () => {
+	using fixture = new Fixture();
+	const home = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/docs/4c395fdd-3bf6-494d-827a-446c50e15597' });
+	await fixture.files.createDirectory(home);
+	const resource = URI.joinPath(home, 'notes.md');
+	await fixture.files.writeFile({ resource, content: 'Draft' });
+	await fixture.files.writeFile({ resource: URI.joinPath(home, 'unrelated.json'), content: '{}' });
+	const { docs } = fixture.create();
+	await new Promise<void>(resolve => {
+		const listener = docs.onDidChange(() => {
+			if (docs.drafts.length) { listener.dispose(); resolve(); }
+		});
+	});
+	assert.deepEqual(docs.drafts.map(draft => draft.toString()), [resource.toString()]);
+	assert.equal(fixture.registrations, 0);
+});
+
 test('failed registration is retried from durable receipts without Chat replay', async () => {
 	using fixture = new Fixture();
 	const service = fixture.create();
 	await service.docs.recoverImports();
 	fixture.offline = true;
 	await assert.rejects(service.docs.importMarkdown(source, '# Saved before disconnect'), /Connection closed/u);
-	const home = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/documents' });
+	const home = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/documents' });
 	const document = (await fixture.files.readDirectory(home)).find(entry => entry.name.endsWith('.docx'))!;
 	assert.ok(document);
 	assert.equal(await fixture.text(document.resource), 'Saved before disconnect');
@@ -265,4 +285,42 @@ test('a crash after staging but before writing DOCX recovers without reopening C
 	await reopened.docs.recoverImports();
 	assert.equal(reopened.catalog.files.length, 1);
 	assert.equal(await fixture.text(reopened.catalog.files[0].resource), 'Recover staged body');
+});
+
+test('same-title documents from separate replies retain their own history after reopening', async () => {
+	using fixture = new Fixture();
+	const first = fixture.create();
+	const earlier = await first.docs.importMarkdown(source, 'First version', 'Report');
+	const laterSource = { ...source, itemId: 'later-reply' };
+	const later = await first.docs.importMarkdown(laterSource, 'Second version', 'Report');
+	assert.notEqual(earlier.id, later.id);
+	first.dispose();
+	const reopened = fixture.create();
+	await reopened.catalog.refresh();
+	assert.equal(await fixture.text(reopened.catalog.findBySource(source)!.resource), 'First version');
+	assert.equal(await fixture.text(reopened.catalog.findBySource(laterSource)!.resource), 'Second version');
+	const { ArtifactVersionHistory } = await import('../../../artifact/browser/artifactVersionHistory.js');
+	const { DocsWorkingCopy } = await import('../../browser/docsWorkingCopy.js');
+	const home = URI.joinPath(fixture.services.get(IUserDataProfileService).currentProfile.location, 'Artifacts');
+	const [original] = await new ArtifactVersionHistory(fixture.files, home, earlier.resource).list();
+	assert.equal(original.origin, 'published');
+	const signal = new AbortController().signal;
+	using copy = await DocsWorkingCopy.open(later.resource, fixture.files, fixture.browser.window.document, signal);
+	const previous = copy.editVersion;
+	// The unit runner emits JS into an isolated tree. Use the prepared browser codec there too.
+	const moduleUrl = pathToFileURL('.build/arkdown/web/ash_arkdown.js');
+	const core = await import(moduleUrl.href);
+	core.initSync({ module: await readFile(new URL('ash_arkdown_bg.wasm', moduleUrl)) });
+	const hooks = registerHooks({
+		resolve(specifier, context, next) {
+			return specifier.endsWith('/.build/arkdown/web/ash_arkdown.js') ? { shortCircuit: true, url: moduleUrl.href } : next(specifier, context);
+		},
+	});
+	try { await copy.restoreVersion(previous, await original.read()); }
+	finally { hooks.deregister(); }
+	assert.equal(await fixture.text(later.resource), 'First version');
+	await assert.rejects(copy.restoreVersion(previous, 'stale'));
+	assert.equal(await fixture.text(earlier.resource), 'First version');
+	const [laterVersion] = await new ArtifactVersionHistory(fixture.files, home, later.resource).list();
+	assert.equal(await laterVersion.read(), 'Second version');
 });

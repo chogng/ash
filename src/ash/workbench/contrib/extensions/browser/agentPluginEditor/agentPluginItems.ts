@@ -10,13 +10,15 @@ import { AgentPluginEditorInput } from '../../common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 import { builtInPluginRegistry } from './builtInPluginRegistry.js';
 
+type ToolProvider = Pick<ExtensionsBuiltInProvider, 'id' | 'tools'>;
+
 /** The header, connectors and permissions share one revision for the lifetime of the mounted details. */
-export class BuiltInProviderModel {
+export class PluginToolModel<T extends ToolProvider = ToolProvider> {
 	private readonly current;
-	public readonly provider: IObservable<ExtensionsBuiltInProvider>;
+	public readonly provider: IObservable<T>;
 	public readonly canChangeEnablement: boolean;
 
-	constructor(provider: ExtensionsBuiltInProvider, catalog: ExtensionsBuiltInProviders) {
+	constructor(provider: T, catalog: ExtensionsBuiltInProviders, private readonly lookup: (next: ExtensionsBuiltInProviders) => T | undefined) {
 		this.current = observableValue(this, { provider, revision: catalog.revision });
 		this.provider = this.current.map(value => value.provider);
 		this.canChangeEnablement = catalog.canChangeEnablement;
@@ -28,12 +30,27 @@ export class BuiltInProviderModel {
 	public update(catalog: ExtensionsBuiltInProviders): boolean {
 		if (catalog.revision < this.revision) { return true; }
 		const previous = this.provider.get();
-		const provider = catalog.providers.find(item => item.id === previous.id);
-		if (!provider || provider.connectorId !== previous.connectorId || catalog.canChangeEnablement !== this.canChangeEnablement
+		const provider = this.lookup(catalog);
+		if (!provider || catalog.canChangeEnablement !== this.canChangeEnablement
 			|| !hasSameToolDefinitions(previous.tools, provider.tools)) { return false; }
 		this.current.set({ provider, revision: catalog.revision });
 		return true;
 	}
+}
+
+export class BuiltInProviderModel extends PluginToolModel<ExtensionsBuiltInProvider> {
+	constructor(provider: ExtensionsBuiltInProvider, catalog: ExtensionsBuiltInProviders) {
+		super(provider, catalog, next => next.providers.find(item => item.id === provider.id && item.connectorId === provider.connectorId));
+	}
+}
+
+export function installedToolModel(id: string, catalog: ExtensionsBuiltInProviders): PluginToolModel | undefined {
+	const lookup = (snapshot: ExtensionsBuiltInProviders) => {
+		const tools = snapshot.installedTools?.[id];
+		return tools?.length ? { id, tools } : undefined;
+	};
+	const provider = lookup(catalog);
+	return provider && new PluginToolModel(provider, catalog, lookup);
 }
 
 /** Permission changes keep the same controls. New definitions or grouping require new rows. */

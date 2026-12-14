@@ -810,6 +810,7 @@ impl LocalConnectorRuntime {
             let catalog =
                 ash_mcp_extension::ExtensionsConnectorCatalog::from_manager_with_runtimes(
                     Arc::clone(manager),
+                    self.package_policy.clone(),
                     || {
                         let node =
                             ManagedNodeRuntime::from_install_context(&InstallContext::current())

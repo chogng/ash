@@ -34,7 +34,7 @@ import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
 import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation.js';
-import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import type { ISessionsEditorPage } from '../../../browser/parts/editorPart.js';
@@ -102,7 +102,7 @@ export class ArtifactEditorView extends Disposable {
 	private sort: ArtifactSort = 'modified';
 	private descending = true;
 	private owner: ArtifactOwner = 'anyone';
-	private kind: ChatCreationKind | 'any' = 'any';
+	private kind: ArtifactCard['kind'] | 'any' = 'any';
 	private sortDropdown!: DropdownMenuActionViewItem;
 	private sortButton!: HTMLElement;
 	private readonly dateTimer = this._register(new IntervalTimer());
@@ -263,7 +263,7 @@ export class ArtifactEditorView extends Disposable {
 		const choice = (id: string, label: string, checked: boolean, apply: () => void): IAction => ({
 			id, label, tooltip: '', enabled: true, checked, run: () => { apply(); this.renderArtifacts(); },
 		});
-		const typeChoice = (kind: ChatCreationKind | 'any', label: string): IAction =>
+		const typeChoice = (kind: ArtifactCard['kind'] | 'any', label: string): IAction =>
 			choice(`artifacts.type.${kind}`, label, this.kind === kind, () => { this.kind = kind; });
 		const sort = [
 			choice('artifacts.sort.modified', localize('sessions.artifacts.lastEdited', 'Last edited'), this.sort === 'modified', () => { this.sort = 'modified'; }),
@@ -290,6 +290,7 @@ export class ArtifactEditorView extends Disposable {
 			new SubmenuAction('artifacts.type', localize('sessions.artifacts.type', 'Type'), [
 				typeChoice('any', localize('sessions.artifacts.anyType', 'Any')),
 				...chatCreationKinds.map(kind => typeChoice(kind, getArtifactTitle(kind))),
+				...(this.catalogSources.some(source => source.projectCatalog) ? [typeChoice('project', getArtifactTitle('project'))] : []),
 			]),
 			new Separator(),
 			{
@@ -304,7 +305,7 @@ export class ArtifactEditorView extends Disposable {
 		];
 	}
 
-	private createIllustration(kind: ChatCreationKind): HTMLElement {
+	private createIllustration(kind: ArtifactCard['kind']): HTMLElement {
 		const preview = h(this.domNode.ownerDocument, 'span', {
 			className: 'ash-artifacts-illustration ash-artifact-type',
 			attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
@@ -356,8 +357,27 @@ export class ArtifactEditorView extends Disposable {
 	private renderCard(card: ArtifactCard, container: HTMLElement): HTMLElement {
 		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, presentation: 'secondary', label: card.title, title: card.title, onClick: () => { void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
 		button.element.classList.add('ash-artifacts-card', card.kind);
+		const task = card.taskCommand;
+		if (task) {
+			const showMenu = (event: Event) => {
+				event.preventDefault();
+				event.stopPropagation();
+				this.contextMenus.showContextMenu({
+					getAnchor: () => button.element,
+					getActions: () => [{
+						id: task.id, label: localize({ bundle: 'ash.sessions', key: 'sessions.projects.runTask' }, 'Run Task in Code…'),
+						tooltip: '', enabled: true, icon: Lxicon.code,
+						run: () => this.commands.executeCommand(task.id, ...task.args),
+					}],
+				});
+			};
+			this.artifactCards.add(addDisposableListener(button.element, 'contextmenu', showMenu));
+			this.artifactCards.add(addDisposableListener(button.element, 'keydown', event => {
+				if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') showMenu(event);
+			}));
+		}
 		button.element.setAttribute('aria-label', `${card.title}, ${card.detail}`);
-		button.element.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? `${card.kind}:${card.title}`;
+		button.element.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? card.artifactResource ?? `${card.kind}:${card.title}`;
 		if (card.workspaceKey) { button.element.dataset.artifactWorkspace = card.workspaceKey; }
 		if (card.artifactResource) button.element.dataset.artifactResource = card.artifactResource;
 		button.element.prepend(this.createIllustration(card.kind));
@@ -365,11 +385,11 @@ export class ArtifactEditorView extends Disposable {
 		const date = h(this.domNode.ownerDocument, 'time', { className: 'ash-artifacts-card-detail', attributes: { id: artifactResultsIds.nextId() } }) as HTMLTimeElement;
 		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
 		const formatted = artifactDate(timestamp);
-		date.textContent = formatted.label;
+		date.textContent = card.kind === 'project' ? `${card.detail} · ${formatted.label}` : formatted.label;
 		date.title = formatted.title;
 		button.element.setAttribute('aria-describedby', date.id);
 		button.element.append(date);
-		this.dates.push({ element: date, timestamp });
+		if (card.kind !== 'project') this.dates.push({ element: date, timestamp });
 		return button.element;
 	}
 
@@ -406,6 +426,7 @@ export class ArtifactEditorView extends Disposable {
 			return this.titleActions.getActions({
 				title: currentWorkspace.title,
 				identity,
+				showVersions: currentWorkspace.showVersions,
 				getCodeAttachment: currentWorkspace.getCodeAttachment?.bind(currentWorkspace),
 				popOut: () => this.popOut(currentWorkspace),
 				rename: currentWorkspace.rename && (() => this.titlebar.beginRename()),
