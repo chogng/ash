@@ -418,31 +418,28 @@
 	--ash-menu-min-width: 160px;
 	--ash-list-rowHeight: var(--ash-spacing-size280);
 	--ash-menu-padding: var(--ash-spacing-size60);
-	--ash-menu-divider-margin: max(
+}
+
+.ash-sessions-window .ash-menu.ash-menu-no-icons {
+	--ash-menu-min-width: 128px;
+	max-width: 320px;
+}
+
+.ash-sessions-window .ash-select-box-option-separator-before::before {
+	inset-inline: max(
 		0px,
 		calc(var(--ash-menu-divider-inset) - var(--ash-menu-padding))
 	);
 }
 
-.ash-sessions-window .ash-menu.ash-menu-no-icons {
-	--ash-menu-min-width: 128px;
-	--ash-menu-item-padding-inline: var(--ash-menu-divider-margin);
-	max-width: 320px;
-}
-
-.ash-sessions-window .ash-select-box-option-separator-before::before {
-	inset-inline: var(--ash-menu-divider-margin);
-}
-
 .ash-sessions-window .ash-menu {
+	--ash-menu-item-padding-inline: var(--ash-spacing-size100);
 	--ash-menu-divider-color: var(
 		--ash-contrastBorder,
 		var(--ash-menu-style-separator-color, var(--ash-border))
 	);
-	--ash-menu-submenu-inset: var(--ash-menu-trailing-inset);
-	--ash-menu-submenu-padding-end: calc(
-		var(--ash-menu-submenu-inset) + var(--ash-menu-trailing-icon-size) +
-			var(--ash-spacing-size100)
+	--ash-menu-submenu-reserved-space: calc(
+		var(--ash-menu-trailing-icon-size) + var(--ash-spacing-size100)
 	);
 }
 
@@ -473,21 +470,8 @@
 }
 
 .ash-sessions-window .ash-menu-indicators-trailing {
+	--ash-menu-indicator-width: var(--ash-spacing-size80);
 	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
-}
-
-/* Center narrow keys, wide symbols and the arrow on the same axis. */
-.ash-sessions-window
-	.ash-menu-indicators-trailing
-	.ash-button
-	> .ash-submenu-indicator,
-.ash-sessions-window
-	.ash-menu-keybinding
-	> .ash-keybinding-label-single-character {
-	display: inline-flex;
-	width: var(--ash-spacing-size80);
-	flex: 0 0 auto;
-	justify-content: center;
 }
 
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
@@ -622,12 +606,14 @@
  * into the same defaults on the element that paints their background. */
 .ash-sessions-window
 	:is(
-		.ash-input-box-field:where(:not(
-			.ash-input-box-compact,
-			.ash-input-box-search,
-			.ash-color-picker-input *,
-			:has(> input[type="search"])
-		)),
+		.ash-input-box-field:where(
+			:not(
+				.ash-input-box-compact,
+				.ash-input-box-search,
+				.ash-color-picker-input *,
+				:has(> input[type="search"])
+			)
+		),
 		.ash-editor-setting-number,
 		input.ash-general-setting-control,
 		.ash-editor-setting-text,
@@ -637,12 +623,20 @@
 
 	&:not(:focus-within, .has-validation, [aria-invalid="true"]) {
 		&:where([data-color-scheme="light"] *) {
-			--ash-input-background: color-mix(in srgb, var(--ash-foreground) 4%, transparent);
+			--ash-input-background: color-mix(
+				in srgb,
+				var(--ash-foreground) 4%,
+				transparent
+			);
 			--ash-input-border: var(--ash-contrastBorder, transparent);
 		}
 
 		&:where([data-color-scheme="dark"] *) {
-			--ash-input-background: color-mix(in srgb, var(--ash-foreground) 7%, transparent);
+			--ash-input-background: color-mix(
+				in srgb,
+				var(--ash-foreground) 7%,
+				transparent
+			);
 			--ash-input-border: var(--ash-contrastBorder, transparent);
 		}
 	}
@@ -654,7 +648,9 @@
 
 	&.ash-input-box:not(.ash-input-box-with-leading-icon) :is(input, textarea),
 	&:is(input, textarea) {
-		padding-inline: calc(var(--ash-spacing-size120) - var(--ash-strokeThickness));
+		padding-inline: calc(
+			var(--ash-spacing-size120) - var(--ash-strokeThickness)
+		);
 	}
 }
 

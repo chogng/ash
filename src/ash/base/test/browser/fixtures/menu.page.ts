@@ -35,7 +35,7 @@ const overlay = Object.assign(new EventTarget(), {
 let overlayRect = new DOMRect();
 Object.defineProperty(navigator, 'windowControlsOverlay', { configurable: true, value: overlay });
 
-function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
+function mount(kind: 'basic' | 'grouped' | 'nested' | 'long' | 'shadow' | 'left' | 'async' | 'event' | 'menubar' | 'compact' | 'trailing' | 'leading-with-trailing-check',
 	width?: IMenuOptions['width']): void {
 	scene.clear();
 	host.replaceChildren();
@@ -94,6 +94,7 @@ function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' |
 	const actions: IAction[] = kind === 'long'
 		? [...Array.from({ length: 12 }, (_, index) => action(`row${index}`, `Row ${index}`)), first]
 		: [primary, action('after', '&After'), first, second];
+	if (kind === 'grouped') actions.splice(2, 0, new Separator());
 	menu = lifetime.add(new Menu(container, actions, {
 		enableMnemonics: true,
 		width,
@@ -102,8 +103,10 @@ function mount(kind: 'basic' | 'nested' | 'long' | 'shadow' | 'left' | 'async' |
 		context: { version: 1 },
 		useEventAsContext: kind === 'event',
 		actionRunner: lifetime.add(new ActionRunner()),
-		getKeyBinding: item => item.id === 'primary' || item.id === 'alternate' || (iconPlacement && item.id === 'first')
-			? resolveKeybinding(Keybinding.single(logicalKey(item.id === 'primary' ? 'p' : 'a', { ctrlKey: true })), OperatingSystem.Windows) : undefined,
+		getKeyBinding: item => item.id === 'after' && kind === 'leading-with-trailing-check'
+			? resolveKeybinding(Keybinding.single(logicalKey('i')), OperatingSystem.Windows)
+			: item.id === 'primary' || item.id === 'alternate' || (iconPlacement && item.id === 'first')
+				? resolveKeybinding(Keybinding.single(logicalKey(item.id === 'primary' ? 'p' : 'a', { ctrlKey: true })), OperatingSystem.Windows) : undefined,
 		getAriaDescription: item => `Details for ${item.id}`,
 		getCheckedActionsRepresentation: () => 'radio',
 		actionViewItemProvider: item => { providers.push(item.id); return undefined; },

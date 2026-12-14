@@ -79,7 +79,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 				},
 			},
 			{
-				id: 'createSkill', label: localize('customize.createSkill', 'Create a skill'), icon: Lxicon.edit,
+				id: 'createSkill', label: localize('customize.createSkill', 'Create a skill'), icon: Lxicon.edit, group: 'create',
 				enabled: this.actions.isAvailable,
 				run: async () => {
 					if (await this.actions.create()) {
@@ -88,7 +88,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 				},
 			},
 			{
-				id: 'createWithAsh', label: localize('customize.createWithAsh', 'Create with Ash'), icon: Lxicon.chat,
+				id: 'createWithAsh', label: localize('customize.createWithAsh', 'Create with Ash'), icon: Lxicon.chat, group: 'create',
 				run: () => this.actions.createWithAsh(),
 			},
 		];

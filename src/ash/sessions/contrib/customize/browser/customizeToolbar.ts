@@ -176,9 +176,15 @@ export class CustomizeToolbar extends Disposable {
 	}
 
 	private addActions(): IAction[] {
-		return this.options.getAddActions().map(action => ({
-			id: action.id, label: action.label, tooltip: '', icon: action.icon, enabled: action.enabled ?? true,
-			run: () => this.options.run(async () => action.run()),
-		}));
+		const add: IAction[] = [];
+		const create: IAction[] = [];
+		for (const action of this.options.getAddActions()) {
+			const group = action.group === 'create' ? create : add;
+			group.push({
+				id: action.id, label: action.label, tooltip: '', icon: action.icon, enabled: action.enabled ?? true,
+				run: () => this.options.run(async () => action.run()),
+			});
+		}
+		return Separator.join(add, create);
 	}
 }

@@ -325,8 +325,23 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		const add = root.getByRole('button', { name: 'Add', exact: true });
 		await add.click();
-		const menu = page.locator('.ash-customize-add-menu');
-		await expect(menu.getByRole('menuitem')).toHaveText(['Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill', 'Create a skill', 'Create with Ash']);
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText([
+			'Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill',
+			'',
+			'Create a skill', 'Create with Ash',
+		]);
+		const longest = menu.getByRole('menuitem', { name: 'Install from Git repository' });
+		const divider = (await menu.getByRole('separator').boundingBox())!;
+		const icon = (await longest.locator('.ash-menu-leading-slot').boundingBox())!;
+		const textEnd = await longest.locator('.ash-button-label').evaluate(label => {
+			const range = document.createRange();
+			range.selectNodeContents(label);
+			return range.getBoundingClientRect().right;
+		});
+		expect(icon.x).toBeCloseTo(divider.x, 0);
+		expect(textEnd).toBeCloseTo(divider.x + divider.width, 0);
+		await menu.screenshot({ path: browser.info.outputPath('customize-add-menu.png') });
 		await menu.getByRole('menuitem', { name: 'Upload plugin' }).press('Enter');
 		const back = root.getByRole('button', { name: 'Back to Discover' });
 		await expect(back).toBeFocused();
@@ -1214,11 +1229,16 @@ suite('Customize page', () => {
 		const menu = page.getByRole('menu');
 		await expect(menu.getByRole('menuitem', { name: 'Browse catalog' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'telescope');
 		await expect(menu.getByRole('menuitem', { name: 'Add connection' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'connectors');
+		await expect(menu.getByRole('separator')).toHaveCount(0);
 		await menu.getByRole('menuitem', { name: 'Browse catalog' }).click();
 		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await root.getByRole('tab', { name: 'Yours' }).click();
 		await root.getByRole('button', { name: 'Add', exact: true }).click();
-		await expect(menu.getByRole('menuitem', { name: 'Add connection' })).toBeVisible();
+		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText([
+			'Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill', 'Add connection',
+			'',
+			'Create a skill', 'Create with Ash',
+		]);
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -1974,7 +1994,8 @@ suite('Customize page', () => {
 		await expect(indicator).toHaveCSS('font-size', '12px');
 		await add.click();
 		const menu = page.getByRole('menu');
-		await expect(menu.getByRole('menuitem')).toHaveText(['上传技能', '创建技能', '用 Ash 创建']);
+		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText(['上传技能', '', '创建技能', '用 Ash 创建']);
+		await expect(menu.getByRole('separator')).toBeVisible();
 		await expect(menu).toHaveCSS('padding', '6px');
 		await expect(menu).toHaveCSS('min-width', '0px');
 		for (const item of await menu.getByRole('menuitem').all()) {

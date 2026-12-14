@@ -31,6 +31,7 @@ export interface CustomizeAddAction {
 	readonly id: string;
 	readonly label: string;
 	readonly icon: Icon;
+	readonly group?: 'add' | 'create';
 	readonly enabled?: boolean;
 	run(): void | Promise<void>;
 }

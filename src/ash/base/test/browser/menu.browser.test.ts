@@ -10,6 +10,33 @@ suite('Menu browser behavior', () => {
 		await browser.page.evaluate(kind => window.ashMenuTest.mount(kind), kind);
 	};
 
+	test('keeps labels, shortcuts, dividers and submenu arrows on the same content edges', async () => {
+		await open('grouped');
+		const menu = browser.page.getByRole('menu');
+		const primary = menu.getByRole('menuitem', { name: 'Primary', exact: true });
+		const first = menu.getByRole('menuitem', { name: 'First', exact: true });
+		const checkEdges = async (inset: number) => {
+			const bounds = (await menu.boundingBox())!;
+			const line = (await menu.getByRole('separator').boundingBox())!;
+			const label = (await primary.locator('.ash-button-label').boundingBox())!;
+			const shortcut = (await primary.locator('.ash-menu-keybinding').boundingBox())!;
+			const arrow = (await first.locator('.ash-submenu-indicator').boundingBox())!;
+			expect(line.x - bounds.x).toBeCloseTo(inset);
+			expect(bounds.x + bounds.width - line.x - line.width).toBeCloseTo(inset);
+			expect(label.x).toBeCloseTo(line.x);
+			expect(shortcut.x + shortcut.width).toBeCloseTo(line.x + line.width);
+			expect(arrow.x + arrow.width).toBeCloseTo(line.x + line.width);
+		};
+		await checkEdges(4 + 8);
+		await menu.evaluate(element => {
+			element.style.setProperty('--ash-menu-item-padding-inline', '13px');
+			element.style.setProperty('--ash-menu-submenu-position', 'absolute');
+			element.style.setProperty('--ash-menu-submenu-reserved-space', '24px');
+		});
+		await checkEdges(4 + 13);
+		await expect(first).toHaveCSS('padding-inline-end', '37px');
+	});
+
 	for (const width of ['default', 'content'] as const) {
 		test(`uses ${width} width for a popup menu and its submenus`, async () => {
 			const page = browser.page;
@@ -154,6 +181,25 @@ suite('Menu browser behavior', () => {
 		await child.press('Escape');
 		await browser.page.keyboard.press('Escape');
 		await expect(submenu).toBeFocused();
+	});
+
+	test('centers a single shortcut on the submenu arrow and leaves longer shortcuts uncompressed', async () => {
+		await open('leading-with-trailing-check');
+		const menu = browser.page.getByRole('menu');
+		const key = menu.getByRole('menuitem', { name: 'After' }).locator('kbd');
+		const shortcut = menu.getByRole('menuitem', { name: 'Primary' }).locator('kbd');
+		const arrow = menu.getByRole('menuitem', { name: 'First' }).locator('.ash-submenu-indicator > .ash-icon');
+		await expect(key).toHaveText('I');
+		await expect(shortcut).toHaveText('Ctrl+P');
+		const center = await key.evaluate(element => {
+			const range = document.createRange();
+			range.selectNodeContents(element);
+			const bounds = range.getBoundingClientRect();
+			return bounds.left + bounds.width / 2;
+		});
+		const bounds = (await arrow.boundingBox())!;
+		expect(center).toBeCloseTo(bounds.x + bounds.width / 2, 0);
+		expect((await shortcut.boundingBox())!.width).toBeGreaterThan((await key.boundingBox())!.width);
 	});
 
 	test('trailing checks preserve leading icons and align with submenu arrows', async () => {

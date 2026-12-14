@@ -31,7 +31,10 @@
 
 .ash-menu {
 	--ash-menu-padding: var(--ash-spacing-size40);
-	--ash-menu-trailing-inset: var(--ash-spacing-size80);
+	--ash-menu-content-inset: var(
+		--ash-menu-item-padding-inline,
+		var(--ash-spacing-size80)
+	);
 	display: grid;
 	gap: 0;
 	box-sizing: border-box;
@@ -64,10 +67,10 @@
 	width: 100%;
 	height: var(--ash-list-rowHeight);
 	min-height: var(--ash-list-rowHeight);
-	padding: 0 var(--ash-menu-item-padding-inline, var(--ash-spacing-size80));
+	padding: 0 var(--ash-menu-content-inset);
 	padding-inline-end: var(
 		--ash-menu-item-padding-end,
-		var(--ash-menu-item-padding-inline, var(--ash-spacing-size80))
+		var(--ash-menu-content-inset)
 	);
 	border: 0;
 	background: transparent;
@@ -233,12 +236,11 @@
 	display: none;
 }
 
-/* Count the menu padding toward the divider inset from the popup edge. */
 .ash-menu .ash-action-view-item-separator {
 	width: auto;
 	height: var(--ash-strokeThickness);
 	margin-block: var(--ash-menu-divider-gap, var(--ash-spacing-size40));
-	margin-inline: var(--ash-menu-divider-margin, var(--ash-spacing-size80));
+	margin-inline: var(--ash-menu-content-inset);
 	background: var(
 		--ash-menu-divider-color,
 		var(--ash-menu-style-separator-color, var(--ash-border))
@@ -248,12 +250,15 @@
 .ash-menu:not(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
 	.ash-button.ash-submenu-trigger {
 	position: relative;
-	--ash-menu-item-padding-end: var(--ash-menu-submenu-padding-end);
+	/* Only out-of-flow arrows need space reserved beyond the content inset. */
+	--ash-menu-item-padding-end: calc(
+		var(--ash-menu-content-inset) + var(--ash-menu-submenu-reserved-space)
+	);
 }
 
 .ash-menu .ash-submenu-indicator {
 	position: var(--ash-menu-submenu-position, static);
-	inset-inline-end: var(--ash-menu-submenu-inset, auto);
+	inset-inline-end: var(--ash-menu-content-inset);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -278,6 +283,20 @@
 	padding-left: 24px;
 	color: var(--ash-muted-foreground);
 }
+/* Single keys and submenu arrows share an axis. Longer shortcuts keep their natural width. */
+.ash-menu-indicators-trailing .ash-button > .ash-submenu-indicator,
+.ash-menu-indicators-trailing
+	.ash-menu-keybinding
+	> .ash-keybinding-label-single-character {
+	display: inline-flex;
+	width: var(
+		--ash-menu-indicator-width,
+		var(--ash-menu-trailing-icon-size, var(--ash-lxiconFontSize))
+	);
+	flex: 0 0 auto;
+	justify-content: center;
+}
+
 /* Selected rows use their foreground for metadata as well, including high contrast. */
 .ash-menu
 	.ash-action-view-item.focused
@@ -322,10 +341,7 @@
 .ash-menu .ash-menu-row-actions {
 	position: absolute;
 	inset-block: 0;
-	inset-inline-end: var(
-		--ash-menu-item-padding-inline,
-		var(--ash-spacing-size80)
-	);
+	inset-inline-end: var(--ash-menu-content-inset);
 	gap: 0;
 	align-items: center;
 	opacity: 0;
