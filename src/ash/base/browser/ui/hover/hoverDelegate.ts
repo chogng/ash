@@ -1,5 +1,5 @@
 import type { AnchorAlignment, AnchorAxisAlignment, AnchorPosition } from '../contextview/contextview.js';
-import type { HoverContent, HoverPersistence, IDelayedHoverOptions, IHoverLifecycleOptions } from './hover.js';
+import type { HoverContent, HoverPersistence, IDelayedHoverOptions, IHoverAppearanceOptions, IHoverLifecycleOptions } from './hover.js';
 import type { IDisposable } from '../../../common/lifecycle.js';
 import { toDisposable } from '../../../common/lifecycle.js';
 import { CancellationToken } from '../../../common/cancellation.js';
@@ -7,7 +7,9 @@ import { CancellationToken } from '../../../common/cancellation.js';
 /** Base-owned inputs understood by any managed Hover implementation. */
 export interface HoverDelegateSetupOptions {
 	readonly target: HTMLElement;
+	readonly commandId?: string;
 	readonly content: HoverContent;
+	readonly appearance?: IHoverAppearanceOptions;
 	/** Explicit delay in milliseconds or a delay policy resolved by the host. */
 	readonly delay?: number | 'standard' | 'reduced' | 'instant';
 	readonly groupId?: string;

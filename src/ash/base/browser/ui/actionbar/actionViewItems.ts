@@ -111,7 +111,7 @@ export abstract class ActionViewItem extends Disposable {
 		return this._register(getHoverDelegate().setupDelayedHover(target, () => ({
 			content: typeof content === 'function' ? content() : content,
 			...this.getHoverOptions(),
-		}), { groupId: this.hoverGroupId }));
+		}), { groupId: this.hoverGroupId, commandId: this.action.id, appearance: { compact: true } }));
 	}
 
 	/** Mutable tooltips are retained for items whose labels change while visible. */
@@ -119,6 +119,7 @@ export abstract class ActionViewItem extends Disposable {
 		return this._register(getHoverDelegate().setupHover({
 			target,
 			content,
+			commandId: this.action.id,
 			groupId: this.hoverGroupId,
 			anchorPosition: this.actionViewItemOptions.hoverAnchorPosition,
 		}));
@@ -182,7 +183,7 @@ export class ButtonActionViewItem extends ActionViewItem {
 	}
 
 	protected setupTooltip(): void {
-		this.button.setTitle(this.action.tooltip);
+		this.button.setTitle(this.action.tooltip, this.action.id);
 	}
 
 	protected runAction(_event?: MouseEvent | KeyboardEvent): unknown {

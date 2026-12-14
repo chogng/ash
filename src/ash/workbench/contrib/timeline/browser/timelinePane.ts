@@ -82,7 +82,7 @@ export class TimelinePane extends ViewPane {
 		this.messageDomNode.setAttribute('role', 'status');
 		this.messageDomNode.tabIndex = 0;
 		this.contentElement.append(this.messageDomNode);
-		this._register(hover.setupDelayedHover(this.headerElement, () => ({ content: this.uri?.toString() ?? '' })));
+		this._register(hover.setupDelayedHover(this.headerElement, () => ({ content: this.uri?.toString() ?? '' }), { appearance: { compact: true } }));
 		this.tree = this._register(new WorkbenchObjectTree<TimelineRow>(this.contentElement, {
 			configurationService: configuration,
 			modelOptions: { identityProvider: { getId: row => row.id } },

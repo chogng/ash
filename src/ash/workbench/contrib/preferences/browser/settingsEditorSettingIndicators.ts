@@ -1,6 +1,5 @@
 import { h } from '../../../../base/browser/dom.js';
-import type { IContextViewProvider } from '../../../../base/browser/ui/contextview/contextview.js';
-import { Hover } from '../../../../base/browser/ui/hover/hover.js';
+import { IHoverService, type IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 
@@ -18,11 +17,12 @@ export class SettingsTreeIndicatorsLabel extends Disposable {
 	private readonly markerDomNode: HTMLSpanElement;
 	private readonly labelDomNode: HTMLSpanElement;
 	private readonly configuredDescription: HTMLSpanElement;
-	private readonly hover: Hover;
+	private readonly hover: IManagedHover;
+	private readonly maturityHover: IManagedHover;
 	private readonly maturityDomNode: HTMLSpanElement;
 	private readonly policyDescription: HTMLSpanElement;
 
-	constructor(container: HTMLElement, contextViewProvider: IContextViewProvider, hoverDelay: () => number, configuredText = configuredLabel()) {
+	constructor(container: HTMLElement, configuredText = configuredLabel(), @IHoverService hoverService: IHoverService) {
 		super();
 		this.domNode = h(container.ownerDocument, 'span');
 		this.domNode.className = 'ash-settings-indicators';
@@ -56,8 +56,8 @@ export class SettingsTreeIndicatorsLabel extends Disposable {
 		this.markerDomNode.setAttribute('aria-hidden', 'true');
 		container.append(this.markerDomNode);
 		this._register(toDisposable(() => this.markerDomNode.remove()));
-		// Sessions supplies its modal ContextView; a window hover would be outside the dialog's top layer.
-		this.hover = this._register(new Hover({ target: this.markerDomNode, content: configuredText, contextViewProvider, delayMs: hoverDelay, enabled: () => !this.markerDomNode.hidden }));
+		this.hover = this._register(hoverService.setupHover({ target: this.markerDomNode, content: configuredText }));
+		this.maturityHover = this._register(hoverService.setupHover({ target: this.maturityDomNode, content: undefined }));
 	}
 
 	public get configuredDescriptionId(): string {
@@ -79,9 +79,9 @@ export class SettingsTreeIndicatorsLabel extends Disposable {
 		this.maturityDomNode.textContent = experimental
 			? localize({ bundle: 'ash.settings', key: 'status.experimental' }, 'Experimental')
 			: preview ? localize({ bundle: 'ash.settings', key: 'status.preview' }, 'Preview') : '';
-		this.maturityDomNode.title = experimental
+		this.maturityHover.update(experimental
 			? localize({ bundle: 'ash.settings', key: 'status.experimentalDescription' }, 'This feature is experimental and may change or be removed.')
-			: preview ? localize({ bundle: 'ash.settings', key: 'status.previewDescription' }, 'This feature is in preview and may change.') : '';
+			: preview ? localize({ bundle: 'ash.settings', key: 'status.previewDescription' }, 'This feature is in preview and may change.') : undefined);
 	}
 
 	public update(state: SettingsTreeIndicatorsState): void {

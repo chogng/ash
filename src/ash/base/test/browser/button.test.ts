@@ -43,11 +43,12 @@ suite('Button deferred content', () => {
 test('Button only installs a Hover for an explicit title', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const contents: unknown[] = [];
+	const updates: unknown[] = [];
 	using delegateRegistration = setHoverDelegate({
 		setupDelayedHover() { throw new Error('Unexpected delayed hover registration'); },
 		setupHover(options) {
 			contents.push(options.content);
-			return managedHover();
+			return { ...managedHover(), update(content) { updates.push(content); } };
 		},
 	});
 	using unlabeledHoverButton = new Button(dom.window.document.body, {
@@ -59,6 +60,10 @@ test('Button only installs a Hover for an explicit title', () => {
 	});
 
 	assert.deepEqual(contents, ['Save changes']);
+	titledButton.setTitle('Save file');
+	assert.deepEqual(updates, ['Save file']);
+	titledButton.setTitle('Save file', 'save');
+	assert.deepEqual(contents, ['Save changes', 'Save file']);
 	assert.ok(titledButton.element.querySelector('.ash-button-content.ash-icon-label'));
 	assert.ok(titledButton.element.querySelector('.ash-button-label.ash-icon-label-text'));
 	assert.equal(unlabeledHoverButton.element.hasAttribute('title'), false);

@@ -22,7 +22,6 @@ type RenameArtifact = (name: string) => Promise<void>;
 
 export class ArtifactTitleBarWidget extends Disposable {
 	readonly domNode: HTMLElement;
-	private readonly heading: HTMLElement;
 	private readonly titleText: HTMLElement;
 	private readonly titleMenuHost: HTMLElement;
 	private readonly titleMenu: TitleMenuActionViewItem;
@@ -49,23 +48,25 @@ export class ArtifactTitleBarWidget extends Disposable {
 		super();
 		this.domNode = h(document, 'header', { className: 'ash-sessions-titlebar-editor-page' });
 		this._register(toDisposable(() => this.domNode.remove()));
-		this.heading = h(document, 'h1');
+		const heading = h(document, 'h1');
 		this.titleText = h(document, 'span', { className: 'ash-artifact-title-text' });
 		this.titleMenuHost = h(document, 'span', { properties: { hidden: true } });
-		this.heading.append(this.titleText, this.titleMenuHost);
+		heading.append(this.titleText, this.titleMenuHost);
 		const titleAction = this._register(new Action('sessions.artifacts.titleActions'));
 		this.titleMenu = this._register(new TitleMenuActionViewItem(titleAction, () => this.getTitleActions?.() ?? [],
 			contextMenus, () => this.getRename?.() ? () => this.beginRename() : undefined));
 		this.titleMenu.render(this.titleMenuHost);
-		this._register(hoverService.setupDelayedHover(this.titleMenu.element, () => ({ content: this.title })));
-		this.renameInput = renderInlineRenameInput(this.heading, {
+		for (const target of [this.titleText, this.titleMenu.element]) {
+			this._register(hoverService.setupDelayedHover(target, () => ({ content: this.title }), { appearance: { compact: true } }));
+		}
+		this.renameInput = renderInlineRenameInput(heading, {
 			label: localize('sessions.artifacts.renameTitle', 'Rename artifact'),
 			onAccept: () => { void this.saveRename(); },
 			onCancel: () => { if (!this.edit?.saving) this.finishRename(true); },
 			onBlur: () => { if (!this.edit?.saving) this.finishRename(false); },
 		}, this._register(new DisposableStore()));
 		const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
-		this.domNode.append(this.heading, actionsHost);
+		this.domNode.append(heading, actionsHost);
 		const options = {
 			ariaLabel, presentation: 'inherit-foreground' as const, highlightToggledItems: true,
 			actionViewItemProvider: (action: IAction, options: ActionViewItemOptions) =>
@@ -88,7 +89,6 @@ export class ArtifactTitleBarWidget extends Disposable {
 		if (this.title === title) return;
 		this.title = title;
 		this.updateTitle();
-		this.heading.title = title;
 	}
 
 	setTitleActions(getActions: (() => readonly IAction[]) | undefined, getRename?: () => RenameArtifact | undefined): void {

@@ -1495,6 +1495,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						help.element.setAttribute('aria-describedby', hint.id);
 						const hover = this._register(getHoverDelegate().setupHover({
 							target: help.element, delay: 'instant', gap: 2,
+							appearance: { compact: true },
 							content: h(copy.ownerDocument, 'span', { className: 'ash-settings-field-hint' }, content),
 						}));
 					}

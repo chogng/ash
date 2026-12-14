@@ -97,7 +97,7 @@ export class DecorationAddon extends Disposable implements ITerminalAddon {
 						renderedElement = element;
 						const events = new DisposableStore();
 						renderedLifetime.value = events;
-						events.add(getHoverDelegate().setupDelayedHover(element, () => ({ content: element.getAttribute('aria-label') ?? '' })));
+						events.add(getHoverDelegate().setupDelayedHover(element, () => ({ content: element.getAttribute('aria-label') ?? '' }), { appearance: { compact: true } }));
 						const show = (event: MouseEvent | KeyboardEvent): void => {
 							if (!this.commandFor(item)) return;
 							event.preventDefault();

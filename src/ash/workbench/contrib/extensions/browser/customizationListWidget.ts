@@ -108,17 +108,17 @@ export class CustomizationListWidget extends Disposable {
 			parent.append(element);
 			resources.add(getHoverDelegate().setupDelayedHover(element, () => ({
 				content: element.scrollWidth > element.clientWidth ? value : '',
-			})));
+			}), { appearance: { compact: true } }));
 		};
 		const title = h(doc, 'span', { className: 'ash-customize-row-title' });
 		content.append(title);
 		line(title, 'ash-customize-row-name', item.name);
 		const showVerified = () => {
-			const label = localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified');
+			const hint = localize({ bundle: 'ash.extensions', key: 'verifiedPublisherHint' }, 'This badge confirms that Ash is the publisher.');
 			const badge = appendIcon(Lxicon.verified, title);
 			badge.classList.add('ash-customize-row-verified');
-			resources.add(getHoverDelegate().setupDelayedHover(badge, { content: label }));
-			main.setAttribute('aria-description', [description, label].filter(Boolean).join(' · '));
+			resources.add(getHoverDelegate().setupDelayedHover(badge, { content: hint }));
+			main.setAttribute('aria-description', [description, hint].filter(Boolean).join(' · '));
 		};
 		const verification = item.verified;
 		if (verification === true) {

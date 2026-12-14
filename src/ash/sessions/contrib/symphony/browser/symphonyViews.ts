@@ -379,7 +379,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 		this._register(this.hoverService.setupDelayedHover(title, () => {
 			const project = this.symphony.state.get().project;
 			return { content: [project?.projectRecord.name, project?.directory].filter(Boolean).join('\n') };
-		}));
+		}, { appearance: { compact: true } }));
 		const toolbar = h(document, 'div', { className: 'ash-symphony-board-toolbar' });
 		projectHeading.append(h(document, 'div', { className: 'ash-symphony-project-title' }, title));
 		const headerActions = h(document, 'div', { className: 'ash-symphony-actions' });

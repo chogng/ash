@@ -33,7 +33,6 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { HoverConfiguration } from '../../../../platform/hover/common/hoverService.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { parseJsonc } from '../../../../base/common/jsonc.js';
 import type { JsonSchema } from '../../../../base/common/jsonSchema.js';
@@ -212,7 +211,7 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 	private readonly titleDomNode: HTMLSpanElement;
 	private pendingFocus: HTMLElement | undefined;
 
-	protected constructor(container: HTMLElement, descriptor: TSetting, binding: SettingValueBinding<TValue>, private readonly options: SettingWidgetOptions, private readonly configuration: IConfigurationService, contextViewProvider: IContextViewProvider, private readonly instantiationService: IInstantiationService, kind?: 'select' | 'toggle') {
+	protected constructor(container: HTMLElement, descriptor: TSetting, binding: SettingValueBinding<TValue>, private readonly options: SettingWidgetOptions, private readonly configuration: IConfigurationService, private readonly instantiationService: IInstantiationService, kind?: 'select' | 'toggle') {
 		super();
 		const document = container.ownerDocument;
 		this.descriptor = descriptor;
@@ -234,7 +233,7 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 			? localize({ bundle: 'ash.settings', key: 'status.configuredLanguage' }, 'Configured for {0} in the selected target.', options.configurationOverrides.overrideIdentifier)
 			: options.configurationTarget === ConfigurationTarget.WORKSPACE || options.configurationTarget === ConfigurationTarget.WORKSPACE_FOLDER
 				? localize({ bundle: 'ash.settings', key: 'status.configuredTarget' }, 'Configured in the selected target.') : undefined;
-		this.indicators = this._register(new SettingsTreeIndicatorsLabel(this.copyDomNode, contextViewProvider, () => configuration.getValue<number>(HoverConfiguration.delay), configuredText));
+		this.indicators = this._register(instantiationService.createInstance(SettingsTreeIndicatorsLabel, this.copyDomNode, configuredText));
 		this.copyDomNode.prepend(this.titleDomNode, this.descriptionDomNode);
 		this.updateCopy(descriptor);
 
@@ -397,10 +396,9 @@ class BooleanSettingWidget extends AbstractSettingWidget<IBooleanSetting, boolea
 
 	constructor(container: HTMLElement, descriptor: IBooleanSetting, options: SettingWidgetOptions,
 		@IConfigurationService configurationService: IConfigurationService,
-		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService, 'toggle');
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService, 'toggle');
 		this.domNode.append(this.copyDomNode);
 		this.toggle = this._register(new Switch(this.domNode, {
 			...defaultToggleStyles,
@@ -430,10 +428,9 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 
 	constructor(container: HTMLElement, descriptor: INumberSetting, options: SettingWidgetOptions,
 		@IConfigurationService configurationService: IConfigurationService,
-		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService);
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		this.fontSize = descriptor.id === CodeEditorConfiguration.lineHeight
 			? configurationSettingBinding(configurationService, Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(CodeEditorConfiguration.fontSize) as IRegisteredConfiguration<number>, options.configurationOverrides, options.configurationTarget)
 			: undefined;
@@ -525,7 +522,7 @@ class NumberWithOptionsSettingWidget extends AbstractSettingWidget<INumberWithOp
 		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService);
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		const controls = h(this.domNode.ownerDocument, 'div');
 		controls.className = 'ash-setting-number-controls';
 		this.domNode.append(this.copyDomNode, controls);
@@ -608,7 +605,7 @@ class SelectSettingWidget extends AbstractSettingWidget<ISelectSetting, string |
 		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService, 'select');
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService, 'select');
 		this.select = this._register(new SelectBox(this.domNode, {
 			options: descriptor.options.map(option => ({ value: String(option.value), label: option.label })),
 			ariaLabel: descriptor.title,
@@ -669,7 +666,7 @@ class TextSettingWidget extends AbstractSettingWidget<ITextSetting, string> {
 		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService);
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		this.input = h(this.domNode.ownerDocument, 'input');
 		this.input.className = `ash-${this.presentation}-setting-text`;
 		this.input.type = 'text';
@@ -877,7 +874,6 @@ class ExcludeSettingWidget extends AbstractSettingWidget<IStringMapSetting, Reco
 
 	constructor(container: HTMLElement, descriptor: IStringMapSetting, options: SettingWidgetOptions,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
-		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IHoverService private readonly hoverService: IHoverService,
 	) {
@@ -885,7 +881,7 @@ class ExcludeSettingWidget extends AbstractSettingWidget<IStringMapSetting, Reco
 		super(container, descriptor, {
 			...binding,
 			updateValue: value => Object.keys(value).length ? binding.updateValue(value) : binding.resetValue(),
-		}, options, configurationService, contextViewProvider, instantiationService);
+		}, options, configurationService, instantiationService);
 		this.conditional = ['files.exclude', 'search.exclude', 'explorer.autoRevealExclude'].includes(descriptor.id);
 		this.domNode.classList.add('ash-pattern-setting');
 		this.domNode.dataset.configurationKey = descriptor.id;
@@ -1102,7 +1098,7 @@ class ThemeColorSettingWidget extends AbstractSettingWidget<IStringMapSetting, R
 				delete colors[colorId];
 				return Object.keys(colors).length ? map.updateValue(colors) : map.resetValue();
 			},
-		}, options, configuration, context, instantiation);
+		}, options, configuration, instantiation);
 		const reset = this._register(new Action('settings.resetSetting', localize({ bundle: 'ash.settings', key: 'actions.reset' }, 'Reset Setting'), '', false, () => this.resetSetting()));
 		reset.icon = Lxicon.discard;
 		reset.tooltip = reset.label;
@@ -1170,7 +1166,7 @@ class StringMapSettingWidget extends AbstractSettingWidget<IStringMapSetting, Re
 		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService);
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		this.contextViewProvider = contextViewProvider;
 		this.domNode.classList.add('ash-string-map-setting');
 		this.domNode.dataset.configurationKey = descriptor.configuration.key;
@@ -1338,10 +1334,9 @@ class StringArraySettingWidget extends AbstractSettingWidget<IConfiguredStringAr
 
 	constructor(container: HTMLElement, descriptor: IConfiguredStringArraySetting, options: SettingWidgetOptions,
 		@IConfigurationService configuration: IConfigurationService,
-		@IContextViewService contextView: IContextViewService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
-		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configuration, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configuration, contextView, instantiation);
+		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configuration, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configuration, instantiation);
 		this.domNode.classList.add('ash-string-array-setting');
 		this.domNode.dataset.configurationKey = descriptor.configuration.key;
 		this.domNode.append(this.copyDomNode);
@@ -1739,10 +1734,9 @@ class StringArrayTable extends Disposable {
 class ComplexSettingWidget extends AbstractSettingWidget<IComplexSetting, unknown> {
 	constructor(container: HTMLElement, descriptor: IComplexSetting, options: SettingWidgetOptions,
 		@IConfigurationService configurationService: IConfigurationService,
-		@IContextViewService contextViewProvider: IContextViewService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
-		super(container, descriptor, configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, contextViewProvider, instantiationService);
+		super(container, descriptor, configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		this.domNode.dataset.configurationKey = descriptor.id;
 		const button = this._register(new Button(this.domNode, {
 			...defaultButtonStyles,

@@ -513,7 +513,9 @@ suite('sessions browser component', () => {
 				await expect(button).toHaveAccessibleName(label);
 				await expect(button).toHaveText(label);
 				await button.hover();
-				await expect(page.getByRole('tooltip')).toHaveText(label);
+				const tooltip = page.getByRole('tooltip');
+				await expect(tooltip.getByText(label, { exact: true })).toBeVisible();
+				await expect(tooltip.locator('kbd').last()).toHaveText('N');
 			};
 			await checkLabel(chinese ? '新建聊天' : 'New Chat');
 			const original = await button.elementHandle();
@@ -3114,7 +3116,11 @@ suite('sessions browser component', () => {
 		const firstPath = URI.file('/workspace/first').fsPath;
 		await expect(names).toHaveText(['first']);
 		await expect(folders.first()).toHaveCSS('border-bottom-width', '0px');
-		await expect(names.first()).toHaveAttribute('title', firstPath);
+		await names.first().hover();
+		await expect(dialog.getByRole('tooltip')).toHaveText(firstPath);
+		await expect(dialog.locator('.ash-context-view-hover')).toHaveCSS('height', '24px');
+		await add.hover();
+		await expect(dialog.getByRole('tooltip').filter({ hasText: firstPath })).toHaveCount(0);
 		await expect(name).toHaveAttribute('placeholder', 'first');
 		await expect(submit).toBeEnabled();
 		await add.press('Enter');

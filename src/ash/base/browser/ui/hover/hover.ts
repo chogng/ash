@@ -7,13 +7,21 @@ import { disposableWindowTimeout } from '../../scheduler.js';
 import { restoreFocus, trapTabFocus } from '../../focus.js';
 import { getAriaAttribute, setAriaAttribute } from '../aria/aria.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
+import { getKeybindingLabel, KeybindingLabelStyle } from '../../../common/keybindingLabels.js';
+import type { ResolvedKeybinding } from '../../../common/keybindings.js';
+import { KeybindingLabel } from '../keybindinglabel/keybindinglabel.js';
 import { HoverPosition } from './hoverWidget.js';
 
 export type HoverContentValue = string | HTMLElement | undefined;
 /** A factory's token is cancelled when its content is replaced, hidden or disposed. */
 export type HoverContent = HoverContentValue | ((token: CancellationToken) => HoverContentValue);
-export type HoverDelay = number | (() => number);
+export type HoverDelay = number | ((compact: boolean) => number);
 export type HoverPersistence = 'transient' | 'sticky';
+
+export interface IHoverAppearanceOptions {
+	/** Defaults to compact for plain text and regular for custom content. */
+	readonly compact?: boolean;
+}
 
 export interface IHoverPositionOptions {
 	hoverPosition?: HoverPosition;
@@ -22,10 +30,14 @@ export interface IHoverPositionOptions {
 /** Element hover inputs resolved together after the delay, immediately before display. */
 export interface IDelayedHoverOptions {
 	content: string | HTMLElement;
+	appearance?: IHoverAppearanceOptions;
 	position?: IHoverPositionOptions;
 }
 
 export interface IHoverLifecycleOptions {
+	/** Declare compact lazy tooltips without running their content factory on pointer entry. */
+	readonly appearance?: IHoverAppearanceOptions;
+	readonly commandId?: string;
 	/** Related targets skip the delay when moving between their hovers. */
 	readonly groupId?: string;
 	/** Uses the configured shorter pointer delay. */
@@ -39,7 +51,10 @@ export interface HoverOptions {
 	/** Position relative to this element while keeping interaction and description on the target. */
 	readonly anchor?: HTMLElement;
 	readonly content: HoverContent;
+	readonly appearance?: IHoverAppearanceOptions;
 	readonly getHoverOptions?: () => IDelayedHoverOptions;
+	/** Resolve at display time so remaps and keyboard layout changes are reflected. */
+	readonly getKeybinding?: () => ResolvedKeybinding | undefined;
 	readonly delayMs?: HoverDelay;
 	readonly persistence?: HoverPersistence;
 	readonly enabled?: () => boolean;
@@ -81,6 +96,8 @@ export class Hover extends Disposable {
 	private readonly anchorPosition: AnchorPosition;
 	private readonly gap: number;
 	private content: HoverContent;
+	private readonly compact: boolean | undefined;
+	private readonly getKeybinding: HoverOptions['getKeybinding'];
 	private readonly getHoverOptions: (() => IDelayedHoverOptions) | undefined;
 	private tooltip: HTMLDivElement | undefined;
 	private previousTitle: string | undefined;
@@ -106,6 +123,8 @@ export class Hover extends Disposable {
 		this.element = target;
 		this.anchor = options.anchor ?? target;
 		this.content = options.content;
+		this.compact = options.appearance?.compact;
+		this.getKeybinding = options.getKeybinding;
 		this.getHoverOptions = options.getHoverOptions;
 		this.trapFocus = options.trapFocus ?? false;
 		this.dialogLabel = options.dialogLabel;
@@ -255,7 +274,7 @@ export class Hover extends Disposable {
 		tooltip.setAttribute('role', this.dialogLabel ? 'dialog' : 'tooltip');
 		if (this.dialogLabel) tooltip.setAttribute('aria-label', this.dialogLabel);
 		const hoverOptions = this.getHoverOptions?.();
-		if (!this.renderContent(tooltip, hoverOptions ? hoverOptions.content : this.content)) {
+		if (!this.renderContent(tooltip, hoverOptions)) {
 			this.contentLifetime.clear();
 			return;
 		}
@@ -402,12 +421,16 @@ export class Hover extends Disposable {
 		}
 	}
 
+	private isCompact(content: HoverContent, compact = this.compact): boolean {
+		return !this.dialogLabel && (compact ?? typeof content === 'string');
+	}
+
 	private scheduleShow(trigger: 'pointer' | 'focus'): void {
 		if (this.visible || this.showTimer.value) return;
 		const delayMs = Math.max(
 			0,
 			typeof this.delayMs === 'function'
-				? this.delayMs()
+				? this.delayMs(this.isCompact(this.content))
 				: this.delayMs,
 		);
 		this.showTimer.value = disposableWindowTimeout(
@@ -440,14 +463,25 @@ export class Hover extends Disposable {
 		);
 	}
 
-	private renderContent(container: HTMLElement, source: HoverContent = this.content): boolean {
+	private renderContent(container: HTMLElement, options?: IDelayedHoverOptions): boolean {
 		this.contentLifetime.clear();
+		const source = options?.content ?? this.content;
 		const content = typeof source === 'function' ? source(cancelOnDispose(this.contentLifetime)) : source;
-		this.hideOnKeyDown = typeof content === 'string';
+		const isText = typeof content === 'string';
+		this.hideOnKeyDown = isText;
+		const isCompact = this.isCompact(content, options?.appearance?.compact);
+		container.classList.toggle('ash-hover-compact', isCompact);
 		container.replaceChildren();
 		if (content === undefined || content === '') return false;
-		if (typeof content === 'string') {
-			container.textContent = content;
+		const keybinding = isText && isCompact ? this.getKeybinding?.() : undefined;
+		if (!this.dialogLabel) {
+			setAriaAttribute(container, 'label', keybinding ? `${content} ${getKeybindingLabel(keybinding, KeybindingLabelStyle.Aria)}` : undefined);
+		}
+		if (isText && keybinding) {
+			const row = h(container.ownerDocument, 'div', { className: 'ash-hover-action' });
+			row.append(h(container.ownerDocument, 'span', content));
+			this.contentLifetime.add(new KeybindingLabel(row, { keybinding, presentation: 'keycap', useArrowSymbols: true }));
+			container.append(row);
 		} else {
 			container.append(content);
 		}

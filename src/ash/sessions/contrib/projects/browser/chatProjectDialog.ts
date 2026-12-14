@@ -1,7 +1,6 @@
 import { addDisposableListener, getActiveElement, getWindow, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
-import { Hover } from '../../../../base/browser/ui/hover/hover.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -68,6 +67,7 @@ export class ChatProjectDialog {
 		const button = store.add(new Button(container, {
 			presentation: 'secondary',
 			label: openSettings,
+			title: openSettings,
 			icon: Lxicon.brain,
 			size: 'small',
 			onClick: () => {
@@ -77,11 +77,6 @@ export class ChatProjectDialog {
 		}));
 		button.element.classList.add('ash-project-memory');
 		button.element.setAttribute('aria-description', openSettings);
-		store.add(new Hover({
-			target: button.element,
-			content: openSettings,
-			contextViewProvider: store.add(new ContextView(container)),
-		}));
 		void updateMemory();
 		return button;
 	}
@@ -320,10 +315,9 @@ export class ChatProjectDialog {
 				iconOnly: true,
 				onClick: () => sourceHover.show(true),
 			}));
-			const sourceHover = store.add(new Hover({
+			const sourceHover = store.add(getHoverDelegate().setupHover({
 				target: help.element,
 				content: undefined,
-				contextViewProvider: store.add(new ContextView(form)),
 			}));
 			const updateSource = () => {
 				const selected = selectedCreator();

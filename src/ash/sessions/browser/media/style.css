@@ -283,6 +283,39 @@
 	border-radius: var(--ash-cornerRadius-xLarge);
 }
 
+.ash-sessions-window .ash-context-view-hover:has(> .ash-hover-compact) {
+	/* Nested tooltips enter the top layer and inherit the browser's popover padding. */
+	padding: 0;
+	border-radius: var(--ash-cornerRadius-medium);
+	box-shadow: 0 2px 8px var(--ash-hover-shadow);
+}
+
+.ash-sessions-window .ash-context-view-hover > .ash-hover-compact {
+	animation: none;
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size80);
+}
+
+.ash-sessions-window .ash-hover-action {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-sessions-window .ash-hover-action .ash-keybinding-label-chord {
+	gap: var(--ash-spacing-size20);
+}
+
+.ash-sessions-window .ash-hover-action .ash-keybinding-label-keycap kbd {
+	min-width: 16px;
+	height: 16px;
+	padding: 0 var(--ash-spacing-size20);
+	border: 0;
+	background: color-mix(in srgb, currentColor 22%, transparent);
+	color: inherit;
+	font-size: var(--ash-fontSize-label2);
+	line-height: 1;
+}
+
 .ash-sessions-window .ash-context-view-hover::before {
 	content: none;
 }

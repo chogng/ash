@@ -126,7 +126,7 @@ export class CollabViewPane extends ViewPane {
 			const callContext = this._register(contextKeys.createScoped(this.callControls.element));
 			CallsFocusedContext.bindTo(callContext).set(true);
 		}
-		this._register(hover.setupDelayedHover(this.selectionLabel, () => ({ content: this.selectionLabel.textContent ?? '' })));
+		this._register(hover.setupDelayedHover(this.selectionLabel, () => ({ content: this.selectionLabel.textContent ?? '' }), { appearance: { compact: true } }));
 		this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, menus, { ariaLabel: localize('collaboration.actions', 'Channels Actions') }));
 		this._register(this.tree.onDidChangeSelection(({ elements, browserEvent }) => {
 			if (!browserEvent) return;

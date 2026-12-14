@@ -112,7 +112,16 @@ suite('Projects toolbar', () => {
 			const blue = picker.getByRole('button', { name: chinese ? '蓝色' : 'Blue', exact: true });
 			await create.click();
 			await appearance.click();
+			await blue.hover();
+			const tooltip = page.getByRole('tooltip');
+			await expect(tooltip).toHaveText(chinese ? '蓝色' : 'Blue');
+			await expect(tooltip).toHaveCSS('font-size', '12px');
+			await expect(tooltip).toHaveCSS('line-height', '18px');
+			await expect(page.locator('.ash-context-view-hover')).toHaveCSS('height', '24px');
+			await expect(blue).not.toHaveAttribute('title', /.+/);
+			await page.screenshot({ path: info.outputPath(`project-color-tooltip-${locale}.png`) });
 			await blue.click();
+			await expect(tooltip).toHaveCount(0);
 			await blue.press('Escape');
 			await expect(appearance).toBeFocused();
 			await dialog.getByRole('button', { name: chinese ? '取消' : 'Cancel', exact: true }).click();

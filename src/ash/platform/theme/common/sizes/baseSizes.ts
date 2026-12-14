@@ -149,6 +149,12 @@ export const fontSizeLabel3 = length(
 	localize('size.fontSize.label3', 'Badge label font size.'),
 );
 
+length(
+	'fontSize.tooltip',
+	12,
+	localize('size.fontSize.tooltip', 'Font size for compact tooltips.'),
+);
+
 export const fontWeightRegular = scalar(
 	'fontWeight.regular',
 	400,

@@ -787,6 +787,7 @@
 		"--ash-fontSize-label1",
 		"--ash-fontSize-label2",
 		"--ash-fontSize-label3",
+		"--ash-fontSize-tooltip",
 		"--ash-fontWeight-medium",
 		"--ash-fontWeight-regular",
 		"--ash-fontWeight-semiBold",

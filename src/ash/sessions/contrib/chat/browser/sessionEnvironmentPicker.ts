@@ -182,9 +182,9 @@ export class SessionEnvironmentPicker extends Disposable {
 		dropdown.setIcon(icon);
 		dropdown.setLabel(label, { keepOpen });
 		dropdown.element.setAttribute('aria-label', localize('sessions.environment.label', 'Run on: {0}', label));
-		dropdown.element.title = status?.icon === Lxicon.circle && connection
+		dropdown.setTitle(status?.icon === Lxicon.circle && connection
 			? localize('sessions.environment.retrySelected', 'Select {0} again to reconnect.', name)
-			: localize('sessions.environment.label', 'Run on: {0}', label);
+			: localize('sessions.environment.label', 'Run on: {0}', label));
 		const enabled = this.visible && !!draft && !this.model.inputState.aiDisabled && this.model.inputState.phase !== 'submitting';
 		dropdown.setEnabled(enabled);
 		this.updateSetup?.(enabled);

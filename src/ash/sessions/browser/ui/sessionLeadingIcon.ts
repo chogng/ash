@@ -3,6 +3,7 @@ import { h } from '../../../base/browser/dom.js';
 import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
+import { Action } from '../../../base/common/actions.js';
 import type { Icon } from '../../../base/common/icon.js';
 import { Disposable, MutableDisposable } from '../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
@@ -17,6 +18,8 @@ export class SessionLeadingIcon extends Disposable {
 	private readonly graphic: HTMLElement;
 	private readonly statusIcon: SessionStatusIcon;
 	private readonly picker = this._register(new MutableDisposable<IconPicker>());
+	private readonly action = this._register(new Action('sessions.changeRowIcon', '', '', true,
+		() => this.navigation ? this.navigation.run?.() : this.onPick && this.pickIcon(this.onPick)));
 	private readonly bar = this._register(new MutableDisposable<ActionBar>());
 	private button: HTMLButtonElement | undefined;
 	private title: string;
@@ -47,17 +50,12 @@ export class SessionLeadingIcon extends Disposable {
 			return;
 		}
 		const label = this.navigation?.label ?? localize('sessionRow.changeIcon', 'Change icon for {0}', this.title);
+		this.action.tooltip = label;
 		if (!this.button) {
 			const graphic = this.graphic;
 			const bar = this.bar.value = new ActionBar(this.element, {
 				ariaLabel: label,
-				actions: [{
-					id: 'sessions.changeRowIcon',
-					label,
-					tooltip: label,
-					enabled: true,
-					run: () => this.navigation ? this.navigation.run?.() : this.onPick && this.pickIcon(this.onPick),
-				}],
+				actions: [this.action],
 				actionViewItemProvider: action => new class extends ButtonActionViewItem {
 					override render(container: HTMLElement): void {
 						super.render(container);
@@ -70,7 +68,6 @@ export class SessionLeadingIcon extends Disposable {
 		}
 		this.bar.value?.setAriaLabel(label);
 		this.button.setAttribute('aria-label', label);
-		this.button.title = label;
 		if (this.navigation) this.button.removeAttribute('aria-haspopup');
 		else this.button.setAttribute('aria-haspopup', 'dialog');
 		this.button.setAttribute('aria-disabled', String(!!this.navigation && !this.navigation.run));

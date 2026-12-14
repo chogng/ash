@@ -957,6 +957,7 @@
     "customize.search": "搜索",
     "customize.closeSearch": "关闭搜索",
     "customize.filter": "筛选来源",
+    "customize.filterTooltip": "筛选",
     "customize.allSources": "全部来源",
     "customize.sort": "资源排序",
     "customize.ascending": "名称：正序",

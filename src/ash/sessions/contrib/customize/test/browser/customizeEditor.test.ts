@@ -191,6 +191,62 @@ suite('Customize page', () => {
 		})).toBe(true);
 	});
 
+	test('toolbar hints and verification badges appear after 120ms', async () => {
+		const { page } = browser;
+		await openInstalledSkills(page);
+		const badge = page.getByRole('button', { name: 'code-review', exact: true }).locator('[data-ash-icon-id="verified"]');
+		const search = page.locator('.ash-customize-actions').getByRole('button', { name: 'Search', exact: true });
+		const tooltip = page.getByRole('tooltip');
+		// Opening the catalog focuses Search. Dismiss its pending hint before timing a fresh pointer visit.
+		await page.locator('#ash-customize-results-title').click();
+		const now = Date.now();
+		await page.clock.install({ time: now });
+		await page.clock.pauseAt(now + 1000);
+		for (const [target, label] of [[search, 'Search'], [badge, 'This badge confirms that Ash is the publisher.']] as const) {
+			await target.hover();
+			await page.clock.runFor(119);
+			expect(await tooltip.allTextContents()).toEqual([]);
+			await page.clock.runFor(1);
+			await expect(tooltip).toHaveText(label);
+			await expect(tooltip).toHaveCSS('animation-name', 'none');
+			await page.keyboard.press('Escape');
+		}
+	});
+
+	test('catalog and title bar controls share the compact tooltip size', async () => {
+		const { page } = browser;
+		const surface = page.locator('.ash-context-view-hover');
+		const tooltip = surface.getByRole('tooltip');
+		await page.locator('.ash-customize-actions').getByRole('button', { name: 'Search', exact: true }).hover();
+		await expect(tooltip).toHaveText('Search');
+		await expect(tooltip.locator('kbd')).toHaveCount(0);
+		await expect(surface).toHaveCSS('height', '24px');
+		await page.keyboard.press('Escape');
+
+		const toggle = page.getByRole('button', { name: 'Hide sidebar', exact: true });
+		await toggle.hover();
+		const mac = await page.locator('.ash-workbench').getAttribute('data-os') === 'mac';
+		await expect(tooltip).toHaveAccessibleName(mac ? 'Hide sidebar Command+B' : 'Hide sidebar Control+B');
+		await expect(surface).toHaveCSS('height', '24px');
+		await expect(surface).toHaveCSS('border-radius', '6px');
+		const keys = tooltip.locator('kbd');
+		await expect(keys).toHaveText([mac ? '⌘' : 'Ctrl', 'B']);
+		await expect(keys.last()).toHaveCSS('width', '16px');
+		await expect(keys.last()).toHaveCSS('height', '16px');
+		await expect(keys.last()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		const label = (await tooltip.getByText('Hide sidebar', { exact: true }).boundingBox())!;
+		const modifier = (await keys.first().boundingBox())!;
+		expect(modifier.x - label.x - label.width).toBeCloseTo(8);
+		if (mac) { expect(modifier.width).toBe(16); }
+		await surface.screenshot({ path: browser.info.outputPath('sidebar-shortcut.png') });
+		await page.mouse.move(600, 400);
+		await toggle.focus();
+		await page.keyboard.press('ControlOrMeta+b');
+		await expect(page.getByRole('button', { name: 'Show sidebar', exact: true })).toBeVisible();
+		await page.keyboard.press('ControlOrMeta+b');
+		await expect(toggle).toBeVisible();
+	});
+
 	test('opens Discover by default and supports filtering and sorting installed skills', async () => {
 		const { page } = browser;
 		const entry = page
@@ -543,7 +599,11 @@ suite('Customize page', () => {
 			const verified = root.locator('.ash-customize-row-title [data-ash-icon-id="verified"]');
 			await expect(verified).toHaveCount(1);
 			await verified.hover();
-			await expect(page.getByRole('tooltip')).toHaveText(locale === 'en' ? 'Verified' : '已验证');
+			const tooltip = page.getByRole('tooltip');
+			await expect(tooltip).toHaveText(locale === 'en' ? 'This badge confirms that Ash is the publisher.' : '带有此徽标的内容均由 Ash 官方发布。');
+			await expect(tooltip).toHaveCSS('font-size', '12px');
+			await expect(tooltip).toHaveCSS('line-height', '18px');
+			await expect(tooltip).toHaveCSS('padding', '2px 8px');
 			await page.keyboard.press('Escape');
 			await root.getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
 			await expect(root.locator('.extension-summary')).toHaveText(summary);

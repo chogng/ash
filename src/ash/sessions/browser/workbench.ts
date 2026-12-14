@@ -188,7 +188,7 @@ import { Event } from '../../base/common/event.js';
 import { SessionsViewRegistry } from '../common/views.js';
 import { ViewContainerLocation } from '../../workbench/common/views.js';
 import { ArtifactCanvasEditorService, IArtifactCanvasEditorService } from '../contrib/artifact/browser/artifactCanvasEditorService.js';
-import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { ILanguageService } from '../../editor/common/languages/language.js';
 import { LanguageService } from '../../editor/common/services/languageService.js';
 import { localize, localize2 } from '../../nls.js';
@@ -1140,7 +1140,17 @@ export abstract class Workbench extends Disposable {
 		const notificationsCenter = this._register(services.createInstance(NotificationsCenter, this.domNode, notificationService.model, feedbackHost, notificationActionRunner, undefined, () => services.get(IAccessibleViewService).getOpenAriaHint(AccessibilityVerbositySettingId.Notifications)));
 		services.registerInstance(INotificationsCenter, notificationsCenter);
 		services.registerInstance(IFileDialogService, options.createFileDialogService(services));
-		const hoverService = this._register(new HoverService(configurationService, contextViews, contextMenus));
+		const hoverService = this._register(new HoverService(configurationService, contextViews, contextMenus, {
+			manageTitles: true,
+			defaultTooltipDelay: 120,
+			lookupKeybinding: (commandId, target) => keybindings.lookupKeybinding(commandId, contextKeys.getContextKeyService(target)),
+		}));
+		const auxiliaryHovers = this._register(new DisposableMap<number, DisposableStore>());
+		this._register(services.get(IAuxiliaryWindowService).onDidOpenWindow(window => {
+			const resources = auxiliaryHovers.set(window.id, new DisposableStore());
+			resources.add(hoverService.registerWindow(window.container));
+			resources.add(window.onDidClose(() => auxiliaryHovers.deleteAndDispose(window.id)));
+		}));
 		services.registerInstance(IHoverService, hoverService);
 		this._register(setHoverDelegate(hoverService));
 		services.get(IAccessibleViewService);

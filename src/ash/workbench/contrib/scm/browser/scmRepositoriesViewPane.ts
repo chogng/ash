@@ -138,7 +138,7 @@ export class SCMRepositoriesViewPane extends ViewPane {
 		domNode.append(name, branch, countContainer, path);
 		this.rows.set(repository.id, { domNode, name, branch, path, badge });
 		resources.add(toDisposable(() => this.rows.delete(repository.id)));
-		resources.add(this.hoverService.setupDelayedHover(domNode, () => ({ content: this.repositoryDescription(repository) })));
+		resources.add(this.hoverService.setupDelayedHover(domNode, () => ({ content: this.repositoryDescription(repository) }), { appearance: { compact: true } }));
 		this.updateRepository(repository);
 		return domNode;
 	}

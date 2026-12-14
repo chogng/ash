@@ -76,6 +76,7 @@ export class TerminalStickyScrollOverlay extends Disposable {
 		if (attachment) this._register(attachment);
 		this.headerHover = this._register(hover.setupHover({
 			target: this.button,
+			appearance: { compact: true },
 			content: () => this.button.getAttribute('aria-label') ?? '',
 			setupKeyboardEvents: false,
 		}));

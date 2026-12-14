@@ -75,6 +75,7 @@ export class SessionInfoRail extends Disposable {
 		title.textContent = titleLabel;
 		this._register(getHoverDelegate().setupHover({
 			target: title,
+			appearance: { compact: true },
 			content: () => title.scrollWidth > title.clientWidth ? titleLabel : undefined,
 		}));
 		this.element.setAttribute('aria-labelledby', title.id);

@@ -186,6 +186,7 @@
     "skillMissing": "此技能已不可用。请刷新技能列表。",
     "detailDeveloperHeading": "开发者",
     "detailDeveloperVerified": "已验证",
+    "verifiedPublisherHint": "带有此徽标的内容均由 Ash 官方发布。",
     "detailDeveloperCommunity": "社区",
     "detailUpdateDate": "更新日期",
     "skillCreateInstructionsSummary": "创建和更新 Ash 项目指令。",

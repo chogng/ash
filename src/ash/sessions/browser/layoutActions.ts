@@ -1,6 +1,9 @@
 import { IAgentWindowService } from '../services/agentWindow/common/agentWindowService.js';
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { localize2 } from '../../nls.js';
+import { KeyCode, KeyMod } from '../../base/common/keyCodes.js';
+import { KeybindingWeight } from '../../platform/keybinding/common/keybindingsRegistry.js';
+import { TerminalContextKeys } from '../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import { MenusRegistry, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
 import { ContextKeyExpr, IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
@@ -25,6 +28,12 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 	constructor() {
 		super({
 			id: 'ash.sessions.toggleSidebar',
+			keybinding: {
+				primary: KeyMod.CtrlCmd | KeyCode.KeyB,
+				// Editor formatting shortcuts take precedence over window navigation.
+				weight: KeybindingWeight.WorkbenchContrib,
+				when: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), ContextKeyExpr.not(TerminalContextKeys.focus.key)),
+			},
 			title: localize2({ bundle: 'ash', key: 'sessions.navigation.showSidebar' }, 'Show sidebar'),
 			icon: Lxicon.layoutSidebarLeftOff,
 			toggled: {

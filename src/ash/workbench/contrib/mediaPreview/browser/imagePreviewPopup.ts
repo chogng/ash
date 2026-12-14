@@ -143,7 +143,7 @@ export class ImagePreviewPopup {
 		const title = h(document, 'span', {}, name);
 		resources.add(getHoverDelegate().setupDelayedHover(title, () => ({
 			content: title.scrollWidth > title.clientWidth ? name : '',
-		})));
+		}), { appearance: { compact: true } }));
 		const header = h(document, 'div', { className: 'ash-image-preview-popup-header' }, title);
 		const actions = h(document, 'div', { className: 'ash-image-preview-popup-actions' });
 		header.append(actions);

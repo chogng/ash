@@ -12,7 +12,8 @@ import { InMemoryConfigurationService } from '../../../configuration/common/inMe
 import type { IContextMenuService } from '../../../contextview/browser/contextView.js';
 import { HoverConfiguration } from '../../common/hoverService.js';
 import { h } from '../../../../base/browser/dom.js';
-import { isMacintosh } from '../../../../base/common/platform.js';
+import { isMacintosh, OperatingSystem } from '../../../../base/common/platform.js';
+import { Keybinding, logicalKey, resolveKeybinding } from '../../../../base/common/keybindings.js';
 import { CommandsRegistry } from '../../../commands/common/commands.js';
 import { ILayoutService } from '../../../layout/browser/layoutService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
@@ -42,6 +43,55 @@ Object.defineProperty(environment.window.Element.prototype, 'scrollTo', {
 
 const { BrowserContextViewService } = await import('../../../contextview/browser/contextViewService.js');
 const { HoverService, IHoverService } = await import('../../browser/hoverService.js');
+
+test('managed hovers switch typography with content and support compact formatted hints', () => {
+	const target = requiredElement<HTMLButtonElement>('#first');
+	using configuration = new InMemoryConfigurationService();
+	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using menus = new TestContextMenuService();
+	using service = new HoverService(configuration, views, menus);
+	const hint = h(document, 'span', undefined, 'Help');
+	using hover = service.showHover({ target, content: () => 'Title' });
+	const tooltip = views.container.querySelector('[role="tooltip"]')!;
+	assert.ok(tooltip.classList.contains('ash-hover-compact'));
+	hover.update(hint);
+	assert.ok(!tooltip.classList.contains('ash-hover-compact'));
+	hover.hide();
+
+	using help = service.showHover({ target, content: hint, appearance: { compact: true } });
+	assert.ok(hint.parentElement?.classList.contains('ash-hover-compact'));
+});
+
+test('HoverService resolves action keycaps on display and clears them for unbound or rich content', () => {
+	const target = requiredElement<HTMLButtonElement>('#first');
+	using configuration = new InMemoryConfigurationService();
+	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using menus = new TestContextMenuService();
+	const shortcut = Keybinding.single(logicalKey('b', { primaryKey: true }));
+	let binding: ReturnType<typeof resolveKeybinding> | undefined;
+	using service = new HoverService(configuration, views, menus, {
+		lookupKeybinding: (id, element) => {
+			assert.equal(id, 'toggle');
+			assert.equal(element, target);
+			return binding;
+		},
+	});
+	using hover = service.setupHover({ target, content: 'Toggle', commandId: 'toggle' });
+	const keys = () => Array.from(views.container.querySelectorAll('kbd'), key => key.textContent);
+	binding = resolveKeybinding(shortcut, OperatingSystem.Macintosh);
+	hover.show();
+	assert.deepEqual(keys(), ['⌘', 'B']);
+	hover.hide();
+	binding = resolveKeybinding(shortcut, OperatingSystem.Windows);
+	hover.show();
+	assert.deepEqual(keys(), ['Ctrl', 'B']);
+	hover.update(h(document, 'span', 'Preview'));
+	assert.deepEqual(keys(), []);
+	assert.equal(views.container.querySelector('[role="tooltip"]')?.hasAttribute('aria-label'), false);
+	binding = undefined;
+	hover.update('Toggle');
+	assert.deepEqual(keys(), []);
+});
 
 test('managed hovers respect the open menu boundary and share its lifetime', () => {
 	const container = requiredElement<HTMLElement>('main');
@@ -139,6 +189,163 @@ for (const reducedDelay of [false, true]) {
 		}
 	});
 }
+
+test('HoverService adopts dynamic titles on demand and releases them after pointer and keyboard use', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	const container = requiredElement<HTMLElement>('main');
+	const target = h(document, 'button', { properties: { title: 'Initial' } });
+	const icon = h(document, 'span');
+	target.append(icon);
+	container.append(target);
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(container);
+		using menus = new TestContextMenuService();
+		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultTooltipDelay: 120 });
+		const enter = () => {
+			icon.dispatchEvent(new environment.window.MouseEvent('pointerover', { bubbles: true }));
+			target.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
+		};
+		const leave = () => target.dispatchEvent(new environment.window.MouseEvent('pointerleave'));
+		const tooltip = () => container.querySelector('.ash-hover-compact');
+		enter();
+		assert.equal(target.title, '');
+		mock.timers.tick(119);
+		assert.equal(tooltip(), null);
+		leave();
+		assert.equal(target.title, 'Initial');
+		mock.timers.tick(120);
+		assert.equal(tooltip(), null);
+		enter();
+		mock.timers.tick(120);
+		assert.equal(tooltip()?.textContent, 'Initial');
+		target.title = 'Updated';
+		await Promise.resolve();
+		assert.equal(tooltip()?.textContent, 'Updated');
+		assert.equal(target.title, '');
+		service.hideHover();
+		assert.equal(target.title, '', 'Escape must not expose a native tooltip');
+		leave();
+		assert.equal(target.title, 'Updated');
+		requiredElement<HTMLButtonElement>('#first').focus();
+		target.focus();
+		mock.timers.tick(120);
+		assert.equal(tooltip()?.textContent, 'Updated');
+		target.removeAttribute('title');
+		await Promise.resolve();
+		assert.equal(tooltip(), null);
+		target.blur();
+		assert.equal(target.hasAttribute('title'), false);
+	} finally {
+		target.remove();
+		mock.timers.reset();
+	}
+});
+
+test('HoverService keeps title adoption scoped and defers to explicit previews', () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	const container = requiredElement<HTMLElement>('main');
+	const row = h(document, 'div', { properties: { title: 'Row' } });
+	const button = h(document, 'button');
+	const frame = h(document, 'iframe', { properties: { title: 'Preview frame' } });
+	row.append(button);
+	container.append(row, frame);
+	const over = (node: HTMLElement) => node.dispatchEvent(new environment.window.MouseEvent('pointerover', { bubbles: true }));
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(container);
+		using menus = new TestContextMenuService();
+		{
+			using service = new HoverService(configuration, views, menus);
+			over(button);
+			assert.equal(row.title, 'Row');
+		}
+		using service = new HoverService(configuration, views, menus, { manageTitles: true, defaultTooltipDelay: 120 });
+		using preview = service.setupHover({ target: button, content: h(document, 'div', 'Preview'), delay: 300 });
+		over(frame);
+		assert.equal(frame.title, 'Preview frame');
+		over(button);
+		row.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
+		button.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
+		assert.equal(row.title, '');
+		mock.timers.tick(120);
+		assert.equal(container.querySelector('[role="tooltip"]'), null);
+		mock.timers.tick(180);
+		assert.equal(preview.visible, true);
+		assert.equal(container.querySelector('.ash-hover-compact'), null);
+	} finally {
+		row.remove();
+		frame.remove();
+		mock.timers.reset();
+	}
+});
+
+test('HoverService releases auxiliary window titles and listeners on close', () => {
+	const auxiliary = new JSDOM('<body><button title="Auxiliary">Action</button></body>');
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using menus = new TestContextMenuService();
+		using service = new HoverService(configuration, views, menus, { manageTitles: true });
+		const container = auxiliary.window.document.body;
+		const target = container.querySelector('button')!;
+		const over = () => target.dispatchEvent(new auxiliary.window.MouseEvent('pointerover', { bubbles: true }));
+		{
+			using registration = service.registerWindow(container);
+			over();
+			assert.equal(target.title, '');
+		}
+		assert.equal(target.title, 'Auxiliary');
+		over();
+		assert.equal(target.title, 'Auxiliary');
+	} finally {
+		auxiliary.window.close();
+	}
+});
+
+test('HoverService applies the window tooltip delay only to compact hints without a configured delay', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using configuration = new InMemoryConfigurationService();
+		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using menus = new TestContextMenuService();
+		using service = new HoverService(configuration, views, menus, { defaultTooltipDelay: 120 });
+		const target = requiredElement<HTMLButtonElement>('#first');
+		const enter = () => target.dispatchEvent(new environment.window.MouseEvent('pointerenter'));
+		const leave = () => target.dispatchEvent(new environment.window.MouseEvent('pointerleave'));
+		using hover = service.setupHover({ target, content: undefined });
+		hover.update('Hint');
+		enter();
+		mock.timers.tick(119);
+		assert.equal(hover.visible, false);
+		leave();
+		mock.timers.tick(1);
+		assert.equal(hover.visible, false);
+		enter();
+		mock.timers.tick(120);
+		assert.equal(hover.visible, true);
+		hover.hide();
+
+		hover.update(h(document, 'span', 'Preview'));
+		enter();
+		const standard = configuration.getValue<number>(HoverConfiguration.delay);
+		mock.timers.tick(standard - 1);
+		assert.equal(hover.visible, false);
+		mock.timers.tick(1);
+		assert.equal(hover.visible, true);
+		hover.hide();
+
+		await configuration.updateValue(HoverConfiguration.delay, 350);
+		hover.update('Hint');
+		enter();
+		mock.timers.tick(349);
+		assert.equal(hover.visible, false);
+		mock.timers.tick(1);
+		assert.equal(hover.visible, true);
+	} finally {
+		mock.timers.reset();
+	}
+});
 
 test('HoverService uses an explicit initial delay and skips it between grouped targets', () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
@@ -594,6 +801,7 @@ suite('HoverService browser interaction', () => {
 		const { page } = browser;
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await page.goto('/hover.html');
+		await page.evaluate(() => document.body.style.setProperty('--ash-fontSize-label1', '14px'));
 		await page.getByRole('button', { name: 'Details', exact: true }).hover();
 		const parent = page.getByRole('tooltip').filter({ has: page.getByRole('button', { name: 'Copy', exact: true }) });
 		await expect(parent).toBeVisible();
@@ -601,7 +809,8 @@ suite('HoverService browser interaction', () => {
 		await copy.hover();
 		const child = page.getByRole('tooltip', { name: 'Copy details', exact: true });
 		await expect(child).toBeVisible();
-		await expect(parent).toBeVisible();
+		await expect(child).toHaveCSS('font-size', '12px');
+		await expect(parent).toHaveCSS('font-size', '14px');
 		const [parentBounds, childBounds] = await Promise.all([parent.boundingBox(), child.boundingBox()]);
 		assert.ok(parentBounds && childBounds);
 		assert.ok(childBounds.y + childBounds.height <= parentBounds.y + parentBounds.height);

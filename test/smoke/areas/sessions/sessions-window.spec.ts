@@ -3167,11 +3167,12 @@ test(
 				.hover();
 			const tooltip = page.getByRole('tooltip');
 			const hover = page.locator('.ash-context-view-hover');
-			await expect(tooltip).toHaveText('Chat');
+			await expect(tooltip.getByText(/^New (Chat|Session)$/u)).toBeVisible();
+			await expect(tooltip.locator('kbd').last()).toHaveText('N');
 			await expect(tooltip).toHaveCSS('background-color', 'rgb(0, 0, 0)');
 			await expect(tooltip).toHaveCSS('color', 'rgb(255, 255, 255)');
 			await expect(hover).toHaveCSS('background-color', 'rgb(0, 0, 0)');
-			await expect(hover).toHaveCSS('border-radius', '12px');
+			await expect(hover).toHaveCSS('border-radius', '6px');
 			await expect
 				.poll(() => hover.evaluate(element => getComputedStyle(element, '::before').content))
 				.toBe('none');
@@ -3260,8 +3261,8 @@ test('Sessions titlebar sidebar toggle stays transparent at rest and responds to
 		await toggle.hover();
 		await expect(toggle).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		const hoverBackground = await toggle.evaluate(button => getComputedStyle(button).backgroundColor);
-		await expect(page.getByRole('tooltip')).toHaveText('Hide sidebar');
-		await expect(page.locator('.ash-context-view-hover')).toHaveCSS('border-radius', '12px');
+		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/^Hide sidebar (Command|Control)\+B$/u);
+		await expect(page.locator('.ash-context-view-hover')).toHaveCSS('border-radius', '6px');
 		await expect
 			.poll(() =>
 				page
@@ -3498,7 +3499,12 @@ focusTest('Sessions Activity Bar tooltips stay anchored after resize', async ({
 		}
 		const tooltip = page.getByRole('tooltip');
 		await expect(tooltip).toBeVisible();
-		await expect(tooltip).toHaveText(label);
+		if (trigger === newSession) {
+			await expect(tooltip.getByText(label, { exact: true })).toBeVisible();
+			await expect(tooltip.locator('kbd').last()).toHaveText('N');
+		} else {
+			await expect(tooltip).toHaveText(label);
+		}
 		const [anchor, hover] = await Promise.all([
 			trigger.boundingBox(),
 			page.locator('.ash-context-view-hover', { has: tooltip }).boundingBox(),
@@ -3510,7 +3516,7 @@ focusTest('Sessions Activity Bar tooltips stay anchored after resize', async ({
 		if (direction === 'below') expect(hover!.y).toBeGreaterThanOrEqual(anchor!.y + anchor!.height);
 		if (direction === 'above') expect(hover!.y + hover!.height).toBeLessThanOrEqual(anchor!.y);
 		await expect(trigger).toHaveAttribute('aria-describedby', (await tooltip.getAttribute('id')) ?? '');
-		await expect(page.locator('.ash-context-view-hover')).toHaveCSS('border-radius', '12px');
+		await expect(page.locator('.ash-context-view-hover')).toHaveCSS('border-radius', '6px');
 		await page.keyboard.press('Escape');
 		await expect(tooltip).toHaveCount(0);
 		await expect(trigger).not.toHaveAttribute('aria-describedby');

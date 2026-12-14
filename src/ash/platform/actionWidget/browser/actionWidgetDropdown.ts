@@ -292,6 +292,10 @@ export class ActionWidgetDropdown extends Disposable {
 		if (this.button.icon !== icon) { this.button.icon = icon; }
 	}
 
+	public setTitle(title: string): void {
+		this.button.setTitle(title);
+	}
+
 	public setLabel(label: string, options?: { readonly keepOpen?: boolean; }): void {
 		if (this.button.label === label) { return; }
 		if (!options?.keepOpen) this.hide();

@@ -284,6 +284,7 @@ export class FilesRenderer extends Disposable {
 		const labelText = label.element.querySelector<HTMLElement>('.ash-icon-label-text');
 		resources.add(this.hoverService.setupHover({
 			target: label.element,
+			appearance: { compact: true },
 			content: () => labelText && labelText.scrollWidth > labelText.clientWidth ? names?.join('/') ?? item.name : undefined,
 			groupId: 'explorer.items',
 		}));

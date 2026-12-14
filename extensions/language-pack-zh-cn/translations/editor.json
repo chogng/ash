@@ -57,6 +57,7 @@
     "size.fontSize.label1": "分区标题和选项卡标签字号。",
     "size.fontSize.label2": "元数据标签字号。",
     "size.fontSize.label3": "徽章标签字号。",
+    "size.fontSize.tooltip": "紧凑工具提示的字号。",
     "size.fontWeight.regular": "非强调文本的常规字重。",
     "size.fontWeight.medium": "目录页主标题使用的中等字重。",
     "size.fontWeight.semiBold": "可搭配任意字号，用于选项卡、标题和强调文本的加粗字重。",

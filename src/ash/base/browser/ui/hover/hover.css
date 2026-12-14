@@ -17,6 +17,10 @@
 	user-select: text;
 }
 
+.ash-hover.ash-hover-compact {
+	font-size: var(--ash-fontSize-tooltip);
+}
+
 .ash-hover code,
 .ash-hover kbd:not(:where(.ash-keybinding-label kbd)) {
 	padding: 2px 4px;

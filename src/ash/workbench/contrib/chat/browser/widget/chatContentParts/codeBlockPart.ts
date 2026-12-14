@@ -125,7 +125,7 @@ export class CodeBlockPart extends Disposable {
 			header.append(this.language);
 			this._register(getHoverDelegate().setupDelayedHover(this.language, () => ({
 				content: this.language.textContent ?? '',
-			})));
+			}), { appearance: { compact: true } }));
 			const toolbar = this._register(new WorkbenchToolBar(header, contextMenus, {
 				ariaLabel: toolbarLabel,
 				tabNavigation: 'each-action',
