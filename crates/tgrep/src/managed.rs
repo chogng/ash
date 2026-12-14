@@ -71,6 +71,13 @@ impl std::fmt::Display for ManagementError {
     }
 }
 impl ManagementError {
+    pub(super) fn is_catalog_contention(&self) -> bool {
+        self.category == Category::Busy
+            && self.reason_code == "catalog-io"
+            && self.retryable
+            && self.committed_state == Commitment::NotCommitted
+    }
+
     pub(super) fn is_preparation_contention(&self) -> bool {
         self.category == Category::Busy
             && self.retryable

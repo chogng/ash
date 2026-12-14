@@ -54,7 +54,7 @@ ignore::WalkBuilder worker
 
 Nucleo matcher worker
   ├─ QueryChanged → incremental pattern reparse
-  ├─ injected path notification → tick
+  ├─ coalesced notification → tick
   └─ PathSearchSnapshot → caller-owned receiver
 ```
 
@@ -65,7 +65,10 @@ shutdown 并唤醒 matcher；walker 在遍历 callback 中观察 shutdown。交�
 `PathSearchSnapshot` 携带单调递增的 `query_revision`、query、按 score 降序且按 path 升序打破
 平局的前 N 项、匹配字符索引、扫描文件数以及 scan/search completion 状态。调用方必须同时检查
 revision 和 query，避免输入从 A 变成 B 再回到 A 时接受第一次 A 的过期结果。
-增量 matcher 的全部匹配先按公共前 N 项选择规则筛选，再计算高亮；同分结果不依赖扫描顺序。
+扫描期间合并路径通知，发现文件后以 10 毫秒为间隔更新预览。输入变化、扫描结束和关闭直接唤醒
+matcher，空闲时阻塞等待。可无损读取的 ASCII 路径只保存在匹配列中，其他路径保留 UTF-8 原文，
+避免丢失组合字符。Nucleo 只负责增量匹配，跳过全量分数排序。增量查询、磁盘查询和 tgrep
+共用前 N 项选择和高亮逻辑，同分结果不依赖扫描顺序。
 `PathSearchOptions::with_directories()` 为增量搜索启用子目录候选。匹配分别进入 `matches` 和
 `directory_matches`，两类各自应用结果上限。`scanned_file_count` 只统计文件。
 

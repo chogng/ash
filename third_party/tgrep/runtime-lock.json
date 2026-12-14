@@ -1,16 +1,16 @@
 {
   "schemaVersion": 2,
   "runtime": "tgrep",
-  "version": "1.2.8-ash.1a846b3.1",
+  "version": "1.3.0-ash.2cae6ca.1",
   "source": {
     "repository": "https://github.com/microsoft/tgrep",
-    "commit": "1a846b3abc9bf3a196a426b23e547a91e803aecb",
+    "commit": "2cae6ca05658fe7861332f04699097fe9984acfa",
     "file": "source.tar.gz",
-    "sha256": "60034d7ebdeec57b28ae889913ca0a1e46c00545b61eebe347afd1f4558efc22"
+    "sha256": "3c75a825261d1c98296cfdfa78f66234e3d6675012f8107cd4a7d613f18ae326"
   },
   "patch": {
     "file": "ash-runtime.patch",
-    "sha256": "3232e87032f81cdf9b74737aeda497770bf35f61707b70278d4e6048fb875165"
+    "sha256": "26ba800f19fa50852b750757345c0448d3fbc0f755f24f1221f78ea43384416e"
   },
   "targets": [
     "aarch64-apple-darwin",
@@ -24,7 +24,7 @@
   ],
   "ranking": {
     "file": "../../crates/file-search/src/ranking.rs",
-    "sha256": "1479aba3a642d467efa4124cf2d6d2670644e830cac327fc3dec530672985e67"
+    "sha256": "dd4e4da864547442312012ca7d4adfd42c97c65cae25201e880fb0777dd4d63f"
   },
   "discovery": {
     "file": "../../crates/file-search/src/discovery.rs",

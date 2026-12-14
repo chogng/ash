@@ -469,7 +469,8 @@ impl Server {
         let mut socket = TcpStream::connect_timeout(&self.address, Duration::from_secs(1))?;
         socket.set_read_timeout(Some(POLL))?;
         socket.set_write_timeout(Some(Duration::from_secs(1)))?;
-        let mut envelope = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        let mut envelope = json!({"jsonrpc":"2.0","id":1,"method":method});
+        envelope["params"] = params;
         if !self.is_managed() && matches!(method, "files/fuzzy" | "files/refresh" | "files/page") {
             envelope["cancellable"] = json!(true);
         }
@@ -546,7 +547,7 @@ impl Server {
         if response["id"] != 1 {
             return Err(failed("invalid tgrep response identity"));
         }
-        let result = response
+        let mut result = response
             .as_object_mut()
             .and_then(|v| v.remove("result"))
             .ok_or_else(|| failed("missing tgrep result"))?;
@@ -566,8 +567,8 @@ impl Server {
                 return Err(failed("stale or incompatible managed service"));
             }
             return result
-                .get("data")
-                .cloned()
+                .as_object_mut()
+                .and_then(|object| object.remove("data"))
                 .ok_or_else(|| failed("missing managed response data"));
         }
         Ok(result)
@@ -580,6 +581,30 @@ pub(super) struct Owner {
 }
 impl Owner {
     pub(super) fn start(
+        executable: &Executable,
+        claim: &Path,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Self, Error> {
+        // Recovery can briefly hold the catalog writer during startup. Retry only a
+        // rejected, uncommitted claim, keeping the original owner and deadline.
+        let mut delay = POLL;
+        loop {
+            check(cancellation, deadline)?;
+            match Self::acquire(executable, claim, cancellation, deadline) {
+                Err(Error::Management(error)) if error.is_catalog_contention() => {
+                    if Instant::now() + delay >= deadline {
+                        return Err(Error::Management(error));
+                    }
+                    thread::sleep(delay);
+                    delay = (delay * 2).min(Duration::from_millis(100));
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn acquire(
         executable: &Executable,
         claim: &Path,
         cancellation: &CancellationToken,
@@ -621,6 +646,11 @@ impl Owner {
             return Err(failed("owner acknowledgement exceeds limit"));
         }
         let result: Value = serde_json::from_slice(&line)?;
+        if result["ok"] == false && result.get("holding").is_none() {
+            return Err(Error::Management(
+                super::managed::ManagementError::deserialize(&result["error"])?,
+            ));
+        }
         if result["holding"] != true {
             return Err(failed("owner guard was not acquired"));
         }

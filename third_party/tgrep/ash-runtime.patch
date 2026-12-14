@@ -1,20 +1,5 @@
-diff --git a/.cargo/config.toml b/.cargo/config.toml
-index f7988f3..df71783 100644
---- a/.cargo/config.toml
-+++ b/.cargo/config.toml
-@@ -12,5 +12,9 @@ index = "sparse+https://pkgs.dev.azure.com/devdiv/_packaging/DeepPrompt/Cargo/in
-
- # BinSkim compliance flags (OneBranch BA2007)
- # Required for Windows builds in the ADO sign pipeline.
--[target.'cfg(target_os = "windows")']
-+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))']
- rustflags = ["-Ccontrol-flow-guard", "-Ctarget-feature=+crt-static", "-Clink-args=/DYNAMICBASE /CETCOMPAT"]
-+
-+# ARM64 retains CFG, ASLR and the static CRT; MSVC only supports the CET flag on x64.
-+[target.'cfg(all(target_os = "windows", target_arch = "aarch64"))']
-+rustflags = ["-Ccontrol-flow-guard", "-Ctarget-feature=+crt-static", "-Clink-args=/DYNAMICBASE"]
 diff --git a/Cargo.lock b/Cargo.lock
-index eb7eddc..22abd64 100644
+index 8095d98..5adcd64 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -922,6 +922,15 @@ dependencies = [
@@ -37,8 +22,8 @@ index eb7eddc..22abd64 100644
 
  [[package]]
  name = "tgrep-cli"
--version = "1.2.8"
-+version = "1.2.8-ash.1a846b3.1"
+-version = "1.3.0"
++version = "1.3.0-ash.2cae6ca.1"
  dependencies = [
   "anyhow",
   "assert_cmd",
@@ -54,8 +39,8 @@ index eb7eddc..22abd64 100644
 
  [[package]]
  name = "tgrep-core"
--version = "1.2.8"
-+version = "1.2.8-ash.1a846b3.1"
+-version = "1.3.0"
++version = "1.3.0-ash.2cae6ca.1"
  dependencies = [
   "anyhow",
   "blake3",
@@ -73,15 +58,15 @@ index eb7eddc..22abd64 100644
  name = "unicode-xid"
  version = "0.2.6"
 diff --git a/Cargo.toml b/Cargo.toml
-index 23d1f46..6f3184d 100644
+index 85b09ea..17eed7e 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -4,7 +4,7 @@ exclude = ["vendor/ignore"]
  resolver = "2"
 
  [workspace.package]
--version = "1.2.8"
-+version = "1.2.8-ash.1a846b3.1"
+-version = "1.3.0"
++version = "1.3.0-ash.2cae6ca.1"
  edition = "2024"
  rust-version = "1.88"
  license = "MIT"
@@ -100,10 +85,10 @@ index 8a81e09..c317c0b 100644
 
 diff --git a/tgrep-cli/src/ash.rs b/tgrep-cli/src/ash.rs
 new file mode 100644
-index 0000000..f33e847
+index 0000000..34b054a
 --- /dev/null
 +++ b/tgrep-cli/src/ash.rs
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,99 @@
 +//! Ash packaging additions; indexing and worktree lifecycle remain upstream-owned.
 +use anyhow::{Context, Result, ensure};
 +use serde_json::json;
@@ -194,6 +179,14 @@ index 0000000..f33e847
 +
 +pub fn parent_watched() -> bool {
 +    PARENT_WATCHED.load(std::sync::atomic::Ordering::Acquire)
++}
++
++pub fn snapshot_invalidated(error: &anyhow::Error) -> bool {
++    use tgrep_core::worktrees::WorktreeError;
++    matches!(
++        error.downcast_ref::<WorktreeError>(),
++        Some(WorktreeError::NotReady | WorktreeError::ChangedDuringReconcile)
++    )
 +}
 diff --git a/tgrep-cli/src/ash_files.rs b/tgrep-cli/src/ash_files.rs
 new file mode 100644
@@ -787,7 +780,7 @@ index 0000000..c18df6a
 +    action(&cancellation)
 +}
 diff --git a/tgrep-cli/src/main.rs b/tgrep-cli/src/main.rs
-index c18593b..1f10e16 100644
+index 8cc0db1..232012a 100644
 --- a/tgrep-cli/src/main.rs
 +++ b/tgrep-cli/src/main.rs
 @@ -1,5 +1,10 @@
@@ -801,7 +794,7 @@ index c18593b..1f10e16 100644
  /// tgrep — trigram-indexed grep with client/server architecture.
  ///
  /// Usage:
-@@ -658,6 +663,14 @@ impl From<IndexStrategyArg> for builder::IndexStrategy {
+@@ -672,6 +677,14 @@ impl From<IndexStrategyArg> for builder::IndexStrategy {
 
  #[derive(Subcommand)]
  enum Command {
@@ -816,7 +809,7 @@ index c18593b..1f10e16 100644
      /// Build or rebuild the trigram index.
      Index {
          /// Root directory to index.
-@@ -708,6 +721,10 @@ enum Command {
+@@ -722,6 +735,10 @@ enum Command {
          #[arg(long, value_name = "FILE", requires_all = ["shared", "shared_storage"], conflicts_with_all = ["shared_max_views", "shared_max_leases", "max_memory_mb", "max_cpu_percent"])]
          shared_policy: Option<PathBuf>,
 
@@ -827,7 +820,7 @@ index c18593b..1f10e16 100644
          /// Maximum shared views; native watches and hint slots are divided by this.
          #[arg(long, requires = "shared", default_value_t = 32, value_parser = clap::value_parser!(u32).range(1..=1024))]
          shared_max_views: u32,
-@@ -1411,6 +1428,8 @@ fn run_cli() {
+@@ -1442,6 +1459,8 @@ fn run_cli() {
      }
 
      let result = match cli.command {
@@ -836,7 +829,7 @@ index c18593b..1f10e16 100644
          Some(Command::Index {
              path,
              exclude,
-@@ -1436,6 +1455,7 @@ fn run_cli() {
+@@ -1467,6 +1486,7 @@ fn run_cli() {
              path,
              shared_storage,
              shared_policy,
@@ -844,7 +837,7 @@ index c18593b..1f10e16 100644
              shared_max_views,
              shared_max_leases,
              no_watch,
-@@ -1448,6 +1468,9 @@ fn run_cli() {
+@@ -1479,6 +1499,9 @@ fn run_cli() {
              auto_save_mutations,
              watcher_queue_cap,
          }) => {
@@ -855,7 +848,7 @@ index c18593b..1f10e16 100644
                  .map(|mb| mb.saturating_mul(1024 * 1024))
                  .unwrap_or_else(mem::default_memory_cap_bytes);
 diff --git a/tgrep-cli/src/serve.rs b/tgrep-cli/src/serve.rs
-index 3d237d9..2968eb3 100644
+index 725544c..bda4cfd 100644
 --- a/tgrep-cli/src/serve.rs
 +++ b/tgrep-cli/src/serve.rs
 @@ -549,6 +549,7 @@ impl RecentReindexCache {
@@ -866,7 +859,15 @@ index 3d237d9..2968eb3 100644
      index: RwLock<HybridIndex>,
      /// Read under the index lock so visibility and content change together at
      /// publication. Native events update it using metadata they already read.
-@@ -1001,6 +1002,16 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -833,6 +834,7 @@ impl ServerState {
+ /// Production builds construct every field from the request so a new one can
+ /// never be silently left at its zero value.
+ #[cfg_attr(test, derive(Default))]
++#[derive(Clone)]
+ struct SearchOpts {
+     files_only: bool,
+     invert_match: bool,
+@@ -1004,6 +1006,16 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      );
 
      let state = Arc::new(ServerState {
@@ -883,7 +884,7 @@ index 3d237d9..2968eb3 100644
          index: RwLock::new(hybrid),
          visibility: RwLock::new(discovery.visibility),
          hidden_complete: std::sync::atomic::AtomicBool::new(discovery.hidden_complete),
-@@ -1141,6 +1152,19 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1144,6 +1156,19 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
          start_file_watcher(watcher_state, &watcher_root, watcher_queue_cap);
      }
 
@@ -903,7 +904,7 @@ index 3d237d9..2968eb3 100644
      // Start auto-save thread
      let save_state = Arc::clone(&state);
      thread::spawn(move || auto_save_loop(save_state));
-@@ -1697,7 +1721,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1700,7 +1725,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
          let line = match read_bounded_line(&mut reader) {
              Ok(Some(line)) => line,
              Ok(None) => break,
@@ -911,7 +912,7 @@ index 3d237d9..2968eb3 100644
              Err(error) if is_timeout(&error) => break,
              Err(error) => return Err(error),
          };
-@@ -1710,7 +1733,15 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1713,7 +1737,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
              part_lost.set(!sent);
              sent
          };
@@ -923,12 +924,17 @@ index 3d237d9..2968eb3 100644
 +            envelope["cancellable"] == true,
 +        );
 +        let response = crate::ash_request::run(&writer, enabled, |cancellation| {
-+            Ok(process_request_streaming(&line, state, &send_part, cancellation))
++            Ok(process_request_streaming(
++                &line,
++                state,
++                &send_part,
++                cancellation,
++            ))
 +        })?;
          if part_lost.get() {
              // Nobody is left to read the rest of the reply.
              break;
-@@ -1750,7 +1781,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
+@@ -1753,7 +1790,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
 
  #[cfg(test)]
  fn process_request(request: &str, state: &Arc<ServerState>) -> String {
@@ -942,7 +948,7 @@ index 3d237d9..2968eb3 100644
  }
 
  /// Serve one request. `send_part` sends an early part of a reply that the
-@@ -1761,6 +1797,7 @@ fn process_request_streaming(
+@@ -1764,6 +1806,7 @@ fn process_request_streaming(
      request: &str,
      state: &Arc<ServerState>,
      send_part: &dyn Fn(&str) -> bool,
@@ -950,7 +956,7 @@ index 3d237d9..2968eb3 100644
  ) -> String {
      let req: serde_json::Value = match serde_json::from_str(request) {
          Ok(v) => v,
-@@ -1779,12 +1816,65 @@ fn process_request_streaming(
+@@ -1782,12 +1825,59 @@ fn process_request_streaming(
      match method {
          "search" => handle_search_streaming(id, &params, state, send_part),
          "files" => handle_files(id, &params, state),
@@ -982,13 +988,7 @@ index 3d237d9..2968eb3 100644
 +    match result {
 +        Ok(value) => json_rpc_result(id, value),
 +        Err(error) => {
-+            let code = if matches!(
-+                error.downcast_ref::<tgrep_core::worktrees::WorktreeError>(),
-+                Some(
-+                    tgrep_core::worktrees::WorktreeError::NotReady
-+                        | tgrep_core::worktrees::WorktreeError::ChangedDuringReconcile
-+                )
-+            ) {
++            let code = if crate::ash::snapshot_invalidated(&error) {
 +                -32002
 +            } else {
 +                -32001
@@ -1016,36 +1016,49 @@ index 3d237d9..2968eb3 100644
  fn handle_files(
      id: Option<serde_json::Value>,
      params: &serde_json::Value,
-@@ -2195,6 +2285,21 @@ const SEARCH_CHUNK_FILES: usize = 2048;
- /// up to [`SEARCH_CHUNK_FILES`].
- const STREAM_FIRST_CHUNK_FILES: usize = 64;
-
-+// Ash's limit is global and distinct from ripgrep's per-file max_count.
-+// A bounded request uses ordered matching so later files never consume its row budget.
-+pub(super) fn global_result_limit(params: &serde_json::Value) -> Result<Option<usize>, String> {
-+    params
-+        .get("max_results")
-+        .map(|value| {
+@@ -1888,6 +1978,8 @@ struct SearchRequest {
+     scope: SearchScope,
+     /// Stop after the file in which this many matching lines have been found.
+     max_results: Option<u64>,
++    // Ash needs an exact path-ordered row cap. Native max_results stops after a whole file.
++    ash_max_results: Option<usize>,
+     /// Send the rows of each chunk of candidates as soon as it is searched,
+     /// as `partial` replies ahead of the final one.
+     stream: bool,
+@@ -2145,6 +2237,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+                 .ok_or_else(|| "max_results must be a non-negative integer".to_string())?,
+         ),
+     };
++    let ash_max_results = match params.get("ash_max_results") {
++        None => None,
++        Some(value) if max_results.is_none() => Some(
 +            value
 +                .as_u64()
 +                .filter(|n| (1..=5001).contains(n))
-+                .map(|n| n as usize)
-+                .ok_or_else(|| "max_results must be between 1 and 5001".into())
-+        })
-+        .transpose()
-+}
-+
- #[cfg(test)]
- fn handle_search(
-     id: Option<serde_json::Value>,
-@@ -2238,13 +2343,17 @@ fn search_with_budget(
++                .ok_or("ash_max_results must be between 1 and 5001")? as usize,
++        ),
++        Some(_) => return Err("conflicting result limits".into()),
++    };
++    let max_count = match ash_max_results {
++        Some(limit) => Some(max_count.unwrap_or(limit).min(limit)),
++        None => max_count,
++    };
+     let stream = match params.get("stream") {
+         None | Some(serde_json::Value::Null) => false,
+         Some(value) => value
+@@ -2163,6 +2269,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+         encoding,
+         scope: SearchScope::parse(params)?,
+         max_results,
++        ash_max_results,
+         stream,
+         opts: SearchOpts {
+             files_only,
+@@ -2264,13 +2371,14 @@ fn search_with_budget(
          Err(e) => return json_rpc_error(id, -32602, &e),
      };
 
-+    let limit = match global_result_limit(params) {
-+        Ok(limit) => limit,
-+        Err(error) => return json_rpc_error(id, -32602, &error),
-+    };
++    let limit = req.ash_max_results;
      let matcher = req.matcher;
      let plan = req.plan;
      let glob_filter = req.glob_filter;
@@ -1057,16 +1070,53 @@ index 3d237d9..2968eb3 100644
      let pattern = req.pattern;
      let case_insensitive = req.case_insensitive;
      let scope = req.scope;
-@@ -2260,7 +2369,7 @@ fn search_with_budget(
+@@ -2285,13 +2393,14 @@ fn search_with_budget(
+         (query, _) => query,
+     };
 
-     // Collect candidates and their paths/full_paths while holding the index lock briefly
+-    // Collect candidates and their paths/full_paths while holding the index lock briefly
++    // Collect relative candidate paths while holding the index lock briefly
      let t_index = Instant::now();
 -    let (candidate_info, raw_candidate_count, filtered_candidate_count, total_files) = {
 +    let (mut candidate_info, raw_candidate_count, filtered_candidate_count, total_files) = {
          let index = state.index.read().unwrap();
          // Check the same generation whose candidates and visibility we read.
          if state.indexing.load(Ordering::SeqCst) || !state.hidden_complete.load(Ordering::SeqCst) {
-@@ -2354,19 +2463,20 @@ fn search_with_budget(
+-            return json_rpc_error(id, -32001, "hidden-inclusive index coverage is not ready");
++            let code = if limit.is_some() { -32002 } else { -32001 };
++            return json_rpc_error(id, code, "hidden-inclusive index coverage is not ready");
+         }
+         let visibility = state.visibility.read().unwrap();
+
+@@ -2311,7 +2420,7 @@ fn search_with_budget(
+         let mut first_glob_rejected: Option<String> = None;
+         let mut filtered_count: usize = 0;
+
+-        let filtered: Vec<(String, PathBuf)> = candidates
++        let filtered: Vec<String> = candidates
+             .iter()
+             .filter_map(|&fid| {
+                 let rel_path = match index.resolve_path(fid, &reader_snapshot) {
+@@ -2347,8 +2456,8 @@ fn search_with_budget(
+                 // Match local-index stats: count after path filters, before
+                 // size checks or reads can discard candidates.
+                 filtered_count += 1;
+-                let full_path = state.root.join(&rel_path);
+                 if let Some(limit) = query_size_limit {
++                    let full_path = state.root.join(&rel_path);
+                     match open_within_root(state, &full_path).and_then(|file| file.metadata()) {
+                         Ok(metadata) if metadata.len() <= limit => {}
+                         Ok(_) => return None,
+@@ -2358,7 +2467,7 @@ fn search_with_budget(
+                         }
+                     }
+                 }
+-                Some((rel_path, full_path))
++                Some(rel_path)
+             })
+             .collect();
+
+@@ -2381,19 +2490,20 @@ fn search_with_budget(
      // Resolve file contents from cache (LRU) or disk.
      // Two-phase approach: read-lock for cache hits, then disk I/O outside the
      // lock, then a single write-lock to promote hits and insert misses.
@@ -1090,30 +1140,101 @@ index 3d237d9..2968eb3 100644
                  && file.metadata()?.len() > limit
              {
                  return Ok(None);
-@@ -2460,7 +2570,7 @@ fn search_with_budget(
+@@ -2468,31 +2578,31 @@ fn search_with_budget(
+             .filter_map(|(rel_path, file)| Some((rel_path, file?)))
+             .collect()
+     };
+-    let resolve_chunk = |chunk: &[(String, PathBuf)]| -> Vec<(String, Arc<DecodedFile>)> {
++    let resolve_chunk = |chunk: &[String]| -> Vec<(String, Arc<DecodedFile>)> {
+         if encoding.may_differ_from_index() {
+             // The cache holds text decoded with the default (BOM-sniffing)
+             // rules and is shared by every client. A request that asked for a
+             // different `--encoding` must neither read those entries nor write
+             // its own, or one client's `-E sjis` would silently change what
+             // the next client sees.
+-            let paths = chunk.iter().map(|(rel_path, _)| rel_path.clone()).collect();
+-            return read_from_disk(paths, encoding);
++            return read_from_disk(chunk.to_vec(), encoding);
+         }
+         let cache_generation = state.cache_generation.load(Ordering::SeqCst);
+         // Phase 1: read-lock to find cache hits (peek avoids write-lock need)
+-        let mut hit_keys: Vec<String> = Vec::new();
+-        let mut hits: Vec<(String, Arc<DecodedFile>)> = Vec::with_capacity(chunk.len());
++        let mut hit_keys = Vec::new();
++        let mut hits = Vec::with_capacity(chunk.len());
+         let mut misses: Vec<String> = Vec::new();
+         {
              let cache = state.cache.read().unwrap();
-             for (rel_path, _) in chunk {
-                 if let Some(cached) = cache.peek(rel_path).filter(|cached| {
+-            for (rel_path, _) in chunk {
+-                if let Some(cached) = cache.peek(rel_path).filter(|cached| {
 -                    opts.max_filesize
-+                    max_filesize
-                         .is_none_or(|limit| cached.source_bytes <= limit)
-                 }) {
-                     hit_keys.push(rel_path.clone());
-@@ -2511,6 +2621,13 @@ fn search_with_budget(
-     let mut matches = Vec::new();
-     let mut file_stats = Vec::new();
+-                        .is_none_or(|limit| cached.source_bytes <= limit)
+-                }) {
+-                    hit_keys.push(rel_path.clone());
+-                    hits.push((rel_path.clone(), Arc::clone(cached)));
++            for rel_path in chunk {
++                if let Some(cached) = cache
++                    .peek(rel_path)
++                    .filter(|cached| max_filesize.is_none_or(|limit| cached.source_bytes <= limit))
++                {
++                    hit_keys.push(rel_path.as_str());
++                    hits.push(Some(Arc::clone(cached)));
+                 } else {
++                    hits.push(None);
+                     misses.push(rel_path.clone());
+                 }
+             }
+@@ -2506,21 +2616,14 @@ fn search_with_budget(
+             update_content_cache(state, cache_generation, &hit_keys, &disk_results);
+         }
+
+-        // Combine hits and disk results, preserving candidate order
+-        let mut result_map: std::collections::HashMap<&str, Arc<DecodedFile>> =
+-            std::collections::HashMap::with_capacity(hits.len() + disk_results.len());
+-        for (rel_path, content) in &hits {
+-            result_map.insert(rel_path, Arc::clone(content));
+-        }
+-        for (rel_path, content) in &disk_results {
+-            result_map.insert(rel_path, Arc::clone(content));
+-        }
++        // Disk reads preserve miss order but omit unreadable paths.
++        let mut disk = disk_results.into_iter().peekable();
+         chunk
+             .iter()
+-            .filter_map(|(rel_path, _)| {
+-                result_map
+-                    .remove(rel_path.as_str())
+-                    .map(|c| (rel_path.clone(), c))
++            .zip(hits)
++            .filter_map(|(path, hit)| match hit {
++                Some(file) => Some((path.clone(), file)),
++                None => disk.next_if(|(read, _)| read == path),
+             })
+             .collect()
+     };
+@@ -2540,11 +2643,20 @@ fn search_with_budget(
      let mut search_stats = Vec::new();
+     let mut matched_lines = 0u64;
+     let mut truncated = false;
 +    let mut ordered_budget = JsonBudget {
 +        remaining: reply_budget,
 +    };
 +    let per_file_limit = opts.max_count;
 +    if limit.is_some() {
-+        candidate_info.sort_unstable_by(|left, right| left.0.cmp(&right.0));
++        candidate_info.sort_unstable();
 +    }
      let mut sent_rows = 0usize;
      let mut searched = 0usize;
      // Whether a chunk has been searched whose rows are not yet with the client.
-@@ -2550,6 +2667,7 @@ fn search_with_budget(
+     let mut part_ready = false;
+-    let mut chunk_files = if stream {
++    let mut chunk_files = if let Some(limit) = limit {
++        limit.min(STREAM_FIRST_CHUNK_FILES)
++    } else if stream {
+         STREAM_FIRST_CHUNK_FILES
+     } else {
+         SEARCH_CHUNK_FILES
+@@ -2584,6 +2696,7 @@ fn search_with_budget(
                  return json_rpc_error(id, -32000, "search abandoned: the client stopped reading");
              }
              remaining.store(reply_budget, Ordering::Release);
@@ -1121,7 +1242,7 @@ index 3d237d9..2968eb3 100644
          }
          let (chunk, later) = unsearched.split_at(chunk_files.min(unsearched.len()));
          unsearched = later;
-@@ -2558,39 +2676,63 @@ fn search_with_budget(
+@@ -2592,39 +2705,64 @@ fn search_with_budget(
          let candidate_contents = resolve_chunk(chunk);
          resolve_time += t_resolve.elapsed();
 
@@ -1167,6 +1288,7 @@ index 3d237d9..2968eb3 100644
 +                        &opts,
 +                        Some(&mut ordered_budget),
 +                    )?;
++                    file.rows.retain(|row| row["type"] == "match");
 +                    file.rows.truncate(rows_left);
 +                    rows_left -= file.rows.len();
 +                    results.push(file);
@@ -1215,7 +1337,7 @@ index 3d237d9..2968eb3 100644
          search_time += t_search.elapsed();
          let per_file = match per_file {
              Ok(per_file) => per_file,
-@@ -2604,6 +2746,7 @@ fn search_with_budget(
+@@ -2638,6 +2776,7 @@ fn search_with_budget(
                  unsearched = &candidate_info[searched..];
                  chunk_files = chunk.len() / 2;
                  remaining.store(reply_budget, Ordering::Release);
@@ -1223,17 +1345,46 @@ index 3d237d9..2968eb3 100644
                  continue;
              }
              Err(e) => return json_rpc_error(id, -32603, &format!("{e}")),
-@@ -2613,6 +2756,9 @@ fn search_with_budget(
+@@ -2657,8 +2796,11 @@ fn search_with_budget(
              file_stats.extend(file.stats);
              search_stats.extend(file.search_stats);
          }
+-        if stream {
+-            part_ready = true;
 +        if limit == Some(sent_rows + matches.len()) {
 +            break;
 +        }
-         if stream {
-             part_ready = true;
++        if stream || limit.is_some() {
++            part_ready = stream;
              chunk_files = (chunk_files * 4).min(SEARCH_CHUNK_FILES);
-@@ -3048,12 +3194,15 @@ fn collect_match_rows_bounded(
+         }
+     }
+@@ -2681,7 +2823,6 @@ fn search_with_budget(
+     );
+
+     let mut result = serde_json::json!({
+-        "matches": matches,
+         // The number of rows in `matches`, which is not a ripgrep-style match
+         // count: it spans the whole indexed tree (the client applies any
+         // subdirectory argument to the reply) and includes context rows.
+@@ -2697,6 +2838,7 @@ fn search_with_budget(
+         "match_context": true,
+         "report_replacements": true,
+     });
++    result["matches"] = serde_json::Value::Array(matches);
+     if truncated {
+         // `max_results` ended the search before every candidate was searched.
+         result["truncated"] = serde_json::json!(true);
+@@ -2722,7 +2864,7 @@ fn search_with_budget(
+ fn update_content_cache(
+     state: &ServerState,
+     expected_generation: u64,
+-    hit_keys: &[String],
++    hit_keys: &[&str],
+     disk_results: &[(String, Arc<DecodedFile>)],
+ ) {
+     let mut cache = state.cache.write().unwrap();
+@@ -3106,12 +3248,15 @@ fn collect_match_rows_bounded(
  }
 
  fn handle_status(id: Option<serde_json::Value>, state: &ServerState) -> String {
@@ -1249,7 +1400,7 @@ index 3d237d9..2968eb3 100644
          "num_files": index.num_files(),
          "num_trigrams": index.num_trigrams(),
          "cache_size": cache.len(),
-@@ -3621,6 +3770,17 @@ fn start_file_watcher_using(
+@@ -3684,6 +3829,17 @@ fn start_file_watcher_using(
                          .paths
                          .retain(|path| !path.starts_with(&callback_state.index_dir));
                      if !event.paths.is_empty() || event.need_rescan() {
@@ -1267,7 +1418,7 @@ index 3d237d9..2968eb3 100644
                          enqueue_watcher_event(
                              &tx,
                              &callback_overflow,
-@@ -3636,6 +3796,7 @@ fn start_file_watcher_using(
+@@ -3699,6 +3855,7 @@ fn start_file_watcher_using(
                  // watcher stopped working" from the outside, and silence makes it
                  // impossible to tell apart from a bug in our own filtering.
                  Err(e) => {
@@ -1275,7 +1426,23 @@ index 3d237d9..2968eb3 100644
                      eprintln!("[trace] warning: file watcher error: {e}");
                      if native_capacity_error(&e) {
                          request_polling(&callback_state, watch_failure_reason(&e));
-@@ -10121,6 +10282,13 @@ mod tests {
+@@ -6551,12 +6708,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
+ }
+
+ fn json_rpc_result(id: Option<serde_json::Value>, result: serde_json::Value) -> String {
+-    serde_json::json!({
+-        "jsonrpc": "2.0",
+-        "result": result,
+-        "id": id.unwrap_or(serde_json::Value::Null),
+-    })
+-    .to_string()
++    let mut reply = serde_json::json!({"jsonrpc": "2.0", "id": id});
++    reply["result"] = result;
++    reply.to_string()
+ }
+
+ fn json_rpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> String {
+@@ -10180,6 +10334,13 @@ mod tests {
      fn test_server_state_from_index(root: &Path, index_dir: &Path) -> Arc<ServerState> {
          let hybrid = HybridIndex::open(index_dir, root).expect("open index");
          Arc::new(ServerState {
@@ -1289,10 +1456,41 @@ index 3d237d9..2968eb3 100644
              index: RwLock::new(hybrid),
              visibility: RwLock::new(Default::default()),
              hidden_complete: std::sync::atomic::AtomicBool::new(true),
-@@ -10275,6 +10443,34 @@ mod tests {
+@@ -10334,6 +10495,67 @@ mod tests {
          assert_eq!(row_files(&tight), expected);
      }
 
++    #[test]
++    fn ash_limit_is_exclusive_and_handles_racing_index_updates() {
++        let (_temp, _root, _index_dir, state) = needle_files(2);
++        for limit in [0, 5002] {
++            assert!(
++                parse_search_params(&serde_json::json!({
++                    "pattern": "needle", "ash_max_results": limit
++                }))
++                .is_err()
++            );
++        }
++        assert!(
++            parse_search_params(&serde_json::json!({
++                "pattern": "needle", "ash_max_results": 1, "max_results": 1
++            }))
++            .is_err()
++        );
++        state.indexing.store(true, Ordering::SeqCst);
++        for (key, expected) in [("ash_max_results", -32002), ("max_results", -32001)] {
++            let reply = search_with_budget(
++                None,
++                &serde_json::json!({"pattern": "needle", (key): 1}),
++                &state,
++                &|_| true,
++                2048,
++            );
++            let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
++            assert_eq!(reply["error"]["code"], expected);
++        }
++    }
++
 +    #[test]
 +    fn streamed_search_keeps_the_global_result_limit_after_splitting_chunks() {
 +        const FILES: usize = 300;
@@ -1305,10 +1503,12 @@ index 3d237d9..2968eb3 100644
 +        let replies = std::cell::RefCell::new(Vec::new());
 +        let last = search_with_budget(
 +            None,
-+            &serde_json::json!({"pattern": "needle", "stream": true, "max_results": LIMIT}),
++            &serde_json::json!({"pattern": "needle", "stream": true, "ash_max_results": LIMIT}),
 +            &state,
 +            &|part| {
-+                replies.borrow_mut().push(serde_json::from_str(part).unwrap());
++                replies
++                    .borrow_mut()
++                    .push(serde_json::from_str(part).unwrap());
 +                true
 +            },
 +            2048,
@@ -1325,7 +1525,7 @@ index 3d237d9..2968eb3 100644
      /// ends with an error, after parts with every file ahead of it.
      #[test]
 diff --git a/tgrep-cli/src/serve/shared/managed.rs b/tgrep-cli/src/serve/shared/managed.rs
-index 8e7ad65..c3d4c58 100644
+index b048044..bd57bf8 100644
 --- a/tgrep-cli/src/serve/shared/managed.rs
 +++ b/tgrep-cli/src/serve/shared/managed.rs
 @@ -111,7 +111,8 @@ fn hello(namespace: &Namespace) -> Result<Value> {
@@ -1355,7 +1555,7 @@ index 8e7ad65..c3d4c58 100644
      requests: AtomicU64,
      queries: AtomicU64,
      background_batches: AtomicU64,
-@@ -1318,6 +1322,7 @@ fn sync_monitor(
+@@ -1360,6 +1364,7 @@ fn sync_monitor(
          let storage = storage.to_path_buf();
          #[cfg(feature = "managed-test-hooks")]
          let suppress = Arc::clone(&monitor.suppress_events);
@@ -1363,7 +1563,7 @@ index 8e7ad65..c3d4c58 100644
          let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
              #[cfg(feature = "managed-test-hooks")]
              if suppress.load(Ordering::Acquire) {
-@@ -1326,13 +1331,21 @@ fn sync_monitor(
+@@ -1368,13 +1373,21 @@ fn sync_monitor(
              let Some(slot) = weak.upgrade() else {
                  return;
              };
@@ -1391,7 +1591,7 @@ index 8e7ad65..c3d4c58 100644
              );
              if let Err(error) = result {
                  eprintln!("managed watcher invalidation {}: {error}", slot.id());
-@@ -1451,6 +1464,52 @@ impl State {
+@@ -1493,6 +1506,52 @@ impl State {
          Ok(status)
      }
 
@@ -1444,7 +1644,7 @@ index 8e7ad65..c3d4c58 100644
      fn legacy_registration(&self) -> super::protocol::Registration {
          super::protocol::Registration {
              protocol: 1,
-@@ -1634,7 +1693,7 @@ impl State {
+@@ -1676,7 +1735,7 @@ impl State {
                      namespace: request.namespace.clone(), instance: request.instance.clone(),
                      repository: request.repository.clone(), id: request.id.clone(), method: request.method.clone(),
                      params: json!({"root":input.root,"view":input.view,"expected_version":record.version,"query":input.query}),
@@ -1453,7 +1653,7 @@ index 8e7ad65..c3d4c58 100644
              }
              _ => Err(Error::invalid("unknown legacy management method").into()),
          }
-@@ -1943,7 +2002,7 @@ impl State {
+@@ -1985,7 +2044,7 @@ impl State {
                      .and_then(|pin| pin.incarnation.as_ref());
                  Ok(
                      json!({"root":input.root,"view":view.id,"generation":intent.key,"version":view.version,
@@ -1462,7 +1662,7 @@ index 8e7ad65..c3d4c58 100644
                  )
              }
              "stop-if-idle" => {
-@@ -2004,16 +2063,49 @@ impl State {
+@@ -2046,16 +2105,49 @@ impl State {
                      )
                      .into());
                  }
@@ -1518,7 +1718,7 @@ index 8e7ad65..c3d4c58 100644
                      self.views
                          .drain_released()
                          .map_err(|error| error.committed(managed::CommitState::Committed))?;
-@@ -2039,7 +2131,11 @@ impl State {
+@@ -2081,7 +2173,11 @@ impl State {
          }
      }
 
@@ -1531,7 +1731,7 @@ index 8e7ad65..c3d4c58 100644
          #[derive(Deserialize)]
          #[serde(deny_unknown_fields)]
          struct Query {
-@@ -2058,14 +2154,88 @@ impl State {
+@@ -2100,14 +2196,88 @@ impl State {
              )
              .into());
          }
@@ -1622,7 +1822,34 @@ index 8e7ad65..c3d4c58 100644
                  "root":slot.root(),"view":slot.id(),"generation":pin.key,"version":status.authoritative.version,
                  "ready":status.ready,"serving":status.serving,"epoch":status.input_epoch,"backend":"shared-v2","status":status,
                  "watch_mode":watch["watch_mode"],
-@@ -2637,6 +2807,13 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2527,6 +2697,9 @@ impl State {
+ fn failure(error: anyhow::Error) -> Value {
+     let failure = match error.downcast::<Error>() {
+         Ok(error) => error,
++        Err(error) if crate::ash::snapshot_invalidated(&error) => {
++            Error::new(ErrorCategory::Busy, "query-input-changed", error.to_string())
++        }
+         Err(error) => match error.downcast::<std::io::Error>() {
+             Ok(error) => Error::io(error),
+             Err(error) => match error.downcast::<tgrep_core::Error>() {
+@@ -2547,9 +2720,13 @@ fn respond(mut stream: TcpStream, request: Option<&Request>, state: &State, resu
+             data["repository"] = json!(state.registration.repository);
+             json!({"jsonrpc":"2.0","id":id,"result":data})
+         }
+-        Ok(data) => json!({"jsonrpc":"2.0","id":id,"result":{
+-            "protocol":managed::PROTOCOL_VERSION,"namespace":state.registration.namespace,
+-            "instance":state.registration.instance,"repository":state.registration.repository,"data":data}}),
++        Ok(data) => {
++            let mut reply = json!({"jsonrpc":"2.0","id":id,"result":{
++                "protocol":managed::PROTOCOL_VERSION,"namespace":state.registration.namespace,
++                "instance":state.registration.instance,"repository":state.registration.repository}});
++            reply["result"]["data"] = data;
++            reply
++        }
+         Err(error) => json!({"jsonrpc":"2.0","id":id,"error":failure(error)}),
+     };
+     let result = (|| -> Result<()> {
+@@ -2679,6 +2856,13 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          };
          let sentinel_identity = managed::publish_private_control_file(&sentinel, &sentinel_value)?;
          let monitor = Arc::new(Mutex::new(Monitor {
@@ -1636,7 +1863,7 @@ index 8e7ad65..c3d4c58 100644
              watcher: None,
              watched: HashSet::new(),
              fallback: None,
-@@ -2712,6 +2889,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2754,6 +2938,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
          jobs: JobQueue::new(policy.work.queue_items as usize),
          queued: Mutex::new(HashMap::new()),
          admission: Mutex::new(true),
@@ -1644,7 +1871,7 @@ index 8e7ad65..c3d4c58 100644
          requests: AtomicU64::new(0),
          queries: AtomicU64::new(0),
          background_batches: AtomicU64::new(0),
-@@ -2819,7 +2997,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2861,7 +3046,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                              let result = if request.protocol == 1 {
                                  query_state.legacy(&request)
                              } else {
@@ -1657,7 +1884,7 @@ index 8e7ad65..c3d4c58 100644
                              };
                              respond(stream, Some(&request), &query_state, result);
                          }
-@@ -2912,7 +3094,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -2954,7 +3143,15 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                          }
                      };
                      if request.protocol == 1
@@ -1674,7 +1901,24 @@ index 8e7ad65..c3d4c58 100644
                      {
                          let sender = if request.protocol == 1
                              && matches!(request.method.as_str(), "attach" | "detach" | "refresh")
-@@ -2998,6 +3188,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+@@ -3005,6 +3202,16 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
+             let mut pacer = IdlePacer::default();
+             while !scheduler.stopping.load(Ordering::Acquire) {
+                 thread::sleep(SCHEDULER_TICK);
++                // Check host EOF before idle backoff or starting another collection.
++                // A refused stop still needs the scheduler to drain accepted work.
++                if crate::ash::parent_ended() {
++                    if let Err(error) = scheduler.stop_after_parent() {
++                        eprintln!("managed parent retirement deferred: {error}");
++                    }
++                    if scheduler.stopping.load(Ordering::Acquire) {
++                        break;
++                    }
++                }
+                 let signature = (|| -> Result<(u64, u64, usize, usize)> {
+                     let slots = scheduler.views.slots()?;
+                     let epochs = slots.iter().fold(0_u64, |sum, slot| sum.wrapping_add(slot.input_epoch()));
+@@ -3041,6 +3248,7 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
                      // Each phase fails independently: unproductive or failing
                      // maintenance must never stop view reconciliation.
                      let mut failures = PhaseFailures::default();
@@ -1682,18 +1926,27 @@ index 8e7ad65..c3d4c58 100644
                      if recovery_schedule.due(now, retry) {
                          match scheduler.namespace.recover_pass(recovery.clone()) {
                              Ok(progress) => {
-@@ -3172,6 +3363,11 @@ pub(super) fn run(root: &Path, options: Options<'_>, policy: Policy) -> Result<(
-                 if let Ok(signature) = signature {
-                     pacer.completed(tick_started, signature, quiet && tick.is_ok());
-                 }
-+                if crate::ash::parent_ended() {
-+                    if let Err(error) = scheduler.stop_after_parent() {
-+                        eprintln!("managed parent retirement deferred: {error}");
-+                    }
-+                }
-                 let mut diagnostics = scheduler.scheduler_diagnostics.lock().expect("scheduler diagnostics");
-                 if diagnostics.observe(started.elapsed(), tick.err().map(|error| format!("{error:#}"))) {
-                     eprintln!("managed scheduler: {}", diagnostics.last_error_detail.as_deref().expect("observed error"));
+@@ -3309,6 +3517,20 @@ mod watch_tests {
+     use super::*;
+     use std::fs;
+
++    #[test]
++    fn catalog_invalidation_preserves_retry_information() {
++        use tgrep_core::worktrees::WorktreeError;
++        for error in [WorktreeError::ChangedDuringReconcile, WorktreeError::NotReady] {
++            let reply = failure(error.into());
++            assert_eq!(reply["data"]["reason_code"], "query-input-changed");
++            assert_eq!(reply["data"]["category"], "busy");
++            assert_eq!(reply["data"]["retryable"], true);
++            assert_eq!(reply["data"]["committed_state"], "not-committed");
++        }
++        let invalid = failure(anyhow::anyhow!("worktree invalidated during reconciliation"));
++        assert_eq!(invalid["data"]["category"], "invalid-input");
++    }
++
+     fn repository() -> (tempfile::TempDir, PathBuf, PathBuf) {
+         let temp = tempfile::tempdir().unwrap();
+         let root = temp.path().join("repository");
 diff --git a/tgrep-cli/src/serve/shared/mod.rs b/tgrep-cli/src/serve/shared/mod.rs
 index 8bccc7a..a1da9a7 100644
 --- a/tgrep-cli/src/serve/shared/mod.rs
@@ -1730,7 +1983,7 @@ index 3931c4c..c56e0a7 100644
 
  #[derive(Clone, Debug, Deserialize)]
 diff --git a/tgrep-cli/src/serve/shared/server.rs b/tgrep-cli/src/serve/shared/server.rs
-index 4869683..4443127 100644
+index da53cdd..367f110 100644
 --- a/tgrep-cli/src/serve/shared/server.rs
 +++ b/tgrep-cli/src/serve/shared/server.rs
 @@ -3,6 +3,8 @@ use std::fs::{self, File, OpenOptions};
@@ -1984,15 +2237,12 @@ index 4869683..4443127 100644
                                  work.try_send(Work::Rpc((stream, request)))
                                      .err()
                                      .map(|error| {
-@@ -401,8 +500,17 @@ pub fn run(root: &Path, options: Options<'_>) -> Result<()> {
+@@ -401,8 +500,14 @@ pub fn run(root: &Path, options: Options<'_>) -> Result<()> {
  }
 
  fn send_error(stream: &mut TcpStream, id: Value, error: &anyhow::Error) {
 +    // Ash distinguishes an invalidated snapshot from permanent protocol/storage failures.
-+    let code = if matches!(
-+        error.downcast_ref::<WorktreeError>(),
-+        Some(WorktreeError::NotReady | WorktreeError::ChangedDuringReconcile)
-+    ) {
++    let code = if crate::ash::snapshot_invalidated(error) {
 +        -32002
 +    } else {
 +        -32001
@@ -2003,7 +2253,7 @@ index 4869683..4443127 100644
      if let Err(error) = writeln!(stream, "{response}") {
          eprintln!("shared RPC error response failed: {error}");
      }
-@@ -418,9 +526,10 @@ fn respond(
+@@ -418,9 +523,10 @@ fn respond(
      mut stream: TcpStream,
      request: &Request,
      state: &State,
@@ -2016,7 +2266,7 @@ index 4869683..4443127 100644
          result["protocol"] = json!(PROTOCOL);
          result["instance"] = json!(state.registration.instance);
          result["repository"] = json!(state.registration.repository);
-@@ -437,6 +546,10 @@ fn respond(
+@@ -437,6 +543,10 @@ fn respond(
                  eprintln!("shared RPC response failed: {error}");
              }
          }
@@ -2027,7 +2277,7 @@ index 4869683..4443127 100644
          Err(error) => send_error(&mut stream, request.id.clone(), &error),
      }
  }
-@@ -477,6 +590,16 @@ struct AttachParams {
+@@ -477,6 +587,16 @@ struct AttachParams {
      revision: String,
      profile: IndexingProfile,
      lease: String,
@@ -2044,7 +2294,7 @@ index 4869683..4443127 100644
  }
 
  #[derive(Deserialize)]
-@@ -539,17 +662,28 @@ impl State {
+@@ -539,17 +659,28 @@ impl State {
      }
 
      fn entry(&self, root: &Path, id: Option<&str>) -> Result<Arc<Entry>> {
@@ -2083,7 +2333,7 @@ index 4869683..4443127 100644
              "stale shared view identity"
          );
          Ok(entry)
-@@ -579,16 +713,17 @@ impl State {
+@@ -579,16 +710,17 @@ impl State {
      fn invalidate(&self, value: &Value) -> Result<()> {
          let params: LeaseParams = serde_json::from_value(value.clone())?;
          let entry = self.lease(&params)?;
@@ -2104,7 +2354,7 @@ index 4869683..4443127 100644
              }
          }
          Ok(())
-@@ -597,7 +732,7 @@ impl State {
+@@ -597,7 +729,7 @@ impl State {
      fn lifecycle(&self, request: &Request) -> Result<Value> {
          match request.method.as_str() {
              "attach" => self.attach(serde_json::from_value(request.params.clone())?),
@@ -2113,7 +2363,7 @@ index 4869683..4443127 100644
                  let params: LeaseParams = serde_json::from_value(request.params.clone())?;
                  let entry = self.lease(&params)?;
                  let epoch = self.reconcile(&entry)?;
-@@ -606,18 +741,62 @@ impl State {
+@@ -606,18 +738,62 @@ impl State {
                  Ok(value)
              }
              "detach" => {
@@ -2143,8 +2393,7 @@ index 4869683..4443127 100644
 +                            .is_ok_and(|root| root == entry.root()),
 +                    "lease belongs to a different root"
 +                );
-                 let leases = entry.leases.lock().expect("leases");
--                ensure!(leases.contains_key(&params.lease), "lease already released");
++                let leases = entry.leases.lock().expect("leases");
 +                if !leases.contains_key(&params.lease) {
 +                    return Ok(
 +                        json!({"remaining_leases":leases.len(),"view":entry.id,"detached":true}),
@@ -2163,7 +2412,8 @@ index 4869683..4443127 100644
 +                drop(attachment);
 +                let _queries = entry.access.write().expect("worktree query access");
 +                let _attachment = self.attachment.lock().expect("attachment");
-+                let leases = entry.leases.lock().expect("leases");
+                 let leases = entry.leases.lock().expect("leases");
+-                ensure!(leases.contains_key(&params.lease), "lease already released");
 +                if !leases.contains_key(&params.lease) {
 +                    return Ok(
 +                        json!({"remaining_leases":leases.len(),"view":entry.id,"detached":true}),
@@ -2178,7 +2428,7 @@ index 4869683..4443127 100644
                      if let Err(error) = self.remove_view_marker(&entry) {
                          let warning = format!("shared view registration cleanup failed: {error:#}");
                          eprintln!("{warning}");
-@@ -625,7 +804,7 @@ impl State {
+@@ -625,7 +801,7 @@ impl State {
                      }
                      entry.active.store(false, Ordering::SeqCst);
                      entry.monitor.lock().expect("monitor").registry = None;
@@ -2187,7 +2437,7 @@ index 4869683..4443127 100644
                  }
                  entry.leases.lock().expect("leases").remove(&params.lease);
                  Ok(
-@@ -639,7 +818,6 @@ impl State {
+@@ -639,7 +815,6 @@ impl State {
 
      fn remove_view_marker(&self, entry: &Entry) -> Result<()> {
          let marker = entry
@@ -2195,7 +2445,7 @@ index 4869683..4443127 100644
              .repository()
              .git_dir()
              .join(super::protocol::VIEW_MARKER);
-@@ -665,6 +843,7 @@ impl State {
+@@ -665,6 +840,7 @@ impl State {
      }
 
      fn attach(&self, params: AttachParams) -> Result<Value> {
@@ -2203,7 +2453,7 @@ index 4869683..4443127 100644
          ensure!(
              !params.lease.is_empty()
                  && params.lease.len() <= 128
-@@ -690,10 +869,10 @@ impl State {
+@@ -690,10 +866,10 @@ impl State {
                  .cloned();
              if let Some(lease) = lease {
                  ensure!(
@@ -2216,7 +2466,7 @@ index 4869683..4443127 100644
                  self.publish_view(entry)?;
                  return self.attach_result(entry, &params.lease, &lease);
              }
-@@ -706,63 +885,43 @@ impl State {
+@@ -706,63 +882,43 @@ impl State {
              total_leases < self.policy.max_leases,
              "shared lease limit reached"
          );
@@ -2305,7 +2555,7 @@ index 4869683..4443127 100644
                  leases: Mutex::new(HashMap::new()),
                  queued: AtomicBool::new(false),
                  running: AtomicBool::new(false),
-@@ -779,20 +938,20 @@ impl State {
+@@ -779,20 +935,20 @@ impl State {
                      last: None,
                      total_reads: 0,
                      total_extractions: 0,
@@ -2330,7 +2580,7 @@ index 4869683..4443127 100644
          };
          let lease = Lease {
              revision: params.revision,
-@@ -801,9 +960,10 @@ impl State {
+@@ -801,9 +957,10 @@ impl State {
          };
          if let Err(error) = self.publish_view(&entry) {
              if entry.leases.lock().expect("leases").is_empty() {
@@ -2342,7 +2592,7 @@ index 4869683..4443127 100644
              }
              return Err(error);
          }
-@@ -812,19 +972,23 @@ impl State {
+@@ -812,19 +969,23 @@ impl State {
              .lock()
              .expect("leases")
              .insert(params.lease.clone(), lease.clone());
@@ -2369,7 +2619,7 @@ index 4869683..4443127 100644
                  .repository()
                  .git_dir()
                  .join(super::protocol::VIEW_MARKER),
-@@ -840,14 +1004,86 @@ impl State {
+@@ -840,14 +1001,86 @@ impl State {
          Ok(value)
      }
 
@@ -2458,7 +2708,7 @@ index 4869683..4443127 100644
              Ok((stats, epoch))
          })();
          let result = (|| {
-@@ -865,7 +1101,9 @@ impl State {
+@@ -865,7 +1098,9 @@ impl State {
                      Ok(epoch)
                  }
                  Err(error) => {
@@ -2469,7 +2719,7 @@ index 4869683..4443127 100644
                      metrics.error = Some(format!("{error:#}"));
                      metrics.failures = metrics.failures.saturating_add(1);
                      Err(error)
-@@ -877,26 +1115,32 @@ impl State {
+@@ -877,26 +1112,32 @@ impl State {
      }
 
      fn describe(&self, entry: &Entry) -> Result<Value> {
@@ -2513,7 +2763,7 @@ index 4869683..4443127 100644
              "queued":entry.queued.load(Ordering::SeqCst), "last_error":metrics.error,
              "reconcile_running":running,
              "reconcile_attempts":metrics.attempts, "consecutive_failures":metrics.failures,
-@@ -908,32 +1152,104 @@ impl State {
+@@ -908,32 +1149,104 @@ impl State {
              "queries":entry.queries.load(Ordering::SeqCst),
              "total_reads":metrics.total_reads, "total_extractions":metrics.total_extractions,
              "last_reconcile":metrics.last.as_ref().map(reconcile_stats), "generation_build":build_stats(&metrics.build),
@@ -2623,7 +2873,7 @@ index 4869683..4443127 100644
                  if request.method == "status" {
                      ensure!(params.query == json!({}), "status query must be empty");
                      return self.describe(&entry);
-@@ -961,8 +1277,12 @@ impl State {
+@@ -961,8 +1274,12 @@ impl State {
          if monitor.fallback.is_some() {
              return Ok(());
          }
@@ -2637,7 +2887,7 @@ index 4869683..4443127 100644
              &self.registration.storage,
              self.policy.watches_per_view,
          );
-@@ -971,7 +1291,7 @@ impl State {
+@@ -971,7 +1288,7 @@ impl State {
              Err(error) => {
                  monitor.registry = None;
                  monitor.fallback = Some(error.to_string());
@@ -2646,7 +2896,7 @@ index 4869683..4443127 100644
                  eprintln!("shared native watch fallback: {error}");
                  return Ok(());
              }
-@@ -992,7 +1312,7 @@ impl State {
+@@ -992,7 +1309,7 @@ impl State {
                          Ok(_) => {}
                          Err(error) => {
                              failed.store(true, Ordering::SeqCst);
@@ -2655,7 +2905,7 @@ index 4869683..4443127 100644
                                  eprintln!("shared watcher invalidation: {invalidation}");
                              }
                              eprintln!("shared watcher: {error}");
-@@ -1004,7 +1324,7 @@ impl State {
+@@ -1004,7 +1321,7 @@ impl State {
                  Ok(watcher) => {
                      monitor.registry = Some(WatchRegistry {
                          watcher,
@@ -2664,7 +2914,7 @@ index 4869683..4443127 100644
                          watched: HashSet::new(),
                          budget: self.policy.watches_per_view,
                          failure: None,
-@@ -1015,7 +1335,7 @@ impl State {
+@@ -1015,7 +1332,7 @@ impl State {
                  }
                  Err(error) => {
                      monitor.fallback = Some(format!("native registration failed: {error}"));
@@ -2673,7 +2923,7 @@ index 4869683..4443127 100644
                      return Ok(());
                  }
              }
-@@ -1029,7 +1349,7 @@ impl State {
+@@ -1029,7 +1346,7 @@ impl State {
          if let Some(error) = registry.failure.take() {
              monitor.registry = None;
              monitor.fallback = Some(error.clone());
@@ -2682,7 +2932,7 @@ index 4869683..4443127 100644
              eprintln!("shared native watch fallback: {error}");
          }
          Ok(())
-@@ -1068,12 +1388,12 @@ fn watch_directories(root: &Path, storage: &Path, budget: usize) -> Result<HashS
+@@ -1068,12 +1385,12 @@ fn watch_directories(root: &Path, storage: &Path, budget: usize) -> Result<HashS
 
  fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
      if event_requires_full(event) {
@@ -2698,7 +2948,7 @@ index 4869683..4443127 100644
              continue;
          };
          // Our own metadata publication must not create an endless repair loop.
-@@ -1086,9 +1406,9 @@ fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
+@@ -1086,9 +1403,9 @@ fn invalidate_event(entry: &Entry, event: &Event) -> Result<()> {
              continue;
          }
          if relative.as_os_str().is_empty() {
@@ -2710,7 +2960,7 @@ index 4869683..4443127 100644
          }
      }
      Ok(())
-@@ -1103,6 +1423,7 @@ fn event_requires_full(event: &Event) -> bool {
+@@ -1103,6 +1420,7 @@ fn event_requires_full(event: &Event) -> bool {
  fn reconcile_stats(stats: &ReconcileStats) -> Value {
      json!({
          "epoch":stats.epoch, "full":stats.full, "files_discovered":stats.files_discovered,
@@ -2718,25 +2968,16 @@ index 4869683..4443127 100644
          "files_read":stats.files_read, "bytes_read":stats.bytes_read, "files_decoded":stats.files_decoded,
          "files_extracted":stats.files_extracted, "base_reused":stats.base_reused,
          "base_files_copied":stats.base_files_copied, "postings_copied":stats.postings_copied,
-@@ -1132,7 +1453,6 @@ fn validate_query(query: &Value, files: bool) -> Result<()> {
-             "glob" | "iglob" | "types" | "types_not" | "type_add" | "type_clear" => value
-                 .as_array()
-                 .is_some_and(|array| array.iter().all(Value::is_string)),
--            "type_ops" => crate::search::type_ops_from_json(value).is_ok(),
-             "glob_case_insensitive" => value.is_boolean(),
-             _ if files => false,
-             "pattern" | "encoding" | "engine" => value.is_string(),
-@@ -1140,7 +1460,8 @@ fn validate_query(query: &Value, files: bool) -> Result<()> {
+@@ -1140,7 +1458,7 @@ fn validate_query(query: &Value, files: bool) -> Result<()> {
              "extra_patterns" => value
                  .as_array()
                  .is_some_and(|array| array.iter().all(Value::is_string)),
--            "max_count" | "after_context" | "before_context" | "max_filesize"
-+            "type_ops" => crate::search::type_ops_from_json(value).is_ok(),
-+            "max_results" | "max_count" | "after_context" | "before_context" | "max_filesize"
+-            "match_context" => value.is_u64(),
++            "match_context" | "ash_max_results" => value.is_u64(),
+             "max_count" | "after_context" | "before_context" | "max_filesize"
              | "regex_size_limit" | "dfa_size_limit" => value.is_null() || value.is_u64(),
              "case_insensitive"
-             | "fixed_string"
-@@ -1212,12 +1533,11 @@ impl State {
+@@ -1213,12 +1531,11 @@ impl State {
          entry: &Entry,
          read: impl FnOnce(WorktreeSnapshot<'_>) -> T,
      ) -> Result<T> {
@@ -2753,7 +2994,7 @@ index 4869683..4443127 100644
              .with_snapshot(|snapshot| (snapshot.epoch(), read(snapshot)))
              .inspect_err(|error| {
                  if !matches!(error, WorktreeError::NotReady) {
-@@ -1232,16 +1552,15 @@ impl State {
+@@ -1233,16 +1550,15 @@ impl State {
              .last
              .as_ref()
              .map(|stats| stats.epoch);
@@ -2772,9 +3013,9 @@ index 4869683..4443127 100644
 -            "root":entry.view.root(), "view":entry.id, "generation":entry.view.generation().key(),
 +            "root":entry.root(), "view":entry.id, "generation":entry.generation(),
              "ready":true, "hidden_complete":true, "ordered_filters":true,
-             "multiline_replace":true, "report_replacements":true, "backend":"shared-v1",
+             "multiline_replace":true, "report_replacements":true, "match_context":true, "backend":"shared-v1",
              "protocol":PROTOCOL, "instance":self.registration.instance,
-@@ -1287,16 +1606,16 @@ struct LegacyQuery<'a> {
+@@ -1288,16 +1604,16 @@ struct LegacyQuery<'a> {
 
  impl QuerySource for LegacyQuery<'_> {
      fn root(&self) -> &Path {
@@ -2794,30 +3035,164 @@ index 4869683..4443127 100644
          self.entry.metrics.lock().expect("metrics").error = Some(format!("{error:#}"));
          Ok(())
      }
-@@ -1616,6 +1935,7 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1408,6 +1724,7 @@ struct GroupSearch<'a> {
+     remaining: std::sync::atomic::AtomicUsize,
+     deadline: Option<Instant>,
+     stopped: AtomicBool,
++    row_limit: Option<usize>,
+ }
+
+ impl<'a> GroupSearch<'a> {
+@@ -1415,6 +1732,7 @@ impl<'a> GroupSearch<'a> {
+         request: &'a crate::serve::SearchRequest,
+         remaining: usize,
+         deadline: Option<Instant>,
++        row_limit: Option<usize>,
+     ) -> Self {
+         Self {
+             matcher: &request.matcher,
+@@ -1423,6 +1741,7 @@ impl<'a> GroupSearch<'a> {
+             remaining: remaining.into(),
+             deadline,
+             stopped: AtomicBool::new(false),
++            row_limit,
+         }
+     }
+
+@@ -1437,6 +1756,9 @@ impl<'a> GroupSearch<'a> {
+     /// fit or were not searched.
+     fn search(&self, source: &impl QuerySource, siblings: &[String]) -> Result<Searched> {
+         let mut files = Vec::new();
++        // Each group may stop at its own ordered prefix, never at a faster group's count.
++        let mut rows_left = self.row_limit;
++        let mut bounded = rows_left.map(|_| self.opts.clone());
+         if self.halted() {
+             self.stopped.store(true, Ordering::Relaxed);
+             return Ok(files);
+@@ -1467,15 +1789,26 @@ impl<'a> GroupSearch<'a> {
+                 let decoded = crate::serve::DecodedFile::new(bytes, self.encoding);
+                 let cap = self.remaining.load(Ordering::Relaxed);
+                 let mut budget = crate::serve::JsonBudget { remaining: cap };
++                if let (Some(opts), Some(left)) = (&mut bounded, rows_left) {
++                    opts.max_count = Some(self.opts.max_count.unwrap_or(left).min(left));
++                }
+                 match crate::serve::search_file_matches_bounded(
+                     relative,
+                     &decoded,
+                     self.matcher,
+-                    self.opts,
++                    bounded.as_ref().unwrap_or(self.opts),
+                     Some(&mut budget),
+                 ) {
+-                    Ok(found) if self.claim(cap - budget.remaining) => {
++                    Ok(mut found) if self.claim(cap - budget.remaining) => {
++                        if let Some(left) = &mut rows_left {
++                            found.rows.retain(|row| row["type"] == "match");
++                            found.rows.truncate(*left);
++                            *left -= found.rows.len();
++                        }
+                         files.push((found, cap - budget.remaining));
++                        if rows_left == Some(0) {
++                            break;
++                        }
+                     }
+                     Ok(_) => break,
+                     Err(error) if error.is::<crate::serve::ResponseLimit>() => break,
+@@ -1499,11 +1832,12 @@ impl<'a> GroupSearch<'a> {
+                 source.requeue(siblings)?;
+                 let claimed: usize = files.iter().map(|(_, bytes)| bytes).sum();
+                 self.remaining.fetch_add(claimed, Ordering::AcqRel);
+-                files.fill_with(Default::default);
++                files.clear();
++                files.resize_with(siblings.len(), Default::default);
+             }
+             Ok(())
+         })();
+-        if result.is_err() || files.len() < siblings.len() {
++        if result.is_err() || (files.len() < siblings.len() && rows_left != Some(0)) {
+             self.stopped.store(true, Ordering::Relaxed);
+         }
+         result.map(|()| files)
+@@ -1617,6 +1951,7 @@ fn search_snapshot_with<S: QuerySource>(
          (result, epoch)
      } else {
          let request = crate::serve::parse_search_params(query).map_err(anyhow::Error::msg)?;
-+        let limit = crate::serve::global_result_limit(query).map_err(anyhow::Error::msg)?;
++        let limit = request.ash_max_results;
          let (paths, total, epoch) = source.snapshot(|snapshot| {
              (
                  snapshot.candidates(&request.plan, &scope.prefix, scope.hidden),
-@@ -1690,7 +2010,13 @@ fn search_snapshot_with<S: QuerySource>(
+@@ -1649,21 +1984,30 @@ fn search_snapshot_with<S: QuerySource>(
+             reserve_cursor(&mut budget, paths)?;
+         }
+         let size = group_files(paths.len(), threads);
+-        let groups: Vec<_> = tgrep_core::rooted::sibling_batches_sized(paths, size).collect();
++        let mut groups = tgrep_core::rooted::sibling_batches_sized(paths, size);
++        let mut window = Vec::new();
+         let mut rows = Vec::new();
+         let mut stats = Vec::new();
+         let mut search_stats = Vec::new();
+         let mut searched = 0_usize;
+         let mut next = None;
+-        let width = threads.max(1) * 4;
++        let max_width = threads.max(1) * 4;
++        let mut width = if limit.is_some() { 1 } else { max_width };
+         let deadline = paged.then(|| start.checked_add(page_time)).flatten();
+-        'page: for (number, window) in groups.chunks(width).enumerate() {
+-            if paged && number > 0 && start.elapsed() >= page_time {
++        'page: loop {
++            window.clear();
++            window.extend(groups.by_ref().take(width));
++            if window.is_empty() {
++                break;
++            }
++            width = (width * 4).min(max_width);
++            if paged && searched > 0 && start.elapsed() >= page_time {
+                 next = Some(&window[0][0]);
+                 break;
+             }
+-            let search = GroupSearch::new(&request, budget.remaining, deadline);
+-            let results = run(window, &search)
++            let remaining_rows = limit.map(|limit| limit - rows.len());
++            let search = GroupSearch::new(&request, budget.remaining, deadline, remaining_rows);
++            let results = run(&window, &search)
+                 .into_iter()
+                 .collect::<Result<Vec<_>>>()?;
+             for (siblings, found) in window.iter().zip(results) {
+@@ -1674,7 +2018,7 @@ fn search_snapshot_with<S: QuerySource>(
+                         // A page always makes progress unless one file alone
+                         // exceeds the response cap, even past its deadline.
+                         None if paged && searched == 0 => {
+-                            GroupSearch::new(&request, budget.remaining, None)
++                            GroupSearch::new(&request, budget.remaining, None, remaining_rows)
+                                 .search(source, std::slice::from_ref(relative))?
+                                 .pop()
+                         }
+@@ -1691,17 +2035,22 @@ fn search_snapshot_with<S: QuerySource>(
                      };
                      budget.remaining -= bytes;
                      searched += 1;
 -                    rows.extend(found.rows);
 +                    let remaining = limit.map_or(usize::MAX, |limit| limit - rows.len());
 +                    rows.extend(found.rows.into_iter().take(remaining));
-+                    if limit == Some(rows.len()) {
-+                        stats.extend(found.stats);
-+                        search_stats.extend(found.search_stats);
-+                        break 'page;
-+                    }
                      stats.extend(found.stats);
                      search_stats.extend(found.search_stats);
++                    if limit == Some(rows.len()) {
++                        break 'page;
++                    }
                  }
-@@ -1713,10 +2039,9 @@ fn search_snapshot_with<S: QuerySource>(
+             }
+         }
+         let mut result = json!({
+-            "matches":rows, "file_stats":stats, "epoch":epoch,
++            "file_stats":stats, "epoch":epoch,
+             "elapsed_ms":start.elapsed().as_secs_f64()*1000.0,
+             "index_stats":index_stats
+         });
++        result["matches"] = Value::Array(rows);
+         if request.opts.search_stats {
+             result["search_stats"] = json!(search_stats);
+         }
+@@ -1714,10 +2063,9 @@ fn search_snapshot_with<S: QuerySource>(
      // publication either way; eventual sources read live bytes and requeue
      // misses, so only strict sources reject a newer publication.
      let current = source.snapshot(|snapshot| snapshot.epoch())?;

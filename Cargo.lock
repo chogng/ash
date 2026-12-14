@@ -2194,6 +2194,7 @@ dependencies = [
  "libc",
  "regex",
  "regex-syntax",
+ "serde",
  "serde_json",
  "tempfile",
 ]

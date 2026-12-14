@@ -1,4 +1,4 @@
-use super::scan;
+use super::WorkerSlots;
 use crate::CaseSensitivity;
 use crate::Freshness;
 use crate::Pattern;
@@ -13,6 +13,42 @@ use ash_shell_command::RipgrepExecutable;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
+
+fn scan(
+    dir: &Dir,
+    query: &Query,
+    pattern: &str,
+    token: &ash_async_utils::CancellationToken,
+    workers: usize,
+) -> Result<crate::SearchResult, crate::Error> {
+    let used = AtomicUsize::new(0);
+    super::scan(
+        dir,
+        query,
+        pattern,
+        token,
+        WorkerSlots::reserve(&used, workers).unwrap(),
+    )
+}
+
+#[test]
+fn concurrent_scans_share_slots_until_they_need_more_batches() {
+    let used = AtomicUsize::new(0);
+    let mut first = WorkerSlots::reserve(&used, 4).unwrap();
+    let mut second = WorkerSlots::reserve(&used, 4).unwrap();
+    assert_eq!(used.load(Ordering::Relaxed), 2);
+    first.expand();
+    second.expand();
+    assert_eq!((first.held, second.held), (3, 1));
+    assert!(WorkerSlots::reserve(&used, 4).is_none());
+    drop(first);
+    second.expand();
+    assert_eq!(second.held, 4);
+    drop(second);
+    assert_eq!(used.load(Ordering::Relaxed), 0);
+}
 
 #[test]
 fn ordered_scan_matches_cli_across_batches_and_limits() {
@@ -121,4 +157,63 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         scan(&dir, &query, regex.as_str(), &cancellation, 4).unwrap(),
         expected
     );
+}
+
+#[test]
+#[ignore = "manual Current directory search measurement"]
+fn current_search_benchmark() {
+    let root = tempfile::tempdir().unwrap();
+    for i in 0..1024 {
+        let contents = format!("pub fn operation_{i}() {{ /* needle needle café */ }}\n");
+        fs::write(
+            root.path().join(format!("file_{i:04}.rs")),
+            contents.repeat(64),
+        )
+        .unwrap();
+    }
+    let dir = Dir::open_local(root.path()).unwrap();
+    let token = CancellationSource::new().token();
+    for (pattern, limit, expected) in [
+        ("needle", 100, 100),
+        ("needle", 5000, 5000),
+        ("operation_1023", 100, 64),
+        ("absent_identifier", 100, 0),
+    ] {
+        let query = Query {
+            query: pattern.into(),
+            pattern: Pattern::Literal,
+            case_sensitivity: CaseSensitivity::Sensitive,
+            scope: PathBuf::new(),
+            include_patterns: vec![],
+            exclude_patterns: vec![],
+            max_results: limit,
+            freshness: Freshness::Current,
+        };
+        let regex = crate::service::validate(&query).unwrap();
+        let mut times = Vec::new();
+        for iteration in 0..22 {
+            let start = std::time::Instant::now();
+            let result = scan(&dir, &query, regex.as_str(), &token, 8).unwrap();
+            let elapsed = start.elapsed().as_micros();
+            assert_eq!(result.matches.len(), expected);
+            assert_eq!(result.limit_hit, expected == limit);
+            if pattern == "needle" {
+                let last = result.matches.last().unwrap();
+                assert_eq!(
+                    last.path,
+                    PathBuf::from(format!("file_{:04}.rs", (limit - 1) / 64))
+                );
+                assert_eq!(last.line_number, 1 + (limit - 1) % 64);
+                assert_eq!(last.ranges.len(), 2);
+            }
+            if iteration >= 2 {
+                times.push(elapsed);
+            }
+        }
+        times.sort_unstable();
+        eprintln!(
+            "{pattern} limit={limit} median_us={} p95_us={}",
+            times[10], times[18]
+        );
+    }
 }

@@ -46,6 +46,37 @@ fn handle_streams_scored_paths_and_highlight_indices() {
 }
 
 #[test]
+fn streaming_preserves_original_paths_across_graphemes_and_query_changes() {
+    let workspace = TestWorkspace::new();
+    let directory = "cafe\u{301}";
+    let file = format!("{directory}/中文-👩‍💻-file.rs");
+    workspace.write(&file);
+    workspace.write("ascii/file.rs");
+    let (handle, snapshots) = Service
+        .start(
+            workspace.path.clone(),
+            PathSearchOptions::default().with_directories(),
+        )
+        .unwrap();
+    let token = ash_async_utils::CancellationSource::new().token();
+    for query in ["", "file", "中文", "missing", "cafe"] {
+        let revision = handle.update_query(query);
+        let streamed = wait_for_snapshot(&snapshots, query, |snapshot| {
+            snapshot.query_revision == revision && snapshot.search_complete
+        });
+        let disk = Service
+            .fuzzy(workspace.path.clone(), query, 50, &token)
+            .unwrap();
+        assert_eq!(streamed.matches, disk.matches, "{query}");
+        assert_eq!(streamed.scanned_file_count, 2);
+        if query == "cafe" {
+            assert_eq!(streamed.directory_matches[0].path, Path::new(directory));
+            assert_eq!(streamed.matches[0].path, Path::new(&file));
+        }
+    }
+}
+
+#[test]
 fn opted_in_directory_matches_include_empty_folders() {
     let workspace = TestWorkspace::new();
     workspace.write("src/lib.rs");
@@ -92,6 +123,12 @@ fn query_updates_reuse_the_handle_and_publish_the_latest_query() {
     assert!(second_revision > first_revision);
     assert_eq!(snapshot.matches.len(), 1);
     assert_eq!(snapshot.matches[0].path, Path::new("src/beta.rs"));
+
+    drop(handle);
+    assert_eq!(
+        snapshots.recv_timeout(Duration::from_secs(5)),
+        Err(RecvTimeoutError::Disconnected)
+    );
 }
 
 #[test]

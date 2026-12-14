@@ -3,7 +3,6 @@
 use nucleo_matcher::Config;
 use nucleo_matcher::Matcher;
 use nucleo_matcher::Utf32Str;
-use nucleo_matcher::Utf32String;
 use nucleo_matcher::pattern::CaseMatching;
 use nucleo_matcher::pattern::Normalization;
 use nucleo_matcher::pattern::Pattern;
@@ -34,7 +33,7 @@ pub struct Ranking {
 /// Selects by score and path before truncating, independently of discovery order.
 pub(crate) struct TopMatches {
     limit: usize,
-    matches: BinaryHeap<Reverse<(u32, Reverse<PathBuf>)>>,
+    matches: BinaryHeap<(Reverse<u32>, PathBuf)>,
 }
 
 impl TopMatches {
@@ -46,33 +45,58 @@ impl TopMatches {
     }
 
     pub(crate) fn push(&mut self, score: u32, path: &Path) {
-        if self.matches.len() == self.limit
-            && let Some(Reverse((lowest_score, Reverse(worst_path)))) = self.matches.peek()
-            && (score < *lowest_score || (score == *lowest_score && path >= worst_path.as_path()))
+        if self.matches.len() < self.limit {
+            self.matches.push((Reverse(score), path.to_path_buf()));
+        } else if let Some(mut worst) = self.matches.peek_mut()
+            && (Reverse(score), path) < (worst.0, worst.1.as_path())
         {
-            return;
-        }
-        self.matches
-            .push(Reverse((score, Reverse(path.to_path_buf()))));
-        if self.matches.len() > self.limit {
-            self.matches.pop();
+            worst.0 = Reverse(score);
+            path.clone_into(&mut worst.1);
         }
     }
 
-    pub(crate) fn into_sorted(self) -> Vec<(u32, PathBuf)> {
-        let mut matches = self
-            .matches
-            .into_iter()
-            .map(|Reverse((score, Reverse(path)))| (score, path))
-            .collect::<Vec<_>>();
-        matches.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+    pub(crate) fn finish<E>(
+        self,
+        pattern: &Pattern,
+        matcher: &mut Matcher,
+        mut check: impl FnMut() -> Result<(), E>,
+    ) -> Result<Vec<PathMatch>, E> {
+        let mut characters = Vec::new();
+        let mut matches = self.matches.into_vec();
+        matches.sort_unstable();
         matches
+            .into_iter()
+            .map(|(Reverse(score), path)| {
+                check()?;
+                let text = Utf32Str::new(
+                    path.to_str().expect("validated UTF-8 path"),
+                    &mut characters,
+                );
+                let mut indices = Vec::new();
+                pattern.indices(text, matcher, &mut indices);
+                indices.sort_unstable();
+                indices.dedup();
+                Ok(PathMatch {
+                    score,
+                    path,
+                    indices,
+                })
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn normalized_path(path: &str) -> Cow<'_, str> {
+    if std::path::MAIN_SEPARATOR == '/' || !path.contains(std::path::MAIN_SEPARATOR) {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(path.replace(std::path::MAIN_SEPARATOR, "/"))
     }
 }
 
 /// Callers validate input and retain their authorization while ranking runs.
 /// `check` supplies cancellation and the deadline without coupling this module to a host.
-pub fn rank<P: AsRef<Path>, E>(
+pub fn rank<P: AsRef<str>, E>(
     paths: impl IntoIterator<Item = Result<P, E>>,
     query: &str,
     max_results: usize,
@@ -88,41 +112,22 @@ pub fn rank<P: AsRef<Path>, E>(
     for path in paths {
         check()?;
         let path = path?;
-        let path = path.as_ref();
         scanned_file_count += 1;
-        let Some(path_text) = path.to_str() else {
-            continue;
-        };
-        let path_text = if std::path::MAIN_SEPARATOR == '/' {
-            Cow::Borrowed(path_text)
+        let path_text = normalized_path(path.as_ref());
+        let score = if pattern.atoms.is_empty() {
+            0
         } else {
-            Cow::Owned(path_text.replace(std::path::MAIN_SEPARATOR, "/"))
-        };
-        let text = Utf32Str::new(&path_text, &mut characters);
-        let Some(score) = pattern.score(text, &mut matcher) else {
-            continue;
+            let text = Utf32Str::new(&path_text, &mut characters);
+            let Some(score) = pattern.score(text, &mut matcher) else {
+                continue;
+            };
+            score
         };
         total_match_count += 1;
         // Retain only the best paths; highlighting is needed only for the bounded result set.
         matches.push(score, Path::new(path_text.as_ref()));
     }
-    let matches = matches
-        .into_sorted()
-        .into_iter()
-        .map(|(score, path)| {
-            check()?;
-            let text = Utf32String::from(path.to_str().expect("validated UTF-8 path"));
-            let mut indices = Vec::new();
-            pattern.indices(text.slice(..), &mut matcher, &mut indices);
-            indices.sort_unstable();
-            indices.dedup();
-            Ok(PathMatch {
-                score,
-                path,
-                indices,
-            })
-        })
-        .collect::<Result<Vec<_>, E>>()?;
+    let matches = matches.finish(&pattern, &mut matcher, &mut check)?;
     check()?;
     Ok(Ranking {
         matches,

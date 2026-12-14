@@ -24,7 +24,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-pub const VERSION: &str = "1.2.8-ash.1a846b3.1";
+pub const VERSION: &str = "1.3.0-ash.2cae6ca.1";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const INDEX_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -698,6 +698,7 @@ impl Session {
             }
             SearchAdmission::Wait => {
                 self.wait_ready(cancellation, Instant::now() + INDEX_TIMEOUT)?;
+                self.initial_content_ready.store(true, Ordering::Relaxed);
                 Instant::now() + TIMEOUT
             }
         };
@@ -724,13 +725,11 @@ impl Session {
         let params = json!({
             "pattern":query.pattern,"case_insensitive":query.case_insensitive,
             "scope":portable(query.scope)?,"glob":globs,"files_only":false,
-            "max_count":limit+1,"max_results":limit+1,"detail":false,"positions":false,"stats":true
+            "ash_max_results":limit+1,"detail":false,"positions":false,"stats":true
         });
-        let result = loop {
+        // Admission already checked readiness. A racing invalidation is reported by the query.
+        let mut result = loop {
             check(cancellation, deadline)?;
-            if admission == SearchAdmission::Wait && !self.status(cancellation)?.ready {
-                self.refresh(&[], cancellation, deadline)?;
-            }
             match self.rpc("search", params.clone(), cancellation, deadline) {
                 Ok(value) => break value,
                 Err(Error::NotReady(_)) if admission == SearchAdmission::Wait => {
@@ -739,14 +738,28 @@ impl Session {
                 Err(error) => return Err(error),
             }
         };
-        let index_stats = serde_json::from_value(result["index_stats"].clone())?;
-        let mut matches = Vec::new();
-        for value in rows(&result)? {
+        let index_stats = IndexStats::deserialize(&result["index_stats"])?;
+        let Some(Value::Array(rows)) = result.as_object_mut().and_then(|v| v.remove("matches"))
+        else {
+            return Err(failed("invalid tgrep search response"));
+        };
+        if rows.len() > limit + 1 {
+            return Err(failed("tgrep exceeded the requested result limit"));
+        }
+        let mut matches = Vec::with_capacity(rows.len());
+        for value in rows {
             if value.get("type").and_then(Value::as_str) != Some("match") {
                 continue;
             }
-            let found: Match = serde_json::from_value(value.clone())?;
-            self.validate_result_path(&found.path, query.scope)?;
+            let found: Match = serde_json::from_value(value)?;
+            // All rows in a path-ordered run refer to the same file. Compare raw
+            // spellings so normalized path equality cannot hide a different input.
+            if matches
+                .last()
+                .is_none_or(|previous: &Match| previous.path.as_os_str() != found.path.as_os_str())
+            {
+                self.validate_result_path(&found.path, query.scope)?;
+            }
             if found.line_number == 0 {
                 return Err(failed("invalid tgrep match"));
             }
@@ -1194,11 +1207,6 @@ fn portable(path: &Path) -> Result<String, Error> {
         .ok_or_else(|| failed("tgrep requires UTF-8 paths"))
 }
 
-fn rows(result: &Value) -> Result<&Vec<Value>, Error> {
-    result["matches"]
-        .as_array()
-        .ok_or_else(|| failed("invalid tgrep search response"))
-}
 fn order(matches: &mut Vec<Match>) {
     matches.sort_by(|a, b| (&a.path, a.line_number).cmp(&(&b.path, b.line_number)));
     matches.dedup_by(|a, b| a.path == b.path && a.line_number == b.line_number);

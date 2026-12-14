@@ -823,7 +823,8 @@ impl Service {
                         .matches
                         .into_iter()
                         .map(|m| {
-                            let content = m.content.trim_end_matches('\r').to_owned();
+                            let mut content = m.content;
+                            content.truncate(content.trim_end_matches('\r').len());
                             let ranges = regex
                                 .find_iter(&content)
                                 .map(|m| MatchRange {

@@ -30,12 +30,12 @@ use std::time::Duration;
 use std::time::Instant;
 
 const MATCH_TICK: Duration = Duration::from_millis(10);
-const IDLE_WAIT: Duration = Duration::from_millis(100);
 
 pub use ranking::PathMatch;
 
 struct PathCandidate {
-    path: Arc<str>,
+    // Nucleo's ASCII column is lossless. Its Unicode column drops combining characters.
+    original: Option<Box<str>>,
     is_directory: bool,
 }
 
@@ -195,8 +195,7 @@ impl Service {
                 return None;
             }
             let relative = entry.path().strip_prefix(&root).ok()?;
-            relative.to_str()?;
-            Some(Ok(relative.to_path_buf()))
+            Some(Ok(relative.to_str()?.to_owned()))
         });
         let ranked = ranking::rank(paths, query, max_results, check)?;
         Ok(PathSearchSnapshot {
@@ -225,17 +224,6 @@ impl Service {
 
         let (work_tx, work_rx) = mpsc::channel();
         let (snapshot_tx, snapshot_rx) = mpsc::channel();
-        let notify_tx = work_tx.clone();
-        let notify = Arc::new(move || {
-            let _ = notify_tx.send(WorkSignal::NucleoChanged);
-        });
-        let nucleo = Nucleo::new(
-            Config::DEFAULT.match_paths(),
-            notify,
-            Some(options.worker_threads.get()),
-            1,
-        );
-        let injector = nucleo.injector();
         let inner = Arc::new(SearchInner {
             root,
             result_limit: options.result_limit.get(),
@@ -244,8 +232,24 @@ impl Service {
             shutdown: AtomicBool::new(false),
             next_query_revision: AtomicU64::new(0),
             scanned_file_count: AtomicUsize::new(0),
+            notification_pending: AtomicBool::new(false),
             work_tx,
         });
+        let notifier = Arc::clone(&inner);
+        let notify = Arc::new(move || {
+            if !notifier.notification_pending.swap(true, Ordering::AcqRel) {
+                let _ = notifier.work_tx.send(WorkSignal::NucleoChanged);
+            }
+        });
+        let mut nucleo = Nucleo::new(
+            Config::DEFAULT.match_paths(),
+            notify,
+            Some(inner.worker_threads),
+            1,
+        );
+        // TopMatches owns both scoring order and path tie-breaking.
+        nucleo.sort_results(false);
+        let injector = nucleo.injector();
 
         let matcher_inner = Arc::clone(&inner);
         thread::spawn(move || matcher_worker(matcher_inner, work_rx, snapshot_tx, nucleo));
@@ -292,6 +296,7 @@ struct SearchInner {
     shutdown: AtomicBool,
     next_query_revision: AtomicU64,
     scanned_file_count: AtomicUsize,
+    notification_pending: AtomicBool,
     work_tx: Sender<WorkSignal>,
 }
 
@@ -357,14 +362,17 @@ fn walker_worker(inner: Arc<SearchInner>, injector: Injector<PathCandidate>) {
             let Some(relative) = relative.to_str() else {
                 return ignore::WalkState::Continue;
             };
-            let relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
+            let relative = ranking::normalized_path(relative);
+            let column = Utf32String::from(relative.as_ref());
+            let original = matches!(column, Utf32String::Unicode(_))
+                .then(|| relative.into_owned().into_boxed_str());
             injector.push(
                 PathCandidate {
-                    path: Arc::from(relative.as_str()),
+                    original,
                     is_directory,
                 },
                 |_, columns| {
-                    columns[0] = Utf32String::from(relative.as_str());
+                    columns[0] = column;
                 },
             );
             if !is_directory {
@@ -387,13 +395,19 @@ fn matcher_worker(
     let mut query_revision = 0;
     let mut query = String::new();
     let mut scan_complete = false;
-    let mut ticking = false;
+    let mut tick_at: Option<Instant> = None;
+    let mut next_preview = Instant::now();
     let mut force_snapshot = false;
     let mut completion_reported = false;
 
     loop {
-        let wait = if ticking { MATCH_TICK } else { IDLE_WAIT };
-        match work_rx.recv_timeout(wait) {
+        let signal = match tick_at {
+            Some(deadline) => {
+                work_rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            }
+            None => work_rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match signal {
             Ok(WorkSignal::QueryChanged {
                 query_revision: next_revision,
                 query: next_query,
@@ -412,14 +426,18 @@ fn matcher_worker(
                 );
                 query_revision = next_revision;
                 query = next_query;
-                ticking = true;
                 force_snapshot = true;
                 completion_reported = false;
             }
-            Ok(WorkSignal::NucleoChanged) => ticking = true,
+            Ok(WorkSignal::NucleoChanged) => {
+                // Coalesce discoveries until the next preview. Input and completion bypass this wait.
+                if !scan_complete && Instant::now() < next_preview {
+                    tick_at = Some(next_preview);
+                    continue;
+                }
+            }
             Ok(WorkSignal::WalkComplete) => {
                 scan_complete = true;
-                ticking = true;
                 force_snapshot = true;
             }
             Ok(WorkSignal::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
@@ -428,11 +446,14 @@ fn matcher_worker(
         if inner.shutdown.load(Ordering::Relaxed) {
             break;
         }
-        if !ticking || !inner.is_current(query_revision) {
+        if !inner.is_current(query_revision) {
+            tick_at = None;
             continue;
         }
 
+        inner.notification_pending.store(false, Ordering::Release);
         let status = nucleo.tick(MATCH_TICK.as_millis() as u64);
+        tick_at = status.running.then(|| Instant::now() + MATCH_TICK);
         let search_complete = scan_complete && !status.running;
         if status.changed || force_snapshot || (search_complete && !completion_reported) {
             let Some(snapshot) = build_snapshot(
@@ -446,13 +467,18 @@ fn matcher_worker(
             ) else {
                 continue;
             };
+            // An empty query may yield directory-only previews before the first file is scored.
+            if !snapshot.matches.is_empty()
+                || (!query.is_empty() && snapshot.scanned_file_count > 0)
+            {
+                next_preview = Instant::now() + MATCH_TICK;
+            }
             if inner.is_current(query_revision) && snapshot_tx.send(snapshot).is_err() {
                 break;
             }
         }
         force_snapshot = false;
         completion_reported = search_complete;
-        ticking = status.running;
     }
 }
 
@@ -484,32 +510,16 @@ fn build_snapshot(
             } else {
                 &mut best
             };
-            list.push(matched.score, Path::new(item.data.path.as_ref()));
+            let path = match &item.matcher_columns[0] {
+                Utf32String::Ascii(path) => path.as_ref(),
+                Utf32String::Unicode(_) => item.data.original.as_deref().expect("original path"),
+            };
+            list.push(matched.score, Path::new(path));
         }
     }
-    let mut materialize = |matches: ranking::TopMatches| {
-        matches
-            .into_sorted()
-            .into_iter()
-            .map(|(score, path)| {
-                if !inner.is_current(query_revision) {
-                    return None;
-                }
-                let text = Utf32String::from(path.to_str().expect("walker admits UTF-8 paths"));
-                let mut indices = Vec::new();
-                let _ = pattern.indices(text.slice(..), indices_matcher, &mut indices);
-                indices.sort_unstable();
-                indices.dedup();
-                Some(PathMatch {
-                    score,
-                    path,
-                    indices,
-                })
-            })
-            .collect::<Option<Vec<_>>>()
-    };
-    let matches = materialize(best)?;
-    let directory_matches = materialize(directories)?;
+    let check = || inner.is_current(query_revision).then_some(()).ok_or(());
+    let matches = best.finish(pattern, indices_matcher, check).ok()?;
+    let directory_matches = directories.finish(pattern, indices_matcher, check).ok()?;
     Some(PathSearchSnapshot {
         query_revision,
         query: query.to_owned(),

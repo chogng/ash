@@ -4,12 +4,12 @@
 
 ## 安装与生命周期
 
-- 固定正式版 1.2.8 上游提交 `1a846b3abc9bf3a196a426b23e547a91e803aecb`，Ash 包内版本为 `1.2.8-ash.1a846b3.1`。保留上游的托管任务调度、独立查询线程池、范围内候选筛选和无效监听事件过滤。引擎在构建时编译。[源码和补丁校验值](../../third_party/tgrep/runtime-lock.json)
+- 固定正式版 1.3.0 上游提交 `2cae6ca05658fe7861332f04699097fe9984acfa`，Ash 包内版本为 `1.3.0-ash.2cae6ca.1`。保留上游的托管任务调度、独立查询线程池、范围内候选筛选和无效监听事件过滤。引擎在构建时编译。公共 grep 按引擎版本隔离存储，升级后首次使用会建立新索引，旧版本目录保留。[源码和补丁校验值](../../third_party/tgrep/runtime-lock.json)
 - 开发准备、发布构建与 Remote runtime 都包含 `ash-resources/tgrep/tgrep[.exe]`。查询不联网下载，不搜索系统 `PATH`。显式 `ASH_TGREP_PATH` 可指定开发 executable；覆盖路径无效时直接报错。
 - `just test` / `scripts/cargo.py run` 对依赖本 crate 的开发目标准备锁定的 executable；普通产品从安装目录解析。
 - 进程池按 executable 与仓库存储键协调首次启动，全局表锁只做查找；同键等待检查取消，不同仓库可并行启动。池仅保存进程弱引用，最后一个 Session 释放后不会留住进程。
 - Git worktree 首次注册时启动 `tgrep serve --shared --shared-storage <目录> --shared-policy <策略> --ash-parent`，默认使用 managed v2。App Server 在工作区目录授权后后台注册，首次查询也可按需注册。从 Git common directory 的 `tgrep-daemon-v2.json` 发现服务，包内凭据辅助命令复用上游私有文件权限校验读取认证信息。每个请求携带 namespace、instance、repository 和认证，每个成功响应及 worktree 查询分别校验服务身份、root、view、version 和精确 generation。
-- 每个 Session 持有独立 owner、OS guard 和 lease；owner 准备明确绑定宿主管道，宿主异常退出时也能释放未完成的 bootstrap，等待已接收工作排空后退出服务；先持久化操作 token 与请求，再提交操作，持久化终态 receipt 后才 acknowledge。丢失响应使用同一 token 查询或重放，不用新 token 猜测是否提交。关闭先 fence owner，等待已接收工作终止和目录读取排空，再释放 guard 与宿主租约。
+- 每个 Session 持有独立 owner、OS guard 和 lease。申请 guard 时，只有引擎明确返回可重试且未提交的 `busy/catalog-io` 才会在原截止时间内用同一份 claim 重试。owner 准备明确绑定宿主管道，宿主异常退出时也能释放未完成的 bootstrap，等待已接收工作排空后退出服务；先持久化操作 token 与请求，再提交操作，持久化终态 receipt 后才 acknowledge。丢失响应使用同一 token 查询或重放，不用新 token 猜测是否提交。关闭先 fence owner，等待已接收工作终止和目录读取排空，再释放 guard 与宿主租约。
 - 默认在线回收目标为 2 GiB，分批检查和删除，活动 generation、checkpoint、引用与宽限期对象受保护，因此这是软目标。构建工作、队列、游标与 receipt 另有预算；这些预算不是进程 RSS 上限。固定基线策略关闭 adaptive advancement；显式 `Session::rebuild` / 公共 `rebuild_index` 捕获当前 HEAD 并版本化推进，同一提交则刷新 checkpoint。v1 存储不自动导入或回收，原协议仍保留回归测试。
 - 单目录服务的内容就绪还要求当前进程完成首次磁盘核对，避免重新启用索引时把旧索引的完整覆盖误当作已处理停机期间的修改；文件名查询仍不等待内容就绪。
 - 注册固定起始提交，已有活动 view 则显式接受其精确版本。先安装目录 observer，再由有界 worker 在后台构建内容；文件名查询不等待内容完成。注册中断仍保留原操作意图；`open_with_lifetime` 让宿主的目录占用和存储租约覆盖后台清理，确认排空或结束所属服务后才释放。无法确认清理时停止所属服务，其他查询显式收到服务退出错误。普通目录、未提交的新仓库与目录子范围继续使用单目录服务。
@@ -34,7 +34,9 @@ Rust 公共适配器只提供有界模糊查询；游标收集移至测试辅助
 
 基础索引按 Git tree、索引格式和大小上限区分，由提交中的完整文件构建。每个 worktree 的新增、修改、删除和 ignore 变化只写入自己的 overlay；提交分支修改不会清空这些差异。overlay checkpoint 绑定精确基础索引和 worktree root，重启后先核对当前磁盘内容。managed 内容核对沿用上游受预算约束的发现与内容证据复用，仍需元数据遍历；文件名提示则保留路径和子树增量修复。v1 的细粒度内容发现优化保留在兼容路径，不能据此假设 v2 每次核对的元数据开销相同。基础索引和 checkpoint 的在线回收由引擎引用模型决定，Ash 不自行删除对象。
 
-索引查询由服务一次完成候选筛选、按路径排序和全局匹配行上限。正向 glob 筛选遵守 ignore 规则的非隐藏文件，显式隐藏目录 scope 可查询可见子文件。公共 grep 将 Current、单文件或含未保存文档的内容查询交给 rg，不进入本适配器；Current glob 可以主动包含被忽略文件。本适配器仍保留直接扫描接口用于引擎兼容性测试。匹配文本保持完整。返回的 `index_stats` 统计本次查询的候选和总文件数，包含已处理的 Ash 写入；扫描没有索引统计。
+索引内容查询在就绪检查后直接发给引擎。查询期间索引失效时，等待模式在原截止时间内核对并重试。引擎按路径顺序分批读取候选，命中不足时扩大下一批。每组按剩余行数提前停止，按路径顺序合并。适配器通过 `ash_max_results` 多取一行判断是否截断，直接消费响应中的匹配行。上游 `max_results` 会保留最后一个文件的全部命中。
+
+正向 glob 筛选遵守 ignore 规则的非隐藏文件，显式隐藏目录 scope 可查询可见子文件。公共 grep 将 Current、单文件或含未保存文档的内容查询交给 rg，不进入本适配器；Current glob 可以主动包含被忽略文件。本适配器仍保留直接扫描接口用于引擎兼容性测试。匹配文本保持完整。返回的 `index_stats` 统计本次查询的候选和总文件数，包含已处理的 Ash 写入；扫描没有索引统计。
 
 Ash 文件工具写入后记录一份带版本的待确认路径，文件名和内容各保留自己的确认位置，只有两者都确认后才移除记录。提示最多 1,024 条、64 KiB 路径字节；任一限额溢出后改为带版本的全量核对标记，两个消费者独立确认该版本，未使用内容搜索时也不会无限累积路径。managed 单次内容提示超过工作队列上限时转为全量失效。下一次内容索引查询向所属 worktree 发送 `views.invalidate(changed, full)`，收到 `input_epoch` 并确认该 epoch 的内容就绪后推进内容确认位置；就绪重试等待核对，不重复施加变化提示；单目录服务使用 `reload`。文件名查询通过 `files/refresh(changed)` 独立确认目录元数据，不使已就绪的内容视图失效。刷新前在短锁内取得待确认版本和路径，RPC 在锁外执行；成功后只推进已捕获的版本，不误确认执行期间新增的写入。内容重建不阻塞文件名查询和写入通知。Ash 不自行扫描这些文件并拼接索引结果。共享服务监听每个 worktree；managed v2 的健康系统 watcher 按事件核对，并默认每 120 秒完整验证内容；完整验证期间继续服务已有视图，发现差异后关闭就绪并修复。显式轮询和 watcher 失败后的轮询回退按相同周期完整核对；关闭 watcher 时也关闭周期验证。旧 v1 继续在完整核对结束 120 秒后再次核对；文件名查询按引擎轮询周期核对元数据。内容索引在失效和 checkpoint 发布期间关闭内容查询。刷新确认表示指定修改已处理，不表示整个文件系统的瞬时快照。外部修改仍受异步通知时机影响，Current 明确要求读取当前内容。遍历、存储或内容读取失败返回错误。
 
@@ -44,6 +46,7 @@ Ash 文件工具写入后记录一份带版本的待确认路径，文件名和�
 
 ```sh
 just test ash-tgrep
+just test ash-tgrep --profile ci-test --lib bounded_content_search_benchmark -- --ignored --nocapture
 just test ash-app-server-runtime --lib grep
 just test ash-app-server-runtime --lib grep_rpc
 just test ash-install-context

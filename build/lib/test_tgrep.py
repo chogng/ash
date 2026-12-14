@@ -18,7 +18,7 @@ from build.lib.targets import TARGETS
 
 
 class TgrepTests(unittest.TestCase):
-    def test_locked_patch_keeps_windows_hardening_architecture_compatible(self):
+    def test_locked_runtime_keeps_windows_hardening_architecture_compatible(self):
         distribution = Path(__file__).resolve().parents[2] / "third_party/tgrep"
         lock = json.loads((distribution / "runtime-lock.json").read_text())
         source = tgrep._verified_input(distribution, lock["source"])
@@ -39,18 +39,19 @@ class TgrepTests(unittest.TestCase):
             )
             with (directory / ".cargo/config.toml").open("rb") as config:
                 targets = tomllib.load(config)["target"]
-            windows = targets[
-                'cfg(all(target_os = "windows", target_arch = "x86_64"))'
-            ]["rustflags"]
-            arm64 = targets['cfg(all(target_os = "windows", target_arch = "aarch64"))'][
+            windows = targets['cfg(target_os = "windows")']["rustflags"]
+            x64 = targets['cfg(all(target_os = "windows", target_arch = "x86_64"))'][
                 "rustflags"
             ]
-            for flags in (windows, arm64):
-                self.assertIn("-Ccontrol-flow-guard", flags)
-                self.assertIn("-Ctarget-feature=+crt-static", flags)
-                self.assertIn("/DYNAMICBASE", " ".join(flags))
-            self.assertIn("/CETCOMPAT", " ".join(windows))
-            self.assertNotIn("/CETCOMPAT", " ".join(arm64))
+            self.assertIn("-Ccontrol-flow-guard", windows)
+            self.assertIn("-Ctarget-feature=+crt-static", windows)
+            self.assertIn("-Clink-arg=/DYNAMICBASE", windows)
+            self.assertIn("-Clink-arg=/CETCOMPAT", x64)
+            for target, config in targets.items():
+                if "x86_64" not in target:
+                    self.assertNotIn(
+                        "/CETCOMPAT", " ".join(config.get("rustflags", []))
+                    )
 
     def fixture(self, root):
         source = root / "source.tar.gz"

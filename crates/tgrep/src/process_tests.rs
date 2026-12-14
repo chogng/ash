@@ -2,6 +2,53 @@ use super::*;
 use ash_async_utils::CancellationSource;
 use ash_install_context::InstallContext;
 
+#[cfg(unix)]
+#[test]
+fn owner_retries_only_uncommitted_catalog_contention_with_the_same_claim() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let helper = root.path().join("owner");
+    std::fs::write(
+        &helper,
+        r#"#!/bin/sh
+if test -f "$4.seen"; then
+    echo '{"holding":true}'
+    read -r line
+else
+    touch "$4.seen"
+    cat "$4"
+    exit 2
+fi
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let executable = Executable::from_path(helper).unwrap();
+    let token = CancellationSource::new().token();
+    for (reason, commitment, retryable, succeeds) in [
+        ("catalog-io", "not-committed", true, true),
+        ("catalog-io", "not-committed", false, false),
+        ("catalog-io", "committed", true, false),
+        ("catalog-io", "unknown", true, false),
+        ("owner-guard-already-held", "not-committed", true, false),
+    ] {
+        let claim = root
+            .path()
+            .join(format!("{reason}-{commitment}-{retryable}"));
+        let response = json!({"ok":false, "error":{
+            "category":"busy", "reason_code":reason, "retryable":retryable,
+            "committed_state":commitment, "detail":"fixture"
+        }});
+        std::fs::write(&claim, response.to_string()).unwrap();
+        let result = Owner::start(&executable, &claim, &token, Instant::now() + TIMEOUT);
+        if succeeds {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(Error::Management(_))));
+        }
+    }
+}
+
 #[test]
 fn failed_server_diagnostics_are_bounded_and_drained() {
     const CHILD: &str = "ASH_TGREP_TEST_STDERR_CHILD";

@@ -3,10 +3,9 @@ use crate::ranking::Ranking;
 use crate::ranking::rank;
 use ash_async_utils::CancellationToken;
 use std::path::Path;
-use std::path::PathBuf;
 use std::time::Instant;
 
-fn rank_paths<P: AsRef<Path>>(
+fn rank_paths<P: AsRef<str>>(
     paths: impl IntoIterator<Item = Result<P, Error>>,
     query: &str,
     max_results: usize,
@@ -21,16 +20,13 @@ fn rank_paths<P: AsRef<Path>>(
 
 #[test]
 fn discovered_paths_are_ranked_before_truncation_without_disk_access() {
-    let paths: Vec<PathBuf> = [
+    let paths = [
         "tests/s_r_c.rs",
         "docs/src-notes.md",
         "src/中文.rs",
         "target/src.rs",
         "target",
-    ]
-    .into_iter()
-    .map(PathBuf::from)
-    .collect();
+    ];
     let token = ash_async_utils::CancellationSource::new().token();
     let all = rank_paths(paths.iter().map(Ok), "SRC", 100, &token).unwrap();
     let best = rank_paths(paths.iter().map(Ok), "SRC", 1, &token).unwrap();
@@ -67,7 +63,7 @@ fn discovered_paths_are_ranked_before_truncation_without_disk_access() {
 #[test]
 fn discovered_paths_have_stable_ties_and_honor_cancellation_even_when_empty() {
     let token = ash_async_utils::CancellationSource::new().token();
-    let paths = [PathBuf::from("b.rs"), PathBuf::from("a.rs")];
+    let paths = ["b.rs", "a.rs"];
     assert_eq!(
         rank_paths(paths.iter().map(Ok), "", 1, &token)
             .unwrap()
@@ -75,10 +71,7 @@ fn discovered_paths_have_stable_ties_and_honor_cancellation_even_when_empty() {
             .path,
         Path::new("a.rs")
     );
-    for paths in [
-        [PathBuf::from("a.rs"), PathBuf::from("a/z")],
-        [PathBuf::from("a/z"), PathBuf::from("a.rs")],
-    ] {
+    for paths in [["a.rs", "a/z"], ["a/z", "a.rs"]] {
         let all = rank_paths(paths.iter().map(Ok), "", 2, &token).unwrap();
         let best = rank_paths(paths.iter().map(Ok), "", 1, &token).unwrap();
         assert_eq!(best.matches, all.matches[..1]);
@@ -87,7 +80,7 @@ fn discovered_paths_have_stable_ties_and_honor_cancellation_even_when_empty() {
     cancellation.cancel();
     assert!(matches!(
         rank_paths(
-            std::iter::empty::<Result<PathBuf, Error>>(),
+            std::iter::empty::<Result<&str, Error>>(),
             "query",
             1,
             &cancellation.token()
@@ -99,7 +92,7 @@ fn discovered_paths_have_stable_ties_and_honor_cancellation_even_when_empty() {
 #[test]
 fn a_path_stream_failure_discards_the_partial_ranked_result() {
     let paths = [
-        Ok(PathBuf::from("best-match.rs")),
+        Ok("best-match.rs"),
         Err(Error::Failed("path snapshot changed".into())),
     ];
     let token = ash_async_utils::CancellationSource::new().token();
@@ -111,8 +104,8 @@ fn a_path_stream_failure_discards_the_partial_ranked_result() {
 #[test]
 #[ignore = "manual path scoring measurement"]
 fn shared_path_scoring_benchmark() {
-    let paths: Vec<PathBuf> = (0..10_000)
-        .map(|index| PathBuf::from(format!("src/component_{index:05}/main.rs")))
+    let paths: Vec<String> = (0..10_000)
+        .map(|index| format!("src/component_{index:05}/main.rs"))
         .collect();
     let token = ash_async_utils::CancellationSource::new().token();
     let mut timings = Vec::new();

@@ -34,6 +34,7 @@ use std::thread;
 use std::time::Instant;
 
 const MAX_WORKERS: usize = 8;
+const FIRST_BATCH_FILES: usize = 4;
 const FILES_PER_BATCH: usize = 32;
 const PREFIX_FILES: usize = FILES_PER_BATCH * MAX_WORKERS;
 const MAX_PARALLEL_PATHS: usize = 16_384;
@@ -48,12 +49,14 @@ pub(super) fn search(
     pattern: &str,
     cancellation: &CancellationToken,
 ) -> Result<SearchResult, Error> {
-    let workers = WorkerSlots::reserve();
-    if workers.0 == 0 {
+    let max = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_WORKERS);
+    let Some(workers) = WorkerSlots::reserve(&EXTRA_WORKERS, max) else {
         // Under concurrent load, use the single-threaded engine instead of adding workers.
         return ripgrep::search(executable, dir, query, pattern, cancellation);
-    }
-    scan(dir, query, pattern, cancellation, workers.0)
+    };
+    scan(dir, query, pattern, cancellation, workers)
 }
 
 fn scan(
@@ -61,7 +64,7 @@ fn scan(
     query: &Query,
     pattern: &str,
     cancellation: &CancellationToken,
-    workers: usize,
+    mut workers: WorkerSlots<'_>,
 ) -> Result<SearchResult, Error> {
     let deadline = Instant::now() + ripgrep::TIMEOUT;
     let stop = AtomicBool::new(false);
@@ -86,7 +89,6 @@ fn scan(
         .overrides(overrides.build().map_err(failed)?)
         .sort_by_file_name(|a, b| a.cmp(b));
     let walk = walker.build();
-    walker.threads(workers);
     let matcher = RegexMatcherBuilder::new()
         .multi_line(true)
         .ban_byte(Some(0))
@@ -99,20 +101,7 @@ fn scan(
         .build();
 
     let result = thread::scope(|threads| {
-        let mut stream = OrderedOutput {
-            walk,
-            parallel_tail: Some(walker),
-            tail_paths: None,
-            last_path: None,
-            prefix_remaining: PREFIX_FILES,
-            control,
-            senders: VecDeque::new(),
-            pending: VecDeque::new(),
-            output: Cursor::default(),
-            exhausted: false,
-            error: None,
-        };
-        for _ in 0..workers {
+        let mut spawn_worker = || {
             let (send, receive) = mpsc::sync_channel::<Batch>(0);
             let mut scanner = Scanner {
                 dir,
@@ -132,8 +121,26 @@ fn scan(
                         }
                     }
                 })?;
-            stream.senders.push_back(send);
-        }
+            Ok(send)
+        };
+        let mut stream = OrderedOutput {
+            walk,
+            parallel_tail: Some(walker),
+            tail_paths: None,
+            last_path: None,
+            prefix_remaining: PREFIX_FILES,
+            control,
+            workers: &mut workers,
+            spawn_worker: &mut spawn_worker,
+            senders: VecDeque::new(),
+            pending: VecDeque::new(),
+            output: Cursor::default(),
+            exhausted: false,
+            error: None,
+        };
+        // A small ordered prefix can satisfy the entire request. Expand to all
+        // workers only after the collector has consumed that batch.
+        stream.fill(FIRST_BATCH_FILES)?;
         ripgrep::parse(&mut stream, query.max_results)
     });
     control.check()?;
@@ -143,26 +150,42 @@ fn scan(
     Ok(result)
 }
 
-struct WorkerSlots(usize);
+// The first batch occupies one slot, so simultaneous short queries can share the
+// in-process scanner. The reservation outlives the scope that joins the workers.
+struct WorkerSlots<'a> {
+    used: &'a AtomicUsize,
+    max: usize,
+    held: usize,
+}
 
-impl WorkerSlots {
-    fn reserve() -> Self {
-        let max = thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(MAX_WORKERS);
-        if max == 1 {
-            return Self(0);
+impl<'a> WorkerSlots<'a> {
+    fn reserve(used: &'a AtomicUsize, max: usize) -> Option<Self> {
+        if max <= 1 {
+            return None;
         }
-        let used = EXTRA_WORKERS.try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-            (used < max).then_some(max)
-        });
-        Self(used.map_or(0, |used| max - used))
+        used.try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+            (count < max).then_some(count + 1)
+        })
+        .ok()?;
+        Some(Self { used, max, held: 1 })
+    }
+
+    fn expand(&mut self) {
+        if self.held < self.max
+            && let Ok(count) = self
+                .used
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                    (count < self.max).then_some(self.max)
+                })
+        {
+            self.held += self.max - count;
+        }
     }
 }
 
-impl Drop for WorkerSlots {
+impl Drop for WorkerSlots<'_> {
     fn drop(&mut self) {
-        EXTRA_WORKERS.fetch_sub(self.0, Ordering::Relaxed);
+        self.used.fetch_sub(self.held, Ordering::Relaxed);
     }
 }
 
@@ -452,13 +475,15 @@ impl Write for ChunkOutput<'_> {
 
 type PendingBatch = (mpsc::SyncSender<Batch>, mpsc::Receiver<io::Result<Vec<u8>>>);
 
-struct OrderedOutput<'a> {
+struct OrderedOutput<'a, 'pool> {
     walk: Walk,
     parallel_tail: Option<WalkBuilder>,
     tail_paths: Option<std::vec::IntoIter<PathBuf>>,
     last_path: Option<PathBuf>,
     prefix_remaining: usize,
     control: Control<'a>,
+    workers: &'a mut WorkerSlots<'pool>,
+    spawn_worker: &'a mut dyn FnMut() -> io::Result<mpsc::SyncSender<Batch>>,
     senders: VecDeque<mpsc::SyncSender<Batch>>,
     pending: VecDeque<PendingBatch>,
     output: Cursor<Vec<u8>>,
@@ -466,24 +491,25 @@ struct OrderedOutput<'a> {
     error: Option<io::Error>,
 }
 
-impl OrderedOutput<'_> {
-    fn fill(&mut self) -> io::Result<()> {
+impl OrderedOutput<'_, '_> {
+    fn fill(&mut self, batch_size: usize) -> io::Result<()> {
         if self.prefix_remaining == 0 && self.parallel_tail.is_some() {
             if !self.pending.is_empty() {
                 return Ok(());
             }
-            let walker = self.parallel_tail.take().expect("parallel tail pending");
+            let mut walker = self.parallel_tail.take().expect("parallel tail pending");
+            walker.threads(self.workers.held);
             if let Some(after) = self.last_path.take() {
                 self.tail_paths = collect_tail(walker, &after, self.control).map(Vec::into_iter);
                 self.control.check_io()?;
             }
         }
         while !self.exhausted
+            && self.pending.len() < self.workers.held
             && (self.prefix_remaining > 0 || self.parallel_tail.is_none())
-            && let Some(worker) = self.senders.pop_front()
         {
-            let mut files = Vec::with_capacity(FILES_PER_BATCH);
-            for _ in 0..FILES_PER_BATCH {
+            let mut files = Vec::with_capacity(batch_size);
+            for _ in 0..batch_size {
                 let next = match &mut self.tail_paths {
                     Some(paths) => Ok(paths.next()),
                     None => next_file(&mut self.walk, self.control),
@@ -508,6 +534,10 @@ impl OrderedOutput<'_> {
                 }
             }
             if !files.is_empty() {
+                let worker = match self.senders.pop_front() {
+                    Some(worker) => worker,
+                    None => (self.spawn_worker)()?,
+                };
                 let (send, receive) = mpsc::sync_channel(1);
                 worker
                     .send(Batch {
@@ -527,11 +557,10 @@ impl OrderedOutput<'_> {
     }
 }
 
-impl Read for OrderedOutput<'_> {
+impl Read for OrderedOutput<'_, '_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while self.output.position() as usize == self.output.get_ref().len() {
             self.control.check_io()?;
-            self.fill()?;
             let Some((_, receive)) = self.pending.front() else {
                 return self.error.take().map_or(Ok(0), Err);
             };
@@ -546,6 +575,10 @@ impl Read for OrderedOutput<'_> {
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     let (worker, _) = self.pending.pop_front().expect("front batch");
                     self.senders.push_back(worker);
+                    if !self.exhausted {
+                        self.workers.expand();
+                        self.fill(FILES_PER_BATCH)?;
+                    }
                 }
             }
         }
@@ -553,7 +586,7 @@ impl Read for OrderedOutput<'_> {
     }
 }
 
-impl Drop for OrderedOutput<'_> {
+impl Drop for OrderedOutput<'_, '_> {
     fn drop(&mut self) {
         self.control.stop.store(true, Ordering::Relaxed);
         // Dropping both ends unblocks workers before thread::scope joins them.

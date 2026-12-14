@@ -431,9 +431,14 @@ fn benchmark_repository() -> (tempfile::TempDir, tempfile::TempDir) {
         )
         .unwrap();
     }
-    git(root.path(), &["add", "."]);
+    commit_fixture(root.path());
+    (root, index)
+}
+
+fn commit_fixture(root: &Path) {
+    git(root, &["add", "."]);
     git(
-        root.path(),
+        root,
         &[
             "-c",
             "user.name=Search Test",
@@ -444,7 +449,66 @@ fn benchmark_repository() -> (tempfile::TempDir, tempfile::TempDir) {
             "fixture",
         ],
     );
-    (root, index)
+}
+
+#[test]
+#[ignore = "manual bounded content search measurement"]
+fn bounded_content_search_benchmark() {
+    let token = CancellationSource::new().token();
+    for managed in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let index = tempfile::tempdir().unwrap();
+        for number in 0..2048 {
+            let path = root.path().join(format!("file_{number:04}.rs"));
+            fs::write(
+                path,
+                format!("pub fn operation_{number}() {{}}\n").repeat(64),
+            )
+            .unwrap();
+        }
+        if managed {
+            git(root.path(), &["init", "-b", "main"]);
+            commit_fixture(root.path());
+        }
+        let session = Session::open(
+            Executable::resolve(&InstallContext::current()).unwrap(),
+            root.path(),
+            index.path(),
+            &token,
+        )
+        .unwrap();
+        assert_eq!(
+            matches!(session.registration, Registration::Managed(_)),
+            managed
+        );
+        for (pattern, expected) in [
+            ("operation_", 100),
+            ("operation_2047", 64),
+            ("absent_identifier", 0),
+        ] {
+            let mut timings = Vec::new();
+            for round in 0..22 {
+                let start = Instant::now();
+                let result = search(&session, pattern);
+                let elapsed = start.elapsed();
+                assert!(result.indexed);
+                assert_eq!(result.matches.len(), expected);
+                assert_eq!(result.limit_hit, expected == 100);
+                if result.limit_hit {
+                    assert_eq!(result.matches[99].path, Path::new("file_0001.rs"));
+                    assert_eq!(result.matches[99].line_number, 36);
+                }
+                if round >= 2 {
+                    timings.push(elapsed.as_micros());
+                }
+            }
+            timings.sort_unstable();
+            eprintln!(
+                "{VERSION} managed={managed} {pattern} median_us={} p95_us={}",
+                timings[10], timings[18]
+            );
+        }
+    }
 }
 
 #[test]
@@ -550,6 +614,54 @@ fn shared_file_view_benchmark() {
         after["file_catalog"]["full_reconciliations"],
         after["file_catalog"]["paths_checked"]
     );
+}
+
+#[test]
+fn bounded_search_preserves_order_across_batches_and_exact_limit_boundaries() {
+    let token = CancellationSource::new().token();
+    for managed in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let index = tempfile::tempdir().unwrap();
+        for number in (0..130).rev() {
+            let file = root.path().join(format!("row_{number:03}.txt"));
+            fs::write(file, "topic.alpha\ntopic.beta\n").unwrap();
+        }
+        if managed {
+            git(root.path(), &["init", "-b", "main"]);
+            commit_fixture(root.path());
+        }
+        let session = Session::open(
+            Executable::resolve(&InstallContext::current()).unwrap(),
+            root.path(),
+            index.path(),
+            &token,
+        )
+        .unwrap();
+        for limit in [1, 127, 129, 259, 260, 261] {
+            let result = session
+                .search(
+                    &Query {
+                        pattern: r"topic\.(alpha|beta)",
+                        scope: Path::new(""),
+                        case_insensitive: false,
+                        include: &[],
+                        exclude: &[],
+                        max_results: limit,
+                        current: false,
+                    },
+                    &token,
+                )
+                .unwrap();
+            assert!(result.indexed);
+            assert_eq!(result.index_stats.unwrap().candidates, 130);
+            assert_eq!(result.limit_hit, limit < 260);
+            assert_eq!(result.matches.len(), limit.min(260));
+            for (i, found) in result.matches.iter().enumerate() {
+                assert_eq!(found.path, PathBuf::from(format!("row_{:03}.txt", i / 2)));
+                assert_eq!(found.line_number, 1 + i % 2);
+            }
+        }
+    }
 }
 
 #[test]
@@ -1137,12 +1249,16 @@ fn packaged_fixed_string_queries_preserve_unicode_case_folding() {
             .rpc(
                 "search",
                 json!({"pattern":pattern,"fixed_string":true,"case_insensitive":true,
-            "max_count":3,"max_results":3,"detail":false,"positions":false,"stats":true}),
+            "ash_max_results":3,"detail":false,"positions":false,"stats":true}),
                 &token,
                 Instant::now() + TIMEOUT,
             )
             .unwrap();
-        assert_eq!(rows(&value).unwrap().len(), 2, "{pattern}: {value}");
+        assert_eq!(
+            value["matches"].as_array().unwrap().len(),
+            2,
+            "{pattern}: {value}"
+        );
     }
 }
 
