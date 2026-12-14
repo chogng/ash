@@ -1,3 +1,4 @@
+import { HoverService, IHoverService } from '../../../src/ash/platform/hover/browser/hoverService.js';
 import { StatusbarService } from '../../../src/ash/workbench/browser/parts/statusbar/statusbarPart.js';
 import { TimelineService } from '../../../src/ash/workbench/contrib/timeline/common/timelineService.js';
 import { NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
@@ -556,7 +557,8 @@ const gitSettingsIntegration = {
 		ui.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error: (message, ...args) => { errors.push(`${message}: ${args.join(' ')}`); } } satisfies ILogService);
 		ui.registerInstance(IConfigurationService, configuration);
 		ui.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(document.body)));
-		ui.registerInstance(IContextMenuService, { showContextMenu: options => { settingsMenuActions = options.getActions?.() ?? []; } } as IContextMenuService);
+		ui.registerInstance(IContextMenuService, { onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: options => { settingsMenuActions = options.getActions?.() ?? []; } } as IContextMenuService);
+		ui.registerInstance(IHoverService, lifetime.add(new HoverService(configuration, ui.get(IContextViewService), ui.get(IContextMenuService))));
 		ui.registerInstance(IClipboardService, lifetime.add(new BrowserClipboardService(navigator.clipboard)));
 		const container = document.createElement('div');
 		container.id = 'git-settings';

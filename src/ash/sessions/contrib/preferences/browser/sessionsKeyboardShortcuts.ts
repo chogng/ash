@@ -103,9 +103,10 @@ const canvasKey = 'sessionsDesignCanvasActive';
 const layersKey = 'sessionsDesignLayersFocused';
 const artifactCanvasTextKey = 'sessionsDesignTextEditing';
 const pickersKey = NewSessionPickersAvailableContext.key;
+const projectsFocusKey = 'sessionsProjectsListFocused';
 const sidebarFocusKey = SessionsSidebarFocusContext.key;
 const backgroundKey = ChatInputSupportsBackgroundContext.key;
-const agentKeys = new Set([windowKey, backgroundKey, sidebarFocusKey, canvasKey, layersKey, artifactCanvasTextKey, SessionsCodeEditorContext.key, pickersKey]);
+const agentKeys = new Set([windowKey, backgroundKey, sidebarFocusKey, projectsFocusKey, canvasKey, layersKey, artifactCanvasTextKey, SessionsCodeEditorContext.key, pickersKey]);
 
 // Resolve the bindings as if the feature owned focus, so shortcuts for hidden
 // panes and inactive editing modes are still discoverable in Settings and the shortcut list.
@@ -118,7 +119,7 @@ const scopes: readonly Scope[] = [
 	{ group: 'designCanvas', keys: [canvasKey], values: { [canvasKey]: true } },
 	{ group: 'artifactCanvasText', keys: [artifactCanvasTextKey], values: { [artifactCanvasTextKey]: true } },
 	{ group: 'conversations', keys: [SessionsEditorToolContext.key], values: {} },
-	{ group: 'navigation', keys: [sidebarFocusKey], values: { [sidebarFocusKey]: true } },
+	{ group: 'navigation', keys: [sidebarFocusKey, projectsFocusKey], values: { [sidebarFocusKey]: true } },
 	{ group: 'navigation', keys: [windowKey], values: {} },
 ];
 
@@ -180,7 +181,7 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 
 	const commands = CommandsRegistry.getCommands();
 	const inactive: Readonly<Record<string, ContextKeyValue>> = {
-		[backgroundKey]: false, [pickersKey]: false, [sidebarFocusKey]: false, [SessionsCodeEditorContext.key]: false, [canvasKey]: false, [layersKey]: false,
+		[backgroundKey]: false, [pickersKey]: false, [sidebarFocusKey]: false, [projectsFocusKey]: false, [SessionsCodeEditorContext.key]: false, [canvasKey]: false, [layersKey]: false,
 		[artifactCanvasTextKey]: false, [SessionsEditorToolContext.key]: undefined,
 	};
 	const windowContexts = scopes.map(scope => ({

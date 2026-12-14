@@ -274,6 +274,8 @@ impl Fixture {
             &wrapper,
             r#"#!/bin/sh
 IFS= read -r executable < "$ASH_HOME/real-app-server-connector" || exit 1
+# Fixture teardown must always be able to stop the daemon, even after a failed assertion.
+if [ "$1" = stop ]; then exec "$executable" "$@"; fi
 if [ -e "$ASH_HOME/app-server-proxy.pid" ]; then
     while [ ! -e "$ASH_HOME/allow-reconnect" ]; do sleep 0.05; done
 else

@@ -51,7 +51,7 @@ export class SidebarOverlay extends Disposable {
 				event.preventDefault();
 				this.dismiss();
 			}
-		}));
+		}, true));
 		this._register(addDisposableListener(win, 'blur', () => {
 			this.openDelay.cancel();
 			if (this.visible && !this.pinned && !this.menuOpen) this.close();

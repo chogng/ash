@@ -54,7 +54,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 	public get hasExternalChange(): boolean { return this.externalChange; }
 	private media = new Map<string, Uint8Array>();
 	public readonly model: ArtifactCanvasModel;
-	private readonly changeEmitter = this._register(new Emitter<{ readonly message?: string; }>());
+	private readonly changeEmitter = this._register(new Emitter<{ readonly message?: string; readonly autoSave?: boolean; }>());
 	public readonly onDidChange = this.changeEmitter.event;
 	private readonly labelChange = this._register(new Emitter<void>());
 	public readonly onDidChangeLabel = this.labelChange.event;
@@ -396,7 +396,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 	private async persistDocument(target?: URI, automatic = false, copyOnly = false): Promise<boolean> {
 		if (this.isFileOperationRunning) { return false; }
 		this.isFileOperationRunning = true;
-		this.changeEmitter.fire({});
+		this.changeEmitter.fire({ autoSave: automatic });
 		try {
 			const resource = target ?? this.file?.resource ?? await this.fileDialogs.showSaveDialog({ title: this.mode === ArtifactWorkspaceId.Design ? localize('sessions.design.save', 'Save design') : localize('sessions.artifacts.save', 'Save document'), defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(`${this.mode}.ash-design`), filters: [{ name: localize('sessions.design.fileType', 'Ash design'), extensions: ['ash-design'] }] });
 			if (!resource || this.isDisposed) { return false; }
@@ -445,19 +445,19 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 			await this.rememberDocument();
 			this.savedContent = content;
 			this.autoSaveError = false;
-			this.changeEmitter.fire(automatic ? {} : { message: localize('sessions.design.saved', 'Saved {0}', basename(resource)) });
+			this.changeEmitter.fire(automatic ? { autoSave: true } : { message: localize('sessions.design.saved', 'Saved {0}', basename(resource)) });
 			// The first save can attach the file after a later edit has already arrived.
 			if (this.isDirty) { this.scheduleAutoSave(); }
 			return !this.isDirty;
 		} catch (error) {
 			if (automatic) {
 				this.autoSaveError = true;
-				this.changeEmitter.fire({ message: this.saveStatus });
+				this.changeEmitter.fire({ message: this.saveStatus, autoSave: automatic });
 			} else { await this.dialogs.error(localize('sessions.design.saveFailed', 'Could not save the design. Your changes are still in the canvas.'), String(error)); }
 			return false;
 		} finally {
 			this.isFileOperationRunning = false;
-			if (!this.isDisposed) { this.changeEmitter.fire({}); }
+			if (!this.isDisposed) { this.changeEmitter.fire({ autoSave: automatic }); }
 		}
 	}
 
@@ -495,7 +495,7 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 		this.autoSavePromise = operation().finally(() => {
 			this.autoSaveRunning = false;
 			this.autoSavePromise = undefined;
-			if (!this.isDisposed) { this.changeEmitter.fire({}); }
+			if (!this.isDisposed) { this.changeEmitter.fire({ autoSave: true }); }
 		});
 		return this.autoSavePromise;
 	}

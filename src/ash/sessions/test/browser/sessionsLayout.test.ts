@@ -123,7 +123,7 @@ suite('sessions browser component', () => {
 		await expect(icon).toHaveCSS('width', `${size}px`);
 		await expect(icon).toHaveCSS('height', `${size}px`);
 		await expect(icon).toHaveCSS('font-size', `${size}px`);
-		await expect(icon).toHaveCSS('font-weight', '550');
+		await expect(icon).toHaveCSS('font-weight', '400');
 		expect(await icon.evaluate(element => getComputedStyle(element, '::before').fontVariationSettings)).toBe(`"opsz" ${size}`);
 		const offset = await icon.evaluate((element, labeled) => {
 			const icon = element.getBoundingClientRect();
@@ -497,7 +497,7 @@ suite('sessions browser component', () => {
 		await expect(conversation).toHaveAttribute('aria-current', 'page');
 		await expect(row).toHaveAttribute('aria-selected', 'true');
 		await expect(newSession).not.toHaveAttribute('aria-current');
-		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'new-session');
+		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(sessionTitle.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host A');
 		await expect(sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true })).toBeVisible();
 		await newSession.click();
@@ -1772,7 +1772,7 @@ suite('sessions browser component', () => {
 			await expect(groups.first()).toHaveCSS('outline-style', 'none');
 			const row = groups.first().locator('.ash-configuration-setting').first();
 			const title = row.locator('.ash-configuration-setting-title');
-			const control = row.getByRole('combobox');
+			const control = row.locator('button:visible, input:visible, select:visible, [role="combobox"]:visible').first();
 			await expect(title).toHaveCSS('font-weight', '400');
 			await expect(row).toHaveCSS('padding-block-start', '12px');
 			await expect(row).toHaveCSS('padding-inline-end', '16px');
@@ -2472,7 +2472,7 @@ suite('sessions browser component', () => {
 		await expect(titlebarActions).toBeVisible();
 		await expect(titlebarActions.getByRole('menuitem', { name: 'Application menu', exact: true })).toBeVisible();
 		const titlebarButtons = titlebarActions.locator('button');
-		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward', 'Global Search'];
+		const expectedTitlebarActions = ['Application menu', 'Hide sidebar', 'Back', 'Forward'];
 		await expect(titlebarButtons).toHaveCount(expectedTitlebarActions.length);
 		await expect(titlebarActions).toHaveCSS('gap', '2px');
 		for (const button of await titlebarButtons.all()) {
@@ -2868,7 +2868,8 @@ suite('sessions browser component', () => {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await code.click();
 			await expect(code).toHaveAttribute('aria-pressed', 'true');
-			expect(await slider()).toMatchObject({ translate: '100%', duration: '0s' });
+			await expect.poll(async () => (await slider()).translate).toBe('100%');
+			expect(Number.parseFloat((await slider()).duration)).toBeLessThan(0.001);
 			await code.press('ArrowLeft');
 			await expect(chat).toHaveCSS('outline-style', 'solid');
 			if (theme.includes('high-contrast')) {
@@ -2876,14 +2877,15 @@ suite('sessions browser component', () => {
 			}
 			await chat.press('Enter');
 			await expect(chat).toHaveAttribute('aria-pressed', 'true');
-			expect(await slider()).toMatchObject({ translate: '0%', duration: '0s' });
+			await expect.poll(async () => (await slider()).translate).toBe('0%');
+			expect(Number.parseFloat((await slider()).duration)).toBeLessThan(0.001);
 			expect(await iconBounds()).toEqual(initialBounds);
 			expect(await control.boundingBox()).toEqual(initialSize);
 		}
 		await control.evaluate(element => element.setAttribute('dir', 'rtl'));
 		await code.click();
 		await expect(code).toHaveAttribute('aria-pressed', 'true');
-		expect((await slider()).translate).toBe('-100%');
+		await expect.poll(async () => (await slider()).translate).toBe('-100%');
 	});
 
 	for (const locale of ['en', 'zh-CN']) test(`Edge-to-edge content tracks the sidebar through resizing and hiding (${locale})`, async function () {

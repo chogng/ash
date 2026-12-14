@@ -94,7 +94,7 @@ for (const kind of ['sheet', 'data'] as const) {
 			await expect(card).toHaveCount(1);
 			const resource = await card.getAttribute('data-artifact-id');
 			expect(resource).toMatch(/\.json$/u);
-			await expect(card).not.toHaveAttribute('data-artifact-workspace');
+			await expect(card).toHaveAttribute('data-artifact-workspace', /^table:[a-f0-9-]+$/u);
 			await card.click();
 			const editor = page.locator('.ash-table-editor-pane:visible');
 			const cell = editor.getByRole('textbox', { name: chinese ? '单元格 A1' : 'Cell A1', exact: true });
@@ -261,7 +261,7 @@ test('Artifact details share the conversation and dock their views in the editor
 	await expect(editor).toBeVisible();
 	await expect(header.getByRole('button', { name: 'Close editor' })).toBeInViewport();
 	await page.setViewportSize({ width: 600, height: 700 });
-	await expect(dock).toBeVisible();
+	await expect(dock).toBeHidden();
 	await expect(navigation).toBeHidden();
 	await expect(header.getByRole('button', { name: 'Close editor' })).toBeInViewport();
 	await page.setViewportSize({ width: 1600, height: 900 });
@@ -317,9 +317,9 @@ test('Artifact titlebar exports, maximizes and closes the editor beside the side
 	const conversation = page.locator('[data-part="sessions"]');
 	const editor = page.locator('[data-part="editor"]');
 	const header = page.locator('.ash-sessions-titlebar-editor-page');
-	const maximize = header.getByRole('button', { name: '放大作品区域' });
-	const restore = header.getByRole('button', { name: '还原作品区域大小' });
-	const close = header.getByRole('button', { name: '关闭作品区域' });
+	const maximize = header.getByRole('button', { name: '最大化编辑区域' });
+	const restore = header.getByRole('button', { name: '还原分栏' });
+	const close = header.getByRole('button', { name: '关闭编辑区域' });
 	const exportButton = header.getByRole('button', { name: '导出', exact: true });
 	const home = navigation.getByRole('button', { name: 'Artifacts', exact: true });
 	const slides = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides');
@@ -358,7 +358,7 @@ test('Artifact titlebar exports, maximizes and closes the editor beside the side
 	await expect(page.getByRole('menuitem', { name: '导出 SVG' })).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(exportButton).toBeFocused();
-	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('Tab');
 	await expect(maximize).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(conversation).toBeHidden();
@@ -587,7 +587,7 @@ test('Sessions Design resources bind variable modes and reuse styles with keyboa
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	const resources = properties.locator('.ash-design-resources');
 	const field = async (name: string, value: string): Promise<void> => { const input = resources.getByRole('textbox', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('r');
@@ -623,7 +623,7 @@ test('Sessions Design components inherit overrides and switch variants with keyb
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	const layers = await openDesignLayers(page);
 	const field = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('textbox', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 200, y: 100 } }); await page.keyboard.press('Escape'); await field('Text content', 'Default label');
@@ -726,7 +726,7 @@ test('Sessions Prototype scrolls with wheel, drag and keyboard, pins layers and 
 
 test('Sessions Design composites fill order, opacity and plus darker against the backdrop', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click(); await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page);
 	const field = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('spinbutton', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('r'); await field('X', '100'); await field('Y', '100'); await field('Width', '200'); await field('Height', '160'); await paintColor(page, '#808080');
 	await canvas.press('ControlOrMeta+d'); await field('X', '100'); await field('Y', '100'); await paintColor(page, '#c0c0c0');
@@ -751,7 +751,7 @@ test('Sessions Design composites fill order, opacity and plus darker against the
 
 test('Sessions Design paints editable text gradients and exports matching blended glyphs', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click(); await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page);
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 100, y: 100 } }); await page.keyboard.press('Escape');
 	const content = properties.getByRole('textbox', { name: 'Text content', exact: true }); await content.fill('MMMMMM'); await content.press('Tab');
 	const size = properties.getByRole('spinbutton', { name: 'Font size', exact: true }); await size.fill('72'); await size.press('Tab');
@@ -772,7 +772,7 @@ test('Sessions Design paints editable text gradients and exports matching blende
 test('Sessions Design pen closes paths, inserts exact curve nodes and outlines strokes', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page);
 	const viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p'); await viewport.click({ position: { x: 120, y: 120 } }); await viewport.click({ position: { x: 280, y: 120 } }); await viewport.click({ position: { x: 200, y: 260 } }); await viewport.click({ position: { x: 120, y: 120 } });
 	const artwork = canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]');
@@ -801,11 +801,15 @@ test('Sessions Design pen closes paths, inserts exact curve nodes and outlines s
 test('Sessions Design outlines square caps and dashed strokes as editable contours', async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]'), viewport = canvas.locator('.ash-canvas-viewport');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page), viewport = canvas.locator('.ash-canvas-viewport');
 	await canvas.press('p'); await viewport.click({ position: { x: 100, y: 150 } }); await viewport.click({ position: { x: 220, y: 150 } }); await canvas.press('Enter'); await canvas.press('v');
 	const path = canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]');
 	const before = await path.evaluate(node => { const bounds = (node as SVGGraphicsElement).getBBox(); return { x: bounds.x, y: bounds.y }; });
-	const stroke = properties.getByRole('spinbutton', { name: 'Stroke width', exact: true }); await stroke.fill('12'); await stroke.press('Tab');
+	const stroke = properties.getByRole('spinbutton', { name: 'Stroke width', exact: true });
+	await stroke.fill('12');
+	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
+	await expect(stroke).toHaveValue('12');
+	await stroke.press('Tab');
 	await properties.getByRole('combobox', { name: 'Stroke cap', exact: true }).selectOption('square');
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click(); await expect(stroke).toHaveValue('0');
 	const bounds = await path.evaluate(node => { const value = (node as SVGGraphicsElement).getBBox(); return { x: value.x, y: value.y, width: value.width, height: value.height }; });
@@ -824,7 +828,7 @@ test('Sessions Design outlines square caps and dashed strokes as editable contou
 test('Sessions Design background blur clips to ellipses, ignores previous blurs and exports the same backdrop', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = await openArtifactDetails(page);
 	const field = async (name: string, value: string): Promise<void> => { const input = properties.getByRole('spinbutton', { name, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('r'); await field('X', '100'); await field('Y', '100'); await field('Width', '240'); await field('Height', '160'); await paintColor(page, '#ffffff');
 	await canvas.press('r'); await field('X', '100'); await field('Y', '100'); await field('Width', '120'); await field('Height', '160'); await paintColor(page, '#000000');
@@ -855,7 +859,7 @@ test('Sessions Design shares color widgets and picker behavior for strokes and s
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	await canvas.press('p');
 	await canvas.locator('.ash-canvas-viewport').click({ position: { x: 120, y: 140 } });
 	await canvas.locator('.ash-canvas-viewport').click({ position: { x: 260, y: 220 } });
@@ -889,7 +893,7 @@ test('Sessions Design layout edits reflow the canvas and preserve layer identity
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	const layers = await openDesignLayers(page);
 	await canvas.press('r'); await canvas.press('e');
 	await canvas.press('ControlOrMeta+a'); await canvas.press('Shift+A');
@@ -953,7 +957,7 @@ test('Sessions Design grid and wrap respect size limits in the canvas and respon
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	const layers = await openDesignLayers(page);
 	const number = async (name: string, value: string): Promise<void> => {
 		const field = properties.getByRole('spinbutton', { name, exact: true });
@@ -1044,6 +1048,7 @@ test('Sessions Design grid and wrap respect size limits in the canvas and respon
 test('Sessions Design edits rich text on canvas with one typing undo', async ({ page }, testInfo) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	const properties = await openArtifactDetails(page);
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
 	await canvas.focus(); await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 200, y: 100 } }); await page.keyboard.press('Escape'); await canvas.press('Enter');
 	const editor = canvas.getByRole('textbox', { name: 'Edit text', exact: true });
@@ -1058,10 +1063,10 @@ test('Sessions Design edits rich text on canvas with one typing undo', async ({ 
 		const cdp = await page.context().newCDPSession(page);
 		await page.keyboard.press('ControlOrMeta+a');
 		await cdp.send('Input.imeSetComposition', { text: '中文', selectionStart: 2, selectionEnd: 2 });
-		await expect(page.locator('[data-part="auxiliarybar"]').getByRole('textbox', { name: 'Text content', exact: true })).toHaveValue('Hello world');
+		await expect(properties.getByRole('textbox', { name: 'Text content', exact: true })).toHaveValue('Hello world');
 		await cdp.send('Input.insertText', { text: '中文排版' });
 		await expect(editor).toHaveText('中文排版');
-		await expect(page.locator('[data-part="auxiliarybar"]').getByRole('textbox', { name: 'Text content', exact: true })).toHaveValue('中文排版');
+		await expect(properties.getByRole('textbox', { name: 'Text content', exact: true })).toHaveValue('中文排版');
 		await page.keyboard.press('ControlOrMeta+z'); await expect(editor).toHaveText('Hello world');
 		await cdp.detach();
 	}
@@ -1069,7 +1074,7 @@ test('Sessions Design edits rich text on canvas with one typing undo', async ({ 
 	await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0);
 	await expect(canvas.locator('[data-artifact-canvas-text]')).toHaveText('Hello world');
 	await canvas.press('r'); await canvas.press('ControlOrMeta+a'); await canvas.press('g');
-	const properties = page.locator('[data-part="auxiliarybar"]');
+
 	const width = properties.getByRole('spinbutton', { name: 'Width', exact: true });
 	await width.fill(String(Number(await width.inputValue()) * 2)); await width.press('Tab');
 	const rotation = properties.getByRole('spinbutton', { name: 'Rotation', exact: true }); await rotation.fill('30'); await rotation.press('Tab');
@@ -1088,7 +1093,7 @@ test('Sessions Design typography wraps, preserves rich ranges and exports respon
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	const properties = page.locator('[data-part="auxiliarybar"]');
+	const properties = await openArtifactDetails(page);
 	const typography = properties.locator('.ash-design-text-properties').first();
 	const number = async (label: string, value: string) => { const input = properties.getByRole('spinbutton', { name: label, exact: true }); await input.fill(value); await input.press('Tab'); };
 	await canvas.press('t');
@@ -1147,6 +1152,7 @@ const design = test.extend({
 	page: async ({ page }, use, testInfo) => {
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		await openArtifactDetails(page);
 		await use(page);
 	},
 });
@@ -1260,7 +1266,8 @@ design('Sessions Design edits vector geometry and preserves a complete undo gest
 	await clickCanvasMenu(canvas, 'Undo');
 	await expect(rectangle).toHaveCount(1);
 	await expect(viewport).toHaveCSS('background-size', /17\.28px/u);
-	await expect(canvas).toHaveClass(/\bdirty\b/u);
+	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
+	await expect(rectangle).toHaveCount(1);
 });
 
 design('Sessions Design color picker preserves formats, previews gestures and exports transparent fills', async ({ page }) => {
@@ -1378,6 +1385,9 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 		await page.setViewportSize({ width: 620, height: 700 });
 	}
 	await canvas.locator('.ash-artifact-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
+	await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
+	// Check the popup near the narrowest layout that still shows the property pane.
+	await page.setViewportSize({ width: 1100, height: 700 });
 	await fill.click();
 	const popup = (await picker.boundingBox())!;
 	const viewport = page.viewportSize();
@@ -1565,6 +1575,8 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	{ await page.setViewportSize({ width: 600, height: 600 }); }
 	await canvas.focus();
 	await drawBezierPath(canvas);
+	await expect(page.locator('[data-part="auxiliarybar"]:visible')).toHaveCount(0);
+	await page.setViewportSize({ width: 1600, height: 900 });
 	await expect(page.locator('[data-part="auxiliarybar"]').getByRole('spinbutton', { name: 'Outgoing handle Y', exact: true })).toBeVisible();
 	await expect.poll(async () => (await canvas.locator('.ash-canvas-viewport').boundingBox())!.height).toBeGreaterThan(100);
 });
@@ -1674,7 +1686,7 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 		});
 		expect(fieldColors.foreground).not.toBe(fieldColors.background);
 		expect(fieldColors.border).not.toBe(fieldColors.background);
-		expect(fieldColors).toMatchObject({ radius: '6px', fontSize: '12px' });
+		expect(fieldColors).toMatchObject({ radius: '6px', fontSize: '14px' });
 		expect(Number.parseFloat(fieldColors.borderWidth)).toBeGreaterThan(0);
 		expect(Number.parseFloat(fieldColors.borderWidth)).toBeLessThanOrEqual(1);
 		await properties.locator('summary').filter({ hasText: /^Position$/u }).focus();
@@ -1684,7 +1696,7 @@ design('Sessions Design canvas keeps grid and cursor readable across themes', as
 		await fill.press('Enter');
 		const colorPicker = page.getByRole('dialog', { name: /^Color picker/u });
 		await expect(colorPicker).toBeVisible();
-		await expect(colorPicker).toHaveCSS('font-size', '12px');
+		await expect(colorPicker).toHaveCSS('font-size', '14px');
 		await expect(colorPicker).toHaveCSS('gap', '12px');
 		await expect(colorPicker.getByRole('slider', { name: 'Saturation and brightness' })).toHaveCSS('outline-style', 'solid');
 		const popup = page.locator('.ash-context-view-dialog');

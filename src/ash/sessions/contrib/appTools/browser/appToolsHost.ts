@@ -8,6 +8,8 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { Range } from '../../../../editor/common/core/range.js';
 import { IModelEvaluationTools, type IAppToolsHost } from '../../../services/appTools/browser/appTools.js';
 import { IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
+import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { ArtifactTools } from './artifactTools.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ITerminalService } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
@@ -136,3 +138,5 @@ export class AppToolsHost extends Disposable implements IAppToolsHost {
 		return true;
 	}
 }
+
+registerSingleton(IArtifactTools, ArtifactTools, InstantiationType.Delayed);

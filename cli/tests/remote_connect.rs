@@ -8,8 +8,6 @@ use std::fs::File;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
-use std::thread;
-use std::time::Duration;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -71,7 +69,7 @@ fn resolves_a_saved_target_and_checks_the_shared_remote_backend() {
             "--check",
         ])
         .env("ASH_HOME", &profile_root)
-        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "200")
+        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "30000")
         .output()
         .unwrap();
     assert!(
@@ -89,8 +87,7 @@ fn resolves_a_saved_target_and_checks_the_shared_remote_backend() {
     );
     assert!(profile_root.join("remote/connections.json").is_file());
 
-    thread::sleep(Duration::from_millis(500));
-    fs::remove_dir_all(root).unwrap();
+    remove_test_root(&root);
 }
 
 #[test]
@@ -215,7 +212,7 @@ fn run_install_case(
             "--check",
         ])
         .env("ASH_HOME", &profile_root)
-        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "200")
+        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "30000")
         .output()
         .unwrap();
     assert!(
@@ -225,8 +222,7 @@ fn run_install_case(
     );
     assert_eq!(fs::read_to_string(&installed_state).unwrap(), "install\n");
 
-    thread::sleep(Duration::from_millis(500));
-    fs::remove_dir_all(root).unwrap();
+    remove_test_root(&root);
 }
 
 fn connect_with_catalog(
@@ -253,7 +249,7 @@ fn connect_with_catalog(
             "--check",
         ])
         .env("ASH_HOME", profile_root)
-        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "200")
+        .env("ASH_LOCAL_APP_SERVER_IDLE_TIMEOUT_MILLIS", "30000")
         .output()
         .unwrap()
 }
@@ -402,6 +398,21 @@ fn make_executable(path: &Path) {
     let mut permissions = fs::metadata(path).unwrap().permissions();
     permissions.set_mode(0o755);
     fs::set_permissions(path, permissions).unwrap();
+}
+
+fn remove_test_root(root: &Path) {
+    // Keep the backend alive across the two connection checks and stop it before deleting its files.
+    let stopped = Command::new(env!("CARGO_BIN_EXE_ash"))
+        .args(["app-server", "daemon", "stop"])
+        .env("ASH_HOME", root.join("profile"))
+        .output()
+        .unwrap();
+    assert!(
+        stopped.status.success(),
+        "daemon cleanup failed: {}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn test_root(label: &str) -> std::path::PathBuf {

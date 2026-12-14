@@ -144,7 +144,12 @@ export class ArtifactEditorWidget extends Disposable {
 				if (documentController.needsSaveRetry) { this.notifications.error(event.message); }
 				else { this.messageDomNode.textContent = event.message; }
 			}
-			this.render();
+			// Saving a snapshot must not overwrite an in-progress property edit before blur.
+			if (event.autoSave) {
+				this.domNode.classList.toggle('dirty', this.documentController.isDirty);
+			} else {
+				this.render();
+			}
 		}));
 		this._register(this.drawing.onDidChange(() => this.renderShapes()));
 		this._register(this.motion.onDidChangeTime(() => this.renderShapes()));

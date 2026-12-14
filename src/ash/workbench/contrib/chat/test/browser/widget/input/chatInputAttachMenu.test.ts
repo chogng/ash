@@ -329,6 +329,6 @@ suite('ChatInputAttachMenu', () => {
 
 		await second.complete({ generation: 2, connectors: [], packageIssues: new Map() });
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(f.document.activeElement, menuItem(submenu, 'Browse connectors…'));
+		assert.equal(f.document.activeElement, menuItem(submenu, 'Browse plugins…'));
 	});
 });

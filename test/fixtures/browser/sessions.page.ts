@@ -861,7 +861,7 @@ window.ashSessionsIntegration = {
 		if (fail) await updateInstallation!.error(new Error('Synthetic install failure'));
 		else await updateInstallation!.complete();
 	},
-	openChat: () => workbench.acceptHandoff({}),
+	openChat: () => workbench.acceptHandoff({ mode: 'chat' }),
 	showEmptyEditorArea,
 	openTerminalTab,
 	takeErrors: () => { errorDetails.splice(0); return errors.splice(0); },

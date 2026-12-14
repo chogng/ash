@@ -141,3 +141,14 @@ test('Bold and underline shortcuts normalize mixed selections while preserving s
 	commands.text.toggle(shape.id, 0, 11, 'underline'); assert.equal(artifactCanvasTextStyleAt(find(model, shape.id), 0).textDecoration, 'underline line-through'); assert.equal(artifactCanvasTextStyleAt(find(model, shape.id), 8).textDecoration, 'underline');
 	model.undo(); assert.equal(artifactCanvasTextStyleAt(find(model, shape.id), 0).textDecoration, 'line-through'); assert.equal(artifactCanvasTextStyleAt(find(model, shape.id), 8).textDecoration, 'underline');
 });
+
+test('loading an unrelated font preserves the canvas revision and active controls', () => {
+	using model = new ArtifactCanvasModel();
+	model.applyEdit([text()]);
+	const version = model.version;
+	let changes = 0;
+	using listener = model.onDidChange(() => changes++);
+	model.refreshTextLayout();
+	assert.equal(model.version, version);
+	assert.equal(changes, 0);
+});

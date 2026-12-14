@@ -73,7 +73,11 @@ export class DictationActionViewItem extends DropdownWithPrimaryActionViewItem {
 			button.setAttribute('aria-label', this.action.tooltip);
 			button.append(createLoadingSpinner(button.ownerDocument), label);
 		}
-		this._register(autorun(reader => button.setAttribute('aria-pressed', String(this.isActive.read(reader)))));
+		this._register(autorun(reader => {
+			const active = this.isActive.read(reader);
+			button.setAttribute('aria-pressed', String(active));
+			button.classList.toggle('idle', !active);
+		}));
 		this._register(showDictationMicFeedback(button, this.isActive, this.speech, this.accessibility));
 		this._register(addMicButtonContextMenuListener(container, () =>
 			getDictationContextMenuActions(this.commands, this.configuration, this.keybindings, this.action.id), this.contextMenus));

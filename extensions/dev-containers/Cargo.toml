@@ -38,6 +38,7 @@ ash-external-ext.workspace = true
 external-ext-protocol.workspace = true
 ash-core-plugins.workspace = true
 ash-async-utils.workspace = true
+ash-utils-absolute-path.workspace = true
 ash-utils-path.workspace = true
 sha2.workspace = true
 
@@ -46,4 +47,4 @@ workspace = true
 
 [package.metadata.cargo-shear]
 # tests/host.rs compiles the product consumer adapter by path against the real executable.
-ignored = ["ash-external-ext", "external-ext-protocol", "ash-utils-path"]
+ignored = ["ash-external-ext", "external-ext-protocol", "ash-utils-absolute-path", "ash-utils-path"]

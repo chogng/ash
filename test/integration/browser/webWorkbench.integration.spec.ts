@@ -23,7 +23,7 @@ test('the built-in provider checks real HTTP deployments under a prefix and relo
 				probes++;
 				response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' });
 				response.end(JSON.stringify(broken ? { version: 42 } : { version: deployment }));
-			} else if (url.pathname === '/prefix/webWorkbench.html') {
+			} else if (url.pathname === '/prefix/test/fixtures/browser/webWorkbench.html') {
 				response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
 				response.end(html.replaceAll(original.version, deployment));
 			} else {
@@ -38,7 +38,7 @@ test('the built-in provider checks real HTTP deployments under a prefix and relo
 	try {
 		const address = server.address();
 		if (!address || typeof address === 'string') throw new Error('Expected an HTTP fixture port');
-		await page.goto(`http://127.0.0.1:${address.port}/prefix/webWorkbench.html?deployed`);
+		await page.goto(`http://127.0.0.1:${address.port}/prefix/test/fixtures/browser/webWorkbench.html?deployed`);
 		await page.waitForFunction(() => !!window.ashWebWorkbenchIntegration);
 		await expect.poll(() => probes).toBe(1);
 		expect(await page.evaluate(() => window.ashWebWorkbenchIntegration.state().supported)).toBe(true);

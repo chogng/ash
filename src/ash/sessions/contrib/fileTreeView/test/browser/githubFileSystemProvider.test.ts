@@ -107,7 +107,7 @@ class RepositoryFixture extends Disposable {
 		this.services.registerInstance(IWorkspaceContextService, workspace);
 		this.services.registerInstance(IFileTextModelService, models.models);
 		this.services.registerInstance(IContentSearchService, { async search() { throw new Error('Filename search must not read file contents'); } });
-		this.services.registerInstance(IFileSearchService, this.services.createInstance(BrowserFileSearchService));
+		this.services.registerSingleton(IFileSearchService, () => this.services.createInstance(BrowserFileSearchService));
 		this.search = this._register(this.services.createInstance(SearchService));
 		this.services.registerInstance(ISearchService, this.search);
 		this.services.registerInstance(IChatContextService, { contextForResource: async () => undefined } as unknown as IChatContextService);

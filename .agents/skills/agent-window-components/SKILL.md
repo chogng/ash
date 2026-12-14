@@ -22,7 +22,6 @@ description: Build, revise, or review visible components in the Ash Agent Window
 ## 图标
 
 - 按入口的语义选择已注册的 `Lxicon`。核对控件角色对应的实际字形尺寸、窗口字体和选中态。
-- 新增、更换或移除图稿时，按 [SVG 图标字体技能](../svg-icon-font/SKILL.md) 检查调用方并更新字体产物。以填充路径绘制的线框也要核对 Sessions 字体的轮廓分类。
 
 ## 设置页控件与验收
 

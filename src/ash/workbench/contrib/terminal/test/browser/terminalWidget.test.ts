@@ -1414,7 +1414,7 @@ suite('terminal browser component', () => {
 		expect(await page.evaluate(() => window.ashTerminalGroupsIntegration.groups())).toEqual([['terminal-instance-1', 'terminal-instance-2']]);
 	});
 
-	test('shared terminal editors confirm only the last closing host and cancellation retains the process', async function () {
+	test('reopening a singleton terminal to the side keeps one host and cancellation retains the process', async function () {
 		const { page } = browserTests;
 
 		await page.goto('/terminal.html?input&groups&editor');
@@ -1423,8 +1423,6 @@ suite('terminal browser component', () => {
 		expect(await page.evaluate(() => window.ashTerminalEditorIntegration.activeContext())).toBe(true);
 		await page.evaluate(() => window.ashTerminalEditorIntegration.copyToSide(false));
 		await page.evaluate(() => window.ashTerminalEditorIntegration.confirmClose());
-		await page.evaluate(() => window.ashTerminalEditorIntegration.close());
-		await expect(page.getByRole('dialog')).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashTerminalEditorIntegration.state())).toMatchObject({ instances: 1, editorTabs: 1 });
 		const cancelled = page.evaluate(() => window.ashTerminalEditorIntegration.close());
 		await expect(page.getByRole('dialog')).toContainText('Terminate the running processes');
@@ -1471,7 +1469,7 @@ suite('terminal browser component', () => {
 		expect(await page.evaluate(() => window.ashTerminalEditorIntegration.state())).toMatchObject({ instances: 2, editorTabs: 2 });
 	});
 	for (const locale of ['en', 'zh-CN']) {
-		for (const action of ['tab', 'group', 'all', 'sticky'] as const) test(`shared terminal editor ${action} closes only its final host in ${locale}`, async function () {
+		for (const action of ['tab', 'group', 'all', 'sticky'] as const) test(`split terminal editor ${action} closes independent shells in ${locale}`, async function () {
 			const { page } = browserTests;
 
 			const errors: string[] = [];
@@ -1480,15 +1478,14 @@ suite('terminal browser component', () => {
 			await page.waitForFunction(() => Boolean(window.ashTerminalEditorIntegration));
 			await page.evaluate(async () => {
 				await window.ashTerminalGroupsIntegration.command('workbench.action.terminal.moveToEditor');
-				await window.ashTerminalEditorIntegration.confirmOnKill();
 			});
 			const firstGroup = (await page.evaluate(() => window.ashTerminalEditorIntegration.groups()))[0]!.id;
 			if (action === 'sticky') await page.evaluate(() => window.ashTerminalEditorIntegration.stick());
-			await page.evaluate(() => window.ashTerminalEditorIntegration.split());
+			await page.evaluate(() => window.ashTerminalGroupsIntegration.command('workbench.action.terminal.split'));
 			await expect.poll(() => page.evaluate(() => window.ashTerminalEditorIntegration.state().editorTabs)).toBe(2);
 			if (action === 'tab') {
 				// Close the old group's tab through its keyboard-accessible action.
-				const closeButton = page.locator('.ash-editor-group').first().getByRole('button', { name: locale === 'zh-CN' ? '关闭 Shell' : 'Close Shell', exact: true });
+				const closeButton = page.locator('.ash-editor-group').first().getByRole('button', { name: locale === 'zh-CN' ? '关闭 Shell 1' : 'Close Shell 1', exact: true });
 				await closeButton.focus();
 				await closeButton.press('Enter');
 			} else if (action === 'group') {
@@ -1499,23 +1496,25 @@ suite('terminal browser component', () => {
 			const remaining = action === 'all' ? 2 : 1;
 			await expect.poll(() => page.evaluate(() => window.ashTerminalEditorIntegration.state().editorTabs)).toBe(remaining);
 			await expect(page.getByRole('dialog')).toHaveCount(0);
-			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).toEqual([]);
-			await page.locator('.ash-terminal-editor .xterm-helper-textarea').last().focus();
+			const closed = action === 'all' ? [] : [action === 'sticky' ? 'input-shell-2' : 'input-shell-1'];
+			await page.evaluate(() => window.ashTerminalEditorIntegration.confirmOnKill());
+			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).toEqual(closed);
+			await page.locator('.xterm-helper-textarea:visible').last().focus();
 			await page.keyboard.type('still-alive');
-			await expect.poll(() => page.evaluate(() => window.ashTerminalGroupsIntegration.writes().filter(write => write.terminalId === 'input-shell-1').map(write => write.data).join(''))).toContain('still-alive');
+			await expect.poll(() => page.evaluate(id => window.ashTerminalGroupsIntegration.writes().filter(write => write.terminalId === id).map(write => write.data).join(''), action === 'sticky' ? 'input-shell-1' : 'input-shell-2')).toContain('still-alive');
 			const cancel = page.evaluate(() => window.ashTerminalEditorIntegration.closeAll());
 			const dialog = page.getByRole('dialog');
 			await expect(dialog).toBeVisible();
 			await page.keyboard.press('Escape');
 			expect(await cancel).toBe(false);
 			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.state().editorTabs)).toBe(remaining);
-			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).toEqual([]);
+			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).toEqual(closed);
 			const close = page.evaluate(() => window.ashTerminalEditorIntegration.closeAll());
 			await expect(dialog).toBeVisible();
-			await dialog.getByRole('button', { name: locale === 'zh-CN' ? '终止' : 'Terminate', exact: true }).click();
+			for (let index = 0; index < remaining; index++) await dialog.getByRole('button', { name: locale === 'zh-CN' ? '终止' : 'Terminate', exact: true }).click();
 			expect(await close).toBe(true);
 			await expect.poll(() => page.evaluate(() => window.ashTerminalEditorIntegration.state().editorTabs)).toBe(0);
-			expect(await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).toEqual(['input-shell-1']);
+			expect((await page.evaluate(() => window.ashTerminalEditorIntegration.closedProcesses())).sort()).toEqual(['input-shell-1', 'input-shell-2']);
 			expect(errors).toEqual([]);
 			await page.evaluate(() => window.ashTerminalGroupsIntegration.dispose());
 		});

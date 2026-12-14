@@ -77,6 +77,7 @@ resources.add(panes.registerEditorPane({
 	create: () => services.createInstance(TextDiffEditor, store, { modelService: services.get(ITextModelResourceService), createComputationService: () => factory.createDiffProvider(), lineHeight: 20 }),
 }));
 const part = resources.add(services.createInstance(EditorPart, root, { registry: panes }));
+part.domNode.style.flex = '0 0 420px';
 part.layout({ width: 1200, height: 420 });
 const editors = resources.add(new BrowserEditorService(part));
 services.registerInstance(IEditorService, editors);

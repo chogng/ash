@@ -84,7 +84,9 @@ impl Fixture {
             unpacked_size += bytes.len();
         }
         let archive_path = root.join("ash-remote-runtimes/runtime.tar.gz");
+        // macOS tar otherwise adds AppleDouble entries outside the catalog payload.
         let output = Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
             .args(["-czf"])
             .arg(&archive_path)
             .arg("-C")

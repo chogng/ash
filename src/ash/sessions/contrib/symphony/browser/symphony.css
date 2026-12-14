@@ -570,6 +570,11 @@
 	outline-offset: calc(-3 * var(--ash-strokeThickness));
 }
 
+:where(.ash-symphony-columns.list) .ash-symphony-card {
+	border-color: transparent;
+	border-bottom-color: var(--ash-border);
+}
+
 .ash-symphony-card.selected {
 	border-color: var(
 		--ash-contrastBorder,
@@ -668,11 +673,6 @@
 	align-items: center;
 	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
 	border-radius: var(--ash-cornerRadius-medium);
-}
-
-.ash-symphony-columns.list .ash-symphony-card:not(.selected) {
-	border-color: transparent;
-	border-bottom-color: var(--ash-border);
 }
 
 .ash-symphony-columns.list .ash-symphony-card-title {

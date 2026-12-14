@@ -34,7 +34,7 @@ export async function copyHostOutput(source: string, destination: string, option
 			return !options?.bundle && !/^(?:host-logs|host-integrity|image-opener)(?:\/|$)/u.test(entry);
 		}
 	});
-	if (options?.bundle) await bundleMainOutput(source, destination);
+	if (options?.bundle) await bundleMainOutput(await realpath(source), await realpath(destination));
 }
 
 /** Main launches the utility process and watcher by filename, so each needs its own entrypoint. */

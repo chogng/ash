@@ -138,7 +138,7 @@ impl ThreadDirs {
 
     pub(super) fn worktree_creation_preferences(
         &self,
-    ) -> Result<(std::fs::File, ash_config::WorktreePreferences), String> {
+    ) -> Result<(worktree::WorktreeRootLease, ash_config::WorktreePreferences), String> {
         let lease = worktree::lock_worktree_creation(&self.profile_root)
             .map_err(|error| format!("Cannot acquire worktree creation lease: {error}"))?;
         let preferences = self.worktree_preferences()?;

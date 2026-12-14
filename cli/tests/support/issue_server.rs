@@ -106,7 +106,13 @@ impl IssueServer {
             ash_app_server::open_app_server(
                 ash_app_server::AppServerOptions::new(fixture.profile())
                     .with_codex_home(fixture.codex_home())
-                    .with_dir_root(fixture.workspace()),
+                    .with_dir_root(fixture.workspace())
+                    // This server runs in the test process, outside the CLI child's environment.
+                    .with_plugin_activation(
+                        &core_plugins::PluginActivationSnapshot::empty(1).unwrap(),
+                        Arc::new(ash_secrets::MemorySecretStore::default()),
+                    )
+                    .unwrap(),
             )
             .unwrap()
             .with_github_accounts(accounts.clone())

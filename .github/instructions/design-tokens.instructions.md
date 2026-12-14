@@ -116,17 +116,13 @@ Choose the weight assigned to the text role. Use the [Agent Window typography ta
 
 ## Lxicon size — icon `font-size`
 
-The shared Lxicon defaults are **16px (base)**, **12px (compact)** and **18px (large)**. Use the [Agent Window icon rules](../../src/ash/sessions/STYLE.md#图标与点击区域) to select a size by role. Keep the base token at 16px instead of overriding it on a window root. Other sizes require an explicit component assignment:
+Choose the token by component role. Keep the base token at 16px in both windows. Agent Window sets the large token locally and uses it by default. See [Agent Window display sizes](../../src/ash/sessions/STYLE.md#图标与点击区域) and the [Ash icon skill](../../.agents/skills/svg-icon-font/SKILL.md) for artwork and optical sizing.
 
-| px | Variable | Use |
-|----|----------|-----|
-| 16 | `--ash-lxiconFontSize` (base) | default icon size |
-| 12 | `--ash-lxiconFontSize-compact` | dense/inline chrome |
-| 18 | `--ash-lxiconFontSize-large` | large actions and navigation |
-
-If a design or existing CSS sizes a lxicon at 14px, treat it as a bug: choose 16 (base), 12 (compact) or 18 (large) for its role and flag it.
-
-When sizing an icon at the **compact** 12px size, also swap the registered glyph to its `*Compact` variant (e.g. `Lxicon.close` → `Lxicon.closeCompact`) so the icon is visually optimized for the small size. CSS `font-size` alone only scales the icon — it does not change to the compact glyph. Only swap the glyph when no CSS selector targets the original glyph class (e.g. `.lxicon-close`), otherwise update that selector too. Some icons (agent, vm, info, lock) have no compact variant — keep the regular glyph at the compact size.
+| Variable | IDE | Agent Window |
+| --- | --- | --- |
+| `--ash-lxiconFontSize` | 16px | 16px |
+| `--ash-lxiconFontSize-compact` | 12px | 12px |
+| `--ash-lxiconFontSize-large` | 18px | 20px |
 
 ## Stroke — border width
 

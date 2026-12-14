@@ -1,5 +1,6 @@
 import './lxicon.css';
-import '../../../common/lxicons.js';
+import { getAllLxicons, Lxicon } from '../../../common/lxicons.js';
+import { singleFaceCodepoints } from '../../../common/lxiconsLibrary.js';
 import { Icon, type IconDefinition } from '../../../common/icon.js';
 import { getLxiconDefinition } from '../../../common/lxiconsUtil.js';
 import { setAriaAttribute } from '../aria/aria.js';
@@ -29,10 +30,27 @@ export function setIconResolver(document: Document, resolver: (icon: Icon) => Ic
 	}
 }
 
+function windowIconSize(document: Document): 16 | 20 {
+	return document.querySelector('.ash-sessions-window') ? 20 : 16;
+}
+
+// Check the resolved glyph so that aliases and product theme overrides work in both windows.
+function availableInWindow(definition: IconDefinition, target: Document | 16 | 20): boolean {
+	const size = definition.font ? undefined : singleFaceCodepoints.get(definition.fontCharacter.codePointAt(0)!);
+	return !size || size === (typeof target === 'number' ? target : windowIconSize(target));
+}
+
+export function getWindowLxicons(document: Document): readonly Icon[] {
+	const resolve = iconResolversByDocument.get(document);
+	const size = windowIconSize(document);
+	return getAllLxicons().filter(icon => availableInWindow(resolve?.(icon) ?? getLxiconDefinition(icon.id)!, size));
+}
+
 export function getRegisteredIcon(id: string, document: Document): Icon | undefined {
 	const icon = Icon.fromId(id);
 	const definition = iconResolversByDocument.get(document)?.(icon) ?? getLxiconDefinition(id);
-	return definition ? icon : undefined;
+	if (!definition || !availableInWindow(definition, document)) return undefined;
+	return icon;
 }
 
 function renderDefinition(element: HTMLSpanElement, definition: IconDefinition | undefined): void {
@@ -43,6 +61,10 @@ function renderDefinition(element: HTMLSpanElement, definition: IconDefinition |
 	mountedIcons.add(element);
 	if (!definition) {
 		return;
+	}
+	// External icon IDs can bypass the picker, for example in an extension manifest.
+	if (!availableInWindow(definition, element.ownerDocument)) {
+		definition = getLxiconDefinition(Lxicon.question.id)!;
 	}
 	element.classList.add('ash-icon-font');
 	element.dataset.ashIconCharacter = definition.fontCharacter;

@@ -60,10 +60,15 @@ export class ArtifactCanvasModel extends Disposable {
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */
 	public refreshTextLayout(): void {
 		const refresh = (document: ArtifactCanvasDocument): ArtifactCanvasDocument => documentFromShapes(resolveArtifactCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets);
-		this.document = refresh(this.document);
+		const next = refresh(this.document);
 		for (let index = 0; index < this.undoStack.length; index++) { this.undoStack[index] = refresh(this.undoStack[index]); }
 		for (let index = 0; index < this.redoStack.length; index++) { this.redoStack[index] = refresh(this.redoStack[index]); }
-		this.editRevision++; this.changeEmitter.fire('edit');
+		// An unrelated font load (for example, an accessibility dialog) must not
+		// invalidate active property controls or mark an unchanged design dirty.
+		if (serializeArtifactCanvasDocument(next) === serializeArtifactCanvasDocument(this.document)) { return; }
+		this.document = next;
+		this.editRevision++;
+		this.changeEmitter.fire('edit');
 	}
 
 	public undo(): void {

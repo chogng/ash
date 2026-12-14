@@ -634,7 +634,15 @@ exports.activate = async context => {
         code: crate::HostErrorCode::Internal,
         ref message,
     } if message == "Extension host operation failed"));
-    assert!(supervisor.snapshot().stderr.contains("command failed"));
+    // The protocol response and diagnostics arrive through independent pipes.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !supervisor.snapshot().stderr.contains("command failed") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "missing command failure on stderr"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(
         received.recv_timeout(Duration::from_secs(5)).unwrap(),
         "choice pending"

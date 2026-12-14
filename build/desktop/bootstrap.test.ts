@@ -11,7 +11,7 @@ test('Electron bootstrap keeps the event loop responsive after launcher output p
 	const root = await mkdtemp(join(tmpdir(), 'ash-bootstrap-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const electron = join(root, 'electron.mjs');
-	await writeFile(electron, 'export const app = { enableSandbox() {} };');
+	await writeFile(electron, 'export const app = { enableSandbox() {}, commandLine: { hasSwitch() { return false; }, appendSwitch() {} } };');
 	const repository = resolve(import.meta.dirname, '../..');
 	const config = ts.readConfigFile(join(repository, 'tsconfig.main.json'), ts.sys.readFile);
 	const { options } = ts.parseJsonConfigFileContent(config.config, ts.sys, repository);

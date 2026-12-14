@@ -342,6 +342,15 @@ export class ChatInputAttachMenu extends Disposable {
 		return items;
 	}
 
+	private browsePluginsItem(): SubmenuItemDef {
+		return {
+			id: 'browse-plugins',
+			label: localize('chat.attach.browsePlugins', 'Browse plugins…'),
+			icon: Lxicon.search,
+			run: () => void this.commandService.executeCommand('sessions.open.customize', { category: 'plugins', collection: 'discover' }).catch(() => undefined),
+		};
+	}
+
 	private async getConnectorSubmenuItems(): Promise<readonly SubmenuItemDef[]> {
 		const items: SubmenuItemDef[] = [];
 		try {
@@ -366,12 +375,7 @@ export class ChatInputAttachMenu extends Disposable {
 			items.push({ id: 'connectors-sep', label: '', isSeparator: true });
 		}
 
-		items.push({
-			id: 'browse-connectors',
-			label: localize('chat.attach.browseConnectors', 'Browse connectors…'),
-			icon: Lxicon.search,
-			run: () => void this.commandService.executeCommand('sessions.open.customize', { category: 'connectors', collection: 'discover' }).catch(() => undefined),
-		});
+		items.push(this.browsePluginsItem());
 
 		return items;
 	}
@@ -417,12 +421,7 @@ export class ChatInputAttachMenu extends Disposable {
 			items.push({ id: 'plugins-sep', label: '', isSeparator: true });
 		}
 
-		items.push({
-			id: 'browse-plugins',
-			label: localize('chat.attach.browsePlugins', 'Browse plugins…'),
-			icon: Lxicon.search,
-			run: () => void this.commandService.executeCommand('sessions.open.customize', { category: 'plugins', collection: 'discover' }).catch(() => undefined),
-		});
+		items.push(this.browsePluginsItem());
 
 		return items;
 	}

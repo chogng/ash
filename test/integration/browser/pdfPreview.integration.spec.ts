@@ -1703,7 +1703,9 @@ test('PDF remounts the same sharp crop when returning beyond the overscan rows',
 	const stride = await viewport.locator('[data-page-number="1"]').evaluate(stage => stage.parentElement!.getBoundingClientRect().height);
 	await viewport.evaluate((element, top) => { element.scrollTop = top; }, stride + 24);
 	const stage = viewport.locator('[data-page-number="2"]');
-	const crop = await stage.locator('.ash-sessions-pdf-page-detail').first().elementHandle();
+	await expect(page.getByRole('textbox', { name: 'Page number', exact: true })).toHaveValue('2');
+	// A promoted thumbnail canvas is temporary. Track the decoded region itself.
+	const crop = await stage.locator('img.ash-sessions-pdf-page-detail').first().elementHandle();
 	if (!crop) { throw new Error('Expected a decoded PDF crop'); }
 	await viewport.evaluate((element, top) => { element.scrollTop = top; }, 5 * stride + 24);
 	await expect(stage).toHaveCount(0);
@@ -1897,11 +1899,13 @@ for (const localRasters of [false, true]) {
 			await expect(viewport.locator('[data-page-number="2"] .ash-sessions-pdf-rasters > img').first()).toBeAttached();
 			const { width, height, x, y } = (await viewport.boundingBox())!;
 			const stride = await viewport.locator('[data-page-number="1"]').evaluate(stage => stage.closest('.ash-sessions-pdf-page-row')!.getBoundingClientRect().height);
+			const session = await page.context().newCDPSession(page);
 			const ready = viewport.evaluate((element, firstPage) => new Promise<number[]>(resolve => {
 				const viewportBounds = element.getBoundingClientRect();
 				const pages = new Set<number>();
-				const start = performance.now();
+				let start: number | undefined;
 				const sample = (time: number) => {
+					start ??= time;
 					for (const preview of element.querySelectorAll<HTMLCanvasElement>('.ash-sessions-pdf-page-thumbnail')) {
 						const bounds = preview.getBoundingClientRect();
 						if (Math.max(preview.width, preview.height) >= 512 && bounds.bottom > viewportBounds.top && bounds.top < viewportBounds.bottom) {
@@ -1912,9 +1916,8 @@ for (const localRasters of [false, true]) {
 					if (pages.size >= 2 || time - start > 2500) { resolve([...pages]); }
 					else { requestAnimationFrame(sample); }
 				};
-				requestAnimationFrame(sample);
+				element.addEventListener('scroll', () => requestAnimationFrame(sample), { once: true });
 			}), localRasters ? 5 : 1);
-			const session = await page.context().newCDPSession(page);
 			try {
 				const distance = Math.round(stride * 7);
 				await session.send('Input.synthesizeScrollGesture', {

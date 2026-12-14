@@ -1,3 +1,7 @@
+import '../../webview/browser/webview.contribution.js';
+import { IImageResizeService } from '../../../../platform/imageResize/common/imageResizeService.js';
+import { ImageResizeService } from '../../../../platform/imageResize/browser/imageResizeService.js';
+import { IVoiceModeOnboardingService, VoiceModeOnboardingService } from '../../agentsVoice/browser/voiceModeOnboarding.js';
 import { IAgentSessionsService } from '../../chat/browser/agentSessions/agentSessionsService.js';
 import type { IAgentSessionsModel } from '../../chat/browser/agentSessions/agentSessionsModel.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -59,6 +63,8 @@ const chatPreview = sample === 'chat';
 const chatUnavailable = () =>
 	new Error(localize('themeEditor.previewChatUnavailable', 'Chat is unavailable in this preview.'));
 let createPreviewDraft: (() => void) | undefined;
+serviceCollection.set(IImageResizeService, new SyncDescriptor(ImageResizeService));
+serviceCollection.set(IVoiceModeOnboardingService, new SyncDescriptor(VoiceModeOnboardingService));
 serviceCollection.set(IChatSessionNavigationService, {
 	createNewConversation: () => {
 		if (!createPreviewDraft) throw chatUnavailable();
@@ -288,7 +294,7 @@ const workbench = resources.add(
 		},
 		serviceCollection,
 		viewConstructors: new Map([[TERMINAL_VIEW_ID, new SyncDescriptor(TerminalPreviewPane)]]),
-		extensionHost: api.extensionHost,
+		extensionHost: false,
 		workspace: {
 			id: 'theme-preview',
 			folders: [{ id: 'theme-preview', name: 'theme-preview', uri: workspaceRoot, index: 0 }],

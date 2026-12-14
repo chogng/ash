@@ -140,8 +140,8 @@ suite('Sessions native titlebar layout', () => {
 		expect(idle.x + idle.width - closeBounds.x - closeBounds.width).toBe(2);
 		await expect(close).toHaveCSS('border-radius', '6px');
 		const closeIcon = close.locator('.ash-icon');
-		await expect(closeIcon).toHaveCSS('font-size', '16px');
-		expect(await closeIcon.boundingBox()).toMatchObject({ width: 16, height: 16 });
+		await expect(closeIcon).toHaveCSS('font-size', '20px');
+		expect(await closeIcon.boundingBox()).toMatchObject({ width: 20, height: 20 });
 		await page.mouse.move(0, 100);
 		await expect(close).toBeHidden();
 		await label.focus();
@@ -338,7 +338,7 @@ suite('Sessions native titlebar layout', () => {
 		const icon = button.locator('.ash-icon:visible');
 		await expect(icon).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icon).toHaveCSS('font-size', '20px');
-		await expect(icon).toHaveCSS('font-weight', '550');
+		await expect(icon).toHaveCSS('font-weight', '400');
 		const glyph = (await icon.boundingBox())!;
 		expect(glyph.x + glyph.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0);
 		expect(glyph.y + glyph.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);

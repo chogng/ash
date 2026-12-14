@@ -197,13 +197,4 @@ License 1.1 text. The font sources remain under that license.
 
 ## Icons
 
-The cross-client ownership and rendering contract is documented in [`docs/icons.md`](../docs/icons.md).
-
-- SVG filenames use lowercase kebab-case and become the icon IDs without a second mapping table.
-- `manifest.json` is generated output; do not edit its `files` or `rendering` fields.
-- The browser-only Seti file-icon theme is owned by `src/ash/platform/theme/browser/media/seti` and remains separate from product icons.
-- Renderer-specific tinting, caching, rasterization, and component layout remain in each client.
-
-The generator preserves `viewBox` and sets Agent Window SVG previews to 20px. It uses SVGO with multiple passes, prefixes SVG IDs, rejects active or linked content, and infers `symbolic` or `multicolor` from the optimized paint values. `pnpm icons:check` verifies the SVGs and all generated outputs without modifying files. `pnpm test:icons` covers generation, optimization, deletion, safety checks, and manifest metadata. The Vite update tests live in `build/desktop/vite/resourceWatch.test.ts`.
-
-`icons/16/` owns IDE artwork and `icons/20/` owns Agent Window artwork. Each semantic ID has a matching SVG in both directories. Follow the [SVG icon font skill](../.agents/skills/svg-icon-font/SKILL.md) after source changes. Run `pnpm icons:build` to rebuild both profiles, stable codepoints, source fingerprints, and TypeScript definitions. Then run `pnpm icons:check`. The IDE profile preserves the original contours and stroke widths. The Agent Window profile uses 1.25px outlines at 20px. Shared WOFF2 files live beside `src/ash/base/browser/ui/lxicons/lxicon.ts`; ordinary product builds do not run the font compiler.
+The [Ash icon skill](../.agents/skills/svg-icon-font/SKILL.md) covers product icon artwork, registration, rendering, cleanup and font builds. The browser-only Seti file-icon theme lives separately in `src/ash/platform/theme/browser/media/seti`.

@@ -385,8 +385,8 @@ export interface IStartWorkbenchOptions {
 	/** Host-specific presentations share the registered views' identity, commands and layout. */
 	readonly viewConstructors?: ReadonlyMap<string, SyncDescriptor<IView>>;
 	readonly host: IWorkbenchStartupHost | Promise<IWorkbenchStartupHost>;
-	/** Optional host-owned execution boundary; declarative extension assets remain available. */
-	readonly extensionHost?: IExtensionHostApi;
+	/** Embedded previews may disable executable extensions while retaining declarative assets. */
+	readonly extensionHost?: IExtensionHostApi | false;
 	readonly browserFileSystemProvider?: HTMLFileSystemProvider;
 	/** Ephemeral hosts may supply workspace storage without OS file access. */
 	readonly workspaceFileSystemProvider?: IFileSystemProvider & IDisposable;
@@ -626,7 +626,7 @@ export class Workbench extends Disposable {
 		productName: string,
 		defaultLayout: WorkbenchDefaultLayout | undefined,
 		api: IWorkbenchHost,
-		extensionHost: IExtensionHostApi | undefined,
+		extensionHost: IExtensionHostApi | false | undefined,
 		workbenchRoot: HTMLElement,
 		foundation: WorkbenchFoundation,
 		createLifecycleService: (services: IInstantiationService) => ILifecycleService & IDisposable,
@@ -823,7 +823,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IWorkspaceTrustManagementService, workspaceTrustService);
 		// Hosts can disable executable extensions while keeping declarative assets.
 		// Otherwise browser packages execute in Workers and server packages keep their process host.
-		services.registerInstance(IExtensionHostApi, extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost, enabledExtensions, api.extensionHost)));
+		services.registerInstance(IExtensionHostApi, extensionHost === false ? api.extensionHost : extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost, enabledExtensions, api.extensionHost)));
 		const workspaceFileService = new AgentHostFileSystemProvider({
 			configurationFiles: api.workspaceConfigurationFiles,
 			configuration: () => workspaceContext.getWorkspace().configuration,
@@ -1567,7 +1567,7 @@ export class Workbench extends Disposable {
 		this._register(services.createInstance(ViewDragAndDropController, workbenchRoot));
 		// Publish terminal profile defaults before activating executable extensions.
 		services.get(ITerminalProfileService);
-		extensionHostReady = startExtensionHost(services, this._store);
+		extensionHostReady = extensionHost === false ? Promise.resolve() : startExtensionHost(services, this._store);
 		performance.mark('ash.workbench.services-ready');
 		const deferredPaneLocations = new Map<WorkbenchPartId, ViewContainerLocation>();
 		this._register(layout.onDidChangePartVisibility(({ partId, visible }) => {

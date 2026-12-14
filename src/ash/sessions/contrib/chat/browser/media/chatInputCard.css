@@ -53,7 +53,7 @@
 }
 
 .ash-sessions-window:is(.ash-enable-motion, .ash-enable-motion *) {
-	.ash-chat-input-mic-action[aria-pressed="false"]:enabled:hover
+	.ash-chat-input-mic-action.idle:enabled:hover
 		.ash-icon-mic.ash-icon-layered {
 		&::before {
 			content: none;

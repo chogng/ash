@@ -10,7 +10,7 @@
 }
 
 .ash-sidebar-hint {
-	color: var(--ash-descriptionForeground);
+	color: var(--ash-description-foreground);
 	line-height: 1.5;
 }
 
@@ -43,9 +43,9 @@
 		justify-content: flex-start;
 	}
 
-	> button[aria-pressed="false"],
+	> button.unpinned,
 	.ash-sidebar-drag {
-		color: var(--ash-descriptionForeground);
+		color: var(--ash-description-foreground);
 	}
 
 	&[data-drop="before"] {

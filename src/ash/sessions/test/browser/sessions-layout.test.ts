@@ -42,7 +42,7 @@ const { BrowserStorageService } = await import('../../../workbench/services/stor
 const { IStorageService, WillSaveStateReason, StorageScope } = await import('../../../platform/storage/common/storage.js');
 const { InstantiationService } = await import('../../../platform/instantiation/common/instantiationService.js');
 const { ILayoutService } = await import('../../../platform/layout/browser/layoutService.js');
-const { DesktopMainEditorPart } = await import('../../browser/parts/desktopEditorPart.js');
+const { DesktopMainEditorPart, SESSIONS_FILES_CONTAINER_ID } = await import('../../browser/parts/desktopEditorPart.js');
 const { EmptyFileEditor } = await import('../../contrib/editor/browser/emptyFileEditor.js');
 await import('../../contrib/editor/browser/emptyFileEditor.contribution.js');
 const { DesktopWorkbenchLayout } = await import('../../../sessions/browser/desktopWorkbench.js');
@@ -124,7 +124,7 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	const detailsStorage = services.get(IStorageService);
 	detailsStorage.store('workbench.auxiliarybar.activeViewContainer', 'window.properties', StorageScope.WORKSPACE,
 		(await import('../../../platform/storage/common/storage.js')).StorageTarget.MACHINE);
-	using registration = auxiliary.registerViewContainer({ id: 'test.details', title: 'Details', location: ViewContainerLocation.AuxiliaryBar }, [
+	using registration = auxiliary.registerViewContainer({ id: SESSIONS_FILES_CONTAINER_ID, title: 'Details', location: ViewContainerLocation.AuxiliaryBar }, [
 		{ id: 'test.details.view', title: 'Details', ctorDescriptor: new SyncDescriptor(TestDetailsView) },
 	], async () => editor.openFiles());
 	assert.equal(created, 0);

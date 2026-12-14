@@ -719,7 +719,7 @@ fn plugin_commands_preserve_version_and_permission_boundaries() {
             .unwrap(),
         )
         .unwrap();
-        let package = plugin::LocalPluginPackage::load(&root).unwrap();
+        let package = ash_plugin_materialization::LocalPluginPackage::load(&root).unwrap();
         authority
             .install_local(
                 core_plugins::PluginAuthorityCommandId::new(format!("install-{version}")).unwrap(),
@@ -875,7 +875,7 @@ fn doctor_reports_missing_backend_and_fails() {
 }
 
 #[test]
-fn unavailable_keyring_reports_account_and_api_key_failures_without_plaintext_fallback() {
+fn empty_account_status_and_failed_api_key_writes_do_not_require_plaintext_fallback() {
     for (keyring, expected_error) in [
         (
             account_server::KeyringMode::Unavailable,
@@ -888,9 +888,11 @@ fn unavailable_keyring_reports_account_and_api_key_failures_without_plaintext_fa
     ] {
         let mut harness = Harness::new();
         harness.start_account_server(keyring);
-        let status = harness.output(&["login", "status"]);
-        assert_eq!(status.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&status.stderr).contains("AccountUnavailable"));
+        // Reading an empty profile does not initialize storage. Only the write needs the keyring.
+        assert_eq!(
+            harness.json(&["login", "status"])["accounts"],
+            serde_json::json!([])
+        );
         let key = "unavailable-keyring-not-a-real-key";
         let mut child = harness
             .command(&["login", "api-key", "openai"])

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +52,7 @@ export interface GeneratedIcon {
 	readonly id: string;
 	readonly propertyName: string;
 	readonly rendering: IconRendering;
+	readonly onlySize?: 16 | 20;
 	readonly sourcePath: string;
 	readonly svg: string;
 	readonly fontCharacter?: string;
@@ -78,24 +80,38 @@ export async function generateIcons(options: GenerateIconsOptions = {}): Promise
 	const sourceDirectory = options.sourceDirectory ?? iconDirectory;
 	const sourceHandling = options.sourceHandling ?? 'write';
 	const outputs = options.outputs ?? defaultOutputs;
-	const [ide, agent] = await Promise.all([compileIcons(resolve(sourceDirectory, '16')), compileIcons(resolve(sourceDirectory, '20'))]);
-	for (const [size, face, other] of [['16', ide, agent], ['20', agent, ide]] as const) {
-		const ids = new Set(face.icons.map(icon => icon.id));
-		const missing = other.icons.filter(icon => !ids.has(icon.id));
-		if (missing.length) throw new Error(`Missing product icon artwork: ${missing.map(icon => size + '/' + icon.fileName).join(', ')}`);
+	const profile = resolve(sourceDirectory, 'font/sessions.json');
+	const fixedBrands = new Set<string>(existsSync(profile) ? JSON.parse(await readFile(profile, 'utf8')).fixedBrands : []);
+	const [ide, agent] = await Promise.all([compileIcons(resolve(sourceDirectory, '16')), compileIcons(resolve(sourceDirectory, '20'), fixedBrands)]);
+	const byId = new Map<string, GeneratedIcon>();
+	const propertyNames = new Set<string>();
+	for (const [size, face] of [[16, ide], [20, agent]] as const) {
+		for (const icon of face.icons) {
+			const other = byId.get(icon.id);
+			if (!other && propertyNames.has(icon.propertyName)) {
+				throw new Error(`Duplicate generated TypeScript icon name '${icon.propertyName}'`);
+			}
+			propertyNames.add(icon.propertyName);
+			byId.set(icon.id, other ? { ...other, onlySize: undefined } : { ...icon, onlySize: size });
+		}
 	}
-	const compilation = { icons: ide.icons, sourceUpdates: [...ide.sourceUpdates, ...agent.sourceUpdates] };
+	const compilation = { icons: [...byId.values()], sourceUpdates: [...ide.sourceUpdates, ...agent.sourceUpdates] };
 	if (outputs.typescriptFile) {
 		const path = resolve(sourceDirectory, 'font/manifest.json');
 		// A missing prepared font must never silently turn the catalog into SVG icons.
 		const font: { codepoints: Record<string, string>; sources: Record<string, Record<string, string>>; layers?: Record<string, readonly { id: string; glyph: string; origin: readonly [number, number]; }[]>; } = JSON.parse(await readFile(path, 'utf8'));
-		for (let i = 0; i < compilation.icons.length; i++) {
-			const icon = compilation.icons[i]!;
-			for (const [size, face] of [['16', ide], ['20', agent]] as const) {
-				if (font.sources[size]?.[icon.id] !== createHash('sha256').update(face.icons[i]!.svg).digest('hex')) {
+		for (const [size, face] of [['16', ide], ['20', agent]] as const) {
+			for (const icon of face.icons) {
+				if (font.sources[size]?.[icon.id] !== createHash('sha256').update(icon.svg).digest('hex')) {
 					throw new Error(`Icon font is stale for '${icon.id}' at ${size}px. Run 'pnpm icons:build'.`);
 				}
 			}
+			if (Object.keys(font.sources[size] ?? {}).length !== face.icons.length) {
+				throw new Error(`Icon font is stale at ${size}px. Run 'pnpm icons:build'.`);
+			}
+		}
+		for (let i = 0; i < compilation.icons.length; i++) {
+			const icon = compilation.icons[i]!;
 			const point = font.codepoints[icon.id];
 			if (!point || !/^[E-F][0-9A-F]{3}$/u.test(point)) throw new TypeError(`Missing icon font codepoint: ${icon.id}`);
 			const preparedLayers = Object.hasOwn(font.layers ?? {}, icon.id) ? font.layers![icon.id] : undefined;
@@ -140,7 +156,7 @@ export async function checkIcons(options: Omit<GenerateIconsOptions, 'sourceHand
 	return generateIcons({ ...options, sourceHandling: 'check' });
 }
 
-async function compileIcons(sourceDirectory: string): Promise<IconCompilation> {
+async function compileIcons(sourceDirectory: string, fixedBrands?: ReadonlySet<string>): Promise<IconCompilation> {
 	const iconFiles = (await readdir(sourceDirectory, { withFileTypes: true }))
 		.filter((entry) => entry.isFile() && extname(entry.name) === '.svg')
 		.map((entry) => entry.name)
@@ -154,7 +170,6 @@ async function compileIcons(sourceDirectory: string): Promise<IconCompilation> {
 	}
 
 	const icons: GeneratedIcon[] = [];
-	const propertyNames = new Set<string>();
 	const sourceUpdates: IconSourceUpdate[] = [];
 	for (const fileName of iconFiles) {
 		if (!iconFilePattern.test(fileName)) {
@@ -164,9 +179,16 @@ async function compileIcons(sourceDirectory: string): Promise<IconCompilation> {
 		const source = await readFile(sourcePath, 'utf8');
 		const svg = source.trim();
 		validateSvg(fileName, svg);
-		const optimized = optimizeSvg(fileName, svg);
-		const optimizedSvg = basename(sourceDirectory) === '20' ? optimized.replace('<svg ', '<svg width="20" height="20" ') : optimized;
-		validateSvg(fileName, optimizedSvg);
+		if (basename(sourceDirectory) === '20' && (!/^<svg\b[^>]*\sviewBox=["']0 0 20 20["']/u.test(svg) || /\stransform\s*=/u.test(svg))) {
+			throw new Error(`20/${fileName} must be drawn directly in viewBox="0 0 20 20" without transforms`);
+		}
+		// Rounding brand curves can change their silhouettes and animated layer origins.
+		let optimizedSvg = svg;
+		if (!fixedBrands?.has(basename(fileName, '.svg'))) {
+			const optimized = optimizeSvg(fileName, svg);
+			optimizedSvg = basename(sourceDirectory) === '20' ? optimized.replace('<svg ', '<svg width="20" height="20" ') : optimized;
+			validateSvg(fileName, optimizedSvg);
+		}
 
 		const canonicalSource = `${optimizedSvg}\n`;
 		if (source !== canonicalSource) {
@@ -175,11 +197,6 @@ async function compileIcons(sourceDirectory: string): Promise<IconCompilation> {
 
 		const id = basename(fileName, '.svg');
 		const propertyName = typescriptPropertyName(id);
-		if (propertyNames.has(propertyName)) {
-			throw new Error(`Duplicate generated TypeScript icon name '${propertyName}'`);
-		}
-
-		propertyNames.add(propertyName);
 		icons.push({
 			fileName,
 			id,
@@ -209,7 +226,11 @@ function compileOutputs(icons: readonly GeneratedIcon[], outputs: IconOutputs): 
 function generateManifest(icons: readonly GeneratedIcon[]): string {
 	return `${JSON.stringify({
 		version: 2,
-		icons: icons.map(({ fileName, id, rendering }) => ({ id, files: { 16: `16/${fileName}`, 20: `20/${fileName}` }, rendering })),
+		icons: icons.map(({ fileName, id, rendering, onlySize }) => ({
+			id,
+			files: { 16: onlySize === 20 ? undefined : `16/${fileName}`, 20: onlySize === 16 ? undefined : `20/${fileName}` },
+			rendering,
+		})),
 	}, null, 2)}\n`;
 }
 

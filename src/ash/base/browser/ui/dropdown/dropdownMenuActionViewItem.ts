@@ -19,6 +19,7 @@ export type DropdownMenuActions =
 export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions {
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
+	readonly compactIndicator?: boolean;
 	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
 }
 
@@ -36,6 +37,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 	private button: Button | undefined;
 	private visible = false;
 	private readonly indicator: 'automatic' | 'visible';
+	private readonly compactIndicator: boolean;
 	private readonly menuWidth: IContextMenuDelegate['menuWidth'];
 	private readonly menuCancellation = this._register(new MutableDisposable<CancellationTokenSource>());
 
@@ -51,6 +53,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		this.contextMenuProvider = contextMenuProvider;
 		this.indicator = options.indicator ?? 'automatic';
 		this.menuWidth = options.menuWidth;
+		this.compactIndicator = !!options.compactIndicator;
 	}
 
 	override render(container: HTMLElement): void {
@@ -87,7 +90,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		const indicator = h(container.ownerDocument, 'span');
 		indicator.className = 'ash-dropdown-menu-indicator';
 		indicator.setAttribute('aria-hidden', 'true');
-		appendIcon(Lxicon.chevronDown, indicator);
+		appendIcon(this.compactIndicator ? Lxicon.chevronDownCompact : Lxicon.chevronDown, indicator);
 		button.element.append(indicator);
 		this._register(addDisposableListener(button.element, 'keydown', (event) => {
 			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

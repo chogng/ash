@@ -277,6 +277,7 @@ function createFixtureInstance(id: string) {
 }
 const instance = createFixtureInstance('test-terminal');
 const widgetServices = store.add(createCodeEditorServices(store).createChild());
+widgetServices.registerInstance(IStorageService, store.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'terminal-integration', flushInterval: 0 })));
 widgetServices.registerInstance(IFileService, store.add(new FileService()));
 widgetServices.registerInstance(IEditorService, {
 	onDidActiveEditorChange: Event.None,
@@ -1330,6 +1331,7 @@ if (new URLSearchParams(location.search).has('input')) {
 	}
 	const terminals = services.get(ITerminalService);
 	store.add(terminals.onDidCreateInstance(instance => {
+		if (instance.target === TerminalLocation.Editor) return;
 		instance.attachToElement(document.querySelector<HTMLElement>('#terminal')!);
 		if (new URLSearchParams(location.search).has('find') || clipboardFixture || sequenceFixture || groupFixture) {
 			instance.xterm!.setVisible(true);
@@ -1482,7 +1484,6 @@ if (new URLSearchParams(location.search).has('input')) {
 						const instance = await terminals.createTerminal({ ...(contributed ? { config: services.get(ITerminalProfileService).contributedProfiles[0]! } : { profile: { type: 'default' as const } }), location: { preserveFocus: true } });
 						return instance.id;
 					},
-					split: () => part.splitActiveGroupHorizontal(),
 					stick: () => part.activeGroup.stickEditor(editors.activeEditor!),
 					closeAll: (excludeSticky = false) => part.closeAllEditors({ excludeSticky }),
 					closeGroup: (id: number) => part.removeGroup(id),
@@ -1717,7 +1718,6 @@ declare global {
 			copyToSide(sticky: boolean): Promise<void>;
 			confirmClose(): Promise<void>;
 			createBackground(contributed?: boolean): Promise<string>;
-			split(): Promise<void>;
 			stick(): void;
 			closeAll(excludeSticky?: boolean): Promise<boolean>;
 			closeGroup(id: number): Promise<boolean>;

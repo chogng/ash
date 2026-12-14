@@ -26,6 +26,7 @@ pub use manager::WorktreeManager;
 pub use manager::WorktreeOwner;
 pub use manager::WorktreeSelector;
 pub use population::WorktreePopulationOptions;
+pub use settings::WorktreeRootLease;
 pub use settings::WorktreeSettings;
 pub use settings::lock_worktree_creation;
 pub use settings::lock_worktree_root_change;

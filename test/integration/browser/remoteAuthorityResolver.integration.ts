@@ -1,3 +1,10 @@
+import { BrowserStorageService } from '../../../src/ash/workbench/services/storage/browser/storageService.js';
+import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
+import { ILogService, NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
+import { BrowserLifecycleService } from '../../../src/ash/workbench/services/lifecycle/browser/lifecycleService.js';
+import { ILifecycleService } from '../../../src/ash/workbench/services/lifecycle/common/lifecycle.js';
+import { IWorkspaceTrustManagementService } from '../../../src/ash/platform/workspace/common/workspaceTrust.js';
+import { TestWorkspaceTrustManagementService } from '../../../src/ash/workbench/test/common/workbenchTestServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { Event } from '../../../src/ash/base/common/event.js';
@@ -19,6 +26,10 @@ import { createEmptyTestLanguagePacks } from '../../../src/ash/workbench/service
 
 const resources = new DisposableStore();
 const services = resources.add(new InstantiationService());
+services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'remote-authority' })));
+services.registerInstance(ILogService, new NullLoggerService());
+services.registerSingleton(ILifecycleService, () => services.createInstance(BrowserLifecycleService, { ownerWindow: window, onError: console.error }));
+services.registerSingleton(IWorkspaceTrustManagementService, () => services.createInstance(TestWorkspaceTrustManagementService));
 services.registerInstance(ILanguagePackService, createEmptyTestLanguagePacks());
 services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('SSH registration must not execute a command'); } });
 const packages = createBuiltinExtensionFixture();

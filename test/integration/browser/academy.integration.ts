@@ -302,7 +302,7 @@ const files: ITextFileService = {
 services.registerInstance(IDocumentEditorTextModelService, disposables.add(new DocumentEditorTextModelService(files, copies)));
 if (new URLSearchParams(location.search).has('m6Document') || new URLSearchParams(location.search).has('m6Pages') || new URLSearchParams(location.search).has('m6ComplexPages') || !!pageRule) services.registerInstance(IThemeService, disposables.add(new TestThemeService(new URLSearchParams(location.search).has('hc') ? highContrastDarkColorTheme : new URLSearchParams(location.search).has('hcLight') ? highContrastLightColorTheme : lightColorTheme)));
 registerTestComponentServices(services);
-if (new URLSearchParams(location.search).has('m6Document') || new URLSearchParams(location.search).has('m6Pages') || new URLSearchParams(location.search).has('m6ComplexPages') || !!pageRule) disposables.add(bindTestColorTheme(services.get(IThemeService), document.documentElement));
+disposables.add(bindTestColorTheme(services.get(IThemeService), document.documentElement));
 const codeBlockPane = disposables.add(services.createInstance(DocumentEditorPane, { ...createEditorProfileConfiguration(schema, { outlineNavigator: false, contributions: documentContributions }), contentType: 'application/vnd.ash.document+json' }));
 let academyExtensionService: MainThreadClientEditors | undefined;
 let academySnapshot: ExtensionHostFleetSnapshot | undefined;

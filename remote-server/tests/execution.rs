@@ -25,17 +25,27 @@ impl core_api::ModelService for LocalModel {
     fn invoke(
         &self,
         _: core_api::ModelSelection<'_>,
-        _: &ash_protocol::ModelRequest,
+        request: &ash_protocol::ModelRequest,
         _: &ash_async_utils::CancellationToken,
     ) -> Result<ash_protocol::ModelResponse, core_api::CoreError> {
         let first = self.0.fetch_add(1, Ordering::Relaxed) == 0;
         Ok(ash_protocol::ModelResponse {
             output: if first {
+                let tool = request
+                    .tools
+                    .iter()
+                    .find(|tool| tool.name.as_str() == "environment")
+                    .unwrap();
+                let aliases = tool.parameters["properties"]["environment"]["enum"]
+                    .as_array()
+                    .unwrap();
+                assert_eq!(aliases.len(), 1);
+                let alias = aliases[0].as_str().unwrap();
                 vec![ash_protocol::ResponseItem::ToolCall(
                     ash_protocol::ToolCall {
                         id: ash_protocol::ToolCallId::new("remote-write").unwrap(),
                         name: ash_protocol::ToolName::new("environment").unwrap(),
-                        arguments: serde_json::json!({"environment":"project","operation":{"type":"write","path":"agent-result","content":"approved SSH write","expected_revision":null}}),
+                        arguments: serde_json::json!({"environment":alias,"operation":{"type":"write","path":"agent-result","content":"approved SSH write","expected_revision":null}}),
                     },
                 )]
             } else {

@@ -21,18 +21,28 @@ impl WorktreeSettings {
     }
 }
 
+/// Release explicitly so a concurrent fork cannot extend the lease until exec.
+#[derive(Debug)]
+pub struct WorktreeRootLease(File);
+
+impl Drop for WorktreeRootLease {
+    fn drop(&mut self) {
+        let _ = fs2::FileExt::unlock(&self.0);
+    }
+}
+
 /// A profile-wide lease spanning root resolution and checkout creation.
-pub fn lock_worktree_creation(profile: &Path) -> io::Result<File> {
+pub fn lock_worktree_creation(profile: &Path) -> io::Result<WorktreeRootLease> {
     let lease = open_root_lock(profile)?;
     fs2::FileExt::try_lock_shared(&lease)?;
-    Ok(lease)
+    Ok(WorktreeRootLease(lease))
 }
 
 /// Excludes checkout creators while the old root is checked and the new root is saved.
-pub fn lock_worktree_root_change(profile: &Path) -> io::Result<File> {
+pub fn lock_worktree_root_change(profile: &Path) -> io::Result<WorktreeRootLease> {
     let lease = open_root_lock(profile)?;
     fs2::FileExt::try_lock_exclusive(&lease)?;
-    Ok(lease)
+    Ok(WorktreeRootLease(lease))
 }
 
 fn open_root_lock(profile: &Path) -> io::Result<File> {

@@ -867,12 +867,14 @@ export abstract class Workbench extends Disposable {
 		const workingCopies = this._register(services.createInstance(BrowserWorkingCopyService));
 		services.registerInstance(IWorkingCopyService, workingCopies);
 		// Docs is profile-owned and remains open across conversation workspace changes.
-		const docsBackupScope = { id: 'sessions-docs', folders: [] };
 		if (options.api.backup) services.registerInstance(IBackupService, options.api.backup);
-		const docsBackups = options.api.backup
-			? services.createInstance(WorkingCopyBackupService, docsBackupScope)
-			: new IndexedDbWorkingCopyBackupService(docsBackupScope.id);
-		services.registerInstance(IWorkingCopyBackupService, this._register(docsBackups));
+		if (!services.has(IWorkingCopyBackupService)) {
+			const docsBackupScope = { id: 'sessions-docs', folders: [] };
+			const docsBackups = options.api.backup
+				? services.createInstance(WorkingCopyBackupService, docsBackupScope)
+				: new IndexedDbWorkingCopyBackupService(docsBackupScope.id);
+			services.registerInstance(IWorkingCopyBackupService, this._register(docsBackups));
+		}
 		services.registerInstance(IDocumentEditorTextModelService, this._register(services.createInstance(DocumentEditorTextModelService)));
 		services.registerInstance(ISyntaxApi, options.api.syntax);
 		services.registerSingleton(ICodeHighlightingService, () => services.createInstance(CodeHighlightingService));

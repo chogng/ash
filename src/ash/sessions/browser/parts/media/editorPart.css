@@ -149,19 +149,8 @@
 	--ash-tab-list-item-radius: var(--ash-cornerRadius-large);
 	--ash-tab-list-item-checked-shadow: inset 0 0 0 var(--ash-strokeThickness)
 		var(--ash-contrastBorder, var(--ash-border));
-
-	.ash-tab-close-action .ash-icon {
-		font-size: var(--ash-lxiconFontSize);
-		width: 1em;
-		height: 1em;
-	}
-}
-
-/* Keyboard and status overlays need the header surface even when the pointer is elsewhere. */
-.ash-sessions-window
-	.ash-tab-list-overlay-close
-	.ash-tab:not(:hover, :focus-within, [data-state], .selected, .checked) {
-	--ash-tab-list-default-inactive-background: transparent;
+	--ash-tab-close-icon-size: var(--ash-lxiconFontSize);
+	--ash-tab-resting-background: transparent;
 }
 
 .ash-sessions-window .ash-editor-tab-strip-hosted {

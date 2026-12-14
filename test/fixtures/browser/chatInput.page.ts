@@ -1,3 +1,4 @@
+import '../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';
 import { ISessionProviderScopeService } from '../../../src/ash/workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IFileDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { IWebviewService } from '../../../src/ash/workbench/contrib/webview/browser/webview.js';
@@ -994,7 +995,6 @@ resources.add(services.createInstance(ChatInputSessionLinkProvider));
 resources.add(services.createInstance(ChatReferenceAttachmentWidgetContribution));
 resources.add(languageFeatures.documentPasteEditProvider.register({ scheme: '*', hasAccessToAllModels: true }, services.createInstance(CopyTextProvider)));
 if (inlineCode || new URLSearchParams(location.search).has('screenshotFixture')) {
-	await import('../../../src/ash/workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js');
 	const chatEnabled = !new URLSearchParams(location.search).has('disableAI');
 	ChatContextKeys.enabled.bindTo(services.get(IContextKeyService)).set(chatEnabled);
 	resources.add(registerChatContextActions());

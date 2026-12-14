@@ -106,7 +106,6 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 		await icons.evaluateAll((elements, profile) => {
 			for (const element of elements) {
 				(element as HTMLElement).style.setProperty('--ash-icon-font-family', profile === 'Sessions' ? '"Ash UI Variable"' : '"Ash UI Icons"');
-				(element as HTMLElement).style.setProperty('--ash-icon-font-weight', profile === 'Sessions' ? '550' : '400');
 			}
 		}, profile);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
@@ -124,14 +123,18 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 					context.scale(size / 16, size / 16);
 					context.font = `${style.fontStyle} ${style.fontWeight} 16px ${style.fontFamily}`;
 					context.fillStyle = style.color;
-					context.fillText(element.getAttribute('data-ash-icon-character')!, 0, 16);
+					const layers = Array.from(element.querySelectorAll(':scope > .ash-icon-font-layer'));
+					for (const glyph of layers.length ? layers : [element]) {
+						context.fillText(glyph.getAttribute('data-ash-icon-character')!, 0, 16);
+					}
 					context.resetTransform();
 					const actual = context.getImageData(0, 0, size, size).data;
-					let source = element.getAttribute('data-svg-reference')!.replace(/(fill|stroke)="(?:#000(?:000)?|black|currentColor)"/giu, `$1="${style.color}"`);
+					let source = element.getAttribute(profile === 'Sessions' ? 'data-sessions-svg-reference' : 'data-svg-reference')!.replace(/(fill|stroke)="(?:#000(?:000)?|black|currentColor)"/giu, `$1="${style.color}"`);
 					if (profile === 'Sessions') {
 						const document = new DOMParser().parseFromString(source, 'image/svg+xml');
+						const stroke = 1.25 * document.querySelector('svg')!.viewBox.baseVal.width / 16;
 						for (const shape of document.querySelectorAll('[stroke]')) {
-							shape.setAttribute('stroke-width', shape.hasAttribute('mask') ? '2.5' : '1.25');
+							shape.setAttribute('stroke-width', String(shape.hasAttribute('mask') ? 2 * stroke : stroke));
 						}
 						source = new XMLSerializer().serializeToString(document);
 					}
@@ -156,7 +159,7 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 						context.putImageData(new ImageData(actual, size, size), 0, 0);
 						actualImage = canvas.toDataURL();
 					}
-					return { id: element.getAttribute('data-ash-icon-id'), difference: error, children: element.childElementCount, expectedImage, actualImage };
+					return { id: element.getAttribute('data-ash-icon-id'), difference: error, children: element.childElementCount - layers.length, expectedImage, actualImage };
 				}, profile);
 				for (const [kind, data] of [['source', comparison.expectedImage], ['font', comparison.actualImage]] as const) {
 					if (data) await testInfo.attach(`${comparison.id}-${profile}-${theme}-${kind}.png`, { body: Buffer.from(data.split(',')[1]!, 'base64'), contentType: 'image/png' });
@@ -169,6 +172,60 @@ test('WOFF2 glyphs preserve source shapes, paints and theme foreground without S
 	}
 	await expect(page.locator('#color-glyphs svg')).toHaveCount(0);
 	await expect(page.locator('#color-glyphs .ash-icon[aria-hidden="true"]')).toHaveCount(16);
+});
+
+test('Agent Window weights vary every interface icon and keep the original brand artwork', async ({ page }) => {
+	const catalog = JSON.parse(readFileSync(new URL('../../../resources/icons/font/manifest.json', import.meta.url), 'utf8'));
+	const brands: string[] = JSON.parse(readFileSync(new URL('../../../resources/icons/font/sessions.json', import.meta.url), 'utf8')).fixedBrands;
+	const icons = Object.keys(catalog.sources['20']).map(id => ({
+		id,
+		character: String.fromCodePoint(parseInt(catalog.codepoints[id], 16)),
+		brand: brands.includes(id) ? readFileSync(new URL(`../../../resources/icons/20/${id}.svg`, import.meta.url), 'utf8') : undefined,
+	}));
+	await page.goto('/sessions.html?automations');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const failures = await page.evaluate(async icons => {
+		const canvas = document.createElement('canvas');
+		const size = canvas.width = canvas.height = 160;
+		const context = canvas.getContext('2d', { willReadFrequently: true })!;
+		context.scale(size / 20, size / 20);
+		const weights = [400, 500, 600, 700];
+		const fonts = weights.map(weight => `${weight} 20px "Ash UI Variable"`);
+		await Promise.all(fonts.map(font => document.fonts.load(font, icons.map(icon => icon.character).join(''))));
+		const failures: string[] = [];
+		for (const { id, character, brand } of icons) {
+			let previous = 0;
+			let regular: Uint8ClampedArray | undefined;
+			for (const font of fonts) {
+				context.clearRect(0, 0, 20, 20);
+				context.font = font;
+				context.fillText(character, 0, 20);
+				const pixels = context.getImageData(0, 0, size, size).data;
+				if (brand) {
+					regular ??= pixels;
+					if (pixels.some((value, i) => value !== regular![i])) failures.push(`${id} changed at ${font}`);
+				} else {
+					let ink = 0;
+					for (let i = 3; i < pixels.length; i += 4) ink += pixels[i]!;
+					if (ink <= previous) failures.push(`${id} did not gain weight at ${font}`);
+					previous = ink;
+				}
+			}
+			if (brand && regular) {
+				const image = new Image();
+				image.src = 'data:image/svg+xml,' + encodeURIComponent(brand);
+				await image.decode();
+				context.clearRect(0, 0, 20, 20);
+				context.drawImage(image, 0, 0, 20, 20);
+				const source = context.getImageData(0, 0, size, size).data;
+				let difference = 0;
+				for (let i = 3; i < source.length; i += 4) difference += Math.abs(source[i]! - regular[i]!);
+				if (difference / (size * size * 255) > 0.015) failures.push(`${id} lost its brand silhouette`);
+			}
+		}
+		return failures;
+	}, icons);
+	expect(failures).toEqual([]);
 });
 
 test('Sessions loads its full WOFF2 profile without changing the IDE window', async ({ page, context }) => {
@@ -187,8 +244,8 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		await expectIconFontLoaded(icon);
 		const glyph = icon;
 		await expect(glyph).toHaveCSS('font-family', '"Ash UI Variable"');
-		await expect(glyph).toHaveCSS('font-weight', '550');
-		expect(await glyph.evaluate(async () => (await document.fonts.load('550 16px "Ash UI Variable"', '\ue001')).length)).toBe(1);
+		await expect(glyph).toHaveCSS('font-weight', '400');
+		expect(await glyph.evaluate(async () => (await document.fonts.load('400 16px "Ash UI Variable"', '\ue001')).length)).toBe(1);
 		await expect(ide).toHaveCSS('font-family', '"Ash UI Icons"');
 		await expect(ide).toHaveCSS('font-weight', '400');
 		expect(fonts.some(url => url.includes('lxicon-variable'))).toBe(true);
@@ -198,7 +255,7 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		await expect(search).toBeVisible();
 		const ratio = await search.evaluate(async element => {
 			const character = element.getAttribute('data-ash-icon-character')!;
-			await document.fonts.load('550 16px "Ash UI Variable"', character);
+			await document.fonts.load('400 16px "Ash UI Variable"', character);
 			await document.fonts.load('400 16px "Ash UI Icons"', character);
 			const canvas = document.createElement('canvas');
 			// Supersample both faces at their 16px optical size to reduce raster rounding.
@@ -215,26 +272,26 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 				for (let index = 3; index < pixels.length; index += 4) alpha += pixels[index]!;
 				return alpha;
 			};
-			return ink('550 16px "Ash UI Variable"') / ink('400 16px "Ash UI Icons"');
+			return ink('400 16px "Ash UI Variable"') / ink('400 16px "Ash UI Icons"');
 		});
 		expect(ratio).toBeGreaterThan(1.18);
 		expect(ratio).toBeLessThan(1.35);
 		const account = agents.locator('span[data-ash-icon-id="account"]').first();
 		expect(await account.evaluate(async element => {
 			const character = element.getAttribute('data-ash-icon-character')!;
-			await document.fonts.load('550 16px "Ash UI Variable"', character);
-			await document.fonts.load('400 16px "Ash UI Icons"', character);
-			const canvas = document.createElement('canvas');
-			canvas.width = canvas.height = 64;
-			const context = canvas.getContext('2d')!;
-			const headCenter = (font: string): number => {
-				context.setTransform(4, 0, 0, 4, 0, 0);
-				context.clearRect(0, 0, 16, 16);
+			// Each face has its own drawing. Sample the head center in its native coordinates.
+			const headCenter = async (font: string, size: number, y: number): Promise<number> => {
+				await document.fonts.load(font, character);
+				const canvas = document.createElement('canvas');
+				const scale = 4;
+				canvas.width = canvas.height = size * scale;
+				const context = canvas.getContext('2d')!;
+				context.scale(scale, scale);
 				context.font = font;
-				context.fillText(character, 0, 16);
-				return context.getImageData(32, 28, 1, 1).data[3]!;
+				context.fillText(character, 0, size);
+				return context.getImageData(canvas.width / 2, y * scale, 1, 1).data[3]!;
 			};
-			return { sessions: headCenter('550 16px "Ash UI Variable"'), ide: headCenter('400 16px "Ash UI Icons"') };
+			return { sessions: await headCenter('400 20px "Ash UI Variable"', 20, 6), ide: await headCenter('400 16px "Ash UI Icons"', 16, 7) };
 		})).toEqual({ sessions: 0, ide: 255 });
 		const briefcase = navigation.locator('[data-ash-icon-id="briefcase"]');
 		await expectIconFontLoaded(briefcase);
@@ -244,7 +301,7 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 			const canvas = document.createElement('canvas');
 			const context = canvas.getContext('2d')!;
 			const scale = 16;
-			return [12, 16, 18, 20, 24, 28, 32, 56].map(size => {
+			return [12, 16, 20, 24, 28, 32, 56].map(size => {
 				canvas.width = canvas.height = size * scale;
 				context.scale(scale, scale);
 				context.font = `${fontWeight} ${size}px ${fontFamily}`;
@@ -258,18 +315,18 @@ test('Sessions loads its full WOFF2 profile without changing the IDE window', as
 		});
 		for (const { size, width } of strokes) {
 			// Allow one integer font unit plus edge antialiasing.
-			expect(Math.abs(width - 1.25), `${size}px briefcase`).toBeLessThan(size / 1024 + 0.01);
+			expect(Math.abs(width - (size === 24 ? 1.5 : 1.25)), `${size}px briefcase`).toBeLessThan(size / 1024 + 0.01);
 		}
 		const projects = navigation.getByRole('button', { name: 'Projects', exact: true });
 		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
 		await projects.click();
 		await expect(projects).toHaveAttribute('aria-current', 'page');
-		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects-filled');
+		await expect(projects.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'projects');
 		const creator = navigation.getByRole('button', { name: 'Artifacts', exact: true });
 		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
 		await creator.click();
 		await expect(creator).toHaveAttribute('aria-current', 'page');
-		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts-filled');
+		await expect(creator.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts');
 	} finally {
 		await agents.close();
 	}

@@ -54,6 +54,7 @@ import { DisposableStore, toDisposable } from '../../../../../../base/common/lif
 import { ICodeEditorService } from '../../../../../../editor/browser/services/codeEditorService.js';
 import { IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IConfigurationService, type IConfigurationChangeEvent } from '../../../../../../platform/configuration/common/configuration.js';
@@ -746,11 +747,12 @@ function prepareSettings(): void {
 		}), { id: 'test.sample', name: 'sample', publisher: 'test', version: '1.0.0' }).contributes.configuration], remove: []
 	});
 	settingsConfiguration = disposables.add(new WorkbenchConfigurationService({ registry }));
-	const settingServices = new InstantiationService();
+	const settingServices = disposables.add(new InstantiationService());
 	settingServices.registerInstance(IConfigurationService, settingsConfiguration);
 	settingServices.registerInstance(IContextViewService, services.get(IContextViewService));
 	settingServices.registerInstance(IClipboardService, disposables.add(new BrowserClipboardService(navigator.clipboard)));
 	settingServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	settingServices.registerInstance(IHoverService, disposables.add(new HoverService(settingsConfiguration, settingServices.get(IContextViewService), settingServices.get(IContextMenuService))));
 	const layout = createSettingsLayout(new DefaultSettings(registry).all).filter(entry => entry.id.startsWith('extension.'));
 	const model = disposables.add(new SettingsTreeModel<ISetting>());
 	model.setChildren(settingsRootNodes(layout));

@@ -2,7 +2,7 @@ import './iconPicker.css';
 import { addDisposableListener, getActiveDocument, getWindow, h } from '../../../../base/browser/dom.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { getAllLxicons } from '../../../../base/common/lxicons.js';
+import { getWindowLxicons } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { localize } from '../../../../nls.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -25,7 +25,7 @@ export class IconPicker extends Disposable {
 			// Let the widget restore focus before the grid removes the focused input.
 			const widget = resources.add(this.quickInput.createQuickWidget());
 			const grid = resources.add(new WorkbenchIconSelectBox({
-				icons: getAllLxicons(),
+				icons: getWindowLxicons(document),
 				inputBoxStyles: defaultInputBoxStyles,
 				showIconInfo: true,
 				showResetButton: true,

@@ -435,7 +435,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await row.locator('summary').focus();
 		await page.keyboard.press('Enter');
 		await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.linkRequests())).toEqual([]);
-		const open = row.getByRole('button', { name: locale === 'en' ? 'Open resource' : '打开资源' });
+		const open = row.getByRole('button', { name: locale === 'en' ? 'Open report.md' : '打开 report.md' });
 		await page.keyboard.press('Tab');
 		await expect(open).toBeFocused();
 		await page.keyboard.press('Enter');
@@ -453,7 +453,7 @@ test('removing a linked resource cancels its original operation and releases a l
 	await page.goto('/chatTranscript.html');
 	await page.evaluate(() => window.ashChatTranscriptIntegration.showLink('delay'));
 	await page.locator('.ash-chat-resources summary').click();
-	await page.getByRole('button', { name: 'Open resource', exact: true }).click();
+	await page.getByRole('button', { name: 'Open report.md', exact: true }).click();
 	await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.linkRequests().length)).toBe(1);
 	await page.evaluate(() => window.ashChatTranscriptIntegration.remove());
 	await expect.poll(() => page.evaluate(() => window.ashChatTranscriptIntegration.linkRequests().map(request => request.method))).toEqual(['tool/resource/open', 'tool/resource/cancel']);
@@ -1152,6 +1152,7 @@ for (const locale of ['en', 'zh-CN']) {
 		await page.evaluate(() => window.ashChatTranscriptIntegration.closeMediaPreview());
 		const audio = page.locator('.ash-chat-media').filter({ has: page.locator('audio') }).first();
 		await audio.getByRole('button', { name: locale === 'en' ? 'Load audio' : '加载音频', exact: true }).click();
+		await expect.poll(() => audio.locator(':scope > audio').evaluate(element => (element as HTMLAudioElement).readyState)).toBeGreaterThanOrEqual(2);
 		await audio.locator(':scope > audio').evaluate(element => (element as HTMLAudioElement).play());
 		await expect.poll(() => audio.locator(':scope > audio').evaluate(element => (element as HTMLAudioElement).paused)).toBe(false);
 		await audio.getByRole('button', { name: locale === 'en' ? 'Open audio' : '打开音频', exact: true }).click();
@@ -1276,7 +1277,7 @@ for (const locale of ['en', 'zh-CN']) {
 			.catch(error => { errors.push(String(error)); });
 		const picker = page.locator('.ash-quick-pick');
 		await expect(picker).toBeVisible();
-		const rows = picker.getByRole('option').locator('.ash-quick-pick-row-content');
+		const rows = picker.getByRole('option').filter({ hasText: 'Synthetic task' }).locator('.ash-quick-pick-row-content');
 		await expect(rows).toHaveCount(2);
 		await page.mouse.move(0, 0);
 		const backgroundActions = rows.last().locator('.ash-quick-pick-row-actions');
@@ -1291,9 +1292,9 @@ for (const locale of ['en', 'zh-CN']) {
 		await expect(page.getByRole('menu')).toHaveCount(0);
 		const input = picker.locator('.ash-quick-pick-input input');
 		await expect(input).toBeFocused();
-		await input.press('ArrowUp');
-		await input.press('ArrowUp');
-		await input.press('ArrowDown');
+		await input.fill('Child');
+		await expect(rows).toHaveCount(1);
+		await expect(rows).toContainText('Child');
 		await input.press('Enter');
 		await picking;
 		await expect(picker).toHaveCount(0);

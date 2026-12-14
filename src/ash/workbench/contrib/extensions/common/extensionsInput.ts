@@ -90,7 +90,7 @@ export const extensionsInputSerializer: EditorInputSerializer = {
 			displayName: requireString(record.displayName, 'extension name'),
 			packageType: requireString(record.packageType, 'extension type'),
 			description: optionalString(record.description, 'extension description') ?? '',
-			iconSlug: optionalString(record.iconSlug, 'extension icon'),
+			...(record.iconSlug === undefined ? {} : { iconSlug: optionalString(record.iconSlug, 'extension icon') }),
 		}, optionalString(record.installationId, 'extension installation ID'), source as ExtensionsInputSource);
 	},
 };

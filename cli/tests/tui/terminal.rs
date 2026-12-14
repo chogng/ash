@@ -1128,6 +1128,7 @@ fn actual_tui_process_streams_queues_resizes_and_resumes() {
 
     process.resize(SMALL_SIZE);
     process.wait_for_stable_screen("第二轮排队消息已经执行。");
+    process.wait_for_screen_to_omit("/permission to change permissions");
     process.assert_snapshot("real/07-lifecycle/00-resized");
     process.quit();
 

@@ -17,6 +17,7 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsCapabilityK
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstallationStateDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstalledPackageDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageDetailsDto;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageSourceDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageSummaryDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsSearchParams;
 use crossterm::event::KeyEventKind;
@@ -217,7 +218,11 @@ impl Panel {
                         Text::literal(&details.license),
                     ],
                 )));
-                items.push(ListSelectionItem::new(match details.source { ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageSourceDto::Official => "Source: official", ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageSourceDto::ThirdParty => "Source: third party" }));
+                items.push(ListSelectionItem::new(match details.source {
+                    ExtensionsPackageSourceDto::Official => "Source: official",
+                    ExtensionsPackageSourceDto::ThirdParty => "Source: third party",
+                    ExtensionsPackageSourceDto::Offline => "Source: offline",
+                }));
                 items.push(ListSelectionItem::new(Text::literal(&details.description)));
                 for capability in &details.capabilities {
                     items.push(ListSelectionItem::new(Text::template(

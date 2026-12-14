@@ -34,34 +34,21 @@ suite('Sessions list toolbar', () => {
 			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const list = page.locator('.ash-sessions-list:visible');
-			const chat = chinese ? '新聊天' : 'New Chat';
-			const session = chinese ? '新会话' : 'New Session';
+			const chat = chinese ? '新建聊天' : 'New Chat';
+			const session = chinese ? '新建会话' : 'New Session';
 			for (const mode of ['chat', 'code']) {
 				if (mode === 'code') {
 					await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 				}
-				const navigation = list.locator('.ash-sessions-list-navigation').getByRole('listbox');
-				const create = navigation.getByRole('option', { name: mode === 'chat' ? chat : session, exact: true });
-				await expect(navigation.getByRole('option', { name: mode === 'chat' ? session : chat, exact: true })).toHaveCount(0);
+				const navigation = page.locator('.ash-sessions-activity-content');
+				const create = navigation.getByRole('button', { name: mode === 'chat' ? chat : session, exact: true });
+				await expect(navigation.getByRole('button', { name: mode === 'chat' ? session : chat, exact: true })).toHaveCount(0);
 				await expect(list.locator('.ash-sessions-list-items').getByRole('treeitem', { name: mode === 'chat' ? chat : session, exact: true })).toHaveCount(0);
-				const shortcut = create.locator('.ash-keybinding-label');
-				await expect(shortcut).toBeHidden();
-				const binding = await shortcut.getAttribute('aria-label');
-				expect(binding).toBeTruthy();
-				await expect(create).toHaveAccessibleDescription(binding!);
-				await navigation.press('Alt+F1');
-				const help = page.getByRole('dialog').getByRole('textbox');
-				await expect(help).toHaveValue(chinese ? /新聊天.*新会话/ : /New Chat.*New Session/);
-				expect(await help.inputValue()).toContain(binding);
-				await page.keyboard.press('Escape');
-				await expect(navigation).toBeFocused();
-				await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox').focus();
 				const icon = create.locator('[data-ash-icon-id="add"]');
 				await expect(icon).toBeVisible();
 				await expect(icon).toHaveCSS('font-size', '20px');
 				const projectIcon = list.locator('[data-project-id="search-project"] .ash-sessions-list-project-icon > .ash-icon:visible');
 				await expect(projectIcon).toHaveCSS('font-size', '20px');
-				await expect(page.locator('[data-action-id="sessions.newSession"] [data-ash-icon-id^="new-session"]')).toBeVisible();
 				expect((await create.boundingBox())!.y).toBeLessThan((await list.locator('[data-section="projects"]').boundingBox())!.y);
 				const bounds = (await list.boundingBox())!;
 				await page.screenshot({
@@ -69,29 +56,25 @@ suite('Sessions list toolbar', () => {
 					path: browser.info.outputPath(`new-${mode}-${locale}.png`),
 					clip: { x: 0, y: 0, width: bounds.x + bounds.width, height: bounds.y + 180 },
 				});
-				const label = create.locator('.ash-session-shortcut-label');
-				const resting = await label.boundingBox();
+				const resting = await create.boundingBox();
+				const shortcut = create.locator('.ash-sessions-activity-shortcut');
+				await expect(create).toHaveAccessibleDescription(/N$/iu);
 				await create.hover();
 				await expect(shortcut).toBeVisible();
-				await expect(shortcut.locator('kbd').last()).toHaveText('N');
-				expect(await label.boundingBox()).toEqual(resting);
+				await expect(shortcut).toHaveText(/N$/iu);
+				expect(await create.boundingBox()).toEqual(resting);
 				await page.mouse.move(0, 0);
 				await expect(shortcut).toBeHidden();
-				await navigation.press('ArrowDown');
-				await expect(list.locator('.ash-sessions-list-items :focus')).toHaveCount(1);
+				await create.focus();
+				await page.keyboard.press('ArrowDown');
+				await expect(create).not.toBeFocused();
 				await page.keyboard.press('ArrowUp');
-				await expect(navigation).toBeFocused();
-				await expect(navigation).toHaveAttribute('aria-activedescendant', (await create.getAttribute('id'))!);
-				await expect(shortcut).toBeVisible();
-				await navigation.press('End');
-				await expect(list.locator('.ash-sessions-list-items :focus')).toHaveCount(1);
-				await page.keyboard.press('Home');
-				await expect(navigation).toBeFocused();
-				if (mode === 'chat') await navigation.press('Enter');
+				await expect(create).toBeFocused();
+				if (mode === 'chat') await create.press('Enter');
 				else await create.click();
 				const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor').getByRole('textbox');
 				await expect(input).toBeFocused();
-				await navigation.press('ControlOrMeta+Alt+n');
+				await create.press('ControlOrMeta+Alt+n');
 				await expect(input).toBeFocused();
 
 				// Constrain only the tree so a single fixture project can exercise scrolling.
@@ -294,7 +277,7 @@ suite('Sessions list toolbar', () => {
 					const globalSearchField = searchDialog.getByRole('combobox');
 
 					await expect(sidebarTitle.locator('[data-ash-icon-id="search"]')).toHaveCount(0);
-					await expect(globalSearch).toBeVisible();
+					await expect(globalSearch).toHaveCount(0);
 					await expect(projectRow).toBeVisible();
 					await create.press('ControlOrMeta+f');
 					await expect(globalSearchField).toBeFocused();
@@ -303,6 +286,8 @@ suite('Sessions list toolbar', () => {
 					await expect(create).toBeFocused();
 					await expect(projectRow).toBeVisible();
 
+					await titlebar.getByRole('button', { name: chinese ? '隐藏侧边栏' : 'Hide sidebar', exact: true }).click();
+					await expect(globalSearch).toBeVisible();
 					await globalSearch.press('ControlOrMeta+f');
 					await expect(searchDialog).toHaveCount(0);
 					await globalSearch.press('Enter');

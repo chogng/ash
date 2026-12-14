@@ -3,10 +3,9 @@ import { trapTabFocus } from '../../../../base/browser/focus.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { IconSelectBox } from '../../../../base/browser/ui/icons/iconSelectBox.js';
-import { getRegisteredIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { getRegisteredIcon, getWindowLxicons } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
-import { getAllLxicons } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -91,7 +90,7 @@ export class ProjectAppearancePicker extends Disposable {
 			colorButtons.set(color, button);
 		}
 		const grid = store.add(new IconSelectBox({
-			icons: [this.defaultIcon, ...getAllLxicons().filter(icon => icon.id !== this.defaultIcon.id)],
+			icons: [this.defaultIcon, ...getWindowLxicons(document).filter(icon => icon.id !== this.defaultIcon.id)],
 			selectedIconId: this.draft.icon ?? this.defaultIcon.id,
 			inputBoxStyles: defaultInputBoxStyles,
 			controls: colors,

@@ -52,7 +52,7 @@ function resourceDetails(page: Page, agents: boolean): Locator {
 
 async function showConnectionCatalog(page: Page, agents: boolean): Promise<void> {
 	if (!agents) return;
-	const back = page.getByRole('button', { name: /^Back to (?:Yours|Connectors)$/ });
+	const back = page.getByRole('button', { name: /^Back to (?:Yours|Connections)$/ });
 	if (await back.isVisible()) await back.click();
 }
 

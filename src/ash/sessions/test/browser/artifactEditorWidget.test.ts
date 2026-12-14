@@ -3110,7 +3110,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/artifact/browser/artifactTools.js');
+	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using accessibility = new AccessibilityService({ root: browser.window.document.body, configurationService: configuration, contextKeyService: contextKeys });
 	using hover = new HoverService(configuration, fixture.child.get(IContextViewService), fixture.child.get(IContextMenuService));
 	fixture.child.registerInstance(IAccessibilityService, accessibility);
@@ -3164,7 +3164,7 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/artifact/browser/artifactTools.js');
+	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using tables = fixture.child.createInstance(ArtifactTableService);
 	using canvases = fixture.child.createInstance(ArtifactCanvasEditorService);
 	fixture.child.registerInstance(IArtifactTableService, tables);
@@ -3205,7 +3205,7 @@ test('Bound artifact tools preserve the canvas identity across all creation type
 	const { IArtifactTableService } = await import('../../contrib/artifact/common/artifactTableService.js');
 	const { IFileTextModelService } = await import('../../../workbench/services/textmodelResolver/common/textModelResourceService.js');
 	const { saveArtifactSessionBinding } = await import('../../common/artifactSessionBinding.js');
-	const { ArtifactTools } = await import('../../contrib/artifact/browser/artifactTools.js');
+	const { ArtifactTools } = await import('../../contrib/appTools/browser/artifactTools.js');
 	using canvases = fixture.child.createInstance(ArtifactCanvasEditorService);
 	fixture.child.registerInstance(IArtifactCanvasEditorService, canvases);
 	fixture.child.registerInstance(IArtifactTableService, { create: unexpected } as unknown as import('../../contrib/artifact/common/artifactTableService.js').IArtifactTableService);

@@ -3,7 +3,7 @@ use std::fs;
 use tempfile::TempDir;
 
 fn setup() -> (TempDir, Registry, PathBuf, PathBuf, PathBuf) {
-    let temporary = TempDir::new().unwrap();
+    let temporary = TempDir::new_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let desktop = temporary.path().join("desktop");
     let cli = temporary.path().join("cli");
     let profile = temporary.path().join("profile");

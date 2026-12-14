@@ -97,7 +97,7 @@ suite('chatScreenshot browser component', () => {
 		await expect(download.locator('.ash-icon-download')).toBeVisible();
 		await expect(cancel.locator('.ash-icon-close')).toBeVisible();
 		await expect(confirm.locator('.ash-icon-check')).toHaveCSS('font-family', '"Ash UI Variable"');
-		await expect(confirm.locator('.ash-icon-check')).toHaveCSS('font-size', '18px');
+		await expect(confirm.locator('.ash-icon-check')).toHaveCSS('font-size', '20px');
 		await expect(confirm).toHaveCSS('width', '28px');
 		await expect(confirm).toHaveCSS('color', 'rgb(16, 124, 16)');
 		await expect(cancel).toHaveCSS('color', 'rgb(161, 38, 13)');

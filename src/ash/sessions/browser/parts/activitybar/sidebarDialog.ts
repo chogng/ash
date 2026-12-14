@@ -94,6 +94,7 @@ export async function showSidebarDialog(owner: HTMLElement, initialMode: AgentWi
 			}));
 			pin.element.setAttribute('aria-label', label);
 			pin.element.setAttribute('aria-pressed', String(pinned));
+			pin.element.classList.toggle('unpinned', !pinned);
 			if (action.id === focusId) (focusPin || !action.enabled ? pin : open).element.focus();
 			rows.add(addDisposableListener(row, 'keydown', event => {
 				if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;

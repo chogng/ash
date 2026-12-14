@@ -218,6 +218,7 @@ test('aggregate, test and typecheck commands prepare inputs once and stop on pre
 	] as const) {
 		await writeFile(join(directory, 'operations.jsonl'), '');
 		const commands = smokeSteps.filter(step => step.startsWith('Check sources and build Desktop and Web on every platform') || step.includes(`if: matrix.surface == '${surface}'`)).flatMap(step => {
+			if (/^        uses: /m.test(step)) return [];
 			const run = step.match(/^        run: (.+)$/m)?.[1];
 			assert.ok(run, step);
 			return run === '|' ? [...step.matchAll(/^          ((?:pnpm |node |\.\/node_modules\/\.bin\/bun ).+)$/gm)].map(match => match[1]) : [run];

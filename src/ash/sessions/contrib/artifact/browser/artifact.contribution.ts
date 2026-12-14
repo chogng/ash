@@ -31,12 +31,9 @@ import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { openArtifacts } from './artifactWorkspaceOpener.js';
 import { ArtifactPins, IArtifactPins } from './artifactPins.js';
 import { createArtifactSession } from './newArtifactAction.js';
-import { IArtifactTools } from '../../../services/appTools/common/artifactTools.js';
-import { ArtifactTools } from './artifactTools.js';
 import './artifactCanvasWorkspaces.js';
 
 registerSingleton(IArtifactPins, ArtifactPins, InstantiationType.Eager);
-registerSingleton(IArtifactTools, ArtifactTools, InstantiationType.Delayed);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 
 CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => {

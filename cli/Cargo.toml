@@ -61,7 +61,7 @@ github = { workspace = true }
 github-authentication = { package = "ash-github-authentication", path = "../extensions/github-authentication" }
 cargo-bin = { workspace = true }
 core-plugins = { package = "ash-core-plugins", path = "../crates/core-plugins" }
-plugin = { package = "ash-plugin", path = "../crates/plugin" }
+ash-plugin-materialization = { workspace = true }
 ed25519-dalek = { workspace = true }
 insta = { workspace = true }
 portable-pty = { workspace = true }

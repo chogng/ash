@@ -143,7 +143,7 @@ export function installMultiHostSessionsFixture(): {
 				} as unknown as ILanguageModelsService);
 				child.registerInstance(IPromptsService, { onDidChangeSkills: Event.None, onDidChangeHooks: Event.None, findAgentSkills: async () => skills, getHooks: async () => [], dispose() { }, [Symbol.dispose]() { } } as unknown as IPromptsService);
 				child.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
-				const automation = name === 'Host A' && new URL(location.href).searchParams.has('search') ? globalThis.ashWebWorkbenchHost?.api.automation : undefined;
+				const automation = name === 'Host A' && (new URL(location.href).searchParams.has('search') || new URL(location.href).searchParams.has('automations')) ? globalThis.ashWebWorkbenchHost?.api.automation : undefined;
 				const mergeReady = name === 'Host B' && params.has('inboxMergeReady');
 				const pullRequestEvents = name === 'Host B' && params.has('inboxPullRequestEvents');
 				const pullRequestNumbers = pullRequestEvents ? [7, 8] : mergeReady ? [7] : [];

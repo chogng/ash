@@ -7,9 +7,16 @@ use ash_install_context::InstallContext;
 use std::fs;
 
 fn fixture() -> (tempfile::TempDir, tempfile::TempDir, SearchSession) {
+    fixture_with_files(0)
+}
+
+fn fixture_with_files(count: usize) -> (tempfile::TempDir, tempfile::TempDir, SearchSession) {
     let root = tempfile::tempdir().unwrap();
     git(root.path(), &["init", "-b", "main"]);
     fs::write(root.path().join("source.rs"), "before_marker\n").unwrap();
+    for number in 0..count {
+        fs::write(root.path().join(format!("file_{number:04}.txt")), "text\n").unwrap();
+    }
     commit(root.path());
     let index = tempfile::tempdir().unwrap();
     let session = SearchSession::open(
@@ -193,12 +200,9 @@ fn managed_rebuild_advances_exact_base_and_restart_reuses_its_generation() {
 
 #[test]
 fn managed_filename_pages_keep_membership_epochs_separate_from_content() {
-    let (root, _index, session) = fixture();
+    // Seed multiple pages before opening the watcher, then mutate membership between pages.
+    let (root, _index, session) = fixture_with_files(1030);
     let token = CancellationSource::new().token();
-    for number in 0..1030 {
-        fs::write(root.path().join(format!("file_{number:04}.txt")), "text\n").unwrap();
-    }
-    session.paths_changed(&[session.root.clone()]);
     let mut cursor = session.file_cursor(&token).unwrap();
     assert!(session.next_file(&mut cursor, &token).unwrap().is_some());
     fs::write(root.path().join("added.txt"), "added\n").unwrap();
@@ -480,7 +484,11 @@ fn managed_daemon_retires_after_its_host_is_killed_and_can_be_restarted() {
             if !marker.exists() && !alive {
                 break;
             }
-            assert!(Instant::now() < deadline, "orphan daemon did not retire");
+            assert!(
+                Instant::now() < deadline,
+                "daemon {pid} did not retire: prepared_only={prepared_only}, normal_exit={normal_exit}, alive={alive}, marker={}",
+                marker.exists()
+            );
             std::thread::sleep(Duration::from_millis(25));
         }
         let session = SearchSession::open(

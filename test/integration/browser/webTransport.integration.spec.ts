@@ -13,7 +13,7 @@ for (const failure of ['close', 'binary'] as const) {
 		await page.evaluate(() => window.ashWebTransportIntegration.start());
 		await expect.poll(() => page.evaluate(() => window.ashWebTransportIntegration.messages[0]?.event)).toBe('ash:app-server:connected');
 		await page.evaluate(() => window.ashWebTransportIntegration.send('{"id":1}'));
-		await expect.poll(() => page.evaluate(() => window.ashWebTransportIntegration.messages[1])).toEqual({ event: 'ash:app-server:frame', payload: { frame: '{"id":1}' } });
+		await expect.poll(() => page.evaluate(() => window.ashWebTransportIntegration.messages[1])).toEqual({ event: 'ash:app-server:frame', payload: { frame: '{"id":1}', byteLength: 8, consumed: undefined } });
 		expect(socket).toBeDefined();
 		if (failure === 'close') socket!.close();
 		else socket!.send(Buffer.from([1, 2, 3]));

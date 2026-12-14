@@ -282,7 +282,10 @@ fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recove
         })
         .unwrap();
     let threads = Arc::new(ThreadController::with_store(store.clone()));
-    let loaded = threads.read_thread(&thread_id).unwrap();
+    // Reopen the durable thread in the executor. A read alone leaves cold history unloaded.
+    let loaded = threads
+        .create_thread(session_thread("legacy-goal"))
+        .unwrap();
     assert_eq!(loaded.turns.last().unwrap().status, TurnStatus::Running);
     // Sort after the legacy Thread so the same recovery pass must continue past its failure.
     let (other_thread, first_turn) = start_session_turn(&threads, "z-healthy-session", None, None);
@@ -343,24 +346,27 @@ fn recovered_unresolved_advisor_fails_durably_without_stopping_other_goal_recove
     );
 }
 
+fn session_thread(name: &str) -> CreateThreadRequest {
+    CreateThreadRequest {
+        execution_target: None,
+        agent_id: protocol::AgentId::new(format!("agent-{name}")).unwrap(),
+        origin: Default::default(),
+        agent: None,
+        session_id: SessionId::new(name).unwrap(),
+        thread_id: ThreadId::new(name).unwrap(),
+        title: name.into(),
+    }
+}
+
 fn start_session_turn(
     threads: &ThreadController,
     name: &str,
     model: Option<protocol::ModelRef>,
     advisor: Option<protocol::AdvisorConfig>,
 ) -> (ThreadId, TurnId) {
-    let thread_id = ThreadId::new(name).unwrap();
-    threads
-        .create_thread(CreateThreadRequest {
-            execution_target: None,
-            agent_id: protocol::AgentId::new(format!("agent-{name}")).unwrap(),
-            origin: Default::default(),
-            agent: None,
-            session_id: SessionId::new(name).unwrap(),
-            thread_id: thread_id.clone(),
-            title: name.into(),
-        })
-        .unwrap();
+    let request = session_thread(name);
+    let thread_id = request.thread_id.clone();
+    threads.create_thread(request).unwrap();
     let turn_id = threads
         .start_turn(
             &thread_id,

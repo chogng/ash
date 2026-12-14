@@ -2102,6 +2102,12 @@ const UI_TRANSLATIONS: &[Translation] = &[
         "Source : officielle",
     ),
     translation(
+        "Source: offline",
+        "提供元: オフライン",
+        "来源：离线",
+        "Source : hors ligne",
+    ),
+    translation(
         "Source: third party",
         "提供元: サードパーティー",
         "来源：第三方",

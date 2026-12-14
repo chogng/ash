@@ -23,11 +23,13 @@ export class WorkspacePdfAnnotationStore implements IPdfAnnotationStore {
 	async load(resource: URI, signal: AbortSignal): Promise<PdfAnnotationSnapshot> {
 		throwIfCancelled(signal, 'PDF annotation loading was cancelled');
 		const sidecar = pdfAnnotationSidecarResource(resource);
-		const entries = await this.files.readDirectory(URI.joinPath(sidecar, '..'));
+		const separator = sidecar.path.lastIndexOf('/');
+		const directory = sidecar.with({ path: sidecar.path.slice(0, separator) || '/' });
+		const entries = await this.files.readDirectory(directory);
 		throwIfCancelled(signal, 'PDF annotation loading was cancelled');
 		// Entries belong to this directory; match its filename rather than provider-specific
 		// URI spelling (for example, Windows drive casing in disk directory listings).
-		const name = sidecar.path.slice(sidecar.path.lastIndexOf('/') + 1);
+		const name = sidecar.path.slice(separator + 1);
 		if (!entries.some((entry) => entry.kind === FileKind.File && entry.name === name)) {
 			return Object.freeze({ document: emptyPdfAnnotationDocument(), revision: undefined });
 		}

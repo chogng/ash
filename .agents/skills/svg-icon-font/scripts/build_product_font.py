@@ -27,7 +27,6 @@ COLOR_GLYPHS = {
     "layout-panel-off": "Fixed color/opacity",
     "layout-sidebar-left-off": "Fixed color/opacity",
     "layout-sidebar-right-off": "Fixed color/opacity",
-    "pdf-filled": "File type color",
     "pdf-red": "File type color", "xls-green": "File type color",
     "inspect": "Fixed white fill with black outlines", "symbol-method": "Translucent stroke overlay",
 }
@@ -49,7 +48,7 @@ def output_files(args):
 
 
 def tool_files():
-    return sorted(path for path in SCRIPTS.glob("*.py") if not path.name.startswith("test_")) + [REQUIREMENTS, ROOT / ".agents/skills/variable-iconfont/scripts/vifont.py",
+    return sorted(path for path in SCRIPTS.glob("*.py") if not path.name.startswith("test_")) + [REQUIREMENTS,
         ROOT / "build/resources/icons/generate.ts", ROOT / "build/resources/icons/generate-to-ts.ts", ROOT / "build/lib/generatedTypeScript.ts", ROOT / "build/format.ts", ROOT / "tsfmt.json", ROOT / "pnpm-lock.yaml", ROOT / ".prettierrc.toml"]
 
 
@@ -134,17 +133,17 @@ def validate_layers(path, layers):
 
 def compile_fonts(source, media, typescript, out):
     from build_font import PAINT_ALIASES, UPM, build, make_glyph, normalize_svg
-    from build_sessions_font import BASE_SIZE, build_sessions, design_stroke_width, merge_sessions
+    from build_sessions_font import BASE_SIZE, build_sessions, merge_sessions
 
     generate(source)
     manifest = source / "font/manifest.json"
     table = json.loads(manifest.read_text())
     codepoints = table["codepoints"]
     next_codepoint = max(int(value, 16) for value in codepoints.values()) + 1
-    sources = sorted((source / "16").glob("*.svg"))
-    for icon_source in sources:
-        if icon_source.stem not in codepoints:
-            codepoints[icon_source.stem] = f"{next_codepoint:04X}"
+    ids = {path.stem for size in ("16", "20") for path in (source / size).glob("*.svg")}
+    for icon_id in sorted(ids):
+        if icon_id not in codepoints:
+            codepoints[icon_id] = f"{next_codepoint:04X}"
             next_codepoint += 1
 
     def face(size):
@@ -218,9 +217,7 @@ def compile_fonts(source, media, typescript, out):
         raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
     report = build(ide, out / "static", colors)
     sessions_profile = source / "font/sessions.json"
-    sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors)
-
-    profile = json.loads(sessions_profile.read_text())
+    sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers)
 
     def sidebar_weights(size):
         destination = out / f"variable-{size}"
@@ -230,13 +227,12 @@ def compile_fonts(source, media, typescript, out):
         font = destination / "subset.woff2"
         subprocess.run([sys.executable, "-B", str(SCRIPTS / "build_sidebar_variable.py"), "--source-directory", str(source),
             "--product-manifest", str(agent),
-            "--stroke-width", str(design_stroke_width(profile, size)),
             "--centerline-directory", str(centerlines), "--out", str(destination), "--font-output", str(font)], cwd=ROOT, check=True)
         return font
 
     sessions_font = sidebar_weights(BASE_SIZE)
     optical_fonts = [(size, mapping, sidebar_weights(size)) for size, mapping in sessions["opticalSizes"].items()]
-    coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, optical_fonts)
+    coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, sessions["weightOffsets"], optical_fonts)
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
@@ -248,7 +244,7 @@ def compile_fonts(source, media, typescript, out):
     shutil.copy2(report["woff2"], media / "lxicon.woff2")
     shutil.copy2(sessions_font, media / "lxicon-variable.woff2")
     generate(source, typescript)
-    return {"glyphs": len(sources), "colorGlyphs": len(colors.keys() | agent_colors.keys()), "sessions": coverage}
+    return {"glyphs": len(ids), "colorGlyphs": len(colors.keys() | agent_colors.keys()), "sessions": coverage}
 
 
 def publish(path, content):

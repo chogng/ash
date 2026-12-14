@@ -33,6 +33,7 @@ import { IMessageHistoryService } from '../../../src/ash/platform/messageHistory
 import { IQuickInputService } from '../../../src/ash/platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../src/ash/platform/quickinput/test/browser/testQuickInputService.js';
 import '../../../src/ash/workbench/contrib/chat/browser/chat.shared.contribution.js';
+import { IChatWidgetService, type IChatWidget } from '../../../src/ash/workbench/contrib/chat/browser/chat.js';
 import '../../../src/ash/workbench/contrib/codeEditor/browser/dictation/editorDictation.js';
 import { IPreferencesService } from '../../../src/ash/workbench/services/preferences/common/preferences.js';
 import { IEditorService } from '../../../src/ash/workbench/services/editor/common/editorService.js';
@@ -80,7 +81,7 @@ import { createTestLanguageModelToolsService } from '../../../src/ash/workbench/
 import { IChatAttachmentResolveService } from '../../../src/ash/workbench/contrib/chat/browser/attachments/chatAttachmentResolveService.js';
 import type { ChatInputEditorOptions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
 import { TestNotificationService } from './notificationFixture.js';
-import type { IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
+import { IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
 
 import type { ChatInputDelegate } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
@@ -125,6 +126,7 @@ declare global {
 			readonly speechFlags: readonly boolean[];
 			cancelSpeechCommand(): Promise<void>;
 			toggleDictationCommand(): Promise<void>;
+			disableDictation(): Promise<void>;
 			setDictationButton(visible: boolean): Promise<void>;
 			startDictation(): Promise<void>;
 			codeDictation(): Promise<void>;
@@ -332,10 +334,15 @@ const dictationSession = resources.add(services.createInstance(DictationInput, e
 const contextViews = services.get(IContextViewService);
 const secondInputServices = resources.add(services.createChild());
 secondInputServices.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService());
-const secondInput = resources.add(secondInputServices.createInstance(ChatInputPart, document.body, {} as ChatInputDelegate, {} as IContextMenuService, contextViews, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, notifications, {
+const secondInput = resources.add(secondInputServices.createInstance(ChatInputPart, document.body, {} as ChatInputDelegate, secondInputServices.get(IContextMenuService), contextViews, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, notifications, {
 	create: (options: ChatInputEditorOptions) => services.createInstance(ChatInputEditor, options),
 }, [], { agentPicker: 'visible', modelPickerPosition: 'leading' }));
 secondInput.element.id = 'second-input';
+resources.add(services.get(IChatWidgetService).register({
+	domNode: secondInput.element, inputEditor: secondInput.inputEditor,
+	get visible() { return !secondInput.element.hidden; },
+	onDidChangeVisibility: Event.None, onDidHide: Event.None, onDidChangeViewModel: Event.None,
+} as unknown as IChatWidget));
 secondInput.render({ queuedMessages: 0, approvalMode: 'manual', phase: 'ready', canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false });
 let extensionStarts = 0;
 let extensionLanguage: string | undefined;
@@ -514,6 +521,10 @@ window.ashTableIntegration = {
 	},
 	cancelSpeechCommand: () => services.get(ICommandService).executeCommand('workbench.action.chat.cancelSpeechToText'),
 	toggleDictationCommand: () => services.get(ICommandService).executeCommand('workbench.action.chat.toggleSpeechToText'),
+	disableDictation: async () => {
+		await services.get(ICommandService).executeCommand('workbench.action.chat.cancelSpeechToText');
+		await configuration.updateValue('dictation.enabled', false);
+	},
 	setDictationButton: visible => configuration.updateValue('dictation.showButton', visible),
 	codeDictation: async () => { codeEditor.focus(); await services.get(ICommandService).executeCommand('workbench.action.editorDictation.start'); },
 	get codeText() { return codeModel.getValue(); },

@@ -544,23 +544,26 @@ suite('textModel browser component', () => {
 			editor.setValue(Array.from({ length: 2_000 }, (_, index) => index < 1_000 ? 'WWWWWWWW' : 'ii').join('\n'));
 		});
 		const canvas = page.locator('.minimap canvas');
-		const readPixels = () => canvas.evaluate(element => {
-			const canvas = element as HTMLCanvasElement;
-			return Array.from(canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data);
-		});
+		// Compare in the page so polling doesn't serialize the entire pixel buffer on every frame.
+		const readPixels = (element: HTMLCanvasElement) => element.getContext('2d')!.getImageData(0, 0, element.width, element.height).data;
 		await expect.poll(() => canvas.evaluate(element => {
 			const canvas = element as HTMLCanvasElement;
 			const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, 6).data;
 			return Array.from({ length: 6 }, (_, row) => data.slice(row * canvas.width * 4, (row + 1) * canvas.width * 4).some((value, index) => index % 4 === 3 && value > 0)).filter(Boolean).length;
 		})).toBe(4);
-		const before = await readPixels();
+		const before = await canvas.evaluateHandle(readPixels);
+		const matchesInitialFrame = () => canvas.evaluate((element: HTMLCanvasElement, pixels) => {
+			const current = element.getContext('2d')!.getImageData(0, 0, element.width, element.height).data;
+			return current.length === pixels.length && current.every((value, i) => value === pixels[i]);
+		}, before);
 		await page.evaluate(() => {
 			const editor = window.ashTextModelIntegration.getControl();
 			editor.setScrollTop(2_000 * 20);
 		});
-		await expect.poll(readPixels).not.toEqual(before);
+		await expect.poll(matchesInitialFrame).toBe(false);
 		await page.evaluate(() => window.ashTextModelIntegration.getControl().setScrollTop(0));
-		await expect.poll(readPixels).toEqual(before);
+		await expect.poll(matchesInitialFrame).toBe(true);
+		await before.dispose();
 	});
 
 	for (const deviceScaleFactor of [1, 2]) {

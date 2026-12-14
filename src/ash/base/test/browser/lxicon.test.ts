@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { appendIcon, setIconResolver } from '../../browser/ui/lxicons/lxicon.js';
+import { appendIcon, getRegisteredIcon, getWindowLxicons, setIconResolver } from '../../browser/ui/lxicons/lxicon.js';
 import { getLxiconDefinition, registerLxicon } from '../../common/lxiconsUtil.js';
 import { Lxicon } from '../../common/lxicons.js';
 
@@ -91,4 +91,23 @@ test('prepared glyph layers retain their animation identities and clear on theme
 		setIconResolver(browser.window.document, () => undefined);
 		assert.equal(node.querySelectorAll('.ash-icon-font-layer').length, 9);
 	} finally { browser.window.close(); }
+});
+
+test('window icon choices only include glyphs available in the resolved font', () => {
+	const { document } = new JSDOM('<!doctype html><body></body>').window;
+	try {
+		const icon = Lxicon.beaker;
+		assert.ok(getWindowLxicons(document).includes(icon));
+		assert.equal(getRegisteredIcon(Lxicon.briefcase.id, document), undefined);
+		document.body.classList.add('ash-sessions-window');
+		assert.ok(!getWindowLxicons(document).includes(icon));
+		assert.ok(getWindowLxicons(document).includes(Lxicon.briefcase));
+		assert.equal(getRegisteredIcon(icon.id, document), undefined);
+		assert.equal(appendIcon(icon, document.body).dataset.ashIconCharacter, getLxiconDefinition(Lxicon.question.id)!.fontCharacter);
+		setIconResolver(document, candidate => candidate.id === icon.id ? getLxiconDefinition(Lxicon.chat.id) : undefined);
+		assert.ok(getWindowLxicons(document).includes(icon));
+		assert.equal(getRegisteredIcon(icon.id, document)?.id, icon.id);
+	} finally {
+		document.defaultView?.close();
+	}
 });

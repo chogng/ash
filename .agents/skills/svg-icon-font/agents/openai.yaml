@@ -1,4 +1,4 @@
 interface:
-  display_name: "SVG 图标字体"
-  short_description: "将 Ash SVG 图标构建为 WOFF2，保留稳定字形映射与主题语义"
-  default_prompt: "使用 $svg-icon-font 将新导入的 SVG 转换为 WOFF2 并接入 Ash 图标体系。"
+  display_name: "Ash 图标"
+  short_description: "分别维护 IDE 16px 与 Agent Window 20px 图稿"
+  default_prompt: "使用 $svg-icon-font 按实际使用窗口维护图标，重建并验证字体。"

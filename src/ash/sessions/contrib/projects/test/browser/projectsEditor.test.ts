@@ -717,6 +717,8 @@ suite('Projects toolbar', () => {
 			await expect(dialog).toHaveCount(0);
 
 			await expect(toolbar.getByRole('button')).toHaveCount(3);
+			await expect(globalSearch).toBeHidden();
+			await page.locator('[data-action-id="ash.sessions.toggleSidebar"] button').click();
 			await expect(globalSearch).toBeVisible();
 			await toolbar.getByRole('button', { name: chinese ? '搜索项目' : 'Search projects' }).click();
 			const search = toolbar.getByRole('searchbox');

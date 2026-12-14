@@ -50,7 +50,7 @@ export const themeEditorColorGroups = [
 	{
 		id: 'lists',
 		get label() { return localize('themeEditor.group.lists', 'Lists and menus'); },
-		pattern: /^(?:list\.|tree\.|menu\.|menubar\.|quickInput|quickPick)/u,
+		pattern: /^(?:list\.|tree\.|actionRow\.|menu\.|menubar\.|quickInput|quickPick)/u,
 	},
 	{
 		id: 'status',

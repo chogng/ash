@@ -6,7 +6,7 @@ axis:
   min: 400
   default: 400
   max: 700
-preview_positions: [400, 475, 550, 625, 700]
+preview_positions: [400, 500, 600, 700]
 glyphs:
   - name: add
     unicode: E001

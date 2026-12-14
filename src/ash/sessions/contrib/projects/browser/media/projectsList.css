@@ -157,7 +157,7 @@
 		:hover,
 		:focus-within,
 		:has([aria-expanded="true"]),
-		:has([aria-pressed="true"])
+		.pinned
 	)
 	.ash-project-card-actions {
 	opacity: 1;

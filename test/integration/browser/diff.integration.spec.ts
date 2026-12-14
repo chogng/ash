@@ -323,7 +323,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(fileList).toBeHidden();
 		await toggleFiles.press('Enter');
 		await expect(toggleFiles).toHaveAttribute('aria-pressed', 'true');
-		await expect(fileList.getByRole('treeitem')).toHaveText(['src/first.ts', 'src/second.ts']);
+		await expect(fileList.getByRole('treeitem')).toHaveText(['first.tssrc', 'second.tssrc']);
 		await sections.first().locator('.stanza-multi-diff-editor-header-toggle').click();
 		await sections.nth(1).locator('.stanza-multi-diff-editor-header-toggle').focus();
 		const tabs = host.getByRole('tab');
@@ -332,7 +332,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await page.evaluate(() => window.ashDiffIntegration.updateTitleGit(['src/first.ts', 'src/second.ts', 'src/latest.ts'], 3));
 		await expect(sections).toHaveCount(3);
 		await expect(host.locator('.stanza-multi-diff-editor-title .ash-icon-label-text')).toHaveText(['first.ts', 'second.ts', 'latest.ts']);
-		await expect(fileList.getByRole('treeitem')).toHaveText(['src/first.ts', 'src/second.ts', 'src/latest.ts']);
+		await expect(fileList.getByRole('treeitem')).toHaveText(['first.tssrc', 'second.tssrc', 'latest.tssrc']);
 		await expect(host.locator('.stanza-multi-diff-editor-title .ash-icon-label-description')).toHaveText(['src', 'src', 'src']);
 		await expect(sections.first().locator('.stanza-multi-diff-editor-header-toggle')).toHaveAttribute('aria-expanded', 'false');
 		expect(await page.evaluate(() => window.ashDiffIntegration.readMultiDiffFoundation().active)).toBe('src/second.ts');
@@ -347,7 +347,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(host.locator('.stanza-multi-diff-editor-title .ash-icon-label-text')).toHaveText(['returned.ts']);
 		await expect(host.locator('.stanza-multi-diff-editor-empty')).toBeHidden();
 		await expect.poll(() => page.evaluate(() => window.ashDiffIntegration.readMultiDiffFoundation().contents)).toEqual(['src/returned.ts revision 5\nshared']);
-		await expect(fileList.getByRole('treeitem')).toHaveText(['src/returned.ts']);
+		await expect(fileList.getByRole('treeitem')).toHaveText(['returned.tssrc']);
 		await toggleFiles.press('Space');
 		await expect(fileList).toBeHidden();
 	});

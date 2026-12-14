@@ -162,6 +162,10 @@ export class ContextView
 			const shield = h(ownerDocument, 'div', { className: 'ash-context-view-pointer-shield' });
 			shield.setAttribute('aria-hidden', 'true');
 			this.element.prepend(shield);
+			// A tap can open the view on pointerup, before its compatibility click hits the new shield.
+			let pressed = false;
+			this.visibleListeners.add(addDisposableListener(shield, 'pointerdown', () => { pressed = true; }));
+			this.visibleListeners.add(addDisposableListener(shield, 'pointercancel', () => { pressed = false; }));
 			if (options.presentation === 'menu') {
 				// Keep the command menu focused until click dismisses it. A blur on
 				// pointerdown could remove the shield before the pointer is released.
@@ -174,6 +178,7 @@ export class ContextView
 			// Consume the dismissal click before it can reach the background.
 			this.visibleListeners.add(addDisposableListener(shield, 'click', event => {
 				event.stopPropagation();
+				if (!pressed && event.detail !== 0) return;
 				this.hide(ContextViewHideReason.OutsidePointer);
 			}));
 			this.visibleListeners.add(addDisposableListener(shield, 'contextmenu', event => event.preventDefault()));

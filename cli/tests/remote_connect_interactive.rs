@@ -57,7 +57,8 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
         })
         .unwrap();
     let mut reader = pair.master.try_clone_reader().unwrap();
-    let mut writer = pair.master.take_writer().unwrap();
+    let writer = Arc::new(Mutex::new(pair.master.take_writer().unwrap()));
+    let reply_writer = Arc::clone(&writer);
     let output = Arc::new(Mutex::new(Vec::new()));
     let screen = Arc::new(Mutex::new(TerminalCore::new(GridSize::new(32, 120))));
     let reader_output = Arc::clone(&output);
@@ -68,10 +69,21 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read) => {
-                    reader_screen
-                        .lock()
-                        .unwrap()
-                        .process_output(&buffer[..read]);
+                    let replies = {
+                        let mut screen = reader_screen.lock().unwrap();
+                        screen.process_output(&buffer[..read]);
+                        screen.take_reply_bytes()
+                    };
+                    if !replies.is_empty() {
+                        let mut writer = reply_writer.lock().unwrap();
+                        if writer
+                            .write_all(&replies)
+                            .and_then(|_| writer.flush())
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
                     let mut output = reader_output.lock().unwrap();
                     let remaining = OUTPUT_LIMIT.saturating_sub(output.len());
                     output.extend_from_slice(&buffer[..read.min(remaining)]);
@@ -112,10 +124,13 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
         "first TUI generation did not draw its ready frame; output:\n{}",
         captured_output(&output)
     );
-    writer
-        .write_all(b"\x1b[200~draft preserved across reconnect\x1b[201~")
-        .unwrap();
-    writer.flush().unwrap();
+    {
+        let mut writer = writer.lock().unwrap();
+        writer
+            .write_all(b"\x1b[200~draft preserved across reconnect\x1b[201~")
+            .unwrap();
+        writer.flush().unwrap();
+    }
     assert!(
         wait_for_screen(&screen, "draft preserved across reconnect", STATE_TIMEOUT),
         "the first TUI did not accept the draft; output:\n{}",
@@ -135,7 +150,8 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
     assert!(
         wait_for_output_after(
             &output,
-            b"Reconnecting to Remote App Server",
+            // The inline progress view positions each word with cursor commands.
+            b"Reconnecting",
             b"\x1b[?1049h",
             STATE_TIMEOUT,
         ),
@@ -147,8 +163,11 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
         "the replacement TUI lost the unsent draft; output:\n{}",
         captured_output(&output)
     );
-    writer.write_all(&[0x03]).unwrap();
-    writer.flush().unwrap();
+    {
+        let mut writer = writer.lock().unwrap();
+        writer.write_all(&[0x03]).unwrap();
+        writer.flush().unwrap();
+    }
 
     let deadline = Instant::now() + PROCESS_TIMEOUT;
     let status = loop {
@@ -180,7 +199,6 @@ fn interactive_remote_tui_preserves_home_draft_after_transport_loss() {
     );
     let output = captured_output(&output);
     assert!(output.contains("Remote App Server disconnected:"));
-    assert!(output.contains("Reconnecting to Remote App Server"));
 
     let stopped = Command::new(env!("CARGO_BIN_EXE_ash"))
         .args(["app-server", "daemon", "stop"])

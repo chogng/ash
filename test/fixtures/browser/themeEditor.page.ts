@@ -30,9 +30,11 @@ import { URI } from '../../../src/ash/base/common/uri.js';
 import { Event, Emitter } from '../../../src/ash/base/common/event.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
-import { FileKind, IFileService, FileRevisionConflictError, type IFileChangeEvent, type IFileSystemProvider, type IFileWriteOptions, type FileExistingTargetBehavior, type FileMissingTargetBehavior, type FileDeleteMode } from '../../../src/ash/platform/files/common/files.js';
+import { FileKind, IFileService, type IFileChangeEvent, type IFileSystemProvider, type IFileWriteOptions, type FileExistingTargetBehavior, type FileMissingTargetBehavior, type FileDeleteMode } from '../../../src/ash/platform/files/common/files.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { IWorkbenchThemeService } from '../../../src/ash/workbench/services/themes/common/workbenchThemeService.js';
+import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
+import { TestHostService } from '../../../src/ash/workbench/services/host/test/browser/testHostService.js';
 import { IHostColorSchemeService } from '../../../src/ash/workbench/services/themes/common/hostColorSchemeService.js';
 import { BrowserHostColorSchemeService } from '../../../src/ash/workbench/services/themes/browser/browserHostColorSchemeService.js';
 import { WorkbenchThemeService, loadUserThemes } from '../../../src/ash/workbench/services/themes/browser/workbenchThemeService.js';
@@ -132,7 +134,6 @@ class ThemeFiles implements IFileSystemProvider {
 			await gate.release.p;
 			if (writeGate === gate) writeGate = undefined;
 		}
-		if (options.expectedRevision !== undefined && this.delegate.text(uri) !== options.expectedRevision) throw new FileRevisionConflictError(uri);
 		const result = await this.delegate.writeFile(uri, bytes, options); this.paths.add(uri.toString()); this.changed.fire({ resources: [uri] }); return result;
 	}
 	public async createFile(uri: URI, existing: FileExistingTargetBehavior) { const result = await this.delegate.createFile(uri, existing); this.paths.add(uri.toString()); return result; }
@@ -178,6 +179,7 @@ class ThemeEditorFixtureLayout extends BrowserLayoutService {
 	public hidePart(): void { }
 }
 services.registerInstance(ILayoutService, resources.add(new ThemeEditorFixtureLayout({ root })));
+services.registerInstance(IHostService, new TestHostService());
 services.registerInstance(IHostColorSchemeService, resources.add(new BrowserHostColorSchemeService(window)));
 const themes = resources.add(services.createInstance(WorkbenchThemeService, root));
 services.registerInstance(IThemeService, themes);

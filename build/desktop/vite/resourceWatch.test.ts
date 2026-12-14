@@ -34,6 +34,7 @@ async function iconFixture(t: TestContext, minimal = false) {
 		for (const field of ['outlinedFills', 'outlineShapes', 'omitShapes', 'insetStrokes', 'sourceWidths', 'strokeWidths']) {
 			profile[field] = Object.fromEntries(Object.entries(profile[field] ?? {}).filter(([name]) => names.has(name)));
 		}
+		profile.fixedBrands = profile.fixedBrands.filter((name: string) => names.has(name));
 		const opticalSizes: Record<string, { aliases?: Record<string, string>; centerlines?: Record<string, string>; filledPaths?: Record<string, string>; }> = profile.opticalSizes;
 		for (const optical of Object.values(opticalSizes)) {
 			optical.aliases = Object.fromEntries(Object.entries(optical.aliases ?? {}).filter(([name, target]) => names.has(name) && names.has(target)));
@@ -45,7 +46,7 @@ async function iconFixture(t: TestContext, minimal = false) {
 	return { root, sourceDirectory, outputFile: join(root, 'icons.ts'), fontDirectory: join(root, 'fonts') };
 }
 
-test('icon generation watches formatter configuration and implementation', async () => {
+test('icon generation watches the font compiler and formatter inputs', async () => {
 	const inputs = [join(repository, 'tsfmt.json'), join(repository, '.prettierrc.toml'), join(repository, 'build/format.ts'), join(repository, 'build/lib/generatedTypeScript.ts')];
 	const watched: string[] = [];
 	const watcher = Object.assign(new EventEmitter(), {
@@ -59,6 +60,10 @@ test('icon generation watches formatter configuration and implementation', async
 	if (typeof close !== 'function') throw new Error('Missing plugin cleanup');
 	try {
 		plugin.configureServer({ watcher, httpServer, ws: { send() { } }, config: { logger: { error() { } } } });
+		const scripts = join(repository, '.agents/skills/svg-icon-font/scripts');
+		assert.ok(watched.includes(scripts));
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(scripts, 'vifont.py') }), []);
+		assert.equal(plugin.handleHotUpdate({ file: join(scripts, 'test_build_font.py') }), undefined);
 		for (const file of inputs) {
 			assert.ok(watched.includes(file));
 			assert.deepEqual(plugin.handleHotUpdate({ file }), []);
@@ -238,8 +243,9 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	const imported = nextReload();
 	const agentFirst = join(fixture.sourceDirectory, '20/watch-first.svg');
 	const agentSecond = join(fixture.sourceDirectory, '20/watch-second.svg');
+	const agentSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="none" stroke="#000" d="M3 3H17V17H3Z"/></svg>';
 	const colored = svg.replace('fill="none"', 'fill="#e53c43"');
-	await Promise.all([writeFile(first, svg), writeFile(second, colored), writeFile(agentFirst, svg), writeFile(agentSecond, colored)]);
+	await Promise.all([writeFile(first, svg), writeFile(second, colored), writeFile(agentFirst, agentSvg), writeFile(agentSecond, agentSvg.replace('fill="none"', 'fill="#e53c43"'))]);
 	assert.deepEqual((await imported)[0], { type: 'full-reload' });
 	const manifest = JSON.parse(await readFile(paths[1]!, 'utf8'));
 	for (const [id, codepoint] of Object.entries(original.codepoints)) assert.equal(manifest.codepoints[id], codepoint);
@@ -275,13 +281,13 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 
 	const broken = agentFirst;
 	const failed = once(events, 'failure');
-	await writeFile(broken, svg.replace('fill="none"', 'fill="url(#gradient)"'));
+	await writeFile(broken, agentSvg.replace('fill="none"', 'fill="url(#gradient)"'));
 	assert.match(String((await failed)[0]), /gradients|external resources/);
 	assert.deepEqual(await contents(), after, 'failed conversion must not publish any partial catalog or font');
 	assert.equal(reloads.length, 2, 'failed conversion must not refresh the renderer');
 
 	const recovered = nextReload();
-	await Promise.all([writeFile(broken, svg), unlink(second), unlink(agentSecond)]);
+	await Promise.all([writeFile(broken, agentSvg), unlink(second), unlink(agentSecond)]);
 	await recovered;
 	assert.doesNotMatch(await readFile(fixture.outputFile, 'utf8'), /watchSecond/);
 	assert.equal(JSON.parse(await readFile(paths[1]!, 'utf8')).codepoints['watch-second'], manifest.codepoints['watch-second'], 'removed codepoints stay reserved');
@@ -290,7 +296,7 @@ test('SVG imports rebuild both real WOFF2 faces and the catalog, preserve last g
 	const shared = await contents();
 	const override = join(fixture.sourceDirectory, '20/ellipsis.svg');
 	const redrawn = nextReload();
-	await writeFile(override, svg);
+	await writeFile(override, agentSvg);
 	await redrawn;
 	const updated = await contents();
 	assert.deepEqual(updated[0], shared[0]);

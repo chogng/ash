@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a four-glyph weight experiment from the existing sidebar artwork.
+"""Build the variable weight masters for the Agent Window sidebar.
 
 Strokes are expanded along the original centerlines at fixed sample positions.
 Both masters therefore have corresponding points; compatibility is still checked
@@ -9,11 +9,9 @@ before compilation. Product icon registration and the shipped SVGs are untouched
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import math
 import shutil
-import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import yaml
@@ -21,6 +19,8 @@ import yaml
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.svgLib.path import parse_path
 from fontTools.ttLib import TTFont
+
+import vifont
 
 ROOT = Path(__file__).resolve().parents[4]
 ICONS = ("add", "code", "projects", "clockface")
@@ -74,21 +74,26 @@ def centerlines(name, source_directory):
     x, y, width, height = map(float, root.attrib["viewBox"].split())
     if x or y or width != height:
         raise ValueError(f"Expected a square origin-aligned viewBox in {name}")
+    scale = 20 / width
     for element in root:
+        stroke_width = float(element.get("stroke-width", root.get("stroke-width", "1"))) * scale
+        if not math.isfinite(stroke_width) or stroke_width <= 0:
+            raise ValueError(f"Expected a finite positive stroke width in {name}")
         tag = element.tag.rsplit("}", 1)[-1]
         if tag == "path":
             if element.get("stroke") != "#000":
                 raise ValueError(f"Expected a monochrome centerline in {name}")
-            result.extend(sample_path(element.attrib["d"]))
+            paths = sample_path(element.attrib["d"])
         elif tag == "circle":
             x, y, radius = (float(element.attrib[k]) for k in ("cx", "cy", "r"))
-            result.append(([(x + radius * math.cos(i * math.tau / 192),
+            paths = [([(x + radius * math.cos(i * math.tau / 192),
                              y + radius * math.sin(i * math.tau / 192))
-                            for i in range(192)], True))
+                            for i in range(192)], True)]
         else:
             raise ValueError(f"Unsupported element in {name}: {tag}")
-    scale = 16 / width
-    return [([(x * scale, y * scale) for x, y in points], closed) for points, closed in result]
+        for points, closed in paths:
+            result.append(([(x * scale, y * scale) for x, y in points], closed, stroke_width))
+    return result
 
 
 def arc(center, start_angle, sweep, radius):
@@ -124,10 +129,10 @@ def offset_side(points, closed, side, radius, round_join):
     return result
 
 
-def outlines(name, width, source_directory):
+def outlines(name, weight_scale, source_directory):
     contours = []
-    for points, closed in centerlines(name, source_directory):
-        radius = width / 2
+    for points, closed, width in centerlines(name, source_directory):
+        radius = width * weight_scale / 2
         # Projects uses SVG's default miter join; the other selected icons use round joins.
         rounded = name.partition("-part-")[0] != "projects"
         left = offset_side(points, closed, 1, radius, rounded)
@@ -143,21 +148,20 @@ def outlines(name, width, source_directory):
     return contours
 
 
-def write_masters(masters, source_directory, centerline_directory, stroke_width, names=ICONS):
+def write_masters(masters, source_directory, centerline_directory, names=ICONS):
     masters.mkdir(parents=True, exist_ok=True)
     for name in names:
         artwork = centerline_directory if centerline_directory and (centerline_directory / f"{name}.svg").is_file() else source_directory
-        # Weight 550 is halfway between 400 and 700 at every optical size.
-        for label, width in (("regular", stroke_width * 0.8), ("bold", stroke_width * 1.2)):
+        for label, weight_scale in (("regular", 1.0), ("bold", 1.2)):
             paths = []
-            for contour in outlines(name, width, artwork):
+            for contour in outlines(name, weight_scale, artwork):
                 coordinates = " L".join(f"{x:.6f},{y:.6f}" for x, y in contour)
                 paths.append(f'  <path d="M{coordinates} Z"/>')
-            svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">\n'
+            svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">\n'
             (masters / f"{name}.{label}.svg").write_text(svg + "\n".join(paths) + "\n</svg>\n")
 
 
-def normalize_metrics(path, export_webfont=True):
+def normalize_metrics(path):
     font = TTFont(path)
     upm = font["head"].unitsPerEm
     # Square icon cells use the SVG bottom as baseline, with their original side bearing.
@@ -171,9 +175,6 @@ def normalize_metrics(path, export_webfont=True):
         if name == "add":
             glyph.flags[0] |= 0x40  # The plus is the union of two overlapping round-capped strokes.
     font.save(path)
-    if export_webfont:
-        font.flavor = "woff2"
-        font.save(path.with_suffix(".woff2"))
 
 
 def main():
@@ -183,23 +184,7 @@ def main():
     parser.add_argument("--source-directory", type=Path, default=ROOT / "resources/icons")
     parser.add_argument("--centerline-directory", type=Path)
     parser.add_argument("--product-manifest", type=Path)
-    parser.add_argument("--stroke-width", type=float, default=1.25, help="Weight 550 stroke in the 16-unit design cell")
     args = parser.parse_args()
-    if not math.isfinite(args.stroke_width) or args.stroke_width <= 0:
-        parser.error("--stroke-width must be a finite positive number")
-    spec = importlib.util.spec_from_file_location("vifont", ROOT / ".agents/skills/variable-iconfont/scripts/vifont.py")
-    vifont = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = vifont
-    spec.loader.exec_module(vifont)
-    build_master = vifont.build_master_font
-
-    def build_square_master(manifest, which, path):
-        build_master(manifest, which, path)
-        # Side bearings must be correct before varLib derives phantom-point deltas.
-        # Repairing only the final font would make heavier glyphs drift sideways.
-        normalize_metrics(path, export_webfont=False)
-
-    vifont.build_master_font = build_square_master
     args.out.mkdir(parents=True, exist_ok=True)
     masters = args.out / "source-masters"
     source = yaml.safe_load((args.source_directory / "variable/sidebar/manifest.yaml").read_text())
@@ -208,7 +193,7 @@ def main():
         for glyph in json.loads(args.product_manifest.read_text())["glyphs"]:
             if glyph["id"].startswith("projects-part-"):
                 source["glyphs"].append({"name": glyph["id"], "unicode": glyph["unicode"]})
-    write_masters(masters, args.source_directory / "20", args.centerline_directory, args.stroke_width,
+    write_masters(masters, args.source_directory / "20", args.centerline_directory,
                   [glyph["name"] for glyph in source["glyphs"]])
     for glyph in source["glyphs"]:
         glyph["start"] = str((masters / f'{glyph["name"]}.regular.svg').resolve())
@@ -220,14 +205,14 @@ def main():
     vifont.print_check(compatibility)
     if not compatibility["ok"]:
         raise SystemExit("Master incompatibility: correct the SVG sources before building")
-    artifacts = vifont.build_font(manifest, args.out)
-    normalize_metrics(Path(artifacts["ttf"]))
+    # Set side bearings before varLib derives phantom-point deltas to avoid horizontal drift.
+    artifacts = vifont.build_font(manifest, args.out, prepare_master=normalize_metrics)
     validation = vifont.validate_font(manifest, args.out)
     if not validation["ok"]:
         raise SystemExit(json.dumps(validation, indent=2))
     if args.font_output:
         args.font_output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(Path(artifacts["ttf"]).with_suffix(".woff2"), args.font_output)
+        shutil.copy2(artifacts["woff2"], args.font_output)
     vifont.render_preview(manifest, args.out)
     reference = args.out / "reference"
     reference.mkdir(exist_ok=True)

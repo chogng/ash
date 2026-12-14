@@ -39,7 +39,6 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 		resolve(sourceDirectory, 'font/sessions.json'),
 		resolve(sourceDirectory, 'variable/sidebar/manifest.yaml'),
 		resolve(scripts, '../requirements.txt'),
-		resolve(repository, '.agents/skills/variable-iconfont/scripts/vifont.py'),
 		resolve(repository, 'build/resources/icons/generate.ts'),
 		resolve(repository, 'build/resources/icons/generate-to-ts.ts'),
 		resolve(repository, 'build/lib/generatedTypeScript.ts'),

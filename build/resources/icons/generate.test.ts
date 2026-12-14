@@ -9,6 +9,8 @@ import { checkIcons, generateIcons, type IconOutputs } from './generate.ts';
 
 const addSvg = '<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path stroke="black" d="M2.5 8h11M8 2.5v11"/></svg>\n';
 
+const agentSvg = '<svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path stroke="black" d="M4 10h12M10 4v12"/></svg>\n';
+
 function outputs(root: string): IconOutputs {
 	return {
 		manifestFile: join(root, 'icons/manifest.json'),
@@ -21,7 +23,8 @@ async function createSources(root: string): Promise<void> {
 }
 
 async function writePair(root: string, file: string, svg: string): Promise<void> {
-	await Promise.all(['16', '20'].map(size => writeFile(join(root, size, file), svg)));
+	await writeFile(join(root, '16', file), svg);
+	await writeFile(join(root, '20', file), agentSvg);
 }
 
 /** Models the resource toolchain publishing a font and its matching source fingerprints. */
@@ -62,7 +65,8 @@ test('the resource catalog tracks SVG changes and canonicalizes artwork without 
 		],
 	);
 	await unlink(join(sourceDirectory, '20/close.svg'));
-	await assert.rejects(checkIcons({ sourceDirectory, outputs: catalog }), /20\/close.svg/);
+	await generateIcons({ sourceDirectory, outputs: catalog });
+	assert.deepEqual(JSON.parse(await readFile(catalog.manifestFile, 'utf8')).icons[1].files, { 16: '16/close.svg' });
 	await unlink(join(sourceDirectory, '16/close.svg'));
 	assert.equal((await generateIcons({ sourceDirectory, outputs: catalog })).count, 1);
 });
@@ -101,7 +105,7 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	await prepareFont(sourceDirectory, {});
 	await assert.rejects(generateIcons(options), /Missing icon font codepoint: add/);
 	await prepareFont(sourceDirectory, { add: 'E004' });
-	await writeFile(join(sourceDirectory, '20/add.svg'), addSvg.replace('M2.5', 'M3.5'));
+	await writeFile(join(sourceDirectory, '20/add.svg'), agentSvg.replace('M4', 'M5'));
 	await assert.rejects(generateIcons(options), /Icon font is stale for 'add' at 20px/);
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
 });
@@ -112,4 +116,46 @@ test('product icon generation rejects linked or active SVG content', async t => 
 	await createSources(root);
 	await writePair(root, 'linked.svg', '<svg viewBox="0 0 16 16"><a href="https://example.test"><path d="M0 0h1v1z"/></a></svg>');
 	await assert.rejects(generateIcons({ sourceDirectory: root, outputs: { manifestFile: join(root, 'manifest.json') } }), /unsupported active or external content/);
+});
+
+test('Agent Window artwork requires native coordinates and can omit IDE-only glyphs', async t => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	await createSources(root);
+	const options = { sourceDirectory: root, outputs: outputs(root) };
+	await writePair(root, 'add.svg', addSvg);
+	await writePair(root, 'close.svg', addSvg);
+	for (const svg of [addSvg, addSvg.replace('0 0 16 16', '-1 -1 18 18'), agentSvg.replace('<path', '<path transform="scale(1.25)"')]) {
+		await writeFile(join(root, '20/add.svg'), svg);
+		await assert.rejects(generateIcons(options), /must be drawn directly/);
+	}
+	await writePair(root, 'add.svg', addSvg);
+	const points = { add: 'E001', close: 'E002' };
+	await prepareFont(root, points);
+	await unlink(join(root, '20/add.svg'));
+	await assert.rejects(generateIcons(options), /stale at 20px/);
+	await unlink(join(root, '16/close.svg'));
+	await prepareFont(root, points);
+	assert.equal((await generateIcons(options)).count, 2);
+	const generated = await readFile(options.outputs.typescriptFile!, 'utf8');
+	assert.match(generated, /\[0xe001, 16\]/);
+	assert.match(generated, /\[0xe002, 20\]/);
+	assert.deepEqual(JSON.parse(await readFile(options.outputs.manifestFile!, 'utf8')).icons[1].files, { 20: '20/close.svg' });
+});
+
+test('fixed Agent Window marks retain precision and still require valid artwork', async t => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	await createSources(root);
+	await mkdir(join(root, 'font'));
+	await writeFile(join(root, 'font/sessions.json'), JSON.stringify({ fixedBrands: ['mark'] }));
+	await writePair(root, 'mark.svg', addSvg);
+	const mark = join(root, '20/mark.svg');
+	const source = agentSvg.replace('M4 10', 'M4.1234567 10');
+	await writeFile(mark, source);
+	const options = { sourceDirectory: root, outputs: { manifestFile: join(root, 'manifest.json') } };
+	await generateIcons(options);
+	assert.equal(await readFile(mark, 'utf8'), source);
+	await writeFile(mark, source.replace('<path', '<path onclick="external()"'));
+	await assert.rejects(generateIcons(options), /unsupported active or external content/);
 });

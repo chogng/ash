@@ -16,11 +16,16 @@ fn retains_bounded_facts_without_losing_totals() {
     assert_eq!(snapshot.activities[&super::Activity::Rpc].elapsed_ms, 600);
     let json = serde_json::to_value(snapshot).unwrap();
     assert_eq!(
-        json.as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>(),
+        {
+            let mut keys = json
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            keys.sort_unstable();
+            keys
+        },
         [
             "activities",
             "build",

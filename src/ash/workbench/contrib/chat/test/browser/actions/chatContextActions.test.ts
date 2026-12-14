@@ -597,11 +597,15 @@ suite('chatContextActions browser component', () => {
 		await expect(page.getByLabel('Completed file search reads', { exact: true })).toHaveText('2');
 		await expect(picker.getByRole('option')).toHaveCount(1);
 		await expect(picker.getByRole('option')).toContainText('brief.txt');
-		await picker.getByRole('combobox').fill('src/');
-		await expect(page.getByLabel('File search reads', { exact: true })).toHaveText('3');
+		// The workspace scan is cached across pickers. Start a fresh workspace before testing cancellation.
+		await page.goto('/chatInput.html?deferFileSearch=1');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		await openAttachmentSearch(page);
+		await picker.getByRole('combobox').fill('another');
+		await expect(page.getByLabel('File search reads', { exact: true })).toHaveText('1');
 		await page.keyboard.press('Escape');
-		await page.evaluate(() => window.ashChatInputIntegration.releaseFileSearch(3));
-		await expect(page.getByLabel('Completed file search reads', { exact: true })).toHaveText('3');
+		await page.evaluate(() => window.ashChatInputIntegration.releaseFileSearch(1));
+		await expect(page.getByLabel('Completed file search reads', { exact: true })).toHaveText('1');
 		await expect(picker).toHaveCount(0);
 		await expect(page.getByLabel('Context error')).toHaveText('');
 		await expect(page.getByRole('list', { name: 'Attached context' })).toBeHidden();

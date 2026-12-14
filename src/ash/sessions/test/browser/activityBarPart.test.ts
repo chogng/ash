@@ -1,4 +1,6 @@
 import { CancellationToken } from '../../../base/common/cancellation.js';
+import { IKeybindingService } from '../../../platform/keybinding/common/keybinding.js';
+import { createLabelKeybindingService } from '../../../platform/keybinding/test/common/keybindingTestUtils.js';
 import { registerTestComponentServices } from '../../../workbench/test/common/testEditorServices.js';
 import assert from 'node:assert/strict';
 import { setup, test, suiteTeardown } from 'mocha';
@@ -244,7 +246,7 @@ test('navigation order survives a new window and includes new menu contributions
 	await storage.flush();
 	using restored = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 5).map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize']);
-	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat2 }, order: 60 });
+	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat }, order: 60 });
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize', 'Test action']);
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), 'page');
 });
@@ -314,6 +316,7 @@ test('workspace mode controls switch retained pages and follow their owner selec
 });
 
 function registerMenus(services: InstanceType<typeof InstantiationService>, registry = new CommandRegistry()): InstanceType<typeof DisposableStore> {
+	services.registerInstance(IKeybindingService, createLabelKeybindingService());
 	const resources = new DisposableStore();
 	const contexts = resources.add(new ContextKeyService());
 	services.registerInstance(IContextKeyService, contexts);

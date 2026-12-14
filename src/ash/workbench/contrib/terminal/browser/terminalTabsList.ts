@@ -142,10 +142,12 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 		const firstPosition = (group: typeof this.groups.groups[number]): number =>
 			Math.min(...group.terminalInstances.map(instance => positions.get(instance) ?? Number.POSITIVE_INFINITY));
 		const orderedGroups = [...this.groups.groups].sort((left, right) => firstPosition(left) - firstPosition(right));
-		const rows = orderedGroups.flatMap(group => group.terminalInstances);
+		// Disposal may notify listeners between group membership and lookup updates.
+		const memberships = new Map(orderedGroups.flatMap(group => group.terminalInstances.map(instance => [instance, group] as const)));
+		const rows = [...memberships.keys()];
 		const active = this.terminals.activeInstance;
 		this.setTabs(rows.map(instance => {
-			const group = this.groups.getGroupForInstance(instance)!;
+			const group = memberships.get(instance)!;
 			const status = instance.statusList?.primary;
 			const splitDescription = group.terminalInstances.length > 1
 				? localize('terminal.tabs.splitDescription', 'Split {0} of {1} in terminal group {2}', group.terminalInstances.indexOf(instance) + 1, group.terminalInstances.length, orderedGroups.indexOf(group) + 1)
@@ -153,7 +155,7 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 			return {
 				// The row's custom label owns the interactive instance card.
 				id: instance.id, value: instance, label: instance.title, tooltip: '',
-				ariaDescription: [splitDescription, status?.icon ? status.tooltip : undefined].filter(Boolean).join(', ') || undefined,
+				ariaDescription: [splitDescription, status?.tooltip].filter(Boolean).join(', ') || undefined,
 				icon: status?.icon ?? terminalProfileIcon(instance.profile), state: instance.state, tabId: `${instance.id}-tab`,
 				actions: {
 					ariaLabel: localize('terminal.title.actions', 'Terminal actions'),
@@ -186,7 +188,7 @@ export class TerminalTabList extends TabList<ITerminalInstance> {
 			label.setLabel(instance.title, undefined, { icon: statusIcon ?? terminalProfileIcon(instance.profile) });
 			label.iconElement.style.color = !statusIcon && instance.profile.color ? `var(${colorCssVariable(instance.profile.color)})` : '';
 			const branch = this.branches.get(instance)!;
-			const members = this.groups.getGroupForInstance(instance)!.terminalInstances;
+			const members = memberships.get(instance)!.terminalInstances;
 			const index = members.indexOf(instance);
 			branch.hidden = members.length < 2;
 			branch.textContent = members.length < 2 ? '' : index === 0 ? '┌' : index === members.length - 1 ? '└' : '├';

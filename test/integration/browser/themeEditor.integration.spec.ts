@@ -37,7 +37,7 @@ async function chooseThemeAction(popup: Page, label: string, _locale = 'en'): Pr
 		await popup.locator('.ash-breadcrumbs-editor-type:visible').click();
 		const editor = label === 'Open Theme (JSON)' ? 'Text Editor' : 'Theme Editor';
 		await popup.getByRole('menuitemradio', { name: editor, exact: true }).click();
-		if (label === 'Open Theme (JSON)') await popup.getByRole('textbox').focus();
+		if (label === 'Open Theme (JSON)') await popup.locator('.stanza-editor:visible').getByRole('textbox').focus();
 		return;
 	}
 	await popup.locator('.ash-theme-editor-preview-tabs').getByRole('tab', { selected: true }).focus();
@@ -69,6 +69,7 @@ async function saveEditableTheme(popup: Page, locale = 'en'): Promise<void> {
 
 async function openDetached(page: Page): Promise<Page> {
 	await page.locator('#open').click();
+	await expect(page.locator('.ash-theme-editor')).toBeVisible();
 	const [popup] = await Promise.all([
 		page.waitForEvent('popup'),
 		page.evaluate(() => window.themeEditorTest.detach()),
@@ -233,7 +234,8 @@ for (const [theme, locale] of [
 			exact: true,
 		});
 		await tabs.getByRole('tab', { name: locale === 'zh-CN' ? '界面' : 'Interface', exact: true }).focus();
-		await popup.keyboard.press('End');
+		await popup.keyboard.press('ArrowRight');
+		await popup.keyboard.press('ArrowRight');
 		const diffTab = tabs.getByRole('tab', { name: locale === 'zh-CN' ? '差异对比' : 'Diff', exact: true });
 		await expect(diffTab).toBeFocused();
 		await diffTab.press('Enter');
@@ -1034,7 +1036,7 @@ test('Chinese labels and keyboard color adjustment work in the auxiliary window'
 	await expect.poll(() => page.evaluate(() => window.themeEditorTest.source())).toContain('#10152580');
 	await rowOpacity.press('Alt+F1');
 	await expect(popup.getByRole('dialog').getByRole('textbox')).toHaveValue(
-		/左侧是色块和十六进制颜色值，右侧是不透明度百分比/u,
+		/色块后显示令牌引用，或十六进制颜色值和不透明度百分比/u,
 	);
 	await expect(popup.getByRole('dialog').getByRole('textbox')).toHaveValue(/包括可见区域之外的颜色/u);
 	await popup.keyboard.press('Escape');
@@ -1835,7 +1837,7 @@ test('switches to the production Agent Window, edits its colors and reuses isola
 		frame.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }),
 	).toHaveAttribute('aria-pressed', 'true');
 	await navigation.getByRole('button', { name: /^New (Chat|Session)$/u }).click();
-	await expect(navigation.getByRole('button', { name: /^New (Chat|Session)$/u })).not.toHaveAttribute('aria-current');
+	await expect(navigation.getByRole('button', { name: /^New (Chat|Session)$/u })).toHaveAttribute('aria-current', 'page');
 	await popup.screenshot({ path: testInfo.outputPath('agent-window-theme-preview.png') });
 	await tabs.getByRole('tab', { name: 'IDE', exact: true }).click();
 	await expect(frame.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1980,7 +1982,7 @@ for (const locale of ['en', 'zh-CN']) {
 		const scenes = popup.getByRole('tablist', { name: chinese ? '预览场景' : 'Preview scene', exact: true });
 		await expect(windows.getByRole('tab')).toHaveText(['IDE', chinese ? 'Agent 窗口' : 'Agent Window']);
 		await expect(scenes.getByRole('tab')).toHaveText(
-			chinese ? ['界面', '代码', '差异对比'] : ['Interface', 'Code', 'Diff'],
+			chinese ? ['界面', '代码', '差异对比', '聊天', 'SCM 历史图'] : ['Interface', 'Code', 'Diff', 'Chat', 'SCM History'],
 		);
 		const search = popup.getByRole('searchbox');
 		const all = popup.getByRole('button', { name: chinese ? '全部颜色' : 'All colors', exact: true });

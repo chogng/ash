@@ -124,6 +124,7 @@ import { IMenuService } from '../../../src/ash/platform/actions/common/actions.j
 import { MenuService } from '../../../src/ash/platform/actions/common/menuService.js';
 import { IContextViewService, IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
+import { TestHostService } from '../../../src/ash/workbench/services/host/test/browser/testHostService.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
 import { IsSessionsWindowContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { AgentWindowModeContext } from '../../../src/ash/sessions/common/contextkeys.js';
@@ -201,6 +202,7 @@ setIconResolver(document, icon => getIconDefinition(icon));
 const appLogs: LogEntry[] = [];
 const parentServices = resources.add(new InstantiationService());
 const windowLogger = resources.add(new LogService({ level: LogLevel.Debug, sinks: [{ log: entry => appLogs.push(entry) }] }));
+parentServices.registerInstance(IHostService, new TestHostService());
 parentServices.registerInstance(ILogService, windowLogger);
 parentServices.registerInstance(ILoggerService, windowLogger);
 const services = resources.add(createTestEditorServices(resources.add(new WorkbenchConfigurationService()), parentServices, document));
@@ -1583,7 +1585,7 @@ window.ashChatTranscriptIntegration = {
 		scope.registerInstance(ILifecycleService, { willShutdown: false } as ILifecycleService);
 		const windows = resources.add(scope.createInstance(BrowserAuxiliaryWindowService, window, document.body));
 		registerTestChatWindowParts(resources, scope, document.body, windows);
-		scope.registerSingleton(IChatWindowService, () => scope.createInstance(ChatWindowService));
+		scope.registerSingleton(IChatWindowService, () => scope.createInstance(ChatWindowService, undefined));
 		const chatWindows = scope.get(IChatWindowService);
 		const chat = URI.parse('test-chat:/borrowed');
 		const content = document.createElement('section');

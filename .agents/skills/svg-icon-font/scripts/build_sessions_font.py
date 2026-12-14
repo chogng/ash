@@ -1,10 +1,4 @@
-"""Bake the Sessions stroke profile into a font without changing IDE artwork.
-
-Ordinary SVG strokes are expanded at the requested width. Explicitly classified
-filled outlines are offset before clipping; solid shapes and brands keep their
-artwork. The existing four variable glyphs remain variable, while all other
-glyphs have a fixed Sessions outline at every weight coordinate.
-"""
+"""Build the Agent Window font with independent weight and optical size axes."""
 
 import json
 from copy import deepcopy
@@ -17,6 +11,7 @@ from fontTools.otlLib.builder import buildStatTable
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._f_v_a_r import Axis
 from fontTools.ttLib.tables.otTables import PaintFormat
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.featureVars import addFeatureVariations
 from fontTools.varLib.models import normalizeValue
 from picosvg.svg_types import SVGPath, difference, union
@@ -26,8 +21,6 @@ from build_font import SVG_NS, build as build_static, read_manifest
 SHAPES = {"path", "rect", "circle", "ellipse", "line", "polygon", "polyline"}
 DEFINITIONS = {"defs", "mask", "clipPath"}
 BASE_SIZE = 20
-# The variable sidebar masters and per-icon stroke overrides use a 16-unit em.
-DESIGN_UNITS = 16
 
 
 def design_stroke_width(profile, size):
@@ -36,7 +29,7 @@ def design_stroke_width(profile, size):
     width = optical.get("strokeWidth", profile["strokeWidth"])
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError("Sessions stroke width must be a finite positive number")
-    return width * DESIGN_UNITS / size
+    return width * BASE_SIZE / size
 
 
 def prepare_svg(path, profile, size=None):
@@ -46,7 +39,7 @@ def prepare_svg(path, profile, size=None):
     if not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
         raise ValueError(f"{path}: Sessions stroke width must be a finite positive number")
     viewbox = [float(value) for value in root.attrib["viewBox"].replace(",", " ").split()]
-    scale = max(viewbox[2:]) / DESIGN_UNITS
+    scale = max(viewbox[2:]) / BASE_SIZE
     outlined = set(profile.get("outlinedFills", {}).get(path.stem, []))
     hollow = set(profile.get("outlineShapes", {}).get(path.stem, []))
     omitted = set(profile.get("omitShapes", {}).get(path.stem, []))
@@ -63,7 +56,7 @@ def prepare_svg(path, profile, size=None):
     if native_path:
         root = ET.Element(f"{{{SVG_NS}}}svg", {"viewBox": f"0 0 {size} {size}", "fill": "none"})
         ET.SubElement(root, f"{{{SVG_NS}}}path", {"d": native_path, "stroke": "#000",
-            "stroke-width": str(width * size / DESIGN_UNITS), "stroke-linecap": "round", "stroke-linejoin": "round"})
+            "stroke-width": str(width * size / BASE_SIZE), "stroke-linecap": "round", "stroke-linejoin": "round"})
         changed["strokes"] = 1
         return ET.tostring(root, encoding="unicode"), changed
     index = 0
@@ -97,7 +90,9 @@ def prepare_svg(path, profile, size=None):
                     raise ValueError(f"{path}: classify masked outline {current} in insetStrokes")
                 multiplier = 2 if current in inset else 1
                 if stroke != "none":
-                    element.set("stroke-width", str(width * scale * multiplier))
+                    # Use authored widths at 20px, including inherited and implicit SVG widths.
+                    if size is not None or current in hollow or current in inset or path.stem in profile.get("strokeWidths", {}):
+                        element.set("stroke-width", str(width * scale * multiplier))
                     changed["strokes"] += 1
                 elif fill != "none" and tag == "path":
                     # Resolve winding and discard degenerate subpaths before
@@ -125,18 +120,30 @@ def prepare_svg(path, profile, size=None):
     return ET.tostring(root, encoding="unicode"), changed
 
 
-def build_sessions(manifest, profile_path, out, color_glyphs=()):
+def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None):
     _, sources = read_manifest(manifest)
     profile = json.loads(profile_path.read_text())
     known = {name for name, _, _ in sources}
-    for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths"):
+    for field in ("outlinedFills", "outlineShapes", "omitShapes", "insetStrokes", "sourceWidths", "strokeWidths", "fixedBrands"):
         if set(profile.get(field, {})) - known:
             raise ValueError(f"Unknown Sessions glyphs in {field}")
+    # A brand keeps the supplied outline at every weight and optical size,
+    # including its animation components and COLR paints.
+    brands = set(profile.get("fixedBrands", []))
+    for name, components in (layers or {}).items():
+        if name in brands:
+            brands.update(component["glyph"] for component in components)
+    regular = design_stroke_width(profile, BASE_SIZE)
+    offsets = {name: 0 if name in brands else regular / 10 for name, _, _ in sources}
+
     prepared = out / "sources"
     prepared.mkdir(parents=True, exist_ok=True)
     glyphs, changes = [], {}
     for name, codepoint, path in sources:
-        artwork, changes[name] = prepare_svg(path, profile)
+        if name in brands:
+            artwork, changes[name] = path.read_text(), {}
+        else:
+            artwork, changes[name] = prepare_svg(path, profile)
         (prepared / path.name).write_text(artwork)
         glyphs.append({"id": name, "unicode": f"{codepoint:04X}", "source": str((prepared / path.name).resolve())})
 
@@ -146,13 +153,13 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
         size = int(key)
         if size <= 0 or size == BASE_SIZE or key != str(size):
             raise ValueError(f"Invalid Sessions optical size: {key}")
-        design_stroke_width(profile, size)
+        optical_scale = design_stroke_width(profile, size) / regular
         aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
         fills = set(optical.get("filledPaths", {}))
         drawings = centerlines | fills
         selected = set(aliases) | set(aliases.values()) | drawings
-        if (selected - known or selected & set(color_glyphs) or centerlines & fills
+        if (selected - known or selected & (set(color_glyphs) | brands) or centerlines & fills
                 or drawings & (set(aliases) | set(profile.get("strokeWidths", {})))):
             raise ValueError(f"Invalid Sessions artwork for {size}px")
         directory = prepared / key
@@ -165,6 +172,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
                 continue
             artwork, _ = prepare_svg(path, profile, size)
             variant = f"{name}.size{size}"
+            offsets[variant] = offsets[name] * optical_scale
             mapping[name] = variant
             alternates[variant] = directory / path.name
             alternates[variant].write_text(artwork)
@@ -178,23 +186,73 @@ def build_sessions(manifest, profile_path, out, color_glyphs=()):
     generated = out / "manifest.json"
     generated.write_text(json.dumps({"family": "Ash UI Sessions", "glyphs": glyphs}, indent=2) + "\n")
     report = build_static(generated, out / "font", colors, alternates=alternates)
-    report.update({"strokeWidth": profile["strokeWidth"], "changes": changes, "opticalSizes": mappings})
+    report.update({"strokeWidth": profile["strokeWidth"], "changes": changes, "opticalSizes": mappings,
+                   "weightOffsets": offsets})
     (out / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
 
-def merge_sessions(variable_path, static_path, codepoints, optical_fonts=()):
-    """Keep true variation for four glyphs and add fixed-width Sessions glyphs."""
+def contour_deltas(points, offset):
+    # The SVG converter resolves nonzero winding with clockwise exteriors.
+    # Moving left along each contour expands ink and contracts counters.
+    count = len(points)
+    xs, ys = zip(*points)
+    # Protect small counters and tiny details from inversion.
+    distance = min(offset, (max(xs) - min(xs)) / 4, (max(ys) - min(ys)) / 4)
+    if distance < 0.5:
+        return [(0, 0)] * count
+
+    def normal(index, step):
+        x, y = points[index]
+        # Adjacent quadratic controls can round to the same font unit. Look
+        # beyond the rounding noise without dropping or reordering points.
+        for i in range(1, count):
+            u, v = points[(index + step * i) % count]
+            dx, dy = u - x, v - y
+            length = math.hypot(dx, dy)
+            if length >= distance:
+                return -step * dy / length, step * dx / length
+        return 0, 0
+
+    deltas = []
+    for index in range(count):
+        ax, ay = normal(index, -1)
+        bx, by = normal(index, 1)
+        # Intersect the offset tangents, limiting the miter at sharp tips.
+        factor = distance / max(0.5, 1 + ax * bx + ay * by)
+        deltas.append((round((ax + bx) * factor), round((ay + by) * factor)))
+    return deltas
+
+
+def weight_variation(glyph, offset):
+    deltas, start = [], 0
+    for end in glyph.endPtsOfContours:
+        deltas.extend(contour_deltas(glyph.coordinates[start:end + 1], offset))
+        start = end + 1
+    # Fixed phantom points preserve the icon cell and baseline at all weights.
+    deltas.extend([(0, 0)] * 4)
+    return TupleVariation({"wght": (0, 1, 1)}, deltas)
+
+
+def merge_sessions(variable_path, static_path, codepoints, weight_offsets, optical_fonts=()):
+    """Keep the dedicated centerline masters and vary every other painted outline."""
     with TTFont(variable_path) as variable, TTFont(static_path) as static:
         names = set(static.getBestCmap().values())
+        # Decode the subset before adding glyphs: the serialized gvar count
+        # belongs to the original glyph order.
+        variations = variable["gvar"].variations
         order = list(variable.getGlyphOrder())
-        varying = {name for name, variations in variable["gvar"].variations.items() if variations}
         for name in static.getGlyphOrder():
             if name not in order:
                 variable["glyf"][name] = static["glyf"][name]
                 variable["hmtx"].metrics[name] = static["hmtx"].metrics[name]
-                variable["gvar"].variations[name] = []
+                variations[name] = []
                 order.append(name)
+        # The sidebar subset has an empty HVAR row per original glyph. Its
+        # implicit indices cannot cover the merged font. Fixed advances are
+        # already encoded by hmtx and the unchanged gvar phantom points.
+        if "HVAR" in variable:
+            del variable["HVAR"]
         variable.setGlyphOrder(order)
         variable["glyf"].setGlyphOrder(order)
         cmap = dict(static.getBestCmap())
@@ -209,6 +267,15 @@ def merge_sessions(variable_path, static_path, codepoints, optical_fonts=()):
                 variable[tag] = deepcopy(static[tag])
         optical_mappings = add_optical_sizes(variable, optical_fonts) if optical_fonts else {}
         optical_glyphs = {name for mapping in optical_mappings.values() for name in mapping.values()}
+        # The COLR renderer uses .paintN outlines instead of the fallback
+        # silhouette. Generate deltas for both, including optical alternates.
+        scale = variable["head"].unitsPerEm / BASE_SIZE
+        for name in order:
+            if name == ".notdef" or variations[name]:
+                continue
+            offset = weight_offsets[name.partition(".paint")[0]]
+            if offset:
+                variations[name] = [weight_variation(variable["glyf"][name], offset * scale)]
         add_foreground_paints(variable, names | optical_glyphs)
         variable.recalcTimestamp = False
         variable["head"].created = variable["head"].modified = 3029529600
@@ -216,10 +283,15 @@ def merge_sessions(variable_path, static_path, codepoints, optical_fonts=()):
     with TTFont(variable_path) as font:
         if font.getBestCmap() != expected:
             raise ValueError("Sessions font lost a semantic glyph mapping")
-        optical_varying = {mapping[name] for mapping in optical_mappings.values() for name in varying & mapping.keys()}
-        if {name for name, variations in font["gvar"].variations.items() if variations} != varying | optical_varying:
-            raise ValueError("Sessions font changed the variable glyph set")
-        return {"codepoints": len(expected), "glyphs": len(font.getGlyphOrder()) - 1, "variableGlyphs": len(varying),
+        for name in font.getGlyphOrder():
+            if name == ".notdef":
+                continue
+            varies = any("wght" in var.axes and any(delta and delta != (0, 0) for delta in var.coordinates[:-4])
+                         for var in font["gvar"].variations[name])
+            if varies != bool(weight_offsets[name.partition(".paint")[0]]):
+                raise ValueError(f"{name}: unexpected weight behavior in Sessions font")
+        return {"codepoints": len(expected), "glyphs": len(font.getGlyphOrder()) - 1,
+                "variableGlyphs": sum(bool(weight_offsets[name]) for name in names),
                 "opticalSizes": {size: len(mapping) for size, mapping in optical_mappings.items()}}
 
 
@@ -250,8 +322,7 @@ def add_foreground_paints(font, names):
 
 
 def add_optical_sizes(font, optical_fonts):
-    # Size selects a different outline, while wght still interpolates each of
-    # the compatible sidebar families. GSUB keeps the public cmap stable.
+    # Size selects the drawing first. Each drawing interpolates independently.
     axis = Axis()
     axis.axisTag = "opsz"
     sizes = sorted([BASE_SIZE, *(size for size, _, _ in optical_fonts)])

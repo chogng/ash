@@ -266,7 +266,7 @@ test('host PTY created before the contribution preserves early output and remain
 		window.ashEmbedderTerminalIntegration.output('later output\r\n');
 		window.ashEmbedderTerminalIntegration.exit(0);
 	});
-	await expect(page.locator('.xterm-rows')).toHaveText(/synchronous host output.*later output.*process exited with code 0/su);
+	await expect(page.locator('.xterm-rows')).toHaveText(/synchronous host output.*later output/su);
 	expect(await page.evaluate(() => window.ashEmbedderTerminalIntegration.status())).toEqual({ opens: 1, closes: 0, backendCalls: [], title: 'Renamed host', state: 'exited', readOnly: true, remaining: 1 });
 	await page.evaluate(() => window.ashEmbedderTerminalIntegration.close());
 	await expect(page.locator('.ash-terminal-instance')).toHaveCount(0);
@@ -329,14 +329,13 @@ test('terminal relaunch preserves focus moved while the process restarts', async
 	await page.evaluate(() => window.ashTerminalPaneIntegration.panel(true));
 	await expect(page.locator('.xterm')).toHaveCount(1);
 	await page.evaluate(() => window.ashTerminalPaneIntegration.hold());
-	await page.locator('.ash-terminal-title-toolbar [data-action-id="ash.toolbar.moreActions"] button').click();
-	await page.getByRole('menuitem', { name: 'Relaunch Terminal', exact: true }).focus();
-	await page.keyboard.press('Enter');
+	const relaunch = page.evaluate(() => window.ashTerminalPaneIntegration.command('workbench.action.terminal.relaunch'));
 	await page.locator('#outside').focus();
 	await page.evaluate(async () => {
 		window.ashTerminalPaneIntegration.release();
 		await new Promise(requestAnimationFrame);
 	});
+	await relaunch;
 	await expect(page.locator('#outside')).toBeFocused();
 	await page.evaluate(() => window.ashTerminalIntegration.dispose());
 });
@@ -412,7 +411,7 @@ test('Shell output waits for xterm loading and preserves split UTF-8 before comp
 	}
 	await page.evaluate(() => window.ashTerminalStreamIntegration.start());
 	await expect.poll(() => page.evaluate(() => window.ashTerminalStreamIntegration.status())).toEqual({ reads: [0, 1], events: ['succeeded', 'exit'], closes: 0, state: 'exited', remaining: 1 });
-	await expect(page.locator('.xterm-rows')).toHaveText(/中文🙂.*process exited with code 0/su);
+	await expect(page.locator('.xterm-rows')).toHaveText(/中文🙂/u);
 	await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
 	await page.evaluate(() => window.ashTerminalStreamIntegration.close());
 	await expect(page.locator('.ash-terminal-instance')).toHaveCount(0);
@@ -909,6 +908,9 @@ for (const [theme, locale] of [['light', 'en'], ['dark', 'zh-CN'], ['hcDark', 'e
 		const actions = (index: number) => rows.nth(index).locator('.ash-tab-actions');
 		for (const index of [0, 1, 2]) await expect(actions(index)).toBeHidden();
 		for (const hovered of [0, 1, 2]) {
+			// A delayed hover for the previous tab can cover the next pointer target.
+			await outside.hover();
+			await expect(page.locator('.ash-terminal-instance-hover-title')).toBeHidden();
 			await rows.nth(hovered).hover();
 			for (const index of [0, 1, 2]) {
 				if (index === hovered) {
@@ -927,16 +929,18 @@ for (const [theme, locale] of [['light', 'en'], ['dark', 'zh-CN'], ['hcDark', 'e
 		await expect(actions(2)).toBeVisible();
 		await firstTab.press('Tab');
 		const split = actions(0).getByRole('button', { name: locale === 'zh-CN' ? '拆分终端' : 'Split Terminal', exact: true });
+		const close = actions(0).locator('.ash-tab-close-action button');
+		await expect(close).toBeFocused();
+		await close.press('ArrowRight');
 		await expect(split).toBeFocused();
 		await expect(split).toBeVisible();
-		await split.press('ArrowRight');
-		await expect(actions(0).locator('.ash-tab-close-action button')).toBeFocused();
 		await outside.focus();
 		for (const index of [0, 1, 2]) await expect(actions(index)).toBeHidden();
 		await rows.first().hover();
 		await page.screenshot({ path: testInfo.outputPath(`terminal-row-actions-${theme}.png`) });
 		await actions(0).locator('.ash-tab-close-action button').click();
-		await expect.poll(() => page.evaluate(() => window.ashTerminalPaneIntegration.operations().closed)).toEqual([ids[0]]);
+		await expect.poll(() => page.evaluate(() => window.ashTerminalPaneIntegration.ids())).toEqual(ids.slice(1));
+		await expect.poll(() => page.evaluate(() => window.ashTerminalPaneIntegration.operations().closed)).toHaveLength(1);
 		await expect(rows).toHaveCount(2);
 		await page.evaluate(() => window.ashTerminalPaneIntegration.dispose());
 	});
@@ -1300,9 +1304,9 @@ test('terminal error tooltip explains a refused input operation and relaunch rem
 	await page.evaluate(() => window.ashTerminalClipboardIntegration.releaseInput(true));
 	expect(await sending).toBe('Terminal write denied');
 	const active = page.getByRole('tab', { selected: true });
-	await expect(active).toHaveAttribute('title', /终端进程失败：Terminal write denied/);
+	await expect(active).toHaveAccessibleDescription(/终端进程失败：Terminal write denied/);
 	await page.evaluate(() => window.ashTerminalGroupsIntegration.command('workbench.action.terminal.relaunch'));
-	await expect(active).not.toHaveAttribute('title', /Terminal write denied/);
+	await expect(active).not.toHaveAccessibleDescription(/Terminal write denied/);
 	await expect(page.locator('.ash-terminal-group-pane')).toHaveCount(2);
 	await page.evaluate(() => window.ashTerminalGroupsIntegration.dispose());
 });

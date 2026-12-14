@@ -378,6 +378,22 @@
 	--ash-button-icon-size: var(--ash-toolbar-actionSize);
 }
 
+.ash-tab-list-overlay-close
+	.ash-tab:where(
+		:not(:hover, :focus-within, [data-state], .selected, .checked)
+	) {
+	--ash-tab-list-default-inactive-background: var(
+		--ash-tab-resting-background,
+		inherit
+	);
+}
+
+.ash-tab-actions .ash-tab-close-action .ash-icon {
+	font-size: var(--ash-tab-close-icon-size, var(--ash-lxiconFontSize));
+	width: 1em;
+	height: 1em;
+}
+
 .ash-tab-actions .ash-tab-close-action.icon {
 	--ash-button-icon-size: var(
 		--ash-tabList-closeActionSize,

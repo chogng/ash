@@ -43,8 +43,6 @@
 	--ash-lxiconFontSize-large: 20px;
 	--ash-icon-font-family: "Ash UI Variable";
 	--ash-icon-font-size: var(--ash-lxiconFontSize-large);
-	/* Weight 550 selects the designed stroke for each optical size. */
-	--ash-icon-font-weight: 550;
 	--snapshot-presentation: neutral;
 }
 
@@ -56,9 +54,7 @@
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
 	.ash-switch-track {
-	--ash-toggle-active-background: hsl(
-		from var(--ash-accent-background) h calc(s * 1.45) 60%
-	);
+	--ash-toggle-active-background: var(--ash-accent-background);
 	--ash-switch-inset: var(--ash-spacing-size20);
 	border: none;
 	--ash-switch-thumb: var(

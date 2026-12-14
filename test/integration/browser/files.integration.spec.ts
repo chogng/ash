@@ -222,9 +222,9 @@ test('binary comparison reloads both byte previews and resolves their file paths
 		await expect(sides).toHaveCount(2);
 		await expect(sides.first().locator('.ash-binary-editor-content')).toContainText('48 69');
 		await expect(sides.last().locator('.ash-binary-editor-content')).toContainText('48 69 00 ff');
-		await expect(sides.last().getByRole('region')).toBeFocused();
+		await expect(sides.last().locator('.ash-binary-editor-content').getByRole('textbox', { name: /Modified: after.bin/ })).toBeFocused();
 		// This page imports the pane directly; its styles must not depend on product contributions.
-		expect(await sides.last().getByRole('region').evaluate(element => ({
+		expect(await sides.last().locator('.ash-binary-editor').evaluate(element => ({
 			display: getComputedStyle(element).display,
 			direction: getComputedStyle(element).flexDirection,
 			font: getComputedStyle(element.querySelector('.ash-binary-editor-content')!).fontFamily,

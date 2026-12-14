@@ -259,12 +259,15 @@ resources.add(new Button(styledButtons, {
 }));
 appendIcon(Lxicon.add, document.querySelector<HTMLElement>('#product-icon')!);
 // Reference SVGs belong to this comparison fixture, never the runtime icon catalog.
-const colorGlyphSources = import.meta.glob<string>('../../../resources/icons/16/{claude,csv-green,docx-blue,inspect,layout-panel-off,layout-sidebar-left-off,layout-sidebar-right-off,pdf-filled,pdf-red,symbol-method,xls-green,mic,search,git-branch,mic-filled,paperclip}.svg', { query: '?raw', import: 'default', eager: true });
+const colorGlyphSources = import.meta.glob<string>('../../../resources/icons/16/{claude,csv-green,docx-blue,inspect,layout-panel-off,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green,mic,search,git-branch,deepseek,gemini,paperclip}.svg', { query: '?raw', import: 'default', eager: true });
+const sessionsGlyphSources = import.meta.glob<string>('../../../resources/icons/20/{claude,csv-green,deepseek,docx-blue,gemini,inspect,layout-sidebar-left-off,layout-sidebar-right-off,pdf-red,symbol-method,xls-green}.svg', { query: '?raw', import: 'default', eager: true });
 for (const [path, source] of Object.entries(colorGlyphSources)) {
 	const id = path.split('/').at(-1)!.slice(0, -4);
 	const icon = appendIcon({ id }, document.querySelector<HTMLElement>('#color-glyphs')!);
 	icon.dataset.svgReference = source;
-	icon.dataset.comparisonProfiles = ['mic', 'search', 'git-branch', 'mic-filled', 'paperclip'].includes(id) ? 'IDE' : 'both';
+	const sessionsSource = sessionsGlyphSources[path.replace('/16/', '/20/')];
+	if (sessionsSource) icon.dataset.sessionsSvgReference = sessionsSource;
+	icon.dataset.comparisonProfiles = sessionsSource ? 'both' : 'IDE';
 }
 appendIcon(registerIcon('browser-test-semantic-product', Lxicon.chevronRight, 'Browser test semantic product icon'), document.querySelector<HTMLElement>('#semantic-product-icon')!);
 const iconSelectBox = resources.add(new IconSelectBox({ icons: [Lxicon.add, Lxicon.chevronRight, Lxicon.check], showIconInfo: true }));

@@ -48,7 +48,7 @@ suite('Conversation Canvas presentation', () => {
 			setNlsMessages('zh-CN', messages);
 			using f = fixture([info('one', 'thread-one')]);
 			await settle();
-			assert.equal((f.opened[0] as CanvasInput).getDescription(), '关闭此标签页会隐藏 Canvas。使用“打开 Canvas”可在其会话旁重新打开。');
+			assert.equal((f.opened[0] as CanvasInput).getDescription(), '关闭此标签页会隐藏 Canvas。使用“打开 Canvas”可在其聊天旁重新打开。');
 		} finally { resetNlsResolver(); }
 	});
 

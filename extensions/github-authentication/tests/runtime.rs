@@ -345,7 +345,7 @@ fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_en
     let (first, first_login, _, completed) = window(runtime.clone());
     let (second, second_login, _, _) = window(runtime.clone());
     let control = first.runtime();
-    assert!(control.is_running());
+    assert!(!control.is_running());
     let source = ash_async_utils::CancellationSource::new();
     let account = first
         .connect_token(
@@ -354,6 +354,7 @@ fn profile_disablement_stops_the_real_provider_and_restores_saved_accounts_on_en
             &source.token(),
         )
         .unwrap();
+    assert!(control.is_running());
     let grant = second.authorization_for(&account.id).unwrap();
     first_login.begin(LoginMethod::GitHubBrowser).unwrap();
     policy

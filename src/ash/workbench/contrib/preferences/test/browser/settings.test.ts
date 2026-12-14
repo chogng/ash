@@ -5054,6 +5054,7 @@ test('Settings widgets require their scoped clipboard registration and clean up 
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
 	});
+	services.registerInstance(IHoverService, resources.add(new HoverService(configuration, services.get(IContextViewService), services.get(IContextMenuService))));
 	assert.throws(() => instantiateSettingWidget(root, new DefaultSettings().get('editor.lineNumbers'), { onStatus() { } }, services), /clipboardService/);
 	assert.equal(root.querySelector('.ash-configuration-setting'), null);
 });

@@ -13,11 +13,9 @@ for (const surface of ['chat', 'cowork']) {
 			const model = control.locator('.ash-chat-input-model-action');
 			const options = control.locator('.ash-chat-input-configuration-action');
 			const picker = page.getByRole('dialog', { name: 'Choose a chat model' });
-			const menu = page.getByRole('menu', { name: 'Model options', exact: true });
-			const triggers = [{ trigger: model, popup: picker }, { trigger: options, popup: menu }];
-			for (const { trigger, popup } of triggers) {
+			for (const trigger of [model, options]) {
 				await trigger.tap();
-				await expect(popup).toBeVisible();
+				await expect(picker).toBeVisible();
 				await page.keyboard.press('Escape');
 				await expect(trigger).toBeFocused();
 			}
