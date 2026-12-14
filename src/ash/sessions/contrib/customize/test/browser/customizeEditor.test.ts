@@ -161,39 +161,29 @@ suite('Customize page', () => {
 		await expect(names).toHaveText(order);
 	});
 
-	test('restores Discover before a slow registry responds and uses only the refreshed package actions', async () => {
+	test('after reload Discover shows skeletons until the combined catalog is ready', async () => {
 		const { page } = browser;
 		// Leave Customize before reload so the workbench does not restore it before the gate is installed.
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 		await expect(page.locator('.ash-customize')).toBeHidden();
 		await page.reload();
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		const gate = await page.evaluateHandle(() => {
-			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
-			const search = api.search;
-			let release!: () => void;
-			const pending = new Promise<void>(resolve => { release = resolve; });
-			api.search = async params => {
-				await pending;
-				const result = await search.call(api, params);
-				return { ...result, packages: result.packages.slice(0, 1) };
-			};
-			return () => { api.search = search; release(); };
-		});
+		const gate = await holdDiscovery(page, 'skills');
 		const root = page.locator('.ash-customize');
 		const panel = root.getByRole('tabpanel');
 		try {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			await expect(panel).toHaveAttribute('aria-busy', 'true');
-			await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion']);
-			await expect(panel.getByRole('status')).toHaveText('4 resources');
-			await expect(panel.getByRole('button', { name: /^Install / })).toHaveCount(0);
-			await page.screenshot({ path: browser.info.outputPath('customize-restored.png') });
+			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(8);
+			await expect(panel.getByRole('article')).toHaveCount(0);
+			await expect(panel.getByRole('status')).toHaveText('Loading resources…');
+			await page.screenshot({ path: browser.info.outputPath('customize-reload-skeleton.png') });
 		} finally {
 			await gate.evaluate(release => release());
 			await gate.dispose();
 		}
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
+		await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
 		await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion']);
 		await expect(panel.getByRole('button', { name: 'Install Data explorer' })).toBeVisible();
 	});
@@ -1051,6 +1041,68 @@ suite('Customize page', () => {
 			await root.getByRole('button', { name: /^Back to / }).click();
 		}
 	});
+
+	for (const result of ['success', 'unavailable', 'invalid', 'navigate'] as const) {
+		test(`Discover and plugin details reserve a blank icon slot while loading artwork (${result})`, async () => {
+			const { page } = browser;
+			// Prevent editor restoration from fetching the icon before the request is held.
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+			await expect(page.locator('.ash-customize')).toBeHidden();
+			await page.goto('/sessions.html?customize&pluginSkills&registryArtwork');
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			const gate = await page.evaluateHandle(result => {
+				const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+				const icon = api.icon;
+				let release!: () => void;
+				const pending = new Promise<void>(resolve => { release = resolve; });
+				api.icon = async params => {
+					await pending;
+					if (result === 'unavailable') throw new Error('offline');
+					if (result === 'invalid') return { mediaType: 'image/svg+xml', dataBase64: btoa('invalid SVG') };
+					return icon.call(api, params);
+				};
+				return () => { api.icon = icon; release(); };
+			}, result);
+			const grid = page.locator('.ash-customize-grid');
+			const row = grid.getByRole('button', { name: 'GitHub', exact: true });
+			const name = row.locator('.ash-customize-row-name');
+			const slot = row.locator('.ash-customize-resource-icon');
+			const root = page.locator('.ash-customize');
+			const detail = root.locator('.extension-detail-icon');
+			let bounds;
+			try {
+				await page.locator('[data-action-id="sessions.open.customize"] button').click();
+				await expect(name).toBeVisible();
+				await expect(slot).toHaveCSS('visibility', 'hidden');
+				await expect(slot).toHaveCSS('width', '32px');
+				await expect(grid.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill"]')).toBeVisible();
+				bounds = await name.boundingBox();
+				await row.click();
+				await expect(root.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
+				await expect(detail).toHaveCSS('width', '48px');
+				await expect(detail.locator('.ash-icon')).toBeHidden();
+				await expect(detail.locator('img')).toBeHidden();
+				if (result === 'navigate') {
+					await root.getByRole('button', { name: /^Back to / }).click();
+					await grid.getByRole('button', { name: 'Linear', exact: true }).click();
+					await expect(root.getByRole('heading', { name: 'Linear', exact: true })).toBeVisible();
+				}
+			} finally {
+				await gate.evaluate(release => release());
+				await gate.dispose();
+			}
+			if (result === 'navigate') {
+				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(1);
+				await expect(detail.locator('[data-ash-icon-id="linear"]')).toBeVisible();
+				await expect(detail.locator('img')).toBeHidden();
+			} else {
+				await expect(detail.locator(result === 'success' ? 'img' : '.ash-icon')).toBeVisible();
+			}
+			await root.getByRole('button', { name: /^Back to / }).click();
+			await expect(row.locator(result === 'success' || result === 'navigate' ? 'img.ash-customize-resource-icon' : '.ash-customize-resource-icon[data-ash-icon-id]')).toBeVisible();
+			expect(await name.boundingBox()).toEqual(bounds);
+		});
+	}
 
 	test('uses verified registry artwork in plugin discovery and details', async () => {
 		const { page } = browser;

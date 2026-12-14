@@ -1,4 +1,5 @@
 import '../../../../github/browser/githubPlugin.contribution.js';
+import { promiseWithResolvers } from '../../../../../../base/common/async.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { createTestLanguageModelToolsService } from '../../../../chat/test/common/tools/testLanguageModelToolsService.js';
 import { BrowserClipboardService } from '../../../../../../platform/clipboard/browser/clipboardService.js';
@@ -210,6 +211,14 @@ const readPackageResource = async (request: ExtensionResourceRequest): Promise<U
 	throw new Error('Package resource is missing');
 };
 const builtinPackages = createBuiltinExtensionFixture();
+type IconResult = 'success' | 'unavailable' | 'invalid';
+let pendingIcons: Promise<IconResult> | undefined;
+async function waitForIcon(id: string): Promise<IconResult> {
+	requests.push(['heldIcon', id]);
+	const result = await pendingIcons;
+	if (result === 'unavailable') throw new Error('Icon unavailable');
+	return result ?? 'success';
+}
 services.registerInstance(IExtensionApi, {
 	list: async () => ({
 		generation: 1, diagnostics: [], extensions: [
@@ -218,7 +227,12 @@ services.registerInstance(IExtensionApi, {
 			...rustBuiltIn ? [{ id: 'ash.language-pack-zh-cn', ...rustLanguagePackManifest, sourceKind: 'builtIn' as const, manifestSha256: reference.digest, packageSha256: reference.digest, manifestJson: JSON.stringify(rustLanguagePackManifest) }] : [],
 		]
 	}),
-	resources: new ExtensionResourceLoaderService(request => request.extensionId === extensionId || rustBuiltIn && request.extensionId === 'ash.language-pack-zh-cn' ? readPackageResource(request) : builtinPackages.resources.readExtensionResourceBytes(request)),
+	resources: new ExtensionResourceLoaderService(async request => {
+		if (pendingIcons && /\.(svg|png)$/iu.test(request.path) && await waitForIcon(request.extensionId) === 'invalid') {
+			return new TextEncoder().encode('invalid image');
+		}
+		return request.extensionId === extensionId || rustBuiltIn && request.extensionId === 'ash.language-pack-zh-cn' ? readPackageResource(request) : builtinPackages.resources.readExtensionResourceBytes(request);
+	}),
 });
 services.registerInstance(IOpenerService, { open: async (href, options) => { requests.push(['openLink', String(href), options]); return true; } } as IOpenerService);
 services.registerSingleton(IMarkdownRendererService, () => services.createInstance(MarkdownRendererService));
@@ -258,9 +272,13 @@ function builtInProviders() {
 	return { revision: editorPolicyRevision, canChangeEnablement: !new URLSearchParams(location.search).has('readOnlyProviders'), providers: [...builtInProviderStates].map(([id, state]) => ({ id, ...state })) };
 }
 const api: IExtensionManagementApi = {
-	icon: async ({ packageId }) => packageId === 'ash.github@ash' ? {
-		mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'),
-	} : null,
+	icon: async ({ packageId }) => {
+		if (packageId !== 'ash.github@ash') return null;
+		const invalid = pendingIcons && await waitForIcon(packageId) === 'invalid';
+		return {
+			mediaType: 'image/svg+xml', dataBase64: btoa(invalid ? 'invalid image' : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>'),
+		};
+	},
 	updates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 	setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },
 	checkForUpdates: async () => {
@@ -777,6 +795,11 @@ function prepareSettings(): void {
 }
 
 window.ashExtensionsIntegration = {
+	holdIcons: () => {
+		const gate = promiseWithResolvers<IconResult>();
+		pendingIcons = gate.promise;
+		return (result: IconResult) => { pendingIcons = undefined; gate.resolve(result); };
+	},
 	holdSkillEnablement: () => { holdSkillEnablement = true; },
 	skillEnablementStarted: () => !!completeSkillEnablement,
 	completeSkillEnablement: () => { completeSkillEnablement?.(); holdSkillEnablement = false; },
@@ -860,7 +883,7 @@ window.ashExtensionsIntegration = {
 declare global {
 	interface Window {
 
-		ashExtensionsIntegration: { holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openGuide(): Promise<void>; openEditorExtension(): Promise<void>; holdUpdate(): void; completeUpdate(): void; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
+		ashExtensionsIntegration: { holdIcons(): (result: IconResult) => void; holdSkillEnablement(): void; skillEnablementStarted(): boolean; completeSkillEnablement(): void; managementReads(): { installed: number; skills: number; connectors: number; }; installationSnapshot(): ExtensionsInstalledPackage[]; notifyConnectorsChanged(): void; setConnectors(entries: readonly ConnectorView[]): void; failConnectorList(fail: boolean): void; addConnector(binding?: { declarationId: string; serverId: string | null; }): void; enableMcpOAuth(): void; completeMcpLogin(): void; mcpLoginWaiting(): boolean; holdDiscoverySearch(): void; discoverySearchStarted(): boolean; setDiscoveryEnabled(value: boolean): void; changeMcpRevision(): void; setMcpConnectFailure(): void; deferMcpConnection(): void; configureMcp(server: McpServerConfiguration): void; setMcpServers(servers: readonly McpServerStatus[]): void; failMcpStatus(): void; failMcpTools(): void; setMcpSupported(supported: boolean): void; refreshMcp(): Promise<void>; holdMcpStatus(): void; mcpStatusStarted(): boolean; completeMcpStatus(): void; prepareSettings(): void; readSetting(key: string): unknown; openGuide(): Promise<void>; openEditorExtension(): Promise<void>; holdUpdate(): void; completeUpdate(): void; holdReadme(): void; readmeStarted(): boolean; completeReadme(): void; recommendResource(resource: string): void; setRecommendations(content: string): Promise<void>; leaveWorkspace(): void; holdInstructions(): void; instructionsStarted(): boolean; instructionsAborted(): boolean; completeInstructions(): void; setSession(id: string): void; addMcpPackage(): void; addSkillOnlyPlugin(): void; requests: unknown[]; startCommand(id: string): void; waitCommand(): Promise<void>; changePluginRevision(): void; removeEditorEntrypoint(): void; localPackages(): PluginPackageDto[]; replaceLocalPluginDigest(): void; open(options: ExtensionsOpenOptions): Promise<void>; setOffline(): void; changeRevision(): void; startHeldSearch(): void; startHeldCommand(): Promise<void>; executeCommand(id: string): Promise<void>; failHeldSearch(): Promise<void>; addOtherPackage(): void; addSecondVersion(): void; dispose(): void; };
 	}
 }
 

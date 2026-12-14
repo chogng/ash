@@ -14,10 +14,26 @@
 	border-right: 0;
 }
 
-.ash-sessions-chat-slot > :is(.ash-chat, .ash-native-chat) {
-	min-width: 0;
-	min-height: 0;
-	flex: 1 1 auto;
+.ash-sessions-chat-slot > .ash-scrollable-element {
+	flex: 1;
+}
+
+/* Drafts can grow beyond the slot. A populated transcript owns its scrolling. */
+.ash-session-pane {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.ash-session-pane:has(> .empty, > .ash-sessions-chat-content > .empty),
+.ash-session-pane > .empty,
+.ash-session-pane > .ash-sessions-chat-content > .empty {
+	height: auto;
+}
+
+.ash-session-pane > .ash-sessions-chat-content:has(> .empty),
+.ash-session-pane > .ash-sessions-chat-content > .empty {
+	flex: 1 0 auto;
 }
 
 .ash-sessions-chat-slot-close {

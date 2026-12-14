@@ -1,6 +1,7 @@
 import './media/sessionView.css';
 import { addDisposableListener, h } from '../../../base/browser/dom.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
+import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { IView } from '../../../base/browser/ui/grid/grid.js';
@@ -40,6 +41,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 	readonly maximumHeight = Number.POSITIVE_INFINITY;
 	private readonly panes = this._register(new DisposableMap<SessionsConversationKind, TChat>());
 	private readonly closeAction: HTMLElement;
+	private readonly paneContainer: HTMLElement;
 	private selection: TSelection;
 	private kind: SessionsConversationKind;
 	private visible = true;
@@ -50,6 +52,9 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 		this.kind = options.kind;
 		this.element = h(container.ownerDocument, 'article');
 		this.element.className = 'ash-sessions-chat-slot';
+		const scroll = this._register(new ScrollableElement(this.element, { direction: 'vertical', tabIndex: -1 }));
+		this.paneContainer = scroll.contentElement;
+		this.paneContainer.classList.add('ash-session-pane');
 		this._register(toDisposable(() => this.element.remove()));
 		this._register(autorun(reader => {
 			this.element.style.setProperty('--ash-sessions-conversation-width', `${options.chatWidth.read(reader)}vw`);
@@ -126,7 +131,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 	private getOrCreatePane(kind: SessionsConversationKind): TChat {
 		let pane = this.panes.get(kind);
 		if (!pane) {
-			pane = this.options.createPane(kind, this.element, `ash-sessions-conversation-pane-${++nextChatPaneId}`, this.selection);
+			pane = this.options.createPane(kind, this.paneContainer, `ash-sessions-conversation-pane-${++nextChatPaneId}`, this.selection);
 			pane.element.setAttribute('role', 'region');
 			pane.setVisible(false);
 			pane.element.remove();
@@ -138,7 +143,7 @@ export class SessionView<TSelection, TChat extends ISessionChatView> extends Dis
 
 	private attachPane(pane: TChat): void {
 		this.element.dataset.conversationKind = this.kind;
-		this.element.append(pane.element);
+		this.paneContainer.append(pane.element);
 		pane.setVisible(this.visible);
 	}
 

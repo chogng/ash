@@ -10,7 +10,6 @@ import {
 } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
-import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -49,11 +48,9 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 import { IPromptsService } from '../../chat/common/promptSyntax/service/promptsService.js';
 import { ExtensionsInput, ExtensionsCapabilityInput, type ExtensionsCapabilityTarget, ExtensionsInputSource, getExtensionFallbackIcon, getPackageDisplayIdentity } from '../common/extensionsInput.js';
-import { URI } from '../../../../base/common/uri.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { IExtensionRecommendationsService } from '../../../services/extensionRecommendations/common/extensionRecommendations.js';
 import { canUpdatePackage, ExtensionUiTarget, findPackageInstallation } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { appendLabelIcon } from '../../../../base/browser/ui/iconlabel/iconLabels.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { changeExtensionPackage } from './extensionPackageActions.js';
@@ -61,7 +58,7 @@ import { IGlobalExtensionEnablementService } from '../../../../platform/extensio
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { IExtensionApi, type ExtensionCatalog, type ExtensionResourceRequest } from '../../../../platform/extensions/common/extensionApi.js';
 import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
-import { setRegistryIcon } from './registryIcon.js';
+import { isPackageIconPath, loadPackageIcon, renderResourceIcon } from './resourceIcon.js';
 import './media/extension.css';
 
 interface ExtensionListItem {
@@ -174,30 +171,15 @@ class ExtensionsContent extends Disposable {
 		if (item.installation) { row.dataset.installationId = item.installation.installationId; } else { delete row.dataset.installationId; }
 		const content = h(mainWindow.document, 'div'); content.className = 'extension-row';
 		const icon = h(mainWindow.document, 'div'); icon.className = 'extension-icon'; icon.setAttribute('aria-hidden', 'true');
-		const fallback = getExtensionFallbackIcon(item.summary.id, item.source, item.summary.iconSlug);
-		if (fallback instanceof URI) {
-			const image = h(mainWindow.document, 'img'); image.alt = ''; image.draggable = false; image.src = fallback.toString(); icon.append(image);
-		} else { appendLabelIcon(icon, fallback); }
-		if (item.icon) {
-			const path = item.icon.path.toLowerCase();
-			void this.extensionCatalog.resources.readExtensionResourceBytes(item.icon).then(bytes => {
-				if (resources.isDisposed) { return; }
-				const image = h(mainWindow.document, 'img'); image.alt = ''; image.draggable = false;
-				const mime = path.endsWith('.svg') ? 'image/svg+xml' : `image/${path.split('.').at(-1)!.replace('jpg', 'jpeg')}`;
-				const object = createObjectUrl(mainWindow, new Blob([new Uint8Array(bytes)], { type: mime }));
-				resources.add(object.registration);
-				resources.add(addDisposableListener(image, 'load', () => icon.replaceChildren(image)));
-				image.src = object.url.toString();
-			}).catch(() => { /* Keep the generic icon when a package resource is unavailable. */ });
-		} else if (item.summary.hasIcon || item.installation) {
-			void this.extensionManagement.getPackageIcon(item.summary.id, item.summary.version).then(src => {
-				if (!src || resources.isDisposed) { return; }
-				const image = h(icon.ownerDocument, 'img');
-				image.alt = ''; image.draggable = false;
-				resources.add(addDisposableListener(image, 'load', () => icon.replaceChildren(image)));
-				setRegistryIcon(image, src);
-			});
-		}
+		const { icon: resource, summary } = item;
+		const isCurrent = () => !resources.isDisposed;
+		void renderResourceIcon(icon, {
+			presentation: 'extensions', isCurrent,
+			fallback: getExtensionFallbackIcon(summary.id, item.source, summary.iconSlug),
+			source: resource ? () => loadPackageIcon(this.extensionCatalog.resources, resource, {
+				document: icon.ownerDocument, isCurrent, own: disposable => resources.add(disposable),
+			}) : summary.hasIcon || item.installation ? () => this.extensionManagement.getPackageIcon(summary.id, summary.version) : undefined,
+		});
 		const body = h(mainWindow.document, 'div'); body.className = 'extension-body';
 		const labels: readonly [string, string | undefined][] = this.isPluginsPane
 			? [['extension-name', item.summary.displayName], ['extension-metadata', item.attribution], ['extension-description', item.summary.description]]
@@ -338,7 +320,7 @@ class ExtensionsContent extends Disposable {
 					const extension = catalog.extensions.find(value => value.sourceKind === sourceKind && value.id === identifier && value.version === item.summary.version);
 					if (!extension) { return item; }
 					const path = JSON.parse(extension.manifestJson).icon;
-					return typeof path === 'string' && /\.(?:png|jpe?g|gif|webp|svg)$/iu.test(path)
+					return isPackageIconPath(path)
 						? { ...item, icon: { generation: catalog.generation, extensionId: extension.id, path } }
 						: item;
 				});

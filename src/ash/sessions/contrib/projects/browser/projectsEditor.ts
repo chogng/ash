@@ -57,8 +57,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private projectMaterials!: ProjectMaterials;
 	private projectActions!: ProjectsActions;
 	private home!: HTMLElement;
-	private main!: HTMLElement;
-	private pageScroll!: HTMLElement;
 	private list!: ProjectsList;
 	private body!: HTMLElement;
 	private message!: HTMLElement;
@@ -115,12 +113,12 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this._register(this.chatCatalog.attach(getWindow(this.domNode), () => this.isVisible()));
 		this._register(toDisposable(() => this.projectDialogs.close(this.domNode)));
 		this._register(this.contextKeys.createScoped(this.domNode)).createKey('sessionsProjectsFocused', true);
-		const main = this.main = h(document, 'div', { className: 'ash-projects-main' });
+		const main = h(document, 'div', { className: 'ash-projects-main' });
 		this.projectActions = this._register(this.instantiationService.createInstance(ProjectsActions, {
 			showDialog: (edit?: ChatProjectEdit, restoreFocus?: () => boolean) => this.showProjectDialog(edit, restoreFocus),
 			isVisible: () => this.isVisible(),
 		}));
-		const feedback = h(document, 'div', { className: 'ash-projects-feedback' });
+		const feedback = h(document, 'div', { className: 'ash-projects-feedback ash-catalog-content' });
 		this.message = h(document, 'p', { attributes: { role: 'status', 'aria-live': 'polite' } });
 		this.retry = this._register(
 			new Button(feedback, {
@@ -137,9 +135,8 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.home = h(document, 'div', { className: 'ash-projects-home', properties: { hidden: true } });
 		this.createPageHeader(main);
 		main.append(feedback, this.home, this.body);
-		this.pageScroll = h(document, 'div', { className: 'ash-projects-scroll' }, main);
-		this.domNode.append(this.pageScroll);
-		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this.pageScroll, this, this.createEmptyState(document)));
+		this.domNode.append(main);
+		this.list = this._register(this.instantiationService.createInstance(ProjectsList, this.home, this, this.createEmptyState(document)));
 		this._register(addDisposableListener(this.domNode, 'focusin', event => {
 			const from = event.relatedTarget;
 			if (isHTMLElement(from) && this.domNode.contains(from)) return;
@@ -210,7 +207,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 
 	private createPageHeader(main: HTMLElement): void {
 		const document = main.ownerDocument;
-		this.pageHeader = h(document, 'header', { className: 'ash-projects-page-header', properties: { hidden: true } });
+		this.pageHeader = h(document, 'header', { className: 'ash-projects-page-header ash-catalog-content', properties: { hidden: true } });
 		main.append(this.pageHeader);
 		const navigation = h(document, 'div', { className: 'ash-projects-page-tabs' });
 		const actions = h(document, 'div', { className: 'ash-projects-page-actions' });
@@ -342,7 +339,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private focusPage(): void {
-		this.pageScroll.scrollTop = 0;
 		this.domNode.focus();
 	}
 
@@ -397,7 +393,6 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (!sameProject) this.body.replaceChildren();
 		this.pageHeader.hidden = projectId === undefined;
 		this.domNode.classList.toggle('project-detail-open', projectId !== undefined);
-		this.main.classList.toggle('ash-catalog-content', projectId !== undefined);
 		this.domNode.setAttribute('aria-label', projectName ?? localize('projects.title', 'Projects'));
 		const hasSelection = state.selectedId !== undefined || state.conversationProjectId !== undefined;
 		const message = hasSelection ? state.message : undefined;
@@ -574,7 +569,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			scroll.element.classList.add('ash-projects-detail-content');
 			scroll.scrollableElement.classList.add('ash-projects-detail-viewport');
 			scroll.contentElement.classList.add('ash-projects-detail-grid');
-			scroll.append(h(document, 'div', { className: 'ash-projects-detail-card' }, ...sections));
+			scroll.append(h(document, 'div', { className: 'ash-projects-detail-card ash-catalog-content' }, ...sections));
 			return panel;
 		};
 		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };

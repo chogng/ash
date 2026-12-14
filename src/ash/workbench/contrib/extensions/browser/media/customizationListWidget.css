@@ -1,8 +1,3 @@
-.ash-customize-grid,
-.ash-customize-resource-icon {
-	--ash-customize-resource-icon-size: var(--ash-spacing-size320);
-}
-
 .ash-customize-grid {
 	display: grid;
 	grid-template-columns: repeat(
@@ -73,18 +68,6 @@
 		2 * var(--ash-customize-row-spacing) + var(--ash-toolbar-actionSize)
 	);
 	text-align: start;
-}
-
-img.ash-customize-resource-icon {
-	width: var(--ash-customize-resource-icon-size);
-	height: var(--ash-customize-resource-icon-size);
-	object-fit: contain;
-}
-
-.ash-customize-resource-icon {
-	display: flex;
-	font-size: var(--ash-customize-resource-icon-size);
-	color: var(--ash-foreground);
 }
 
 .ash-customize-row-text {

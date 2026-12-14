@@ -438,7 +438,8 @@ suite('Projects toolbar', () => {
 					expect(bounds.y).toBeGreaterThanOrEqual(content.y + content.height);
 					expect(bounds.y + bounds.height).toBeCloseTo(detail.y + detail.height);
 					expect(bounds.x + bounds.width / 2).toBeCloseTo(detail.x + detail.width / 2);
-					expect(bounds.width).toBeCloseTo(detail.width);
+					expect(content.width).toBeCloseTo((await projectPane.boundingBox())!.width);
+					expect(bounds.width).toBeCloseTo(Math.min(960, detail.width - 40));
 					const cardBounds = (await projectPane.locator('.ash-projects-detail-card').first().boundingBox())!;
 					expect(bounds.x).toBeCloseTo(cardBounds.x);
 					expect(bounds.width).toBeCloseTo(cardBounds.width);

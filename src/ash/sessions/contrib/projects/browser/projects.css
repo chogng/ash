@@ -10,13 +10,6 @@
 	user-select: none;
 }
 
-.ash-projects-scroll {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-height: 0;
-}
-
 .ash-projects [hidden] {
 	display: none;
 }
@@ -165,8 +158,7 @@
 }
 
 .ash-projects-detail-content {
-	flex: 1 1 auto;
-	min-block-size: 0;
+	flex: 1;
 }
 
 .ash-projects-detail-grid {

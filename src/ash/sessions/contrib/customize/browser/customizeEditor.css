@@ -5,11 +5,6 @@
 	min-height: 0;
 }
 
-.ash-customize-catalog {
-	flex: 1;
-	min-height: 0;
-}
-
 .ash-customize-details {
 	display: flex;
 	flex-direction: column;
@@ -116,7 +111,6 @@
 	outline-offset: var(--ash-strokeThickness);
 }
 
-.ash-customize-catalog[hidden],
 .ash-customize-details[hidden],
 .ash-customize-catalog [hidden] {
 	display: none;

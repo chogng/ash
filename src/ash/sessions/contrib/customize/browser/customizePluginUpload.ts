@@ -1,6 +1,7 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
+import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
@@ -12,7 +13,8 @@ export function mountPluginUpload(
 ): IDisposable {
 	const resources = new DisposableStore();
 	const document = container.ownerDocument;
-	const scroll = h(document, 'div', { className: 'ash-plugin-upload-scroll ash-catalog-scroll' });
+	const scroll = resources.add(new ScrollableElement(container, { direction: 'vertical', tabIndex: -1 }));
+	scroll.element.classList.add('ash-plugin-upload-scroll');
 	const page = h(document, 'section', { className: 'ash-plugin-upload ash-catalog-content' });
 	const notice = h(document, 'div', { className: 'ash-plugin-upload-notice' });
 	appendIcon(Lxicon.info, notice);
@@ -31,8 +33,6 @@ export function mountPluginUpload(
 		status,
 	);
 	scroll.append(page);
-	container.append(scroll);
-	resources.add(toDisposable(() => scroll.remove()));
 
 	const install = async (dropped?: readonly File[]) => {
 		if (drop.disabled || signal.aborted) { return; }

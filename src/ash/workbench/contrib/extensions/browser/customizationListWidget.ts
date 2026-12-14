@@ -14,7 +14,7 @@ import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.j
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 
 import type { AshVerification } from './extensionReleaseFacts.js';
-import { setRegistryIcon } from './registryIcon.js';
+import { renderResourceIcon } from './resourceIcon.js';
 import './media/customizationListWidget.css';
 
 interface CustomizationListItem {
@@ -32,12 +32,6 @@ interface CustomizationListItem {
 		readonly icon: Icon;
 		run(token: CancellationToken): Promise<void>;
 	};
-}
-
-export function appendResourceIcon(container: HTMLElement, icon: Icon): HTMLElement {
-	const fallback = appendIcon(icon, container);
-	fallback.classList.add('ash-customize-resource-icon');
-	return fallback;
 }
 
 interface RenderedItem {
@@ -132,13 +126,9 @@ export class CustomizationListWidget extends Disposable {
 		main.classList.add('ash-customize-row');
 		const description = [item.description, item.metadata].filter(Boolean).join(' · ');
 		if (description) { main.setAttribute('aria-description', description); }
-		const fallback = appendResourceIcon(main, item.icon);
-		void item.loadIcon?.().then(src => {
-			if (!src || token.isCancellationRequested) { return; }
-			const image = h(doc, 'img', { className: 'ash-customize-resource-icon' });
-			image.alt = ''; image.draggable = false;
-			resources.add(addDisposableListener(image, 'load', () => fallback.replaceWith(image)));
-			setRegistryIcon(image, src);
+		void renderResourceIcon(main, {
+			presentation: 'customize', fallback: item.icon, source: item.loadIcon,
+			isCurrent: () => !token.isCancellationRequested,
 		});
 		const content = h(doc, 'span', { className: 'ash-customize-row-text' });
 		main.append(content);

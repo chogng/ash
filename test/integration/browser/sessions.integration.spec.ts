@@ -5,6 +5,8 @@ import { QuickAccess } from '../../automation/quickaccess.js';
 import { StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
 
 const runtimeErrors = new WeakMap<Page, string[]>();
+const sessionPane = '.ash-session-pane > [role="region"]';
+const activeSessionPane = `.ash-sessions-chat-slot.active ${sessionPane}`;
 
 async function expectActivityIconSize(navigation: Locator, size: number, horizontal = false): Promise<void> {
 	await expect.poll(() => navigation.evaluate(element => element.classList.contains('horizontal'))).toBe(horizontal);
@@ -158,7 +160,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(input).toBeFocused();
 		await input.press('Enter');
 		await expect(picker).toHaveCount(0);
-		await expect(page.locator('.ash-sessions-chat-slot.active > [role="region"]')).toHaveAccessibleName(
+		await expect(page.locator(activeSessionPane)).toHaveAccessibleName(
 			'Task from Host B',
 		);
 		await expect
@@ -383,7 +385,7 @@ for (const locale of ['en', 'zh-CN'])
 			exact: true,
 		});
 		const code = modes.getByRole('button', { name: locale === 'zh-CN' ? '代码' : 'Code', exact: true });
-		const pane = page.locator('.ash-sessions-chat-view:visible .ash-sessions-chat-slot > [role="region"]');
+		const pane = page.locator('.ash-sessions-chat-view:visible').locator(sessionPane);
 		const draftWidget = page.locator('.ash-sessions-chat-view:visible .ash-sessions-chat-slot.active [data-untitled-session-id]');
 		const root = await page.locator('.ash-sessions-window').elementHandle();
 		const url = page.url();
@@ -521,8 +523,8 @@ for (const locale of ['en', 'zh-CN'])
 		await page.keyboard.press('Alt+F1');
 		await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
 			chinese
-				? /按 Shift\+F10 可置顶项目/
-				: /Press Shift\+F10 to pin a project/,
+				? /在项目上按 Shift\+F10 打开菜单。菜单打开时，按 P 置顶或取消置顶/
+				: /Press Shift\+F10 on a project to open its menu\. While the menu is open, press P to pin or unpin/,
 		);
 		await page.keyboard.press('Escape');
 		await expect(create).toBeFocused();
@@ -530,7 +532,7 @@ for (const locale of ['en', 'zh-CN'])
 
 test('New navigation creates distinct sessions in Code and preserves the previous draft', async ({ page }) => {
 	const navigation = page.locator('.ash-sessions-activity-content');
-	const pane = page.locator('.ash-sessions-chat-slot.active > [role="region"]');
+	const pane = page.locator(activeSessionPane);
 	const draftWidget = page.locator('.ash-sessions-chat-slot.active [data-untitled-session-id]');
 	const draft = 'Retained draft before New';
 	const original = await draftWidget.getAttribute('data-untitled-session-id');
@@ -664,7 +666,7 @@ for (const locale of ['en', 'zh-CN'])
 		const chinese = locale === 'zh-CN';
 		const navigation = page.locator('.ash-sessions-activity-content');
 		const conversations = page.locator('.ash-sessions-chat-view:visible');
-		const pane = conversations.locator('.ash-sessions-chat-slot > [role="region"]');
+		const pane = conversations.locator(sessionPane);
 		const input = pane.locator('.ash-chat-input-editor').getByRole('textbox');
 		const draft = 'Synthetic retained conversation draft';
 		const selectedTitle = await pane.getAttribute('aria-label');

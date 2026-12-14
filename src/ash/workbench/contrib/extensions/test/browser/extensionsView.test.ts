@@ -61,6 +61,72 @@ suite('extensions browser component', () => {
 		await expect(editor.locator('.extension-info-section dl')).toContainText('编辑器和 Agent');
 	});
 
+	for (const result of ['success', 'unavailable', 'invalid'] as const) {
+		test(`Built-in list and details reserve space until the icon resolves (${result})`, async () => {
+			const { page } = browserTests;
+			await page.goto('/extensions.html');
+			const gate = await page.evaluateHandle(() => window.ashExtensionsIntegration.holdIcons());
+			const row = page.locator('[data-view-id="ash.extensions.plugins"] [data-package-id="ash.cpp"]');
+			const list = row.locator('.extension-icon');
+			const detail = page.locator('.ash-extension-editor .extension-detail-icon');
+			try {
+				await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.manageBuiltIn'));
+				await row.click();
+				await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests.filter(
+					entry => Array.isArray(entry) && entry[0] === 'heldIcon' && entry[1] === 'ash.cpp',
+				).length)).toBeGreaterThanOrEqual(2);
+				for (const slot of [list, detail]) {
+					await expect(slot).toBeVisible();
+					await expect(slot.locator(':scope > :visible')).toHaveCount(0);
+				}
+			} finally {
+				await gate.evaluate((release, value) => release(value), result);
+				await gate.dispose();
+			}
+			for (const slot of [list, detail]) {
+				const image = slot.locator('img');
+				await expect(image).toBeVisible();
+				await expect(image).toHaveAttribute('src', result === 'success' ? /^blob:/u : /^data:image\/svg\+xml;base64,/u);
+			}
+		});
+	}
+
+	test('Marketplace waits for the icon before showing a fallback on failure', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?classification');
+		const gate = await page.evaluateHandle(() => window.ashExtensionsIntegration.holdIcons());
+		const slot = page.locator('[data-view-id="ash.extensions.view"] [data-package-id="ash.github@ash"] .extension-icon');
+		try {
+			const search = page.locator('#extensions').getByRole('searchbox');
+			await search.fill('GitHub');
+			await search.press('Enter');
+			await expect(slot).toBeVisible();
+			await expect(slot.locator(':scope > :visible')).toHaveCount(0);
+		} finally {
+			await gate.evaluate(release => release('unavailable'));
+			await gate.dispose();
+		}
+		await expect(slot.locator('.ash-icon')).toBeVisible();
+	});
+
+	test('Installed extension details wait for the manifest icon even when the registry has none', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html');
+		const gate = await page.evaluateHandle(() => window.ashExtensionsIntegration.holdIcons());
+		const slot = page.locator('.ash-extension-editor .extension-detail-icon');
+		try {
+			await page.evaluate(() => window.ashExtensionsIntegration.openEditorExtension());
+			await expect.poll(() => page.evaluate(() => window.ashExtensionsIntegration.requests)).toContainEqual(['heldIcon', 'publisher.sample']);
+			await expect(slot).toBeVisible();
+			await expect(slot.locator(':scope > :visible')).toHaveCount(0);
+		} finally {
+			await gate.evaluate(release => release('success'));
+			await gate.dispose();
+		}
+		await expect(slot.locator('img')).toHaveAttribute('src', /^blob:/u);
+		await expect(slot.locator('img')).toBeVisible();
+	});
+
 	test('Declared package icons load in the list and details and release removed rows', async function () {
 		const { page } = browserTests;
 		await page.goto('/extensions.html?locale=zh-CN');

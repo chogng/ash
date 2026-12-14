@@ -6,7 +6,7 @@ import type { CustomizeCatalog, CustomizeDiscoveryQuery, CustomizePage, Customiz
 export class CustomizeItemsModel extends Disposable {
 	private readonly installedReads = new Map<string, { sessionId: string | undefined; result: Promise<CustomizeCatalog>; }>();
 	private queryKey: string | undefined;
-	private catalog: CustomizePage & { readonly preview?: boolean; } = { items: [] };
+	private catalog: CustomizePage = { items: [] };
 
 	constructor(
 		private readonly getSection: (section: CustomizeSectionContribution) => CustomizeSection,
@@ -92,8 +92,7 @@ export class CustomizeItemsModel extends Disposable {
 	/** Preserve a visible page during refresh, but never reuse a cursor across queries or sessions. */
 	resetIfChanged(section: string, discover: boolean, sourceId: string | undefined, query: string): boolean {
 		const key = JSON.stringify([section, discover, sourceId, discover ? query : '', this.getSessionId()]);
-		// A restored row resolves through the request it was created for. Rebind it after cancellation.
-		if (key === this.queryKey && !this.catalog.preview) return false;
+		if (key === this.queryKey) return false;
 		this.queryKey = key;
 		this.catalog = { items: [] };
 		return true;
@@ -101,10 +100,6 @@ export class CustomizeItemsModel extends Disposable {
 
 	clearCursor(): void {
 		this.catalog = { ...this.catalog, cursor: undefined, continuations: undefined };
-	}
-
-	setPreview(page: CustomizeCatalog): void {
-		this.catalog = { items: page.items, preview: true };
 	}
 
 	setPage(page: CustomizePage, append: boolean): void {

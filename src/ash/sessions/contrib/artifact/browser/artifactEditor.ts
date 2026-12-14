@@ -152,9 +152,9 @@ export class ArtifactEditorView extends Disposable {
 		pages.set(header, this);
 		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 		this._register(toDisposable(() => { pages.delete(header); }));
-		this.homeDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-home' });
-		const { column, toolbar } = createCatalogPage(this.domNode, title, this.homeDomNode);
-		this.homeDomNode.append(column);
+		const { column, toolbar, scroll } = createCatalogPage(this.domNode, title);
+		this.homeDomNode = this._register(scroll).element;
+		this.homeDomNode.classList.add('ash-artifacts-home');
 		const panelId = artifactResultsIds.nextId();
 		const filterTabs = [
 			{ id: 'all', label: localize('sessions.artifacts.all', 'All') },
@@ -240,7 +240,7 @@ export class ArtifactEditorView extends Disposable {
 		column.append(introduction, creation.domNode, this.artifactsDomNode);
 		this.workspacesDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-workspaces' });
 		this.workspacesDomNode.hidden = true;
-		this.domNode.append(this.homeDomNode, this.workspacesDomNode);
+		this.domNode.append(this.workspacesDomNode);
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
 			for (const source of this.catalogSources) {

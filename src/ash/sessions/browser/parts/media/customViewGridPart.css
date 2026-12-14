@@ -7,7 +7,7 @@
 	background: var(--ash-sessions-conversation-background);
 }
 
-.ash-sessions-window .ash-custom-view-scroll {
+.ash-sessions-window .ash-custom-view-page > .ash-scrollable-element {
 	flex: 1;
 }
 

@@ -41,7 +41,7 @@ export class CustomViewNode extends Disposable {
 			className: 'ash-custom-view-page',
 			attributes: { 'aria-labelledby': titleId, 'data-custom-view-id': descriptor.id },
 		});
-		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(this.element, '', 'overlay') : undefined;
+		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(this.element, '', 'fixed') : undefined;
 		const title = catalog?.title ?? h(document, 'h1');
 		title.id = titleId;
 		const description = h(document, 'p');
@@ -52,14 +52,13 @@ export class CustomViewNode extends Disposable {
 			header.append(description);
 		} else {
 			header.append(description, actions);
+			this.element.append(header);
 		}
 		header.classList.toggle('has-toolbar', iconOnly);
 
-		this.element.append(catalog?.column ?? header);
 		this._register(toDisposable(() => this.element.remove()));
 
-		this.scrolling = this._register(new ScrollableElement(catalog?.column ?? this.element, { direction: 'vertical', tabIndex: -1 }));
-		this.scrolling.element.classList.add('ash-custom-view-scroll');
+		this.scrolling = this._register(catalog?.scroll ?? new ScrollableElement(this.element, { direction: 'vertical', tabIndex: -1 }));
 		this.scrolling.contentElement.classList.toggle('ash-custom-view-fill', fill);
 		const content = h(document, 'div');
 		if (!catalog) {
@@ -68,7 +67,7 @@ export class CustomViewNode extends Disposable {
 			header.style.maxWidth = maxWidth;
 			content.style.maxWidth = maxWidth;
 		}
-		this.scrolling.append(content);
+		(catalog?.column ?? this.scrolling.contentElement).append(content);
 
 		this._register(autorun(reader => {
 			title.textContent = this.view.title.read(reader);

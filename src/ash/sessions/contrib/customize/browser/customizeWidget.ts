@@ -1,3 +1,4 @@
+import type { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
@@ -48,7 +49,7 @@ type CatalogLocation = { readonly section?: CustomizeSectionContribution; readon
 /** Renders the registered catalog sections and owns the navigation between catalog and details. */
 export class CustomizeWidget extends Disposable {
 	private root!: HTMLElement;
-	private catalog!: HTMLElement;
+	private catalog!: ScrollableElement;
 	private details!: HTMLElement;
 	private detailHost!: HTMLElement;
 	private back!: Button;
@@ -81,7 +82,7 @@ export class CustomizeWidget extends Disposable {
 	private location: CatalogLocation = { collection: 'discover' };
 	private get section() { return this.location.section; }
 	private get collection(): Collection { return this.location.collection; }
-	private readonly discovery: CustomizeDiscoveryCache;
+	private readonly discovery = new CustomizeDiscoveryCache();
 	private readonly model = this._register(new CustomizeItemsModel(
 		section => this.getSection(section),
 		() => this.sessions.getActiveConversation()?.sessionId,
@@ -104,9 +105,8 @@ export class CustomizeWidget extends Disposable {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super();
-		this.discovery = instantiationService.createInstance(CustomizeDiscoveryCache);
 		this._register(marketplace.onDidChangeSources(() => {
-			this.discovery.clear([this.all, ...this.sections]);
+			this.discovery.clear();
 			if (this.collection === 'discover') this.request?.dispose(true);
 			if (this.shown) {
 				this.refresh.schedule();
@@ -127,10 +127,9 @@ export class CustomizeWidget extends Disposable {
 		const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
 		this.root.setAttribute('aria-label', `${localize('customize.title', 'Customize')}${hint ? ` ${hint}` : ''}`);
 		this._register(this.contexts.createScoped(this.root)).createKey('sessionsCustomizeFocused', true);
-		this.catalog = h(document, 'div', { className: 'ash-customize-catalog' });
-		this.root.append(this.catalog);
-		const { column, toolbar } = createCatalogPage(this.root, localize('customize.title', 'Customize'), this.catalog);
-		this.catalog.append(column);
+		const { column, toolbar, scroll } = createCatalogPage(this.root, localize('customize.title', 'Customize'));
+		this.catalog = this._register(scroll);
+		scroll.scrollableElement.classList.add('ash-customize-catalog');
 		this.tabs = this._register(
 			new TabList<Collection>(toolbar, {
 				ariaLabel: localize('customize.categories', 'Customization categories'),
@@ -314,7 +313,7 @@ export class CustomizeWidget extends Disposable {
 		const changed = this.model.resetIfChanged(type.id, discover, sourceId, query);
 		const append = mode === 'append' && !changed;
 		const browse = discover && !!type.cacheDiscovery && !query && !sourceId && !append;
-		const cached = browse ? this.discovery.get(type, sessionId) : undefined;
+		const cached = browse ? this.discovery.get(type.id, sessionId) : undefined;
 		const background = mode === 'read' && !!cached?.page.items.length;
 		this.retry.element.hidden = true;
 		using loading = new DisposableStore();
@@ -335,12 +334,7 @@ export class CustomizeWidget extends Disposable {
 				}, append)
 				: section ? this.model.readInstalled(section) : this.model.readAllInstalled(this.sections);
 			if (changed) {
-				if (cached) {
-					this.model.setPage(cached.page, false);
-				} else if (browse) {
-					const preview = this.discovery.preview(type, pending, request.token);
-					if (preview) this.model.setPreview(preview);
-				}
+				if (cached) this.model.setPage(cached.page, false);
 				if (this.model.empty) {
 					this.list.setItems([]);
 					this.more.element.hidden = true;
@@ -369,8 +363,8 @@ export class CustomizeWidget extends Disposable {
 			}
 			// A cancelled refresh must not evict the last complete page of another view.
 			if (mode === 'refresh' && discover) {
-				this.discovery.invalidate(this.all);
-				for (const target of section ? [section] : this.catalogs) this.discovery.invalidate(target);
+				this.discovery.invalidate(this.all.id);
+				for (const target of section ? [section] : this.catalogs) this.discovery.invalidate(target.id);
 			}
 			this.model.setPage(result, append);
 			const ids = discover ? [] : [...new Set(result.items.flatMap(item => item.registryIds ?? []))].sort();
@@ -382,7 +376,7 @@ export class CustomizeWidget extends Disposable {
 				if (request.token.isCancellationRequested || !this.shown || sessionChanged()) return;
 				if (gallery) this.model.setPage({ ...result, items: installedItems(this.extensions, result.items, gallery) }, false);
 			}
-			if (browse) this.discovery.remember(type, { ...result, items: this.model.getItems('', 'recommended') }, sessionId);
+			if (browse) this.discovery.remember(type.id, result, sessionId);
 			await this.renderRows();
 			if (!request.token.isCancellationRequested && result.sourceFailed) this.retry.element.hidden = false;
 		} catch (error) {
@@ -418,8 +412,8 @@ export class CustomizeWidget extends Disposable {
 				run: () => this.openCatalog(section.id, 'discover', '', false),
 			},
 			refresh: () => {
-				this.discovery.invalidate(section);
-				this.discovery.invalidate(this.all);
+				this.discovery.invalidate(section.id);
+				this.discovery.invalidate(this.all.id);
 				this.model.invalidateInstalled(section.id);
 				if (this.shown) {
 					this.refresh.schedule();
@@ -500,12 +494,12 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private beginDetails(): AbortSignal {
-		if (this.details.hidden) { this.catalogScrollTop = this.catalog.scrollTop; }
+		if (this.details.hidden) { this.catalogScrollTop = this.catalog.scrollableElement.scrollTop; }
 		this.detailResources.clear();
 		this.detailWidget = undefined;
 		const request = new AbortController();
 		this.detailResources.add(toDisposable(() => request.abort()));
-		this.catalog.hidden = true;
+		this.catalog.element.hidden = true;
 		this.details.hidden = false;
 		this.back.label = this.section?.label ?? (this.collection === 'discover' ? this.discoverLabel : this.yoursLabel);
 		this.back.element.setAttribute('aria-label', localize('customize.backToCollection', 'Back to {0}', this.back.label));
@@ -552,7 +546,7 @@ export class CustomizeWidget extends Disposable {
 		this.detailResources.clear();
 		this.detailWidget = undefined;
 		this.details.hidden = true;
-		this.catalog.hidden = false;
+		this.catalog.element.hidden = false;
 		const previous = this.returnFocus;
 		this.returnFocus = undefined;
 		if (restoreFocus && !(typeof previous === 'function' && previous())) {
@@ -563,7 +557,7 @@ export class CustomizeWidget extends Disposable {
 				this.toolbar.focus();
 			}
 		}
-		this.catalog.scrollTop = this.catalogScrollTop;
+		this.catalog.scrollableElement.scrollTop = this.catalogScrollTop;
 	}
 
 	private async installResource(target: CustomizeInstallTarget, token: CancellationToken): Promise<void> {
@@ -590,7 +584,7 @@ export class CustomizeWidget extends Disposable {
 		if (this.opening) return;
 		this.opening = true;
 		const focused = this.root.ownerDocument.activeElement;
-		if (this.details.hidden && focused instanceof HTMLElement && this.catalog.contains(focused)) {
+		if (this.details.hidden && focused instanceof HTMLElement && this.catalog.element.contains(focused)) {
 			this.returnFocus = {
 				element: focused,
 				resourceId: this.list.focusedId,

@@ -87,7 +87,8 @@ export interface ExtensionDetails {
 	/** Refresh the mounted resource after a write or notification. Return false when its structure has changed. */
 	readonly refresh?: (isCurrent: () => boolean) => Promise<boolean>;
 	readonly title: string;
-	readonly icon?: ExtensionDetailIcon;
+	/** A pending package manifest reserves the slot with null until its artwork is known. */
+	readonly icon?: ExtensionDetailIcon | null;
 	/** One-line description below the title. */
 	readonly description?: string;
 	/** Task examples and usage notes in the Overview tab. */

@@ -1,5 +1,5 @@
 import { extensionFeaturesRegistry } from './extensionFeatures.js';
-import { createObjectUrl } from '../../../../base/browser/fileAccess.js';
+import { isPackageIconPath, loadPackageIcon } from './resourceIcon.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
@@ -68,7 +68,7 @@ class PackageDetailsProviders {
 	public builtIn(): ExtensionDetailProvider {
 		return {
 			onDidChange: Event.any(this.extensions.onDidChangeInstalled, this.enablement.onDidChangeEnablement, this.connectors.onDidChange),
-			preview: () => this.preview(),
+			preview: () => ({ ...this.preview(), icon: null }),
 			resolve: context => this.resolveBuiltIn(context),
 		};
 	}
@@ -82,16 +82,17 @@ class PackageDetailsProviders {
 	}
 
 	public registry(): ExtensionDetailProvider {
+		const { id, version, packageType } = this.input.summary;
+		const icon: ExtensionDetailIcon = {
+			glyph: packageType === 'skill' ? Lxicon.skill : getRegistryPluginIcon(id),
+			loadRegistryIcon: () => this.extensions.getPackageIcon(id, version),
+		};
+		// Installed summaries may not include the package type until resolution.
+		const checkManifest = packageType === 'editorExtension' || packageType === 'editor' || packageType === 'installed';
 		return {
 			onDidChange: Event.any(this.extensions.onDidChangeInstalled, this.enablement.onDidChangeEnablement, this.mcpManagement.onDidChange, this.connectors.onDidChange),
-			preview: () => ({
-				...this.preview(),
-				icon: {
-					glyph: this.input.summary.packageType === 'skill' ? Lxicon.skill : getRegistryPluginIcon(this.input.summary.id),
-					loadRegistryIcon: () => this.extensions.getPackageIcon(this.input.summary.id, this.input.summary.version),
-				},
-			}),
-			resolve: context => this.resolveRegistry(context),
+			preview: () => ({ ...this.preview(), icon: checkManifest ? null : icon }),
+			resolve: context => this.resolveRegistry(context, icon),
 		};
 	}
 
@@ -120,7 +121,6 @@ class PackageDetailsProviders {
 		});
 		context.update({
 			facts, status: '', overview: plugin?.overview,
-			...(plugin ? { icon: { glyph: plugin.icon } } : {}),
 			secondaryActions: plugin && context.target === ExtensionUiTarget.Agents
 				? pluginMenu({
 					update: () => this.updateBuiltIn(context, extension.id),
@@ -134,7 +134,8 @@ class PackageDetailsProviders {
 				}
 			}, () => undefined);
 		}
-		void this.loadPackageDocument(context, facts, { descriptor: extension, generation: catalog.generation, manifest });
+		const fallback = plugin ? { glyph: plugin.icon } : this.preview().icon;
+		void this.loadPackageDocument(context, facts, fallback, { descriptor: extension, generation: catalog.generation, manifest });
 		if ((manifest.ashRuntime?.kind === 'rust' && !manifest.browser) || !!manifest.ashLanguageServers) {
 			const catalog = await this.extensions.listBuiltInProviders();
 			if (!context.isCurrent()) { return; }
@@ -263,7 +264,7 @@ class PackageDetailsProviders {
 		await extensionFeaturesRegistry.resolve({ source: ExtensionsInputSource.Local, plugin }, this.input, context, this.instantiation, sections);
 	}
 
-	private async resolveRegistry(context: ExtensionDetailContext): Promise<void> {
+	private async resolveRegistry(context: ExtensionDetailContext, icon: ExtensionDetailIcon): Promise<void> {
 		const { input } = this;
 		const installed = await this.extensions.listInstalled();
 		if (!context.isCurrent()) { return; }
@@ -326,7 +327,11 @@ class PackageDetailsProviders {
 			metadata: releaseMetadata(facts),
 			facts, sections, status, actions: [...actions], secondaryActions,
 		});
-		if (packageType === 'editorExtension' || packageType === 'editor') { void this.loadPackageDocument(context, facts); }
+		if (packageType === 'editorExtension' || packageType === 'editor') {
+			void this.loadPackageDocument(context, facts, icon);
+		} else {
+			context.update({ icon });
+		}
 		let enabled = true;
 		if (installation?.state === 'installed') {
 			const catalog = await this.extensions.listEditorExtensions();
@@ -372,18 +377,19 @@ class PackageDetailsProviders {
 		return { label: localize({ bundle: 'ash.extensions', key: 'enableExtension' }, 'Enable extension'), checked, enabled, change: checked => this.setEnabled(this.input, checked) };
 	}
 
-	private async loadPackageDocument(context: ExtensionDetailContext, facts: ExtensionDetailFacts, loaded?: LocalizedPackage): Promise<void> {
+	private async loadPackageDocument(context: ExtensionDetailContext, facts: ExtensionDetailFacts, fallback: ExtensionDetails['icon'], loaded?: LocalizedPackage): Promise<void> {
 		const { input, editorExtensions: api } = this;
+		const showFallback = () => context.update({ icon: fallback });
 		if (!loaded) {
 			try {
 				const catalog = await api.list('cached', { includeDisabled: input.source === ExtensionsInputSource.BuiltIn });
 				const { identifier } = getPackageDisplayIdentity(input.summary.id);
 				const descriptor = catalog.extensions.find(extension => extension.sourceKind === 'registry' && extension.id === identifier && extension.version === input.summary.version);
-				if (!descriptor || !context.isCurrent()) { return; }
+				if (!descriptor || !context.isCurrent()) { return showFallback(); }
 				const manifest: unknown = JSON.parse(await this.localization.localizeManifest(descriptor.id, descriptor.manifestJson, catalog.generation));
-				if (!isRecord(manifest)) { return; }
+				if (!isRecord(manifest)) { return showFallback(); }
 				loaded = { descriptor, generation: catalog.generation, manifest };
-			} catch { return; }
+			} catch { return showFallback(); }
 		}
 		if (!context.isCurrent()) { return; }
 		const { descriptor, generation, manifest } = loaded;
@@ -415,16 +421,10 @@ class PackageDetailsProviders {
 		}
 		const assetIcon = async () => {
 			const icon = manifest.icon;
-			if (typeof icon !== 'string' || !/\.(?:png|jpe?g|gif|webp|svg)$/iu.test(icon)) { return; }
+			if (!isPackageIconPath(icon)) return showFallback();
 			try {
-				const resource = await resourceFor(icon);
-				if (!resource || !context.isCurrent()) { return; }
-				const bytes = await api.resources.readExtensionResourceBytes(resource);
-				if (!context.isCurrent() || input.isDisposed) { return; }
-				const mime = icon.toLowerCase().endsWith('.svg') ? 'image/svg+xml' : `image/${icon.split('.').at(-1)!.toLowerCase().replace('jpg', 'jpeg')}`;
-				const object = createObjectUrl(context.document.defaultView!, new Blob([new Uint8Array(bytes)], { type: mime }));
-				context.own(object.registration);
-				const uri = URI.parse(object.url.toString());
+				const uri = await loadPackageIcon(api.resources, { generation, extensionId: descriptor.id, path: icon }, context);
+				if (!uri || !context.isCurrent() || input.isDisposed) return;
 				input.setIcon(uri);
 				context.own(toDisposable(() => input.setIcon(undefined)));
 				const decorated: ExtensionDetailIcon = {
@@ -432,11 +432,11 @@ class PackageDetailsProviders {
 					onError: () => {
 						if (!context.isCurrent() || input.isDisposed) { return; }
 						input.setIcon(undefined);
-						context.update({ icon: this.preview().icon });
+						showFallback();
 					},
 				};
 				context.update({ icon: decorated });
-			} catch { /* Keep the same fallback as the package list and tab. */ }
+			} catch { showFallback(); }
 		};
 		void assetIcon();
 		const addDocument = async (name: string, paths: readonly string[]) => {

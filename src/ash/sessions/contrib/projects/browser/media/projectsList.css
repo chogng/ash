@@ -35,17 +35,6 @@
 	font: inherit;
 }
 
-.ash-projects-view-list {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	min-height: 0;
-}
-
-.ash-projects-list-scroll {
-	flex: 1;
-}
-
 .ash-projects-list-feedback {
 	container-type: inline-size;
 }

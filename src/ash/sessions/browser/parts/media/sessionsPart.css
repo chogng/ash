@@ -8,7 +8,7 @@
 
 .ash-workbench-sessions .ash-sessions-chat-slot,
 .ash-workbench-sessions .ash-sessions-chat-content > .ash-chat,
-.ash-workbench-sessions .ash-sessions-chat-slot > .ash-chat {
+.ash-workbench-sessions .ash-session-pane > .ash-chat {
 	background: var(--ash-sessions-conversation-background);
 }
 

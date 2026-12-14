@@ -14,15 +14,6 @@
 .ash-artifacts-workspaces[hidden] {
 	display: none;
 }
-.ash-artifacts-home {
-	flex: 1;
-	min-height: 0;
-}
-
-.ash-artifacts-home > .ash-catalog-column {
-	min-height: 100%;
-}
-
 .ash-artifact-popout {
 	display: flex;
 	flex-direction: column;

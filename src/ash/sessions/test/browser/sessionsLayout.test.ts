@@ -201,9 +201,11 @@ suite('sessions browser component', () => {
 		await page.locator('body[data-ready="true"]').waitFor();
 		for (const label of ['Customize', 'Projects', 'Artifacts']) {
 			await page.locator('.ash-sessions-navigation').getByRole('button', { name: label, exact: true }).click();
-			const scroll = page.locator('.ash-catalog-scroll:visible').filter({ has: page.locator('.ash-catalog-column') });
-			// Headless Chromium hides native scrollbars, so check the classic scrollbar policy too.
-			await expect(scroll).toHaveCSS('scrollbar-gutter', 'stable both-edges');
+			const host = page.locator('.ash-catalog-scroll:visible');
+			await expect(host).toHaveCount(1);
+			const scroll = host.locator(':scope > .ash-scrollbar-viewport');
+			await expect(scroll).toHaveCSS('scrollbar-width', 'none');
+			await expect(scroll.locator('.ash-catalog-header')).toHaveCount(label === 'Projects' ? 0 : 1);
 			for (const width of [1446, 1100]) {
 				await page.setViewportSize({ width, height: 900 });
 				const measurements = await scroll.evaluate(element => {
@@ -220,18 +222,55 @@ suite('sessions browser component', () => {
 					const before = measure();
 					const spacer = document.createElement('div');
 					spacer.style.minHeight = '200vh';
-					element.append(spacer);
+					column.append(spacer);
 					const during = measure();
 					const scrolls = element.scrollHeight > element.clientHeight;
+					element.scrollTop = 64;
+					const scrolled = element.scrollTop;
+					element.scrollTop = 0;
 					spacer.remove();
-					return { before, during, after: measure(), scrolls, width: element.getBoundingClientRect().width };
+					return { before, during, after: measure(), scrolls, scrolled, width: element.getBoundingClientRect().width };
 				});
 				const expectedWidth = Math.min(960, measurements.width - 40);
 				expect(measurements.before, label).toEqual({ width: expectedWidth, offset: (measurements.width - expectedWidth) / 2, overflow: false });
 				expect(measurements.scrolls, label).toBe(true);
+				expect(measurements.scrolled, label).toBe(64);
 				expect(measurements.during, label).toEqual(measurements.before);
 				expect(measurements.after, label).toEqual(measurements.before);
 			}
+		}
+	});
+
+	test('Chat and Code drafts share the slot viewport and recover their layout after overflow', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?multiHost&catalog&search&projectPicker&environmentSetup&locale=en');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const slot = page.locator('.ash-sessions-chat-slot.active');
+		const scroll = slot.locator(':scope > .ash-scrollable-element');
+		const viewport = scroll.locator(':scope > .ash-scrollbar-viewport');
+		for (const mode of ['Chat', 'Code']) {
+			if (mode === 'Code') {
+				await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+				await page.locator('[data-action-id="sessions.newSession"] button').click();
+			}
+			const composer = viewport.locator('.ash-chat-input-part:visible');
+			await expect(composer).toBeVisible();
+			await expect(viewport).toHaveCount(1);
+			await expect.poll(() => viewport.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0);
+			const before = await composer.boundingBox();
+			await composer.evaluate(node => node.style.minHeight = '150vh');
+			await expect.poll(() => viewport.evaluate(node => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+			const rail = scroll.locator(':scope > .ash-scrollbar-track-vertical');
+			await viewport.hover({ position: { x: 10, y: 20 } });
+			await expect(rail).toBeVisible();
+			const track = (await rail.boundingBox())!;
+			const frame = (await slot.boundingBox())!;
+			expect(track.x + track.width).toBeCloseTo(frame.x + frame.width);
+			await page.mouse.wheel(0, 80);
+			await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+			await composer.evaluate(node => node.style.removeProperty('min-height'));
+			await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBe(0);
+			await expect.poll(() => composer.boundingBox()).toEqual(before);
 		}
 	});
 

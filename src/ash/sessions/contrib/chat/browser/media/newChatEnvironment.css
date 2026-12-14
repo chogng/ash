@@ -1,9 +1,7 @@
 .ash-sessions-environment-setup {
 	display: grid;
 	place-items: safe center;
-	flex: 1 1 auto;
-	min-block-size: 0;
-	overflow: auto;
+	flex: 1 0 auto;
 	padding-inline: var(--ash-chat-content-inset);
 }
 

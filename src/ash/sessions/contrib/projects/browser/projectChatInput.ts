@@ -62,7 +62,7 @@ export class ProjectChatInput extends Disposable {
 		const inputFactory = scope.createInstance(ReplyChatInputFactory);
 		const inputLabel = localize('projects.newChat', 'New chat in project');
 		this.element = h(ownerDocument, 'section', {
-			className: 'ash-projects-composer',
+			className: 'ash-projects-composer ash-catalog-content',
 			attributes: { 'aria-label': inputLabel },
 		});
 		this._register(addDisposableListener(this.element, 'focusin', event => {

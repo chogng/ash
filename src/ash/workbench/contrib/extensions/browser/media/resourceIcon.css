@@ -1,0 +1,16 @@
+.ash-customize-grid,
+.ash-customize-resource-icon {
+	--ash-customize-resource-icon-size: var(--ash-spacing-size320);
+}
+
+img.ash-customize-resource-icon {
+	width: var(--ash-customize-resource-icon-size);
+	height: var(--ash-customize-resource-icon-size);
+	object-fit: contain;
+}
+
+.ash-customize-resource-icon {
+	display: flex;
+	font-size: var(--ash-customize-resource-icon-size);
+	color: var(--ash-foreground);
+}

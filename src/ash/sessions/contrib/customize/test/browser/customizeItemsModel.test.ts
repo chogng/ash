@@ -23,20 +23,6 @@ test('catalog pages update by resource ID, preserve sorting and reset cursors wh
 	assert.equal(model.empty, true);
 });
 
-test('a restored page only handles clicks for its own read and never restores a cursor', () => {
-	using model = new CustomizeItemsModel(() => assert.fail('unexpected read'), () => undefined);
-	const select = () => model.resetIfChanged('plugins', true, undefined, '');
-	select();
-	model.setPreview({ items: [item('a', 'Previous')], cursor: { token: 'stale' } });
-	assert.equal(model.hasMore, false);
-	assert.equal(select(), true);
-	assert.equal(model.empty, true);
-	model.setPreview({ items: [item('a', 'Previous')] });
-	model.setPage({ items: [item('a', 'Updated')] }, false);
-	assert.equal(select(), false);
-	assert.deepEqual(model.getItems('', 'recommended').map(entry => entry.name), ['Updated']);
-});
-
 test('related sections share pending reads only within the same session', async () => {
 	const first = promiseWithResolvers<CustomizeCatalog>();
 	const current = { items: [item('b', 'Beta')] };

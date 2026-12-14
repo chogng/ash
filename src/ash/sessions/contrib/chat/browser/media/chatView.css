@@ -22,10 +22,6 @@
 	background: var(--ash-chat-transcript-surface);
 }
 
-.ash-compact-chat-view > .ash-chat-show-welcome {
-	overflow-y: auto;
-}
-
 /* Anchor the welcome and composer while suggestions open. In a short window,
  * the spacer gives up room before the page needs to scroll. */
 .ash-compact-chat-view > .ash-chat-show-welcome::before {

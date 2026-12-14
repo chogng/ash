@@ -32,8 +32,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IMarkdownRendererService } from '../../../../platform/markdown/browser/markdownRenderer.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { defaultButtonStyles, defaultToggleStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { appendResourceIcon } from './customizationListWidget.js';
-import { setRegistryIcon } from './registryIcon.js';
+import { renderResourceIcon } from './resourceIcon.js';
 import {
 	extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailDocument,
 	type ExtensionDetailEnablement, type ExtensionDetailFacts, type ExtensionDetailIcon,
@@ -76,8 +75,6 @@ export class ExtensionDetailWidget extends Disposable {
 	private get standalone(): boolean { return this.navigation.target === ExtensionUiTarget.IDE; }
 	public get element(): HTMLElement { return this.scrollable.element; }
 	private readonly icon: HTMLElement;
-	private readonly iconGlyph: HTMLElement;
-	private readonly iconImage: HTMLImageElement;
 	private readonly actions: HTMLElement;
 	private readonly switchControl: Switch;
 	private readonly more: HTMLElement;
@@ -127,16 +124,6 @@ export class ExtensionDetailWidget extends Disposable {
 
 		const header = h(document, 'header', { className: 'extension-detail-header' });
 		this.icon = h(document, 'div', { className: 'extension-detail-icon', attributes: { 'aria-hidden': 'true' } });
-		this.iconGlyph = h(document, 'span');
-		this.iconImage = h(document, 'img', { attributes: { alt: '' } });
-		this.iconImage.hidden = true;
-		this.icon.append(this.iconGlyph, this.iconImage);
-		this._register(addDisposableListener(this.iconImage, 'load', () => { this.iconImage.hidden = false; this.iconGlyph.hidden = true; }));
-		this._register(addDisposableListener(this.iconImage, 'error', () => {
-			this.iconImage.hidden = true;
-			this.iconGlyph.hidden = false;
-			this.details?.icon?.onError?.();
-		}));
 		const heading = h(document, 'div', { className: 'extension-detail-heading' });
 		const identityRow = h(document, 'div', { className: 'extension-detail-identity-row' });
 		const identity = h(document, 'div', { className: 'extension-detail-identity' });
@@ -399,19 +386,16 @@ export class ExtensionDetailWidget extends Disposable {
 		this.scrollable.layout();
 	}
 
-	private renderIcon(icon: ExtensionDetailIcon | undefined, signal: AbortSignal): void {
-		this.iconImage.classList.remove('ash-dark-ink-icon');
-		this.iconImage.removeAttribute('src');
-		this.iconImage.hidden = true;
-		this.iconGlyph.hidden = false;
-		this.iconGlyph.replaceChildren();
-		appendResourceIcon(this.iconGlyph, this.navigation.fallbackIcon ?? icon?.glyph ?? Lxicon.extensions);
-		if (icon?.uri) { this.iconImage.src = icon.uri.toString(); }
-		if (icon?.loadRegistryIcon) {
-			void icon.loadRegistryIcon().then(src => {
-				if (src && !signal.aborted && this.details?.icon === icon) { setRegistryIcon(this.iconImage, src); }
-			}).catch(() => { /* Use the same glyph as the catalog when an icon cannot be read. */ });
-		}
+	private renderIcon(icon: ExtensionDetailIcon | null | undefined, signal: AbortSignal): void {
+		this.icon.replaceChildren();
+		if (icon === null) return;
+		void renderResourceIcon(this.icon, {
+			presentation: 'detail',
+			fallback: this.navigation.fallbackIcon ?? icon?.glyph ?? Lxicon.extensions,
+			source: icon?.uri ?? icon?.loadRegistryIcon,
+			isCurrent: () => !signal.aborted && this.details?.icon === icon,
+			onError: icon?.onError,
+		});
 	}
 
 	private createPanel(id: string): HTMLElement {
