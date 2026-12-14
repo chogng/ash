@@ -23,12 +23,12 @@ async function openRoleDraft(services: ServicesAccessor, bot: IBotEntry, select:
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.startIssue', label: localize('sessions.bots.startIssue', 'Start Issue Task'), icon: Lxicon.issues, group: '1_bot', order: 1,
+	id: 'sessions.bots.startIssue', label: localize('sessions.bots.startIssue', 'Start Issue Task'), icon: Lxicon.issues, group: 'navigation', order: 2,
 	appliesTo: bot => bot.id === 'issue',
 	run: (services, { bot }) => openRoleDraft(services, bot, () => bot.agent),
 });
 registerBotItemAction({
-	id: 'sessions.bots.chooseRole', label: localize('sessions.bots.chooseRole', 'Choose Agent'), icon: Lxicon.account, group: '1_bot', order: 1,
+	id: 'sessions.bots.chooseRole', label: localize('sessions.bots.chooseRole', 'Choose Agent'), icon: Lxicon.account, group: 'navigation', order: 2,
 	appliesTo: bot => bot.id === 'workspace',
 	run: (services, { bot, token, isCurrent }) => openRoleDraft(services, bot, async () => {
 		const agent = await pickFolderRole(bot, services.get(IBotsViewState).entries.get(), services.get(IQuickInputService), token);

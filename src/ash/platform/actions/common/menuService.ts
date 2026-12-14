@@ -8,6 +8,7 @@ import { isCommandActionToggleInfo } from '../../action/common/action.js';
 import { ICommandService } from '../../commands/common/commands.js';
 import { type ContextKeyExpression, IContextKeyService } from '../../contextkey/common/contextkey.js';
 import {
+	compareMenuGroups,
 	type IMenuActionOptions,
 	type IMenu,
 	type IMenuChangeEvent,
@@ -231,6 +232,7 @@ function resolveItem(
 			options,
 			contextKeyService,
 			commandService,
+			item.menuShortcut,
 		);
 	}
 
@@ -253,25 +255,13 @@ function compareMenuItems(
 	first: MenuRegistryItem,
 	second: MenuRegistryItem,
 ): number {
-	const groupComparison = compareGroups(first.group, second.group);
+	const groupComparison = compareMenuGroups(first.group, second.group);
 	if (groupComparison !== 0) return groupComparison;
 
 	const orderComparison = (first.order ?? 0) - (second.order ?? 0);
 	if (orderComparison !== 0) return orderComparison;
 
 	return itemTitle(first).localeCompare(itemTitle(second));
-}
-
-function compareGroups(
-	first: string | undefined,
-	second: string | undefined,
-): number {
-	if (first === second) return 0;
-	if (!first) return 1;
-	if (!second) return -1;
-	if (first === 'navigation') return -1;
-	if (second === 'navigation') return 1;
-	return first.localeCompare(second);
 }
 
 function itemTitle(item: MenuRegistryItem): string {

@@ -16,7 +16,7 @@ import { autorun, derived, observableFromEvent } from '../../../../base/common/o
 import { environment } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
+import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -31,7 +31,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
-import { createConversationCopyMenu, createSessionItemActions, createSessionWorkspaceActions } from '../../../browser/agentSessionsModel.js';
+import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../browser/agentSessionsModel.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
@@ -94,6 +94,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		@ISessionsConversationService conversation: ISessionsConversationService,
 		@IConfigurationService configuration: IConfigurationService,
 		@IProjectService projects: IProjectService,
+		@IMenuService menus: IMenuService,
 	) {
 		super(action, options);
 		const fixes = instantiation.createInstance(BlockedSessionsCIFixModel);
@@ -239,7 +240,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 					const project = projectContinuationTarget(active, available);
 					if (project) continuation = createProjectContinuationAction(active, project.id, commands);
 				}
-				const actions = desktopChat.get() ? getDesktopChatActions() : getSessionActions(surface, continuation);
+				const actions = getSessionActions(surface, key, continuation);
 				if (!actions.length) return close();
 				setMenuOpen(true);
 				anchor.setAttribute('aria-expanded', 'true');
@@ -248,7 +249,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 					getActions: () => actions,
 					cancellationToken: cancellation.token,
 					anchorAlignment: AnchorAlignment.Right,
-					iconPlacement: 'leading-with-trailing-check',
+					iconPlacement: 'none',
 					autoSelectFirstItem: keyboard,
 					onHide: (_cancelled, reason) => close(reason),
 				});
@@ -274,61 +275,31 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			if (target === undefined) return undefined;
 			return () => beginSessionEdit(target);
 		};
-		const getDesktopChatActions = (): IAction[] => {
+		const getSessionActions = (surface: 'chat' | 'code', key: string, continuation?: IAction): IAction[] => {
 			const entry = activeChat.get();
-			if (!entry || !canAct(entry)) return [];
-			const key = chatTitleKey(entry);
-			const actions: IAction[] = [];
-			const { setPinned } = entry;
-			const rename = getRenameAction();
-			if (setPinned) actions.push({
-				id: 'sessions.list.togglePin',
-				label: entry.pinned ? localize('sessions.list.unpin', 'Unpin') : localize('sessions.list.pin', 'Pin'),
-				icon: entry.pinned ? Lxicon.unpin : Lxicon.pin, enabled: true, tooltip: '',
-				run: () => activeKey() === key ? setPinned(!entry.pinned) : undefined,
-			});
-			if (rename) actions.push({
-				id: 'agentSession.rename', label: localize('sessions.list.rename', 'Rename'),
-				icon: Lxicon.edit, enabled: true, tooltip: '',
-				run: rename,
-			});
-			const copy = createConversationCopyMenu(entry.copy);
-			if (copy) {
-				if (actions.length) actions.push(new Separator());
-				actions.push(copy);
-			}
-			if (actions.length && (entry.sessionId || entry.archive || entry.remove)) actions.push(new Separator());
-			if (entry.sessionId || entry.archive) {
-				const archive = getChatSessionArchiveActionPresentation(getChatSessionArchiveActionWording(configuration)).archive;
-				actions.push({
-					id: 'agentSession.archive', label: archive.title.value, icon: archive.icon, enabled: true, tooltip: '',
-					run: () => activeKey() === key ? commands.executeCommand('agentSession.archive', entry.sessionId ?? { catalogId: entry.id }) : undefined,
-				});
-			}
-			if (entry.sessionId || entry.remove) actions.push({
-				id: 'agentSession.delete', label: localize('sessions.list.delete', 'Delete'),
-				icon: Lxicon.trash, destructive: true, enabled: true, tooltip: '',
-				run: () => activeKey() === key ? commands.executeCommand('agentSession.delete', entry.sessionId ?? { catalogId: entry.id, preferenceKey: entry.preferenceKey }) : undefined,
-			});
-			return actions;
-		};
-		const getSessionActions = (surface: 'chat' | 'code', continuation?: IAction): IAction[] => {
 			const selection = sessions.activeSelection;
-			const target = renameTarget(selection);
-			if (!selection || target === undefined || (surface === 'code' && selection.kind !== 'session')) return [];
-			const targetKey = JSON.stringify([surface, target]);
+			let options: ConversationMenuOptions;
+			if (desktopChat.get()) {
+				if (!entry || !canAct(entry)) return [];
+				options = {
+					target: entry.sessionId ? { sessionId: entry.sessionId } : { catalogId: entry.id },
+					catalog: entry, pinned: entry.pinned,
+				};
+			} else if (selection?.kind === 'session') {
+				const { session, threadId } = selection.active;
+				options = {
+					target: { sessionId: session.sessionId, threadId }, continuation,
+					pinned: listModel.isSessionPinned(session), copy: sessionCopyOperations(selection.active, commands),
+				};
+			} else if (surface === 'chat' && selection) {
+				options = { target: { untitledSessionId: selection.session.untitledSessionId } };
+			} else return [];
 			const rename = getRenameAction();
-			const workspaceActions = surface === 'code' && selection.kind === 'session'
-				? createSessionWorkspaceActions(selection.active.session.sessionId, selection.active.threadId, management, commands)
-				: [];
-			if (continuation) workspaceActions.push(continuation);
-			const actions = Separator.join(workspaceActions, [...createSessionItemActions(selection, commands, listModel, notifications, {
-				projectScope: surface,
-				openInNewWindow: surface === 'code' ? () => commands.executeCommand('sessions.openInNewWindow', selection) : undefined,
-			})]);
+			using context = contextKeys.createScoped(moreButton.element);
+			const actions = conversationMenuActions(surface, menus, commands, context, management, configuration, options);
 			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {
-					if (activeKey() !== targetKey) return;
+					if (activeKey() !== key) return;
 					if (action.id === 'agentSession.rename') return rename?.();
 					return action.run();
 				},

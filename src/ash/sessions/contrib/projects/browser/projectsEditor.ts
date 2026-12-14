@@ -2,6 +2,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../../workbench/common/editor.js';
+import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement, type IDimension } from '../../../../base/browser/dom.js';
 import { Button, type IButtonOptions } from '../../../../base/browser/ui/button/button.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -10,7 +11,7 @@ import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Action, type IAction } from '../../../../base/common/actions.js';
+import { Action } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -19,8 +20,11 @@ import { AccessibilityVerbositySettingId } from '../../../../platform/accessibil
 import type { Project } from '../../../../platform/projects/common/projectService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { Menus } from '../../../browser/menus.js';
 import { groupChatList, IChatListCatalog, type CatalogProjectDetails, type ChatListGroup } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
@@ -29,7 +33,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
-import { ProjectsActions, readCatalogProjectEdit, type ChatProjectEdit } from './projectsActions.js';
+import { ProjectsActions, bindProjectMenuContext, readCatalogProjectEdit, type ChatProjectEdit, type SidebarProjectMenuTarget } from './projectsActions.js';
 import { ProjectsList } from './views/projectsList.js';
 import './projects.css';
 
@@ -67,7 +71,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private pinAction!: Action;
 	private moreAction!: Action;
 	private more!: DropdownMenuActionViewItem;
-	private projectMenu: readonly IAction[] = [];
+	private projectMenuTarget: SidebarProjectMenuTarget | undefined;
 	private readonly projectInputs = this._register(new DisposableMap<string, ProjectChatInput>());
 	private readonly catalogDetailsRequest = this._register(new MutableDisposable());
 	private readonly catalogDetailsLoad = observableValue<{ readonly key: string; readonly phase: 'loading' | 'loaded' | 'error'; } | undefined>(this, undefined);
@@ -88,6 +92,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IChatListCatalog private readonly chatCatalog: IChatListCatalog,
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
+		@IMenuService private readonly menus: IMenuService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super('sessions.editor.projects', themeService, storageService);
@@ -234,8 +239,14 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const toolbar = this._register(new WorkbenchToolBar(actions, this.contextMenus, {
 			ariaLabel: localize('projects.toolbar', 'Project actions'),
 			actionViewItemProvider: (action, options) => action === this.moreAction
-				? this.more = new DropdownMenuActionViewItem(action, () => this.projectMenu, this.contextMenus,
-					{ ...options, menuWidth: 'content' }, () => ({ anchorAlignment: AnchorAlignment.Right }))
+				? this.more = new DropdownMenuActionViewItem(action, () => {
+					const target = this.projectMenuTarget;
+					if (!target) return [];
+					using context = this.contextKeys.createScoped(this.pageHeader);
+					bindProjectMenuContext(context, target);
+					context.setContext('sidebarProject.busy', this.projects.state.get().busy);
+					return getFlatContextMenuActions(this.menus.getMenuActions(Menus.SidebarChatProjectContext, { arg: target }, context));
+				}, textMenuProvider(this.contextMenus), options, () => ({ anchorAlignment: AnchorAlignment.Right }))
 				: undefined,
 		}));
 		toolbar.setActions([this.pinAction, this.moreAction]);
@@ -403,7 +414,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			const project = selected ?? groups.find(group => group.key === state.selectedId);
 			this.renderProject(projectId, project, state, data, detailsPhase);
 		} else {
-			this.projectMenu = [];
+			this.projectMenuTarget = undefined;
 			this.activeProjectInput?.setVisible(false);
 			this.activeProjectInput = undefined;
 		}
@@ -441,7 +452,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		this.renderProjectComposer(panels.overview, id, isLocal ? undefined : conversationProject?.composer, isLocal);
 		if (isLocal && !localProject) {
 			this.updatePinAction(id, true);
-			this.projectMenu = [];
+			this.projectMenuTarget = undefined;
 			this.moreAction.enabled = false;
 			instructions.replaceChildren(this.renderProjectInstructions(undefined, undefined, true));
 			this.renderProjectMemory(memory, undefined);
@@ -464,7 +475,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		if (localProject || conversationProject) this.renderProjectMemory(memory, () => {
 			openMemory(() => memory.querySelector<HTMLButtonElement>('[data-project-control="memory"]')?.focus());
 		}, data?.memoryMode);
-		this.updateProjectActions(id, group, localProject, state.busy, isCurrent, openMemory);
+		this.updateProjectActions(id, group, localProject, state.busy, isCurrent);
 		if (localProject) {
 			instructions.replaceChildren(this.renderProjectInstructions(localProject.description,
 				() => this.showProjectDialog({ project: localProject, instructionsOnly: true })));
@@ -501,7 +512,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	}
 
 	private updateProjectActions(id: string, group: ChatListGroup | undefined, localProject: Project | undefined,
-		busy: boolean, isCurrent: () => boolean, openMemory: (restoreFocus: () => void) => void): void {
+		busy: boolean, isCurrent: () => boolean): void {
 		this.updatePinAction(id, busy);
 		const catalog = group?.project;
 		const preferenceKey = catalog?.preferenceKey;
@@ -513,24 +524,23 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const edit = localProject
 			? () => this.showProjectDialog({ project: localProject }, restoreFocus)
 			: group && (catalog?.editDetails || preferenceKey)
-				? () => this.projectActions.editProject(signal => readCatalogProjectEdit(group.title,
+				? () => this.projectActions.editProject(signal => readCatalogProjectEdit(id, group.title,
 					preferenceKey ? this.projects.getCatalogProjectAppearance(preferenceKey) : undefined,
 					catalog?.editDetails, signal), restoreFocus)
 				: undefined;
-		const actions: IAction[] = [];
-		if (edit) actions.push({
-			id: 'projects.settings', label: localize('projects.settings', 'Project settings'), icon: Lxicon.gear,
-			tooltip: '', enabled: !busy, run: () => {
-				if (!isCurrent() || this.projects.state.get().busy) return;
-				return edit();
+		const rename = localProject ?? catalog?.editDetails;
+		this.projectMenuTarget = {
+			projectId: id,
+			actions: {
+				rename: rename && (() => {
+					if (isCurrent() && !this.projects.state.get().busy) return this.projectActions.renameProject(localProject?.name ?? group!.title, rename, restoreFocus);
+				}),
+				edit: edit && (() => {
+					if (isCurrent() && !this.projects.state.get().busy) return edit();
+				}),
 			},
-		});
-		if (localProject || catalog) actions.push({
-			id: 'projects.memory', label: localize('projects.projectMemories', 'Project memory'), icon: Lxicon.brain,
-			tooltip: '', enabled: true, run: () => openMemory(restoreFocus),
-		});
-		this.projectMenu = actions;
-		this.moreAction.enabled = actions.length > 0;
+		};
+		this.moreAction.enabled = !!edit;
 	}
 
 	private renderProjectMemory(section: HTMLElement, openMemory: (() => void) | undefined, mode?: CatalogProjectMemoryMode): void {

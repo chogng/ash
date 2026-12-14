@@ -7,7 +7,7 @@ import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
+import { SessionsMenuActiveConversationContext, SessionsMenuDraftContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../../common/contextkeys.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -84,7 +84,6 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 			id: NEW_CODE_SESSION_IN_PROJECT_COMMAND,
 			title: localize2('sessions.list.newProjectSession', 'New session in this project'),
 			icon: Lxicon.add,
-			menu: { id: Menus.SidebarCodeProjectContext, group: 'navigation' },
 		});
 	}
 
@@ -247,7 +246,9 @@ registerAction2(class ClearSessionDirectoryAction extends Action2 {
 		super({
 			id: 'agentSession.clearDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace'),
 			icon: Lxicon.remove, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', order: 2, when: SessionsMenuCanClearFolderContext.isEqualTo(true) },
+			menu: [Menus.SidebarChatSessionContext, Menus.SidebarCodeSessionContext].map(id => ({
+				id, group: '2_organize', order: 7, when: SessionsMenuCanClearFolderContext.isEqualTo(true),
+			})),
 		});
 	}
 
@@ -264,7 +265,9 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 		super({
 			id: 'agentSession.changeDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
 			icon: Lxicon.folder, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', order: 1, when: SessionsMenuCanSetFolderContext.isEqualTo(true) },
+			menu: [Menus.SidebarChatSessionContext, Menus.SidebarCodeSessionContext].map(id => ({
+				id, group: '2_organize', order: 6, when: SessionsMenuCanSetFolderContext.isEqualTo(true),
+			})),
 		});
 	}
 
@@ -300,7 +303,7 @@ registerAction2(class OpenSessionInNewWindowAction extends Action2 {
 			id: 'sessions.openInNewWindow', title: localize2('sessions.list.openWindow', 'Open in new window'), icon: Lxicon.linkExternal,
 			menu: [
 				{ id: MenuId.CommandPalette, when: canOpenCodeConversationInNewWindow },
-				{ id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
+				{ id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 1, when: ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), SessionsMenuDraftContext.isEqualTo(true)) },
 			],
 		});
 	}

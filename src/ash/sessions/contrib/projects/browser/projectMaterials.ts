@@ -633,6 +633,8 @@ export class ProjectMaterials extends Disposable {
 			if (!actions.length) return;
 			this.menus.showContextMenu({
 				getAnchor: () => anchor,
+				iconPlacement: 'none',
+				autoSelectFirstItem: anchor === card,
 				getActions: () => actions,
 				onHide: cancelled => { if (cancelled) restoreFocus(); },
 			});

@@ -2,7 +2,7 @@ import {
 	defaultButtonStyles,
 	defaultInputBoxStyles,
 } from '../../../../platform/theme/browser/defaultStyles.js';
-import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
+import { textMenuProvider, type ContextMenuAnchor, type IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -73,11 +73,12 @@ class SymphonyProjectActionViewItem extends ButtonActionViewItem {
 }
 
 function projectActionViewItemProvider(menus: IContextMenuService): ActionViewItemProvider {
+	const provider = textMenuProvider(menus);
 	return (action, options) => {
 		const iconOptions = { ...options, iconOnly: true };
 		return action instanceof SubmenuItemAction
-			? new DropdownMenuActionViewItem(action, () => action.actions, menus,
-				{ ...iconOptions, menuWidth: 'content' }, () => ({ anchorAlignment: AnchorAlignment.Right }))
+			? new DropdownMenuActionViewItem(action, () => action.actions, provider,
+				iconOptions, () => ({ anchorAlignment: AnchorAlignment.Right }))
 			: createActionViewItem(action, menus, iconOptions);
 	};
 }
@@ -88,7 +89,7 @@ function createSymphonyProjectMenu(context: IContextKeyService, menus: IContextM
 		pinned.set(symphony.sidebarPreferences.get().pinned.includes(project.id));
 		menus.showContextMenu({
 			menuId: Menus.SymphonyProjectContext, contextKeyService: context, menuActionOptions: { arg: project.id },
-			getAnchor: () => anchor, menuTarget, autoSelectFirstItem: true, menuWidth: 'content',
+			getAnchor: () => anchor, menuTarget, autoSelectFirstItem: !('x' in anchor), iconPlacement: 'none',
 		});
 	};
 }
@@ -522,7 +523,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 				const label = localize('symphony.board.hide', 'Hide column');
 				this.menus.showContextMenu({
 					getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-					autoSelectFirstItem: true, menuWidth: 'content', anchorAlignment: AnchorAlignment.Right,
+					autoSelectFirstItem: trigger.matches(':focus-visible'), iconPlacement: 'none', anchorAlignment: AnchorAlignment.Right,
 					getActions: () => [{ id: 'symphony.hideColumn', label, tooltip: label, enabled: true, run: () => setColumn(id, false) }],
 				});
 			},

@@ -13,7 +13,8 @@ import { RunOnceScheduler } from '../../../common/async.js';
 import { onUnexpectedError } from '../../../common/errors.js';
 import { addDisposableListener, isNode, h, ModifierKeyEmitter, getActiveElement, getWindow } from '../../dom.js';
 import { isModifierKey } from '../../keyboardEvent.js';
-import type { ResolvedKeybinding } from '../../../common/keybindings.js';
+import { Keybinding, logicalKey, matchesResolvedChord, resolveKeybinding, ResolvedKeybinding } from '../../../common/keybindings.js';
+import { isMacintosh } from '../../../common/platform.js';
 import { MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Scrollable } from '../../../common/scrollable.js';
 import { observeResize } from '../../observer.js';
@@ -60,6 +61,7 @@ interface MenuItemHostOptions extends MenuActionViewItemOptions {
 /** Menus project one action, selected from current modifiers, into a stable control. */
 abstract class MenuButtonActionViewItem extends ActionViewItem {
 	private readonly shortcut = this._register(new MutableDisposable<KeybindingLabel>());
+	private readonly localBinding?: ResolvedKeybinding;
 	private shortcutValue: ResolvedKeybinding | undefined;
 	private renderedLabel: string | undefined;
 	private renderedLabelDescription: string | undefined;
@@ -73,6 +75,12 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	constructor(action: IAction, protected readonly menuOptions: MenuItemHostOptions = {}) {
 		super(action, menuOptions);
 		this.iconPlacement = menuOptions.submenuOptions?.iconPlacement ?? 'leading';
+		if (action.menuShortcut) {
+			const binding = resolveKeybinding(Keybinding.single(logicalKey(action.menuShortcut)));
+			this.localBinding = isMacintosh && action.menuShortcut === 'Backspace'
+				? new ResolvedKeybinding([{ ...binding.chords[0]!, label: '⌫' }], binding.operatingSystem)
+				: binding;
+		}
 	}
 
 	abstract runAction(event?: MouseEvent | KeyboardEvent): unknown;
@@ -129,6 +137,13 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 		return this.menuOptions.enableMnemonics ? parseMenuLabel(this.displayedAction.label).mnemonic : undefined;
 	}
 
+	matchesShortcut(event: KeyboardEvent): boolean {
+		if (this.localBinding && this.displayedAction === this.action) {
+			return !event.repeat && matchesResolvedChord(this.localBinding.chords[0]!, event);
+		}
+		return this.mnemonic === event.key.toLocaleLowerCase();
+	}
+
 	update(): boolean {
 		const action = this.displayedAction;
 		const lostFocus = !action.enabled && getActiveElement(this.button.element.ownerDocument) === this.button.element;
@@ -147,9 +162,10 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 			this.renderedLabel = action.label;
 			this.renderedLabelDescription = action.labelDescription;
 		}
-		if (this.mnemonic) this.button.element.setAttribute('aria-keyshortcuts', this.mnemonic);
+		const shortcut = (action === this.action && action.menuShortcut) || this.mnemonic;
+		if (shortcut) this.button.element.setAttribute('aria-keyshortcuts', shortcut);
 		else this.button.element.removeAttribute('aria-keyshortcuts');
-		const iconSource = this.menuOptions.getIcon?.(action) ?? action.icon;
+		const iconSource = this.iconSlot ? this.menuOptions.getIcon?.(action) ?? action.icon : undefined;
 		if (this.renderedIcon !== iconSource) {
 			this.actionIcon?.remove();
 			this.actionIcon = undefined;
@@ -176,8 +192,9 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	}
 
 	protected updateKeybinding(action: IAction): void {
-		const keybinding = this.menuOptions.getKeyBinding ? this.menuOptions.getKeyBinding(action)
-			: action === this.action ? this.menuOptions.keybinding : undefined;
+		const keybinding = action === this.action && this.localBinding ? this.localBinding
+			: this.menuOptions.getKeyBinding ? this.menuOptions.getKeyBinding(action)
+				: action === this.action ? this.menuOptions.keybinding : undefined;
 		if (this.shortcutValue !== keybinding) {
 			this.shortcut.clear();
 			if (keybinding) {
@@ -185,6 +202,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 					...this.menuOptions.keybindingLabelStyles, keybinding,
 				});
 				label.element.classList.add('ash-menu-keybinding');
+				if (keybinding === this.localBinding) label.element.setAttribute('aria-hidden', 'true');
 			}
 			this.shortcutValue = keybinding;
 		}
@@ -210,9 +228,12 @@ export class MenuActionViewItem extends MenuButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		this.iconSlot = this.createIconSlot(this.iconPlacement === 'trailing' ? 'trailing' : 'leading');
+		if (this.iconPlacement !== 'none') {
+			this.iconSlot = this.createIconSlot(this.iconPlacement === 'trailing' ? 'trailing' : 'leading');
+		}
 		if (this.menuOptions.checkmark !== 'hidden') {
-			this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' ? this.createIconSlot('trailing') : this.iconSlot;
+			this.checkSlot = this.iconPlacement === 'leading-with-trailing-check' || this.iconPlacement === 'none'
+				? this.createIconSlot('trailing') : this.iconSlot;
 		}
 		if (this.menuOptions.ariaDescription) this.button.element.setAttribute('aria-description', this.menuOptions.ariaDescription);
 		if (this.menuOptions.inlineActions?.length) {
@@ -321,8 +342,9 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 
 	override render(container: HTMLElement): void {
 		super.render(container);
-		const trailingIcons = this.iconPlacement === 'trailing';
-		if (!trailingIcons) this.iconSlot = this.createIconSlot('leading');
+		if (this.iconPlacement === 'leading' || this.iconPlacement === 'leading-with-trailing-check') {
+			this.iconSlot = this.createIconSlot('leading');
+		}
 		const ownerDocument = container.ownerDocument;
 		if (
 			this.contextViewContainer &&
@@ -619,8 +641,8 @@ export interface IMenuOptions {
 	readonly className?: string;
 	/** Content width omits the host's standard minimum, including for submenus. */
 	readonly width?: 'content' | 'default';
-	/** Position of action icons and selection marks in this menu and its submenus. */
-	readonly iconPlacement?: 'leading' | 'trailing' | 'leading-with-trailing-check';
+	/** 'none' omits action icons while keeping trailing checks and submenu arrows. */
+	readonly iconPlacement?: 'leading' | 'trailing' | 'leading-with-trailing-check' | 'none';
 	readonly actionViewItemProvider?: (
 		action: IAction,
 		options: MenuActionViewItemOptions,
@@ -655,7 +677,8 @@ export class Menu extends ActionBar {
 		element.classList.add('ash-menu');
 		element.classList.toggle('ash-menu-content-width', options.width === 'content');
 		element.classList.toggle('ash-menu-icons-trailing', options.iconPlacement === 'trailing');
-		element.classList.toggle('ash-menu-indicators-trailing', options.iconPlacement === 'leading-with-trailing-check');
+		element.classList.toggle('ash-menu-indicators-trailing', options.iconPlacement === 'leading-with-trailing-check' || options.iconPlacement === 'none');
+		element.classList.toggle('ash-menu-no-icons', options.iconPlacement === 'none');
 		if (options.className) element.classList.add(...options.className.split(/\s+/).filter(Boolean));
 		element.tabIndex = -1;
 		if (options.ariaLabel) this.setAriaLabel(options.ariaLabel);
@@ -790,7 +813,7 @@ export class Menu extends ActionBar {
 				break;
 			default: {
 				const matches = this.entries.filter(entry => entry.action.enabled && entry.item instanceof MenuButtonActionViewItem
-					&& entry.item.mnemonic === event.key.toLocaleLowerCase());
+					&& entry.item.matchesShortcut(event));
 				if (event.ctrlKey || event.metaKey || matches.length === 0) { handled = false; break; }
 				if (matches.length === 1) {
 					const button = matches[0]!.container.querySelector<HTMLButtonElement>('button');

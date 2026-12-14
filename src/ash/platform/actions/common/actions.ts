@@ -1,4 +1,5 @@
 import {
+	Separator,
 	SubmenuAction,
 	type IAction,
 } from '../../../base/common/actions.js';
@@ -41,6 +42,8 @@ import {
 export interface IMenuItem {
 	readonly command: ICommandAction;
 	readonly alt?: ICommandAction;
+	/** Key for this menu placement, independent of the command's keybindings. */
+	readonly menuShortcut?: string;
 	readonly when?: ContextKeyExpression;
 	readonly group?: 'navigation' | string;
 	readonly order?: number;
@@ -236,6 +239,27 @@ export type MenuActionGroup = readonly [
 	actions: readonly IAction[],
 ];
 
+export function compareMenuGroups(
+	first: string | undefined,
+	second: string | undefined,
+): number {
+	if (first === second) return 0;
+	if (!first) return 1;
+	if (!second) return -1;
+	if (first === 'navigation') return -1;
+	if (second === 'navigation') return 1;
+	return first.localeCompare(second);
+}
+
+/** Merge dynamic and registered actions in menu order, preserving insertion order within each group. */
+export function joinContextMenuGroups(groups: readonly MenuActionGroup[]): IAction[] {
+	const merged = new Map<string, IAction[]>();
+	for (const [group, actions] of groups) {
+		getOrSet(merged, group, []).push(...actions);
+	}
+	return Separator.join(...[...merged].sort(([a], [b]) => compareMenuGroups(a, b)).map(([, actions]) => actions));
+}
+
 export interface IMenuChangeEvent {
 	readonly isStructuralChange: boolean;
 	readonly isEnablementChange: boolean;
@@ -282,6 +306,7 @@ export class MenuItemAction implements IAction {
 		options: IMenuActionOptions | undefined,
 		contextKeyService: IContextKeyService,
 		commandService: ICommandService,
+		readonly menuShortcut?: string,
 	) {
 		this.options = options;
 		this.commandService = commandService;
@@ -357,12 +382,7 @@ export interface IAction2KeybindingOptions extends IAction2PlatformKeybindingOpt
 }
 
 export interface IAction2Options extends ICommandAction {
-	readonly menu?: OneOrMany<{
-		readonly id: MenuId;
-		readonly when?: ContextKeyExpression;
-		readonly group?: 'navigation' | string;
-		readonly order?: number;
-	}>;
+	readonly menu?: OneOrMany<{ readonly id: MenuId; } & Omit<IMenuItem, 'command' | 'alt'>>;
 	readonly keybinding?: OneOrMany<IAction2KeybindingOptions>;
 	readonly f1?: boolean;
 }
@@ -426,6 +446,7 @@ export function registerAction2(
 				id: placement.id,
 				item: {
 					command: action.desc,
+					menuShortcut: placement.menuShortcut,
 					when: placement.when,
 					group: placement.group,
 					order: placement.order,

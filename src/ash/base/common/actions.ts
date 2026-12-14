@@ -18,6 +18,8 @@ export interface IAction {
 	readonly enabled: boolean;
 	readonly checked?: boolean;
 	readonly badge?: string;
+	/** Logical key displayed and handled by the focused menu only. */
+	readonly menuShortcut?: string;
 	readonly alt?: IAction;
 	readonly onDidChange?: Event<IActionChangeEvent | void>;
 

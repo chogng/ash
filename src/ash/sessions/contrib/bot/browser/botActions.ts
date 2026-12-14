@@ -30,6 +30,7 @@ export interface IBotItemAction {
 	readonly icon: Icon;
 	readonly group: string;
 	readonly order: number;
+	readonly menuShortcut?: string;
 	readonly destructive?: boolean;
 	readonly requiresAI?: boolean;
 	appliesTo(bot: IBotEntry): boolean;
@@ -45,7 +46,7 @@ export function registerBotItemAction(action: IBotItemAction): IBotItemAction {
 			super({
 				id: action.id, title: action.label, icon: action.icon, destructive: action.destructive,
 				precondition: ContextKeyExpr.has(action.id + '.enabled'),
-				menu: { id: Menus.SidebarBotContext, group: action.group, order: action.order, when: ContextKeyExpr.has(action.id + '.visible') },
+				menu: { id: Menus.SidebarBotContext, group: action.group, order: action.order, menuShortcut: action.menuShortcut, when: ContextKeyExpr.has(action.id + '.visible') },
 			});
 		}
 		run(_services: ServicesAccessor, target: unknown): void | Promise<void> {
@@ -63,7 +64,7 @@ class BotMenuTarget {
 
 export function showBotItemMenu(services: ServicesAccessor, contextKeys: IContextKeyService, bot: IBotEntry,
 	run: (action: IBotItemAction) => Promise<void>,
-	presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'onHide' | 'cancellationToken'>,
+	presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'onHide' | 'cancellationToken' | 'autoSelectFirstItem'>,
 ): void {
 	const aiEnabled = !services.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId);
 	contextKeys.bufferChangeEvents(() => {
@@ -75,7 +76,7 @@ export function showBotItemMenu(services: ServicesAccessor, contextKeys: IContex
 	});
 	services.get(IContextMenuService).showContextMenu({
 		menuId: Menus.SidebarBotContext, contextKeyService: contextKeys, menuActionOptions: { arg: new BotMenuTarget(run) },
-		...presentation, autoSelectFirstItem: true,
+		...presentation, iconPlacement: 'none',
 	});
 }
 
@@ -86,7 +87,7 @@ registerBotItemAction({
 });
 
 registerBotItemAction({
-	id: 'sessions.bots.changeAvatar', label: changeAvatarLabel, icon: Lxicon.imageSimple, group: '2_appearance', order: 1,
+	id: 'sessions.bots.changeAvatar', label: changeAvatarLabel, icon: Lxicon.imageSimple, group: '4_manage', order: 1,
 	requiresAI: false, appliesTo: bot => !bot.collection,
 	run: async (services, { bot, parent, token, isCurrent, restoreFocus }) => {
 		const bots = services.get(IBotsViewState);

@@ -8,7 +8,7 @@ import { Action2 } from '../../../../platform/actions/common/actions.js';
 import type { ThreadRead, ThreadTranscriptEntry } from '../../../../platform/agentHost/common/agent.js';
 import type { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService, projectFolders, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -22,12 +22,11 @@ import { IChatService } from '../../../../workbench/services/chat/common/chatSer
 import { chatExecutionWorkspace, sessionWorkspaceUri, type IActiveSessionThread } from '../../../../workbench/services/sessions/common/session.js';
 import { Menus } from '../../../browser/menus.js';
 import { resolveSessionThreadSelection } from '../../../browser/sessionActionsService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, CanContinueInPrimaryFolderContext } from '../../../common/contextkeys.js';
 import { workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 
 const continueInPrimaryFolder = 'sessions.continueInPrimaryFolder';
 const title = localize2({ bundle: 'ash.sessions', key: 'sessions.projectContinuation.action' }, 'Continue in New Primary Folder');
-export const CanContinueInPrimaryFolderContext = new RawContextKey<boolean>('sessions.menu.canContinueInPrimaryFolder', false);
 
 export function canContinueProjectConversation({ session, threadId }: IActiveSessionThread): boolean {
 	const chat = session.chats.find(chat => chat.threadId === threadId);
@@ -88,7 +87,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 		super({
 			id: continueInPrimaryFolder, title, icon: Lxicon.folder,
 			precondition: ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code')),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', order: 1, when: CanContinueInPrimaryFolderContext.isEqualTo(true) },
+			menu: { id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 2, when: CanContinueInPrimaryFolderContext.isEqualTo(true) },
 		});
 	}
 

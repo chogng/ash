@@ -1,9 +1,10 @@
 import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
+import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextViewFocusRestore, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
-import type { IAction } from '../../../../base/common/actions.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { equals } from '../../../../base/common/arrays.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
@@ -304,22 +305,29 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 			const focus = before.slice(index).find(survives) ?? findLast(before.slice(0, index), survives);
 			this.show('attention', focus?.id);
 		};
-		const menuActions: IAction[] = [...actions, ...(markDone ? [markDone] : [])].map(action => ({
-			id: action.id, label: action.label, tooltip: '', enabled: true,
-			run: () => {
-				if (action.kind === InboxNotificationActionKind.OpenSession) {
-					return this.open(item, view);
-				}
-				if (action.kind === InboxNotificationActionKind.Dismiss) {
-					runTriage(() => this.inbox.dismissNotification(item.id, item));
-				} else if (session && action.kind === InboxNotificationActionKind.MarkDone) {
-					runTriage(() => this.inbox.markSessionDone(session));
-				}
-			},
-		}));
+		const open: IAction[] = [];
+		const state: IAction[] = [];
+		const dismiss: IAction[] = [];
+		for (const action of [...actions, ...(markDone ? [markDone] : [])]) {
+			const group = action.kind === InboxNotificationActionKind.OpenSession ? open
+				: action.kind === InboxNotificationActionKind.Dismiss ? dismiss : state;
+			group.push({
+				id: action.id, label: action.label, tooltip: '', enabled: true,
+				run: () => {
+					if (action.kind === InboxNotificationActionKind.OpenSession) {
+						return this.open(item, view);
+					}
+					if (action.kind === InboxNotificationActionKind.Dismiss) {
+						runTriage(() => this.inbox.dismissNotification(item.id, item));
+					} else if (session && action.kind === InboxNotificationActionKind.MarkDone) {
+						runTriage(() => this.inbox.markSessionDone(session));
+					}
+				},
+			});
+		}
 		if (session && (view === 'attention' || view === InboxTab.OnHold)) {
 			const held = session.tab === InboxTab.OnHold;
-			menuActions.push({
+			state.push({
 				id: 'holdSession',
 				label: held ? localize({ bundle: 'ash.sessions', key: 'sessions.inbox.resume' }, 'Resume Session')
 					: localize({ bundle: 'ash.sessions', key: 'sessions.inbox.hold' }, 'Put Session on Hold'),
@@ -327,10 +335,10 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 				run: () => runTriage(() => this.inbox.setSessionOnHold(session, !held)),
 			});
 		}
-		this.showMenu(event, row, menuActions);
+		this.showMenu(event, row, Separator.join(open, state, dismiss), { iconPlacement: 'none', autoSelectFirstItem: event.type === 'keydown' });
 	}
 
-	private showMenu(event: MouseEvent | KeyboardEvent, anchor: HTMLElement, actions: readonly IAction[]): void {
+	private showMenu(event: MouseEvent | KeyboardEvent, anchor: HTMLElement, actions: readonly IAction[], presentation: Pick<IContextMenuDelegate, 'iconPlacement' | 'autoSelectFirstItem'> = { autoSelectFirstItem: true }): void {
 		event.preventDefault();
 		event.stopPropagation();
 		// The menu replaces the popover, so keep an anchor independent of its rows.
@@ -339,7 +347,7 @@ export class SessionInbox extends Disposable implements ISessionInbox {
 		this.contextMenus.showContextMenu({
 			getAnchor: () => ({ x: left, y: bottom, targetWindow }),
 			getActions: () => actions,
-			autoSelectFirstItem: true,
+			...presentation,
 			onHide: (cancelled, reason) => {
 				if (cancelled && reason === ContextViewHideReason.Escape) this.button?.focus();
 			},

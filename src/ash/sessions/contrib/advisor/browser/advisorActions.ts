@@ -20,12 +20,12 @@ async function requireAdvisor(scopes: ISessionProviderScopeService, sessionId: s
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.configureAdvisor', label: localize('sessions.bots.configureAdvisor', 'Configure Advisor'), icon: Lxicon.gear, group: '2_appearance', order: 2,
+	id: 'sessions.bots.configureAdvisor', label: localize('sessions.bots.configureAdvisor', 'Configure Advisor'), icon: Lxicon.gear, group: '4_manage', order: 2,
 	appliesTo: bot => bot.id === 'advisor',
 	run: async services => { await services.get(ICommandService).executeCommand(CONFIGURE_ADVISOR_COMMAND_ID); },
 });
 registerBotItemAction({
-	id: 'sessions.bots.askAdvisor', label: localize('sessions.bots.askAdvisor', 'Ask Advisor'), icon: Lxicon.commentDiscussion, group: '1_bot', order: 1,
+	id: 'sessions.bots.askAdvisor', label: localize('sessions.bots.askAdvisor', 'Ask Advisor'), icon: Lxicon.commentDiscussion, group: 'navigation', order: 2,
 	appliesTo: bot => bot.id === 'advisor', enabled: services => !!activeCodeThread(services.get(ISessionsManagementService)),
 	run: async (services, { isCurrent, token }) => {
 		const scopes = services.get(ISessionProviderScopeService);

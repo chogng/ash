@@ -659,6 +659,51 @@ test('Menu activates unique mnemonics and cycles duplicates at each submenu leve
 	} finally { dom.window.close(); }
 });
 
+test('Text menus omit action icons at every level while keeping checks, arrows and the default presentation intact', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using globals = installEditorTestDom(dom, ['Node']);
+	const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
+	const { SubmenuAction } = await import('../../common/actions.js');
+	const { Lxicon } = await import('../../common/lxicons.js');
+	const item: IAction = { id: 'sort', label: 'Sort', icon: Lxicon.gear, checked: true, enabled: true, tooltip: '', run() { } };
+	const actions = [item, new SubmenuAction('more', 'More', [item], Lxicon.ellipsis)];
+	try {
+		using menu = new Menu(dom.window.document.body, actions, { iconPlacement: 'none' }, unthemedMenuStyles);
+		const root = menu.getContainer();
+		assert.equal(root.querySelector('.ash-menu-leading-slot'), null);
+		assert.ok(root.querySelector('[aria-checked="true"] .ash-menu-trailing-check .ash-icon-check'));
+		assert.ok(root.querySelector('.ash-submenu-indicator .ash-icon'));
+		root.querySelector<HTMLButtonElement>('.ash-submenu-trigger')!.click();
+		assert.equal(dom.window.document.querySelectorAll('.ash-menu-no-icons').length, 2);
+		assert.equal(dom.window.document.querySelector('.ash-menu-action-icon'), null);
+		using standard = new Menu(dom.window.document.body, actions, {}, unthemedMenuStyles);
+		assert.equal(standard.getContainer().querySelectorAll('.ash-menu-action-icon').length, 2);
+	} finally { dom.window.close(); }
+});
+
+test('Menu shortcuts only activate enabled actions for an unmodified initial key press in the menu', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using globals = installEditorTestDom(dom, ['Node']);
+	const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
+	const runs: string[] = [];
+	const action = (id: string, menuShortcut: string, enabled: boolean): IAction => ({ id, enabled, menuShortcut, label: id, tooltip: '', run: () => runs.push(id) });
+	using menu = new Menu(dom.window.document.body, [action('pin', 'P', true), action('archive', 'A', false)], {}, unthemedMenuStyles);
+	try {
+		const container = menu.getContainer();
+		assert.equal(container.querySelector('.ash-menu-keybinding')?.textContent, 'P');
+		const press = (target: Element, options: KeyboardEventInit) => target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'p', ...options }));
+		menu.focus(false);
+		assert.equal(container.querySelector('button')?.getAttribute('aria-keyshortcuts'), 'P');
+		for (const options of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }, { key: 'a' }]) {
+			assert.equal(press(container, options), true);
+		}
+		assert.equal(press(dom.window.document.body, {}), true);
+		assert.deepEqual(runs, []);
+		assert.equal(press(container, {}), false);
+		assert.deepEqual(runs, ['pin']);
+	} finally { dom.window.close(); }
+});
+
 test('Menu row operations keep parent selection separate and support Tab navigation', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using globals = installEditorTestDom(dom, ['Node']);

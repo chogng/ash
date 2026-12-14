@@ -1,7 +1,7 @@
 import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../browser/menus.js';
 import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
-import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
+import { textMenuProvider } from '../../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -23,7 +23,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ARCHIVE_PROJECT_COMMAND, ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, confirmProjectDelete, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, confirmProjectDelete, getProjectMenuHelp, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
 import { IProjectsViewService, type ProjectSortOrder, type ProjectsState } from '../projectsViewService.js';
 import '../media/projectsList.css';
@@ -214,7 +214,8 @@ export class ProjectsList extends Disposable {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Back to return. Press Shift+F10 to pin a project, open Project settings or view Project memory. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.'),
+							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Back to return. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.')
+							+ '\n\n' + getProjectMenuHelp(),
 						() => {
 							if (focused.isConnected) focused.focus();
 							else if (!this.restoreRowFocus(row)) this.focus();
@@ -276,17 +277,15 @@ export class ProjectsList extends Disposable {
 				this.projects.togglePinned(key);
 				if (trigger === 'open') restore();
 			};
+			const rename = localProject ?? operations?.editDetails;
 			const remove = localProject ? { removesContents: false, run: () => this.projects.remove(localProject) } : operations?.remove;
 			return {
 				projectId: key, actions: {
 					pin: !pinned ? toggle : undefined, unpin: pinned ? toggle : undefined,
+					rename: rename && (() => this.actions.renameProject(title, rename, restore)),
 					edit: localProject || operations?.editDetails || project.appearance ? () => this.actions.editProject(
 						async signal => localProject ? { project: await this.service.read(key, 'chat') }
-							: readCatalogProjectEdit(title, project.appearance, operations?.editDetails, signal), restore) : undefined,
-					memory: () => this.projectDialogs.showProjectMemories(this.element,
-						localProject ? { localProjectId: key } : { editMemory: project.memory?.editMemory },
-						reader => this.bodyVisible.read(reader) && this.chatList.snapshot.read(reader).sections.some(section =>
-							section.projects.some(item => item.key === key && item.memory?.key === project.memory?.key)), restore),
+							: readCatalogProjectEdit(key, title, project.appearance, operations?.editDetails, signal), restore) : undefined,
 					archive: localProject || operations?.archive ? async () => {
 						if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'chat' : 'catalog')) this.focus();
 					} : undefined,
@@ -304,26 +303,24 @@ export class ProjectsList extends Disposable {
 			ariaLabel: title,
 			contextKeyService: context,
 			menuOptions: { arg: toolbarTarget },
-			contextMenuProvider: {
-				showContextMenu: (delegate: IContextMenuDelegate) => this.menus.showContextMenu({ ...delegate, menuWidth: 'content', autoSelectFirstItem: true }),
-			},
+			contextMenuProvider: textMenuProvider(this.menus),
 			moreActionsPlacement: { beforeActionId: pinned ? 'sessions.sidebarProject.unpin' : 'sessions.sidebarProject.pin' },
 		}));
 		card.classList.toggle('pinned', pinned);
 		toolbar.element.classList.add('ash-project-card-actions');
 		toolbar.element.inert = state.busy;
-		const menu = () => showSidebarProjectMenu(this.menus, context, 'chat', target('open'), {
-			getAnchor: () => open, menuTarget: { element: card },
+		const menu = (keyboard: boolean) => showSidebarProjectMenu(this.menus, context, 'chat', target('open'), {
+			getAnchor: () => open, menuTarget: { element: card }, autoSelectFirstItem: keyboard,
 		});
 		this.content.add(addDisposableListener(open, 'contextmenu', event => {
 			event.preventDefault();
-			if (!state.busy) menu();
+			if (!state.busy) menu(false);
 		}));
 		this.content.add(addDisposableListener(open, 'keydown', event => {
 			if (event.shiftKey && event.key === 'F10') {
 				event.preventDefault();
 				event.stopPropagation();
-				if (!state.busy) menu();
+				if (!state.busy) menu(true);
 			}
 		}));
 		return card;

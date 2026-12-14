@@ -662,19 +662,21 @@
 	}
 }
 
+.ash-sessions-list .ash-sessions-list-row.renaming > .ash-sessions-list-item,
 .ash-sessions-list
-	.ash-sessions-list-row.renaming
-	> :is(.ash-sessions-list-item, .ash-sessions-list-actions) {
+	.ash-sessions-list-project-row.renaming
+	.ash-sessions-list-section-label,
+.ash-sessions-list .renaming > .ash-sessions-list-actions {
 	visibility: hidden;
 }
 
 .ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
 	.ash-tree-row:not(:hover, .selected)
-	.ash-sessions-list-row.renaming {
+	:is(.ash-sessions-list-row, .ash-sessions-list-project-row).renaming {
 	background: var(--ash-sessions-sidebar-hover-background);
 }
 
-.ash-sessions-list-row.renaming > .ash-inline-rename-input {
+.ash-sessions-list .renaming > .ash-inline-rename-input {
 	position: absolute;
 	inset-block-start: 50%;
 	inset-inline-start: var(--sessions-rename-start);
@@ -692,13 +694,13 @@
 	font-size: var(--ash-fontSize-body1);
 }
 
-:is(.hc-black, .hc-light) .ash-sessions-list-row.renaming {
+:is(.hc-black, .hc-light) .ash-sessions-list .renaming {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
 
 @media (forced-colors: active) {
-	.ash-sessions-list-row.renaming {
+	:is(.ash-sessions-list-row, .ash-sessions-list-project-row).renaming {
 		outline: var(--ash-strokeThickness) solid Highlight;
 		outline-offset: -1px;
 	}

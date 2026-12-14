@@ -42,7 +42,7 @@ registerAction2(class CompareAgentsAction extends Action2 {
 			id: 'sessions.chat.compareAgents',
 			title: localize2('sessions.chat.compareAgents', 'Compare Agents…'),
 			f1: true,
-			menu: { id: Menus.SidebarCodeSessionContext, when: SessionsMenuActiveConversationContext.isEqualTo(true), group: '4_conversation' },
+			menu: { id: Menus.SidebarCodeSessionContext, when: SessionsMenuActiveConversationContext.isEqualTo(true), group: 'navigation', order: 4 },
 			precondition: canCompareAgents,
 		});
 	}

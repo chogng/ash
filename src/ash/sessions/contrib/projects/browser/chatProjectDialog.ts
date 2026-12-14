@@ -4,7 +4,8 @@ import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegat
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { basename } from '../../../../base/common/resources.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -20,12 +21,14 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectScope } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
-import { IChatListCatalog } from '../../chat/browser/chatListModel.js';
+import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
+import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit } from './projectsActions.js';
 import { IProjectsViewService } from './projectsViewService.js';
@@ -42,6 +45,8 @@ function projectMemoryOptions() {
 export class ChatProjectDialog {
 	constructor(
 		private readonly readMemoryEnabled: (() => Promise<boolean>) | undefined,
+		private readonly memories: IMemoriesService | undefined,
+		@IChatWorkspaceListModel private readonly chatList: IChatWorkspaceListModel,
 		@IProjectsViewService private readonly chatProjects: IProjectsViewService,
 		@IProjectService private readonly projects: IProjectService,
 		@IFileDialogService private readonly files: IFileDialogService,
@@ -52,6 +57,38 @@ export class ChatProjectDialog {
 		@ILanguageService private readonly languages: ILanguageService,
 		@ICommandService private readonly commands: ICommandService,
 	) { }
+
+	private createProjectMemoryButton(owner: HTMLElement, row: HTMLElement, edit: ChatProjectEdit, store: DisposableStore): Button | undefined {
+		const id = 'project' in edit ? edit.project.id : edit.catalogId;
+		const current = (reader?: IReader) => this.chatList.snapshot.read(reader).sections
+			.flatMap(section => section.projects).find(project => project.key === id);
+		const project = current();
+		if (!project || !project.localProject && !project.memory?.editMemory) return undefined;
+		const child = store.add(new MutableDisposable<ProjectMemoryDialog>());
+		const button = store.add(new Button(row, {
+			...defaultButtonStyles,
+			presentation: 'secondary',
+			label: localize('projects.projectMemories', 'Project memory'),
+			icon: Lxicon.brain,
+			onClick: async () => {
+				if (child.value) return;
+				const target = project.localProject ? { localProjectId: project.localProject.id } : { editMemory: project.memory?.editMemory };
+				const dialog = child.value = this.instantiation.createInstance(ProjectMemoryDialog, owner, target, this.memories, true);
+				try {
+					await dialog.show();
+				} finally {
+					if (child.value === dialog) child.clear();
+				}
+			},
+		}));
+		button.element.setAttribute('aria-haspopup', 'dialog');
+		store.add(autorun(reader => {
+			const latest = current(reader);
+			button.enabled = !!latest && latest.localProject?.id === project.localProject?.id && latest.memory?.key === project.memory?.key;
+			if (!button.enabled) child.clear();
+		}));
+		return button;
+	}
 
 	private createMemoryButton(container: HTMLElement, readEnabled: () => Promise<boolean>, store: DisposableStore): Button {
 		const openSettings = localize('projects.openMemorySettings', 'Open memory settings');
@@ -197,6 +234,8 @@ export class ChatProjectDialog {
 				},
 			}),
 		);
+		const projectMemory = edit && !instructionsOnly ? this.createProjectMemoryButton(container, locationRow, edit, store) : undefined;
+		if (conversation || appearanceEdit) folderRow.hidden = true;
 		const catalogCreators = edit ? [] : creator ? [creator] : this.catalog.sources.flatMap(source => {
 			const available = source.snapshot.get().projectCreator;
 			return available ? [available] : [];
@@ -230,7 +269,7 @@ export class ChatProjectDialog {
 		} else {
 			form.append(nameGroup);
 			if (!appearanceEdit) form.append(instructionsField);
-			if (!conversation && !appearanceEdit) form.append(locationRow);
+			if (!folderRow.hidden || projectMemory) form.append(locationRow);
 			if (memoryField) form.append(memoryField);
 		}
 		form.append(feedback, conflicts);
@@ -239,7 +278,7 @@ export class ChatProjectDialog {
 			createProjectFormDialog(
 				container,
 				instructionsOnly ? localize('projects.setInstructions', 'Set project instructions')
-					: edit ? localize('projects.settings', 'Project settings')
+					: edit ? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 						: localize('projects.createTitle', 'Create a project'),
 				form,
 				footer,
@@ -474,6 +513,7 @@ export class ChatProjectDialog {
 			name.disabled = true;
 			setInstructionsReadOnly(true);
 			folder.enabled = false;
+			locationRow.inert = true;
 			await this.chatProjects.reload();
 			if (store.isDisposed) {
 				return;
@@ -531,6 +571,7 @@ export class ChatProjectDialog {
 			name.disabled = false;
 			setInstructionsReadOnly(false);
 			folder.enabled = true;
+			locationRow.inert = false;
 			updateSubmit();
 			const conflict = conflicts.querySelector('select');
 			if (conflict) conflict.focus();
@@ -565,6 +606,7 @@ export class ChatProjectDialog {
 				name.disabled = true;
 				setInstructionsReadOnly(true);
 				folder.enabled = false;
+				locationRow.inert = true;
 				if (sourceChoice) sourceChoice.enabled = false;
 				if (memory) memory.enabled = false;
 				if (memoryChoice) memoryChoice.enabled = false;
@@ -617,6 +659,7 @@ export class ChatProjectDialog {
 						name.disabled = false;
 						setInstructionsReadOnly(false);
 						folder.enabled = true;
+						locationRow.inert = false;
 						if (sourceChoice) sourceChoice.enabled = !creator;
 						if (memory) memory.enabled = true;
 						if (memoryChoice) memoryChoice.enabled = true;

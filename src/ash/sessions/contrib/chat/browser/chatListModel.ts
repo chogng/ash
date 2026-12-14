@@ -2,7 +2,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { raceCancellationError } from '../../../../base/common/async.js';
 import { CancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { createConversationCopyMenu, createSessionWorkspaceActions, sessionCopyOperations, type ConversationCopyOperations } from '../../../browser/agentSessionsModel.js';
+import { sessionCopyOperations, type ChatMenuEntry } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
@@ -15,14 +15,12 @@ import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../../../platform/chat/common/sessionArchiveActions.js';
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, isDisposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { derived, observableFromEvent, observableSignalFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
@@ -62,7 +60,7 @@ export interface ChatListForkEvidence {
 	readonly messages: ReadonlyMap<string, number>;
 }
 
-export interface ChatListEntry extends SessionListOrganization {
+export interface ChatListEntry extends SessionListOrganization, ChatMenuEntry {
 	/** Opaque identity, unique across the entire list. */
 	readonly id: string;
 	readonly title: string;
@@ -85,17 +83,9 @@ export interface ChatListEntry extends SessionListOrganization {
 	readonly forkSource?: { readonly id: string; readonly title: string; readonly open?: (signal: AbortSignal, sidebarContainerId?: string) => Promise<void>; };
 	readonly loadForkEvidence?: (signal: AbortSignal) => Promise<ChatListForkEvidence>;
 	readonly openForkSource?: (source: ChatListForkReference, signal: AbortSignal, sidebarContainerId?: string) => Promise<void>;
-	/** Opaque profile identity for catalog conversation preferences. */
-	readonly preferenceKey?: string;
 	readonly open: (signal: AbortSignal, threadId?: string, sidebarContainerId?: string) => Promise<void>;
-	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
-	readonly copy?: ConversationCopyOperations;
 	readonly share?: { readonly enabled: boolean; readonly run: () => Promise<void>; };
-	readonly archive?: () => Promise<boolean>;
-	/** Deletes this conversation after the host confirms the action. */
-	readonly remove?: () => Promise<void>;
-	readonly getActions?: (signal: AbortSignal, sidebarContainerId?: string) => readonly IAction[] | Promise<readonly IAction[]>;
 }
 
 export async function showChatListConversation(commands: ICommandService, agentWindow: IAgentWindowService, command: string,
@@ -130,30 +120,6 @@ export function getChatListEntryProject(
 			? projects.moveExternalConversation(externalId, undefined, destination)
 			: remote?.move(destination) ?? Promise.resolve(),
 	};
-}
-
-export async function getChatListEntryActions(
-	entry: ChatListEntry, signal: AbortSignal, commands: ICommandService, configuration: IConfigurationService, sidebarContainerId?: string,
-): Promise<IAction[]> {
-	const contributed = await entry.getActions?.(signal, sidebarContainerId);
-	const copy = createConversationCopyMenu(entry.copy);
-	const actions = Separator.join([...contributed ?? []], copy ? [copy] : []);
-	if (signal.aborted || !(entry.archive || entry.remove)) return actions;
-	if (actions.length) actions.push(new Separator());
-	if (entry.archive) {
-		const presentation = getChatSessionArchiveActionPresentation(getChatSessionArchiveActionWording(configuration)).archive;
-		actions.push({
-			id: 'agentSession.archive',
-			label: presentation.title.value, tooltip: presentation.title.value, icon: presentation.icon, enabled: true,
-			run: () => commands.executeCommand('agentSession.archive', { catalogId: entry.id }),
-		});
-	}
-	if (entry.remove) actions.push({
-		id: 'agentSession.delete', label: localize('sessions.list.delete', 'Delete'),
-		icon: Lxicon.trash, destructive: true, enabled: true, tooltip: '',
-		run: () => commands.executeCommand('agentSession.delete', { catalogId: entry.id, preferenceKey: entry.preferenceKey }),
-	});
-	return actions;
 }
 
 type ProjectHistory =
@@ -426,7 +392,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 				rows.push({
 					id: `ash:${id}`,
 					title,
-					sessionId: id,
+					sessionId: id, rootThreadId: thread.threadId,
 					groupingContext: { sessionId: id, workspace: session.workspace ?? undefined, management: session.management },
 					createdAt: thread.createdAt?.getTime(),
 					updatedAt: (thread.updatedAt ?? thread.createdAt)?.getTime(),
@@ -446,11 +412,11 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						const saved = management.sessions.find(session => session.sessionId === id);
 						const codeThreadId = selectedThreadId ?? thread.threadId;
 						const codeThread = saved?.chats.find(chat => chat.threadId === codeThreadId);
-						const workspaceActions = createSessionWorkspaceActions(id, thread.threadId, management, commands);
+						const navigation: IAction[] = [];
 						// The catalog projects both forks and rewrites as branches.
 						const branches = saved?.chats.filter(chat => chat.status === 'active' && (chat.origin.type === 'fork' || chat.origin.type === 'rewind')) ?? [];
 						if (thread.origin.type === 'root' && branches.length) {
-							workspaceActions.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Chat versions'),
+							navigation.push(new SubmenuAction('sessions.chat.versions', localize('sessions.chat.versions', 'Chat versions'),
 								[thread, ...branches].map((version, index) => ({
 									id: `sessions.chat.version.${version.threadId}`,
 									label: index ? localize('sessions.chat.versionNumber', 'Version {0}', index) : localize('sessions.chat.originalVersion', 'Original chat'),
@@ -459,14 +425,14 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 								}))));
 						}
 						if (saved?.status === 'active' && codeThread && canOpenThreadInCode(saved, codeThread)) {
-							workspaceActions.push({
+							navigation.push({
 								id: 'sessions.workspace.continueInCode',
 								label: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.continueInCode' }, 'Continue in Code'),
 								tooltip: '', enabled: true,
 								run: () => view.openSession(id, codeThreadId, { reveal: 'code' }),
 							});
 						}
-						return workspaceActions;
+						return navigation;
 					},
 				});
 			}
@@ -579,8 +545,6 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IProjectService private readonly projectService: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
-		@ICommandService private readonly commands: ICommandService,
-		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsListModelService private readonly list: ISessionsListModelService,
 	) {
 		super();
@@ -767,7 +731,12 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			},
 			open: (threadId, options) => options ? entry.open(options.signal, threadId, options.sidebarContainerId)
 				: this.openConversation(signal => entry.open(signal, threadId)),
-			getActions: (signal, sidebarContainerId) => getChatListEntryActions(entry, signal, this.commands, this.configuration, sidebarContainerId),
+			rootThreadId: entry.rootThreadId,
+			getActions: entry.getActions,
+			copy: entry.copy,
+			preferenceKey: entry.preferenceKey,
+			archive: entry.archive,
+			remove: entry.remove,
 		};
 	}
 }

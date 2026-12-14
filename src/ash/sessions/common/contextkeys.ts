@@ -28,12 +28,14 @@ export const SessionBrowserTabsAvailableContext = new RawContextKey<boolean>('se
 export const ActivityBarItemContext = new RawContextKey<string>('sessions.activityBar.actionId', '');
 
 
-/** Describes the row that opened a Sessions context menu. */
+/** Capabilities of the session or chat targeted by a menu. */
 export const SessionsMenuActiveConversationContext = new RawContextKey<boolean>('sessions.menu.activeConversation', false);
+export const SessionsMenuDraftContext = new RawContextKey<boolean>('sessions.menu.draft', false);
 export const SessionsMenuConversationPinnedContext = new RawContextKey<boolean>('sessions.menu.conversationPinned', false);
 export const SessionsMenuCanSetFolderContext = new RawContextKey<boolean>('sessions.menu.canSetFolder', false);
 export const SessionsMenuCanClearFolderContext = new RawContextKey<boolean>('sessions.menu.canClearFolder', false);
 export const SessionsMenuWorkspaceIdleContext = new RawContextKey<boolean>('sessions.menu.workspaceIdle', false);
+export const CanContinueInPrimaryFolderContext = new RawContextKey<boolean>('sessions.menu.canContinueInPrimaryFolder', false);
 export const SessionsMenuCanMoveConversationContext = new RawContextKey<boolean>('sessions.menu.canMoveConversation', false);
 
 export const desktopEditorTools = ['files', 'browser', 'terminal', 'chat', 'search'] as const;

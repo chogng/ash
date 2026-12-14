@@ -4,57 +4,15 @@ import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
-import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import type { IMenuService } from '../../../../../platform/actions/common/actions.js';
-import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import type { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IProjectService } from '../../../../../platform/projects/common/projectService.js';
-import { Menus } from '../../../../browser/menus.js';
+import { menuDeleteKey } from '../../../../browser/menus.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
-import { SessionsMenuActiveConversationContext, SessionsMenuConversationPinnedContext } from '../../../../common/contextkeys.js';
+import { getProjectMenuHelp } from '../../../projects/browser/projectsActions.js';
 import type { SessionsListMode } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import type { CatalogProjectCreator, SessionsCatalogRow } from './sessionsCatalogList.js';
+import type { CatalogProjectCreator } from './sessionsCatalogList.js';
 
-export type ConversationMenuTarget = { readonly sessionId: string; readonly threadId?: string; } | { readonly catalogId: string; } | { readonly untitledSessionId: string; };
-
-export function conversationMenuActions(
-	mode: SessionsListMode, menus: IMenuService, commands: ICommandService, context: IContextKeyService | undefined,
-	target: ConversationMenuTarget | undefined, pinned: boolean, actions: IAction[],
-): IAction[] {
-	if (context && target && 'sessionId' in target) {
-		SessionsMenuActiveConversationContext.bindTo(context).set(true);
-		SessionsMenuConversationPinnedContext.bindTo(context).set(pinned);
-	}
-	const menu = mode === 'code' ? Menus.SidebarCodeSessionContext : Menus.SidebarChatSessionContext;
-	const contributed = getFlatContextMenuActions(menus.getMenuActions(menu, { arg: target }, context));
-	return Separator.join(actions, contributed).map(action => {
-		if (action.id === 'agentSession.addToProject') return { ...action, run: () => commands.executeCommand(action.id, target, mode) };
-		return action;
-	});
-}
-
-export async function catalogConversationActions(
-	row: Pick<SessionsCatalogRow, 'sessionId' | 'rename' | 'getActions'>, signal: AbortSignal,
-	rename: (run: NonNullable<SessionsCatalogRow['rename']>) => void, projectActions: () => readonly IAction[],
-	sidebarContainerId?: string,
-): Promise<IAction[]> {
-	let actions = [...await row.getActions(signal, sidebarContainerId)];
-	if (signal.aborted) return [];
-	const renameConversation = row.rename;
-	if (!row.sessionId && renameConversation) {
-		actions = Separator.join([{
-			id: 'sessions.list.renameConversation',
-			label: localize('sessions.list.rename', 'Rename'),
-			tooltip: '', enabled: true, icon: Lxicon.edit, run: () => rename(renameConversation),
-		}], actions);
-	}
-	const separator = actions.map(action => action instanceof Separator).lastIndexOf(true);
-	actions.splice(separator < 0 ? actions.length : separator, 0, ...projectActions());
-	return actions;
-}
-
-export function startConversationRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
+export function startRowRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
 	readonly name: string;
 	readonly label?: string;
 	readonly rename: (title: string) => Promise<void>;
@@ -105,7 +63,9 @@ export function getSessionsListNavigationHelp(): string {
 }
 
 export function getSessionsListGroupingHelp(): string {
-	return localize('sessions.list.groupingHelp', 'In the Projects heading, use Tab to reach the toolbar and Left or Right Arrow to move between actions. Press Enter or Space on Expand All Projects or Collapse All Projects to show or hide the items in this section. Open More Chat Actions in Chat or More Sessions Actions in Code. Find this button in Projects, or in Recents when using Flat List. Under Group By, choose Projects to browse by project or Flat List to see recent chats or sessions together. Chat and Code remember their choices separately. Sort By changes the order of the list. Under Show, choose Include Task Run Chats in Chat or Include Task Run Sessions in Code. Items hidden individually stay hidden. Reset Filters restores the defaults. Use Undo in the notification to restore the previous settings.');
+	return localize('sessions.list.groupingHelp', 'In the Projects heading, use Tab to reach the toolbar and Left or Right Arrow to move between actions. Press Enter or Space on Expand All Projects or Collapse All Projects to show or hide the items in this section. Open More Chat Actions in Chat or More Sessions Actions in Code. Find this button in Projects, or in Recents when using Flat List. Under Group By, choose Projects to browse by project or Flat List to see recent chats or sessions together. Chat and Code remember their choices separately. Sort By changes the order of the list. Under Show, choose Include Task Run Chats in Chat or Include Task Run Sessions in Code. Items hidden individually stay hidden. Reset Filters restores the defaults. Use Undo in the notification to restore the previous settings.')
+		+ '\n\n' + getProjectMenuHelp()
+		+ '\n\n' + localize('sessions.list.menuShortcutHelp', 'Press Shift+F10 on a chat or session to open its menu. Use the keys shown next to the actions while the menu has focus. Press P to pin or unpin, R to rename, A to archive, or {0} to open the delete confirmation.', menuDeleteKey);
 }
 
 export function getSessionsListAttentionHelp(): string {

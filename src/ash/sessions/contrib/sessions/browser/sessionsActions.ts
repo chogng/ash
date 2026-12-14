@@ -185,7 +185,7 @@ registerAction2(class MoveChatToSessionAction extends Action2 {
 	constructor() {
 		super({
 			id: MOVE_CHAT_TO_SESSION_ACTION_ID, title: localize2({ bundle: 'ash.sessions', key: 'sessions.list.moveChat' }, 'Move to Another Session…'),
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuCanMoveConversationContext.isEqualTo(true) },
+			menu: { id: Menus.SidebarCodeSessionContext, group: '2_organize', order: 5, when: SessionsMenuCanMoveConversationContext.isEqualTo(true) },
 		});
 	}
 

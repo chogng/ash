@@ -59,14 +59,16 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		await page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: '返回', exact: true }).click();
 		const more = projectRow('项目记忆样本').getByRole('button', { name: '更多操作', exact: true });
 		await more.press('Enter');
-		await page.getByRole('menuitem', { name: '项目设置', exact: true }).press('ArrowDown');
-		const memoryEntry = page.getByRole('menuitem', { name: '项目记忆', exact: true });
-		await expect(memoryEntry).toBeFocused();
+		await page.keyboard.press('e');
+		const edit = page.getByRole('dialog', { name: '编辑', exact: true });
+		const memoryEntry = edit.getByRole('button', { name: '项目记忆', exact: true });
 		await memoryEntry.press('Enter');
 		await expect(memories).toHaveText('本项目记忆');
 		await content.waitForEditorContents(text => text === '初始内容');
-		await expect(projects).toHaveAccessibleName('项目');
 		await page.keyboard.press('Escape');
+		await expect(memoryEntry).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(projects).toHaveAccessibleName('项目');
 		await expect(more).toBeFocused();
 		await sidebar.getByRole('button', { name: '项目记忆样本', exact: true }).click();
 		await view.press('Enter');
@@ -100,7 +102,7 @@ test('views and saves only the selected Ash project memory', { tag: ['@electron-
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 		await page.getByRole('button', { name: '代码项目样本', exact: true }).press('Shift+F10');
 		await expect(page.getByRole('menuitem', { name: '置顶', exact: true })).toBeVisible();
-		await expect(memoryEntry).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: '项目记忆', exact: true })).toHaveCount(0);
 	} finally {
 		await connection.close();
 	}

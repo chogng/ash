@@ -2456,6 +2456,8 @@ suite('sessions browser component', () => {
 		await inbox.press('Enter');
 		await expect(panel.getByRole('button')).toHaveCount(3);
 		await followUp.press('Shift+F10');
+		await expect(menu.getByRole('menuitem').first()).toBeFocused();
+		await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
 		await menu.getByText('Put Session on Hold', { exact: true }).click();
 		await expect(panel.getByRole('button')).toHaveCount(1);
 		await expect(inbox).toHaveAccessibleName('Inbox, sessions needing attention: 1');
@@ -2509,7 +2511,9 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Escape');
 		await expect(chatActions).toBeFocused();
 		await chatActions.press('Enter');
-		await rename.click();
+		await expect(page.getByRole('menu').locator('.ash-menu-action-icon')).toHaveCount(0);
+		await expect(rename).toHaveAttribute('aria-keyshortcuts', 'R');
+		await page.keyboard.press('r');
 		await expect(input).toBeFocused();
 		await expect(chatTitle).toBeHidden();
 		await input.fill('Discarded title');

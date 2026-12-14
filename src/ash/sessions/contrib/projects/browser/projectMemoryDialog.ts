@@ -56,7 +56,7 @@ export class ProjectMemoryDialog extends Disposable {
 	private saving = false;
 	private commandId = generateUuid();
 
-	constructor(owner: HTMLElement, target: ProjectMemoryTarget, memories: IMemoriesService | undefined,
+	constructor(owner: HTMLElement, target: ProjectMemoryTarget, memories: IMemoriesService | undefined, nested: boolean,
 		@IModelService models: IModelService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -85,7 +85,7 @@ export class ProjectMemoryDialog extends Disposable {
 		this.dialog = this._register(new Dialog(owner, localize('projects.projectMemories', 'Project memory'), [], createWorkbenchDialogOptions({
 			extraClasses: ['ash-projects-dialog', 'ash-project-memory-dialog'],
 			layout: 'form',
-			modal: false,
+			modal: nested,
 			closeOnBackdropClick: true,
 			disableDefaultAction: true,
 			canClose: () => !this.saving,

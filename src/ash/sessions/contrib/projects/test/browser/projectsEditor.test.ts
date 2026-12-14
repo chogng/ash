@@ -71,7 +71,13 @@ suite('Projects toolbar', () => {
 		const card = context.getByRole('button', { name: 'report.pdf', exact: true });
 		const remove = context.getByRole('button', { name: '从项目中移除 report.pdf', exact: true });
 		await expect(remove).toBeVisible();
-		await remove.press('Enter');
+		await card.press('Shift+F10');
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem').first()).toBeFocused();
+		await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
+		const deleteKey = process.platform === 'darwin' ? 'Backspace' : 'Delete';
+		await expect(menu.getByRole('menuitem').last()).toHaveAttribute('aria-keyshortcuts', deleteKey);
+		await page.keyboard.press(deleteKey);
 		const dialog = page.getByRole('dialog').filter({ hasText: '从此项目移除 report.pdf？' });
 		await expect(dialog.getByText('同时删除 Ash 为这些项目文件保存的副本和未保存的修改。磁盘上的原文件会保留。')).toBeVisible();
 		await page.keyboard.press('Escape');
@@ -239,9 +245,10 @@ suite('Projects toolbar', () => {
 			await expect(addMaterials).toBeFocused();
 			await expect(context.getByRole('button', { name: 'Reading notes', exact: true })).toBeVisible();
 			const more = projects.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
-			const settings = chinese ? '项目设置' : 'Project settings';
+			const settings = chinese ? '编辑' : 'Edit';
 			await more.click();
-			await page.getByRole('menuitem', { name: settings, exact: true }).click();
+			await expect(page.getByRole('menu')).toBeFocused();
+			await page.keyboard.press('e');
 			const settingsDialog = page.getByRole('dialog', { name: settings, exact: true });
 			await expect(settingsDialog.getByRole('textbox').first()).toHaveValue('Local research');
 			await settingsDialog.getByRole('textbox').first().fill('Renamed research');
@@ -261,7 +268,7 @@ suite('Projects toolbar', () => {
 			await card.hover();
 			await page.screenshot({ path: info.outputPath(`project-cards-${locale}.png`) });
 			await page.setViewportSize({ width: 800, height: 720 });
-			expect((await card.boundingBox())!.y).not.toBe((await remote.boundingBox())!.y);
+			await expect.poll(async () => (await card.boundingBox())!.y !== (await remote.boundingBox())!.y).toBe(true);
 			await page.setViewportSize({ width: 1280, height: 720 });
 			await card.click();
 			await sources.click();
@@ -568,26 +575,29 @@ suite('Projects toolbar', () => {
 
 			const more = project.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
 			await more.press('Enter');
-			const settings = page.getByRole('menuitem', { name: chinese ? '项目设置' : 'Project settings', exact: true });
+			const settings = page.getByRole('menuitem', { name: chinese ? '编辑' : 'Edit', exact: true });
 			const menu = page.getByRole('menu').filter({ has: settings });
-			await expect(settings).toBeFocused();
+			await expect(menu.getByRole('menuitem', { name: chinese ? '重命名' : 'Rename', exact: true })).toBeFocused();
+			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E']);
+			await expect(menu.getByRole('menuitem')).toHaveCount(2);
 			const trailingGap = await menu.evaluate(element => {
-				const labelRightEdges = [...element.querySelectorAll('.ash-button-label')].map(label => {
-					const text = label.ownerDocument.createRange();
-					text.selectNodeContents(label);
-					return text.getBoundingClientRect().right;
-				});
-				return element.getBoundingClientRect().right - Math.max(...labelRightEdges);
+				const shortcut = element.querySelector('.ash-menu-keybinding')!;
+				return element.getBoundingClientRect().right - shortcut.getBoundingClientRect().right;
 			});
-			expect(trailingGap).toBeGreaterThanOrEqual(0);
-			expect(trailingGap).toBeLessThanOrEqual(24);
-			await settings.press('ArrowDown');
+			expect(trailingGap).toBeCloseTo(16, 0);
+			await page.keyboard.press('ArrowDown');
+			await expect(settings).toBeFocused();
+			await settings.press('Enter');
 			const memoryLabel = chinese ? '项目记忆' : 'Project memory';
-			await page.getByRole('menuitem', { name: memoryLabel, exact: true }).press('Enter');
+			const memoryButton = page.getByRole('dialog').getByRole('button', { name: memoryLabel, exact: true });
+			await memoryButton.press('Enter');
 			const memories = page.getByRole('dialog', { name: memoryLabel, exact: true });
 			await expect(memories).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(memories).toHaveCount(0);
+			await expect(memoryButton).toBeFocused();
+			await page.keyboard.press('Escape');
 			await expect(more).toBeFocused();
 			await more.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /在「概览」和「来源」之间移动/ : /move between Overview and Sources/);
@@ -625,6 +635,70 @@ suite('Projects toolbar', () => {
 			await expect(preview).toContainText('Search project fixture');
 		});
 
+		test(`project context menus expose shortcuts only for available actions without preselecting a pointer action (${locale})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?search&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			const menu = page.getByRole('menu');
+			const project = page.getByRole('button', { name: 'Search project fixture', exact: true });
+			const mac = process.platform === 'darwin';
+			const deleteLabel = mac ? '⌫' : 'Delete';
+			const openMenu = async (surface: string, keys: string[]) => {
+				await page.locator(surface).locator(project).click({ button: 'right' });
+				await expect(menu).toBeFocused();
+				await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
+				await expect(menu.locator('.ash-menu-keybinding')).toHaveText(keys);
+				await expect(menu.getByRole('menuitem').last()).toHaveAttribute('aria-keyshortcuts', mac ? 'Backspace' : 'Delete');
+				const separator = menu.getByRole('separator');
+				await expect(separator).toHaveCount(1);
+				const first = menu.getByRole('menuitem').first();
+				await expect(first).toHaveCSS('height', '28px');
+				const label = await first.locator('.ash-button-label').boundingBox();
+				expect(label!.x).toBeCloseTo((await separator.boundingBox())!.x, 0);
+				await page.keyboard.press('ArrowDown');
+				await expect(first).toBeFocused();
+			};
+
+			// The search fixture's sidebar has no project form handler.
+			await openMenu('[data-part="sidebar"]', ['P', 'R', 'A', deleteLabel]);
+			await page.keyboard.press('m');
+			await expect(menu).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(menu).toBeHidden();
+
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+			await openMenu('.ash-projects-view', ['P', 'R', 'E', 'A', deleteLabel]);
+			await page.keyboard.press('m');
+			await expect(menu).toBeVisible();
+			await page.keyboard.press('e');
+			await expect(menu).toBeHidden();
+			const edit = page.getByRole('dialog', { name: locale === 'zh-CN' ? '编辑' : 'Edit', exact: true });
+			const memoryLabel = locale === 'zh-CN' ? '项目记忆' : 'Project memory';
+			const memoryButton = edit.getByRole('button', { name: memoryLabel, exact: true });
+			await memoryButton.click();
+			const memory = page.getByRole('dialog', { name: memoryLabel, exact: true });
+			await expect(memory).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(memory).toBeHidden();
+			await expect(memoryButton).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(edit).toBeHidden();
+
+			const card = page.locator('.ash-projects-view').locator(project);
+			await card.hover();
+			const more = page.locator('.ash-project-card-actions').getByRole('button', { name: locale === 'zh-CN' ? '更多操作' : 'More Actions', exact: true });
+			await more.click();
+			await expect(menu).toBeFocused();
+			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E', 'A', deleteLabel]);
+			await page.keyboard.press('p');
+			await expect(menu).toBeFocused();
+			await page.keyboard.press('e');
+			await expect(memoryButton).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(more).toBeFocused();
+		});
+
 		test(`opens shared project actions by keyboard and preserves pinning (${locale})`, async () => {
 			const { page } = browser;
 			const chinese = locale === 'zh-CN';
@@ -652,13 +726,13 @@ suite('Projects toolbar', () => {
 			await expect(toolbar).toHaveCSS('opacity', '0');
 			await card.press('Shift+F10');
 			await expect(pin).toBeFocused();
-			await expect(menu).toHaveCSS('min-width', '0px');
+			await expect(menu).toHaveCSS('min-width', '128px');
 			await expect(more).toHaveAttribute('aria-expanded', 'false');
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
 			await card.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(
-				chinese ? /查看「项目记忆」/ : /view Project memory/,
+				chinese ? /按 R 重命名，按 E 编辑/ : /R to rename, E to edit/,
 			);
 			await page.keyboard.press('Escape');
 			await expect(card).toBeFocused();
@@ -666,7 +740,7 @@ suite('Projects toolbar', () => {
 			await expect(more).toBeFocused();
 			await page.keyboard.press('Enter');
 			await expect(more).toHaveAttribute('aria-expanded', 'true');
-			await expect(menu).toHaveCSS('min-width', '0px');
+			await expect(menu).toHaveCSS('min-width', '128px');
 			await expect(pin).toHaveCount(0);
 			await page.keyboard.press('Escape');
 			await expect(more).toBeFocused();
@@ -677,18 +751,15 @@ suite('Projects toolbar', () => {
 			await expect(buttons.last()).toBeFocused();
 			await card.press('Shift+F10');
 			await expect(unpin).toBeFocused();
-			await unpin.press('Enter');
+			await unpin.press('p');
 			await expect(card).toBeFocused();
 			await expect(buttons.last()).toHaveAttribute('aria-pressed', 'false');
 			await more.press('Enter');
-			const settings = menu.getByRole('menuitem', { name: chinese ? '项目设置' : 'Project settings', exact: true });
+			const settings = menu.getByRole('menuitem', { name: chinese ? '编辑' : 'Edit', exact: true });
 			const memoryLabel = chinese ? '项目记忆' : 'Project memory';
-			const memory = menu.getByRole('menuitem', { name: memoryLabel, exact: true });
-			await settings.press('ArrowDown');
-			await expect(memory).toBeFocused();
-			await memory.press('Enter');
-			const dialog = page.getByRole('dialog', { name: memoryLabel, exact: true });
-			await expect(dialog).toBeVisible();
+			await settings.press('Enter');
+			const dialog = page.getByRole('dialog', { name: chinese ? '编辑' : 'Edit', exact: true });
+			await expect(dialog.getByRole('button', { name: memoryLabel, exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(dialog).toHaveCount(0);
 			await expect(more).toBeFocused();

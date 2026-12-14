@@ -418,6 +418,12 @@
 	);
 }
 
+.ash-sessions-window .ash-menu.ash-menu-no-icons {
+	--ash-menu-min-width: 128px;
+	--ash-menu-item-padding-inline: var(--ash-menu-divider-margin);
+	max-width: 320px;
+}
+
 .ash-sessions-window .ash-select-box-option-separator-before::before {
 	inset-inline: var(--ash-menu-divider-margin);
 }

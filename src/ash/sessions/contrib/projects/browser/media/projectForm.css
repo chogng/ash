@@ -287,6 +287,7 @@
 	gap: var(--ash-spacing-size80);
 }
 
+.ash-project-location > .ash-button,
 .ash-project-source-controls,
 .ash-project-creation-footer > .ash-sessions-form-actions {
 	margin-inline-start: auto;

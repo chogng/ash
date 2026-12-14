@@ -1,4 +1,4 @@
-import type { IAction } from '../../../../../base/common/actions.js';
+import type { ChatMenuEntry } from '../../../../browser/agentSessionsModel.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -22,7 +22,7 @@ export interface SessionsCatalogOpenOptions {
 	readonly signal: AbortSignal;
 }
 
-export interface SessionsCatalogRow {
+export interface SessionsCatalogRow extends ChatMenuEntry {
 	readonly id: string;
 	/** Canonical Session identity for rows backed by the Sessions catalog. */
 	readonly sessionId?: string;
@@ -40,12 +40,9 @@ export interface SessionsCatalogRow {
 	readonly iconId?: string;
 	readonly setIcon?: (icon: Icon | undefined) => void;
 	readonly pinned?: boolean;
-	readonly setPinned?: (pinned: boolean) => void | Promise<void>;
-	readonly rename?: (title: string) => Promise<void>;
 	readonly validateRename?: (title: string) => string | undefined;
 	organization(): SessionListOrganization | undefined;
 	open(threadId?: string, options?: SessionsCatalogOpenOptions): void | Promise<void>;
-	getActions(signal: AbortSignal, sidebarContainerId?: string): readonly IAction[] | Promise<readonly IAction[]>;
 }
 
 export interface SessionsCatalogProject {

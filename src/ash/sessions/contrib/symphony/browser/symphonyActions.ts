@@ -7,7 +7,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import type { SymphonyProjectDetails, SymphonyProjectRecord } from '../../../../platform/symphony/common/symphonyService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { Menus } from '../../../browser/menus.js';
+import { menuDeleteKey, Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { InSymphonyContext, SymphonyCanCreateProjectContext, SymphonyProjectCommands, SymphonyProjectPinnedContext, SymphonyProjectSortContext } from './symphonyProjectCommands.js';
@@ -129,7 +129,7 @@ for (const [pinned, label, icon] of [
 			super({
 				id: pinned ? SymphonyProjectCommands.pin : SymphonyProjectCommands.unpin, title: label, icon, precondition: InSymphonyContext,
 				menu: [
-					{ id: Menus.SymphonyProjectContext, group: '2_organize', order: 1, when },
+					{ id: Menus.SymphonyProjectContext, group: '2_organize', order: 1, menuShortcut: 'P', when },
 					...(!pinned ? [{ id: Menus.SymphonyProjectRowToolbar, group: 'navigation', order: 1, when }] : []),
 				],
 			});
@@ -150,7 +150,7 @@ for (const [operation, label, icon, group, order] of [
 		constructor() {
 			super({
 				id: SymphonyProjectCommands[operation], title: label, icon, destructive: operation === 'remove', precondition: InSymphonyContext,
-				menu: { id: Menus.SymphonyProjectContext, group, order },
+				menu: { id: Menus.SymphonyProjectContext, group, order, menuShortcut: operation === 'edit' ? 'E' : menuDeleteKey },
 			});
 		}
 		override async run(accessor: ServicesAccessor, id?: unknown): Promise<void> {

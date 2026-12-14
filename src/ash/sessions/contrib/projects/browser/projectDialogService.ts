@@ -53,7 +53,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 	showChatProjectDialog(owner: HTMLElement, restoreFocus: () => void, edit?: ChatProjectEdit, creator?: CatalogProjectCreator): void {
 		const previousFocus = getActiveElement(owner.ownerDocument);
 		void this.open(owner,
-			store => this.instantiation.createInstance(ChatProjectDialog, this.memoryHost?.readEnabled).show(owner, store, edit, creator),
+			store => this.instantiation.createInstance(ChatProjectDialog, this.memoryHost?.readEnabled, this.memoryHost?.records).show(owner, store, edit, creator),
 			didSave => {
 				// A save attempt can replace the trigger. A resize can hide its sidebar.
 				if (didSave || !previousFocus?.isConnected || !previousFocus.getClientRects().length) restoreFocus();
@@ -62,7 +62,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 	}
 
 	showProjectMemories(owner: HTMLElement, target: ProjectMemoryTarget, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void {
-		void this.open(owner, store => store.add(this.instantiation.createInstance(ProjectMemoryDialog, owner, target, this.memoryHost?.records)).show(),
+		void this.open(owner, store => store.add(this.instantiation.createInstance(ProjectMemoryDialog, owner, target, this.memoryHost?.records, false)).show(),
 			restoreFocus, isCurrent).catch(onUnexpectedError);
 	}
 

@@ -58,7 +58,7 @@ export interface IContextMenuDelegate {
 	readonly submenuClassName?: string;
 	/** Width policy for the browser-rendered menu and its submenus. */
 	readonly menuWidth?: IMenuOptions['width'];
-	/** Use the browser menu's trailing icon column for this menu and its submenus. */
+	/** Controls action icons in this menu and its submenus. */
 	readonly iconPlacement?: IMenuOptions['iconPlacement'];
 	/** Browser menus also report how the popup closed. */
 	readonly onHide?: (didCancel: boolean, reason?: ContextViewHideReason) => void;
@@ -83,6 +83,11 @@ export interface IContextMenuDelegate {
  */
 export interface IContextMenuProvider {
 	showContextMenu(delegate: IContextMenuDelegate): void;
+}
+
+/** Present toolbar overflow and dropdown actions without their toolbar icons. */
+export function textMenuProvider(provider: IContextMenuProvider): IContextMenuProvider {
+	return { showContextMenu: delegate => provider.showContextMenu({ ...delegate, iconPlacement: 'none' }) };
 }
 
 export const contextMenuTargetClass = 'ash-context-menu-target';

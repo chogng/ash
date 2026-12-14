@@ -1,15 +1,14 @@
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isMacintosh, isWeb, isWindows } from '../../../../base/common/platform.js';
 import { localize } from '../../../../nls.js';
-import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { MenusRegistry, type IMenuService } from '../../../../platform/actions/common/actions.js';
+import { joinContextMenuGroups, MenusRegistry, type IMenuService } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { INativeHostService } from '../../../../workbench/common/services.js';
-import { Menus } from '../../../browser/menus.js';
+import { menuDeleteKey, Menus } from '../../../browser/menus.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { getMediaOrTextMime } from '../../../../base/common/mime.js';
@@ -39,10 +38,10 @@ export async function confirmProjectFileRemoval(dialogs: IDialogService, names: 
 }
 
 const actions = [
-	{ key: 'rename', icon: Lxicon.edit, title: localize('sessions.list.rename', 'Rename') },
-	{ key: 'remove', icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
+	{ key: 'rename', group: '2_organize', menuShortcut: 'R', icon: Lxicon.edit, title: localize('sessions.list.rename', 'Rename') },
+	{ key: 'remove', group: '4_manage', menuShortcut: menuDeleteKey, icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
 	{
-		key: 'reveal', icon: Lxicon.folder, title: isMacintosh
+		key: 'reveal', group: 'navigation', menuShortcut: undefined, icon: Lxicon.folder, title: isMacintosh
 			? localize({ bundle: 'ash', key: 'files.revealInMac' }, 'Reveal in Finder')
 			: isWindows ? localize({ bundle: 'ash', key: 'files.revealInWindows' }, 'Reveal in File Explorer')
 				: localize({ bundle: 'ash', key: 'files.revealInLinux' }, 'Open Containing Folder')
@@ -58,9 +57,9 @@ CommandsRegistry.registerMany(actions.map(({ key }) => ({
 		if (typeof run === 'function') return run();
 	},
 })));
-MenusRegistry.appendMenuItems(actions.map(({ key, ...presentation }, order) => ({
+MenusRegistry.appendMenuItems(actions.map(({ key, group, menuShortcut, ...presentation }, order) => ({
 	id: Menus.ProjectFileContext,
-	item: { command: { id: `sessions.projectFile.${key}`, ...presentation }, group: 'file', order, when: ContextKeyExpr.has(`projectFile.${key}`) },
+	item: { command: { id: `sessions.projectFile.${key}`, ...presentation }, group, menuShortcut, order, when: ContextKeyExpr.has(`projectFile.${key}`) },
 })));
 
 export const revealCommand = 'sessions.projectFile.revealResource';
@@ -76,12 +75,13 @@ export function projectFileMenuActions(menus: IMenuService, context: IContextKey
 	context?.bufferChangeEvents(() => {
 		for (const { key } of actions) context.setContext(`projectFile.${key}`, !!fileActions[key]);
 	});
-	const contributed = getFlatContextMenuActions(menus.getMenuActions(Menus.ProjectFileContext, { arg: fileActions }, context));
+	const contributed = menus.getMenuActions(Menus.ProjectFileContext, { arg: fileActions }, context);
 	const targets = destinations?.map(({ id, title, move }): IAction => ({
 		id: `sessions.projectFile.move.${id}`, label: title, tooltip: title, icon: Lxicon.projects, enabled: true, run: () => run(move),
 	}));
-	return Separator.join(contributed, targets?.length ? [new SubmenuAction('sessions.projectFile.move',
-		localize('sessions.list.moveToProject', 'Move to project'), targets, Lxicon.projects)] : []);
+	const move = targets?.length ? [new SubmenuAction('sessions.projectFile.move',
+		localize('sessions.list.moveToProject', 'Move to project'), targets, Lxicon.projects)] : [];
+	return joinContextMenuGroups([...contributed, ['2_organize', move]]);
 }
 
 /** Resolves file mutations for the material cards against the current project owner. */

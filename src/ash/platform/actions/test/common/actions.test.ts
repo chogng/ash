@@ -11,6 +11,7 @@ import { operatingSystem, OperatingSystem } from '../../../../base/common/platfo
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import {
 	Action2,
+	joinContextMenuGroups,
 	MenuId,
 	MenuItemAction,
 	MenusRegistry,
@@ -40,6 +41,17 @@ import {
 } from '../../../../workbench/services/commands/common/commandService.js';
 
 
+test('context menus merge dynamic and contributed groups before inserting separators', () => {
+	const action = (id: string) => ({ id, label: id, tooltip: '', enabled: true, run() { } });
+	const actions = joinContextMenuGroups([
+		['', [action('last')]], ['4_manage', [action('delete')]], ['2_organize', [action('pin')]],
+		['navigation', [action('open')]], ['2_organize', [action('move')]], ['3_copy', []],
+	]);
+	assert.deepEqual(actions.map(action => action.id), [
+		'open', 'ash.actions.separator', 'pin', 'move', 'ash.actions.separator', 'delete', 'ash.actions.separator', 'last',
+	]);
+});
+
 test('registerAction2 connects command execution and menu placement', async () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.registration');
@@ -54,6 +66,7 @@ test('registerAction2 connects command execution and menu placement', async () =
 					id: menuId,
 					group: 'navigation',
 					order: 10,
+					menuShortcut: 'R',
 				},
 				keybinding: {
 					primary: Keybinding.single(logicalKey('r', {
@@ -91,12 +104,14 @@ test('registerAction2 connects command execution and menu placement', async () =
 	assert.equal(groups.length, 1);
 	assert.equal(groups[0][0], 'navigation');
 	assert.equal(groups[0][1][0].label, 'Registered action');
+	assert.equal(groups[0][1][0].menuShortcut, 'R');
 	assert.equal(await groups[0][1][0].run('argument'), 'service:argument');
 
-	const paletteIds = menus.getMenuActions(MenuId.CommandPalette)
+	const paletteAction = menus.getMenuActions(MenuId.CommandPalette)
 		.flatMap(([, actions]) => actions)
-		.map((action) => action.id);
-	assert.ok(paletteIds.includes('test.actions.registered'));
+		.find(action => action.id === 'test.actions.registered');
+	assert.ok(paletteAction);
+	assert.equal(paletteAction.menuShortcut, undefined);
 });
 
 test('registerAction2 publishes all menu placements as one change', () => {

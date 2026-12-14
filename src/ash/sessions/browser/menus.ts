@@ -1,5 +1,8 @@
+import { isMacintosh } from '../../base/common/platform.js';
 import { MenuId } from '../../platform/actions/common/actions.js';
 import { RawContextKey } from '../../platform/contextkey/common/contextkey.js';
+
+export const menuDeleteKey = isMacintosh ? 'Backspace' : 'Delete';
 
 export const Menus = {
 	ActivityBar: new MenuId('SessionsActivityBar'),

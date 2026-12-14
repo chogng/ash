@@ -288,7 +288,7 @@ test.describe('Localized Bots', () => {
 			await expect(collection).toHaveAttribute('aria-selected', 'true');
 			await expect(advisor.locator('.ash-bots-tree-group')).toHaveClass(/ash-context-menu-target/);
 			await expect(action('咨询顾问')).toBeDisabled();
-			await expect(action('咨询顾问').locator('.ash-menu-leading-slot [data-ash-icon-id="comment-discussion"]')).toBeVisible();
+			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
 			await expect(action('配置顾问')).toBeVisible();
 			await expect(action('删除机器人')).toHaveCount(0);
 			await testInfo.attach('bot-item-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
@@ -307,19 +307,11 @@ test.describe('Localized Bots', () => {
 			await expect(action('删除机器人')).toHaveCount(0);
 			await page.keyboard.press('Escape');
 			await item('议题').click({ button: 'right' });
-			const iconPositions = [];
-			for (const [label, icon] of [['打开机器人', 'bot'], ['新建会话', 'new-chat'], ['开始处理议题', 'issues'], ['更换头像', 'image-simple']]) {
-				const row = action(label);
-				const slot = row.locator('.ash-menu-leading-slot');
-				const glyph = slot.locator(`[data-ash-icon-id="${icon}"]`);
-				await expect(glyph).toBeVisible();
-				await expect(slot).toHaveAttribute('aria-hidden', 'true');
-				const glyphBounds = (await glyph.boundingBox())!;
-				const labelBounds = (await row.locator('.ash-button-label').boundingBox())!;
-				expect(glyphBounds.x + glyphBounds.width).toBeLessThan(labelBounds.x);
-				iconPositions.push(glyphBounds.x);
-			}
-			expect(Math.max(...iconPositions) - Math.min(...iconPositions)).toBeLessThan(1);
+			const labels = menu.getByRole('menuitem').locator('.ash-button-label');
+			await expect(labels).toHaveText(['打开机器人', '新建会话', '开始处理议题', '更换头像']);
+			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
+			const positions = await labels.evaluateAll(labels => labels.map(label => label.getBoundingClientRect().x));
+			expect(Math.max(...positions) - Math.min(...positions)).toBeLessThan(1);
 			await testInfo.attach('issue-bot-menu-zh-CN', { body: await page.screenshot(), contentType: 'image/png' });
 			await page.keyboard.press('Escape');
 			for (const [name, command] of [['工作区机器人', '选择智能体'], ['我的机器人', '创建机器人']] as const) {
@@ -332,7 +324,9 @@ test.describe('Localized Bots', () => {
 			const personal = item('menu-helper');
 			await personal.click({ button: 'right' });
 			await expect(action('新建会话')).toBeVisible();
-			await action('编辑机器人').click();
+			await expect(menu.getByRole('menuitem').last()).toHaveAccessibleName('删除机器人');
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['E', process.platform === 'darwin' ? '⌫' : 'Delete']);
+			await page.keyboard.press('e');
 			const edit = page.getByRole('dialog', { name: '编辑机器人' });
 			await expect(edit.getByRole('textbox', { name: '机器人名称' })).toHaveValue('menu-helper');
 			await page.keyboard.press('Escape');
@@ -515,6 +509,8 @@ test.describe('Localized Bots', () => {
 			await expect(botPage().getByRole('log').locator('.ash-chat-item-agentMessage .ash-chat-participant-avatar').first()).toHaveAttribute('data-portrait', '🐼');
 			await returnToCode();
 			const project = page.getByRole('button', { name: 'Personal Bot project', exact: true });
+			const newSession = page.locator('.ash-sessions-list-project-row').filter({ has: project })
+				.getByRole('button', { name: '在此项目中新建会话', exact: true });
 			const manager = page.getByRole('dialog', { name: '机器人管理', exact: true });
 			const botRow = (name: string) => manager.getByRole('list', { name: '项目机器人', exact: true }).getByRole('listitem')
 				.filter({ has: page.getByText(name, { exact: true }) });
@@ -561,8 +557,8 @@ test.describe('Localized Bots', () => {
 				const team = await readTeam();
 				return team.members.find(member => member.agentId === team.coordinatorId)?.name;
 			}).toBe(botName);
-			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
+			await project.hover();
+			await newSession.click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			await send(chat, 'Use the personal role instructions in the project');
 			await expect(chat.getByRole('log')).toContainText('Personal helper followed its instructions.');
@@ -599,8 +595,8 @@ test.describe('Localized Bots', () => {
 			await expect(chat.getByRole('log')).toContainText('Parent received the delegated result for ' + teamBeforeEdit.coordinatorId);
 			expect((await client.request(APP_SERVER_METHODS['session/thread/read'], { sessionId: sessionId!, threadId: sessionId! })).thread.agentId).toBe(teamBeforeEdit.coordinatorId);
 
-			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
+			await project.hover();
+			await newSession.click();
 			await send(chat, 'Use the personal role instructions in a new project task');
 			await expect(chat.getByRole('log')).toContainText('Personal helper used its updated instructions.');
 			expect((await readProject()).sessionIds).toHaveLength(2);
@@ -628,8 +624,8 @@ test.describe('Localized Bots', () => {
 			}).toEqual([teamBeforeEdit.revision + 1, ashId, [ashId]]);
 			expect((await readUserRole())?.description).toBe('Updated personal engineering helper');
 			expect((await readProject()).sessionIds).toEqual(originalTasks);
-			await project.press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
+			await project.hover();
+			await newSession.click();
 			await send(chat, 'Verify project fallback');
 			await expect(chat.getByRole('log')).toContainText('Source-only answer');
 			const fallbackSession = (await readProject()).sessionIds.find(id => !originalTasks.includes(id));
@@ -755,8 +751,8 @@ test.describe('Localized Bots', () => {
 			const team = (await readTeam())!;
 			expect(team.members.some(member => member.name === '审查员')).toBe(false);
 			await manager.getByRole('button', { name: '完成', exact: true }).click();
-			await project.getByRole('button', { name: 'Project Bots fixture', exact: true }).press('Shift+F10');
-			await page.getByRole('menuitem', { name: '在此项目中新建会话', exact: true }).click();
+			await project.hover();
+			await project.getByRole('button', { name: '在此项目中新建会话', exact: true }).click();
 			const chat = page.locator('.ash-sessions-chat-slot.active:visible');
 			const composer = new Editor(chat.locator('.ash-chat-input-part'));
 			await composer.waitForEditorFocus();

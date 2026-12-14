@@ -70,7 +70,7 @@ registerAction2(class ShowConversationRecapAction extends Action2 {
 			id: 'sessions.showConversationRecap',
 			title: localize2({ bundle: 'ash.sessions', key: 'sessions.recap.command' }, 'Show Session Recap'),
 			f1: true,
-			menu: { id: Menus.SidebarCodeSessionContext, group: '4_conversation', when: SessionsMenuActiveConversationContext.isEqualTo(true) },
+			menu: { id: Menus.SidebarCodeSessionContext, group: 'navigation', order: 3, when: SessionsMenuActiveConversationContext.isEqualTo(true) },
 			precondition: canShowSessionDetails,
 		});
 	}
