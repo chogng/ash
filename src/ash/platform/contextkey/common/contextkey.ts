@@ -83,7 +83,7 @@ class Expression implements ContextKeyExpression {
 		readonly evaluate: (context: Context) => boolean,
 		readonly keys: () => ReadonlySet<string>,
 		private readonly text: string,
-		readonly requiresTruthyKeyFrom: (keys: ReadonlySet<string>) => boolean = () => false,
+		readonly requiresKeyFrom: (keys: ReadonlySet<string>, truthy: boolean, result: boolean) => boolean = () => false,
 	) { }
 
 	serialize(): string { return this.text; }
@@ -93,7 +93,12 @@ class Expression implements ContextKeyExpression {
 export const ContextKeyExpr = {
 	/** Proves that each way to satisfy the expression requires a truthy key from the given set. */
 	requiresTruthyKeyFrom(expression: ContextKeyExpression, keys: ReadonlySet<string>): boolean {
-		return expression instanceof Expression && expression.requiresTruthyKeyFrom(keys);
+		return expression instanceof Expression && expression.requiresKeyFrom(keys, true, true);
+	},
+
+	/** Proves that each way to satisfy the expression requires a falsy key from the given set. */
+	requiresFalsyKeyFrom(expression: ContextKeyExpression, keys: ReadonlySet<string>): boolean {
+		return expression instanceof Expression && expression.requiresKeyFrom(keys, false, true);
 	},
 
 	deserialize(source: string | null | undefined): ContextKeyExpression | undefined {
@@ -113,7 +118,7 @@ export const ContextKeyExpr = {
 			(context) => Boolean(context.getValue(key)),
 			() => new Set([key]),
 			key,
-			keys => keys.has(key),
+			(keys, truthy, result) => truthy === result && keys.has(key),
 		);
 	},
 
@@ -122,6 +127,7 @@ export const ContextKeyExpr = {
 			(context) => !context.getValue(key),
 			() => new Set([key]),
 			`!${key}`,
+			(keys, truthy, result) => truthy !== result && keys.has(key),
 		);
 	},
 
@@ -138,11 +144,12 @@ export const ContextKeyExpr = {
 	},
 
 	notEquals(key: string, value: ContextKeyValue): ContextKeyExpression {
+		if (typeof value === 'boolean') return this.equals(key, !value);
 		const expression = this.equals(key, value);
 		return new Expression(
 			(context) => !expression.evaluate(context),
 			() => new Set([key]),
-			typeof value === 'boolean' ? (value ? `!${key}` : key) : `${key} != ${JSON.stringify(value)}`,
+			`${key} != ${JSON.stringify(value)}`,
 		);
 	},
 
@@ -198,7 +205,6 @@ export const ContextKeyExpr = {
 			defined,
 			(context) => defined.every((expression) => expression.evaluate(context)),
 			'&&',
-			keys => defined.some(expression => ContextKeyExpr.requiresTruthyKeyFrom(expression, keys)),
 		);
 	},
 
@@ -213,7 +219,6 @@ export const ContextKeyExpr = {
 			defined,
 			(context) => defined.some((expression) => expression.evaluate(context)),
 			'||',
-			keys => defined.every(expression => ContextKeyExpr.requiresTruthyKeyFrom(expression, keys)),
 		);
 	},
 };
@@ -222,13 +227,18 @@ function combineExpressions(
 	expressions: readonly ContextKeyExpression[],
 	evaluate: (context: Context) => boolean,
 	operator: string,
-	requiresTruthyKeyFrom: (keys: ReadonlySet<string>) => boolean,
 ): ContextKeyExpression {
 	const keys = new Set<string>();
 	for (const expression of expressions) {
 		for (const key of expression.keys()) keys.add(key);
 	}
-	return new Expression(evaluate, () => keys, expressions.map(expression => `(${expression.serialize()})`).join(` ${operator} `), requiresTruthyKeyFrom);
+	const text = expressions.map(expression => `(${expression.serialize()})`).join(` ${operator} `);
+	return new Expression(evaluate, () => keys, text, (candidates, truthy, result) => {
+		const requiresKey = (expression: ContextKeyExpression) => expression instanceof Expression && expression.requiresKeyFrom(candidates, truthy, result);
+		// All operands must hold for a true conjunction or a false disjunction.
+		const allRequired = operator === '&&' ? result : !result;
+		return allRequired ? expressions.some(requiresKey) : expressions.every(requiresKey);
+	});
 }
 
 function membershipValueEquals(value: ContextKeyValue, candidate: unknown): boolean {
@@ -322,7 +332,8 @@ export class Parser {
 				return this.fail(token, localize('contextkey.expectedKey', 'Expected a context key, received "{0}".', Scanner.getLexeme(token)));
 			}
 			const operand = this.parseUnary();
-			return new Expression(context => !operand.evaluate(context), () => operand.keys(), `!(${operand.serialize()})`);
+			return new Expression(context => !operand.evaluate(context), () => operand.keys(), `!(${operand.serialize()})`,
+				(keys, truthy, result) => operand instanceof Expression && operand.requiresKeyFrom(keys, truthy, !result));
 		}
 		if (this.match(TokenType.LParen)) {
 			const expression = this.parseOr();

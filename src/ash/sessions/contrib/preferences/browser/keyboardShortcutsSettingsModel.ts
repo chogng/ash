@@ -12,11 +12,10 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
-import { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
+import type { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
@@ -25,8 +24,7 @@ import { registerSettingsSection } from '../../../../workbench/contrib/preferenc
 import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { IKeybindingEditingService } from '../../../../workbench/services/keybinding/common/keybindingEditing.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { findKeybindingRemoval } from '../../../../workbench/services/preferences/browser/keybindingsEditorModel.js';
-import { getSessionsKeyboardShortcutGroups } from './sessionsKeyboardShortcuts.js';
+import { getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
 
 export const keyboardShortcutsSettingsTitle = () => localize('sessions.shortcuts.settings', 'Keyboard Shortcuts');
 const categoryId = 'keyboard-shortcuts';
@@ -37,13 +35,6 @@ type EditOperation = 'edit' | 'add' | 'reset' | 'remove';
 
 function keyLabel(binding: ResolvedKeybinding): string {
 	return getKeybindingLabel(binding, KeybindingLabelStyle.Aria);
-}
-
-// Both windows register the same desktop snapshot shortcut. Keep its replacement and removal shared.
-function scopedDefault(item: ResolvedKeybindingItem): ResolvedKeybindingItem {
-	if (item.command === ScreenshotCommandId || (item.when && ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys))) return item;
-	const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), item.when);
-	return new ResolvedKeybindingItem(item.resolvedKeybinding, item.command, item.commandArgs, when, true, item.extensionId, item.isBuiltinExtension, undefined, item.defaultKey);
 }
 
 class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFormModel {
@@ -70,12 +61,11 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		private readonly container: HTMLElement,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
-		@IContextKeyService private readonly context: IContextKeyService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
 		// A profile reload registers several rules before publishing its final snapshot.
-		this._register(keybindings.onDidUpdateKeybindings(() => { if (this.visible) this.refresh.schedule(); }));
+		this._register(onDidChangeSessionsShortcuts(keybindings)(() => { if (this.visible) this.refresh.schedule(); }));
 	}
 
 	setVisible(visible: boolean): void {
@@ -134,9 +124,9 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 
 	private updateRows(): void {
 		const rows: ShortcutRow[] = [];
-		for (const section of getSessionsKeyboardShortcutGroups(this.keybindings, this.context, 'settings')) {
+		for (const section of getSessionsKeyboardShortcutGroups(this.keybindings, 'settings')) {
 			const group = { id: 'sessions.shortcuts.' + section.id, label: section.title };
-			for (const { id, title, bindings, rules } of section.shortcuts) {
+			for (const { id, title, keywords, bindings, rules } of section.shortcuts) {
 				const nodeId = group.id + '.' + id;
 				if (!rules) {
 					rows.push({
@@ -145,31 +135,16 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 					});
 					continue;
 				}
-				const users = new Set(rules.filter(rule => !rule.isDefault && !rule.isRemoval));
-				const removals = rules.filter(rule => rule.isRemoval);
-				for (const original of rules.filter(rule => rule.isDefault)) {
-					const scoped = scopedDefault(original);
-					const removal = findKeybindingRemoval(scoped, removals) ?? findKeybindingRemoval(original, removals);
-					let item = scoped;
-					if (removal) {
-						// A replacement is stored as two independent rules. Preserve the
-						// row and focus when either side changes or is reset.
-						const candidates = [...users].filter(rule => rule.userBinding!.entry.when === removal.userBinding!.entry.when);
-						const replacement = candidates.find(rule => rule.userBinding!.index === removal.userBinding!.index - 1) ?? candidates[0];
-						if (replacement) users.delete(replacement);
-						item = replacement ?? new ResolvedKeybindingItem(undefined, id, original.commandArgs, removal.when, false, null, false, removal.userBinding);
-					}
-					const origin = [original.defaultKey ?? keyLabel(original.resolvedKeybinding!), original.when?.serialize()].join('/');
-					rows.push(this.row(group, nodeId + '.' + encodeURIComponent(origin), title, item, item.isRemoval ? undefined : removal));
+				for (const rule of rules) {
+					rows.push(this.row(group, nodeId + '.' + rule.id, title, keywords, rule.item, rule.removal));
 				}
-				for (const user of users) rows.push(this.row(group, nodeId + '.user.' + user.userBinding!.index, title, user));
 			}
 		}
 		this.rows = rows;
 		this.changed.fire();
 	}
 
-	private row(group: ShortcutRow['group'], nodeId: string, title: string, item: ResolvedKeybindingItem, removal?: ResolvedKeybindingItem): ShortcutRow {
+	private row(group: ShortcutRow['group'], nodeId: string, title: string, keywords: readonly string[] | undefined, item: ResolvedKeybindingItem, removal?: ResolvedKeybindingItem): ShortcutRow {
 		const binding = item.resolvedKeybinding;
 		const unassigned = localize('sessions.shortcuts.unassigned', 'Unassigned');
 		const label = binding ? keyLabel(binding) : unassigned;
@@ -209,7 +184,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 			this.details && (entry?.when ?? item.when?.serialize()),
 		].filter(Boolean).join(' · ');
 		return {
-			group, nodeId, item, label: title, actions: [], description,
+			group, nodeId, item, label: title, keywords, actions: [], description,
 			shortcut: {
 				bindings: binding ? [binding] : [],
 				unassignedLabel: binding ? undefined : unassigned,

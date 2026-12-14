@@ -1175,7 +1175,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						for (const { data, element } of list.getRows()) {
 							if (!data.nodeId) continue;
 							const group = data.group;
-							const rowKeywords = group ? [...keywords, group.label] : [...keywords];
+							const rowKeywords = [...keywords, ...data.keywords ?? []];
+							if (group) rowKeywords.push(group.label);
 							if (data.shortcut?.modifiedLabel) rowKeywords.push(data.shortcut.modifiedLabel);
 							if (data.shortcut?.unassignedLabel) rowKeywords.push(data.shortcut.unassignedLabel);
 							for (const binding of data.shortcut?.bindings ?? []) {

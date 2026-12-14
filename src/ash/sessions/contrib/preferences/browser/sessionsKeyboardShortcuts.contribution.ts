@@ -4,6 +4,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -21,7 +22,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IsSessionsWindowContext } from '../../../../workbench/common/contextkeys.js';
 import { SessionsSearchDialog } from '../../../browser/ui/sessionsSearchDialog.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { filterSessionsKeyboardShortcutGroups, getSessionsKeyboardShortcutGroups, type ShortcutArea } from './sessionsKeyboardShortcuts.js';
+import { filterSessionsKeyboardShortcutGroups, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts, type ShortcutArea } from './sessionsKeyboardShortcuts.js';
 
 const title = () => localize2('sessions.shortcuts.title', 'Agent Window Keyboard Shortcuts');
 const shortcutsFocused = new RawContextKey<boolean>('sessions.keyboardShortcutsFocused', false);
@@ -51,7 +52,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 	constructor(
 		container: HTMLElement,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
-		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 	) {
 		super();
@@ -110,7 +111,8 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 				updateResults();
 			}
 		}));
-		this._register(keybindings.onDidUpdateKeybindings(() => this.refresh()));
+		const refresh = this._register(new RunOnceScheduler(() => this.refresh(), 0));
+		this._register(onDidChangeSessionsShortcuts(keybindings)(() => refresh.schedule()));
 		this.refresh();
 	}
 
@@ -118,7 +120,7 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 	focus(): void { this.dialog.input.focus(); }
 
 	private refresh(): void {
-		this.groups = getSessionsKeyboardShortcutGroups(this.keybindings, this.contextKeys);
+		this.groups = getSessionsKeyboardShortcutGroups(this.keybindings);
 		if (this.category !== 'all' && !this.groups.some(group => group.area === this.category)) {
 			this.category = 'all';
 			this.scrollable.scrollTo(0, 0);

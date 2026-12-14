@@ -93,6 +93,20 @@ test('HoverService resolves action keycaps on display and clears them for unboun
 	assert.deepEqual(keys(), []);
 });
 
+test('a toolbar hover looks up the shortcut in the supplied command context', () => {
+	const target = requiredElement<HTMLButtonElement>('#first');
+	const editor = requiredElement<HTMLElement>('#second');
+	using configuration = new InMemoryConfigurationService();
+	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using menus = new TestContextMenuService();
+	using service = new HoverService(configuration, views, menus, {
+		lookupKeybinding: (_id, element) => element === editor ? undefined : resolveKeybinding(Keybinding.single(logicalKey('b'))),
+	});
+	using hover = service.showHover({ target, content: 'Toggle', commandId: 'toggle', keybindingTarget: editor });
+	assert.equal(views.container.querySelector('[role="tooltip"]')?.textContent, 'Toggle');
+	assert.equal(views.container.querySelector('kbd'), null);
+});
+
 test('managed hovers respect the open menu boundary and share its lifetime', () => {
 	const container = requiredElement<HTMLElement>('main');
 	const outside = requiredElement<HTMLButtonElement>('#second');

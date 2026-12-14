@@ -1,29 +1,34 @@
 import { getKeybindingLabel, getKeybindingLabelParts, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { Keybinding, logicalKey, physicalKey, type KeybindingChord, type KeybindingModifiers, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
-import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
+import { Event } from '../../../../base/common/event.js';
+import { EditorExtensionsRegistry } from '../../../../editor/browser/editorExtensions.js';
 import { localize } from '../../../../nls.js';
 import { commandActionLabel } from '../../../../platform/action/common/action.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { ContextKeyExpr, type Context, type ContextKeyValue } from '../../../../platform/contextkey/common/contextkey.js';
-import type { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import type { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { GOTO_NEXT_CHANGE, GOTO_PREVIOUS_CHANGE } from '../../../../workbench/browser/parts/editor/diffEditorCommands.js';
-import { ActiveEditorContext, IsSessionsWindowContext, SessionsCodeEditorContext, WorkspaceFolderCountContext } from '../../../../workbench/common/contextkeys.js';
-import { AgentWindowModeContext, EmptyFileEditorFocusedContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
+import { IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { AgentWindowModeContext, SessionsEditorToolContext, SessionsSidebarFocusContext } from '../../../common/contextkeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { DIFF_EDITOR_ID } from '../../../../workbench/common/editor/diffEditorInput.js';
-import { BrowserViewEditorId } from '../../../../workbench/contrib/browserView/common/browserView.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
-import { CONTEXT_DEBUG_STATE } from '../../../../workbench/contrib/debug/common/debug.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID } from '../../../../workbench/contrib/files/browser/fileConstants.js';
 import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
-import { ChatInputSupportsBackgroundContext } from '../../../../workbench/contrib/sessions/common/contextkeys.js';
 import { NewSessionPickersAvailableContext } from '../../../../workbench/contrib/sessions/browser/chat/newChatPickerKeybinding.js';
+import { findKeybindingRemoval, getKeybindingCommandLabelProvider } from '../../../../workbench/services/preferences/browser/keybindingsEditorModel.js';
 import { artifactCanvasShortcutKeys, artifactCanvasVectorShortcutKeys } from '../../artifact/browser/artifactCanvasShortcutKeys.js';
+
+interface ShortcutRule {
+	readonly id: string;
+	readonly item: ResolvedKeybindingItem;
+	readonly removal?: ResolvedKeybindingItem;
+}
 
 interface Shortcut {
 	readonly id: string;
-	readonly rules?: readonly ResolvedKeybindingItem[];
+	readonly rules?: readonly ShortcutRule[];
+	readonly keywords?: readonly string[];
 	readonly title: string;
 	readonly bindings: readonly ResolvedKeybinding[];
 }
@@ -63,7 +68,7 @@ export function filterSessionsKeyboardShortcutGroups(groups: readonly ShortcutGr
 	return groups.map(group => ({
 		...group,
 		shortcuts: group.shortcuts.filter(shortcut => {
-			const name = `${group.title} ${shortcut.title}`.toLocaleLowerCase();
+			const name = [group.title, shortcut.title, shortcut.id, ...shortcut.keywords ?? []].join(' ').toLocaleLowerCase();
 			return terms.every(term => name.includes(term)) || shortcut.bindings.some(matchesKeys);
 		}),
 	})).filter(group => group.shortcuts.length > 0);
@@ -71,12 +76,6 @@ export function filterSessionsKeyboardShortcutGroups(groups: readonly ShortcutGr
 
 function chordLabels(binding: ResolvedKeybinding): readonly string[] {
 	return getKeybindingLabelParts(binding).map(part => part.ariaLabel.toLocaleLowerCase());
-}
-
-interface Scope {
-	readonly group: ShortcutGroupId;
-	readonly keys: readonly string[];
-	readonly values: Readonly<Record<string, ContextKeyValue>>;
 }
 
 const groupAreas = {
@@ -94,71 +93,71 @@ const groupAreas = {
 	artifactCanvasVector: 'apps',
 	artifactCanvasText: 'apps',
 	designPrototype: 'apps',
+	other: 'general',
 } satisfies Record<string, ShortcutArea>;
 
 type ShortcutGroupId = keyof typeof groupAreas;
 
-const windowKey = IsSessionsWindowContext.key;
-const canvasKey = 'sessionsDesignCanvasActive';
-const layersKey = 'sessionsDesignLayersFocused';
-const artifactCanvasTextKey = 'sessionsDesignTextEditing';
-const pickersKey = NewSessionPickersAvailableContext.key;
-const projectsFocusKey = 'sessionsProjectsListFocused';
-const sidebarFocusKey = SessionsSidebarFocusContext.key;
-const backgroundKey = ChatInputSupportsBackgroundContext.key;
-const agentKeys = new Set([windowKey, backgroundKey, sidebarFocusKey, projectsFocusKey, canvasKey, layersKey, artifactCanvasTextKey, SessionsCodeEditorContext.key, pickersKey]);
+const windowKeys = new Set([IsSessionsWindowContext.key]);
 
-// Resolve the bindings as if the feature owned focus, so shortcuts for hidden
-// panes and inactive editing modes are still discoverable in Settings and the shortcut list.
-const scopes: readonly Scope[] = [
-	{ group: 'conversations', keys: [backgroundKey], values: { [backgroundKey]: true, [ChatContextKeys.inChatInput.key]: true } },
-	{ group: 'newCode', keys: [AgentWindowModeContext.key], values: { [AgentWindowModeContext.key]: 'code', [ChatContextKeys.enabled.key]: true } },
-	{ group: 'newCode', keys: [pickersKey], values: { [pickersKey]: true, [ChatContextKeys.inChatInput.key]: true } },
-	{ group: 'files', keys: [SessionsCodeEditorContext.key], values: { [SessionsCodeEditorContext.key]: true, [WorkspaceFolderCountContext.key]: 1 } },
-	{ group: 'designLayers', keys: [layersKey], values: { [layersKey]: true } },
-	{ group: 'designCanvas', keys: [canvasKey], values: { [canvasKey]: true } },
-	{ group: 'artifactCanvasText', keys: [artifactCanvasTextKey], values: { [artifactCanvasTextKey]: true } },
-	{ group: 'conversations', keys: [SessionsEditorToolContext.key], values: {} },
-	{ group: 'navigation', keys: [sidebarFocusKey, projectsFocusKey], values: { [sidebarFocusKey]: true } },
-	{ group: 'navigation', keys: [windowKey], values: {} },
-];
+export function onDidChangeSessionsShortcuts(keybindings: IKeybindingService): Event<void> {
+	return Event.any(keybindings.onDidUpdateKeybindings, CommandsRegistry.onDidChangeCommands);
+}
 
-// Include shared commands from these tools only when the Sessions renderer has
-// registered a binding that resolves in a representative tool context.
-const toolScopes = [
-	{
-		group: 'tools',
-		matches: (command: string) => command === ScreenshotCommandId,
-		values: {},
-	},
-	{
-		group: 'terminal',
-		matches: (command: string) => command === 'ash.sessions.togglePanel',
-		values: { [SessionsCodeEditorContext.key]: true },
-	},
-	{
-		group: 'files',
-		matches: (command: string) => command === OPEN_SESSION_FILE_COMMAND_ID || command === NEW_UNTITLED_FILE_COMMAND_ID,
-		values: { [SessionsCodeEditorContext.key]: true, [EmptyFileEditorFocusedContext.key]: true },
-	},
-	{
-		group: 'browser',
-		matches: (command: string) => command.startsWith('workbench.action.browser.'),
-		values: { [ActiveEditorContext.key]: BrowserViewEditorId, browserCanGoBack: true, browserCanGoForward: true, browserHasUrl: true, browserHasError: false },
-	},
-	{
-		group: 'debug',
-		matches: (command: string) => command.startsWith('workbench.action.debug.') || command.startsWith('editor.debug.'),
-		values: { [ActiveEditorContext.key]: undefined, [CONTEXT_DEBUG_STATE.key]: 'running', [EditorContextKeys.editorTextFocus.key]: true },
-	},
-	{
-		group: 'diff',
-		matches: (command: string) => command === GOTO_NEXT_CHANGE || command === GOTO_PREVIOUS_CHANGE,
-		values: { [ActiveEditorContext.key]: DIFF_EDITOR_ID },
-	},
-] as const;
+// Grouping affects presentation only. Never require focus in a feature to discover its bindings.
+function shortcutGroup(command: string, rule: ResolvedKeybindingItem): ShortcutGroupId {
+	const keys = rule.when?.keys();
+	if (command === ScreenshotCommandId) return 'tools';
+	if (command === 'ash.sessions.togglePanel' || command.startsWith('workbench.action.terminal.')) return 'terminal';
+	if (command === OPEN_SESSION_FILE_COMMAND_ID || command === NEW_UNTITLED_FILE_COMMAND_ID) return 'files';
+	if (command.startsWith('workbench.action.browser.')) return 'browser';
+	if (command.startsWith('workbench.action.debug.') || command.startsWith('editor.debug.')) return 'debug';
+	if (command === GOTO_NEXT_CHANGE || command === GOTO_PREVIOUS_CHANGE) return 'diff';
+	if (keys?.has('sessionsDesignLayersFocused')) return 'designLayers';
+	if (keys?.has('sessionsDesignTextEditing')) return 'artifactCanvasText';
+	if (keys?.has('sessionsDesignCanvasActive')) return 'designCanvas';
+	if (keys?.has(NewSessionPickersAvailableContext.key)) return 'newCode';
+	if (keys?.has(ChatContextKeys.inChatInput.key) || keys?.has(SessionsEditorToolContext.key) || command.startsWith('workbench.action.chat.')) return 'conversations';
+	if (keys?.has(SessionsCodeEditorContext.key)) return 'files';
+	if (keys?.has(AgentWindowModeContext.key)) return 'newCode';
+	if (keys?.has(SessionsSidebarFocusContext.key) || keys?.has('sessionsProjectsListFocused') || keys?.has(IsSessionsWindowContext.key)) return 'navigation';
+	return 'other';
+}
 
-export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingService, context: Context, mode: 'effective' | 'settings' = 'effective'): readonly ShortcutGroup[] {
+// Keep replacements local to this window, except for the shared desktop snapshot shortcut.
+function scopedDefault(item: ResolvedKeybindingItem): ResolvedKeybindingItem {
+	if (item.command === ScreenshotCommandId || (item.when && ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys))) return item;
+	const when = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), item.when);
+	return new ResolvedKeybindingItem(item.resolvedKeybinding, item.command, item.commandArgs, when, true, item.extensionId, item.isBuiltinExtension, undefined, item.defaultKey);
+}
+
+function shortcutRules(command: string, items: readonly ResolvedKeybindingItem[]): ShortcutRule[] {
+	const users = new Set(items.filter(rule => !rule.isDefault && !rule.isRemoval));
+	const removals = items.filter(rule => rule.isRemoval);
+	const rules: ShortcutRule[] = [];
+	const defaults = new Set<string>();
+	for (const original of items.filter(rule => rule.isDefault)) {
+		// Dispatch variants of the same default share one editable rule.
+		const origin = [original.defaultKey ?? bindingId(original.resolvedKeybinding!), original.when?.serialize()].join('/');
+		if (defaults.has(origin)) continue;
+		defaults.add(origin);
+		const scoped = scopedDefault(original);
+		const removal = findKeybindingRemoval(scoped, removals) ?? findKeybindingRemoval(original, removals);
+		let item = scoped;
+		if (removal) {
+			// The editor writes a replacement immediately before its negative rule.
+			const candidates = [...users].filter(rule => rule.userBinding!.entry.when === removal.userBinding!.entry.when);
+			const replacement = candidates.find(rule => rule.userBinding!.index === removal.userBinding!.index - 1) ?? candidates[0];
+			if (replacement) users.delete(replacement);
+			item = replacement ?? new ResolvedKeybindingItem(undefined, command, original.commandArgs, removal.when, false, null, false, removal.userBinding);
+		}
+		rules.push({ id: encodeURIComponent(origin), item, removal: item.isRemoval ? undefined : removal });
+	}
+	for (const item of users) rules.push({ id: 'user.' + item.userBinding!.index, item });
+	return rules;
+}
+
+export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingService, mode: 'effective' | 'settings' = 'effective'): readonly ShortcutGroup[] {
 	const groups = new Map<ShortcutGroupId, Shortcut[]>(
 		(Object.keys(groupAreas) as ShortcutGroupId[]).map(id => [id, []]),
 	);
@@ -177,74 +176,49 @@ export function getSessionsKeyboardShortcutGroups(keybindings: IKeybindingServic
 		artifactCanvasVector: localize('sessions.shortcuts.artifactCanvasVector', 'Design Vector Editing'),
 		artifactCanvasText: localize('sessions.shortcuts.artifactCanvasText', 'Design Text Editing'),
 		designPrototype: localize('sessions.shortcuts.designPrototype', 'Design Prototype Preview'),
+		other: localize('sessions.shortcuts.other', 'Other'),
 	};
 
 	const commands = CommandsRegistry.getCommands();
-	const inactive: Readonly<Record<string, ContextKeyValue>> = {
-		[backgroundKey]: false, [pickersKey]: false, [sidebarFocusKey]: false, [projectsFocusKey]: false, [SessionsCodeEditorContext.key]: false, [canvasKey]: false, [layersKey]: false,
-		[artifactCanvasTextKey]: false, [SessionsEditorToolContext.key]: undefined,
-	};
-	const windowContexts = scopes.map(scope => ({
-		scope,
-		inside: overlay(context, { ...inactive, ...scope.values, [windowKey]: true }),
-		outside: overlay(context, { ...scope.values, ...inactive, [windowKey]: false }),
-	}));
-	const tools = toolScopes.map(scope => ({ ...scope, inside: overlay(context, { ...inactive, ...scope.values, [windowKey]: true }) }));
-	const registered = new Map<string, { command: string; title: string; group: ShortcutGroupId; inside: Context; outside?: Context; rules: ResolvedKeybindingItem[]; }>();
+	const commandLabel = getKeybindingCommandLabelProvider(commands);
+	const editorActions = new Map(Array.from(EditorExtensionsRegistry.getEditorActions(), action => [action.id, action]));
+	const registered = new Map<string, ResolvedKeybindingItem[]>();
 	for (const item of keybindings.getKeybindings()) {
-		const { when, resolvedKeybinding } = item;
 		const command = item.isRemoval ? item.command?.slice(1) : item.command;
-		const metadata = command && commands.get(command)?.metadata;
-		const name = metadata && (metadata.title ?? metadata.description);
-		if (!command || !name || !resolvedKeybinding) continue;
-		const tool = tools.find(tool => tool.matches(command));
-		let group: ShortcutGroupId;
-		let inside: Context;
-		let outside: Context | undefined;
-		if (tool) {
-			({ group, inside } = tool);
-			if (when && !when.evaluate(inside)) continue;
-		} else {
-			if (!when || !ContextKeyExpr.requiresTruthyKeyFrom(when, agentKeys)) continue;
-			const keys = when.keys();
-			const match = windowContexts.find(({ scope }) => scope.keys.some(key => keys.has(key)));
-			if (!match || !when.evaluate(match.inside)) continue;
-			group = match.scope.group;
-			({ inside, outside } = match);
-		}
-		const id = group + '/' + command;
-		let row = registered.get(id);
-		if (!row) {
-			row = { command, title: commandActionLabel(name), group, inside, outside, rules: [] };
-			registered.set(id, row);
-		}
-		row.rules.push(item);
+		if (!command || !item.resolvedKeybinding || !commands.has(command)) continue;
+		if (item.when && ContextKeyExpr.requiresFalsyKeyFrom(item.when, windowKeys)) continue;
+		let items = registered.get(command);
+		if (!items) registered.set(command, items = []);
+		items.push(item);
 	}
-	for (const { command, title, group, inside, outside, rules } of registered.values()) {
-		// Settings also needs shadowed shortcuts and disabled defaults.
-		if (mode === 'settings') {
-			groups.get(group)!.push({ id: command, title, bindings: [], rules });
-			continue;
+	for (const [id, items] of registered) {
+		const rules = shortcutRules(id, items);
+		if (!rules.length) continue;
+		const bindings = new Map<string, ResolvedKeybinding>();
+		for (const { item } of rules) {
+			if (item.resolvedKeybinding) bindings.set(bindingId(item.resolvedKeybinding), item.resolvedKeybinding);
 		}
-		const shared = new Set(outside && keybindings.lookupKeybindings(command, outside).map(bindingId));
-		// Match displayed registrations against effective bindings without listing
-		// the keyboard layout's extra dispatch variants.
-		const keys = new Set(rules.filter(item => !item.isRemoval).map(item => bindingId(item.resolvedKeybinding!)));
-		const bindings = keybindings.lookupKeybindings(command, inside).filter(binding => {
-			const id = bindingId(binding);
-			return !shared.has(id) && keys.delete(id);
-		});
-		if (bindings.length) groups.get(group)!.push({ id: command, title, bindings });
+		if (!bindings.size && mode !== 'settings') continue;
+		const metadata = commands.get(id)?.metadata;
+		const action = editorActions.get(id);
+		const title = action?.label ?? commandLabel(id);
+		const keywords = new Set<string>();
+		if (action) keywords.add(action.alias);
+		for (const label of [metadata?.title, metadata?.description]) {
+			if (!label) continue;
+			keywords.add(commandActionLabel(label));
+			if (typeof label !== 'string') keywords.add(label.original);
+		}
+		keywords.delete(title);
+		const group = shortcutGroup(id, items.find(item => item.isDefault) ?? items[0]);
+		groups.get(group)!.push({ id, title, keywords: [...keywords], bindings: [...bindings.values()], rules });
 	}
+	for (const shortcuts of groups.values()) shortcuts.sort((a, b) => a.title.localeCompare(b.title));
 
 	for (const [group, id, title, chords] of widgetShortcuts()) {
 		groups.get(group)!.push({ id, title, bindings: chords.map(chord => keybindings.resolveKeybinding(Keybinding.single(chord))) });
 	}
 	return [...groups].filter(([, shortcuts]) => shortcuts.length).map(([id, shortcuts]) => ({ id, area: groupAreas[id], title: names[id], shortcuts }));
-}
-
-function overlay(context: Context, values: Readonly<Record<string, ContextKeyValue>>): Context {
-	return { getValue: <T extends ContextKeyValue>(key: string) => Object.hasOwn(values, key) ? values[key] as T : context.getValue<T>(key) };
 }
 
 function bindingId(binding: ResolvedKeybinding): string {

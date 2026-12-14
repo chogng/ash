@@ -8,6 +8,8 @@ import { CancellationToken } from '../../../common/cancellation.js';
 export interface HoverDelegateSetupOptions {
 	readonly target: HTMLElement;
 	readonly commandId?: string;
+	/** Element whose context owns the command when the trigger lives outside it. */
+	readonly keybindingTarget?: HTMLElement;
 	readonly content: HoverContent;
 	readonly appearance?: IHoverAppearanceOptions;
 	/** Explicit delay in milliseconds or a delay policy resolved by the host. */

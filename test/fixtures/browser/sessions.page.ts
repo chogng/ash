@@ -2,6 +2,10 @@ import { IDocsService } from '../../../src/ash/sessions/contrib/docs/common/docs
 import { IAgentHostConnectionsService } from '../../../src/ash/platform/agentHost/common/agentHostConnectionsService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
+import { ContextKeyExpr } from '../../../src/ash/platform/contextkey/common/contextkey.js';
+import { KeybindingsRegistry } from '../../../src/ash/platform/keybinding/common/keybindingsRegistry.js';
+import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings.js';
+import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
@@ -308,7 +312,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
 		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');
 		const { IAgentWindowService } = await import('../../../src/ash/sessions/services/agentWindow/common/agentWindowService.js');
-		const { DisposableStore } = await import('../../../src/ash/base/common/lifecycle.js');
 		const registrations = new DisposableStore();
 		registrations.add(registerChatWorkspaceNavigation());
 		const entry = {
@@ -831,6 +834,7 @@ declare global {
 			showEmptyEditorArea?(conversationVisible?: boolean): void;
 			openTerminalTab?(title?: string): Promise<void>;
 			setTheme(id: string): Promise<void>;
+			setTestShortcut(enabled: boolean): void;
 			setWorkspaceFolderCount(count: number): void;
 			updateConfiguration(key: string, value: unknown): Promise<void>;
 			setUpdateState(value: UpdateState): void;
@@ -840,7 +844,18 @@ declare global {
 	}
 }
 
+const testShortcut = new DisposableStore();
+window.addEventListener('pagehide', () => testShortcut.dispose(), { once: true });
 window.ashSessionsIntegration = {
+	setTestShortcut(enabled) {
+		testShortcut.clear();
+		if (!enabled) return;
+		const command = 'fixture.unclassifiedShortcut';
+		testShortcut.add(CommandsRegistry.register(command, () => {}));
+		const rule = { command, when: ContextKeyExpr.has('fixtureFocus'), keybinding: Keybinding.single(logicalKey('F8', { shiftKey: true })) };
+		testShortcut.add(KeybindingsRegistry.registerKeybindingRule(rule));
+		testShortcut.add(KeybindingsRegistry.registerKeybindingRule(rule));
+	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
 	getUsageReads: () => usageReads,
 	recordModelUsage: () => {

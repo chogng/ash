@@ -68,9 +68,13 @@ const taskInputEnabled = ContextKeyExpr.and(ChatContextKeys.enabled.isEqualTo(tr
 
 export class OpenModelPickerAction extends Action2 {
 	public static readonly ID = 'workbench.action.chat.openModelPicker';
+	public static get effortLabel() { return localize2('chat.modelPicker.selectEffort', 'Select effort'); }
+
 	constructor() {
 		super({
-			id: OpenModelPickerAction.ID, title: localize2('chat.execute.modelPicker', 'Chat: Open Model Picker'), f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true), keybinding: {
+			id: OpenModelPickerAction.ID, title: localize2('chat.execute.modelPicker', 'Chat: Open Model Picker'),
+			metadata: { description: OpenModelPickerAction.effortLabel },
+			f1: true, precondition: ChatContextKeys.enabled.isEqualTo(true), keybinding: {
 				primary: Keybinding.single(physicalKey('Period', { primaryKey: true, altKey: true })), weight: KeybindingWeight.WorkbenchContrib, when: ChatContextKeys.inChatInput.isEqualTo(true),
 			}
 		});
