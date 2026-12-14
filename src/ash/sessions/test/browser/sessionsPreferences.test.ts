@@ -2,6 +2,7 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
+import '../../contrib/automations/browser/automations.contribution.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
@@ -816,6 +817,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const settingsPage = () => window.document.querySelector<HTMLElement>('.ash-sessions-settings');
 	const back = () => settingsPage()!.querySelector<HTMLButtonElement>('.ash-sessions-settings-back')!.click();
 	await preferences.open();
+	assert.deepEqual(unexpectedErrors, [], 'opening Preferences must render the settings page');
 	await preferences.open({ query: 'subscription' });
 	assert.equal(window.document.querySelector('.ash-sessions-customize'), null);
 	await preferences.open({ section: 'general' });
