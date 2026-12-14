@@ -11,7 +11,9 @@ suite('chatScreenshot browser component', () => {
 	async function openScreenshot(page: Page, chinese = false): Promise<void> {
 		await page.getByRole('button', { name: chinese ? '添加上下文' : 'Add context', exact: true }).press('Enter');
 		await page.getByRole('menuitem', { name: chinese ? '搜索附件' : 'Search attachments', exact: true }).click();
+		const calls = await page.evaluate(() => window.ashScreenshotIntegration.state().calls);
 		await page.getByRole('dialog').getByRole('option', { name: chinese ? '快照…' : 'Screenshot…', exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashScreenshotIntegration.state().calls)).toBe(calls + 1);
 		await expect(page.getByRole('dialog', { name: chinese ? '屏幕快照' : 'Screen Capture', exact: true })).toBeVisible();
 	}
 

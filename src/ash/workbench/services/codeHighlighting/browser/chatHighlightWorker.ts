@@ -44,6 +44,7 @@ class GrammarHighlighter {
 	async tokenize(load: LanguageInput, language: string, text: string, signal: AbortSignal): Promise<HighlightToken[]> {
 		const highlighter = await (this.highlighter ??= createHighlighterCore({ themes: [theme], langs: [], engine: this.createEngine() }));
 		let grammar = this.loading.get(load);
+		let coldStart = !grammar;
 		if (!grammar) {
 			grammar = highlighter.loadLanguage(load);
 			this.loading.set(load, grammar);
@@ -58,7 +59,14 @@ class GrammarHighlighter {
 		const output: HighlightToken[] = [];
 		for (const [row, line] of text.split(/\r?\n/u).entries()) {
 			if (!line.length || line.length >= 2048) continue;
-			const result = languageGrammar.tokenizeLine(line, state, 50);
+			let result = languageGrammar.tokenizeLine(line, state, 50);
+			// Lazy regex compilation can consume the first line's time budget. Retry
+			// that line once from its original state before publishing any tokens.
+			if (coldStart && result.stoppedEarly) {
+				signal.throwIfAborted();
+				result = languageGrammar.tokenizeLine(line, state, 50);
+			}
+			coldStart = false;
 			state = result.ruleStack;
 			for (const token of result.tokens) {
 				const end = Math.min(token.endIndex, line.length);

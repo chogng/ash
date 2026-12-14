@@ -44,6 +44,20 @@ async function prepareFont(sourceDirectory: string, codepoints: Record<string, s
 	await writeFile(join(sourceDirectory, 'font/manifest.json'), JSON.stringify({ codepoints, color, sources }));
 }
 
+for (const directory of [
+	'workbench/contrib/screenshotTool/browser/media',
+	'sessions/contrib/artifact/browser/media/creation',
+]) {
+	test(`component icon sources resolve relative to ${directory}/icons.json`, async () => {
+		const root = join(import.meta.dirname, '../../../src/ash', directory);
+		const { glyphs } = JSON.parse(await readFile(join(root, 'icons.json'), 'utf8'));
+		assert.ok(glyphs.length > 0);
+		for (const { id, source } of glyphs) {
+			assert.match(await readFile(join(root, source), 'utf8'), /<svg\b/, `${id}: expected SVG artwork at ${source}`);
+		}
+	});
+}
+
 test('the resource catalog tracks SVG changes and canonicalizes artwork without a font build', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
