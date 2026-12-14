@@ -802,6 +802,7 @@ suite('automations browser component', () => {
 			const menu = page.getByRole('menu');
 			await expect(menu.getByRole('menuitem')).toHaveText(zh ? ['用 Ash 创建', '手动设置'] : ['Create with Ash', 'Set up manually']);
 			await expect(menu).toHaveCSS('padding', '6px');
+			await expect(page.locator('.ash-context-view').filter({ has: menu })).toHaveCSS('padding', '0px');
 			for (const [index, icon] of ['chat', 'edit'].entries()) {
 				const item = menu.getByRole('menuitem').nth(index);
 				await expect(item).toHaveCSS('height', '28px');
@@ -866,6 +867,7 @@ suite('automations browser component', () => {
 			await create.click();
 			await menu.getByRole('menuitem', { name: zh ? '手动设置' : 'Set up manually' }).click();
 			await dialog.getByRole('combobox', { name: zh ? '计划' : 'Schedule', exact: true }).click();
+			await expect(page.locator('.ash-context-view:has(> .ash-select-box-list)')).toHaveCSS('padding', '0px');
 			await page.locator('.ash-select-box-list').getByText(zh ? '每周指定日期' : 'Days of the week').click();
 			const cancel = dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true });
 			await cancel.scrollIntoViewIfNeeded();
@@ -1236,9 +1238,17 @@ suite('automations browser component', () => {
 			const check = node.querySelector('[data-ash-icon-id="check"]')!;
 			const checkStyle = getComputedStyle(check);
 			return [style.height, style.paddingInline, style.borderRadius, checkStyle.width, checkStyle.color,
-				node.getBoundingClientRect().right - check.getBoundingClientRect().right];
+			node.getBoundingClientRect().right - check.getBoundingClientRect().right];
 		});
-		const selectRow = await rowMetrics(list.getByRole('option', { selected: true }));
+		const selected = list.getByRole('option', { selected: true });
+		const selectRow = await rowMetrics(selected);
+		await page.screenshot({ path: browserTests.info.outputPath('scheduled-project-picker.png') });
+		const popup = page.locator('.ash-context-view').filter({ has: list });
+		await expect(list).toHaveCSS('padding', '6px');
+		const bounds = (await popup.boundingBox())!;
+		const trigger = (await project.boundingBox())!;
+		expect(bounds.y - trigger.y - trigger.height).toBeCloseTo(2, 0);
+		expect((await selected.boundingBox())!.y - bounds.y).toBe(7);
 		await list.getByText('Briefings', { exact: true }).click();
 		await model.press('Enter');
 		const search = page.getByRole('searchbox', { name: 'Search models' });

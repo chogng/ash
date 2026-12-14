@@ -16,8 +16,10 @@
 	z-index: -1;
 }
 
-.ash-context-view-plain:popover-open {
-	/* The inner surface owns its chrome, even when the shell uses the top layer. */
+/* Neutralize UA popover styles without overriding the presentation's own chrome. */
+:where(.ash-context-view[popover]) {
+	width: auto;
+	height: auto;
 	color: inherit;
 	background: transparent;
 	border: 0;

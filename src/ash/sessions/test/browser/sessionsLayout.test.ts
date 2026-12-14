@@ -2058,6 +2058,9 @@ suite('sessions browser component', () => {
 			await page.mouse.move(0, 0);
 			await expect(location).toHaveAttribute('aria-expanded', 'true');
 			await expect(location).toHaveCSS('background-color', hover);
+			const list = page.locator('.ash-select-box-list');
+			await expect(list).toHaveCSS('padding', '6px');
+			await expect(page.locator('.ash-context-view').filter({ has: list })).toHaveCSS('padding', '0px');
 			expect(await value.boundingBox()).toEqual(bounds);
 			await page.keyboard.press('Escape');
 			await expect(location).toBeFocused();

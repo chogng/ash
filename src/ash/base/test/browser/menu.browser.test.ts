@@ -52,6 +52,12 @@ suite('Menu browser behavior', () => {
 			const submenu = page.getByRole('menu', { name: 'First', exact: true });
 			await expect(submenu.getByRole('menuitemradio', { name: 'Choice', exact: true })).toBeFocused();
 			await expect(submenu).toHaveCSS('min-width', minimumWidth);
+			const hosts = page.locator('.ash-context-view-menu:popover-open');
+			await expect(hosts).toHaveCount(2);
+			for (const host of await hosts.all()) {
+				await expect(host).toHaveCSS('padding', '0px');
+				await expect(host).toHaveCSS('border-top-style', 'solid');
+			}
 			if (width === 'content') {
 				expect((await menu.boundingBox())!.width).toBeLessThan(180);
 				expect((await submenu.boundingBox())!.width).toBeLessThan(180);
