@@ -1121,6 +1121,7 @@ suite('Customize page', () => {
 			}, result);
 			const grid = page.locator('.ash-customize-grid');
 			const row = grid.getByRole('button', { name: 'GitHub', exact: true });
+			const skill = grid.getByRole('button', { name: 'Standalone', exact: true });
 			const name = row.locator('.ash-customize-row-name');
 			const slot = row.locator('.ash-customize-resource-icon');
 			const root = page.locator('.ash-customize');
@@ -1131,7 +1132,8 @@ suite('Customize page', () => {
 				await expect(name).toBeVisible();
 				await expect(slot).toHaveCSS('visibility', 'hidden');
 				await expect(slot).toHaveCSS('width', '32px');
-				await expect(grid.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill"]')).toBeVisible();
+				await expect(skill.locator('.ash-customize-resource-icon')).toHaveCSS('visibility', 'hidden');
+				await expect(grid.getByRole('button', { name: 'Linear', exact: true }).locator('[data-ash-icon-id="linear"]')).toBeVisible();
 				bounds = await name.boundingBox();
 				await row.click();
 				await expect(root.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
@@ -1148,14 +1150,16 @@ suite('Customize page', () => {
 				await gate.dispose();
 			}
 			if (result === 'navigate') {
-				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(1);
+				await expect(grid.locator('img.ash-customize-resource-icon')).toHaveCount(2);
 				await expect(detail.locator('[data-ash-icon-id="linear"]')).toBeVisible();
 				await expect(detail.locator('img')).toBeHidden();
 			} else {
 				await expect(detail.locator(result === 'success' ? 'img' : '.ash-icon')).toBeVisible();
 			}
 			await root.getByRole('button', { name: /^Back to / }).click();
-			await expect(row.locator(result === 'success' || result === 'navigate' ? 'img.ash-customize-resource-icon' : '.ash-customize-resource-icon[data-ash-icon-id]')).toBeVisible();
+			const loaded = result === 'success' || result === 'navigate';
+			await expect(row.locator(loaded ? 'img.ash-customize-resource-icon' : '.ash-customize-resource-icon[data-ash-icon-id]')).toBeVisible();
+			await expect(skill.locator(loaded ? 'img.ash-customize-resource-icon' : '[data-ash-icon-id="skill"]')).toBeVisible();
 			expect(await name.boundingBox()).toEqual(bounds);
 		});
 	}
