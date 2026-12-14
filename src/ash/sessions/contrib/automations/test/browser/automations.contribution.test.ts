@@ -1201,6 +1201,35 @@ suite('automations browser component', () => {
 		}))).toEqual({ title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
 	});
 
+	test('Schedule icons open the corresponding native time and date pickers', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const dialog = page.getByRole('dialog');
+		const checkPicker = async (input: typeof dialog, iconId: string) => {
+			const icon = input.locator('+ .ash-icon');
+			await expect(icon).toHaveAttribute('data-ash-icon-id', iconId);
+			await expect(icon).toHaveAttribute('aria-hidden', 'true');
+			const field = (await input.boundingBox())!;
+			const glyph = (await icon.boundingBox())!;
+			expect(glyph).toEqual({ x: field.x + field.width - 24, y: field.y + (field.height - 16) / 2, width: 16, height: 16 });
+			await page.mouse.click(glyph.x + glyph.width / 2, glyph.y + glyph.height / 2);
+			const isOpen = () => input.evaluate(element => element.matches(':open'));
+			await expect.poll(isOpen).toBe(true);
+			await page.keyboard.press('Escape');
+			await expect.poll(isOpen).toBe(false);
+			await expect(input).toBeFocused();
+		};
+		await checkPicker(dialog.getByLabel('Time', { exact: true }), 'clockface');
+		for (const date of await dialog.locator('input[type="date"]').all()) {
+			await checkPicker(date, 'calendar');
+		}
+		await dialog.getByRole('combobox', { name: 'Schedule' }).click();
+		await page.locator('.ash-select-box-list').getByText('Once', { exact: true }).click();
+		await checkPicker(dialog.getByLabel('Date and time'), 'calendar');
+	});
+
 	test('Scheduled Chat places project and model below the prompt and keeps the schedule on one line', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');

@@ -124,6 +124,48 @@
 	}
 }
 
+.ash-automation-date-time {
+	display: grid;
+
+	& > input,
+	& > .ash-icon {
+		grid-area: 1 / 1;
+	}
+
+	& > .ash-icon {
+		place-self: center end;
+		margin-inline-end: var(--ash-spacing-size80);
+		font-size: var(--ash-lxiconFontSize);
+		color: var(--ash-input-foreground);
+	}
+}
+
+/* Keep the native picker target under the decorative glyph. */
+@supports selector(input::-webkit-calendar-picker-indicator) {
+	.ash-automation-form
+		.ash-automation-date-time
+		> input.ash-sessions-text-field {
+		padding-inline-end: calc(
+			var(--ash-spacing-size40) - var(--ash-strokeThickness)
+		);
+
+		&::-webkit-calendar-picker-indicator {
+			width: var(--ash-spacing-size240);
+			height: var(--ash-spacing-size240);
+			margin: 0;
+			padding: 0;
+			background: none;
+			cursor: pointer;
+		}
+	}
+}
+
+@supports not selector(input::-webkit-calendar-picker-indicator) {
+	.ash-automation-date-time > .ash-icon {
+		display: none;
+	}
+}
+
 .ash-automation-days {
 	display: flex;
 	justify-content: space-between;

@@ -2,7 +2,9 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
@@ -285,8 +287,8 @@ export class AutomationDialog extends Disposable {
 	private updateSections(): void {
 		const type = this.schedule.value;
 		this.minutes.hidden = this.minutes.disabled = type !== 'interval';
-		this.once.hidden = this.once.disabled = type !== 'once';
-		this.time.hidden = this.time.disabled = type === 'once' || type === 'interval';
+		this.once.parentElement!.hidden = this.once.disabled = type !== 'once';
+		this.time.parentElement!.hidden = this.time.disabled = type === 'once' || type === 'interval';
 		this.days.hidden = type !== 'weekly';
 	}
 
@@ -297,6 +299,10 @@ export class AutomationDialog extends Disposable {
 		if (type === 'text') {
 			const field = h(parent.ownerDocument, 'label');
 			field.append(label, input);
+			parent.append(field);
+		} else if (type === 'date' || type === 'time' || type === 'datetime-local') {
+			const field = h(parent.ownerDocument, 'span', { className: 'ash-automation-date-time' }, input);
+			appendIcon(type === 'time' ? Lxicon.clockface : Lxicon.calendar, field);
 			parent.append(field);
 		} else {
 			parent.append(input);
