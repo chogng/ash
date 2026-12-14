@@ -10,7 +10,7 @@
   },
   "patch": {
     "file": "ash-runtime.patch",
-    "sha256": "2c6c1502ee0d8e04de9e85b3ec79b8f3e8d09355e04da79248f89c7c8fdf505f"
+    "sha256": "612f786d88874120b0186bac8840e1d5235fe5f024ea7d531dab68af65b1cebe"
   },
   "targets": [
     "aarch64-apple-darwin",

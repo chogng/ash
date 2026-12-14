@@ -217,12 +217,13 @@ index 0000000..b624b96
 +}
 diff --git a/tgrep-cli/src/ash_files.rs b/tgrep-cli/src/ash_files.rs
 new file mode 100644
-index 0000000..f7b1895
+index 0000000..d800bb6
 --- /dev/null
 +++ b/tgrep-cli/src/ash_files.rs
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,530 @@
 +//! Metadata-only file membership owned by each serving root.
 +
++use crate::ash_ranking::Ranking;
 +use crate::ash_request::Cancellation;
 +use anyhow::Result;
 +use anyhow::ensure;
@@ -232,6 +233,7 @@ index 0000000..f7b1895
 +use std::collections::BTreeSet;
 +use std::path::Path;
 +use std::path::PathBuf;
++use std::sync::Arc;
 +use std::sync::Mutex;
 +use std::sync::RwLock;
 +use std::time::Duration;
@@ -255,7 +257,7 @@ index 0000000..f7b1895
 +    page_size: usize,
 +    cursor: Option<Cursor>,
 +}
-+#[derive(Deserialize)]
++#[derive(Deserialize, PartialEq, Eq)]
 +#[serde(deny_unknown_fields)]
 +struct FuzzyParams {
 +    query: String,
@@ -279,6 +281,7 @@ index 0000000..f7b1895
 +    observed: u64,
 +    epoch: u64,
 +    paths: BTreeSet<String>,
++    last_ranking: Mutex<Option<(FuzzyParams, Arc<Ranking>)>>,
 +    ignore: Option<IgnoreMatcher>,
 +    ignore_sources: BTreeSet<PathBuf>,
 +    checked: Instant,
@@ -317,6 +320,7 @@ index 0000000..f7b1895
 +                observed: 0,
 +                epoch: 0,
 +                paths: BTreeSet::new(),
++                last_ranking: Mutex::new(None),
 +                ignore: None,
 +                ignore_sources: BTreeSet::new(),
 +                checked: Instant::now(),
@@ -605,6 +609,7 @@ index 0000000..f7b1895
 +        }
 +        if membership_changed {
 +            snapshot.epoch = revision;
++            *snapshot.last_ranking.get_mut().expect("filename ranking") = None;
 +        }
 +        snapshot.observed = revision;
 +        // Point repairs must not postpone the safety walk indefinitely.
@@ -691,21 +696,7 @@ index 0000000..f7b1895
 +        cancellation.check()?;
 +        self.current(polling_interval, cancellation)?;
 +        let snapshot = self.snapshot.read().expect("filename snapshot");
-+        let deadline = Instant::now() + Duration::from_secs(30);
-+        let mut checked = 0usize;
-+        let ranked = crate::ash_ranking::rank(
-+            snapshot.paths.iter().map(Ok),
-+            &params.query,
-+            params.max_results,
-+            || {
-+                if checked % 128 == 0 {
-+                    cancellation.check()?;
-+                }
-+                checked += 1;
-+                ensure!(Instant::now() < deadline, "file search exceeded 30 seconds");
-+                Ok::<(), anyhow::Error>(())
-+            },
-+        )?;
++        let ranked = snapshot.rank(params, cancellation)?;
 +        cancellation.check()?;
 +        // Invalidations can proceed while scoring. Never acknowledge a stale result.
 +        let observed = snapshot.observed;
@@ -718,6 +709,46 @@ index 0000000..f7b1895
 +            WorktreeError::ChangedDuringReconcile
 +        );
 +        Ok(result)
++    }
++}
++
++impl Snapshot {
++    fn rank(&self, params: FuzzyParams, cancellation: &Cancellation<'_>) -> Result<Arc<Ranking>> {
++        // The snapshot read guard pins membership. Never hold the cache
++        // mutex during scoring or skip the caller's final revision check.
++        if let Some((key, ranked)) = &*self.last_ranking.lock().expect("filename ranking")
++            && *key == params
++        {
++            return Ok(Arc::clone(ranked));
++        }
++        let deadline = Instant::now() + Duration::from_secs(30);
++        let mut checked = 0usize;
++        let ranked = crate::ash_ranking::rank(
++            self.paths.iter().map(Ok),
++            &params.query,
++            params.max_results,
++            || {
++                if checked % 128 == 0 {
++                    cancellation.check()?;
++                }
++                checked += 1;
++                ensure!(Instant::now() < deadline, "file search exceeded 30 seconds");
++                Ok::<(), anyhow::Error>(())
++            },
++        )?;
++        let ranked = Arc::new(ranked);
++        let retained = ranked.matches.capacity() * size_of::<crate::ash_ranking::PathMatch>()
++            + ranked
++                .matches
++                .iter()
++                .map(|m| m.path.capacity() + m.indices.capacity() * size_of::<u32>())
++                .sum::<usize>()
++            + params.query.capacity();
++        if retained <= 64 * 1024 {
++            *self.last_ranking.lock().expect("filename ranking") =
++                Some((params, Arc::clone(&ranked)));
++        }
++        Ok(ranked)
 +    }
 +}
 diff --git a/tgrep-cli/src/ash_request.rs b/tgrep-cli/src/ash_request.rs
@@ -3337,10 +3368,28 @@ index da53cdd..367f110 100644
          result[key] = value.clone();
      }
 diff --git a/tgrep-core/src/generations/git.rs b/tgrep-core/src/generations/git.rs
-index d449259..f454342 100644
+index d449259..6cd65a1 100644
 --- a/tgrep-core/src/generations/git.rs
 +++ b/tgrep-core/src/generations/git.rs
-@@ -83,12 +83,46 @@ pub(super) fn worktree_root(root: &Path) -> Result<PathBuf> {
+@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
+ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+ use super::{GenerationError, Repository, Result, TrackedEntry};
++use crate::managed::process::spawn_piped;
+ use crate::managed::process::{Control, PipedProcess};
+
+ pub(crate) fn command() -> Command {
+@@ -29,7 +30,8 @@ pub(crate) fn command() -> Command {
+ }
+
+ fn output(command: &mut Command, operation: &'static str) -> Result<Vec<u8>> {
+-    let output = command.output()?;
++    let output =
++        spawn_piped(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?.wait_with_output()?;
+     if !output.status.success() {
+         return Err(GenerationError::Git {
+             operation,
+@@ -83,12 +85,46 @@ pub(super) fn worktree_root(root: &Path) -> Result<PathBuf> {
      discover_directory(root, "--show-toplevel", None)
  }
 
@@ -3388,7 +3437,7 @@ index d449259..f454342 100644
          command()
              .current_dir(root)
              .args(["rev-parse", "--path-format=absolute", option]),
-@@ -96,6 +130,10 @@ pub(super) fn discover_directory(
+@@ -96,6 +132,10 @@ pub(super) fn discover_directory(
          control,
          128 * 1024,
      )?;
@@ -3399,7 +3448,7 @@ index d449259..f454342 100644
      if bytes.pop() != Some(b'\n') {
          return Err(GenerationError::Unsupported("unterminated Git path".into()));
      }
-@@ -160,7 +198,11 @@ pub(super) fn object_format_controlled(
+@@ -160,7 +200,11 @@ pub(super) fn object_format_controlled(
          control,
          128,
      )?;
@@ -3412,6 +3461,26 @@ index d449259..f454342 100644
          b"sha1\n" => Ok(40),
          b"sha256\n" => Ok(64),
          _ => Err(GenerationError::Unsupported(
+@@ -383,12 +427,13 @@ pub(crate) struct LegacyBlobs {
+ impl LegacyBlobs {
+     pub(super) fn new(repository: &Repository) -> Result<Self> {
+         let stderr = tempfile::NamedTempFile::new()?;
+-        let mut child = repository_command(repository)
+-            .args(["cat-file", "--batch"])
+-            .stdin(Stdio::piped())
+-            .stdout(Stdio::piped())
+-            .stderr(Stdio::from(stderr.reopen()?))
+-            .spawn()?;
++        let mut child = spawn_piped(
++            repository_command(repository)
++                .args(["cat-file", "--batch"])
++                .stdin(Stdio::piped())
++                .stdout(Stdio::piped())
++                .stderr(Stdio::from(stderr.reopen()?)),
++        )?;
+         let input = child.stdin.take();
+         let output = BufReader::new(child.stdout.take().expect("piped stdout"));
+         Ok(Self {
 diff --git a/tgrep-core/src/generations/mod.rs b/tgrep-core/src/generations/mod.rs
 index c3e917a..b468189 100644
 --- a/tgrep-core/src/generations/mod.rs
@@ -3458,6 +3527,106 @@ index c3e917a..b468189 100644
      /// Open only this exact published key. Missing, partial or invalid generations
      /// error; they are never repaired/replaced while another reader could map them.
      pub fn open(&self, key: &GenerationKey) -> Result<Arc<Generation>> {
+diff --git a/tgrep-core/src/managed/catalog.rs b/tgrep-core/src/managed/catalog.rs
+index 2004420..936f776 100644
+--- a/tgrep-core/src/managed/catalog.rs
++++ b/tgrep-core/src/managed/catalog.rs
+@@ -234,6 +234,7 @@ pub struct Namespace {
+     header: NamespaceHeader,
+     instance: Id,
+     database: Mutex<Connection>,
++    view_reader: Mutex<Option<Connection>>,
+     pub(super) cursors: Mutex<HashMap<Id, CursorLifetime>>,
+     pub(super) inventories: super::inventory::Inventories,
+     pub(super) observations: Mutex<super::diagnostics::Observations>,
+@@ -465,6 +466,7 @@ impl Namespace {
+             header,
+             instance: Id::new()?,
+             database: Mutex::new(connection),
++            view_reader: Mutex::new(None),
+             cursors: Mutex::new(HashMap::new()),
+             inventories: Mutex::new(HashMap::new()),
+             observations: Mutex::new(super::diagnostics::Observations::default()),
+@@ -548,6 +550,7 @@ impl Namespace {
+             header,
+             instance: Id::new()?,
+             database: Mutex::new(connection),
++            view_reader: Mutex::new(None),
+             cursors: Mutex::new(HashMap::new()),
+             inventories: Mutex::new(HashMap::new()),
+             observations: Mutex::new(super::diagnostics::Observations::default()),
+@@ -590,6 +593,27 @@ impl Namespace {
+         Ok(result)
+     }
+
++    // View queries need a consistent committed snapshot, not the writer's
++    // work-revision lock. Keep one read-only WAL connection per namespace.
++    // Release each snapshot before filesystem work, ranking or slot locking.
++    pub(super) fn read_view<T>(&self, action: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
++        let _timing = self.catalog_metrics.start();
++        let mut reader = self
++            .view_reader
++            .lock()
++            .map_err(|_| Error::corrupt("view reader lock poisoned"))?;
++        self.verify_identity()?;
++        let connection = match reader.as_mut() {
++            Some(connection) => connection,
++            None => reader.insert(connect(&self.directory, true)?),
++        };
++        let snapshot = connection.transaction()?;
++        let result = action(&snapshot)?;
++        snapshot.commit()?;
++        self.directory.verify()?;
++        Ok(result)
++    }
++
+     pub(crate) fn transaction<T>(
+         &self,
+         action: impl FnOnce(&Transaction<'_>) -> Result<T>,
+@@ -1772,6 +1796,30 @@ mod tests {
+         (temp, namespace)
+     }
+
++    #[test]
++    fn view_reader_observes_only_committed_catalog_revisions() {
++        let (_temp, namespace) = namespace();
++        let revision = || {
++            namespace
++                .read_view(|connection| {
++                    assert!(connection.is_readonly("main")?);
++                    Ok(connection
++                        .query_row("SELECT revision FROM state", [], |row| unsigned(row, 0))?)
++                })
++                .unwrap()
++        };
++        let before = revision();
++        let after = namespace
++            .transaction(|tx| {
++                let next = next_revision(tx)?;
++                assert_eq!(revision(), before);
++                Ok(next)
++            })
++            .unwrap();
++        assert!(after > before);
++        assert_eq!(revision(), after);
++    }
++
+     #[test]
+     fn unreserved_verifier_admission_does_not_hold_the_catalog_before_memory() {
+         use crate::managed::faults::{Action, Point, Specification, Stage};
+diff --git a/tgrep-core/src/managed/catalog_io.rs b/tgrep-core/src/managed/catalog_io.rs
+index 9e530f5..a53daec 100644
+--- a/tgrep-core/src/managed/catalog_io.rs
++++ b/tgrep-core/src/managed/catalog_io.rs
+@@ -75,7 +75,7 @@ fn file_bytes(directory: &Directory, name: &str) -> Result<u64> {
+     }
+ }
+
+-fn policy(connection: &Connection) -> Result<VersionedPolicy> {
++pub(super) fn policy(connection: &Connection) -> Result<VersionedPolicy> {
+     let (version, encoded): (u64, String) = connection.query_row(
+         "SELECT policy_version,policy FROM state WHERE singleton=1",
+         [],
 diff --git a/tgrep-core/src/managed/housekeeping.rs b/tgrep-core/src/managed/housekeeping.rs
 index 789b248..2a462a8 100644
 --- a/tgrep-core/src/managed/housekeeping.rs
@@ -3602,6 +3771,39 @@ index ab7cf0b..254f67c 100644
                  {
                      progress.mutation_committed |= error.committed_state == CommitState::Committed;
                      if error.committed_state != CommitState::NotCommitted {
+diff --git a/tgrep-core/src/managed/process.rs b/tgrep-core/src/managed/process.rs
+index e022451..d5c9a15 100644
+--- a/tgrep-core/src/managed/process.rs
++++ b/tgrep-core/src/managed/process.rs
+@@ -271,6 +271,19 @@ impl Drop for PipedProcess {
+     }
+ }
+
++// macOS creates pipes and marks them close-on-exec in separate steps.
++// A concurrent cat-file can inherit a sibling's write end, preventing
++// EOF while the parent drains that sibling. Only serialize spawn itself.
++pub(crate) fn spawn_piped(command: &mut Command) -> std::io::Result<Child> {
++    #[cfg(target_os = "macos")]
++    static SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
++    #[cfg(target_os = "macos")]
++    let _guard = SPAWN
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner);
++    command.spawn()
++}
++
+ struct OwnedChild {
+     child: Option<Child>,
+     #[cfg(windows)]
+@@ -284,7 +297,7 @@ impl OwnedChild {
+             use std::os::unix::process::CommandExt;
+             command.process_group(0);
+             Ok(Self {
+-                child: Some(command.spawn()?),
++                child: Some(spawn_piped(command)?),
+             })
+         }
+         #[cfg(windows)]
 diff --git a/tgrep-core/src/managed/storage.rs b/tgrep-core/src/managed/storage.rs
 index c055592..db6563f 100644
 --- a/tgrep-core/src/managed/storage.rs
@@ -3676,10 +3878,27 @@ index c055592..db6563f 100644
                  identity,
                  logical_bytes: metadata
 diff --git a/tgrep-core/src/managed/views.rs b/tgrep-core/src/managed/views.rs
-index c40f8a5..8730aad 100644
+index c40f8a5..5ebd508 100644
 --- a/tgrep-core/src/managed/views.rs
 +++ b/tgrep-core/src/managed/views.rs
-@@ -937,7 +937,7 @@ impl ViewManager {
+@@ -490,13 +490,14 @@ impl ViewManager {
+     }
+
+     pub fn recover(&self, id: &Id) -> Result<ViewRecord> {
+-        self.namespace.read(|connection| view_row(connection, id))
++        self.namespace
++            .read_view(|connection| view_row(connection, id))
+     }
+
+     pub fn lookup(&self, root: &Path) -> Result<Option<ViewRecord>> {
+         let native = NativePath::from_path(&std::fs::canonicalize(root)?)?;
+         let key = root_key(&native)?;
+-        self.namespace.read(|connection| {
++        self.namespace.read_view(|connection| {
+             let id: Option<String> = connection
+                 .query_row(
+                     "SELECT record FROM records WHERE kind='view-root' AND id=?1",
+@@ -937,7 +938,7 @@ impl ViewManager {
                      return Err(Error::stale_version(record.version));
                  }
              }
@@ -3688,7 +3907,24 @@ index c40f8a5..8730aad 100644
                  return Err(Error::incompatible(
                      "joining profile differs from current pin",
                  ));
-@@ -2143,6 +2143,44 @@ impl ViewSlot {
+@@ -1898,10 +1899,12 @@ impl ViewManager {
+     }
+
+     pub fn status(&self, id: &Id) -> Result<ViewStatus> {
+-        let authoritative = self.recover(id)?;
+-        let leases = self
+-            .namespace
+-            .read(|connection| lease_count(connection, Some(id)))?;
++        let (authoritative, leases) = self.namespace.read_view(|connection| {
++            Ok((
++                view_row(connection, id)?,
++                lease_count(connection, Some(id))?,
++            ))
++        })?;
+         let Some(slot) = self.optional_slot(id)? else {
+             return Ok(ViewStatus {
+                 input_epoch: authoritative.input_epoch,
+@@ -2143,6 +2146,47 @@ impl ViewSlot {
      pub fn root(&self) -> &Path {
          &self.root
      }
@@ -3702,10 +3938,13 @@ index c40f8a5..8730aad 100644
 +        if state.closing || state.draining {
 +            return Err(Error::busy("view-closing"));
 +        }
-+        if state.queries >= self.namespace.policy()?.policy.work.queue_items {
-+            return Err(Error::pressure("view-query-limit"));
-+        }
-+        let record = self.namespace.authoritative_view(&self.id)?;
++        let record = self.namespace.read_view(|connection| {
++            let policy = super::catalog_io::policy(connection)?;
++            if state.queries >= policy.policy.work.queue_items {
++                return Err(Error::pressure("view-query-limit"));
++            }
++            view_row(connection, &self.id)
++        })?;
 +        if !record.active {
 +            return Err(Error::busy("view-closing"));
 +        }
@@ -3733,7 +3972,7 @@ index c40f8a5..8730aad 100644
      pub fn input_epoch(&self) -> u64 {
          self.epoch.load(Ordering::Acquire)
      }
-@@ -2414,6 +2452,35 @@ impl Drop for ViewWork<'_> {
+@@ -2414,6 +2458,35 @@ impl Drop for ViewWork<'_> {
      }
  }
 
@@ -3831,7 +4070,7 @@ index 290a62c..9e1209e 100644
      Ok(*hasher.finalize().as_bytes())
  }
 diff --git a/tgrep-core/src/rooted.rs b/tgrep-core/src/rooted.rs
-index 4f1cef0..c98ea41 100644
+index 4f1cef0..1689852 100644
 --- a/tgrep-core/src/rooted.rs
 +++ b/tgrep-core/src/rooted.rs
 @@ -68,7 +68,20 @@ impl RootedDir {
@@ -3905,8 +4144,50 @@ index 4f1cef0..c98ea41 100644
      pub(crate) fn memory_bytes(&self) -> u64 {
          self.path.as_os_str().as_encoded_bytes().len() as u64 * 2
              + self.identities.len() as u64 * 64
+@@ -360,7 +404,7 @@ impl<R: Borrow<RootedDir>> RootedBatch<R> {
+         self.open_observed(relative).map(|opened| opened.file)
+     }
+
+-    pub(crate) fn open_observed(&self, relative: &Path) -> io::Result<OpenedFile> {
++    fn sibling_name<'a>(&self, relative: &'a Path) -> io::Result<&'a std::ffi::OsStr> {
+         if relative.parent() != Some(self.observation.path.as_path()) {
+             return Err(Error::new(
+                 ErrorKind::InvalidInput,
+@@ -370,7 +414,32 @@ impl<R: Borrow<RootedDir>> RootedBatch<R> {
+         let name = relative
+             .file_name()
+             .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "missing batch file name"))?;
++        #[cfg(windows)]
+         components(Path::new(name))?;
++        Ok(name)
++    }
++
++    // The original handle stays open across this lookup. A name with the
++    // same device and inode still denotes that file, whose version is
++    // checked on the handle immediately afterwards.
++    #[cfg(unix)]
++    pub(crate) fn observe_name(&self, relative: &Path) -> io::Result<crate::managed::FileIdentity> {
++        let name = self.sibling_name(relative)?;
++        let parent = self.guards.last().unwrap_or(&self.root().directory);
++        let (identity, stat) = crate::managed::FileIdentity::observe_at(parent, name)?;
++        if stat.st_mode & libc::S_IFMT != libc::S_IFREG {
++            return Err(Error::new(ErrorKind::InvalidInput, "not a regular file"));
++        }
++        Ok(identity)
++    }
++
++    #[cfg(not(unix))]
++    pub(crate) fn observe_name(&self, relative: &Path) -> io::Result<OpenedFile> {
++        self.open_observed(relative)
++    }
++
++    pub(crate) fn open_observed(&self, relative: &Path) -> io::Result<OpenedFile> {
++        let name = self.sibling_name(relative)?;
+         #[cfg(unix)]
+         {
+             let file = open_child(
 diff --git a/tgrep-core/src/rooted/tests.rs b/tgrep-core/src/rooted/tests.rs
-index 38ed4d4..76a784b 100644
+index 38ed4d4..ce47eb9 100644
 --- a/tgrep-core/src/rooted/tests.rs
 +++ b/tgrep-core/src/rooted/tests.rs
 @@ -188,6 +188,48 @@ fn query_batch_finish_rejects_a_replaced_parent_without_following_it() {
@@ -3958,6 +4239,30 @@ index 38ed4d4..76a784b 100644
  #[test]
  fn streaming_file_open_does_not_reuse_a_replaced_parent_handle() {
      let temp = tempfile::tempdir().unwrap();
+@@ -435,3 +477,23 @@ fn fifo_swap_before_final_open_is_nonblocking() {
+     });
+     assert_eq!(opened.unwrap_err().kind(), ErrorKind::InvalidInput);
+ }
++
++#[cfg(unix)]
++#[test]
++fn read_recheck_rejects_a_link_back_to_the_open_file() {
++    let dir = tempfile::tempdir().unwrap();
++    let path = dir.path().join("file");
++    fs::write(&path, b"original").unwrap();
++    let root = RootedDir::open(dir.path()).unwrap();
++    let reader = root.batch(Path::new("")).unwrap();
++    let name = Path::new("file");
++    let opened = reader.open_observed(name).unwrap();
++    assert_eq!(
++        reader.observe_name(name).unwrap(),
++        crate::managed::FileIdentity::of(&opened.file).unwrap()
++    );
++    fs::rename(&path, dir.path().join("original")).unwrap();
++    std::os::unix::fs::symlink("original", &path).unwrap();
++    assert!(reader.observe_name(name).is_err());
++    assert!(reader.observe_name(Path::new("other/file")).is_err());
++}
 diff --git a/tgrep-core/src/visibility.rs b/tgrep-core/src/visibility.rs
 index 52a8d4f..3d8bd33 100644
 --- a/tgrep-core/src/visibility.rs
@@ -4158,7 +4463,7 @@ index 40fc927..82b6ddd 100644
              if is_binary_extension(path) {
                  // Managed reconciliation plans verification batches by size.
 diff --git a/tgrep-core/src/worktrees.rs b/tgrep-core/src/worktrees.rs
-index 331dd39..8f8ea2e 100644
+index 331dd39..91b56a5 100644
 --- a/tgrep-core/src/worktrees.rs
 +++ b/tgrep-core/src/worktrees.rs
 @@ -19,6 +19,7 @@ use std::time::Instant;
@@ -4178,6 +4483,15 @@ index 331dd39..8f8ea2e 100644
      pub files_read: u64,
      pub bytes_read: u64,
      pub files_decoded: u64,
+@@ -161,7 +164,7 @@ pub struct ReconcileStats {
+     pub overlay_reused: u64,
+     /// Prior verified content retained during an event-driven hint pass.
+     pub content_reads_avoided: u64,
+-    /// Prior verified content retained directly from trusted walk metadata.
++    /// Trusted versions retained from the walk or outside the repaired paths.
+     pub metadata_reused: u64,
+     /// Ordered-set probes for hinted paths/ancestors, bounded by path depth
+     /// rather than the number of pending hints. Full passes make no probes.
 @@ -195,6 +198,9 @@ pub struct ReconcileTimings {
      pub worker_read_verify_us: u64,
      pub worker_decode_hash_us: u64,
@@ -4196,7 +4510,7 @@ index 331dd39..8f8ea2e 100644
          self.files_read += other.files_read;
          self.bytes_read += other.bytes_read;
          self.files_decoded += other.files_decoded;
-@@ -320,6 +327,25 @@ struct State {
+@@ -320,6 +327,33 @@ struct State {
      restored_content: BTreeMap<String, ContentId>,
      memory: Option<crate::managed::memory::RetainedMemory>,
      cost: OverlayCost,
@@ -4210,8 +4524,16 @@ index 331dd39..8f8ea2e 100644
 +    sources: BTreeMap<PathBuf, FileVersion>,
 +}
 +
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum RefreshScope {
++    Reread,
++    Tree,
++    Paths,
++}
++
 +enum Discovery {
 +    Full,
++    Tree,
 +    Paths {
 +        files: BTreeSet<String>,
 +        evidence: BTreeMap<String, Evidence>,
@@ -4222,7 +4544,7 @@ index 331dd39..8f8ea2e 100644
  }
 
  /// One canonical worktree identity and an exact, lifetime-pinned generation.
-@@ -531,6 +557,7 @@ impl WorktreeView {
+@@ -531,6 +565,7 @@ impl WorktreeView {
                  restored_content: BTreeMap::new(),
                  memory: None,
                  cost: OverlayCost::default(),
@@ -4230,7 +4552,7 @@ index 331dd39..8f8ea2e 100644
              }),
              reconcile: Mutex::new(()),
              stale: AtomicBool::new(false),
-@@ -683,13 +710,33 @@ impl WorktreeView {
+@@ -683,13 +718,18 @@ impl WorktreeView {
              .map_err(|_| WorktreeError::Synchronization)?;
          let epoch = control.invalidate()?;
          let mut relative = match relative_path(path) {
@@ -4242,39 +4564,106 @@ index 331dd39..8f8ea2e 100644
                  return Err(error);
              }
          };
-+        if self.root_protection.is_none() {
-+            // Scoped legacy discovery needs the spelling of newly created paths.
-+            if !relative.is_ascii()
-+                || relative.split('/').any(|part| {
-+                    matches!(
-+                        part.to_ascii_lowercase().as_str(),
-+                        ".git" | ".gitignore" | ".ignore" | ".gitattributes" | "p4ignore.ini"
-+                    )
-+                })
-+                || control.hints.len() >= self.options.hint_capacity
-+                    && !control.hints.contains(&relative)
-+            {
-+                control.full = true;
-+                control.hints.clear();
-+            } else if !control.full {
-+                control.hints.insert(relative);
-+            }
-+            return Ok(epoch);
++        // Scoped discovery needs the original spelling for new paths.
++        let scoped = self.root_protection.is_none();
++        if !scoped {
++            relative.make_ascii_lowercase();
 +        }
-+        relative.make_ascii_lowercase();
          if !relative.is_ascii() {
              relative = relative
                  .split('/')
-@@ -699,7 +746,7 @@ impl WorktreeView {
+@@ -699,17 +739,24 @@ impl WorktreeView {
          }
          if relative
              .split('/')
 -            .any(|part| matches!(part, ".git" | ".gitignore" | ".ignore" | ".gitattributes"))
-+            .any(|part| matches!(part, ".git" | ".gitignore" | ".ignore" | ".gitattributes" | "p4ignore.ini"))
++            .any(|part| part.eq_ignore_ascii_case(".git") || is_rules_file(part))
          {
              control.tree = true;
          }
-@@ -1320,6 +1367,7 @@ impl WorktreeView {
+-        if !control.full
+-            && (relative.is_empty()
+-                || !queue_hint(&mut control.hints, relative, self.options.hint_capacity))
+-        {
+-            control.full = true;
+-            control.hints.clear();
++        if !control.full && !relative.is_empty() {
++            let capacity = self.options.hint_capacity;
++            let queued = if scoped {
++                control.hints.insert(relative);
++                control.hints.len() <= capacity
++            } else {
++                queue_hint(&mut control.hints, relative, capacity)
++            };
++            if queued {
++                return Ok(epoch);
++            }
+         }
++        control.full = true;
++        control.hints.clear();
+         Ok(epoch)
+     }
+
+@@ -1002,31 +1049,37 @@ impl WorktreeView {
+             ));
+         }
+         let stale_reads = self.options.stale_reads;
+-        let (epoch, full, hints) = {
++        let (epoch, scope, hints) = {
+             let mut control = self
+                 .control
+                 .lock()
+                 .map_err(|_| WorktreeError::Synchronization)?;
+             let epoch = control.invalidate()?;
+-            let full = reread || control.full || (!control.tree && control.hints.is_empty());
++            let scope = if reread || control.full || (!control.tree && control.hints.is_empty()) {
++                RefreshScope::Reread
++            } else if control.tree || permit.is_some() {
++                RefreshScope::Tree
++            } else {
++                RefreshScope::Paths
++            };
+             if stale_reads {
+                 // Invalidations during this pass queue normally for the next.
+                 control.full = false;
+                 control.tree = false;
+-                (epoch, full, std::mem::take(&mut control.hints))
++                (epoch, scope, std::mem::take(&mut control.hints))
+             } else {
+-                control.full |= full;
++                control.full |= scope == RefreshScope::Reread;
+                 control.tree = true;
+-                (epoch, full, control.hints.clone())
++                (epoch, scope, control.hints.clone())
+             }
+         };
+         let mut taken = TakenHints {
+             view: self,
+             armed: stale_reads,
+-            full,
++            full: scope == RefreshScope::Reread,
+             hints,
+         };
+-        let mut prepared = self.prepare(full, &taken.hints, after_discovery, permit, false)?;
++        let mut prepared = self.prepare(scope, &taken.hints, after_discovery, permit, false)?;
+         before_publish();
+         let assembly = Instant::now();
+         self.check_parents(&mut prepared, permit)?;
+@@ -1175,7 +1228,12 @@ impl WorktreeView {
+         permit: Option<&Arc<crate::managed::WorkPermit>>,
+         reread: bool,
+     ) -> Result<Verification> {
+-        let mut prepared = self.prepare(reread, &BTreeSet::new(), after_discovery, permit, true)?;
++        let scope = if reread {
++            RefreshScope::Reread
++        } else {
++            RefreshScope::Tree
++        };
++        let mut prepared = self.prepare(scope, &BTreeSet::new(), after_discovery, permit, true)?;
+         before_publish();
+         let assembly = Instant::now();
+         self.check_parents(&mut prepared, permit)?;
+@@ -1320,6 +1378,7 @@ impl WorktreeView {
              visibility,
              whitelisted_hidden,
              excluded,
@@ -4282,7 +4671,7 @@ index 331dd39..8f8ea2e 100644
              upserts,
              mut stats,
              mut memory,
-@@ -1411,6 +1459,7 @@ impl WorktreeView {
+@@ -1411,6 +1470,7 @@ impl WorktreeView {
              permit.observe_reconciliation(&mut stats);
          }
          stats.timings.assembly_us += crate::managed::work::micros(assembly.elapsed());
@@ -4290,7 +4679,14 @@ index 331dd39..8f8ea2e 100644
          stats.epoch = epoch;
          control.published_epoch = Some(epoch);
          if current {
-@@ -1683,7 +1732,7 @@ impl WorktreeView {
+@@ -1677,13 +1737,13 @@ impl WorktreeView {
+
+     fn prepare(
+         &self,
+-        full: bool,
++        scope: RefreshScope,
+         hints: &BTreeSet<String>,
+         after_discovery: impl FnOnce(),
          permit: Option<&Arc<crate::managed::WorkPermit>>,
          verify: bool,
      ) -> Result<Prepared> {
@@ -4299,7 +4695,7 @@ index 331dd39..8f8ea2e 100644
          self.files.verify_root()?;
          let process = permit.map(crate::managed::process::Control::work);
          let repository = match &process {
-@@ -1703,68 +1752,141 @@ impl WorktreeView {
+@@ -1703,68 +1763,164 @@ impl WorktreeView {
                  "worktree identity changed".into(),
              ));
          }
@@ -4326,13 +4722,30 @@ index 331dd39..8f8ea2e 100644
 +            .state
 +            .read()
 +            .map_err(|_| WorktreeError::Synchronization)?;
-+        let discovery = if full || permit.is_some() {
-+            Discovery::Full
-+        } else {
-+            self.discover_hints(&state, hints, &options)?
++        // Legacy discovery retains case-sensitive spellings. Verification uses a folded hint
++        // set; admit its temporary storage before allocating it for managed reconciliation.
++        let _hint_memory = match permit {
++            Some(permit) => Some(
++                permit
++                    .memory(hints.iter().map(|hint| hint.len() as u64 + 128).sum())
++                    .map_err(crate::Error::from)?,
++            ),
++            None => None,
 +        };
++        let folded: BTreeSet<_> = hints.iter().map(|hint| hint.to_ascii_lowercase()).collect();
++        // When there are more hints than known paths, walk once instead of
++        // probing each missing path and its ancestors. Only a loss of scoped
++        // admission evidence requires a fallback to a full content reread.
++        let discovery = match scope {
++            RefreshScope::Reread => Discovery::Full,
++            RefreshScope::Tree => Discovery::Tree,
++            RefreshScope::Paths if hints.len() > state.evidence.len() => Discovery::Tree,
++            RefreshScope::Paths => self.discover_hints(&state, hints, &folded, &options)?,
++        };
++        let full = matches!(discovery, Discovery::Full);
++        let hints = folded;
 +        let (paths, files, listed_versions, listed_sizes, mut prepared) = match discovery {
-+            Discovery::Full => {
++            Discovery::Full | Discovery::Tree => {
 +                let (walk, mut memory, rules, admission) = match permit {
 +                    Some(permit) => {
 +                        let (walk, memory, rules) = walker::walk_file_metadata_controlled(
@@ -4407,7 +4820,7 @@ index 331dd39..8f8ea2e 100644
 +                    admission,
 +                    upserts: BTreeMap::new(),
 +                    stats: ReconcileStats {
-+                        full: full || permit.is_none(),
++                        full,
 +                        files_discovered: walk.listed_files.len(),
 +                        excluded_tracked: excluded.len() as u64,
 +                        timings: ReconcileTimings {
@@ -4435,6 +4848,12 @@ index 331dd39..8f8ea2e 100644
 +                    stats: ReconcileStats {
 +                        files_discovered: files.len(),
 +                        content_reads_avoided: evidence.len() as u64,
++                        metadata_reused: evidence
++                            .values()
++                            .filter(|item| {
++                                item.version.as_ref().is_some_and(FileVersion::is_trusted)
++                            })
++                            .count() as u64,
 +                        hint_lookups,
 +                        ..ReconcileStats::default()
 +                    },
@@ -4492,7 +4911,7 @@ index 331dd39..8f8ea2e 100644
          if verify
              && (prepared.visibility != state.visibility
                  || paths.len() != state.evidence.len()
-@@ -1778,8 +1900,7 @@ impl WorktreeView {
+@@ -1778,8 +1934,7 @@ impl WorktreeView {
                  .map_err(crate::Error::from)?;
          }
          if !full {
@@ -4502,7 +4921,7 @@ index 331dd39..8f8ea2e 100644
                  .iter()
                  .filter_map(|file| {
                      file.version
-@@ -1787,7 +1908,7 @@ impl WorktreeView {
+@@ -1787,7 +1942,7 @@ impl WorktreeView {
                          .map(|version| (file.relative_path.as_str(), version))
                  })
                  .chain(
@@ -4511,7 +4930,16 @@ index 331dd39..8f8ea2e 100644
                          .iter()
                          .map(|(path, version)| (path.as_str(), version)),
                  )
-@@ -1822,12 +1943,11 @@ impl WorktreeView {
+@@ -1800,7 +1955,7 @@ impl WorktreeView {
+                     .version
+                     .as_ref()
+                     .is_none_or(|version| versions.get(path.as_str()).copied() != Some(version))
+-                    || is_hinted(path, hints, &mut prepared.stats.hint_lookups)
++                    || is_hinted(path, &hints, &mut prepared.stats.hint_lookups)
+                 {
+                     return true;
+                 }
+@@ -1822,12 +1977,11 @@ impl WorktreeView {
                  .cmp(parent_path(right))
                  .then_with(|| left.cmp(right))
          });
@@ -4526,25 +4954,24 @@ index 331dd39..8f8ea2e 100644
                      .iter()
                      .map(|(path, size)| (path.as_str(), *size)),
              )
-@@ -1873,6 +1993,17 @@ impl WorktreeView {
-         }
-         prepared.stats.timings.planning_us = crate::managed::work::micros(planning.elapsed());
-         let verification = Instant::now();
-+        // Legacy discovery retains case-sensitive spellings. Verification uses a folded hint
-+        // set; admit its temporary storage before allocating it for managed reconciliation.
-+        let _hint_memory = match permit {
-+            Some(permit) => Some(
-+                permit
-+                    .memory(hints.iter().map(|hint| hint.len() as u64 + 128).sum())
-+                    .map_err(crate::Error::from)?,
-+            ),
-+            None => None,
-+        };
-+        let hints: BTreeSet<_> = hints.iter().map(|hint| hint.to_ascii_lowercase()).collect();
+@@ -1876,6 +2030,16 @@ impl WorktreeView {
          for range in ranges {
              let files = &paths[range];
              let mut wanted = rayon::current_num_threads().min(files.len());
-@@ -1888,7 +2019,7 @@ impl WorktreeView {
++            // On macOS concurrent small-file opens contend in the filesystem.
++            // Leave large, CPU-heavy verification batches unconstrained.
++            #[cfg(target_os = "macos")]
++            if files.iter().all(|path| {
++                sizes
++                    .get(path.as_str())
++                    .is_some_and(|size| *size <= 16 * 1024)
++            }) {
++                wanted = wanted.min(4);
++            }
+             let chunks = loop {
+                 let admission = permit
+                     .map(|permit| permit.parallelism(wanted))
+@@ -1888,7 +2052,7 @@ impl WorktreeView {
                      let start = Instant::now();
                      let mut timings = ReconcileTimings::default();
                      let verified =
@@ -4553,7 +4980,7 @@ index 331dd39..8f8ea2e 100644
                      timings.worker_content_us = crate::managed::work::micros(start.elapsed());
                      let chunk = match verified {
                          Ok(result) => Some(result),
-@@ -1944,7 +2075,7 @@ impl WorktreeView {
+@@ -1944,7 +2108,7 @@ impl WorktreeView {
                      return Err(error);
                  }
                  let (parents, memory) =
@@ -4562,7 +4989,7 @@ index 331dd39..8f8ea2e 100644
                          batch.finish(admission.as_ref().map_or(1, |guard| guard.workers))
                      })?;
                  prepared.stats.parent_batches += parents.len() as u64;
-@@ -1971,6 +2102,7 @@ impl WorktreeView {
+@@ -1971,6 +2135,7 @@ impl WorktreeView {
                  prepared.upserts.extend(chunk.upserts);
              }
          }
@@ -4570,7 +4997,7 @@ index 331dd39..8f8ea2e 100644
          prepared.stats.timings.content_verification_us =
              crate::managed::work::micros(verification.elapsed());
          let assembly = Instant::now();
-@@ -2041,11 +2173,14 @@ impl WorktreeView {
+@@ -2041,11 +2206,14 @@ impl WorktreeView {
                  let file = timed(&mut timings.worker_open_us, || {
                      reader.open_observed(relative)
                  })?;
@@ -4587,7 +5014,16 @@ index 331dd39..8f8ea2e 100644
                      && !hinted
                      && version.is_trusted()
                      && previous.is_some_and(|entry| entry.version.as_ref() == Some(&version))
-@@ -2170,6 +2305,238 @@ impl WorktreeView {
+@@ -2055,7 +2223,7 @@ impl WorktreeView {
+                 } else {
+                     let read = timed(&mut timings.worker_read_verify_us, || {
+                         read_file(
+-                            || reader.open_observed(relative),
++                            || reader.observe_name(relative),
+                             relative,
+                             file,
+                             self.options.walk.max_file_size,
+@@ -2170,6 +2338,249 @@ impl WorktreeView {
          Ok(chunk)
      }
 
@@ -4595,6 +5031,7 @@ index 331dd39..8f8ea2e 100644
 +        &self,
 +        state: &State,
 +        hints: &BTreeSet<String>,
++        folded: &BTreeSet<String>,
 +        options: &MetaWalkOptions,
 +    ) -> Result<Discovery> {
 +        let Some(admission) = &state.admission else {
@@ -4606,11 +5043,10 @@ index 331dd39..8f8ea2e 100644
 +        }) {
 +            return Ok(Discovery::Full);
 +        }
-+        let folded: BTreeSet<_> = hints.iter().map(|path| path.to_ascii_lowercase()).collect();
 +        let mut scopes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 +        let mut hint_lookups = 0;
 +        for path in state.evidence.keys() {
-+            if let Some(prefix) = hinted_prefix(path, &folded, &mut hint_lookups) {
++            if let Some(prefix) = hinted_prefix(path, folded, &mut hint_lookups) {
 +                scopes
 +                    .entry(prefix.to_ascii_lowercase())
 +                    .or_default()
@@ -4783,6 +5219,17 @@ index 331dd39..8f8ea2e 100644
 +                }
 +            }
 +        }
++        // Check admission sources first: an implicit rule change above
++        // requires a full reread. With unchanged rules, refresh affected
++        // exclusions and whitelist evidence using the tree matcher.
++        if state
++            .excluded
++            .keys()
++            .chain(&state.whitelisted_hidden)
++            .any(|path| is_hinted(path, folded, &mut 0))
++        {
++            return Ok(Discovery::Tree);
++        }
 +        Ok(Discovery::Paths {
 +            files,
 +            evidence,
@@ -4826,7 +5273,7 @@ index 331dd39..8f8ea2e 100644
      /// Hold the readiness, overlay, visibility and membership guards together.
      /// Owned paths and read-only file handles may escape; live IDs never do.
      /// Do not reenter this view (including invalidation) from the closure.
-@@ -2879,6 +3246,7 @@ struct Prepared {
+@@ -2879,6 +3290,7 @@ struct Prepared {
      visibility: PathVisibility,
      whitelisted_hidden: BTreeSet<String>,
      excluded: BTreeMap<String, ExcludedFile>,
@@ -4834,35 +5281,189 @@ index 331dd39..8f8ea2e 100644
      upserts: BTreeMap<String, PreparedUpsert>,
      stats: ReconcileStats,
  }
-@@ -3233,6 +3601,28 @@ fn validate_checkpoint_directory(
+@@ -3233,24 +3645,32 @@ fn validate_checkpoint_directory(
      Ok(())
  }
 
+-fn is_hinted(path: &str, hints: &BTreeSet<String>, lookups: &mut u64) -> bool {
 +fn hinted_prefix<'a>(
 +    original: &'a str,
 +    hints: &BTreeSet<String>,
 +    lookups: &mut u64,
 +) -> Option<&'a str> {
-+    if hints.is_empty() {
+     if hints.is_empty() {
+-        return false;
 +        return None;
-+    }
+     }
+-    let path = path.to_ascii_lowercase();
 +    let path = original.to_ascii_lowercase();
-+    let mut prefix = path.as_str();
-+    loop {
-+        *lookups += 1;
-+        if hints.contains(prefix) {
+     let mut prefix = path.as_str();
+     loop {
+         *lookups += 1;
+         if hints.contains(prefix) {
+-            return true;
 +            return Some(&original[..prefix.len()]);
-+        }
-+        let Some((parent, _)) = prefix.rsplit_once('/') else {
+         }
+         let Some((parent, _)) = prefix.rsplit_once('/') else {
+-            return false;
 +            return None;
-+        };
-+        prefix = parent;
-+    }
+         };
+         prefix = parent;
+     }
+ }
+
++fn is_hinted(path: &str, hints: &BTreeSet<String>, lookups: &mut u64) -> bool {
++    hinted_prefix(path, hints, lookups).is_some()
 +}
 +
- fn is_hinted(path: &str, hints: &BTreeSet<String>, lookups: &mut u64) -> bool {
-     if hints.is_empty() {
-         return false;
+ fn queue_hint(hints: &mut BTreeSet<String>, path: String, capacity: usize) -> bool {
+     if is_hinted(&path, hints, &mut 0) {
+         return true;
+@@ -3326,7 +3746,8 @@ fn is_budget_failure(error: &WorktreeError) -> bool {
+ }
+
+ fn read_file<'a>(
+-    reopen: impl FnOnce() -> std::io::Result<OpenedFile>,
++    #[cfg(unix)] observe_name: impl FnOnce() -> std::io::Result<crate::managed::FileIdentity>,
++    #[cfg(not(unix))] observe_name: impl FnOnce() -> std::io::Result<OpenedFile>,
+     path: &Path,
+     opened: OpenedFile,
+     limit: Option<u64>,
+@@ -3337,6 +3758,7 @@ fn read_file<'a>(
+         metadata: opened,
+     } = opened;
+     let version = file_version(&opened);
++    #[cfg(not(unix))]
+     let change = permit
+         .map(|_| crate::managed::storage::file_change(&file))
+         .transpose()
+@@ -3358,53 +3780,67 @@ fn read_file<'a>(
+         .map(|permit| permit.admit_read(charged))
+         .transpose()
+         .map_err(crate::Error::from)?;
+-    let mut bytes = Vec::new();
+-    bytes
+-        .try_reserve_exact(usize::try_from(expected).map_err(|_| {
++    // Read directly into the admitted buffer. Probe one byte past the
++    // observed length to distinguish growth from a stable oversized file.
++    let capacity =
++        usize::try_from(read_limit.min(opened.len().saturating_add(1))).map_err(|_| {
+             crate::Error::from(crate::managed::Error::pressure(
+                 "checkout-read-address-space",
+             ))
+-        })?)
+-        .map_err(|_| {
+-            crate::Error::from(crate::managed::Error::pressure("checkout-read-allocation"))
+         })?;
+-    let mut input = (&mut file).take(read_limit.min(opened.len().saturating_add(1)));
+-    let mut chunk = [0_u8; 64 * 1024];
+-    loop {
++    let mut bytes = Vec::new();
++    bytes.try_reserve_exact(capacity).map_err(|_| {
++        crate::Error::from(crate::managed::Error::pressure("checkout-read-allocation"))
++    })?;
++    let mut filled = 0;
++    while filled < capacity {
+         if let Some(permit) = permit {
+             permit.check().map_err(crate::Error::from)?;
+         }
+-        let count = input.read(&mut chunk)?;
++        let end = capacity.min(filled + 64 * 1024);
++        bytes.resize(end, 0);
++        let count = file.read(&mut bytes[filled..end])?;
+         if count == 0 {
+             break;
+         }
+-        // A growing file is unstable, not a request to wait for additional
+-        // capacity while retaining an already admitted read buffer.
+-        if bytes.len() as u64 + count as u64 > expected {
++        filled += count;
++        if filled as u64 > expected {
+             return Err(WorktreeError::UnstableFile(path.into()));
+         }
+-        if work_limit.is_some_and(|limit| bytes.len() as u64 + count as u64 > limit) {
++        if work_limit.is_some_and(|limit| filled as u64 > limit) {
+             return Err(crate::Error::from(crate::managed::Error::pressure(
+                 "checkout-blob-read-limit",
+             ))
+             .into());
+         }
+-        bytes.extend_from_slice(&chunk[..count]);
+     }
+-    let current = reopen()?;
+-    let native_changed = match change {
+-        Some(change) => {
+-            change != crate::managed::storage::file_change(&file).map_err(crate::Error::from)?
+-                || change
+-                    != crate::managed::storage::file_change(&current.file)
+-                        .map_err(crate::Error::from)?
+-        }
+-        None => false,
++    bytes.truncate(filled);
++    let current = observe_name()?;
++    #[cfg(unix)]
++    let changed = {
++        use std::os::unix::fs::MetadataExt;
++        // FileVersion includes the native mtime, ctime, device and inode.
++        current.volume != opened.dev()
++            || current.file != opened.ino()
++            || version != file_version(&file.metadata()?)
++    };
++    #[cfg(not(unix))]
++    let changed = {
++        let native_changed = match change {
++            Some(change) => {
++                change != crate::managed::storage::file_change(&file).map_err(crate::Error::from)?
++                    || change
++                        != crate::managed::storage::file_change(&current.file)
++                            .map_err(crate::Error::from)?
++            }
++            None => false,
++        };
++        native_changed
++            || version != file_version(&file.metadata()?)
++            || version != file_version(&current.metadata)
++            || same_file::Handle::from_file(file)? != same_file::Handle::from_file(current.file)?
+     };
+-    if native_changed
+-        || version != file_version(&file.metadata()?)
+-        || version != file_version(&current.metadata)
+-        || same_file::Handle::from_file(file)? != same_file::Handle::from_file(current.file)?
++    if changed
+         || (limit.is_none_or(|limit| bytes.len() as u64 <= limit)
+             && bytes.len() as u64 != opened.len())
+     {
+diff --git a/tgrep-core/src/worktrees/tests.rs b/tgrep-core/src/worktrees/tests.rs
+index 5fc6dde..10ab39c 100644
+--- a/tgrep-core/src/worktrees/tests.rs
++++ b/tgrep-core/src/worktrees/tests.rs
+@@ -624,7 +624,7 @@ fn managed_verified_read_classifies_growth_at_blob_limit_as_unstable() {
+     writer.set_len(blob_bytes + 1).unwrap();
+
+     let read = read_file(
+-        || reader.open_observed(relative),
++        || reader.observe_name(relative),
+         relative,
+         opened,
+         None,
+@@ -653,7 +653,7 @@ fn managed_verified_read_preserves_blob_limit_for_stable_oversized_file() {
+     assert_eq!(opened.metadata.len(), blob_bytes + 1);
+
+     let read = read_file(
+-        || reader.open_observed(relative),
++        || reader.observe_name(relative),
+         relative,
+         opened,
+         None,
+@@ -688,7 +688,7 @@ fn managed_verified_read_rejects_restored_mtime_mutation_and_replacement() {
+                     .write(true)
+                     .open(&path)?
+                     .set_modified(modified)?;
+-                reader.open_observed(relative)
++                reader.observe_name(relative)
+             },
+             relative,
+             file,
 diff --git a/vendor/ignore/src/dir.rs b/vendor/ignore/src/dir.rs
 index 4ccebf3..5a44a41 100644
 --- a/vendor/ignore/src/dir.rs

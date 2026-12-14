@@ -1519,6 +1519,33 @@ fn closing_a_stopped_server_releases_its_registration() {
 }
 
 #[test]
+fn repeated_fuzzy_queries_follow_membership_even_when_the_count_is_unchanged() {
+    let (_root, _index, session) = fixture();
+    let token = CancellationSource::new().token();
+    let first = session.root.join("first.rs");
+    let second = session.root.join("second.rs");
+    fs::write(&first, "one").unwrap();
+    fs::write(&second, "two").unwrap();
+    session.paths_changed(&[first.clone(), second.clone()]);
+    let query = |text, limit| session.file_fuzzy(text, limit, &token).unwrap();
+    for _ in 0..2 {
+        let files = query("rs", 1);
+        assert_eq!(files.total_match_count, 2);
+        assert_eq!(files.matches.len(), 1);
+    }
+    assert_eq!(query("rs", 2).matches.len(), 2);
+    assert_eq!(query("first", 2).matches[0].path, Path::new("first.rs"));
+    let renamed = session.root.join("renamed.rs");
+    fs::rename(&first, &renamed).unwrap();
+    session.paths_changed(&[first, renamed]);
+    let files = query("first", 2);
+    assert_eq!(files.scanned_file_count, 2);
+    assert_eq!(files.total_match_count, 0);
+    assert!(files.matches.is_empty());
+    assert_eq!(query("renamed", 2).matches[0].path, Path::new("renamed.rs"));
+}
+
+#[test]
 fn engine_fuzzy_returns_top_k_with_the_shared_ranker_scores_and_highlights() {
     let root = tempfile::tempdir().unwrap();
     let index = tempfile::tempdir().unwrap();
@@ -2594,7 +2621,24 @@ fn managed_cold_benchmark() {
         assert_eq!(again.total_match_count, files.total_match_count);
         assert_eq!(again.matches.len(), files.matches.len());
     }
-    for (name, samples) in [("lookup", &mut lookups), ("file_fuzzy", &mut queries)] {
+    // Change the pattern every time to measure scoring independently of repeat hits.
+    let mut rotating = [0; 200];
+    let patterns = ["mai", "main", "mainr", "mainrs"];
+    for (i, elapsed) in rotating.iter_mut().enumerate() {
+        let now = Instant::now();
+        let again = session
+            .file_fuzzy(patterns[i % patterns.len()], 100, &token)
+            .unwrap();
+        *elapsed = now.elapsed().as_micros();
+        assert_eq!(again.scanned_file_count, files.scanned_file_count);
+        assert_eq!(again.total_match_count, files.total_match_count);
+        assert_eq!(again.matches.len(), files.matches.len());
+    }
+    for (name, samples) in [
+        ("lookup", &mut lookups),
+        ("file_fuzzy", &mut queries),
+        ("file_fuzzy_rotating", &mut rotating),
+    ] {
         eprintln!("{name} first_five_us={:?}", &samples[..5]);
         samples.sort_unstable();
         eprintln!(
