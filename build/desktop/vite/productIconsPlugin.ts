@@ -10,6 +10,7 @@ const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, '../../..');
 const skill = '.agents/skills/svg-icon-font';
 const scripts = resolve(repository, skill, 'scripts');
+const artworkSizes = ['16', '20', '32'];
 const sourceInputs = ['font/sessions.json', 'variable/sidebar/manifest.yaml', 'variable/sidebar/preview.html'];
 const compilerInputs = [
 	`${skill}/requirements.txt`,
@@ -33,7 +34,7 @@ export async function canReuseCommittedIcons(root: string): Promise<boolean> {
 	try {
 		const { stdout } = await execute('git', [
 			'--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--ignored=traditional', '--',
-			':(glob)resources/icons/16/*.svg', ':(glob)resources/icons/20/*.svg',
+			...artworkSizes.map(size => `:(glob)resources/icons/${size}/*.svg`),
 			`:(glob)${skill}/scripts/*.py`, `:(exclude,glob)${skill}/scripts/test_*.py`,
 			...sourceInputs.map(path => `resources/icons/${path}`), ...compilerInputs, ...outputs,
 		], { cwd: root, windowsHide: true });
@@ -75,8 +76,7 @@ export function productIconsPlugin(options: ProductIconsPluginOptions = {}): Ash
 		...compilerInputs.map(path => resolve(repository, path)),
 	];
 	const accepts = (path: string): boolean =>
-		isDirectSvgChild(path, resolve(sourceDirectory, '16')) ||
-		isDirectSvgChild(path, resolve(sourceDirectory, '20')) ||
+		artworkSizes.some(size => isDirectSvgChild(path, resolve(sourceDirectory, size))) ||
 		(samePath(dirname(resolve(path)), scripts) && extname(path) === '.py' && !basename(path).startsWith('test_')) ||
 		inputs.some(input => samePath(resolve(path), input));
 	const debounceMilliseconds = options.debounceMilliseconds ?? 50;

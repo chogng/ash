@@ -669,7 +669,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0') && version === '1.0.0')
+			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0')
+				&& summaries.some(item => item.id === packageId && item.version === version))
 				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.9.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
 			} : null,

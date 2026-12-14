@@ -1,5 +1,5 @@
 filegroup(
     name = "product-icons",
-    srcs = glob(["16/*.svg", "20/*.svg"]),
+    srcs = glob(["16/*.svg", "20/*.svg", "32/*.svg"]),
     visibility = ["//visibility:public"],
 )

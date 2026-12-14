@@ -120,7 +120,7 @@ def prepare_svg(path, profile, size=None):
     return ET.tostring(root, encoding="unicode"), changed
 
 
-def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None):
+def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None, optical_sources=None):
     _, sources = read_manifest(manifest)
     profile = json.loads(profile_path.read_text())
     known = {name for name, _, _ in sources}
@@ -149,6 +149,10 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None)
 
     alternates, mappings = {}, {}
     colors = set(color_glyphs)
+    optical_sources = optical_sources or {}
+    for key in optical_sources:
+        if optical_sources[key] and key not in profile.get("opticalSizes", {}):
+            raise ValueError(f"Missing Sessions optical size for {key}px artwork")
     for key, optical in profile.get("opticalSizes", {}).items():
         size = int(key)
         if size <= 0 or size == BASE_SIZE or key != str(size):
@@ -157,10 +161,11 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None)
         aliases = optical.get("aliases", {})
         centerlines = set(optical.get("centerlines", {}))
         fills = set(optical.get("filledPaths", {}))
-        drawings = centerlines | fills
+        native = optical_sources.get(key, {})
+        drawings = centerlines | fills | native.keys()
         selected = set(aliases) | set(aliases.values()) | drawings
         if (selected - known or selected & (set(color_glyphs) | brands) or centerlines & fills
-                or drawings & (set(aliases) | set(profile.get("strokeWidths", {})))):
+                or native.keys() & (centerlines | fills) or drawings & (set(aliases) | set(profile.get("strokeWidths", {})))):
             raise ValueError(f"Invalid Sessions artwork for {size}px")
         directory = prepared / key
         directory.mkdir(exist_ok=True)
@@ -170,7 +175,10 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None)
                 continue
             if name not in drawings and not any(changes[name].values()):
                 continue
-            artwork, _ = prepare_svg(path, profile, size)
+            if name in native:
+                artwork = native[name].read_text()
+            else:
+                artwork, _ = prepare_svg(path, profile, size)
             variant = f"{name}.size{size}"
             offsets[variant] = offsets[name] * optical_scale
             mapping[name] = variant

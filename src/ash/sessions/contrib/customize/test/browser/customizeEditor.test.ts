@@ -63,6 +63,9 @@ suite('Customize page', () => {
 		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
 		await expect(types.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(names).toHaveText(['ChatGPT Web', 'GitHub', 'Linear', 'Standalone']);
+		const fallback = root.getByRole('button', { name: 'Standalone', exact: true }).locator('[data-ash-icon-id="skill"]');
+		await expect(fallback).toHaveCSS('width', '32px');
+		expect(await fallback.evaluate(icon => getComputedStyle(icon, '::before').fontVariationSettings)).toBe('"opsz" 32');
 		for (const name of ['GitHub', 'Standalone']) {
 			await expect(root.getByRole('toolbar', { name, exact: true }).locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 		}
@@ -698,7 +701,7 @@ suite('Customize page', () => {
 	for (const enabled of [true, false]) {
 		test(`unifies GitHub in Customize with the native provider ${enabled ? 'enabled' : 'disabled and MCP installed'}`, async () => {
 			const { page } = browser;
-			await page.goto(`/sessions.html?customize&nativeGitHub=${enabled ? 'enabled' : 'disabled&pluginSkills'}`);
+			await page.goto(`/sessions.html?customize&nativeGitHub=${enabled ? 'enabled' : 'disabled&pluginSkills&registryArtwork'}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			const root = page.locator('.ash-customize');
@@ -711,6 +714,7 @@ suite('Customize page', () => {
 			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 			const grid = root.getByRole('tabpanel', { name: 'Discover plugins' });
 			const native = grid.getByRole('article').filter({ hasText: 'Native GitHub tools' });
+			await expect(native.locator(enabled ? '[data-ash-icon-id="github"]' : 'img.ash-customize-resource-icon')).toHaveCSS('width', '32px');
 			await expect(native.locator(enabled ? '[data-ash-icon-id="arrow-right"]' : '[data-ash-icon-id="sync"]')).toBeVisible();
 			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
 			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);

@@ -358,6 +358,25 @@ glyphs:
         self.assertEqual(source.read_bytes(), original)
         self.assertEqual(build(manifest, self.root / "ide-again")["woff2Sha256"], ide["woff2Sha256"])
 
+    def test_sessions_native_optical_svg_keeps_its_own_stroke_and_codepoint(self):
+        source = self.svg('<rect width="8" height="8"/>', "sample")
+        native = self.root / "32/sample.svg"
+        native.parent.mkdir()
+        native.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+                          '<path d="M4 16H28" fill="none" stroke="#000" stroke-width="3"/></svg>')
+        manifest = self.manifest([{"id": "sample", "unicode": "E001", "source": source.name}])
+        profile = self.root / "sessions.json"
+        profile.write_text(json.dumps({"strokeWidth": 1.25, "opticalSizes": {"32": {}}}))
+        sources = {"32": {"sample": native}}
+        report = build_sessions(manifest, profile, self.root / "sessions", optical_sources=sources)
+        self.assertEqual(report["opticalSizes"][32], {"sample": "sample.size32"})
+        self.assertAlmostEqual(self.glyph_area(report, "sample.size32"), 24 * 3 / 4, delta=0.1)
+        with TTFont(report["woff2"]) as font:
+            self.assertEqual(font.getBestCmap(), {0xE001: "sample"})
+        profile.write_text(json.dumps({"strokeWidth": 1.25, "opticalSizes": {"32": {"filledPaths": {"sample": "M0 0"}}}}))
+        with self.assertRaisesRegex(ValueError, "Invalid Sessions artwork"):
+            build_sessions(manifest, profile, self.root / "sessions", optical_sources=sources)
+
     def test_sessions_merge_keeps_distinct_outline_and_filled_semantic_glyphs(self):
         outline = self.svg('<rect x="2" y="2" width="12" height="12" fill="none" stroke="currentColor"/>', "shape")
         filled = self.svg('<rect x="2" y="2" width="12" height="12"/>', "shape-filled")

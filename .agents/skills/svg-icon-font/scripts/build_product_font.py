@@ -18,6 +18,8 @@ from collections import Counter
 
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "resources/icons"
+FACE_SIZES = ("16", "20")
+OPTICAL_SIZES = ("32",)
 MEDIA = ROOT / "src/ash/base/browser/ui/lxicons"
 SCRIPTS = Path(__file__).resolve().parent
 REQUIREMENTS = SCRIPTS.parent / "requirements.txt"
@@ -33,7 +35,7 @@ COLOR_GLYPHS = {
 
 
 def input_files(source):
-    artwork = [path for size in ("16", "20") for path in sorted((source / size).glob("*.svg"))]
+    artwork = [path for size in FACE_SIZES + OPTICAL_SIZES for path in sorted((source / size).glob("*.svg"))]
     return artwork + [source / name for name in (
         "font/manifest.json", "font/sessions.json", "variable/sidebar/manifest.yaml", "variable/sidebar/preview.html")]
 
@@ -140,7 +142,7 @@ def compile_fonts(source, media, typescript, out):
     table = json.loads(manifest.read_text())
     codepoints = table["codepoints"]
     next_codepoint = max(int(value, 16) for value in codepoints.values()) + 1
-    ids = {path.stem for size in ("16", "20") for path in (source / size).glob("*.svg")}
+    ids = {path.stem for size in FACE_SIZES for path in (source / size).glob("*.svg")}
     for icon_id in sorted(ids):
         if icon_id not in codepoints:
             codepoints[icon_id] = f"{next_codepoint:04X}"
@@ -217,7 +219,9 @@ def compile_fonts(source, media, typescript, out):
         raise ValueError("Animated icon layers must share IDs and animation origins across sizes")
     report = build(ide, out / "static", colors)
     sessions_profile = source / "font/sessions.json"
-    sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers)
+    optical_sources = {size: {path.stem: path for path in (source / size).glob("*.svg")} for size in OPTICAL_SIZES}
+    sessions = build_sessions(agent, sessions_profile, out / "sessions", agent_colors, layers=agent_layers,
+                              optical_sources=optical_sources)
 
     def sidebar_weights(size):
         destination = out / f"variable-{size}"
@@ -237,7 +241,7 @@ def compile_fonts(source, media, typescript, out):
     validate_layers(sessions_font, layers)
     table.pop("svg", None)
     hashes = {size: {path.stem: hashlib.sha256(path.read_text().strip().encode()).hexdigest()
-                     for path in sorted((source / size).glob("*.svg"))} for size in ("16", "20")}
+                     for path in sorted((source / size).glob("*.svg"))} for size in FACE_SIZES + OPTICAL_SIZES}
     table.update({"codepoints": codepoints, "color": {"16": colors, "20": agent_colors}, "layers": layers, "sources": hashes})
     write_manifest(manifest, table)
     media.mkdir(parents=True, exist_ok=True)

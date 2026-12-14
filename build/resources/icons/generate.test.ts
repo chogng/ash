@@ -19,7 +19,7 @@ function outputs(root: string): IconOutputs {
 }
 
 async function createSources(root: string): Promise<void> {
-	await Promise.all(['16', '20'].map(size => mkdir(join(root, size), { recursive: true })));
+	await Promise.all(['16', '20', '32'].map(size => mkdir(join(root, size), { recursive: true })));
 }
 
 async function writePair(root: string, file: string, svg: string): Promise<void> {
@@ -31,7 +31,7 @@ async function writePair(root: string, file: string, svg: string): Promise<void>
 async function prepareFont(sourceDirectory: string, codepoints: Record<string, string>, color: Record<string, string> = {}): Promise<void> {
 	await generateIcons({ sourceDirectory, outputs: { manifestFile: join(sourceDirectory, 'manifest.json') } });
 	const sources: Record<string, Record<string, string>> = {};
-	for (const size of ['16', '20']) {
+	for (const size of ['16', '20', '32']) {
 		const hashes: Record<string, string> = {};
 		for (const file of await readdir(join(sourceDirectory, size))) {
 			hashes[file.slice(0, -4)] = createHash('sha256')
@@ -122,6 +122,27 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	await writeFile(join(sourceDirectory, '20/add.svg'), agentSvg.replace('M4', 'M5'));
 	await assert.rejects(generateIcons(options), /Icon font is stale for 'add' at 20px/);
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
+});
+
+test('32px artwork reuses the Agent glyph and participates in font freshness checks', async t => {
+	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const sourceDirectory = join(root, 'icons');
+	const options = { sourceDirectory, outputs: outputs(root) };
+	await createSources(sourceDirectory);
+	await writePair(sourceDirectory, 'add.svg', addSvg);
+	const path = join(sourceDirectory, '32/add.svg');
+	await writeFile(path, agentSvg);
+	await assert.rejects(generateIcons(options), /viewBox="0 0 32 32"/);
+	const svg = agentSvg.replaceAll('20', '32');
+	await writeFile(path, svg);
+	await prepareFont(sourceDirectory, { add: 'E004' });
+	assert.equal((await generateIcons(options)).count, 1);
+	await writeFile(path, svg.replace('M4', 'M5'));
+	await assert.rejects(generateIcons(options), /stale for 'add' at 32px/);
+	await unlink(join(sourceDirectory, '20/add.svg'));
+	await writePair(sourceDirectory, 'close.svg', addSvg);
+	await assert.rejects(generateIcons(options), /Missing 20px source for 32\/add.svg/);
 });
 
 test('product icon generation rejects linked or active SVG content', async t => {

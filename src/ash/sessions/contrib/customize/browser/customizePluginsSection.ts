@@ -124,15 +124,18 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			items: packages.map(summary => {
 				const native = builtIn.find(item => item.registryIds?.includes(summary.id));
 				const installTarget = getInstallTarget(snapshot.installed, summary.id, summary.version);
-				const listing = { packageId: summary.id, updatedAt: summary.updatedAt, recommendationRank: summary.recommendationRank };
+				// A bundled integration owns its actions, but the listed release owns the artwork.
+				const listing = {
+					id: `${summary.id}/${summary.version}`,
+					packageId: summary.id, updatedAt: summary.updatedAt, recommendationRank: summary.recommendationRank,
+					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
+				};
 				if (native) return { ...native, ...listing, installTarget: installTarget?.update ? installTarget : undefined };
 				return {
 					...listing,
-					id: `${summary.id}/${summary.version}`,
 					name: summary.displayName,
 					verified: ashPackageVerification(this.extensions, summary),
 					icon: getRegistryPluginIcon(summary.id),
-					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
 					description: summary.description,
 					installTarget,
 					getInput: async () => {

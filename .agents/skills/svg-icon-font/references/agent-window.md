@@ -5,6 +5,7 @@
 ## 绘制
 
 - 在 `resources/icons/20/` 按 `viewBox="0 0 20 20"` 绘制。禁止缩放 IDE 图稿、偏移画布或使用 `transform`。
+- 32px 专用图稿放在 `resources/icons/32/`，使用同名的 20px 图标码点，按 `viewBox="0 0 32 32"` 绘制。构建时保留原稿线宽。
 - 外轮廓一般为 14～16px，加号、关闭等为 12～14px。线宽取 SVG 的 `stroke-width`，通常为 1.25。
 - 线框默认用圆头和圆角连接。
 
