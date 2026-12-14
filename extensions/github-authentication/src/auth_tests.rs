@@ -221,7 +221,10 @@ fn callback_requires_matching_state_and_cancellation_stops_exchange() {
             .as_bytes(),
         )
         .unwrap();
+    // A connected client can precede readiness on the nonblocking listener.
+    grant.listener.set_nonblocking(false).unwrap();
     let (mut incoming, _) = grant.listener.accept().unwrap();
+    grant.listener.set_nonblocking(true).unwrap();
     assert!(
         read_callback(&mut incoming, &grant.path, &grant.state)
             .unwrap()

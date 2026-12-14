@@ -434,9 +434,11 @@ glyphs:
             self.assertEqual(next(axis.defaultValue for axis in font["fvar"].axes if axis.axisTag == "wght"), 400)
             instance = instantiateVariableFont(font, {"wght": 400, "opsz": 20})
             glyphs = instance.getGlyphSet()
-            for name, width, height in (("add", 13, 13), ("close", 12, 12), ("search", 14, 14),
+            for name, width, height in (("add", 14, 14), ("close", 12, 12), ("search", 15, 15),
                                         ("copy", 15.25, 15.25), ("folder", 16, 13.25), ("mic", 14, 16),
-                                        ("projects", 14, 16), ("projects-filled", 14, 16)):
+                                        ("hourglass", 14, 15.5), ("projects", 15, 15), ("projects-filled", 15, 15),
+                                        ("artifacts", 16, 16), ("artifacts-filled", 16, 16),
+                                        ("briefcase", 15.5, 14.5), ("briefcase-filled", 15.5, 14.5)):
                 with self.subTest(name=name):
                     # Off-curve control points can extend beyond the painted outline.
                     pen = BoundsPen(glyphs)
@@ -469,8 +471,8 @@ glyphs:
                         return instance["glyf"][substitutions.get(name, name)]
 
                     # Compare the distance between stroke centerlines to the ink bounds.
-                    for name, span in (("briefcase", 15 * size / 20), ("clockface", 14.75 * size / 20),
-                                       ("add", {12: 8, 16: 10}.get(size, 11.75 * size / 20))):
+                    for name, span in (("briefcase", 14.25 * size / 20), ("clockface", 14.75 * size / 20),
+                                       ("add", {12: 8, 16: 10}.get(size, 12.75 * size / 20))):
                         outline = glyph(name)
                         width = (outline.xMax - outline.xMin) * size / UPM
                         self.assertAlmostEqual(width - span, stroke, delta=1.5 * size / UPM, msg=name)

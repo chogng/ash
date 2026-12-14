@@ -322,6 +322,17 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
     );
     assert_eq!(installed["result"]["id"], "acme/sdk");
     assert_eq!(installed["result"]["command"]["revision"], 1);
+    let initial = call(
+        &server,
+        &mut connection,
+        29,
+        "plugin/list",
+        serde_json::json!({}),
+    );
+    let first_installed_at = initial["result"]["packages"][0]["firstInstalledAt"]
+        .as_u64()
+        .unwrap();
+    assert!(first_installed_at > 0);
     let replay = call(&server, &mut connection, 3, "plugin/installLocal", params);
     assert_eq!(replay["result"]["command"]["disposition"], "replayed");
     assert_eq!(replay["result"]["digest"], installed["result"]["digest"]);
@@ -348,6 +359,7 @@ fn sdk_package_installation_is_retry_safe_and_requires_separate_enablement_and_g
     assert_eq!(
         list["result"]["packages"],
         serde_json::json!([{
+            "firstInstalledAt":first_installed_at,
             "id":"acme/sdk", "version":"1.0.0", "digest":installed["result"]["digest"],
             "displayName":"SDK fixture", "permissions":[{"type":"directory","access":"read"}],
             "hasEditorExtensions":true, "enabled":false, "granted":false, "effective":false, "revoked":false

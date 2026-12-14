@@ -1127,7 +1127,10 @@ fn actual_tui_process_streams_queues_resizes_and_resumes() {
     assert!(bodies[1].contains("第二轮：在第一轮运行时排队"));
 
     process.resize(SMALL_SIZE);
-    process.wait_for_stable_screen("第二轮排队消息已经执行。");
+    // The transcript already exists before resize. Wait for the narrow footer and
+    // let the clipboard notice expire before checking the policy hint it can hide.
+    process.wait_for_stable_screen("⏸ Manual                         [Dashboard]");
+    process.wait_for_screen_to_omit("image in clipboard");
     process.wait_for_screen_to_omit("/permission to change permissions");
     process.assert_snapshot("real/07-lifecycle/00-resized");
     process.quit();
