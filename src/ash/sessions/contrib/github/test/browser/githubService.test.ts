@@ -1198,7 +1198,7 @@ suite('sessionGitHub browser component', () => {
 			expect(stopped[0]!.params.expectedRevision).toBe(1);
 			const history = group.getByRole('button', { name: zh ? '跟进历史' : 'Follow-up history', exact: true });
 			await history.focus(); await history.press('Enter');
-			await expect(page.locator('body')).toHaveAttribute('data-opened-view', 'sessions.customView.automations');
+			await expect(page.locator('body')).toHaveAttribute('data-opened-view', 'sessions.customView.scheduled');
 			await page.evaluate(() => window.ashSessionGitHub.dispose());
 			await expect(page.locator('.ash-sessions-follow-up')).toHaveCount(0);
 		});

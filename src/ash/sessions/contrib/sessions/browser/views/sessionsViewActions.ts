@@ -2,7 +2,7 @@ import { captureSessionActionTarget, resolveSessionThreadSelection } from '../..
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { Menus } from '../../../../browser/menus.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
+import { SCHEDULED_CUSTOM_VIEW_ID } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, MenuId, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -31,8 +31,7 @@ import { NEW_CODE_SESSION_IN_PROJECT_COMMAND } from '../../../projects/browser/p
 import { ContinueInPrimaryFolderAction } from '../projectContinuation.js';
 
 const canCloseSession = ContextKeyExpr.and(IsSessionsWindowContext.isEqualTo(true), AgentWindowModeContext.isEqualTo('code'));
-const routinesAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsAvailable'));
-const scheduledAvailable = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), ContextKeyExpr.has('sessions.scheduledAvailable'));
+const scheduledAvailable = ContextKeyExpr.and(ContextKeyExpr.or(AgentWindowModeContext.isEqualTo('chat'), AgentWindowModeContext.isEqualTo('code')), ContextKeyExpr.has('sessions.scheduledAvailable'));
 
 registerAction2(class CloseSessionAction extends Action2 {
 	constructor() {
@@ -51,30 +50,12 @@ registerAction2(class CloseSessionAction extends Action2 {
 	}
 });
 
-registerAction2(class ManageAutomationsAction extends Action2 {
-	constructor() {
-		super({
-			id: 'sessionsView.manageAutomations', title: localize2('automations.title', 'Routines'),
-			icon: Lxicon.clockface,
-			precondition: routinesAvailable,
-			toggled: ContextKeyExpr.has('sessions.activity.automationsSelected'),
-			menu: { id: Menus.ActivityBar, group: 'more', order: 20, when: routinesAvailable },
-		});
-	}
-
-	override run(accessor: ServicesAccessor, source?: unknown): void {
-		if (accessor.get(IContextKeyService).contextMatchesRules(routinesAvailable)) {
-			accessor.get(ICustomViewService).showCustomView(AUTOMATIONS_CUSTOM_VIEW_ID, source === pointerNavigation ? pointerNavigation : undefined);
-		}
-	}
-});
-
 registerAction2(class ManageScheduledTasksAction extends Action2 {
 	constructor() {
 		super({
 			id: 'sessionsView.manageScheduledTasks',
 			title: localize2('scheduled.title', 'Scheduled'),
-			icon: Lxicon.clockface,
+			icon: Lxicon.hourglass,
 			precondition: scheduledAvailable,
 			toggled: ContextKeyExpr.has('sessions.activity.scheduledSelected'),
 			menu: { id: Menus.ActivityBar, group: 'navigation', order: 20, when: scheduledAvailable },

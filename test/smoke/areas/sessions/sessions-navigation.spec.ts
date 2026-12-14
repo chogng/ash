@@ -113,8 +113,8 @@ test('Activity Bar keeps pointer focus on navigation and transfers keyboard focu
 	await expect(page.locator('[data-part="editor"] .ash-collab-content')).toBeVisible();
 	await openPage('Bots', '.ash-bots-page');
 	if (target.appServerMode !== 'disabled') {
-		await openSidebarItem(page, 'Routines');
-		await expect(page.locator('[data-custom-view-id="sessions.customView.automations"]')).toBeVisible();
+		await openSidebarItem(page, 'Scheduled');
+		await expect(page.locator('[data-custom-view-id="sessions.customView.scheduled"]')).toBeVisible();
 	}
 	await openSidebarItem(page, 'Symphony');
 	await expect(page.locator('.ash-symphony-monitor')).toBeVisible();

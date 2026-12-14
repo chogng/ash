@@ -1426,6 +1426,14 @@
       "rendering": "symbolic"
     },
     {
+      "id": "hourglass",
+      "files": {
+        "16": "16/hourglass.svg",
+        "20": "20/hourglass.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "human-review",
       "files": {
         "16": "16/human-review.svg",

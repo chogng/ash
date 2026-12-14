@@ -169,14 +169,12 @@ export class AutomationDialog extends Disposable {
 			renderBody: body => body.append(this.form),
 			renderFooter: footer => footer.append(actions),
 		});
-		const title = chat
-			? options.existing ? localize('scheduled.edit', 'Edit scheduled task') : localize('scheduled.new', 'New scheduled task')
-			: options.existing ? localize('automations.edit', 'Edit routine') : localize('automations.new', 'New routine');
+		const title = options.existing ? localize('scheduled.edit', 'Edit scheduled task') : localize('scheduled.new', 'New scheduled task');
 		this.dialog = this._register(new Dialog(parent, title, [], dialogOptions));
 		// Commit stays a native form action, and the caller owns only its business controls.
 		this.save = this._register(new Button(actions, {
 			...defaultButtonStyles,
-			label: chat ? localize('scheduled.save', 'Save scheduled task') : localize('automations.save', 'Save routine'),
+			label: localize('scheduled.save', 'Save scheduled task'),
 			presentation: 'primary',
 			type: 'submit',
 		}));

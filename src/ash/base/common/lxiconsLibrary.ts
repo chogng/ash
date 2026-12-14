@@ -182,6 +182,7 @@ export const lxiconsLibrary = {
 	home: registerLxicon("home", 0xe08e),
 	homeFilled: registerLxicon("home-filled", 0xe08d),
 	hook: registerLxicon("hook", 0xe195),
+	hourglass: registerLxicon("hourglass", 0xe1bb),
 	humanReview: registerLxicon("human-review", 0xe1a6),
 	image: registerLxicon("image", 0xe090),
 	imageFilled: registerLxicon("image-filled", 0xe08f),

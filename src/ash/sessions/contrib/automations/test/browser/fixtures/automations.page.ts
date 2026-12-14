@@ -183,6 +183,11 @@ let run: AutomationRun = {
 	message: null
 };
 
+if (parameters.has('once')) {
+	const definition: AutomationDefinition = { ...run.definition, schedule: { type: 'once', at: run.scheduledAt } };
+	plans = [{ ...plans[0]!, definition }];
+	run = { ...run, definition };
+}
 if (parameters.has('empty')) plans = [];
 if (parameters.has('catalogue')) {
 	const initial = plans[0]!;
@@ -449,7 +454,7 @@ await services.get(IAutomationService).refresh();
 
 const registered = registry.getProviders().length > 0;
 
-if (registered) await commands.executeCommand('sessionsView.manageAutomations');
+if (registered) await commands.executeCommand('sessionsView.manageScheduledTasks');
 
 declare global {
 	interface Window {
@@ -496,7 +501,7 @@ window.ashAutomations = {
 		await services.get(IAutomationService).refresh();
 	},
 	disconnect() { connection.set('disconnected', undefined); },
-	reopen() { return commands.executeCommand('sessionsView.manageAutomations'); },
+	reopen() { return commands.executeCommand('sessionsView.manageScheduledTasks'); },
 	stops() { return stops; },
 	async finish() {
 		run = { ...run, status: 'completed', message: null, finishedAt: Date.now() };

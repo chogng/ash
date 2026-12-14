@@ -150,7 +150,7 @@
     "sessions.sidebar.reset": "恢复默认布局",
     "sessions.sidebar.restored": "已恢复默认侧边栏布局。",
     "sessions.provider.unavailable": "会话宿主不可用：{0}",
-    "sessions.list.automationFilterHelp": "在 Chat 中打开“更多聊天操作”，在 Code 中打开“更多会话操作”，可找到分组方式、排序方式和显示。菜单会在标签旁读出当前选项。按右方向键进入子菜单，按左方向键返回。排序方式可选择字段和方向。显示可控制比较分组以及任务生成的聊天或会话。隐藏这些条目时，定时任务和例行任务仍保留运行记录。",
+    "sessions.list.automationFilterHelp": "在 Chat 中打开“更多聊天操作”，在 Code 中打开“更多会话操作”，可找到分组方式、排序方式和显示。菜单会在标签旁读出当前选项。按右方向键进入子菜单，按左方向键返回。排序方式可选择字段和方向。显示可控制比较分组以及任务生成的聊天或会话。隐藏这些条目时，定时任务仍保留运行记录。",
     "sessions.list.groupBy": "分组方式",
     "sessions.list.collapseProjects": "收起所有项目",
     "sessions.list.expandProjects": "展开所有项目",

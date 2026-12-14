@@ -182,7 +182,7 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(picker.getByRole('option')).toHaveCount(1);
 		await picker.getByRole('option').click();
 		const scheduleDialog = page.getByRole('dialog', {
-			name: locale === 'en' ? 'Edit routine' : '编辑例行任务',
+			name: locale === 'en' ? 'Edit scheduled task' : '编辑定时任务',
 			exact: true,
 		});
 		await expect(scheduleDialog).toBeVisible();
@@ -581,12 +581,11 @@ for (const locale of ['en', 'zh-CN'])
 		const chinese = locale === 'zh-CN';
 		if (chinese) await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
 		const activity = page.locator('.ash-sessions-activity-content');
-		const routinesLabel = chinese ? '例行任务' : 'Routines';
-		const more = activity.getByRole('button', { name: chinese ? '更多' : 'More', exact: true });
+		const scheduledLabel = chinese ? '定时任务' : 'Scheduled';
 		const newSession = activity.getByRole('button', { name: chinese ? '新建会话' : 'New Session', exact: true });
-		const manage = page.getByRole('menuitemradio', { name: routinesLabel, exact: true });
+		const manage = activity.getByRole('button', { name: scheduledLabel, exact: true });
 		const custom = page.locator('[data-part="customview"]');
-		const routines = custom.locator('[data-custom-view-id="sessions.customView.automations"]');
+		const scheduled = custom.locator('[data-custom-view-id="sessions.customView.scheduled"]');
 		const activeDraft = page.locator('.ash-sessions-chat-slot.active [data-untitled-session-id]');
 		const code = page
 			.locator('.ash-window-mode-control')
@@ -594,16 +593,12 @@ for (const locale of ['en', 'zh-CN'])
 		await code.click();
 		await expect(activeDraft).toHaveAttribute('data-untitled-session-id', /.+/);
 		let previousDraft = await activeDraft.getAttribute('data-untitled-session-id');
-		await expect(activity.getByRole('button', { name: routinesLabel, exact: true })).toHaveCount(0);
-		await more.click();
-		await expect(manage.locator('[data-ash-icon-id="clockface"]')).toBeVisible();
-		await expect(manage).toHaveAttribute('aria-checked', 'false');
+		await expect(manage.locator('[data-ash-icon-id="hourglass"]')).toBeVisible();
+		await expect(manage).not.toHaveAttribute('aria-current', 'page');
 		await manage.press('Enter');
-		await expect(routines).toBeVisible();
-		await expect(routines).toHaveAccessibleName(routinesLabel);
-		await more.click();
-		await expect(manage).toHaveAttribute('aria-checked', 'true');
-		await manage.press('Escape');
+		await expect(scheduled).toBeVisible();
+		await expect(scheduled).toHaveAccessibleName(scheduledLabel);
+		await expect(manage).toHaveAttribute('aria-current', 'page');
 		for (const part of ['sessions', 'editor', 'auxiliarybar', 'panel'])
 			await expect(page.locator(`[data-part="${part}"]:visible`)).toHaveCount(0);
 		await page.screenshot({ path: test.info().outputPath('automations-independent-page.png') });
@@ -611,11 +606,9 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('.ash-sessions-list-item.selected')).toHaveCount(0);
 		for (let attempt = 0; attempt < 2; attempt++) {
 			await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
-			await expect(routines).toBeVisible();
+			await expect(scheduled).toBeVisible();
 			await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-			await more.click();
-			await expect(manage).toHaveAttribute('aria-checked', 'true');
-			await manage.press('Escape');
+			await expect(manage).toHaveAttribute('aria-current', 'page');
 			await expect(code).toHaveAttribute('aria-pressed', 'true');
 			await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 			await newSession.click();
@@ -625,10 +618,11 @@ for (const locale of ['en', 'zh-CN'])
 			await expect(activeDraft).toHaveAttribute('data-untitled-session-id', /.+/);
 			await expect(activeDraft).not.toHaveAttribute('data-untitled-session-id', previousDraft!);
 			previousDraft = await activeDraft.getAttribute('data-untitled-session-id');
-			await more.click();
-			await expect(manage).toHaveAttribute('aria-checked', 'false');
+			await expect(manage).not.toHaveAttribute('aria-current', 'page');
 			await manage.click();
-			await expect(routines).toBeVisible();
+			await expect(scheduled).toBeVisible();
+			await expect(manage).toHaveAttribute('aria-current', 'page');
+			await expect(scheduled.getByRole('heading', { name: scheduledLabel, exact: true })).toBeVisible();
 		}
 		const chat = page
 			.locator('.ash-window-mode-control')
@@ -637,6 +631,12 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(chat).toHaveAttribute('aria-pressed', 'true');
 		await expect(custom).toBeHidden();
 		await expect(page.locator('.ash-sessions-chat-view:visible .ash-sessions-native-chat-input')).toBeVisible();
+		await expect(manage.locator('[data-ash-icon-id="hourglass"]')).toBeVisible();
+		await manage.click();
+		await expect(scheduled).toBeVisible();
+		await expect(chat).toHaveAttribute('aria-pressed', 'true');
+		await expect(manage).toHaveAttribute('aria-current', 'page');
+		await page.screenshot({ path: test.info().outputPath('scheduled-chat.png') });
 	});
 
 test('Code defaults stay in document groups after opening the Trace editor', async ({ page }) => {

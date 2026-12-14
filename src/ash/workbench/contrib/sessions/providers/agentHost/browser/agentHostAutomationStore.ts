@@ -143,7 +143,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 		if (!current || current.revision !== expected.revision) return { kind: 'conflict', current };
 		if (current.kind) {
 			if (Object.keys(patch).some(key => key !== 'enabled')) {
-				throw new Error(localize('automations.followUpControls', 'Use the PR follow-up controls in Checks to change this routine.'));
+				throw new Error(localize('automations.followUpControls', 'Use the PR follow-up controls in Checks to change this scheduled task.'));
 			}
 			const connectionEpoch = this.connectionEpoch;
 			const source = (await this.backend.list()).find(plan => plan.id === this.backendId(id));

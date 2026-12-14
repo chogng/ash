@@ -18,7 +18,7 @@ import { ISessionProviderScopeService, type ISessionProviderScope } from '../../
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID } from '../../../../workbench/contrib/sessions/browser/automationsConstants.js';
+import { SCHEDULED_CUSTOM_VIEW_ID } from '../../../../workbench/contrib/sessions/browser/automationsConstants.js';
 
 interface FollowUpRow {
 	readonly id: string;
@@ -228,7 +228,7 @@ export class PullRequestFollowUpWidget extends Disposable {
 				id: 'agentMerge', label: localize('sessions.github.startAgentMerge', 'Start Agent Merge…'), enabled: !busy,
 				run: () => { void this.toggle(row.id, true); },
 			}] : []),
-			{ id: 'history', label: localize('sessions.changes.followUpHistory', 'Follow-up history'), run: () => this.customViews.showCustomView(AUTOMATIONS_CUSTOM_VIEW_ID) },
+			{ id: 'history', label: localize('sessions.changes.followUpHistory', 'Follow-up history'), run: () => this.customViews.showCustomView(SCHEDULED_CUSTOM_VIEW_ID) },
 		]);
 	}
 

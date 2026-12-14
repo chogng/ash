@@ -438,7 +438,8 @@
     "projects-part-tray": "E1B7",
     "projects-part-middle": "E1B8",
     "projects-part-top": "E1B9",
-    "key": "E1BA"
+    "key": "E1BA",
+    "hourglass": "E1BB"
   },
   "sources": {
     "16": {
@@ -620,6 +621,7 @@
       "home-filled": "a8cf188815f8a3d286e9061bc67eea594c4419ec358acf39e5413bcd5cd78743",
       "home": "cea08fb5d6ce1589d1268ee2fc8e39d4cef95e12228faa502705f3a2ef33a732",
       "hook": "2cd13acd870f53a96114a03d38ff937b6d91d56918237e2615b978e7ba1b862f",
+      "hourglass": "03374aebca1f2c2e5f7e02e7fbffd2950fd8c73fbb2c88ea9a8492c1c99a162e",
       "human-review": "4fd552ebe8cd7f79a2fafc25fa6564da9188ca3d6f854db55bcaabe513c5c0a2",
       "image-filled": "fd3946f119d3e559f907cbba97058d6bc920f79ed130bcd90449e20e67c21b6f",
       "image-simple": "3dbe367f3a08578540629a89c24f4f3ff534fff5c5fb9a23362267fb48a3a41d",
@@ -1005,6 +1007,7 @@
       "home-filled": "742f4ff20bf859025246aa9afb6a9b9cba228a50b766f420635637e71eeb3543",
       "home": "4b84047c04c45e9d1c08dc9b7c08e367fe85b1f3cd93e37187f9fdf6233ca787",
       "hook": "58cc6c901f1de16d7c3a62db881efca297a8142afab4654d466df298bb5127e5",
+      "hourglass": "07252d222a6fceeba3d8db4e9e2faf6625465859bc69ff7d7d5c642a10fde65b",
       "human-review": "87084cd09d5224034e696dcac46bae92427e62a4d7b8b02010b47bd8dfc8f819",
       "image-filled": "b7b96fcec34aa24694f2c42829e86368c19b7d0d8477bf5446065cfba05a37ea",
       "image-simple": "612c8620e6a6b2b987dc0b8d24ee74f9c62632f63c16b289749aeb02b31cddbb",

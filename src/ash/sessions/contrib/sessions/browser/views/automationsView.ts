@@ -1,5 +1,5 @@
 import { readAutomationTemplates } from './automationTemplates.js';
-import { getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
+import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
 import { ISessionProviderScopeService } from '../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
@@ -14,9 +14,8 @@ import type { ServicesAccessor } from '../../../../../platform/instantiation/com
 import { Menus } from '../../../../browser/menus.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
-import { AUTOMATIONS_CUSTOM_VIEW_ID, SCHEDULED_CUSTOM_VIEW_ID, belongsToAutomationView } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
-import { SHOW_CHAT_WORKSPACE_COMMAND } from '../../../../common/chatWorkspace.js';
-import { automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
+import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope, type ScheduledScope } from '../../../../../workbench/contrib/sessions/browser/automationsConstants.js';
+import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -27,7 +26,7 @@ import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/commo
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { constObservable, autorun, autorunWithStore, derived, observableSignalFromEvent, observableValue, transaction, type IObservable } from '../../../../../base/common/observable.js';
+import { constObservable, autorun, autorunWithStore, derived, observableFromEvent, observableSignalFromEvent, observableValue, transaction, type IObservable, type ISettableObservable } from '../../../../../base/common/observable.js';
 import { getNLSLanguage, localize, localize2 } from '../../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -35,13 +34,33 @@ import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Severity, INotificationService, type INotificationHandle } from '../../../../../platform/notification/common/notification.js';
-import type { IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../../workbench/services/automation/common/automation.js';
+import type { AutomationTarget, IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../../workbench/services/automation/common/automation.js';
 import { IAutomationService } from '../../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { AbstractCustomView } from '../../../../../workbench/contrib/sessions/browser/customView.js';
 import '../media/automationsCards.css';
+
+const statusIcons = {
+	enabled: Lxicon.clockface,
+	paused: Lxicon.pause,
+	pending: Lxicon.clockface,
+	running: Lxicon.inProgress,
+	needsInput: Lxicon.warning,
+	stopping: Lxicon.stopCircle,
+	completed: Lxicon.passFilled,
+	failed: Lxicon.errorFilled,
+	stopped: Lxicon.stopCircle,
+	skipped: Lxicon.issueDraft,
+};
+
+function updatePlanActions(run: Button, pause: Button, status: AutomationPlanStatus | undefined): void {
+	const retry = status === 'failed';
+	run.label = retry ? localize('automations.retryRun', 'Retry') : localize('automations.runNow', 'Run now');
+	run.icon = retry ? Lxicon.refresh : Lxicon.play;
+	pause.element.hidden = status === 'completed' || retry || status === 'running';
+}
 
 interface PlanCard {
 	readonly lifetime: DisposableStore;
@@ -61,7 +80,7 @@ interface RunRow {
 	readonly visibility: Button;
 	readonly lifetime: DisposableStore;
 	readonly element: HTMLElement;
-	readonly title: HTMLElement;
+	readonly mode: HTMLElement;
 	readonly details: Button;
 	readonly state: HTMLElement;
 	readonly time: HTMLTimeElement;
@@ -72,12 +91,12 @@ interface RunRow {
 
 type AutomationSelection = { readonly kind: 'plan'; readonly id: string; } | { readonly kind: 'run'; readonly id: string; readonly planId?: string; };
 
-function automationPlansLabel(kind: 'chat' | 'code'): string {
-	return kind === 'chat' ? localize('scheduled.plans', 'Your scheduled tasks') : localize('automations.plans', 'Your routines');
+function taskModeLabel(target: AutomationTarget): string {
+	return target.session.type === 'newChat' ? localize('scheduled.chat', 'Chat') : localize('scheduled.code', 'Code');
 }
 
-function openRunLabel(kind: 'chat' | 'code'): string {
-	return kind === 'chat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
+function openRunLabel(run: IAutomationRun): string {
+	return run.definition.target.session.type === 'newChat' ? localize('scheduled.openChat', 'Open chat') : localize('automations.openSession', 'Open session');
 }
 
 /** Keeps card identity and focus stable while provider-owned snapshots change. */
@@ -87,8 +106,9 @@ export class AutomationsCardsWidget extends Disposable {
 	private readonly history: HTMLElement;
 	private readonly search: InputBox;
 	private readonly templates: readonly Button[];
+	private readonly scope = observableValue<ScheduledScope>(this, 'all');
 	private readonly query = observableValue(this, '');
-	private readonly filter = observableValue<'all' | 'enabled' | 'paused'>(this, 'all');
+	private readonly filter = observableValue<'all' | AutomationPlanStatus>(this, 'all');
 	private readonly cards = new Map<string, PlanCard>();
 	private readonly rows = new Map<string, RunRow>();
 	private readonly pending = new Set<string>();
@@ -102,7 +122,7 @@ export class AutomationsCardsWidget extends Disposable {
 	private readonly displayRuns: IObservable<readonly IAutomationRun[]>;
 	private returnFocus: HTMLElement | undefined;
 
-	constructor(container: HTMLElement, private readonly sessionKind: 'chat' | 'code',
+	constructor(container: HTMLElement,
 		@IAutomationService private readonly automations: IAutomationService,
 		@IAutomationDialogService private readonly dialogs: IAutomationDialogService,
 		@IAutomationRunner private readonly runner: IAutomationRunner,
@@ -118,9 +138,8 @@ export class AutomationsCardsWidget extends Disposable {
 		@IOpenerService private readonly opener: IOpenerService,
 	) {
 		super();
-		const chat = sessionKind === 'chat';
 		const providersChanged = observableSignalFromEvent(this, providers.onDidChangeProviders);
-		this.displayPlans = derived(reader => automations.automations.read(reader).filter(plan => belongsToAutomationView(plan.target, sessionKind)));
+		this.displayPlans = derived(reader => automations.automations.read(reader).filter(plan => matchesScheduledScope(plan.target)));
 		const widgetsChanged = observableSignalFromEvent(this, chatWidgets.onDidChangeWidgets);
 		const scopesChanged = observableSignalFromEvent(this, providerScopes.onDidChangeScopes);
 		const localProgressChanged = observableValue(this, 0);
@@ -134,50 +153,61 @@ export class AutomationsCardsWidget extends Disposable {
 			widgetsChanged.read(reader);
 			scopesChanged.read(reader);
 			localProgressChanged.read(reader);
-			const runs = automations.runs.read(reader).filter(run => belongsToAutomationView(run.definition.target, sessionKind));
+			const runs = automations.runs.read(reader).filter(run => matchesScheduledScope(run.definition.target));
 			const widgets = chatWidgets.getAllWidgets();
 			if (!runs.length || !widgets.length) return runs;
 			const scopes = providerScopes.getScopes();
 			return runs.map(run => automationRunWithLocalProgress(run, widgets, scopes.find(scope => scope.providerId === run.providerId)));
 		});
 		const document = container.ownerDocument;
-		this.element = h(document, 'section', { className: 'ash-automations', attributes: { 'aria-label': chat ? localize('scheduled.title', 'Scheduled') : localize('automations.title', 'Routines'), 'data-automation-kind': sessionKind }, properties: { tabIndex: -1 } });
+		this.element = h(document, 'section', { className: 'ash-automations', attributes: { 'aria-label': localize('scheduled.title', 'Scheduled') }, properties: { tabIndex: -1 } });
 		this._register(contexts.createScoped(this.element)).createKey('sessionsAutomationsFocused', true);
 		let retrying = false;
 		const retryLoad = async (): Promise<void> => {
 			if (retrying) return;
 			retrying = true;
-			const store = chat ? providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations : automations;
-			try { await store?.refresh(); }
+			try { await automations.refresh(); }
 			catch { /* The provider reports read failures through the catalogue and history states. */ }
 			finally { retrying = false; }
 		};
 		const catalogueNotice = this.createLoadNotice(document, retryLoad);
-		const plansLabel = automationPlansLabel(sessionKind);
+		const plansLabel = localize('scheduled.plans', 'Your scheduled tasks');
 		const plansSection = h(document, 'section', { className: 'ash-automation-plans-section', attributes: { 'aria-label': plansLabel } });
 		const plansHeader = h(document, 'div', { className: 'ash-automation-section-heading' });
 		const plansHeading = h(document, 'h2', {}, plansLabel);
 		const summary = h(document, 'p', { className: 'ash-automation-summary' });
 		plansHeader.append(plansHeading, summary);
 		const controls = h(document, 'div', { className: 'ash-automation-controls' });
-		const filterLabel = chat ? localize('scheduled.filter', 'Filter scheduled tasks') : localize('automations.filter', 'Filter routines');
-		const filters = h(document, 'div', { className: 'ash-automation-filters', attributes: { role: 'group', 'aria-label': filterLabel } });
-		const filterButtons = ([
-			{ value: 'all', label: localize('automations.all', 'All') },
-			{ value: 'enabled', label: localize('automations.enabled', 'Enabled') },
-			{ value: 'paused', label: localize('automations.paused', 'Paused') },
-		] as const).map(item => {
-			const button = this._register(new Button(filters, {
+		const createFilter = <T extends string>(label: string, selection: ISettableObservable<T>, items: readonly { value: T; label: string; }[]) => {
+			const group = h(document, 'div', { className: 'ash-automation-filters', attributes: { role: 'group', 'aria-label': label } });
+			const buttons = items.map(item => this._register(new Button(group, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
 				label: item.label,
-				checked: item.value === 'all',
-				onClick: () => this.filter.set(item.value, undefined),
+				checked: selection.get() === item.value,
+				onClick: () => selection.set(item.value, undefined),
+			})));
+			this._register(autorun(reader => {
+				const selected = selection.read(reader);
+				items.forEach((item, index) => { buttons[index]!.checked = item.value === selected; });
 			}));
-			return { value: item.value, button };
-		});
+			return group;
+		};
+		const scopes = createFilter(localize('scheduled.scope', 'Task type'), this.scope, [
+			{ value: 'all', label: localize('automations.all', 'All') },
+			{ value: 'chat', label: localize('scheduled.chat', 'Chat') },
+			{ value: 'code', label: localize('scheduled.code', 'Code') },
+		]);
+		const filters = createFilter(localize('scheduled.filter', 'Filter scheduled tasks'), this.filter, [
+			{ value: 'all', label: localize('scheduled.anyStatus', 'Any status') },
+			{ value: 'enabled', label: automationPlanStatusLabel('enabled') },
+			{ value: 'running', label: automationPlanStatusLabel('running') },
+			{ value: 'paused', label: automationPlanStatusLabel('paused') },
+			{ value: 'completed', label: automationPlanStatusLabel('completed') },
+			{ value: 'failed', label: automationPlanStatusLabel('failed') },
+		]);
 		const search = h(document, 'div', { className: 'ash-automation-search' });
-		const searchLabel = chat ? localize('scheduled.search', 'Search scheduled tasks') : localize('automations.search', 'Search routines');
+		const searchLabel = localize('scheduled.search', 'Search scheduled tasks');
 		appendIcon(Lxicon.search, search);
 		this.search = this._register(new InputBox(search, {
 			inputBoxStyles: defaultInputBoxStyles,
@@ -186,26 +216,31 @@ export class AutomationsCardsWidget extends Disposable {
 			placeholder: searchLabel,
 		}));
 		this._register(this.search.onDidChange(value => this.query.set(value, undefined)));
-		controls.append(filters, search);
+		controls.append(scopes, filters, search);
 		this.plans = h(document, 'div', { className: 'ash-automation-cards' });
 		const empty = h(document, 'div', { className: 'ash-automation-empty' });
 		const emptyIcon = h(document, 'div', { className: 'ash-automation-empty-icon' });
-		appendIcon(Lxicon.clockface, emptyIcon);
+		appendIcon(Lxicon.hourglass, emptyIcon);
 		empty.append(emptyIcon,
-			h(document, 'h3', {}, chat ? localize('scheduled.emptyTitle', 'Create your first scheduled task') : localize('automations.emptyTitle', 'Create your first routine')),
-			h(document, 'p', {}, chat ? localize('scheduled.emptyDescription', 'Give Chat instructions and a schedule. Each run starts a new chat.') : localize('automations.emptyDescription', 'Give your agent a task and a schedule. Start from a template, or create your own.')));
-		this.templates = chat ? [] : this.createTemplates(empty);
+			h(document, 'h3', {}, localize('scheduled.emptyTitle', 'Create your first scheduled task')),
+			h(document, 'p', {}, localize('scheduled.emptyDescription', 'Set instructions and a schedule for a Chat or Code task.')));
+		const templates = h(document, 'div');
+		empty.append(templates);
+		this.templates = this.createTemplates(templates);
+		const updateTemplates = () => { templates.hidden = contexts.getValue(AgentWindowModeContext.key) !== 'code'; };
+		updateTemplates();
+		this._register(contexts.onDidChangeContext(event => {
+			if (event.keys.has(AgentWindowModeContext.key)) updateTemplates();
+		}));
 		const noMatches = h(document, 'div', { className: 'ash-automation-no-matches' });
-		noMatches.append(h(document, 'p', { attributes: { role: 'status' } }, chat
-			? localize('scheduled.noMatches', 'No scheduled tasks match your filters.')
-			: localize('automations.noMatches', 'No routines match your filters.')));
+		noMatches.append(h(document, 'p', { attributes: { role: 'status' } }, localize('scheduled.noMatches', 'No scheduled tasks match your filters.')));
 		this._register(new Button(noMatches, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			label: localize('automations.clearFilters', 'Clear filters'),
 			onClick: () => {
 				this.search.value = '';
-				transaction(tx => { this.query.set('', tx); this.filter.set('all', tx); });
+				transaction(tx => { this.scope.set('all', tx); this.query.set('', tx); this.filter.set('all', tx); });
 				this.search.focus();
 			},
 		}));
@@ -234,7 +269,7 @@ export class AutomationsCardsWidget extends Disposable {
 		}));
 		this.attention = h(document, 'section', { className: 'ash-automation-attention', attributes: { 'aria-label': localize('automations.attention', 'Needs attention') } });
 		this.attention.append(h(document, 'h2', {}, localize('automations.attention', 'Needs attention')));
-		this.details = h(document, 'section', { className: 'ash-automation-details', attributes: { 'aria-label': chat ? localize('scheduled.details', 'Scheduled task details') : localize('automations.details', 'Routine details') } });
+		this.details = h(document, 'section', { className: 'ash-automation-details', attributes: { 'aria-label': localize('scheduled.details', 'Scheduled task details') } });
 		overview.append(this.attention, plansSection, historySection, notificationPreference);
 		this.element.append(catalogueNotice.element, overview, this.details);
 		this._register(autorun(reader => {
@@ -244,7 +279,7 @@ export class AutomationsCardsWidget extends Disposable {
 			this.renderDetails(selected);
 		}));
 		this._register(addDisposableListener(this.element, 'focusin', event => {
-			if (!this.element.contains(event.relatedTarget as Node) && configuration.getValue<boolean>(AccessibilityVerbositySettingId.Automations)) status(chat ? localize('scheduled.helpHint', 'Press Alt+F1 for Scheduled keyboard help.') : localize('automations.helpHint', 'Press Alt+F1 for Routines keyboard help.'));
+			if (!this.element.contains(event.relatedTarget as Node) && configuration.getValue<boolean>(AccessibilityVerbositySettingId.Automations)) status(localize('scheduled.helpHint', 'Press Alt+F1 for Scheduled keyboard help.'));
 		}));
 		this._register(toDisposable(() => {
 			for (const card of this.cards.values()) card.lifetime.dispose();
@@ -253,35 +288,47 @@ export class AutomationsCardsWidget extends Disposable {
 			this.element.remove();
 		}));
 		this._register(autorun(reader => {
-			const plans = this.displayPlans.read(reader);
-			const runs = this.displayRuns.read(reader);
+			const allPlans = this.displayPlans.read(reader);
+			const allRuns = this.displayRuns.read(reader);
 			providersChanged.read(reader);
-			const localStore = chat ? providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations : undefined;
-			const state = chat ? localStore?.catalogueState.read(reader) ?? 'unavailable' : automations.catalogueState.read(reader);
-			const historyState = chat ? localStore?.historyState?.read(reader) : automations.historyState?.read(reader);
+			const scope = this.scope.read(reader);
+			this.element.dataset.automationKind = scope;
+			const plans = scope === 'all' ? allPlans : allPlans.filter(plan => matchesScheduledScope(plan.target, scope));
+			const runs = scope === 'all' ? allRuns : allRuns.filter(run => matchesScheduledScope(run.definition.target, scope));
+			scopes.hidden = isWeb || (!providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations && scope === 'all');
+			const state = automations.catalogueState.read(reader);
+			const historyState = automations.historyState?.read(reader);
 			this.query.read(reader);
-			const filter = this.filter.read(reader);
+			this.filter.read(reader);
+			this.pendingChanged.read(reader);
 			const canCreate = automations.availableProviders.read(reader).length > 0;
 			const focused = getActiveElement(document);
 			const hadPlanFocus = isHTMLElement(focused) && plansSection.contains(focused);
 			for (const template of this.templates) template.enabled = canCreate;
-			for (const item of filterButtons) item.button.checked = filter === item.value;
 			const historyMessage = historyState === 'error'
 				? localize('automations.historyRefreshFailed', 'Could not load run history. Showing the last available history.')
 				: (historyState ?? state) === 'loading' ? localize('sessions.loadingHistory', 'Loading history…') : '';
 			historyNotice.update(historyMessage, historyState === 'error' && state !== 'error');
-			catalogueNotice.update(getAutomationCatalogueMessage(state, sessionKind), state === 'error');
+			catalogueNotice.update(getAutomationCatalogueMessage(state), state === 'error');
 			plansSection.setAttribute('aria-busy', String(state === 'loading'));
 			historySection.setAttribute('aria-busy', String((historyState ?? state) === 'loading'));
-			empty.hidden = state !== 'ready' || plans.length > 0;
-			controls.hidden = plans.length === 0;
+			empty.hidden = state !== 'ready' || allPlans.length > 0;
+			controls.hidden = allPlans.length === 0 && allRuns.length === 0;
+			filters.hidden = search.hidden = allPlans.length === 0;
 			historySection.hidden = plans.length === 0 && runs.length === 0 && !historyMessage;
 			historyEmpty.hidden = (historyState ?? state) !== 'ready' || runs.length > 0;
-			summary.textContent = localize('automations.overview', '{0} enabled · {1} paused · {2} need input',
-				plans.filter(plan => plan.enabled).length, plans.filter(plan => !plan.enabled).length, runs.filter(run => run.status === 'needsInput').length);
+			const { enabled, paused, running, completed, failed } = this.updatePlans(plans, runs);
+			const needsInput = runs.filter(run => run.status === 'needsInput').length;
+			summary.textContent = [
+				localize('automations.enabledCount', '{0} enabled', enabled),
+				running && localize('automations.runningCount', '{0} running', running),
+				localize('automations.pausedCount', '{0} paused', paused),
+				completed && localize('automations.completedCount', '{0} completed', completed),
+				failed && localize('automations.failedCount', '{0} failed', failed),
+				localize('automations.inputCount', '{0} need input', needsInput),
+			].filter(Boolean).join(' · ');
 			summary.hidden = plans.length === 0 && runs.length === 0;
-			this.updatePlans(plans);
-			noMatches.hidden = plans.length === 0 || [...this.cards.values()].some(card => !card.element.hidden);
+			noMatches.hidden = allPlans.length === 0 || [...this.cards.values()].some(card => !card.element.hidden);
 			if (hadPlanFocus && (!focused.isConnected || focused.closest('[hidden]'))) {
 				// A host refresh can remove the focused card from the current filter.
 				const active = getActiveElement(document);
@@ -317,7 +364,7 @@ export class AutomationsCardsWidget extends Disposable {
 
 	focus(): void {
 		if (this.selection.get()) this.details.querySelector<HTMLElement>('h2')?.focus();
-		else if (this.cards.size) this.search.focus();
+		else if (this.displayPlans.get().length) this.search.focus();
 		else {
 			const template = this.templates.find(button => button.enabled && !button.element.closest('[hidden]'));
 			if (template) template.focus();
@@ -346,7 +393,8 @@ export class AutomationsCardsWidget extends Disposable {
 		});
 	}
 
-	private updatePlans(plans: readonly IAutomationDescriptor[]): void {
+	private updatePlans(plans: readonly IAutomationDescriptor[], runs: readonly IAutomationRun[]): Record<AutomationPlanStatus, number> {
+		const counts = { enabled: 0, paused: 0, running: 0, completed: 0, failed: 0 };
 		const providers = this.automations.availableProviders.get();
 		const multipleHosts = new Set(plans.map(plan => plan.target.providerId)).size > 1;
 		const query = this.query.get().trim().toLocaleLowerCase();
@@ -362,7 +410,7 @@ export class AutomationsCardsWidget extends Disposable {
 				const element = h(this.element.ownerDocument, 'article', { className: 'ash-automation-card', attributes: { 'data-automation-id': plan.id, 'aria-label': plan.name } });
 				const header = h(this.element.ownerDocument, 'div', { className: 'ash-automation-card-header' });
 				const heading = h(this.element.ownerDocument, 'h3');
-				const state = h(this.element.ownerDocument, 'span', { className: 'ash-automation-state' });
+				const state = h(this.element.ownerDocument, 'span', { className: 'ash-automation-plan-status', attributes: { role: 'img' } });
 				header.append(heading, state);
 				element.append(header);
 				const title = lifetime.add(new Button(heading, {
@@ -417,16 +465,26 @@ export class AutomationsCardsWidget extends Disposable {
 			card.title.setTitle(plan.name);
 			const host = providers.find(provider => provider.id === plan.target.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
 			card.element.setAttribute('aria-label', multipleHosts ? localize('automations.hostedTitle', '{0} · {1}', plan.name, host) : plan.name);
-			card.state.textContent = plan.enabled ? localize('automations.enabled', 'Enabled') : localize('automations.paused', 'Paused');
+			const status = automationPlanStatus(plan, runs);
+			counts[status]++;
+			if (card.state.dataset.status !== status) {
+				card.state.dataset.status = status;
+				card.state.title = automationPlanStatusLabel(status);
+				card.state.setAttribute('aria-label', card.state.title);
+				card.state.replaceChildren();
+				appendIcon(statusIcons[status], card.state);
+				updatePlanActions(card.run, card.pause, status);
+			}
 			card.element.dataset.enabled = String(plan.enabled);
-			card.element.hidden = (filter !== 'all' && plan.enabled !== (filter === 'enabled')) || ![plan.name, plan.prompt, plan.target.directory, host].some(value => value.toLocaleLowerCase().includes(query));
+			card.element.hidden = (filter !== 'all' && status !== filter) || ![plan.name, plan.prompt, plan.target.directory, host].some(value => value.toLocaleLowerCase().includes(query));
 			card.prompt.textContent = plan.prompt;
 			card.schedule.textContent = this.scheduleLabel(plan.schedule);
-			card.directory.textContent = multipleHosts
+			const directory = multipleHosts
 				? localize('automations.runsOn', 'Runs on {0} in {1}', host, plan.target.directory)
 				: localize('automations.runsIn', 'Runs in {0}', plan.target.directory);
+			card.directory.textContent = plan.target.session.type === 'newChat' ? taskModeLabel(plan.target)
+				: localize('scheduled.modeDirectory', '{0} · {1}', taskModeLabel(plan.target), directory);
 			card.directory.title = card.directory.textContent;
-			card.directory.hidden = this.sessionKind === 'chat';
 			card.detail.textContent = plan.nextRunAt === null ? localize('automations.noScheduledRun', 'No scheduled run') : localize('automations.nextRun', 'Next {0}', new Date(plan.nextRunAt).toLocaleString(getNLSLanguage()));
 			card.pause.label = plan.enabled ? localize('automations.pause', 'Pause') : localize('automations.enable', 'Enable');
 			const idle = !this.pending.has(plan.id);
@@ -435,13 +493,14 @@ export class AutomationsCardsWidget extends Disposable {
 			card.remove.enabled = idle && this.automations.canDeleteAutomation(plan.id);
 		}
 		this.orderRows(this.plans, plans.map(plan => this.cards.get(plan.id)!.element));
+		return counts;
 	}
 
 	private openRunConversation(run: IAutomationRun): void {
 		const { sessionId, threadId, providerId } = run;
 		if (!sessionId || !threadId) return;
 		void this.perform(run.id, async () => {
-			if (this.sessionKind === 'chat') {
+			if (run.definition.target.session.type === 'newChat') {
 				const opened = await this.opener.open(buildOpenSessionLinkUri(sessionId, threadId, 'local'));
 				if (!opened) throw new Error(localize('scheduled.conversationUnavailable', 'This scheduled chat is unavailable.'));
 			} else {
@@ -451,7 +510,7 @@ export class AutomationsCardsWidget extends Disposable {
 	}
 
 	private runSession(run: IAutomationRun) {
-		if (!run.sessionId) return undefined;
+		if (!run.sessionId || run.definition.target.session.type === 'newChat') return undefined;
 		return this.sessions.sessions.find(session => session.status === 'active' && session.source === 'automation'
 			&& (session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === run.providerId
 			&& (session.backendSessionId ?? session.sessionId) === run.sessionId);
@@ -478,18 +537,21 @@ export class AutomationsCardsWidget extends Disposable {
 					label: '',
 					onClick: () => this.openDetails({ kind: 'run', id: run.id }),
 				}));
-				const state = h(this.element.ownerDocument, 'span', { className: 'ash-automation-state' });
+				const state = h(this.element.ownerDocument, 'span', { className: 'ash-automation-run-status' });
+				const metadata = h(this.element.ownerDocument, 'div', { className: 'ash-automation-run-metadata' });
+				const mode = h(this.element.ownerDocument, 'span');
 				const time = h(this.element.ownerDocument, 'time');
 				const text = h(this.element.ownerDocument, 'p');
 				header.append(title, state);
-				content.append(header, time, text);
+				metadata.append(mode, time);
+				content.append(header, metadata, text);
 				element.append(content);
 				const actions = h(this.element.ownerDocument, 'div', { className: 'ash-automation-card-actions' });
 				element.append(actions);
 				const open = lifetime.add(new Button(actions, {
 					...defaultButtonStyles,
 					presentation: 'secondary',
-					label: openRunLabel(this.sessionKind),
+					label: openRunLabel(run),
 					onClick: () => {
 						const current = this.automations.runs.get().find(item => item.id === run.id);
 						if (current) this.openRunConversation(current);
@@ -516,7 +578,7 @@ export class AutomationsCardsWidget extends Disposable {
 				}));
 				lifetime.add(toDisposable(() => element.remove()));
 				this.history.append(element);
-				row = { lifetime, element, title, details, state, time, text, open, stop, visibility };
+				row = { lifetime, element, mode, details, state, time, text, open, stop, visibility };
 				this.rows.set(run.id, row);
 			}
 			const host = providers.find(provider => provider.id === run.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
@@ -524,13 +586,18 @@ export class AutomationsCardsWidget extends Disposable {
 			row.details.label = title;
 			row.details.element.setAttribute('aria-label', localize('automations.viewRun', 'View run: {0}', title));
 			row.details.setTitle(title);
-			row.state.textContent = automationRunStatusLabel(run.status);
-			row.element.dataset.status = run.status;
+			row.mode.textContent = taskModeLabel(run.definition.target);
+			if (row.element.dataset.status !== run.status) {
+				row.element.dataset.status = run.status;
+				row.state.replaceChildren();
+				appendIcon(statusIcons[run.status], row.state);
+				row.state.append(automationRunStatusLabel(run.status));
+			}
 			row.time.dateTime = new Date(run.scheduledAt).toISOString();
 			row.time.textContent = new Date(run.scheduledAt).toLocaleString(getNLSLanguage());
 			row.text.textContent = run.message ?? '';
 			row.text.hidden = !run.message;
-			row.open.label = run.status === 'needsInput' ? localize('automations.continueChat', 'Continue in Chat') : openRunLabel(this.sessionKind);
+			row.open.label = openRunLabel(run);
 			row.open.element.hidden = !run.sessionId || !run.threadId;
 			const session = this.runSession(run);
 			row.visibility.element.hidden = !session;
@@ -592,14 +659,11 @@ export class AutomationsCardsWidget extends Disposable {
 		const lifetime = new DisposableStore();
 		this.detailLifetime.value = lifetime;
 		const document = this.element.ownerDocument;
-		const chat = this.sessionKind === 'chat';
 		const backToTask = selected.kind === 'run' && selected.planId;
 		lifetime.add(new Button(this.details, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
-			label: chat
-				? backToTask ? localize('scheduled.backToTask', 'Back to scheduled task') : localize('scheduled.backToList', 'Back to scheduled tasks')
-				: backToTask ? localize('automations.backToTask', 'Back to routine') : localize('automations.backToList', 'Back to routines'),
+			label: backToTask ? localize('scheduled.backToTask', 'Back to scheduled task') : localize('scheduled.backToList', 'Back to scheduled tasks'),
 			onClick: () => {
 				if (selected.kind === 'run' && selected.planId) this.openDetails({ kind: 'plan', id: selected.planId });
 				else {
@@ -625,15 +689,21 @@ export class AutomationsCardsWidget extends Disposable {
 			facts.append(group);
 			return value;
 		};
-		const directory = this.sessionKind === 'code' ? fact(localize('automations.directory', 'Directory')) : undefined;
+		const directory = fact(localize('automations.directory', 'Directory'));
 		const schedule = fact(localize('automations.schedule', 'Schedule'));
 		const revision = fact(localize('automations.version', 'Task version'));
+		const mode = fact(localize('scheduled.scope', 'Task type'));
+		const updateTarget = (target: AutomationTarget | undefined) => {
+			mode.textContent = target ? taskModeLabel(target) : '';
+			directory.parentElement!.hidden = !target || target.session.type === 'newChat';
+			directory.textContent = target?.directory ?? '';
+		};
 		if (selected.kind === 'plan') {
 			const next = fact(localize('automations.nextRunHeading', 'Next run'));
 			const host = fact(localize('automations.provider', 'Run on'));
 			const edit = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
-				label: chat ? localize('scheduled.edit', 'Edit scheduled task') : localize('automations.edit', 'Edit routine'),
+				label: localize('scheduled.edit', 'Edit scheduled task'),
 				presentation: 'secondary',
 				onClick: () => {
 					const plan = this.automations.getAutomation(selected.id);
@@ -685,9 +755,10 @@ export class AutomationsCardsWidget extends Disposable {
 				const runs = this.displayRuns.read(reader).filter(run => run.automationId === selected.id);
 				const providers = this.automations.availableProviders.read(reader);
 				heading.textContent = plan?.name ?? localize('automations.deleted', 'Deleted task');
-				state.textContent = plan?.enabled ? localize('automations.enabled', 'Enabled') : localize('automations.paused', 'Paused');
+				const status = plan && automationPlanStatus(plan, runs);
+				state.textContent = status ? automationPlanStatusLabel(status) : '';
 				prompt.textContent = plan?.prompt ?? '';
-				if (directory) directory.textContent = plan?.target.directory ?? '';
+				updateTarget(plan?.target);
 				schedule.textContent = plan ? this.scheduleLabel(plan.schedule) : '';
 				revision.textContent = plan ? String(plan.revision) : '';
 				next.textContent = plan?.nextRunAt ? new Date(plan.nextRunAt).toLocaleString(getNLSLanguage()) : localize('automations.noScheduledRun', 'No scheduled run');
@@ -697,6 +768,7 @@ export class AutomationsCardsWidget extends Disposable {
 				run.enabled = this.automations.canRunAutomation(selected.id) && !this.pending.has(selected.id);
 				duplicate.enabled = !plan?.kind && !!provider && !this.pending.has('duplicate:' + selected.id);
 				pause.label = plan?.enabled ? localize('automations.pause', 'Pause') : localize('automations.enable', 'Enable');
+				updatePlanActions(run, pause, status);
 				pause.enabled = this.automations.canUpdateAutomation(selected.id) && !this.pending.has(selected.id);
 				notice.textContent = runs.some(run => !['completed', 'failed', 'stopped', 'skipped'].includes(run.status))
 					? localize('automations.alreadyRunning', 'This task has an unfinished run. Open its details to review it or stop it before starting another run.') : '';
@@ -726,9 +798,8 @@ export class AutomationsCardsWidget extends Disposable {
 			const files = h(document, 'ul', { className: 'ash-automation-result-files' });
 			const resultState = h(document, 'p', { attributes: { role: 'status' } });
 			this.details.append(h(document, 'h3', {}, localize('automations.result', 'Result')), resultState, output);
-			if (this.sessionKind === 'code') {
-				this.details.append(h(document, 'h3', {}, localize('automations.changedFiles', 'Changed files')), files);
-			}
+			const filesHeading = h(document, 'h3', {}, localize('automations.changedFiles', 'Changed files'));
+			this.details.append(filesHeading, files);
 			let resultKey = '';
 			let generation = 0;
 			lifetime.add(toDisposable(() => { generation++; }));
@@ -744,7 +815,7 @@ export class AutomationsCardsWidget extends Disposable {
 					output.textContent = result.output;
 					resultState.textContent = result.output ? '' : localize('automations.noResult', 'No final response has been recorded for this run.');
 					resultState.hidden = !!result.output;
-					if (this.sessionKind === 'chat') return;
+					if (run.definition.target.session.type === 'newChat') return;
 					if (result.files === undefined) files.append(h(document, 'li', {}, localize('automations.filesUnavailable', 'File changes could not be loaded. Refresh the result to try again.')));
 					else if (!result.files.length) files.append(h(document, 'li', {}, localize('automations.noFiles', 'No recorded file changes.')));
 					else for (const file of result.files) files.append(h(document, 'li', {}, localize('automations.fileSummary', '{0} · +{1} −{2}', file.path, file.additions, file.deletions)));
@@ -761,7 +832,7 @@ export class AutomationsCardsWidget extends Disposable {
 			const open = lifetime.add(new Button(actions, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
-				label: openRunLabel(this.sessionKind),
+				label: '',
 				onClick: () => {
 					const run = this.automations.runs.get().find(run => run.id === selected.id);
 					if (run) this.openRunConversation(run);
@@ -792,7 +863,7 @@ export class AutomationsCardsWidget extends Disposable {
 				heading.textContent = run?.definition.name ?? localize('automations.runUnavailable', 'Run unavailable');
 				state.textContent = displayRun ? automationRunStatusLabel(displayRun.status) : '';
 				prompt.textContent = run?.definition.prompt ?? '';
-				if (directory) directory.textContent = run?.definition.target.directory ?? '';
+				updateTarget(run?.definition.target);
 				schedule.textContent = run ? this.scheduleLabel(run.definition.schedule) : '';
 				revision.textContent = run ? String(run.revision) : '';
 				const time = (value: number | null | undefined) => value == null ? '—' : new Date(value).toLocaleString(getNLSLanguage());
@@ -801,6 +872,8 @@ export class AutomationsCardsWidget extends Disposable {
 				finished.textContent = time(run?.finishedAt);
 				notice.textContent = displayRun?.message ?? (displayRun?.status === 'needsInput' ? localize('automations.inputNeeded', 'This run is waiting for your input. Open the run to review the request and respond.') : '');
 				notice.hidden = !notice.textContent;
+				filesHeading.hidden = files.hidden = !run || run.definition.target.session.type === 'newChat';
+				open.label = run ? openRunLabel(run) : '';
 				open.hidden = !run?.sessionId || !run.threadId;
 				stop.hidden = !run || !this.automations.canStopRun(run);
 				stop.enabled = open.enabled = !this.pending.has(selected.id);
@@ -820,9 +893,7 @@ export class AutomationsCardsWidget extends Disposable {
 	}
 
 	private emptyHistoryLabel(): string {
-		return this.sessionKind === 'chat'
-			? localize('scheduled.emptyHistory', 'No runs yet. Run a task now or wait for its next scheduled time.')
-			: localize('automations.emptyHistory', 'No runs yet. Run a routine now or wait for its next scheduled time.');
+		return localize('scheduled.emptyHistory', 'No runs yet. Run a task now or wait for its next scheduled time.');
 	}
 
 	private scheduleLabel(schedule: IAutomationSchedule): string {
@@ -855,16 +926,12 @@ export class AutomationsCardsWidget extends Disposable {
 		const restoreFocus = isHTMLElement(focused) && this.element.contains(focused);
 		this.pending.add(id);
 		this.pendingChanged.set(this.pendingChanged.get() + 1, undefined);
-		this.updatePlans(this.displayPlans.get());
-		this.updateRuns(this.displayRuns.get());
 		try { await operation(); }
 		catch (error) { if (!this.isDisposed) this.notifications.error(String(error)); }
 		finally {
 			this.pending.delete(id);
 			this.pendingChanged.set(this.pendingChanged.get() + 1, undefined);
 			if (!this.isDisposed) {
-				this.updatePlans(this.displayPlans.get());
-				this.updateRuns(this.displayRuns.get());
 				// Disabling an in-flight action can blur its button. Restore only if the user has not moved elsewhere.
 				if (restoreFocus && getActiveElement(document) === document.body) {
 					if (focused.isConnected) focused.focus({ preventScroll: true });
@@ -880,25 +947,22 @@ export class AutomationsCustomView extends AbstractCustomView {
 	override readonly description;
 	private widget: AutomationsCardsWidget | undefined;
 
-	constructor(private readonly sessionKind: 'chat' | 'code',
+	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICustomViewService private readonly views: ICustomViewService,
 	) {
 		super();
-		this.title = constObservable(sessionKind === 'chat' ? localize('scheduled.title', 'Scheduled') : localize('automations.title', 'Routines'));
-		this.description = constObservable(sessionKind === 'chat'
-			? localize('scheduled.description', 'Schedule work in Ash Chat and open the chat for each run.')
-			: localize('automations.pageDescription', 'Run recurring work in Code. Manage routines and review their results here.'));
+		this.title = constObservable(localize('scheduled.title', 'Scheduled'));
+		this.description = constObservable(localize('scheduled.description', 'Manage Chat and Code tasks and review their run history.'));
 	}
 
 	render(container: HTMLElement): void {
-		const widget = this._register(this.instantiation.createInstance(AutomationsCardsWidget, container, this.sessionKind));
+		const widget = this._register(this.instantiation.createInstance(AutomationsCardsWidget, container));
 		this.widget = widget;
 		container.append(widget.element);
-		const viewId = this.sessionKind === 'chat' ? SCHEDULED_CUSTOM_VIEW_ID : AUTOMATIONS_CUSTOM_VIEW_ID;
 		this._register(autorun(reader => {
 			const opening = this.views.activeCustomViewOpen.read(reader);
-			if (opening?.descriptor.id === viewId) {
+			if (opening?.descriptor.id === SCHEDULED_CUSTOM_VIEW_ID) {
 				widget.showRun(opening.state);
 			}
 		}));
@@ -925,29 +989,23 @@ export class AutomationsCustomViewContribution extends Disposable {
 	) {
 		super();
 		const registrations = this._register(new MutableDisposable<DisposableStore>());
-		const scheduledRegistration = this._register(new MutableDisposable<DisposableStore>());
 		const changed = observableSignalFromEvent(this, providers.onDidChangeProviders);
-		const available = contexts.createKey<boolean>('sessions.automationsAvailable', false);
-		const canCreate = contexts.createKey<boolean>('sessions.automationsCanCreate', false);
-		const selected = contexts.createKey<boolean>('sessions.activity.automationsSelected', false);
-		const scheduledAvailable = contexts.createKey<boolean>('sessions.scheduledAvailable', false);
-		const scheduledCanCreate = contexts.createKey<boolean>('sessions.scheduledCanCreate', false);
-		const scheduledSelected = contexts.createKey<boolean>('sessions.activity.scheduledSelected', false);
+		const available = contexts.createKey<boolean>('sessions.scheduledAvailable', false);
+		const selected = contexts.createKey<boolean>('sessions.activity.scheduledSelected', false);
+		const canCreate = contexts.createKey<boolean>('sessions.scheduledCanCreate', false);
 		this._register(toDisposable(() => {
 			available.reset();
 			canCreate.reset();
 			selected.reset();
-			scheduledAvailable.reset();
-			scheduledCanCreate.reset();
-			scheduledSelected.reset();
 		}));
+		const windowMode = observableFromEvent(this, contexts.onDidChangeContext, () => contexts.getValue(AgentWindowModeContext.key));
 		this._register(autorun(reader => {
-			const availableProviders = automations.availableProviders.read(reader);
-			const active = views.activeCustomView.read(reader)?.id;
-			canCreate.set(availableProviders.length > 0);
-			selected.set(active === AUTOMATIONS_CUSTOM_VIEW_ID);
-			scheduledCanCreate.set(availableProviders.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsChatSchedules));
-			scheduledSelected.set(active === SCHEDULED_CUSTOM_VIEW_ID);
+			const mode = windowMode.read(reader);
+			const hosts = automations.availableProviders.read(reader);
+			canCreate.set(mode === 'chat'
+				? !isWeb && hosts.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID && provider.supportsChatSchedules)
+				: mode === 'code' && hosts.length > 0);
+			selected.set(views.activeCustomView.read(reader)?.id === SCHEDULED_CUSTOM_VIEW_ID);
 		}));
 		const previous = new Map<string, IAutomationRun['status']>();
 		const knownProviders = new Set<string>();
@@ -965,8 +1023,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 			}
 			for (const id of previous.keys()) if (!runs.some(run => run.id === id)) previous.delete(id);
 			for (const run of runs) {
-				const chat = run.definition.target.session.type === 'newChat';
-				if (chat && (isWeb || !belongsToAutomationView(run.definition.target, 'chat'))) continue;
+				if (!matchesScheduledScope(run.definition.target)) continue;
 				if (!ready.has(run.providerId) || previous.get(run.id) === run.status) continue;
 				previous.set(run.id, run.status);
 				notices.get(run.id)?.close();
@@ -978,9 +1035,7 @@ export class AutomationsCustomViewContribution extends Disposable {
 						: run.status === 'completed' && configuration.getValue<boolean>('sessions.automations.notifyOnSuccess') === true ? Severity.Info : undefined;
 				if (severity === undefined) continue;
 				const status = run.message ?? automationRunStatusLabel(run.status);
-				const message = chat
-					? localize('scheduled.runFailed', 'Scheduled task {0}: {1}', run.definition.name, status)
-					: localize('automations.runFailed', 'Routine {0}: {1}', run.definition.name, status);
+				const message = localize('scheduled.runFailed', 'Scheduled task {0}: {1}', run.definition.name, status);
 				const notice = notifications.notify({
 					severity, message, actions: {
 						primary: [{
@@ -988,8 +1043,8 @@ export class AutomationsCustomViewContribution extends Disposable {
 							enabled: true,
 							id: 'sessions.automations.viewResult', label: localize('automations.viewResult', 'View result'),
 							run: () => {
-								if (chat && !scheduledAvailable.get()) return;
-								views.showCustomView(chat ? SCHEDULED_CUSTOM_VIEW_ID : AUTOMATIONS_CUSTOM_VIEW_ID, { state: run.id });
+								if (!available.get()) return;
+								views.showCustomView(SCHEDULED_CUSTOM_VIEW_ID, { state: run.id });
 							}
 						}]
 					}
@@ -1001,35 +1056,6 @@ export class AutomationsCustomViewContribution extends Disposable {
 		this._register(autorun(reader => {
 			changed.read(reader);
 			const supported = providers.getProviders().some(provider => provider.automations !== undefined);
-			const chatSupported = !isWeb && !!providers.getProvider(LOCAL_AGENT_HOST_PROVIDER_ID)?.automations;
-			scheduledAvailable.set(chatSupported);
-			if (chatSupported && !scheduledRegistration.value) {
-				const lifetime = new DisposableStore();
-				scheduledRegistration.value = lifetime;
-				lifetime.add(views.registerCustomView({
-					id: SCHEDULED_CUSTOM_VIEW_ID,
-					ctor: new SyncDescriptor(AutomationsCustomView, ['chat']),
-					layout: 'catalog',
-					entryCommand: SHOW_CHAT_WORKSPACE_COMMAND,
-					actions: { menuId: Menus.CustomViewScheduled, primaryActionId: 'sessionsView.newScheduledTask' }
-				}));
-				lifetime.add(registerAction2(class NewScheduledTask extends Action2 {
-					constructor() {
-						super({
-							id: 'sessionsView.newScheduledTask',
-							title: localize2('scheduled.new', 'New scheduled task'),
-							icon: Lxicon.add,
-							precondition: ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), ContextKeyExpr.has('sessions.scheduledCanCreate')),
-							menu: { id: Menus.CustomViewScheduled, group: 'navigation', order: 1 }
-						});
-					}
-					override async run(accessor: ServicesAccessor): Promise<void> {
-						if (contexts.getValue(AgentWindowModeContext.key) === 'chat') await accessor.get(IAutomationDialogService).showAutomationDialog({ sessionKind: 'chat' });
-					}
-				}));
-			} else if (!chatSupported) {
-				scheduledRegistration.clear();
-			}
 			available.set(supported);
 			if (!supported) {
 				registrations.clear();
@@ -1039,25 +1065,26 @@ export class AutomationsCustomViewContribution extends Disposable {
 			const lifetime = new DisposableStore();
 			registrations.value = lifetime;
 			lifetime.add(views.registerCustomView({
-				id: AUTOMATIONS_CUSTOM_VIEW_ID,
-				ctor: new SyncDescriptor(AutomationsCustomView, ['code']),
+				id: SCHEDULED_CUSTOM_VIEW_ID,
+				ctor: new SyncDescriptor(AutomationsCustomView),
 				layout: 'catalog',
-				entryCommand: 'sessions.open.code',
-				actions: { menuId: Menus.CustomViewAutomations, primaryActionId: 'sessionsView.newAutomation' }
+				actions: { menuId: Menus.CustomViewScheduled, primaryActionId: 'sessionsView.newScheduledTask' }
 			}));
 			lifetime.add(registerAutomationsAccessibility());
-			lifetime.add(registerAction2(class NewAutomation extends Action2 {
+			lifetime.add(registerAction2(class NewScheduledTask extends Action2 {
 				constructor() {
 					super({
-						id: 'sessionsView.newAutomation',
-						title: localize2('automations.new', 'New routine'),
+						id: 'sessionsView.newScheduledTask',
+						title: localize2('scheduled.new', 'New scheduled task'),
 						icon: Lxicon.add,
-						precondition: ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('code'), ContextKeyExpr.has('sessions.automationsCanCreate')),
-						menu: { id: Menus.CustomViewAutomations, group: 'navigation', order: 1 }
+						precondition: ContextKeyExpr.has('sessions.scheduledCanCreate'),
+						menu: { id: Menus.CustomViewScheduled, group: 'navigation', order: 1 }
 					});
 				}
 				override async run(accessor: ServicesAccessor): Promise<void> {
-					if (contexts.getValue(AgentWindowModeContext.key) === 'code') await accessor.get(IAutomationDialogService).showAutomationDialog({});
+					if (!canCreate.get()) return;
+					const chat = windowMode.get() === 'chat';
+					await accessor.get(IAutomationDialogService).showAutomationDialog(chat ? { sessionKind: 'chat' } : {});
 				}
 			}));
 		}));

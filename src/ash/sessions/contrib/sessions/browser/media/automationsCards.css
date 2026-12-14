@@ -175,8 +175,7 @@
 	border-color: var(--ash-widget-border);
 	box-shadow: 0 2px 8px var(--ash-widget-shadow);
 }
-.ash-sessions-window .ash-automation-card-header,
-.ash-sessions-window .ash-automation-run-header {
+.ash-sessions-window .ash-automation-card-header {
 	display: flex;
 	align-items: baseline;
 	flex-wrap: wrap;
@@ -207,11 +206,33 @@
 	font-size: var(--ash-fontSize-body2);
 	color: var(--ash-description-foreground);
 }
+.ash-sessions-window .ash-automation-plan-status {
+	display: inline-flex;
+	align-self: center;
+	color: var(--ash-description-foreground);
+}
+.ash-sessions-window .ash-automation-plan-status > .ash-icon {
+	font-size: var(--ash-lxiconFontSize-large);
+}
+.ash-sessions-window .ash-automation-plan-status[data-status="running"],
 .ash-sessions-window
-	.ash-automation-card[data-enabled="false"]
-	.ash-automation-state {
-	background: transparent;
-	border-color: var(--ash-border);
+	.ash-automation-run[data-status="running"]
+	.ash-automation-run-status
+	> .ash-icon {
+	color: var(--ash-charts-yellow);
+}
+.ash-sessions-window .ash-automation-plan-status[data-status="completed"],
+.ash-sessions-window
+	.ash-automation-run[data-status="completed"]
+	.ash-automation-run-status
+	> .ash-icon {
+	color: var(--ash-success-foreground);
+}
+.ash-sessions-window .ash-automation-plan-status[data-status="failed"],
+.ash-sessions-window
+	.ash-automation-run[data-status="failed"]
+	.ash-automation-run-status {
+	color: var(--ash-error-foreground);
 }
 .ash-sessions-window .ash-automation-schedule {
 	font-size: var(--ash-fontSize-label1);
@@ -230,7 +251,7 @@
 }
 .ash-sessions-window .ash-automation-directory,
 .ash-sessions-window .ash-automation-next,
-.ash-sessions-window .ash-automation-run time {
+.ash-sessions-window .ash-automation-run-metadata {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-body2);
 }
@@ -264,24 +285,27 @@
 	flex: 1 1 240px;
 	min-width: 0;
 }
-.ash-sessions-window
-	.ash-automation-run[data-status="needsInput"]
-	.ash-automation-state {
-	border-color: var(--ash-warning-foreground);
+.ash-sessions-window .ash-automation-run-header,
+.ash-sessions-window .ash-automation-run-metadata {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
+}
+.ash-sessions-window .ash-automation-run-header h3 {
+	flex: initial;
+}
+.ash-sessions-window .ash-automation-run-status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
 }
 .ash-sessions-window
-	.ash-automation-run[data-status="failed"]
-	.ash-automation-state {
-	border-color: var(--ash-error-foreground);
-}
-.ash-sessions-window
 	.ash-automation-run[data-status="needsInput"]
-	.ash-automation-state,
-.ash-sessions-window
-	.ash-automation-run[data-status="failed"]
-	.ash-automation-state {
-	font-weight: var(--ash-fontWeight-semiBold);
-	color: var(--ash-foreground);
+	.ash-automation-run-status {
+	color: var(--ash-warning-foreground);
 }
 
 .ash-sessions-window .ash-automation-card,
