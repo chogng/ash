@@ -272,7 +272,7 @@ The row owner implements these parameters in co-located CSS; shared ActionBar ow
 | Focus outline | Inset overlay by the stroke width, or paint the complete outline above it |
 | Accessibility | Reduced motion: no transition; high contrast: solid background, no fade; touch: visible actions or row menu |
 
-Only cover auxiliary text with full-text hover/accessibility access; never cover errors, status or pending decisions. Verify light/dark/high-contrast themes and combined hover + keyboard focus, including focus inside actions.
+Cover only auxiliary text that meets the [full-text access rules](../design-system/patterns/inline-actions.design.md#提示与快捷键). Keep errors, status and pending decisions visible. Verify light/dark/high-contrast themes and combined hover + keyboard focus, including focus inside actions.
 
 <a id="words-casing"></a>
 ### Words & casing

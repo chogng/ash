@@ -99,7 +99,7 @@ export class CompositeBarAction extends Disposable implements IAction {
 /** Renders Composite tabs and page-navigation actions while preserving each host's skin. */
 export class CompositeActionViewItem extends ActionViewItem {
 	private renderedContainer: HTMLElement | undefined;
-	private button: Button | undefined;
+	protected button: Button | undefined;
 
 	constructor(private readonly compositeAction: IAction, private readonly options: ICompositeBarActionViewItemOptions) {
 		super(compositeAction, { ...options, draggable: true });

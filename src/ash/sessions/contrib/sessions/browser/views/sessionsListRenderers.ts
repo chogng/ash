@@ -1,9 +1,8 @@
 import { h } from '../../../../../base/browser/dom.js';
-import { KeybindingLabel } from '../../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
+import { bindSidebarShortcut } from '../../../../browser/parts/sidebar/sidebarShortcut.js';
 import type { IListRenderer, IListVirtualDelegate } from '../../../../../base/browser/ui/list/list.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
-import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../../base/common/keybindingLabels.js';
-import { DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 
@@ -43,21 +42,7 @@ export class SessionShortcutListRenderer implements IListRenderer<SessionShortcu
 		template.label.textContent = item.label;
 		const keybindings = this.keybindings;
 		if (!keybindings) return;
-		const shortcut = template.disposables.add(new MutableDisposable<KeybindingLabel>());
-		const update = () => {
-			const binding = keybindings.lookupKeybinding(item.id);
-			if (!binding) {
-				template.container.removeAttribute('aria-description');
-				shortcut.clear();
-				return;
-			}
-			// Keep the shortcut available to assistive technology even when the keycaps are hidden.
-			template.container.setAttribute('aria-description', getKeybindingLabel(binding, KeybindingLabelStyle.Aria));
-			if (shortcut.value) shortcut.value.keybinding = binding;
-			else shortcut.value = new KeybindingLabel(template.hint, { keybinding: binding, presentation: 'keycap', useArrowSymbols: true });
-		};
-		template.disposables.add(keybindings.onDidUpdateKeybindings(update));
-		update();
+		template.disposables.add(bindSidebarShortcut(template.container, template.hint, item.id, keybindings));
 	}
 
 	disposeElement(_item: SessionShortcut, _index: number, template: ShortcutTemplate): void {

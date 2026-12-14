@@ -230,15 +230,9 @@ This is the standard pattern for tree rows, list items, tab labels, and view pan
 
 ### Hover for Full Text
 
-When text is truncated with ellipsis, the **full text must be accessible** via hover tooltip. Use `IHoverService.setupDelayedHover()` with the full untruncated text so users can read it:
+Use the [full-text and tooltip rules](../design-system/patterns/inline-actions.design.md#提示与快捷键) to choose how readers reach the complete string. Test both a fitting label and an overflowing one. Check keyboard access and the accessible name or description in both states.
 
-```typescript
-this._register(this.hoverService.setupDelayedHover(labelElement, {
-	content: fullLabelText,
-}));
-```
-
-For `IconLabel` and list/tree renderers, this is handled automatically. For custom DOM, you must add it manually.
+For a custom label that needs a tooltip, use `IHoverService.setupDelayedHover()` and check overflow when the hint is requested. Check whether the renderer already supplies a hint before adding one.
 
 ### Anti-Patterns (NEVER DO)
 
@@ -246,7 +240,6 @@ For `IconLabel` and list/tree renderers, this is handled automatically. For cust
 - **Never** rely on a fixed pixel width for text that could be localized — localized strings vary in length.
 - **Never** use `text-overflow: ellipsis` without `overflow: hidden` and `white-space: nowrap` — all three are required.
 - **Never** forget `min-width: 0` on flex children that need to truncate.
-- **Never** truncate text without providing a hover/tooltip for the full string.
 
 ---
 

@@ -142,18 +142,15 @@ Workbench 外观层选择默认尺寸与行展示策略；显式指定尺寸的�
 
 ### 状态与行内操作
 
-行的 hover、选中、失焦选中与键盘焦点使用相同几何；颜色来自各自语义 token。
-选中反馈优先于同一行的普通 hover，按钮 hover 保留行的选中反馈。高对比度下行与
-操作的边界必须可辨，键盘焦点不能被操作覆盖层或滚动条遮挡。
-
-行 owner 负责徽标与操作组的位置，ActionBar/Button 保留自身状态和交互所有权。
+行组件负责徽标、操作组位置和文字避让。选中、悬停和焦点的关系见[状态优先级](../.agents/skills/design-system/patterns/inline-actions.design.md#状态优先级)。
+需要两层反馈时，宿主按[行内操作接入约定](../.agents/skills/design-system/patterns/inline-actions.design.md#组件接入)选择变体。共享工具栏绘制行与按钮的状态，业务 CSS 不按命令 ID 配色。
 标准尺寸沿用[行与工具栏尺寸规范](../.github/instructions/design-tokens.instructions.md#rows-and-toolbar-actions)。
 操作组按行内容边界对齐，保持图标按钮方形和图标居中；禁止
 通过增加单侧 padding 或拉长按钮 hover 背景填补 gap，也不能为消除 gap 清零正常的
 行内 padding。Graph 消费公共行几何：Modern 保留 4px 尾部 padding，默认轨道下
 覆盖的 4px 背景使按钮自然贴靠轨道；Flat 保留基础内距和轨道避让，按钮与轨道之间
 留 8px。其他 presentation 的行内留白由其 owner 明确选择。
-操作显隐与遮盖方式继续遵守既有 hover overlay 规则，不改变行高或因显隐挤动文字。
+行尾操作覆盖辅助文字时，按[渐隐叠层规范](../.agents/skills/design-philosophy/SKILL.md#hover-overlays)处理遮盖、命中和焦点。
 
 ### Quick Input 与其他展示面
 
@@ -264,9 +261,9 @@ Search 和 SCM 的计数槽参与行布局；Extensions 的标题计数槽承载
 | `Switch`                            | track/thumb 结构、on/off、hover、focus、pressed、disabled 的内部 presentation               | 宿主只提供状态与命名变体，不穿透覆盖内部 track/thumb                                                                                                                                                                                                                            |
 | `ContextView`                       | 浮层挂载、锚点定位、视口内翻转和裁剪，以及通用浮层外壳                                      | 下拉框、提示、选择器和菜单各自的内容结构与交互状态                                                                                                                                                                                                                              |
 | `ActionWidget`                      | 共享动作选择浮层、关闭、焦点恢复、过滤、预览与无障碍帮助                                    | `actionWidget.css` 拥有浮层根节点的背景、边框、圆角、阴影和字体，`ActionList` 提供图标与右侧单选标记，`Menu` 负责行导航；ContextView 使用 `plain` 外壳，只负责定位。ActionWidget 消费主题绑定的 `shadow-lg` token，普通主题为 `0 0 12px rgba(0, 0, 0, 0.14)`，高对比度为 `none` |
-| `ToolBar`                           | primary/secondary action 编排、22px icon action 尺寸、More Actions、可选 toggled 高亮       | Button 负责状态投影；所在 presentation context 决定 hover 皮肤                                                                                                                                                                                                                  |
+| `ToolBar`                           | 主次动作编排、图标按钮尺寸、更多操作和可选的切换状态高亮                                    | Button 负责状态投影；所在 presentation context 决定 hover 皮肤                                                                                                                                                                                                                  |
 | `DropdownWithPrimaryActionViewItem` | primary 与 dropdown 的组合 DOM、连续几何、内部键盘导航                                      | Workbench 全局 ActionBar 皮肤为整个 split action 提供 hover；产品只提供 actions 和 menu 数据                                                                                                                                                                                    |
-| `WorkbenchToolBar`                  | 把 platform action representation 适配到 base `ToolBar`；actions 仍由调用方提供             | 横向 action hover 归 Workbench 全局皮肤，其余视觉仍归 base `ToolBar`/`Button`                                                                                                                                                                                                   |
+| `WorkbenchToolBar`                  | 把 platform action representation 适配到 base `ToolBar`；actions 仍由调用方提供             | 默认横向悬停由 Workbench 皮肤绘制，显式变体由基座 `ToolBar` 和 `Button` 绘制                                                                                                                                                                                                    |
 | `MenuWorkbenchToolBar`              | 从 `MenuId` 解析并刷新 `WorkbenchToolBar` actions                                           | Menu 来源不改变 toolbar ARIA 与视觉 owner                                                                                                                                                                                                                                       |
 | `TabList`                           | `tablist/tab` ARIA、`aria-selected`、激活回调、`.checked` 状态投影，以及标准 tab 的选中背景 | `tablist.css`                                                                                                                                                                                                                                                                   |
 | `CompositeBar`                      | View Container 切换，以及 `icon`/`label` 两种 presentation                                  | presentation 专属的几何与前景色；不重定义标准 tab 选中背景                                                                                                                                                                                                                      |

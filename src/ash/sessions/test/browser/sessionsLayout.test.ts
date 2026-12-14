@@ -473,7 +473,7 @@ suite('sessions browser component', () => {
 		const conversation = row.getByRole('button', { name: 'Task from Host A', exact: true });
 		const sessionTitle = page.locator('.ash-sessions-titlebar-widget');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
-		await expect(newSession).toHaveText('新建会话');
+		await expect(newSession).toHaveAccessibleName('新建会话');
 		await newSession.click();
 		await expect(newSession).toHaveAttribute('aria-current', 'page');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
@@ -501,6 +501,41 @@ suite('sessions browser component', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
+		test(`sidebar group headings do not repeat their labels on hover (${locale})`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/sessions.html?projectCreation&projectSidebarTree&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.clock.install();
+			for (const section of ['projects', 'recent']) {
+				const heading = page.locator(`[data-part="sidebar"] [data-section="${section}"] > h3 .ash-sessions-list-section-label`);
+				await heading.hover();
+				await page.clock.runFor(500);
+				await expect(page.getByRole('tooltip')).toHaveCount(0);
+			}
+		});
+
+		test(`suppresses repeated navigation labels but keeps the create hint (${locale})`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/sessions.html?search&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			const item = page.locator('[data-action-id="sessions.open.projects"]');
+			const projects = item.locator('> .ash-sessions-activity-item');
+			const create = locale === 'zh-CN' ? '新建项目' : 'New project';
+			await projects.click();
+			await expect(projects).toHaveAttribute('aria-current', 'page');
+			await page.clock.install();
+			await page.mouse.move(0, 0);
+			for (const id of ['projects', 'artifacts', 'customize']) {
+				await page.locator(`[data-action-id="sessions.open.${id}"] > .ash-sessions-activity-item`).hover();
+				await page.clock.runFor(500);
+				await expect(page.getByRole('tooltip')).toHaveCount(0);
+			}
+			await projects.hover();
+			await item.getByRole('button', { name: create, exact: true }).hover();
+			await page.clock.runFor(500);
+			await expect(page.getByRole('tooltip')).toHaveText(create);
+		});
+
 		test(`shares the New activity icon and updates the label when switching modes (${locale})`, async () => {
 			const { page } = browserTests;
 			const chinese = locale === 'zh-CN';
@@ -508,14 +543,25 @@ suite('sessions browser component', () => {
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const button = page.locator('[data-action-id="sessions.newSession"] > button');
 			const modes = page.locator('.ash-window-mode-control');
+			await page.clock.install();
 			const checkLabel = async (label: string) => {
 				await expect(button.locator('[data-ash-icon-id="add"]')).toBeVisible();
 				await expect(button).toHaveAccessibleName(label);
-				await expect(button).toHaveText(label);
+				await expect(button.locator('.ash-button-label')).toHaveText(label);
+				const shortcut = button.locator('kbd').last();
+				await expect(button).toHaveAccessibleDescription(/N$/);
+				await expect(shortcut).toBeHidden();
 				await button.hover();
-				const tooltip = page.getByRole('tooltip');
-				await expect(tooltip.getByText(label, { exact: true })).toBeVisible();
-				await expect(tooltip.locator('kbd').last()).toHaveText('N');
+				await expect(shortcut).toBeVisible();
+				await expect(shortcut).toHaveText('N');
+				await page.clock.runFor(500);
+				await expect(page.getByRole('tooltip')).toHaveCount(0);
+				await page.mouse.move(400, 180);
+				await expect(shortcut).toBeHidden();
+				await button.press('ArrowDown');
+				await page.keyboard.press('ArrowUp');
+				await expect(button).toBeFocused();
+				await expect(shortcut).toBeVisible();
 			};
 			await checkLabel(chinese ? '新建聊天' : 'New Chat');
 			const original = await button.elementHandle();
@@ -549,7 +595,7 @@ suite('sessions browser component', () => {
 	test('customizes sidebar order and pins independently in Chat and Code', async () => {
 		const { page } = browserTests;
 		const navigation = page.locator('.ash-sessions-navigation');
-		const items = navigation.locator('.ash-sessions-activity-item');
+		const items = navigation.locator('.ash-sessions-activity-item .ash-button-label');
 		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
 		const open = async () => {
@@ -847,7 +893,7 @@ suite('sessions browser component', () => {
 		await expect(button).not.toHaveAttribute('aria-current');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
-		await expect(button).toHaveText('New Session');
+		await expect(button).toHaveAccessibleName('New Session');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
 	});
 
@@ -911,7 +957,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
 		await page.keyboard.insertText('Navigation draft');
 		const current = activityNavigation.locator('[aria-current="page"]');
-		await expect(current).toHaveText('New Chat');
+		await expect(current).toHaveAccessibleName('New Chat');
 		await expect(chat).toHaveCSS('background-color', 'rgb(212, 212, 212)');
 		await expect(page.locator('.ash-sessions-list [data-item^="untitled:"]')).toHaveCount(0);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
@@ -931,7 +977,7 @@ suite('sessions browser component', () => {
 			await expect(search).toBeFocused();
 			await search.press('ArrowDown');
 			await expect(projects).toBeFocused();
-			await expect(current).toHaveText('New Chat');
+			await expect(current).toHaveAccessibleName('New Chat');
 			if (theme.includes('high-contrast')) {
 				await expect(projects).toHaveCSS('outline-style', 'solid');
 			}

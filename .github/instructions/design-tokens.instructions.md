@@ -26,6 +26,8 @@ Set the description foreground explicitly to give supporting text less visual em
 
 ## Rows and toolbar actions
 
+For rows with separate click targets, follow the [inline action pattern](../../.agents/skills/design-system/patterns/inline-actions.design.md) for state precedence, shortcut placement and tooltips.
+
 The table gives **IDE defaults**. Use the semantic tokens below for CSS row and action geometry, use `border-box` for icon action areas, and reserve spacing tokens for spacing. Each component owns its JS layout geometry: list/tree delegates supply row heights, and action hosts supply or measure action sizes. Keep those values consistent with the component's CSS, including local overrides; theme token registration is not a dependency of JS layout code.
 
 | Use | Size | CSS | JS |

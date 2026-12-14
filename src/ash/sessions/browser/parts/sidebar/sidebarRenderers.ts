@@ -63,8 +63,10 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 		},
 		renderElement: (item, node) => {
 			const title = item.label;
-			const label = h(document, 'span', { className: 'ash-sidebar-tree-label', properties: { title: getTooltip?.(item) ?? title } }, title);
+			const label = h(document, 'span', { className: 'ash-sidebar-tree-label' }, title);
+			const tooltip = getTooltip?.(item);
 			if (getRowKind(item) === 'group') {
+				if (tooltip && tooltip !== title) label.title = tooltip;
 				const group = new SidebarGroup(document, label, 'trailing');
 				group.button.tabIndex = -1;
 				group.icon.classList.add('ash-tree-twistie');
@@ -76,6 +78,7 @@ export function sidebarNavigationRenderer<T extends NavigationItem>(document: Do
 				}
 				return group.element;
 			}
+			label.title = tooltip ?? title;
 			const row = h(document, 'span', { className: 'ash-sidebar-tree-item' });
 			const icon = getIcon?.(item);
 			if (icon) {

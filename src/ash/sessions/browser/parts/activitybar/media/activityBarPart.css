@@ -7,6 +7,7 @@
 }
 
 .ash-sessions-activity-host.top .ash-sessions-navigation {
+	container-type: inline-size;
 	--ash-actionBar-gap: var(--ash-spacing-size20);
 	box-sizing: border-box;
 	width: 100%;
@@ -23,6 +24,19 @@
 	padding: 0 var(--ash-sessions-sidebar-item-inset);
 	border-radius: var(--ash-cornerRadius-large);
 	font-size: var(--ash-fontSize-body1);
+}
+
+.ash-sessions-activity-shortcut {
+	display: none;
+	margin-inline-start: auto;
+	pointer-events: none;
+}
+
+@container (width > 190px) {
+	.ash-sessions-activity-item:is(:hover, :focus-visible)
+		> .ash-sessions-activity-shortcut:not(:empty) {
+		display: flex;
+	}
 }
 
 .ash-sessions-navigation

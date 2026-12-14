@@ -17,11 +17,13 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { pointerNavigation, OPEN_AGENT_WINDOW_MODE_COMMAND, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { Menus } from '../../menus.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 
+import { bindSidebarShortcut } from '../sidebar/sidebarShortcut.js';
 import { showSidebarDialog } from './sidebarDialog.js';
 
 const newSessionId = 'sessions.newSession';
@@ -74,6 +76,7 @@ export class ActivityBar extends Disposable {
 		@IContextMenuService private readonly contextMenuService: IContextMenuService,
 		@IMenuService private readonly menus: IMenuService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IKeybindingService keybindings: IKeybindingService,
 		@IStorageService private readonly storage: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
@@ -95,7 +98,7 @@ export class ActivityBar extends Disposable {
 					onDidChange: (action as ActivityAction).current.onDidChange,
 					hoverOptions: { position: () => getActivityHoverPosition(ActivityBarPosition.DEFAULT, 'left') },
 				};
-				return new ActivityActionViewItem(action, options, contextKeys, menus, instantiation);
+				return new ActivityActionViewItem(action, options, contextKeys, menus, instantiation, keybindings);
 			},
 			dragAndDrop: {
 				isDropTarget: target => target instanceof ActivityAction && target.id !== newSessionId,
@@ -326,6 +329,7 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		private readonly contextKeys: IContextKeyService,
 		private readonly menus: IMenuService,
 		private readonly instantiation: IInstantiationService,
+		private readonly keybindings: IKeybindingService,
 	) {
 		super(action, options);
 	}
@@ -338,6 +342,10 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		super.render(container);
 		const context = this._register(this.contextKeys.createScoped(container));
 		ActivityBarItemContext.bindTo(context).set(this.action.id);
+		const button = this.button!.element;
+		const hint = h(container.ownerDocument, 'span', { className: 'ash-sessions-activity-shortcut', attributes: { 'aria-hidden': 'true' } });
+		button.append(hint);
+		this._register(bindSidebarShortcut(button, hint, this.action.id, this.keybindings, context, (this.action as ActivityAction).current.onDidChange));
 		if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, undefined, context).length) return;
 		const toolbar = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, container, Menus.ActivityBarItemToolbar, {
 			ariaLabel: this.action.label, contextKeyService: context,
@@ -355,7 +363,10 @@ class ActivityAction implements IAction {
 		this.current = observableValue<IAction>(this, action);
 	}
 	public get label(): string { return this.current.get().label; }
-	public get tooltip(): string { return this.current.get().tooltip; }
+	public get tooltip(): string {
+		const action = this.current.get();
+		return action.tooltip === action.label ? '' : action.tooltip;
+	}
 	public get icon(): IAction['icon'] {
 		const action = this.current.get();
 		return action instanceof MenuItemAction ? action.item.icon : action.icon;

@@ -210,7 +210,11 @@ export class SessionListSection extends Disposable {
 		this.open = options?.open;
 		this.select = options?.select;
 		this.label.setTitle(title);
-		if (!this.preview?.registered) this.button.title = options?.actionLabel ?? title;
+		if (!this.preview?.registered) {
+			const hint = options?.actionLabel ?? (this.kind === 'project' ? title : undefined);
+			if (hint) this.button.title = hint;
+			else this.button.removeAttribute('title');
+		}
 		if (options?.actionLabel) this.button.setAttribute('aria-label', options.actionLabel);
 		else this.button.removeAttribute('aria-label');
 		const customIcon = options?.icon;
