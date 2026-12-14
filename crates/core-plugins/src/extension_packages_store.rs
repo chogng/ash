@@ -80,6 +80,13 @@ impl Store {
         })
     }
 
+    pub(crate) fn remove_artifact(&self, digest: &str) {
+        // Only remove an intact manager-owned tree. A modified tree may contain user files.
+        if let Ok(root) = self.artifacts.verified_root(digest) {
+            let _ = fs::remove_dir_all(root);
+        }
+    }
+
     pub(crate) fn export_archive(
         &self,
         package: &PackageRef,

@@ -765,6 +765,8 @@ fn releasing_the_last_lease_reports_and_publishes_deferred_removal() {
         })
         .unwrap();
     assert_eq!(changes.recv().unwrap(), 3);
+    let artifacts = root.path().join("artifacts");
+    assert_eq!(fs::read_dir(&artifacts).unwrap().count(), 1);
     assert_eq!(
         manager
             .list_installed(ListInstalledRequest {})
@@ -780,12 +782,51 @@ fn releasing_the_last_lease_reports_and_publishes_deferred_removal() {
         .unwrap();
     assert!(release.installation_changed);
     assert_eq!(changes.recv().unwrap(), 4);
+    assert_eq!(fs::read_dir(artifacts).unwrap().count(), 0);
     assert!(
         manager
             .list_installed(ListInstalledRequest {})
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn restart_finishes_pending_removal_without_sweeping_other_files() {
+    let root = tempfile::tempdir().unwrap();
+    let open =
+        || ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
+    let manager = open();
+    let installed = manager
+        .install(InstallPackageRequest {
+            package_id: "demo@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let source = manager
+        .local_capability_sources(CapabilityKind::Skill)
+        .unwrap()
+        .remove(0);
+    let _lease = manager.acquire_local_source(&source).unwrap();
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: installed.installation_id,
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    drop(manager);
+    assert!(source.package_root().exists());
+    let unrelated = root.path().join("artifacts").join("a".repeat(64));
+    fs::create_dir(&unrelated).unwrap();
+    let reopened = open();
+    assert!(
+        reopened
+            .list_installed(ListInstalledRequest {})
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!source.package_root().exists());
+    assert!(unrelated.exists());
 }
 
 #[test]
@@ -995,11 +1036,18 @@ fn managed_mcp_update_is_atomic_and_runtime_lives_until_the_last_user() {
             version: Some("1.0.0".into()),
         })
         .unwrap();
+    let old_root = manager
+        .local_capability_sources(CapabilityKind::Mcp)
+        .unwrap()
+        .remove(0)
+        .package_root()
+        .to_owned();
     let update = || UpdatePackageRequest {
         installation_id: original.installation_id.clone(),
         version: Some("2.0.0".into()),
     };
     assert!(manager.update(update()).is_err());
+    assert!(old_root.exists());
     assert_eq!(
         manager.list_installed(ListInstalledRequest {}).unwrap(),
         vec![original.clone()]
@@ -1014,6 +1062,7 @@ fn managed_mcp_update_is_atomic_and_runtime_lives_until_the_last_user() {
     };
     let manager = manager.with_mcp_interpreters(resolve);
     let updated = manager.update(update()).unwrap();
+    assert!(!old_root.exists());
     let source = manager
         .local_capability_sources(CapabilityKind::Mcp)
         .unwrap()
@@ -1878,6 +1927,19 @@ fn concurrent_sources_share_one_artifact_and_keep_independent_installations() {
         1,
         "failed staging directories must also be removed"
     );
+    let artifact = root
+        .path()
+        .join("artifacts")
+        .join(first.package.digest.strip_prefix("sha256:").unwrap());
+    for (installation, retained) in [(first, true), (second, false)] {
+        manager
+            .uninstall(UninstallPackageRequest {
+                installation_id: installation.installation_id,
+                mode: UninstallMode::IfUnused,
+            })
+            .unwrap();
+        assert_eq!(artifact.join("skill/SKILL.md").exists(), retained);
+    }
 }
 
 #[test]

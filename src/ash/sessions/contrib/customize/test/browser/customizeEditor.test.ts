@@ -1666,6 +1666,11 @@ suite('Customize page', () => {
 		await expect(details).toContainText('0.9.0');
 		await permissions.click();
 		const row = details.locator('.plugin-tool-row').filter({ hasText: 'Read document' });
+		const icons = row.locator('.ash-segmented-control-option > .ash-icon');
+		await expect(icons).toHaveCount(3);
+		for (const icon of await icons.all()) {
+			await expect(icon).toHaveCSS('font-size', '20px');
+		}
 		const deny = row.getByRole('button', { name: 'Disable', exact: true });
 		await expect(row.getByRole('button', { name: 'Ask every time' })).toHaveAttribute('aria-pressed', 'true');
 		await deny.click();
@@ -1833,11 +1838,15 @@ suite('Customize page', () => {
 			await expect(install).toHaveCount(0);
 			const toast = page.locator('.ash-notification');
 			await expect(toast).toHaveCount(1);
+			const status = toast.locator('.ash-notification-severity');
+			await expect(status.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'pass-filled');
+			await expect(status).toHaveAccessibleName(chinese ? '成功' : 'Success');
 			await expect(toast.locator('.ash-notification-message')).toHaveText(
 				chinese ? 'Data explorer 已安装，可以使用。' : 'Data explorer is installed and ready to use.',
 			);
 			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 			await expect(arrow).toBeVisible();
+			await expect(status).toHaveCSS('color', 'rgb(16, 124, 16)');
 			await page.screenshot({ path: browser.info.outputPath(`customize-skill-installed-${locale}.png`) });
 			await toast.locator('.ash-notification-toolbar button').first().click();
 			await expect(toast).toHaveCount(0);

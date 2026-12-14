@@ -2,7 +2,7 @@ import { getPluginToolPreviews } from './agentPluginEditor/pluginToolPreview.js'
 import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { type IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import type { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { type INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 
 /** Rows and details update directly after checking the target package and version. */
 export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: IDialogService, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage): Promise<ExtensionsInstalledPackage | null | undefined> {
@@ -39,7 +39,11 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 	if (!review.confirmed) { return undefined; }
 	const result = await service.install(details.package.id, details.package.version);
 	if (result.state === 'installed' && result.capabilities.some(capability => capability.kind === 'skill')) {
-		notifications.info(localize({ bundle: 'ash.extensions', key: 'skillInstalled' }, '{0} is installed and ready to use.', details.displayName));
+		notifications.notify({
+			severity: Severity.Info,
+			success: true,
+			message: localize({ bundle: 'ash.extensions', key: 'skillInstalled' }, '{0} is installed and ready to use.', details.displayName),
+		});
 	}
 	return result;
 }

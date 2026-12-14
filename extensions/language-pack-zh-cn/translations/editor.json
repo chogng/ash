@@ -295,6 +295,7 @@
     "notifications.expand": "展开通知",
     "notifications.collapse": "收起通知",
     "notifications.info": "信息",
+    "notifications.success": "成功",
     "notifications.warning": "警告",
     "notifications.error": "错误",
     "notifications.source": "来源：{0}",
