@@ -2581,19 +2581,29 @@ fn managed_cold_benchmark() {
     assert!(result.indexed);
     assert_eq!(result.matches.len(), 64);
     eprintln!("ready_ms={}", ready.as_millis());
-    for _ in 0..5 {
+    let mut lookups = [0; 200];
+    let mut queries = [0; 200];
+    for (lookup, query) in lookups.iter_mut().zip(&mut queries) {
         let now = Instant::now();
         managed.lookup(&token, now + TIMEOUT).unwrap();
-        let lookup = now.elapsed();
+        *lookup = now.elapsed().as_micros();
         let now = Instant::now();
         let again = session.file_fuzzy("main", 100, &token).unwrap();
-        let reuse = now.elapsed();
+        *query = now.elapsed().as_micros();
         assert_eq!(again.scanned_file_count, files.scanned_file_count);
+        assert_eq!(again.total_match_count, files.total_match_count);
         assert_eq!(again.matches.len(), files.matches.len());
+    }
+    for (name, samples) in [("lookup", &mut lookups), ("file_fuzzy", &mut queries)] {
+        eprintln!("{name} first_five_us={:?}", &samples[..5]);
+        samples.sort_unstable();
         eprintln!(
-            "lookup_us={} reuse_us={}",
-            lookup.as_micros(),
-            reuse.as_micros()
+            "{name} p50_us={} p95_us={} p99_us={} max_us={}",
+            samples[99], samples[189], samples[197], samples[199]
         );
     }
+    let status = managed
+        .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
+        .unwrap();
+    eprintln!("timings={}", status["status"]["last_reconcile"]["timings"]);
 }

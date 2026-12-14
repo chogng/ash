@@ -3458,6 +3458,223 @@ index c3e917a..b468189 100644
      /// Open only this exact published key. Missing, partial or invalid generations
      /// error; they are never repaired/replaced while another reader could map them.
      pub fn open(&self, key: &GenerationKey) -> Result<Arc<Generation>> {
+diff --git a/tgrep-core/src/managed/housekeeping.rs b/tgrep-core/src/managed/housekeeping.rs
+index 789b248..2a462a8 100644
+--- a/tgrep-core/src/managed/housekeeping.rs
++++ b/tgrep-core/src/managed/housekeeping.rs
+@@ -153,6 +153,41 @@ mod tests {
+         panic!("bounded recovery did not finish its traversal");
+     }
+
++    #[test]
++    fn history_batches_count_examined_rows_and_resume_after_the_last_row() {
++        let (_temp, namespace, owner) = namespace();
++        let (object, _pin) = stage(&namespace, &owner, 1);
++        namespace
++            .transaction(|transaction| {
++                let mut record = super::super::catalog::object_row(transaction, &object.id)?;
++                for _ in 0..40 {
++                    super::super::catalog::save_object(transaction, &mut record)?;
++                }
++                Ok(())
++            })
++            .unwrap();
++        let mut counts = CleanupCounts::default();
++        let mut after = String::new();
++        for (budget, expected) in [(3, 3), (100, 32)] {
++            let (last, rows, examined) =
++                namespace.cleanup_next(4, &after, budget).unwrap().unwrap();
++            assert_eq!(examined, expected);
++            let before = counts.history_rows;
++            namespace
++                .cleanup_batch(4, &last, &rows, &mut counts)
++                .unwrap();
++            assert_eq!(counts.history_rows - before, examined);
++            after = last;
++        }
++        let (last, rows, examined) = namespace.cleanup_next(4, &after, 32).unwrap().unwrap();
++        let before = counts.history_rows;
++        namespace
++            .cleanup_batch(4, &last, &rows, &mut counts)
++            .unwrap();
++        assert_eq!(counts.history_rows - before, examined - 1);
++        assert!(namespace.cleanup_next(4, &last, 32).unwrap().is_none());
++    }
++
+     #[test]
+     fn history_pruning_preserves_cursor_versions_then_compacts_collected_incarnations() {
+         let (_temp, namespace, owner) = namespace();
+@@ -1165,9 +1200,28 @@ impl Namespace {
+         .map_err(|error| error.committed(super::CommitState::Committed))
+     }
+
+-    pub(super) fn cleanup_next(&self, phase: u8, after: &str) -> Result<Option<(String, String)>> {
++    pub(super) fn cleanup_next(
++        &self,
++        phase: u8,
++        after: &str,
++        remaining: u32,
++    ) -> Result<Option<(String, String, u32)>> {
++        // Keep cursor progress and work accounting tied to the exact rows selected.
++        // Amortize durable history commits without holding the catalog for a whole pass.
++        if phase == 4 {
++            return self.read(|connection| {
++                Ok(connection
++                    .query_row(
++                        "SELECT CAST(MAX(rowid) AS TEXT),json_group_array(rowid),COUNT(*)
++                         FROM (SELECT rowid FROM object_history WHERE rowid>CAST(?1 AS INTEGER)
++                               ORDER BY rowid LIMIT ?2) HAVING COUNT(*)>0",
++                        params![after, remaining.min(32)],
++                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
++                    )
++                    .optional()?)
++            });
++        }
+         let (table, condition, numeric) = match phase {
+-            4 => ("object_history", "", true),
+             5 => ("members", "", true),
+             6 => ("objects", "", false),
+             7 => ("operations", "", false),
+@@ -1188,7 +1242,7 @@ impl Namespace {
+         };
+         self.read(|connection| Ok(connection.query_row(
+             &format!("SELECT CAST({key} AS TEXT),{record} FROM {table} WHERE {key}>{bound} {condition} ORDER BY {key} LIMIT 1"),
+-            [after], |row| Ok((row.get(0)?, row.get(1)?)),
++            [after], |row| Ok((row.get(0)?, row.get(1)?, 1)),
+         ).optional()?))
+     }
+
+@@ -1240,7 +1294,7 @@ impl Namespace {
+         Ok(self.inspect_owner(scope)?.last_proof == super::OwnerProof::Ended)
+     }
+
+-    pub(super) fn cleanup_row(
++    pub(super) fn cleanup_batch(
+         &self,
+         phase: u8,
+         id: &str,
+@@ -1260,10 +1314,10 @@ impl Namespace {
+                     .min()
+                     .unwrap_or(i64::MAX as u64);
+                 counts.history_rows += self.transaction(|transaction| Ok(transaction.execute(
+-                    "DELETE FROM object_history WHERE rowid=CAST(?1 AS INTEGER) AND revision<?2
++                    "DELETE FROM object_history WHERE rowid IN (SELECT value FROM json_each(?1)) AND revision<?2
+                      AND EXISTS(SELECT 1 FROM object_history newer WHERE newer.object_id=object_history.object_id
+                          AND newer.revision>object_history.revision AND newer.revision<=?2)",
+-                    params![id, super::catalog::sql_integer(floor)?],
++                    params![encoded, super::catalog::sql_integer(floor)?],
+                 )? as u32))?;
+             }
+             5 => {
+diff --git a/tgrep-core/src/managed/maintenance.rs b/tgrep-core/src/managed/maintenance.rs
+index ab7cf0b..254f67c 100644
+--- a/tgrep-core/src/managed/maintenance.rs
++++ b/tgrep-core/src/managed/maintenance.rs
+@@ -646,7 +646,8 @@ impl Namespace {
+                 &mut progress,
+             )?;
+         }
+-        while progress.examined < policy.collection.max_examined.min(policy.work.page_objects)
++        let limit = policy.collection.max_examined.min(policy.work.page_objects);
++        while progress.examined < limit
+             && progress
+                 .cleanup
+                 .control_logical_bytes_reclaimed
+@@ -666,16 +667,18 @@ impl Namespace {
+                 if cursor.phase == 14 {
+                     break;
+                 }
+-                let Some((id, encoded)) = self.cleanup_next(cursor.phase, &cursor.after)? else {
++                let Some((id, encoded, examined)) =
++                    self.cleanup_next(cursor.phase, &cursor.after, limit - progress.examined)?
++                else {
+                     cursor.phase += 1;
+                     cursor.after.clear();
+                     continue;
+                 };
+-                progress.examined += 1;
++                progress.examined += examined;
+                 let before_proofs = progress.cleanup.proof_rows;
+                 let before_members = progress.cleanup.member_rows;
+                 if let Err(error) =
+-                    self.cleanup_row(cursor.phase, &id, &encoded, &mut progress.cleanup)
++                    self.cleanup_batch(cursor.phase, &id, &encoded, &mut progress.cleanup)
+                 {
+                     progress.mutation_committed |= error.committed_state == CommitState::Committed;
+                     if error.committed_state != CommitState::NotCommitted {
+diff --git a/tgrep-core/src/managed/storage.rs b/tgrep-core/src/managed/storage.rs
+index c055592..db6563f 100644
+--- a/tgrep-core/src/managed/storage.rs
++++ b/tgrep-core/src/managed/storage.rs
+@@ -253,6 +253,35 @@ pub(crate) fn file_change(file: &File) -> Result<[i64; 4]> {
+ }
+
+ impl FileIdentity {
++    /// Observe a validated single component relative to a pinned directory.
++    #[cfg(unix)]
++    pub(crate) fn observe_at(
++        parent: &File,
++        name: &std::ffi::OsStr,
++    ) -> std::io::Result<(Self, libc::stat)> {
++        use std::os::fd::AsRawFd;
++        use std::os::unix::ffi::OsStrExt;
++        let name = std::ffi::CString::new(name.as_bytes())?;
++        let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
++        // SAFETY: a pinned directory, one validated component and native output storage.
++        if unsafe {
++            libc::fstatat(
++                parent.as_raw_fd(),
++                name.as_ptr(),
++                &mut metadata,
++                libc::AT_SYMLINK_NOFOLLOW,
++            )
++        } != 0
++        {
++            return Err(std::io::Error::last_os_error());
++        }
++        let identity = Self {
++            volume: metadata.st_dev as _,
++            file: metadata.st_ino as _,
++        };
++        Ok((identity, metadata))
++    }
++
+     pub(crate) fn of(file: &File) -> Result<Self> {
+         #[cfg(unix)]
+         {
+@@ -475,31 +504,12 @@ impl Directory {
+     fn observe_unverified(&self, name: &str) -> Result<FileObservation> {
+         #[cfg(unix)]
+         let observation = {
+-            use std::os::fd::AsRawFd;
+-            let name = std::ffi::CString::new(name).map_err(|_| Error::invalid("NUL in name"))?;
+-            let mut metadata: libc::stat = unsafe { std::mem::zeroed() };
+-            // SAFETY: a pinned directory, one validated component and native output storage.
+-            if unsafe {
+-                libc::fstatat(
+-                    self.handle.as_raw_fd(),
+-                    name.as_ptr(),
+-                    &mut metadata,
+-                    libc::AT_SYMLINK_NOFOLLOW,
+-                )
+-            } != 0
+-            {
+-                return Err(std::io::Error::last_os_error().into());
+-            }
++            let (identity, metadata) = FileIdentity::observe_at(&self.handle, name.as_ref())?;
+             if metadata.st_mode & libc::S_IFMT != libc::S_IFREG || metadata.st_nlink != 1 {
+                 return Err(Error::corrupt(
+                     "managed storage observation requires a regular file without external hard links",
+                 ));
+             }
+-            #[allow(clippy::unnecessary_cast)]
+-            let identity = FileIdentity {
+-                volume: metadata.st_dev as u64,
+-                file: metadata.st_ino as u64,
+-            };
+             FileObservation {
+                 identity,
+                 logical_bytes: metadata
 diff --git a/tgrep-core/src/managed/views.rs b/tgrep-core/src/managed/views.rs
 index c40f8a5..8730aad 100644
 --- a/tgrep-core/src/managed/views.rs
@@ -3613,6 +3830,134 @@ index 290a62c..9e1209e 100644
 +    }
      Ok(*hasher.finalize().as_bytes())
  }
+diff --git a/tgrep-core/src/rooted.rs b/tgrep-core/src/rooted.rs
+index 4f1cef0..c98ea41 100644
+--- a/tgrep-core/src/rooted.rs
++++ b/tgrep-core/src/rooted.rs
+@@ -68,7 +68,20 @@ impl RootedDir {
+     /// Fail if the registered pathname no longer names the pinned directory.
+     /// This detects changes; safe file opens rely on handles, not this check.
+     pub fn verify_root(&self) -> io::Result<()> {
+-        if same_file::Handle::from_file(Self::open_directory(&self.path)?)? != self.identity {
++        #[cfg(unix)]
++        let unchanged = {
++            use std::os::unix::fs::MetadataExt;
++
++            // Only compare the name here. Reads still use the pinned directory.
++            let current = fs::symlink_metadata(&self.path)?;
++            current.is_dir()
++                && current.dev() == self.identity.dev()
++                && current.ino() == self.identity.ino()
++        };
++        #[cfg(not(unix))]
++        let unchanged =
++            same_file::Handle::from_file(Self::open_directory(&self.path)?)? == self.identity;
++        if !unchanged {
+             return Err(Error::new(
+                 ErrorKind::InvalidInput,
+                 "root directory identity changed",
+@@ -299,8 +312,11 @@ impl ParentObservation {
+     }
+
+     pub(crate) fn check_current_ids(&self, root: &RootedDir) -> io::Result<()> {
+-        let current = root.batch(&self.path)?;
+-        if current.observation.identities != self.identities {
++        #[cfg(unix)]
++        let unchanged = self.matches_current_ids(root)?;
++        #[cfg(not(unix))]
++        let unchanged = root.batch(&self.path)?.observation.identities == self.identities;
++        if !unchanged {
+             return Err(Error::new(
+                 ErrorKind::InvalidInput,
+                 "batch ancestor identity changed",
+@@ -309,6 +325,34 @@ impl ParentObservation {
+         Ok(())
+     }
+
++    #[cfg(unix)]
++    fn matches_current_ids(&self, root: &RootedDir) -> io::Result<bool> {
++        use crate::managed::FileIdentity;
++
++        root.verify_root()?;
++        let mut directory = None;
++        let mut names = self.path.iter();
++        for (index, expected) in self.identities.iter().enumerate() {
++            let Some(name) = names.next() else {
++                return Ok(false);
++            };
++            let parent = directory.as_ref().unwrap_or(&root.directory);
++            if index + 1 == self.identities.len() {
++                // Only intermediate directories need handles for further descent.
++                let (identity, stat) = FileIdentity::observe_at(parent, name)?;
++                return Ok(names.next().is_none()
++                    && stat.st_mode & libc::S_IFMT == libc::S_IFDIR
++                    && identity == *expected);
++            }
++            let child = open_child(parent, name, true)?;
++            if FileIdentity::of(&child).map_err(Error::other)? != *expected {
++                return Ok(false);
++            }
++            directory = Some(child);
++        }
++        Ok(names.next().is_none())
++    }
++
+     pub(crate) fn memory_bytes(&self) -> u64 {
+         self.path.as_os_str().as_encoded_bytes().len() as u64 * 2
+             + self.identities.len() as u64 * 64
+diff --git a/tgrep-core/src/rooted/tests.rs b/tgrep-core/src/rooted/tests.rs
+index 38ed4d4..76a784b 100644
+--- a/tgrep-core/src/rooted/tests.rs
++++ b/tgrep-core/src/rooted/tests.rs
+@@ -188,6 +188,48 @@ fn query_batch_finish_rejects_a_replaced_parent_without_following_it() {
+     assert!(batch.finish().is_err());
+ }
+
++#[cfg(unix)]
++#[test]
++fn recheck_rejects_links_to_the_original_directory_at_every_depth() {
++    for level in ["root", "root/outer", "root/outer/inner"] {
++        let temp = tempfile::tempdir().unwrap();
++        let path = temp.path().join("root");
++        fs::create_dir_all(path.join("outer/inner")).unwrap();
++        let root = RootedDir::open(&path).unwrap();
++        let batch = root.batch(Path::new("outer/inner")).unwrap();
++        let prior = root
++            .batch(Path::new("outer/inner"))
++            .unwrap()
++            .finish()
++            .unwrap();
++        let replaced = temp.path().join(level);
++        let saved = temp.path().join("saved");
++        fs::rename(&replaced, &saved).unwrap();
++        link_directory(&saved, &replaced);
++        assert!(batch.finish().is_err(), "{level}");
++        assert!(prior.check_current_ids(&root).is_err(), "{level}");
++    }
++}
++
++#[cfg(unix)]
++#[test]
++fn recheck_rejects_replaced_ancestor_even_when_leaf_is_unchanged() {
++    let temp = tempfile::tempdir().unwrap();
++    let outer = temp.path().join("outer");
++    let saved = temp.path().join("saved");
++    fs::create_dir_all(outer.join("inner")).unwrap();
++    let root = RootedDir::open(temp.path()).unwrap();
++    let prior = root
++        .batch(Path::new("outer/inner"))
++        .unwrap()
++        .finish()
++        .unwrap();
++    fs::rename(&outer, &saved).unwrap();
++    fs::create_dir(&outer).unwrap();
++    fs::rename(saved.join("inner"), outer.join("inner")).unwrap();
++    assert!(prior.check_current_ids(&root).is_err());
++}
++
+ #[test]
+ fn streaming_file_open_does_not_reuse_a_replaced_parent_handle() {
+     let temp = tempfile::tempdir().unwrap();
 diff --git a/tgrep-core/src/visibility.rs b/tgrep-core/src/visibility.rs
 index 52a8d4f..3d8bd33 100644
 --- a/tgrep-core/src/visibility.rs
@@ -3813,7 +4158,7 @@ index 40fc927..82b6ddd 100644
              if is_binary_extension(path) {
                  // Managed reconciliation plans verification batches by size.
 diff --git a/tgrep-core/src/worktrees.rs b/tgrep-core/src/worktrees.rs
-index 331dd39..bef6d5c 100644
+index 331dd39..8f8ea2e 100644
 --- a/tgrep-core/src/worktrees.rs
 +++ b/tgrep-core/src/worktrees.rs
 @@ -19,6 +19,7 @@ use std::time::Instant;
@@ -3833,7 +4178,17 @@ index 331dd39..bef6d5c 100644
      pub files_read: u64,
      pub bytes_read: u64,
      pub files_decoded: u64,
-@@ -210,6 +213,7 @@ pub struct ReconcileTimings {
+@@ -195,6 +198,9 @@ pub struct ReconcileTimings {
+     pub worker_read_verify_us: u64,
+     pub worker_decode_hash_us: u64,
+     pub worker_compare_extract_us: u64,
++    /// Batch-end checks within content_verification_us, also included in parent_verify_us.
++    pub parent_batch_verify_us: u64,
++    /// Combined batch-end and pre-publication parent checks.
+     pub parent_verify_us: u64,
+     pub assembly_us: u64,
+     pub checkpoint_us: u64,
+@@ -210,6 +216,7 @@ pub struct ReconcileTimings {
 
  impl ReconcileStats {
      fn add_verification(&mut self, other: &Self) {
@@ -3841,7 +4196,7 @@ index 331dd39..bef6d5c 100644
          self.files_read += other.files_read;
          self.bytes_read += other.bytes_read;
          self.files_decoded += other.files_decoded;
-@@ -320,6 +324,25 @@ struct State {
+@@ -320,6 +327,25 @@ struct State {
      restored_content: BTreeMap<String, ContentId>,
      memory: Option<crate::managed::memory::RetainedMemory>,
      cost: OverlayCost,
@@ -3867,7 +4222,7 @@ index 331dd39..bef6d5c 100644
  }
 
  /// One canonical worktree identity and an exact, lifetime-pinned generation.
-@@ -531,6 +554,7 @@ impl WorktreeView {
+@@ -531,6 +557,7 @@ impl WorktreeView {
                  restored_content: BTreeMap::new(),
                  memory: None,
                  cost: OverlayCost::default(),
@@ -3875,7 +4230,7 @@ index 331dd39..bef6d5c 100644
              }),
              reconcile: Mutex::new(()),
              stale: AtomicBool::new(false),
-@@ -683,13 +707,33 @@ impl WorktreeView {
+@@ -683,13 +710,33 @@ impl WorktreeView {
              .map_err(|_| WorktreeError::Synchronization)?;
          let epoch = control.invalidate()?;
          let mut relative = match relative_path(path) {
@@ -3910,7 +4265,7 @@ index 331dd39..bef6d5c 100644
          if !relative.is_ascii() {
              relative = relative
                  .split('/')
-@@ -699,7 +743,7 @@ impl WorktreeView {
+@@ -699,7 +746,7 @@ impl WorktreeView {
          }
          if relative
              .split('/')
@@ -3919,7 +4274,7 @@ index 331dd39..bef6d5c 100644
          {
              control.tree = true;
          }
-@@ -1320,6 +1364,7 @@ impl WorktreeView {
+@@ -1320,6 +1367,7 @@ impl WorktreeView {
              visibility,
              whitelisted_hidden,
              excluded,
@@ -3927,7 +4282,7 @@ index 331dd39..bef6d5c 100644
              upserts,
              mut stats,
              mut memory,
-@@ -1411,6 +1456,7 @@ impl WorktreeView {
+@@ -1411,6 +1459,7 @@ impl WorktreeView {
              permit.observe_reconciliation(&mut stats);
          }
          stats.timings.assembly_us += crate::managed::work::micros(assembly.elapsed());
@@ -3935,7 +4290,7 @@ index 331dd39..bef6d5c 100644
          stats.epoch = epoch;
          control.published_epoch = Some(epoch);
          if current {
-@@ -1683,7 +1729,7 @@ impl WorktreeView {
+@@ -1683,7 +1732,7 @@ impl WorktreeView {
          permit: Option<&Arc<crate::managed::WorkPermit>>,
          verify: bool,
      ) -> Result<Prepared> {
@@ -3944,7 +4299,7 @@ index 331dd39..bef6d5c 100644
          self.files.verify_root()?;
          let process = permit.map(crate::managed::process::Control::work);
          let repository = match &process {
-@@ -1703,68 +1749,141 @@ impl WorktreeView {
+@@ -1703,68 +1752,141 @@ impl WorktreeView {
                  "worktree identity changed".into(),
              ));
          }
@@ -4137,7 +4492,7 @@ index 331dd39..bef6d5c 100644
          if verify
              && (prepared.visibility != state.visibility
                  || paths.len() != state.evidence.len()
-@@ -1778,8 +1897,7 @@ impl WorktreeView {
+@@ -1778,8 +1900,7 @@ impl WorktreeView {
                  .map_err(crate::Error::from)?;
          }
          if !full {
@@ -4147,7 +4502,7 @@ index 331dd39..bef6d5c 100644
                  .iter()
                  .filter_map(|file| {
                      file.version
-@@ -1787,7 +1905,7 @@ impl WorktreeView {
+@@ -1787,7 +1908,7 @@ impl WorktreeView {
                          .map(|version| (file.relative_path.as_str(), version))
                  })
                  .chain(
@@ -4156,7 +4511,7 @@ index 331dd39..bef6d5c 100644
                          .iter()
                          .map(|(path, version)| (path.as_str(), version)),
                  )
-@@ -1822,12 +1940,11 @@ impl WorktreeView {
+@@ -1822,12 +1943,11 @@ impl WorktreeView {
                  .cmp(parent_path(right))
                  .then_with(|| left.cmp(right))
          });
@@ -4171,7 +4526,7 @@ index 331dd39..bef6d5c 100644
                      .iter()
                      .map(|(path, size)| (path.as_str(), *size)),
              )
-@@ -1873,6 +1990,17 @@ impl WorktreeView {
+@@ -1873,6 +1993,17 @@ impl WorktreeView {
          }
          prepared.stats.timings.planning_us = crate::managed::work::micros(planning.elapsed());
          let verification = Instant::now();
@@ -4189,7 +4544,7 @@ index 331dd39..bef6d5c 100644
          for range in ranges {
              let files = &paths[range];
              let mut wanted = rayon::current_num_threads().min(files.len());
-@@ -1888,7 +2016,7 @@ impl WorktreeView {
+@@ -1888,7 +2019,7 @@ impl WorktreeView {
                      let start = Instant::now();
                      let mut timings = ReconcileTimings::default();
                      let verified =
@@ -4198,7 +4553,24 @@ index 331dd39..bef6d5c 100644
                      timings.worker_content_us = crate::managed::work::micros(start.elapsed());
                      let chunk = match verified {
                          Ok(result) => Some(result),
-@@ -2041,11 +2169,14 @@ impl WorktreeView {
+@@ -1944,7 +2075,7 @@ impl WorktreeView {
+                     return Err(error);
+                 }
+                 let (parents, memory) =
+-                    timed(&mut prepared.stats.timings.parent_verify_us, || {
++                    timed(&mut prepared.stats.timings.parent_batch_verify_us, || {
+                         batch.finish(admission.as_ref().map_or(1, |guard| guard.workers))
+                     })?;
+                 prepared.stats.parent_batches += parents.len() as u64;
+@@ -1971,6 +2102,7 @@ impl WorktreeView {
+                 prepared.upserts.extend(chunk.upserts);
+             }
+         }
++        prepared.stats.timings.parent_verify_us = prepared.stats.timings.parent_batch_verify_us;
+         prepared.stats.timings.content_verification_us =
+             crate::managed::work::micros(verification.elapsed());
+         let assembly = Instant::now();
+@@ -2041,11 +2173,14 @@ impl WorktreeView {
                  let file = timed(&mut timings.worker_open_us, || {
                      reader.open_observed(relative)
                  })?;
@@ -4215,7 +4587,7 @@ index 331dd39..bef6d5c 100644
                      && !hinted
                      && version.is_trusted()
                      && previous.is_some_and(|entry| entry.version.as_ref() == Some(&version))
-@@ -2170,6 +2301,238 @@ impl WorktreeView {
+@@ -2170,6 +2305,238 @@ impl WorktreeView {
          Ok(chunk)
      }
 
@@ -4454,7 +4826,7 @@ index 331dd39..bef6d5c 100644
      /// Hold the readiness, overlay, visibility and membership guards together.
      /// Owned paths and read-only file handles may escape; live IDs never do.
      /// Do not reenter this view (including invalidation) from the closure.
-@@ -2879,6 +3242,7 @@ struct Prepared {
+@@ -2879,6 +3246,7 @@ struct Prepared {
      visibility: PathVisibility,
      whitelisted_hidden: BTreeSet<String>,
      excluded: BTreeMap<String, ExcludedFile>,
@@ -4462,7 +4834,7 @@ index 331dd39..bef6d5c 100644
      upserts: BTreeMap<String, PreparedUpsert>,
      stats: ReconcileStats,
  }
-@@ -3233,6 +3597,28 @@ fn validate_checkpoint_directory(
+@@ -3233,6 +3601,28 @@ fn validate_checkpoint_directory(
      Ok(())
  }
 
