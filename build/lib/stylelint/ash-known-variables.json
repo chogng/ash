@@ -630,6 +630,7 @@
 		"--ash-sessions-leading-region-width",
 		"--ash-sessions-page-highlight-description",
 		"--ash-sessions-page-max-width",
+		"--ash-sessions-sidebar-divider",
 		"--ash-sessions-sidebar-hover-background",
 		"--ash-sessions-sidebar-item-inset",
 		"--ash-sessions-sidebar-row-height",

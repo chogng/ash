@@ -29,14 +29,13 @@
 
 .ash-artifact-versions .version-row:has(:checked) {
 	background: var(--ash-list-inactiveSelectionBackground);
-	color: var(--ash-list-inactiveSelectionForeground);
 }
 
 .ash-artifact-versions .version-header {
 	position: sticky;
 	top: 0;
 	background: var(--ash-dialog-background);
-	font-weight: 600;
+	font-weight: var(--ash-fontWeight-semiBold);
 }
 
 .ash-artifact-versions .version-diff {
