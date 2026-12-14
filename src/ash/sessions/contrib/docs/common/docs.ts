@@ -2,6 +2,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import type { URI } from '../../../../base/common/uri.js';
 
 export const DOCS_EDITOR_ID = 'sessions.editor.docs';
+export const DOCX_MAX_BYTES = 64 * 1024 * 1024;
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export function isDocsResource(resource: URI): boolean {

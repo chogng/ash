@@ -8,6 +8,7 @@ import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
+import { IArtifactTableService } from '../../../src/ash/sessions/contrib/artifact/common/artifactTableService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
 import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
@@ -132,13 +133,29 @@ const generatedEntries = new Map<string, ArtifactResource>();
 const generatedChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => generatedChanges.dispose(), { once: true });
 let publishArtifactResource: (itemId: string, title: string) => Promise<void>;
+let updateArtifactResource: (itemId: string, markdown: string) => Promise<number>;
+let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<object>('test.artifactCatalog'),
-	dependencies: [IDocsService],
+	dependencies: [IDocsService, IFileService, IArtifactTableService],
 	install: context => {
 		const files = context.container.get(IDocsService);
+		setArtifactSheetCell = (row, column, value) => {
+			const drafts = context.container.get(IArtifactTableService).drafts.get();
+			const sheet = [...drafts.values()].find(draft => draft.kind === 'sheet');
+			if (!sheet) throw new Error('Missing sheet fixture');
+			sheet.setCell(row, column, value);
+		};
 		publishArtifactResource = async (itemId, title) => {
 			await files.importMarkdown({ providerId: 'fixture', accountId: null, sessionId: 'layout', threadId: 'thread', itemId, partId: 'markdown' }, `# ${title}`, title);
+		};
+		updateArtifactResource = async (itemId, markdown) => {
+			const entry = [...generatedEntries.values()].find(file => file.source.itemId === itemId);
+			if (!entry) throw new Error('Missing published artifact');
+			const { createDocsPackage } = await import('../../../src/ash/sessions/contrib/docs/browser/docsWriter.js');
+			const bytes = createDocsPackage(markdown, document);
+			await context.container.get(IFileService).writeFileBytes(entry.resource, bytes, { create: false, overwrite: true });
+			return bytes.byteLength;
 		};
 		return {};
 	},
@@ -832,6 +849,8 @@ declare global {
 	interface Window {
 		ashSessionsIntegration: {
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
+			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
+			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
 			refreshProject(): void;
@@ -872,6 +891,8 @@ window.ashSessionsIntegration = {
 		testShortcut.add(KeybindingsRegistry.registerKeybindingRule(rule));
 	},
 	publishArtifactResource: (itemId, title) => publishArtifactResource(itemId, title),
+	updateArtifactResource: (itemId, markdown) => updateArtifactResource(itemId, markdown),
+	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,
 	recordModelUsage: () => {
 		extraCalls++;

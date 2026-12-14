@@ -54,6 +54,10 @@ export interface ArtifactCard {
 	readonly title: string;
 	readonly kind: ChatCreationKind | 'project';
 	readonly detail: string;
+	/** Build a read-only cover only when the card is visible in the grid. */
+	readonly createPreview?: (owner: Document, signal: AbortSignal) => Element | undefined | Promise<Element | undefined>;
+	/** Only visible covers subscribe to edits that don't affect catalog metadata. */
+	readonly previewVersion?: IObservable<string | number>;
 	/** Ownership relative to the current user. Missing ownership stays unknown. */
 	readonly owner?: 'you' | 'others';
 	/** Persisted content resource; reading metadata must never materialize or save a document. */

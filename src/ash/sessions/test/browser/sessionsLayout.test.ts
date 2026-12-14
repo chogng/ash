@@ -372,6 +372,70 @@ suite('sessions browser component', () => {
 		await expect(panel).toHaveAccessibleName('我的');
 	});
 
+	test('Artifacts refreshes a visible DOCX preview larger than 2 MiB without reopening the file', async function () {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.publishArtifactResource('brief', 'Initial brief'));
+		const preview = page.locator('.ash-artifacts-document');
+		await expect(preview).toHaveText('Initial brief');
+		const size = await page.evaluate(() => window.ashSessionsIntegration.updateArtifactResource('brief', '# Updated brief\n\n' + '文'.repeat(750_000)));
+		expect(size).toBeGreaterThan(2 * 1024 * 1024);
+		await expect(preview).toContainText('Updated brief');
+		await page.evaluate(() => window.ashSessionsIntegration.updateArtifactResource('brief', '# Final brief'));
+		await expect(preview).toHaveText('Final brief');
+		await page.locator('.ash-artifacts-card.docs').hover();
+		await expect(page.getByRole('tooltip')).toHaveText('Initial brief');
+	});
+
+	test('Artifacts grid previews the first page, canvas and table content', async function () {
+		const { page, info } = browserTests;
+		await page.setViewportSize({ width: 1350, height: 1110 });
+		await page.goto('/sessions.html?artifacts&artifactExamples&locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
+		const artifacts = page.locator('.ash-artifacts');
+		const grid = artifacts.locator('.ash-artifacts-work-grid');
+		await expect(grid.locator('.ash-artifacts-document')).toContainText('工作室发布简报');
+		await expect(grid.locator('.sheet .ash-artifacts-table')).toContainText('Mina');
+		const slide = grid.locator('.slides .ash-artifacts-cover img');
+		await expect(slide).toBeVisible();
+		expect(await slide.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+		await page.mouse.move(0, 0);
+		await artifacts.screenshot({ path: info.outputPath('artifacts-previews.png') });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await grid.locator('.slides').hover();
+		await artifacts.screenshot({ path: info.outputPath('artifacts-previews-dark.png'), animations: 'disabled' });
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-high-contrast-dark'));
+		const preview = grid.locator('.docs .ash-artifacts-illustration');
+		await expect(preview).toHaveCSS('border-style', 'solid');
+		for (const [width, columns] of [[1100, 2], [740, 1]]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect.poll(() => grid.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(columns);
+			expect(await grid.evaluate(element => element.scrollWidth)).toBe(await grid.evaluate(element => element.clientWidth));
+		}
+		const cards = grid.locator('.ash-artifacts-card');
+		const firstContent = cards.first().locator('.ash-artifacts-cover > *');
+		const lastContent = cards.last().locator('.ash-artifacts-cover > *');
+		await cards.last().scrollIntoViewIfNeeded();
+		await expect(lastContent).toBeVisible();
+		await expect(firstContent).toHaveCount(0);
+		await cards.first().scrollIntoViewIfNeeded();
+		await expect(firstContent).toBeVisible();
+		await expect(lastContent).toHaveCount(0);
+
+		await page.setViewportSize({ width: 1350, height: 1110 });
+		const sheet = grid.locator('.ash-artifacts-card.sheet');
+		await expect(sheet).toContainText('Mina');
+		expect(await sheet.evaluate(button => {
+			window.ashSessionsIntegration.setArtifactSheetCell(1, 1, 'Rui');
+			return button.isConnected;
+		})).toBe(true);
+		await expect(sheet).toContainText('Rui');
+	});
+
 	test('Artifacts ActionBar searches, sorts and switches the work results between grid and list', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
@@ -397,11 +461,11 @@ suite('sessions browser component', () => {
 		await expect(empty).toBeVisible();
 		expect((await panel.boundingBox())!.height).toBeGreaterThan((await empty.boundingBox())!.height);
 
-		for (let count = 0; count < 2; count++) {
+		for (let count = 0; count < 4; count++) {
 			await page.evaluate(count => window.ashSessionsIntegration.publishArtifactResource(`layout-${count}`, '未命名文档'), count);
 		}
 		const cards = panel.getByRole('button', { name: /^未命名文档/u });
-		await expect(cards).toHaveCount(2);
+		await expect(cards).toHaveCount(4);
 		await search.focus();
 		await page.keyboard.press('ArrowRight');
 		await expect(sort).toBeFocused();
@@ -422,21 +486,28 @@ suite('sessions browser component', () => {
 		await expect(search).toHaveAttribute('aria-expanded', 'false');
 		await expect(search).toBeFocused();
 		await expect(searchInput).toBeHidden();
-		await expect(cards).toHaveCount(2);
+		await expect(cards).toHaveCount(4);
 		await search.press('Enter');
 		await expect(searchInput).toHaveValue('');
 		await searchInput.press('Escape');
 		await expect(search).toBeFocused();
 		await expect(layout).toHaveAttribute('aria-pressed', 'true');
-		const gridFirst = (await cards.nth(0).boundingBox())!;
-		const gridSecond = (await cards.nth(1).boundingBox())!;
-		expect(gridFirst.y).toBe(gridSecond.y);
-		expect(gridSecond.x).toBeGreaterThan(gridFirst.x);
+		const [first, second, third, fourth] = await cards.evaluateAll(elements => elements.map(card => {
+			const { x, y } = card.getBoundingClientRect();
+			return { x, y };
+		}));
+		expect(second.y).toBe(first.y);
+		expect(second.x).toBeGreaterThan(first.x);
+		expect(third.y).toBe(first.y);
+		expect(third.x).toBeGreaterThan(second.x);
+		expect(fourth.y).toBeGreaterThan(first.y);
+		expect(fourth.x).toBe(first.x);
 		const createBounds = await createTiles.boundingBox();
 		await creator.screenshot({ path: info.outputPath('artifacts-grid-zh-CN.png') });
 
 		await layout.press('Space');
 		await expect(layout).toHaveAttribute('aria-pressed', 'false');
+		await expect(panel.locator('.ash-artifacts-document')).toHaveCount(0);
 		const listFirst = (await cards.nth(0).boundingBox())!;
 		const listSecond = (await cards.nth(1).boundingBox())!;
 		expect(listFirst.x).toBe(listSecond.x);
@@ -446,6 +517,7 @@ suite('sessions browser component', () => {
 		await layout.click();
 		await expect(layout).toHaveAttribute('aria-pressed', 'true');
 		await expect(cards.nth(1)).toHaveCSS('flex-direction', 'column');
+		await expect(cards.first().locator('.ash-artifacts-document')).toBeVisible();
 
 		await sort.click();
 		await page.getByRole('menuitem', { name: '类型', exact: true }).press('ArrowRight');
@@ -453,7 +525,7 @@ suite('sessions browser component', () => {
 		await expect(cards).toHaveCount(0);
 		await sort.click();
 		await page.getByRole('menuitem', { name: '重置筛选', exact: true }).click();
-		await expect(cards).toHaveCount(2);
+		await expect(cards).toHaveCount(4);
 	});
 
 	test('update download becomes Restart to Update above Accounts and supports retry', async function () {

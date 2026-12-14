@@ -79,21 +79,11 @@
 	line-height: 1.5;
 	color: var(--ash-description-foreground);
 }
-.ash-artifacts-illustration {
+.ash-artifacts
+	.ash-catalog-scroll
+	> .ash-scrollbar-viewport
+	> .ash-scrollbar-content {
 	display: flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: 100%;
-	height: 124px;
-	border-radius: var(--ash-cornerRadius-xxLarge);
-}
-.ash-artifacts-illustration > svg {
-	width: 56px;
-	height: 56px;
-}
-.ash-artifacts-work-grid .ash-artifacts-illustration > .ash-icon {
-	--ash-lxiconFontSize: 56px;
 }
 .ash-artifacts-results {
 	display: flex;
@@ -104,58 +94,183 @@
 }
 .ash-artifacts-work-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 360px));
-	gap: var(--ash-spacing-size200);
-}
-.list-view .ash-artifacts-work-grid {
-	grid-template-columns: minmax(0, 1fr);
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+	gap: var(--ash-spacing-size320) var(--ash-spacing-size200);
 }
 .ash-artifacts .ash-artifacts-card {
+	--ash-button-secondaryBackground: transparent;
+	--ash-button-hoverBackground: transparent;
+	--ash-button-activeBackground: transparent;
+
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
 	justify-content: flex-start;
-	gap: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size40);
 	min-width: 0;
-	padding: 0 0 var(--ash-spacing-size160);
-	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-cornerRadius-xxLarge);
-	text-align: left;
-	overflow: hidden;
+	padding: 0;
+	border: 0;
+	border-radius: var(--ash-cornerRadius-large);
+	text-align: start;
 }
-.ash-artifacts-card > .ash-artifacts-illustration {
-	height: 180px;
-	border-radius: 0;
+.ash-artifacts-card:focus-visible {
+	outline-offset: var(--ash-spacing-size40);
 }
 .ash-artifacts-card > .ash-button-content,
 .ash-artifacts-card-detail {
 	justify-content: flex-start;
-	margin: 0 var(--ash-spacing-size160);
+	margin-inline: var(--ash-spacing-size80);
+	line-height: 1.4;
+}
+.ash-artifacts-card > .ash-button-content {
+	color: var(--ash-foreground);
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-medium);
 }
 .ash-artifacts-card-detail {
 	min-width: 0;
 	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
-	white-space: normal;
+	font-size: var(--ash-fontSize-label1);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ash-artifacts-illustration {
+	position: relative;
+	display: grid;
+	place-items: center;
+	flex: none;
+	aspect-ratio: 16 / 9;
+	width: 100%;
+	overflow: hidden;
+	border-radius: var(--ash-cornerRadius-xxLarge);
+}
+.ash-artifacts-results:not(.list-view) .ash-artifacts-illustration {
+	container-type: inline-size;
+	margin-bottom: var(--ash-spacing-size80);
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 5%,
+		var(--ash-editor-background)
+	);
+}
+.ash-artifacts-results:not(.list-view)
+	.ash-artifacts-card:is(:hover, :focus-visible)
+	.ash-artifacts-illustration {
+	background: color-mix(
+		in srgb,
+		var(--ash-foreground) 9%,
+		var(--ash-editor-background)
+	);
+}
+.ash-artifacts-illustration > .ash-artifact-kind-icon {
+	--ash-icon-font-size: 32px;
+	width: 32px;
+	height: 32px;
+}
+.ash-artifacts-cover {
+	position: absolute;
+	top: 14%;
+	width: 86%;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+	border-radius: var(--ash-cornerRadius-large);
+	background: var(--ash-editor-background);
+	box-shadow: 0 2px 12px var(--ash-widget-shadow);
+	pointer-events: none;
+}
+.ash-artifacts-cover:empty {
+	visibility: hidden;
+}
+.ash-artifacts-cover > img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: contain;
+}
+.ash-artifacts-card:is(.docs, .sheet, .data) .ash-artifacts-cover {
+	top: 18%;
+	width: 80%;
+	aspect-ratio: 4 / 3;
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+}
+.ash-artifacts-document {
+	display: flex;
+	flex-direction: column;
+	padding: 6%;
+	gap: 2cqw;
+	color: var(--ash-foreground);
+	font-size: 2.65cqw;
 	line-height: 1.5;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.ash-artifacts-document > :first-child {
+	font-size: 4.4cqw;
+	font-weight: var(--ash-fontWeight-semiBold);
+	line-height: 1.3;
+}
+.ash-artifacts-table {
+	display: block;
+	color: var(--ash-foreground);
+	font-size: 2.6cqw;
+	line-height: 2.5;
+}
+.ash-artifacts-table > span {
+	display: flex;
+	min-height: 2.5em;
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+}
+.ash-artifacts-table > span:first-child {
+	background: color-mix(in srgb, var(--ash-charts-green) 14%, transparent);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+.ash-artifacts-card.data .ash-artifacts-table > span:first-child {
+	background: color-mix(in srgb, var(--ash-charts-red) 12%, transparent);
+}
+.ash-artifacts-table > span > span {
+	flex: 1;
+	min-width: 0;
+	padding-inline: var(--ash-spacing-size40);
+	border-inline-end: var(--ash-strokeThickness) solid var(--ash-border);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.ash-artifacts-cover:not(.ash-reduce-motion *) {
+		transition: transform var(--ash-animation-durationFast) ease-out;
+	}
+	.ash-artifacts-card:is(:hover, :focus-visible)
+		.ash-artifacts-cover:not(.ash-reduce-motion *) {
+		transform: translateY(-4px);
+	}
+}
+.list-view .ash-artifacts-work-grid {
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--ash-spacing-size40);
 }
 .ash-artifacts .list-view .ash-artifacts-card {
 	flex-direction: row;
 	align-items: center;
 	padding: var(--ash-spacing-size80);
+}
+.list-view .ash-artifacts-card:hover {
+	background: var(--ash-list-hoverBackground);
+}
+.list-view .ash-artifacts-illustration {
+	width: 44px;
+	aspect-ratio: 1;
 	border-radius: var(--ash-cornerRadius-large);
 }
-.list-view .ash-artifacts-card > .ash-artifacts-illustration {
-	width: 64px;
-	height: 56px;
-	border-radius: var(--ash-cornerRadius-large);
+.list-view .ash-artifacts-illustration > .ash-artifact-kind-icon {
+	--ash-icon-font-size: 24px;
+	width: 24px;
+	height: 24px;
 }
-.list-view .ash-artifacts-illustration > svg {
-	width: 28px;
-	height: 28px;
-}
-.list-view .ash-artifacts-work-grid .ash-artifacts-illustration > .ash-icon {
-	--ash-lxiconFontSize: 28px;
+.list-view .ash-artifacts-cover {
+	display: none;
 }
 .list-view .ash-artifacts-card > .ash-button-content {
 	flex: 1;

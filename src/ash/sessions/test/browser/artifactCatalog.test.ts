@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { observableValue, autorun } from '../../../base/common/observable.js';
@@ -71,6 +72,89 @@ test('Catalog reads file metadata without writing and observes saved edits witho
 	assert.equal(writes, 1);
 	source.set([], undefined);
 	assert.deepEqual(catalog.cards.get(), []);
+});
+
+test('Artifact previews share work, survive title changes and refresh on same-timestamp writes', async () => {
+	const dom = new JSDOM();
+	try {
+		using provider = new class extends InMemoryFileSystemProvider {
+			override async stat(resource: URI) { return { ...await super.stat(resource), modifiedAtMillis: 1000 }; }
+		}();
+		using files = createTestFileService(provider);
+		const resource = URI.file('/draft.docx');
+		await files.createDirectory(URI.file('/'));
+		await files.writeFile({ resource, content: 'original' });
+		let reads = 0;
+		const draft = card('Draft', {
+			resource, async createPreview(owner) {
+				reads++;
+				const result = owner.createElement('span');
+				result.textContent = (await files.readFile(resource)).content;
+				return result;
+			}
+		});
+		const source = observableValue<readonly ArtifactCard[]>('test', [draft]);
+		using catalog = new ArtifactCatalog([{ cards: source }], files);
+		await waitForCards(catalog, cards => cards[0]?.modifiedAt === 1000);
+		const signal = new AbortController().signal;
+		const preview = () => catalog.getPreview(catalog.cards.get()[0], dom.window.document, signal);
+		assert.equal(reads, 0);
+		const [first, second] = await Promise.all([preview(), preview()]);
+		assert.equal(first?.textContent, 'original');
+		assert.notEqual(first, second);
+		source.set([{ ...draft, title: 'Renamed' }], undefined);
+		assert.equal((await preview())?.textContent, 'original');
+		assert.equal(reads, 1);
+		const version = catalog.cards.get()[0].previewVersion;
+		await files.writeFile({ resource, content: 'updated' });
+		await waitForCards(catalog, cards => cards[0]?.previewVersion !== version);
+		assert.equal((await preview())?.textContent, 'updated');
+		assert.equal(reads, 2);
+		source.set([], undefined);
+		source.set([draft], undefined);
+		await preview();
+		assert.equal(reads, 3);
+	} finally { dom.window.close(); }
+});
+
+test('Artifact previews discard canceled work and retry failures without reusing an older model', async () => {
+	const dom = new JSDOM();
+	try {
+		using provider = new InMemoryFileSystemProvider();
+		using files = createTestFileService(provider);
+		const started = new DeferredPromise<void>();
+		const finish = new DeferredPromise<void>();
+		let attempts = 0;
+		const previewVersion = observableValue('sheet', 1);
+		const draft = card('Sheet', {
+			kind: 'sheet', workspaceKey: 'table:1', previewVersion,
+			async createPreview(owner) {
+				attempts++;
+				if (attempts === 1) {
+					await started.complete();
+					await finish.p;
+				}
+				if (attempts === 2) throw new Error('Preview unavailable');
+				return owner.createElement('span');
+			},
+		});
+		const source = observableValue<readonly ArtifactCard[]>('test', [draft]);
+		using catalog = new ArtifactCatalog([{ cards: source }], files);
+		const controller = new AbortController();
+		const canceled = catalog.getPreview(draft, dom.window.document, controller.signal);
+		await started.p;
+		controller.abort();
+		await finish.complete();
+		assert.equal(await canceled, undefined);
+		const preview = () => catalog.getPreview(catalog.cards.get()[0], dom.window.document, new AbortController().signal);
+		await assert.rejects(preview(), /Preview unavailable/);
+		assert.ok(await preview());
+		assert.ok(await preview());
+		assert.equal(attempts, 3);
+		previewVersion.set(2);
+		assert.ok(await preview());
+		assert.equal(attempts, 4);
+	} finally { dom.window.close(); }
 });
 
 test('Catalog preserves dates and order during metadata refresh and ignores equivalent source updates', async () => {

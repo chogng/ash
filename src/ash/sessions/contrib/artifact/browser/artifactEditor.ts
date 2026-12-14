@@ -4,7 +4,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import './artifactEditor.css';
-import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -12,7 +12,7 @@ import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/t
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -22,7 +22,7 @@ import { IntervalTimer } from '../../../../base/common/async.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { ArtifactCatalog } from './artifactCatalog.js';
+import { ArtifactCatalog, artifactCardId } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogView.js';
 import { localize } from '../../../../nls.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
@@ -94,6 +94,7 @@ export class ArtifactEditorView extends Disposable {
 	private readonly catalogSources: readonly ArtifactCatalogSource[];
 	private readonly artifactsDomNode: HTMLElement;
 	private readonly artifactCards = this._register(new DisposableStore());
+	private resultsDirty = true;
 	private readonly search: HTMLInputElement;
 	private readonly sortAction: Action;
 	private readonly catalog: ArtifactCatalog;
@@ -314,23 +315,60 @@ export class ArtifactEditorView extends Disposable {
 		return preview;
 	}
 
-	private getArtifacts(): ArtifactCard[] {
-		return [...this.catalog.cards.get()];
+	private observePreviews(covers: ReadonlyMap<Element, ArtifactCard>): void {
+		const Observer = getWindow(this.domNode).IntersectionObserver;
+		if (!Observer || !covers.size) return;
+		const visible = this.artifactCards.add(new DisposableMap<Element>());
+		const observer = new Observer(entries => {
+			if (visible.isDisposed) return;
+			for (const { target, isIntersecting } of entries) {
+				if (!isIntersecting) {
+					visible.deleteAndDispose(target);
+					continue;
+				}
+				const card = covers.get(target)!;
+				visible.set(target, autorunWithStore((reader, store) => {
+					card.previewVersion?.read(reader);
+					const controller = new AbortController();
+					store.add(toDisposable(() => {
+						controller.abort();
+						target.replaceChildren();
+					}));
+					void this.loadPreview(card, target, controller.signal);
+				}));
+			}
+		});
+		this.artifactCards.add(toDisposable(() => observer.disconnect()));
+		for (const cover of covers.keys()) observer.observe(cover);
+	}
+
+	private async loadPreview(card: ArtifactCard, cover: Element, signal: AbortSignal): Promise<void> {
+		try {
+			const content = await this.catalog.getPreview(card, cover.ownerDocument, signal);
+			if (content && !signal.aborted) cover.append(content);
+		} catch {
+			// A missing or unsupported preview must not prevent opening the artifact.
+		}
+	}
+
+	private filteredCards(): readonly ArtifactCard[] {
+		return this.filter === 'shared' ? [] : selectArtifactCards(this.catalog.cards.get(), {
+			sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind,
+		}, this.search.value);
 	}
 
 	private renderArtifacts(): void {
-		if (!this.artifactsDomNode) { return; }
+		this.resultsDirty = !this.visible || !!this.activeWorkspace;
+		if (this.resultsDirty) return;
 		const focusedCard = this.artifactsDomNode.contains(this.domNode.ownerDocument.activeElement)
 			? (this.domNode.ownerDocument.activeElement as HTMLElement).closest<HTMLElement>('[data-artifact-id]')?.dataset.artifactId : undefined;
 		this.artifactCards.clear();
 		this.dates = [];
-		const kind = this.kind;
-		const hasFilters = this.owner !== 'anyone' || kind !== 'any';
+		const hasFilters = this.owner !== 'anyone' || this.kind !== 'any';
 		this.sortButton?.classList.toggle('filtered', hasFilters);
 		this.sortButton?.setAttribute('aria-label', hasFilters ? localize('sessions.artifacts.filtersActive', 'Sort and filter, filters active') : this.sortAction.label);
 		this.artifactsDomNode.replaceChildren();
-		const query = this.search.value.trim().toLocaleLowerCase();
-		const cards = this.filter === 'shared' ? [] : selectArtifactCards(this.getArtifacts(), { sort: this.sort, descending: this.descending, owner: this.owner, kind }, query);
+		const cards = this.filteredCards();
 		const restoring = this.filter !== 'shared' && this.catalogSources.some(source => source.isRestoring?.get());
 		this.artifactsDomNode.setAttribute('aria-busy', String(restoring));
 		for (const source of this.filter === 'shared' ? [] : this.catalogSources) {
@@ -340,13 +378,15 @@ export class ArtifactEditorView extends Disposable {
 		if (cards.length) {
 			const grid = h(this.domNode.ownerDocument, 'div', { className: 'ash-artifacts-work-grid' });
 			this.artifactsDomNode.append(grid);
+			const previews = new Map<Element, ArtifactCard>();
 			for (const card of cards) {
-				this.renderCard(card, grid);
+				const cover = this.renderCard(card, grid);
+				if (card.createPreview) previews.set(cover, card);
 			}
-		}
-		if (cards.length === 0) {
+			this.observePreviews(previews);
+		} else {
 			const message = restoring ? localize('sessions.artifacts.loading', 'Loading artifacts…') : this.filter === 'shared' ? localize('sessions.artifacts.noShared', 'No artifacts have been shared with you.')
-				: query || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
+				: this.search.value.trim() || hasFilters ? localize('sessions.artifacts.noMatches', 'No artifacts match these filters.') : localize('sessions.artifacts.empty', 'Your work will appear here.');
 			this.artifactsDomNode.append(h(this.domNode.ownerDocument, 'p', { className: 'ash-artifacts-empty' }, message));
 		}
 		if (focusedCard) {
@@ -377,10 +417,13 @@ export class ArtifactEditorView extends Disposable {
 			}));
 		}
 		button.element.setAttribute('aria-label', `${card.title}, ${card.detail}`);
-		button.element.dataset.artifactId = card.resource?.toString() ?? card.workspaceKey ?? card.artifactResource ?? `${card.kind}:${card.title}`;
+		button.element.dataset.artifactId = artifactCardId(card);
 		if (card.workspaceKey) { button.element.dataset.artifactWorkspace = card.workspaceKey; }
 		if (card.artifactResource) button.element.dataset.artifactResource = card.artifactResource;
-		button.element.prepend(this.createIllustration(card.kind));
+		const illustration = this.createIllustration(card.kind);
+		const cover = h(illustration.ownerDocument, 'span', { className: 'ash-artifacts-cover' });
+		illustration.append(cover);
+		button.element.prepend(illustration);
 		const timestamp = card.modifiedAt ?? card.createdAt;
 		const date = h(this.domNode.ownerDocument, 'time', { className: 'ash-artifacts-card-detail', attributes: { id: artifactResultsIds.nextId() } }) as HTMLTimeElement;
 		if (timestamp !== undefined) date.dateTime = new Date(timestamp).toISOString();
@@ -390,7 +433,7 @@ export class ArtifactEditorView extends Disposable {
 		button.element.setAttribute('aria-describedby', date.id);
 		button.element.append(date);
 		if (card.kind !== 'project') this.dates.push({ element: date, timestamp });
-		return button.element;
+		return cover;
 	}
 
 	public initialize(): void {
@@ -489,7 +532,8 @@ export class ArtifactEditorView extends Disposable {
 		if (!visible) { this.titlebar.resetTitleInteraction(); this.sortDropdown.hide(); }
 		this.dateTimer.cancel();
 		if (visible) {
-			this.updateDates();
+			if (this.resultsDirty) this.renderArtifacts();
+			else this.updateDates();
 			this.dateTimer.cancelAndSet(() => { if (!this.activeWorkspace) this.updateDates(); }, 60_000);
 		}
 		this.updateVisibility();
@@ -588,7 +632,7 @@ export class ArtifactEditorView extends Disposable {
 			const { help } = this.activeWorkspace;
 			return [this.currentWorkspace?.title, help, this.currentWorkspace?.getAccessibleContent()].filter(Boolean).join('\n');
 		}
-		const cards = this.filter === 'shared' ? [] : selectArtifactCards(this.getArtifacts(), { sort: this.sort, descending: this.descending, owner: this.owner, kind: this.kind }, this.search.value);
+		const cards = this.filteredCards();
 		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
 	}
 	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode.remove(); }

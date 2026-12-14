@@ -1,4 +1,5 @@
 import { readArtifactState } from './artifactStorage.js';
+import { h } from '../../../../base/browser/dom.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -26,6 +27,16 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 				return {
 					kind, title: draft.title.read(reader) ?? getTableTitle(kind), detail: getArtifactTitle(kind), owner: 'you' as const, resource, createdAt: draft.createdAt,
 					workspaceKey: `table:${draft.id}`,
+					previewVersion: draft.version,
+					createPreview: (owner: Document) => {
+						const table = h(owner, 'span', { className: 'ash-artifacts-table' });
+						const columns = Math.min(5, draft.columnCount);
+						for (let row = 0; row < 8; row++) {
+							const cells = Array.from({ length: columns }, (_, column) => h(owner, 'span', {}, draft.rows[row]?.[column]?.slice(0, 64) ?? ''));
+							table.append(h(owner, 'span', {}, ...cells));
+						}
+						return table;
+					},
 					command: { id: openTableCommand, args: [resource.toString()] },
 				};
 			})),

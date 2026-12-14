@@ -1,17 +1,24 @@
-import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { RunOnceScheduler, TaskQueue } from '../../../../base/common/async.js';
+import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
+import { LRUCache } from '../../../../base/common/map.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { autorun, observableValue } from '../../../../base/common/observable.js';
-import { extUri } from '../../../../base/common/resources.js';
+import { autorun, constObservable, observableValue } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import type { ArtifactCard, ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
+
+export function artifactCardId(card: ArtifactCard): string {
+	return card.resource?.toString() ?? card.workspaceKey ?? card.artifactResource ?? `${card.kind}:${card.title}`;
+}
 
 /** Read-only catalog projection. File metadata is cached, never written on opening or browsing. */
 export class ArtifactCatalog extends Disposable {
 	private readonly value = observableValue<readonly ArtifactCard[]>(this, []);
 	public readonly cards = this.value;
-	private readonly modified = new Map<string, number | undefined>();
-	private readonly stale = new Set<string>();
+	private readonly metadata = new Map<string, { modifiedAt: number | undefined; size: number | undefined; previewVersion: ArtifactCard['previewVersion']; }>();
+	private readonly previews = new LRUCache<string, { version: string | number | undefined; template: Element; }>(32);
+	private readonly watches = this._register(new DisposableMap<string>());
+	private readonly previewQueue = new TaskQueue();
+	private readonly stale = new Map<string, 'targeted' | 'broad'>();
 	private generation = 0;
 	private readonly refreshSoon = this._register(new RunOnceScheduler(() => this.refresh(), 0));
 
@@ -20,6 +27,10 @@ export class ArtifactCatalog extends Disposable {
 		@IFileService private readonly files: IFileService,
 	) {
 		super();
+		this._register(toDisposable(() => {
+			this.previews.clear();
+			this.previewQueue.clearPending();
+		}));
 		this._register(autorun(reader => {
 			for (const source of sources) source.cards.read(reader);
 			this.refresh();
@@ -27,9 +38,10 @@ export class ArtifactCatalog extends Disposable {
 		this._register(files.onDidChangeFiles(event => {
 			let affected = false;
 			for (const card of this.value.get()) {
-				if (card.resource && (!event.resources || event.resources.some(resource => extUri.isEqualOrParent(card.resource!, resource) || extUri.isEqualOrParent(resource, card.resource!)))) {
+				if (card.resource && event.affects(card.resource)) {
 					// Keep the last known date while revalidating so notifications cannot reorder the grid twice.
-					this.stale.add(card.resource.toString());
+					const key = card.resource.toString();
+					if (event.resources || !this.stale.has(key)) this.stale.set(key, event.resources ? 'targeted' : 'broad');
 					affected = true;
 				}
 			}
@@ -40,31 +52,82 @@ export class ArtifactCatalog extends Disposable {
 		}));
 	}
 
+	/** Serialize cache misses so several large Word packages never inflate together. */
+	async getPreview(card: ArtifactCard, owner: Document, signal: AbortSignal): Promise<Element | undefined> {
+		if (!card.createPreview || signal.aborted || this.isDisposed) return undefined;
+		const key = artifactCardId(card);
+		const version = card.previewVersion?.get();
+		const canceled = () => signal.aborted || this.isDisposed || card.previewVersion?.get() !== version;
+		const cached = () => {
+			const entry = this.previews.get(key);
+			return entry && entry.version === version ? owner.importNode(entry.template, true) : undefined;
+		};
+		return cached() ?? this.previewQueue.scheduleSkipIfCleared(async () => {
+			if (canceled()) return undefined;
+			const existing = cached();
+			if (existing) return existing;
+			const template = await card.createPreview?.(owner, signal);
+			if (!template || canceled()) return undefined;
+			if (card.kind === 'docs' && card.resource && !this.watches.has(key)) {
+				try {
+					this.watches.set(key, this.files.watch(card.resource));
+				} catch {
+					// A provider without watches can still supply a one-off preview.
+					return template;
+				}
+			}
+			this.previews.set(key, { version, template });
+			this.releaseUnusedWatches();
+			return owner.importNode(template, true);
+		});
+	}
+
+	private releaseUnusedWatches(): void {
+		for (const [key] of this.watches) {
+			if (!this.previews.has(key)) this.watches.deleteAndDispose(key);
+		}
+	}
+
 	private refresh(): void {
 		const generation = ++this.generation;
 		const cards = this.sources.flatMap(source => source.cards.get());
 		const resources = new Map(cards.flatMap(card => card.resource ? [[card.resource.toString(), card.resource] as const] : []));
-		for (const key of this.modified.keys()) if (!resources.has(key)) this.modified.delete(key);
-		for (const key of this.stale) if (!resources.has(key)) this.stale.delete(key);
+		const present = new Set(cards.map(artifactCardId));
+		for (const key of this.previews.keys()) if (!present.has(key)) this.previews.delete(key);
+		this.releaseUnusedWatches();
+		for (const key of this.metadata.keys()) if (!resources.has(key)) this.metadata.delete(key);
+		for (const key of this.stale.keys()) if (!resources.has(key)) this.stale.delete(key);
 		const publish = () => {
-			const next = cards.map(card => ({ ...card, modifiedAt: card.resource ? this.modified.get(card.resource.toString()) ?? card.modifiedAt : card.modifiedAt }));
+			const next = cards.map(card => {
+				const metadata = card.resource && this.metadata.get(card.resource.toString());
+				return {
+					...card, modifiedAt: metadata?.modifiedAt ?? card.modifiedAt,
+					previewVersion: card.previewVersion ?? (card.createPreview ? metadata?.previewVersion : undefined),
+				};
+			});
 			// Editor visibility and broad file notifications can refresh an otherwise unchanged catalog.
 			if (!structuralEquals(this.value.get(), next)) this.value.set(next, undefined);
 		};
 		publish();
-		const missing = [...resources].filter(([key]) => !this.modified.has(key) || this.stale.has(key));
+		const missing = [...resources].filter(([key]) => !this.metadata.has(key) || this.stale.has(key));
 		if (!missing.length) return;
 		void Promise.all(missing.map(async ([key, resource]) => {
 			// A missing or inaccessible timestamp does not make the artifact itself unavailable.
 			try {
-				return [key, (await this.files.stat(resource)).modifiedAtMillis] as const;
+				return [key, await this.files.stat(resource)] as const;
 			} catch {
 				return [key, undefined] as const;
 			}
 		})).then(results => {
 			if (this.isDisposed || generation !== this.generation) return;
-			for (const [key, modifiedAt] of results) {
-				this.modified.set(key, modifiedAt);
+			for (const [key, stat] of results) {
+				const previous = this.metadata.get(key);
+				const modifiedAt = stat?.modifiedAtMillis;
+				const size = stat?.sizeBytes;
+				// Targeted writes can preserve timestamps. A broad refresh alone needn't discard every cover.
+				const changed = this.stale.has(key) && (this.stale.get(key) === 'targeted' || modifiedAt === undefined
+					|| previous?.modifiedAt !== modifiedAt || previous?.size !== size);
+				this.metadata.set(key, { modifiedAt, size, previewVersion: changed ? constObservable(generation) : previous?.previewVersion });
 				this.stale.delete(key);
 			}
 			publish();

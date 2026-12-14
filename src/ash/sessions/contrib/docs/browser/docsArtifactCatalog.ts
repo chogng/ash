@@ -1,7 +1,10 @@
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { h } from '../../../../base/browser/dom.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { readDocxPackage, word } from './docsPackage.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IDocsService } from '../common/docsService.js';
-import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
+import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { artifactSessionBindingKeyPrefix, readArtifactSessionBindings } from '../../../common/artifactSessionBinding.js';
@@ -37,6 +40,20 @@ CommandsRegistry.register(openPublishedDocument, async (accessor, id) => {
 
 registerArtifactCatalogSource(accessor => {
 	const editors = accessor.get(IEditorPart);
+	const files = accessor.get(IFileService);
+	async function createPreview(this: ArtifactCard, owner: Document, signal: AbortSignal) {
+		if (!this.resource || !isDocsResource(this.resource)) return undefined;
+		const { bytes } = await files.readFileBytes(this.resource, { size: DOCX_MAX_BYTES });
+		if (signal.aborted) return undefined;
+		const { body } = await readDocxPackage(bytes, owner, signal);
+		const page = h(owner, 'span', { className: 'ash-artifacts-document' });
+		for (const paragraph of body.getElementsByTagNameNS(word, 'p')) {
+			const text = Array.from(paragraph.getElementsByTagNameNS(word, 't'), run => run.textContent).join('').trim();
+			if (text) page.append(h(owner, 'span', {}, text.slice(0, 240)));
+			if (page.childElementCount === 6) break;
+		}
+		return page.childElementCount ? page : undefined;
+	}
 	const generated = accessor.get(IArtifactCatalogService);
 	const docs = accessor.get(IDocsService);
 	const storage = accessor.get(IStorageService);
@@ -87,7 +104,7 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			return cards;
+			return cards.map(card => ({ ...card, createPreview }));
 		}),
 	};
 });

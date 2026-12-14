@@ -8,14 +8,12 @@ import { localize } from '../../../../nls.js';
 import type { IFileService } from '../../../../platform/files/common/files.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { ArtifactDocumentEdit } from '../../../services/appTools/common/artifactTools.js';
-import { DOCX_CONTENT_TYPE, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
+import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { documentEditRanges } from '../../artifact/browser/tools/documentEdits.js';
 import { exportDocsDocument, projectDocsPackage } from './docsImportExport.js';
 import { readDraftSource } from './docsWriter.js';
 import { changedText, DocsDocument } from './docsDocument.js';
-
-const limit = 64 * 1024 * 1024;
 
 function fileChanged(): Error {
 	return new Error(localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.'));

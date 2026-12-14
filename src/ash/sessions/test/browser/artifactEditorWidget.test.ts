@@ -1521,7 +1521,8 @@ test('Artifacts opens a published file independently of the original chat', asyn
 	const card = fixture.page.domNode.querySelector<HTMLButtonElement>('[data-artifact-resource]');
 	assert.ok(card);
 	assert.equal(card.dataset.artifactResource, file.resource.toString());
-	assert.equal(card.title, file.title);
+	assert.equal(card.querySelector('.ash-button-label')?.textContent, file.title);
+	assert.ok(card.getAttribute('aria-label')?.startsWith(file.title));
 	assert.equal(card.querySelector('time')?.dateTime, new Date(file.createdAt).toISOString());
 	assert.equal(fixture.page.domNode.querySelectorAll('[data-artifact-resource]').length, 1);
 	card.click();
