@@ -74,7 +74,6 @@ export class CustomizeToolbar extends Disposable {
 		this.filter.icon = Lxicon.listFilter;
 		this.filter.checked = false;
 		this.filter.tooltip = localize('customize.filterTooltip', 'Filter');
-		this.add.tooltip = this.add.label;
 		this.toolbar = this._register(new WorkbenchToolBar(tools, menus, {
 			ariaLabel: localize('customize.actions', 'Customization actions'),
 			actionViewItemProvider: (action, viewOptions) => {

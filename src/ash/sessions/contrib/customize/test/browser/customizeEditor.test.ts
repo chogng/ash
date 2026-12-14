@@ -488,7 +488,7 @@ suite('Customize page', () => {
 		})).toBe(true);
 	});
 
-	test('toolbar hints and verification badges appear after 120ms', async () => {
+	test('icon buttons and badges show hints after 120ms while Add keeps its visible label only', async () => {
 		const { page } = browser;
 		await openInstalledSkills(page);
 		const badge = page.getByRole('button', { name: 'code-review', exact: true }).locator('[data-ash-icon-id="verified"]');
@@ -508,6 +508,11 @@ suite('Customize page', () => {
 			await expect(tooltip).toHaveCSS('animation-name', 'none');
 			await page.keyboard.press('Escape');
 		}
+		const add = page.locator('.ash-customize-actions').getByRole('button', { name: 'Add', exact: true });
+		await add.hover();
+		await page.clock.runFor(500);
+		await expect(add).toHaveText('Add');
+		await expect(tooltip).toHaveCount(0);
 	});
 
 	test('catalog and title bar controls share the compact tooltip size', async () => {
@@ -1790,7 +1795,7 @@ suite('Customize page', () => {
 		]) {
 			await expect(control).toHaveCSS('border-radius', '8px');
 		}
-		for (const name of ['Filter and sort resources', 'Add', 'Install Data explorer']) {
+		for (const name of ['Filter and sort resources', 'Install Data explorer']) {
 			if (name === 'Install Data explorer') await root.getByRole('button', { name: 'Data explorer', exact: true }).hover();
 			await root.getByRole('button', { name, exact: true }).hover();
 			await expect(page.getByRole('tooltip')).toHaveText(name === 'Filter and sort resources' ? 'Filter' : name);
@@ -2121,11 +2126,9 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: '关闭搜索', exact: true })).toBeVisible();
 		await root.getByRole('searchbox').press('Escape');
 		await expect(root.getByRole('button', { name: '搜索', exact: true })).toBeFocused();
-		for (const name of ['筛选和排序资源', '添加']) {
-			await root.getByRole('button', { name, exact: true }).hover();
-			await expect(page.getByRole('tooltip')).toHaveText(name === '筛选和排序资源' ? '筛选' : name);
-			await page.keyboard.press('Escape');
-		}
+		await root.getByRole('button', { name: '筛选和排序资源' }).hover();
+		await expect(page.getByRole('tooltip')).toHaveText('筛选');
+		await page.keyboard.press('Escape');
 		await page.screenshot({ path: browser.info.outputPath('customize-zh-cn.png') });
 		const add = root.getByRole('button', { name: '添加', exact: true });
 		await expect(add.locator('.ash-icon-label-container')).toBeVisible();
