@@ -1,13 +1,25 @@
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { registerLxicon } from '../../../../base/common/lxiconsUtil.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
-import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { getArtifactTitle } from './artifactKindPresentation.js';
+import iconManifest from './media/creation/icons.json' with { type: 'json' };
 import './newArtifactWidget.css';
+
+// Creation cards use artwork drawn at 40px independently of covers and chat pills.
+const creationIcons = new Map(iconManifest.glyphs.map(({ id, unicode }) => [
+	id,
+	registerLxicon(`artifact-create-${id}`, {
+		font: { id: iconManifest.family, definition: {} },
+		fontCharacter: String.fromCodePoint(parseInt(unicode, 16)),
+	}),
+]));
 
 /** Artifact creation shortcuts that start a chat with the selected artifact context. */
 export class NewArtifactWidget extends Disposable {
@@ -36,7 +48,7 @@ export class NewArtifactWidget extends Disposable {
 				className: 'ash-new-artifact-illustration ash-artifact-type',
 				attributes: { 'aria-hidden': 'true', 'data-artifact-kind': kind },
 			});
-			appendArtifactIcon(kind, illustration);
+			appendIcon(creationIcons.get(kind)!, illustration);
 			button.element.prepend(illustration);
 		}
 	}

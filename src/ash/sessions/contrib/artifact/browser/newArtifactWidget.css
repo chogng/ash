@@ -1,10 +1,16 @@
+@font-face {
+	font-family: "Ash Artifact Creation";
+	src: url("./media/creation/AshArtifactCreation.woff2") format("woff2");
+	font-display: block;
+}
+
 .ash-new-artifact {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
-	gap: var(--ash-spacing-size120);
-	max-width: 800px;
+	grid-template-columns: repeat(auto-fill, min(100%, 120px));
+	gap: var(--ash-spacing-size120) var(--ash-spacing-size80);
 }
-.ash-new-artifact > .ash-new-artifact-button {
+.ash-new-artifact > .ash-button.ash-new-artifact-button {
+	--ash-button-secondaryBackground: transparent;
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
@@ -12,34 +18,84 @@
 	gap: var(--ash-spacing-size80);
 	min-width: 0;
 	padding: 0 0 var(--ash-spacing-size40);
+	border: 0;
 	text-align: left;
-	background: transparent;
+}
+.ash-new-artifact > .ash-new-artifact-button:focus-visible {
+	outline-offset: var(--ash-spacing-size20);
 }
 .ash-new-artifact-button > .ash-button-content {
 	justify-content: flex-start;
 	padding: 0 var(--ash-spacing-size20);
 }
 .ash-new-artifact-illustration {
+	position: relative;
+	isolation: isolate;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex: none;
 	width: 100%;
-	height: 88px;
+	aspect-ratio: 10 / 7;
 	border-radius: var(--ash-cornerRadius-xLarge);
 }
-.ash-new-artifact-illustration > svg {
-	width: 40px;
-	height: 40px;
+/* Each fragment selects one pencil sketch. Keep the tint behind the icon even during hover scaling. */
+.ash-new-artifact-illustration::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	background-color: currentColor;
+	opacity: 0.11;
+	mask-size: 100% 100%;
+	mask-repeat: no-repeat;
+	pointer-events: none;
+}
+.ash-new-artifact-illustration[data-artifact-kind="docs"]::before {
+	mask-image: url("./newArtifactSketches.svg#docs");
+}
+.ash-new-artifact-illustration[data-artifact-kind="slides"]::before {
+	mask-image: url("./newArtifactSketches.svg#slides");
+}
+.ash-new-artifact-illustration[data-artifact-kind="design"]::before {
+	mask-image: url("./newArtifactSketches.svg#design");
+}
+.ash-new-artifact-illustration[data-artifact-kind="sheet"]::before {
+	mask-image: url("./newArtifactSketches.svg#sheet");
+}
+.ash-new-artifact-illustration[data-artifact-kind="whiteboard"]::before {
+	mask-image: url("./newArtifactSketches.svg#whiteboard");
+}
+.ash-new-artifact-illustration[data-artifact-kind="data"]::before {
+	mask-image: url("./newArtifactSketches.svg#data");
+}
+.ash-new-artifact-illustration[data-artifact-kind="motion"]::before {
+	mask-image: url("./newArtifactSketches.svg#motion");
+}
+:is(.hc-black, .hc-light) .ash-new-artifact-illustration::before {
+	content: none;
+}
+@media (forced-colors: active) {
+	.ash-new-artifact-illustration {
+		box-sizing: border-box;
+		border: var(--ash-strokeThickness) solid CanvasText;
+	}
+	.ash-new-artifact-illustration::before {
+		content: none;
+	}
 }
 .ash-new-artifact-illustration > .ash-icon {
-	--ash-lxiconFontSize: 32px;
+	--ash-icon-font-size: 40px;
 }
 :is(.hc-black, .hc-light) .ash-new-artifact-illustration {
 	border: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
 	box-sizing: border-box;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.ash-new-artifact > .ash-new-artifact-button:not(.ash-reduce-motion *) {
+		--ash-button-hoverBackground: transparent;
+	}
 	.ash-new-artifact-button:not(.ash-reduce-motion *)
 		> .ash-new-artifact-illustration {
 		transition: transform var(--ash-animation-durationFast) ease-out;

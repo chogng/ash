@@ -580,14 +580,14 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 		await page.keyboard.press('Escape');
 	}
 	await expect.poll(() => tiles.evaluateAll(elements => new Set(elements.map(element => element.getBoundingClientRect().top)).size)).toBe(1);
-	await expect(home.locator('.ash-new-artifact-button > .ash-new-artifact-illustration').first()).toHaveCSS('height', '88px');
 	const docs = home.getByRole('button', { name: 'Docs', exact: true });
 	const preview = docs.locator('.ash-new-artifact-illustration');
 	await expect(home.getByRole('button', { name: 'Choose Docs editor', exact: true })).toHaveCount(0);
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	const restingWidth = (await preview.boundingBox())!.width;
+	const restingBounds = (await preview.boundingBox())!;
+	expect(restingBounds).toMatchObject({ width: 120, height: 84 });
 	await docs.hover();
-	await expect.poll(async () => (await preview.boundingBox())!.width).toBeGreaterThan(restingWidth);
+	await expect.poll(async () => (await preview.boundingBox())!.width).toBeGreaterThan(restingBounds.width);
 	await expect(docs).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await expect(preview).toHaveCSS('transform', 'none');

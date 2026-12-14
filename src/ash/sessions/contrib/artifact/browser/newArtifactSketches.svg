@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 88" preserveAspectRatio="none">
+	<style>
+		path:not(:target) { display: none; }
+	</style>
+	<defs>
+		<filter id="pencil" filterUnits="userSpaceOnUse" x="0" y="0" width="104" height="88">
+			<feTurbulence type="fractalNoise" baseFrequency=".81" numOctaves="3" result="paper"/>
+			<feDisplacementMap in="SourceGraphic" in2="paper" scale="5" xChannelSelector="R" yChannelSelector="G" result="stroke"/>
+			<feComponentTransfer in="paper">
+				<feFuncA type="linear" slope="4" intercept="-1.6"/>
+			</feComponentTransfer>
+			<feComposite in2="stroke" operator="in"/>
+		</filter>
+	</defs>
+	<g fill="none" stroke="black" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#pencil)">
+		<path id="docs" d="M3 26 C11 75 15 48 29 29 Q33 23 34 38 C36 75 54 25 58 37 Q60 40 62 55 C65 78 80 25 83 41 S92 82 111 36 M-4 75 Q5 98 14 86 L22 79"/>
+		<path id="slides" d="M-7 46 Q20 41 75 33 Q81 32 82 39 L90 95 M1 91 L0 70 Q-1 60 8 60 L84 55 Q96 54 96 65 L98 94 M14 76 L52 73"/>
+		<path id="design" d="M19 18 L79 12 M88 19 Q89 39 92 66 M79 73 Q44 74 23 78 M15 70 L11 27 M5 13 L17 12 L18 24 L6 25 Z M80 6 L93 5 L94 18 L81 19 Z M9 72 L22 71 L23 83 L10 85 Z M86 68 L100 67 L98 81 L86 82 Z"/>
+		<path id="sheet" d="M-5 20 Q34 21 90 18 M-8 55 Q24 53 91 55 M4 -5 Q5 39 6 77 M36 -6 L35 78 M69 -7 Q70 44 69 76"/>
+		<path id="whiteboard" d="M-6 66 C38 78 43 3 15 26 C-7 47 52 85 95 18 M71 22 Q85 20 96 15 L95 40"/>
+		<path id="data" d="M-6 77 L15 54 L33 67 L58 47 L71 56 L109 16 M9 93 L9 77 M30 94 L30 84 M52 91 L52 72 M75 92 L75 68 M97 92 L97 48"/>
+		<path id="motion" d="M-7 59 C3 22 32 4 73 16 C114 28 96 69 45 76 Q10 81 -4 71 M8 34 Q22 12 46 6 M66 81 Q96 72 107 49"/>
+	</g>
+</svg>

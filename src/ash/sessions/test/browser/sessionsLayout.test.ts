@@ -6,6 +6,7 @@ import { QuickAccess } from '../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../base/common/color.js';
 import { URI } from '../../../base/common/uri.js';
 import { StorageTarget } from '../../../platform/storage/common/storage.js';
+import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
 import { suite, test, setup, teardown } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
@@ -297,9 +298,13 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Artifacts', exact: true }).click();
 		const creator = page.locator('.ash-artifacts');
 		await expect(creator).toHaveAccessibleName('Artifacts');
-		const docsIcon = creator.locator('[data-creation-kind="docs"] .ash-artifact-kind-icon path');
-		await expect(docsIcon).toHaveCSS('stroke-width', '1.25px');
-		await expect(docsIcon).toHaveCSS('vector-effect', 'non-scaling-stroke');
+		const icons = creator.locator('.ash-new-artifact-illustration > .ash-icon');
+		await expect(icons).toHaveCount(chatCreationKinds.length);
+		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
+			.toEqual(chatCreationKinds.map(kind => `artifact-create-${kind}`));
+		await expect(icons.first()).toHaveCSS('font-size', '40px');
+		await expect(icons.first()).toHaveCSS('font-family', '"Ash Artifact Creation"');
+		expect(await page.evaluate(async () => (await document.fonts.load('40px "Ash Artifact Creation"')).length)).toBeGreaterThan(0);
 		await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
 		const navigation = creator.locator('.ash-tab-list-navigation');
 		const tabs = navigation.getByRole('tablist', { name: '作品归属' });

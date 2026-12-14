@@ -1,0 +1,4 @@
+interface:
+  display_name: "Artifacts 卡片图标与底纹"
+  short_description: "为 Ash 新建作品卡片绘制中心图标和手绘彩铅底纹，并核对主题和布局"
+  default_prompt: "用 $artifact-card-sketches 给新增的作品入口画一组相互呼应的中心图标和彩铅底纹，和现有卡片放在一起检查浅色、深色与窄窗口效果。"
