@@ -15,7 +15,7 @@ async function openInstalledSkills(page: Page): Promise<void> {
 	await expect(page.locator('.ash-customize-row')).toHaveCount(3);
 }
 
-async function holdDiscovery(page: Page, response: 'offline' | 'empty' | 'skills') {
+async function holdDiscovery(page: Page, response: 'offline' | 'skills') {
 	return page.evaluateHandle(response => {
 		const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
 		const { search, searchPage } = api;
@@ -29,8 +29,7 @@ async function holdDiscovery(page: Page, response: 'offline' | 'empty' | 'skills
 		} else {
 			api.search = async () => {
 				await pending;
-				if (response === 'offline') throw new Error('offline');
-				return { packages: [], unavailableSources: [] };
+				throw new Error('offline');
 			};
 		}
 		return () => { api.search = search; api.searchPage = searchPage; release(); };
@@ -215,7 +214,6 @@ suite('Customize page', () => {
 		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
 		await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
 		const panel = root.getByRole('tabpanel');
-		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
 		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
 		await page.clock.install();
@@ -225,19 +223,12 @@ suite('Customize page', () => {
 			const search = api.search;
 			let release!: () => void;
 			const pending = new Promise<void>(resolve => { release = resolve; });
-			api.search = async params => {
+			api.search = async () => {
 				await pending;
-				return search.call(api, params);
+				return { packages: [], unavailableSources: ['offline'] };
 			};
 			return {
 				release,
-				fail: () => { api.search = async () => ({ packages: [], unavailableSources: ['offline'] }); },
-				change: () => {
-					api.search = async params => {
-						const result = await search.call(api, params);
-						return { ...result, packages: result.packages.map((item, index) => index ? item : { ...item, description: 'Updated tools' }) };
-					};
-				},
 				restore: () => { api.search = search; release(); },
 			};
 		});
@@ -253,14 +244,7 @@ suite('Customize page', () => {
 			await expect(panel).toHaveAttribute('aria-busy', 'false');
 			await expect(row).toBeFocused();
 			expect(await initial.evaluate(rows => rows.every(row => row.isConnected))).toBe(true);
-			await gate.evaluate(value => value.fail());
-			await refresh.click();
 			await expect(panel.getByRole('status')).toContainText('offline');
-			expect(await initial.evaluate(rows => rows.every(row => row.isConnected))).toBe(true);
-			await gate.evaluate(value => value.change());
-			await panel.getByRole('button', { name: 'Retry' }).click();
-			await expect(panel.getByText('Updated tools')).toBeVisible();
-			expect(await initial.evaluate(rows => rows.map(row => row.isConnected))).toEqual([false, true, true, true]);
 			await initial.dispose();
 		} finally {
 			await gate.evaluate(value => value.restore());
@@ -268,27 +252,31 @@ suite('Customize page', () => {
 		}
 	});
 
-	test('switching tabs cancels manual refresh feedback and ignores the late response', async () => {
+	test('switching categories ignores a late response for an expired plugin page', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
 		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
 		await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
 		const panel = root.getByRole('tabpanel');
-		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
-		const gate = await holdDiscovery(page, 'empty');
+		const categories = root.locator('.ash-segmented-control');
+		await categories.getByRole('button', { name: 'Skills', exact: true }).click();
+		await expect(panel).toHaveAttribute('aria-busy', 'false');
+		await page.clock.install();
+		await page.clock.fastForward(61_000);
+		const gate = await holdDiscovery(page, 'offline');
 		try {
-			await refresh.click();
-			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'ash-customize-refresh');
+			await categories.getByRole('button', { name: 'Plugins', exact: true }).click();
+			await expect(panel).toHaveAttribute('aria-busy', 'true');
 			await expect(panel.getByRole('article')).toHaveCount(4);
-			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
-			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'none');
+			await categories.getByRole('button', { name: 'Skills', exact: true }).click();
 		} finally {
 			await gate.evaluate(release => release());
 			await gate.dispose();
 		}
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
 		await expect(panel.getByRole('article')).toHaveCount(4);
-		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
+		await expect(panel.getByRole('status')).not.toContainText('offline');
+		await categories.getByRole('button', { name: 'Plugins', exact: true }).click();
 		await expect(panel.getByRole('article')).toHaveCount(4);
 	});
 
@@ -304,7 +292,7 @@ suite('Customize page', () => {
 		await expect(page.getByRole('tooltip')).toHaveText((await description.textContent())!);
 	});
 
-	test('returning to a fresh plugin page skips the extra package lookup until Refresh', async () => {
+	test('returning to a fresh plugin page skips the extra package lookup', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
 		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
@@ -323,8 +311,6 @@ suite('Customize page', () => {
 			await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
 			await expect(root.locator('.ash-customize-row')).toHaveCount(4);
 			expect(await reads.evaluate(value => value.count())).toBe(0);
-			await root.getByRole('button', { name: 'Refresh', exact: true }).click();
-			await expect.poll(() => reads.evaluate(value => value.count())).toBeGreaterThan(0);
 		} finally {
 			await reads.evaluate(value => value.restore());
 			await reads.dispose();
@@ -1275,7 +1261,7 @@ suite('Customize page', () => {
 				await expect(rows).toHaveCount(5);
 				const gridTop = (await grid.boundingBox())!.y;
 				await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('hold'));
-				await root.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true }).click();
+				await openInstalled(page, 'all');
 				try {
 					await expect(panel).toHaveAttribute('aria-busy', 'true');
 					await expect(rows).toHaveCount(5);
@@ -1288,6 +1274,7 @@ suite('Customize page', () => {
 				await root.getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true }).click();
 				await root.locator('.ash-segmented-control').getByRole('button', { name: chinese ? '技能' : 'Skills', exact: true }).click();
 				await expect(rows).toHaveCount(4);
+				await expect(panel.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true })).toHaveCount(0);
 				await expect(panel.locator('.ash-customize-results-heading .ash-count-badge')).toHaveCount(0);
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
 				if (width === 740) {
@@ -1638,7 +1625,7 @@ suite('Customize page', () => {
 		]) {
 			await expect(control).toHaveCSS('border-radius', '8px');
 		}
-		for (const name of ['Filter and sort resources', 'Add', 'Refresh', 'Install Data explorer']) {
+		for (const name of ['Filter and sort resources', 'Add', 'Install Data explorer']) {
 			if (name === 'Install Data explorer') await root.getByRole('button', { name: 'Data explorer', exact: true }).hover();
 			await root.getByRole('button', { name, exact: true }).hover();
 			await expect(page.getByRole('tooltip')).toHaveText(name === 'Filter and sort resources' ? 'Filter' : name);
@@ -1819,10 +1806,6 @@ suite('Customize page', () => {
 			await page.screenshot({ path: browser.info.outputPath(`customize-skill-installed-${locale}.png`) });
 			await toast.locator('.ash-notification-toolbar button').first().click();
 			await expect(toast).toHaveCount(0);
-			await root.getByRole('button', { name: chinese ? '刷新' : 'Refresh', exact: true }).click();
-			await expect(arrow).toBeVisible();
-			await expect(install).toHaveCount(0);
-			await expect(toast).toHaveCount(0);
 			for (const theme of ['ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 				await expect(arrow).toBeVisible();
@@ -1933,7 +1916,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: '关闭搜索', exact: true })).toBeVisible();
 		await root.getByRole('searchbox').press('Escape');
 		await expect(root.getByRole('button', { name: '搜索', exact: true })).toBeFocused();
-		for (const name of ['筛选和排序资源', '添加', '刷新']) {
+		for (const name of ['筛选和排序资源', '添加']) {
 			await root.getByRole('button', { name, exact: true }).hover();
 			await expect(page.getByRole('tooltip')).toHaveText(name === '筛选和排序资源' ? '筛选' : name);
 			await page.keyboard.press('Escape');

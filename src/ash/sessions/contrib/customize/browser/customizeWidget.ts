@@ -18,7 +18,6 @@ import {
 	IAccessibleViewService,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -186,17 +185,10 @@ export class CustomizeWidget extends Disposable {
 			hero.append(introduction);
 		}
 		this.panel.append(hero);
-		const header = h(document, 'div', { className: 'ash-customize-results-heading' });
-		this.heading = h(document, 'h2', { attributes: { id: 'ash-customize-results-title' } });
-		header.append(this.heading);
-		const refresh = localize('customize.refresh', 'Refresh');
-		const resultsToolbar = this._register(new WorkbenchToolBar(header, this.menus, { ariaLabel: refresh }));
-		resultsToolbar.setActions([{
-			id: 'customize.refresh', label: refresh, tooltip: refresh, icon: Lxicon.refresh, enabled: true,
-			run: () => {
-				void this.load('refresh');
-			},
-		}]);
+		this.heading = h(document, 'h2', {
+			className: 'ash-customize-results-heading',
+			attributes: { id: 'ash-customize-results-title' },
+		});
 		this.message = h(document, 'p', {
 			className: 'ash-customize-message',
 			attributes: { role: 'status', 'aria-live': 'polite' },
@@ -212,7 +204,7 @@ export class CustomizeWidget extends Disposable {
 			}),
 		);
 		this.retry.element.hidden = true;
-		this.panel.append(header, this.message, this.retry.element);
+		this.panel.append(this.heading, this.message, this.retry.element);
 		this.list = this._register(new CustomizationListWidget(this.panel, this.menus));
 		this.more = this._register(
 			new Button(this.panel, {
@@ -336,10 +328,6 @@ export class CustomizeWidget extends Disposable {
 				return;
 			}
 			this.panel.setAttribute('aria-busy', 'true');
-			if (mode === 'refresh') {
-				this.panel.classList.add('refreshing');
-				loading.add(toDisposable(() => this.panel.classList.remove('refreshing')));
-			}
 			this.more.enabled = false;
 			const pending = discover
 				? this.model.readDiscovery(section ? [section] : this.catalogs, {
@@ -629,7 +617,7 @@ export class CustomizeWidget extends Disposable {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Refresh reloads current state, and Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (
