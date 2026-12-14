@@ -27,7 +27,6 @@ interface CustomizationListItem {
 	readonly verified?: AshVerification;
 	readonly open: () => void;
 	readonly action?: {
-		readonly primary?: boolean;
 		readonly id: string;
 		readonly label: string;
 		readonly icon: Icon;
@@ -55,8 +54,7 @@ function samePresentation(a: CustomizationListItem, b: CustomizationListItem): b
 	return a.name === b.name && a.description === b.description && a.metadata === b.metadata
 		&& a.icon.id === b.icon.id && !!a.loadIcon === !!b.loadIcon
 		&& (a.verified === b.verified || (typeof a.verified === 'function' && typeof b.verified === 'function'))
-		&& a.action?.id === b.action?.id && a.action?.label === b.action?.label
-		&& a.action?.primary === b.action?.primary && a.action?.icon.id === b.action?.icon.id;
+		&& a.action?.id === b.action?.id && a.action?.label === b.action?.label && a.action?.icon.id === b.action?.icon.id;
 }
 
 /** One presentation for installed resources, discovery results and plugin-owned skills. */
@@ -178,12 +176,11 @@ export class CustomizationListWidget extends Disposable {
 		const command = item.action;
 		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, {
 			ariaLabel: item.name,
-			presentation: command && !command.primary ? 'inline-action' : 'default',
+			presentation: 'inline-action',
 		}));
 		toolbar.element.classList.add('ash-customize-row-actions');
 		const row: RenderedItem = { item, article, resources, main, actionBar: command ? toolbar : undefined };
 		if (command) {
-			toolbar.element.classList.toggle('primary', !!command.primary);
 			const action: Action = resources.add(new Action(command.id, command.label, '', true, async () => {
 				const restoreFocus = article.contains(doc.activeElement);
 				action.enabled = false;

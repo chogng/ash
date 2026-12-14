@@ -106,7 +106,7 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 			var(--ash-strokeThickness)
 	);
 	border-left: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
+		var(--ash-sessions-sidebar-divider);
 	content: "";
 	pointer-events: none;
 }

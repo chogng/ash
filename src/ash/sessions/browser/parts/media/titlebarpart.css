@@ -282,7 +282,7 @@
 		justify-content: flex-end;
 		padding-right: var(--ash-spacing-size80);
 		border-right: var(--ash-strokeThickness) solid
-			var(--ash-contrastBorder, transparent);
+			var(--ash-sessions-sidebar-divider);
 		background: var(--ash-menu-background);
 		-webkit-app-region: no-drag;
 	}

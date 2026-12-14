@@ -133,42 +133,6 @@ img.ash-customize-resource-icon {
 	);
 }
 
-@media (hover: hover) and (pointer: fine) {
-	.ash-customize-item:not(:hover, :has(:focus-visible)) {
-		& > .ash-customize-row-actions:not(.primary) {
-			opacity: 0;
-			pointer-events: none;
-		}
-
-		& > .ash-customize-row-actions.primary .ash-button {
-			color: var(--ash-accent-background);
-			background: transparent;
-			box-shadow: none;
-		}
-	}
-}
-
-/* Resolve the accent foreground before the window's button palette overrides it. */
-.ash-customize-row-actions.primary {
-	color: var(--ash-button-primaryForeground);
-}
-
-.ash-customize-row-actions.primary .ash-button {
-	border-radius: var(--ash-cornerRadius-circle);
-	color: inherit;
-	background: var(--ash-accent-background);
-	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
-		var(--ash-contrastBorder, transparent);
-}
-
-.ash-customize-row-actions.primary .ash-button:enabled:hover {
-	background: color-mix(
-		in srgb,
-		var(--ash-accent-background) 86%,
-		var(--ash-foreground)
-	);
-}
-
 .ash-customize-skeleton {
 	pointer-events: none;
 	gap: var(--ash-customize-row-spacing);

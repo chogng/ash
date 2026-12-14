@@ -2904,13 +2904,16 @@ suite('sessions browser component', () => {
 			const boundary = await page.evaluate(() => {
 				const titlebar = document.querySelector<HTMLElement>('[data-part="titlebar"]')!;
 				const sidebar = document.querySelector<HTMLElement>('[data-part="sidebar"]')!;
-				const divider = getComputedStyle(titlebar, '::after');
+				const frame = titlebar.closest('.ash-sessions-titlebar-frame')!;
+				const divider = getComputedStyle(frame, '::after');
 				const editor = document.querySelector<HTMLElement>('[data-part="editor"]')!;
 				const sash = document.querySelector<HTMLElement>('.ash-primary-sidebar-sash')!;
 				const feedback = getComputedStyle(sash, '::after');
 				const transform = new DOMMatrix(feedback.transform);
 				return {
-					content: divider.content,
+					dividerColor: divider.borderLeftColor,
+					sidebarColor: getComputedStyle(sidebar).borderRightColor,
+					dividerOffset: frame.getBoundingClientRect().left + parseFloat(divider.left) + parseFloat(divider.borderLeftWidth) - sidebar.getBoundingClientRect().right,
 					frameGap: editor.getBoundingClientRect().left - sidebar.getBoundingClientRect().right,
 					topGap: editor.getBoundingClientRect().top - titlebar.getBoundingClientRect().top,
 					feedbackOffset: sash.getBoundingClientRect().left + parseFloat(feedback.left) + transform.m41 + parseFloat(feedback.width) / 2 - sidebar.getBoundingClientRect().right,
@@ -2920,7 +2923,8 @@ suite('sessions browser component', () => {
 					}),
 				};
 			});
-			expect(boundary.content).toBe('none');
+			expect(boundary.dividerColor).toBe(boundary.sidebarColor);
+			expect(boundary.dividerOffset).toBeCloseTo(0, 3);
 			expect(boundary.frameGap).toBe(0);
 			expect(boundary.topGap).toBe(0);
 			expect(boundary.feedbackOffset).toBeCloseTo(0, 3);
@@ -2933,7 +2937,12 @@ suite('sessions browser component', () => {
 			['ash-high-contrast-light', 'rgb(0, 0, 0)'],
 		] as const) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-			await expect(sidebar).toHaveCSS('border-right-color', theme.includes('high-contrast') ? color : 'rgba(0, 0, 0, 0)');
+			await expect(sidebar).not.toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
+			const divider = await sidebar.evaluate(element => getComputedStyle(element).borderRightColor);
+			if (theme.includes('high-contrast')) {
+				expect(divider).toBe(color);
+			}
+			await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', divider);
 			await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await expect.poll(auxiliaryBorderColor).toBe(color);
 			await expect(editor).toHaveCSS('outline-style', 'none');
@@ -2944,7 +2953,8 @@ suite('sessions browser component', () => {
 			await window.ashSessionsIntegration.setTheme('ash-light');
 			await window.ashSessionsIntegration.updateConfiguration('workbench.colorCustomizations', { 'sideBar.background': '#ebeff4', 'sideBar.border': '#123456' });
 		});
-		await expect(sidebar).toHaveCSS('border-right-color', 'rgba(0, 0, 0, 0)');
+		await expect(sidebar).toHaveCSS('border-right-color', 'rgb(18, 52, 86)');
+		await expect(sidebar.locator('.ash-sessions-sidebar-footer')).toHaveCSS('border-top-color', 'rgb(18, 52, 86)');
 		await expect(page.locator('.ash-sessions-workbench-layout')).toHaveCSS('background-color', 'rgb(235, 239, 244)');
 		await expect(titlebar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect.poll(auxiliaryBorderColor).toBe('rgb(18, 52, 86)');

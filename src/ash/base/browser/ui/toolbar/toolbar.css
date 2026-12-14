@@ -38,6 +38,14 @@
 	background: var(--ash-actionRow-hoverBackground);
 }
 
+@media (hover: hover) and (pointer: fine) {
+	.ash-action-row:not(:hover, :has(:focus-visible))
+		> .ash-toolbar-inline-action {
+		opacity: 0;
+		pointer-events: none;
+	}
+}
+
 .ash-action-row:hover
 	> .ash-toolbar-inline-action
 	> .ash-action-view-item
