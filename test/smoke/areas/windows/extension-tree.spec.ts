@@ -1,15 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 
 test.use({ actionTimeout: 10_000 });
 
 test('an admitted extension tree survives a missing sibling container, reads, renames, checks, refreshes and retires in Ash', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ testWorkspace, application, workbench }) => {
 	test.setTimeout(120_000);
 	const root = join(testWorkspace.directory, 'tree-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/tree-smoke', version: '1.0.0', displayName: 'Extension tree smoke',
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/tree-smoke', version: '1.0.0', displayName: 'Extension tree smoke',
 		compatibility: { ash: '>=0.1.0' }, permissions: [],
 		contributions: {
 			editorExtensions: [{

@@ -49,12 +49,17 @@ Open VSX 来源与 VSIX 运行实现不再存在，旧 `openVsx` 产品配置明
 
 ## 1. 结论
 
-在 Agent 窗口的“自定义 → 插件 → 添加 → 上传插件”中，拖入或选择一个离线包即可安装。
+在 Agent 窗口的“自定义 → 添加 → 导入插件或技能”中，拖入或选择一个离线包即可安装。
 支持不超过 64 MiB 的 ZIP 文件，扩展名可以是 `.zip` 或 `.plugin`。App Server 在临时目录中校验包，安装成功后打开详情。
 
-- 根目录含 `.ash-plugin/plugin.json` 的包按本地插件处理。清单无效时终止安装。启用和权限批准需要单独操作。
+- 根目录含 `plugin.json` 的包按本地插件处理。清单无效时终止安装。启用和权限批准需要单独操作。
 - 清单随产品分发的离线包（例如 Docs 0.6.0 离线预览包）由扩展管理器安装。App Server 按解压后的文件路径与内容计算包摘要，匹配编译进宿主的 [离线发布清单](../resources/product-services/offline-plugins.json)。只有完全匹配才能使用其中的身份和能力。改名或重新压缩不会改变包身份。未知或修改过的内容不会获得授权。
 - Docs 离线预览包自带 Python 依赖。宿主仍需提供受管 Node.js 和 Python 3.13。连接 Word 时需要单独确认目标文档。
+
+文件夹可直接拖入，也可点击拖放区选择。Ash 根据根目录中的 `plugin.json` 或 `SKILL.md` 识别插件或个人技能。
+插件内的子目录可以包含技能。根目录同时有两种清单或缺少清单时，导入停止。
+只有其他平台的插件清单时，Ash 不会将其作为本地插件安装。可单独导入其中符合要求的技能文件夹。
+本地文件夹无需打开工作区。插件文件夹会排除 `.git`，在内存中打包后按离线包安装。
 
 插件详情的“更多操作”按来源处理更新、导出和卸载。
 
@@ -62,8 +67,9 @@ Open VSX 来源与 VSIX 运行实现不再存在，旧 `openVsx` 产品配置明
 - 市场插件通过原来源更新。导出时核对已安装文件的摘要，ZIP 只包含包文件。市场的签名目录和授权不随包导出。没有本地清单的 ZIP 须与产品收录的离线包完全匹配才能重新安装。
 - 内置插件的更新优先检查已安装的配套市场包，否则检查 Ash 更新。内置部分随 Ash 分发，无法单独导出或卸载。
 
-App 命令面板提供“从 Git 仓库安装扩展”。用户选择仓库 URL、可选分支／标签／完整提交 ID，
-以及仓库内的包目录；包目录默认为根目录，必须包含 `.ash-plugin/plugin.json`。
+Agent 窗口的导入页提供“从 Git 仓库安装插件”，命令面板提供“从 Git 仓库安装扩展”。
+未打开工作区文件夹时，App 提示先打开文件夹。用户填写仓库 URL、可选分支／标签／完整提交 ID，
+以及仓库内的包目录；包目录默认为根目录，必须包含 `plugin.json`。
 App 在捕获的工作区文件夹中临时检出，通过文件服务建立排除 `.git` 元数据的包快照，
 再调用现有本地安装契约；安装不隐含启用或权限授权。成功后清理临时检出与快照，
 失败或取消时保留已下载的检出以便检查，快照在退出流程时清理。安装请求发出后不承诺回滚。
@@ -77,7 +83,7 @@ Plugin 的定义与产品生命周期分别由两个 crate 拥有，来源不会
 | 来源                                       | Package lifecycle owner | Capability activation owner                                    |
 | ------------------------------------------ | ----------------------- | -------------------------------------------------------------- |
 | Built-in / remote Extensions Plugin bundle | `ash-core-plugins`      | Skill/MCP/Connector/Theme/Language/Editor Extension 各领域     |
-| Local Plugin v1                            | `ash-core-plugins`      | App Server 交给各领域；enable/grant 后形成 activation snapshot |
+| Agent Plugins 1.0                          | `ash-core-plugins`      | App Server 交给各领域；enable/grant 后形成 activation snapshot |
 
 所有来源都可以提供 Skill、Connector、MCP、可执行 Editor Extension 或静态资源。目标 Rust 能力扩展由 Ash 来源 adapter 或产品预装包接入，同样复用 Manager 的精确包安装与租约，不新建一套安装、启用或授权 authority。
 `ash-core-plugins` 先形成统一 installed Plugin 与 activation，再按 capability 交给各领域。
@@ -123,7 +129,7 @@ language/TextMate/snippet/theme/debugger 资源。Plugin v1 现在可用 `declar
 这共享 install/enable/grant/revocation lifecycle，但不合并两种 manifest，也不把静态内容变成可执行
 runtime。其 canonical 文档是 [`editor-extensions.md`](editor-extensions.md)。
 
-Legacy Plugin v1 提供显式 `editorExtensions[]`：新 TS/JS 包使用 `runtime: javascript` 和 `api: ash`，通过 `@ash/sdk` 接入选定宿主。包根 `package.json` 暂时仍是扩展清单；本次不并设第二份身份或权限清单。旧 `api: vscode` 及缺省 API 只可解码为退休 metadata，安装、启用和授权均拒绝；历史 Ash API 授权不自动恢复，新契约须重新授予精确执行授权。
+Ash 专有配置提供显式 `editorExtensions[]`：新 TS/JS 包使用 `runtime: javascript` 和 `api: ash`，通过 `@ash/sdk` 接入选定宿主。包根 `package.json` 暂时仍是扩展清单；本次不并设第二份身份或权限清单。旧 `api: vscode` 及缺省 API 只可解码为退休 metadata，安装、启用和授权均拒绝；历史 Ash API 授权不自动恢复，新契约须重新授予精确执行授权。
 `runtime: hostRpc` 指向自己实现共享协议的独立程序；它不是新的 Rust 能力扩展 API 或生产支持承诺。
 compatibility authority 只验证并授权声明，
 `ash-external-ext` supervisor 才拥有逐扩展进程隔离、RPC、crash recovery 和 provider
@@ -148,7 +154,7 @@ termination 的 platform launcher；没有该 launcher 时 Host capability 必�
 
 ## 2. 当前仓库审计
 
-`ash-utils-plugins` 提供共享身份与目录发现。`ash-plugin` 校验 v1 清单、SemVer 版本与包内相对路径。`ash-plugin-materialization` 创建稳定快照、计算摘要并按内容存储包。`ash-core-plugins` 管理来源、持久化安装状态和激活版本。
+`ash-utils-plugins` 提供共享身份与目录发现。`ash-plugin` 校验 Agent Plugins 清单、内部包版本与包内相对路径。`ash-plugin-materialization` 创建稳定快照、计算摘要并按内容存储包。`ash-core-plugins` 管理来源、持久化安装状态和激活版本。
 
 User/Directory TOML 与 App Server 已能表达 exact legacy Plugin request 和 desired enablement。
 Package store 安全保存既有 local-development immutable object，
@@ -183,7 +189,7 @@ Plugin v1 contributions = Skills + Connectors + MCP server declarations
 ### 3.1 公共契约与 `ash-plugin`
 
 `ash-utils-plugins` 统一拥有 Plugin／source／package ID 的构造和序列化校验、
-`.ash-plugin` marker 与清单位置、直接子目录发现、精确 `PluginSkillRoot` 描述、稳定 Skill source ID、
+`plugin.json` marker 与清单位置、直接子目录发现、精确 `PluginSkillRoot` 描述、稳定 Skill source ID、
 Connector 与 MCP 共用的插件 MCP 路由名，以及纯文本 `$`／`@` 提及符号。
 它不持有安装、授权或 activation 状态。`ash-core-plugins` 从有效包生成描述；Skills 验证并消费描述，
 App Server 不再解析插件技能声明或自行拼接其身份。
@@ -267,94 +273,89 @@ App Server 不再解析插件技能声明或自行拼接其身份。
 - App Server protocol 只暴露稳定 Plugin view 和 command DTO，不暴露内部 filesystem path、
   lock、transaction journal 或 signature library type。
 
-## 5. Legacy local 包与清单
+## 5. 本地插件格式
 
-### 5.1 Legacy v1 布局
+### 5.1 [Agent Plugins 1.0](https://agent-plugins.org/specification)
+
+文件夹、ZIP、Git 和新版市场包使用同一套包结构。根目录的 `plugin.json` 必须声明 `$schema` 和 `name`。
+加载时只匹配已知的 schema 标识，不访问网络。以下示例无需 Ash 专有配置。
 
 ```text
-plugin-root/
-├── .ash-plugin/
-│   └── plugin.json
+code-review/
+├── plugin.json
 ├── skills/
 │   └── code-review/
 │       ├── SKILL.md
-│       ├── references/
-│       ├── scripts/
-│       └── assets/
-├── mcp/
-│   └── review-server.json
-├── bin/
-│   └── review-server
-├── assets/
-└── LICENSE
+│       └── references/
+└── mcp.json
 ```
-
-目录可以省略，但 `.ash-plugin/plugin.json` 必须存在。manifest 中只允许相对 package root 的
-slash-separated path；绝对路径、`..`、空 segment、NUL、平台 device path 和 escape symlink
-全部拒绝。
-
-### 5.2 清单结构
-
-以下是当前 v1 语义示例；当前 authority 是 Rust strict parser，尚未发布独立 JSON Schema：
 
 ```json
 {
-  "schemaVersion": 1,
-  "id": "acme/code-review",
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "code-review",
   "version": "1.2.0",
-  "displayName": "Acme Code Review",
-  "description": "Review workflows and an optional MCP server.",
-  "license": "Apache-2.0",
-  "compatibility": {
-    "ash": ">=0.1.0"
-  },
-  "contributions": {
-    "skills": [
-      { "id": "code-review", "path": "skills/code-review" }
-    ],
-    "mcpServers": [
-      { "id": "review", "definition": "mcp/review-server.json" }
-    ],
-    "assets": [
-      { "id": "icon", "path": "assets/icon.png" }
-    ],
-    "editorExtensions": [
-      {
-        "id": "review-runtime",
-        "entrypoint": "bin/review-extension-host",
-        "runtime": "hostRpc",
-        "runtimeApiVersion": 1,
-        "activationEvents": [
-          { "type": "onCommand", "id": "acme.review.run" },
-          { "type": "onLanguage", "id": "rust" },
-          { "type": "onDemand", "capability": "testProfileProvider" }
-        ],
-        "capabilities": ["command", "languageProvider", "testProfileProvider"]
-      }
-    ]
-  },
-  "permissions": [
-    { "type": "process", "executable": "bin/review-server" },
-    { "type": "process", "executable": "bin/review-extension-host" },
-    { "type": "directory", "access": "read" },
-    { "type": "network", "hosts": ["api.example.com"] }
-  ],
-  "credentialSlots": [
-    { "name": "api-token", "kind": "secretText", "requiredFor": ["mcp:review"] }
-  ]
+  "description": "Review changes and suggest tests.",
+  "author": { "name": "Acme" }
 }
 ```
 
-Manifest 必须 strict-parse：
+Ash 自动发现 `skills/<名称>/SKILL.md`。技能目录名使用小写字母、数字和单连字符，最多 64 字节。
+只提供技能的包可省略 `mcp.json`。独立技能仍以根目录的 `SKILL.md` 标识。
 
-- unknown top-level/security-sensitive field 明确报错；
-- 自定义展示 metadata 只能放在 namespaced `metadata`；
-- `schemaVersion` 是 manifest format version，不是 Plugin version；
-- Plugin version 使用一个已选择并统一实现的 version scheme；
-- 同一 Plugin version 的内容 digest 必须唯一；registry 不得让相同
-  `(PluginPackageId, version)` 指向不同内容；
-- manifest 只声明 credential slot，不包含 secret value；
-- permission 使用 tagged enum，不使用 `network: true`、`directory: "all"` 一类含糊开关。
+可选的 `mcp.json` 可以包含多个服务。当前支持服务名符合上述命名规则、通过 HTTPS 连接且不带自定义请求头的 Streamable HTTP 服务。
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "review": { "type": "streamable-http", "url": "https://api.example.com/mcp" }
+  }
+}
+```
+
+每个支持的端点会生成相应主机的网络权限请求。安装不会自动授权或启用。
+本地 stdio 服务要求可执行文件在包内，且清单显式申请对应的进程权限。无效服务、未声明进程权限的 stdio 服务、SSE 和自定义请求头会被跳过，其余服务和技能仍可加载。
+包内至少要有一项 Ash 支持的能力。包路径必须相对于包根目录，拒绝绝对路径、空路径段、`..` 和符号链接。
+
+### 5.2 Ash 专有配置
+
+编辑器扩展、进程权限、凭据槽和窗口目标写入 `extensions["io.github.chogng.ash"]`。
+例如，下面的包申请运行 bin/review-server。安装后需要单独批准权限。
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "local-review",
+  "version": "1.2.0",
+  "extensions": {
+    "io.github.chogng.ash": {
+      "id": "acme/local-review",
+      "displayName": "Acme Review",
+      "uiTargets": ["agents"],
+      "compatibility": { "ash": ">=0.1.0" },
+      "permissions": [{ "type": "process", "executable": "bin/review-server" }]
+    }
+  }
+}
+```
+
+对应的 `mcp.json` 如下。`command` 以 `./` 开头，工作目录为包根目录。本地服务只支持固定参数。
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "review": { "type": "stdio", "command": "./bin/review-server" }
+  }
+}
+```
+
+市场发布信息写在 `extensions["io.github.chogng.extensions"]`。发布工具根据包内文件和发布信息生成签名目录。单独上传 ZIP 不会取得市场发布身份。
+
+未知的顶层字段会记录警告并忽略。其他客户端的命名空间不会参与授权。
+Ash 专有字段严格校验，不能重复声明自动发现的技能或将 `mcp.json` 用作单个服务的定义文件。
+清单只声明凭据槽，不保存凭据值。带有 Ash 专有配置的示例见 [Inspect](../examples/extensions/inspect/plugin.json) 和 [Connected Chat](../examples/extensions/connected-chat/plugin.json)。
 
 `editorExtensions[]` 是 strict typed control-plane declaration：ID 与 entrypoint 各自唯一；entrypoint
 必须是包内 regular file。`runtime` 必须显式声明为 `javascript` 或 `hostRpc`，不根据文件名猜测。
@@ -383,7 +384,9 @@ artifact fail closed。
 ### 5.3 身份
 
 通用插件标识采用 `name@source`，规则见 [Core Plugins](../crates/docs/core-plugins.md#插件标识与-provider)。
-本节的 `PluginPackageId` 专指现有 `.ash-plugin` manifest 中的 `publisher/name`，两段使用 lowercase ASCII、数字和单连字符，并限制总长度。
+本地 `PluginPackageId` 默认使用 `agent/<name>`。名称中含点号时使用 `agent-dot/<名称的 SHA-256>`，避免与连字符名称冲突。
+Ash 专有配置可指定 `id`，格式为 `publisher/name`。同一标识和版本不能对应不同内容。
+省略版本时使用 `0.0.0`。非 SemVer 版本以原文摘要作为 `0.0.0` 的构建元数据，原值保存在 `agent-plugins/version`。
 display name 可本地化且可变化，不能充当 identity。
 
 ```rust

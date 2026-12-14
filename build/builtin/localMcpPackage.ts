@@ -32,33 +32,36 @@ async function copyServer(source: string, output: string): Promise<void> {
 
 /** Stage one standalone development target from a source payload. Local grants and
  * identities remain independent of signed registry installations. Never runs package code. */
-export async function stageLocalMcpProject(catalog: string, source: string, id: string, output: string, iconSlug?: string): Promise<void> {
-	const manifest = await readObject(catalog);
-	const { version, displayName, license, capabilities } = manifest;
-	// Local projects accept a single default string. Only signed packages select copy by locale.
-	const description = typeof manifest.description === 'object' && manifest.description !== null && !Array.isArray(manifest.description)
-		? (manifest.description as Record<string, unknown>).en : manifest.description;
-	const name = typeof manifest.id === 'string' && /^marketplace\/([a-z0-9][a-z0-9-]*)$/u.exec(manifest.id)?.[1];
-	const uiTargets = readExtensionUiTargets(manifest.uiTargets);
-	if (manifest.schemaVersion !== 2 || manifest.packageType !== 'plugin' || !name
+export async function stageLocalMcpProject(source: string, id: string, output: string, iconSlug?: string): Promise<void> {
+	const manifest = await readObject(resolve(source, 'plugin.json'));
+	const { name, version, description, license } = manifest;
+	const listing = (manifest.extensions as Record<string, Record<string, unknown>> | undefined)?.['io.github.chogng.extensions'];
+	const { displayName, capabilities, mcpRuntimes } = listing ?? {};
+	const uiTargets = readExtensionUiTargets(listing?.uiTargets);
+	if (manifest.$schema !== 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
+		|| (listing?.packageType !== 'plugin' && listing?.packageType !== 'mcp')
+		|| typeof name !== 'string' || name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)
 		|| typeof version !== 'string' || !/^\d+\.\d+\.\d+$/u.test(version)
-		|| typeof displayName !== 'string' || !displayName.trim() || typeof license !== 'string' || !license.trim()
-		|| (manifest.description !== undefined && (typeof description !== 'string' || !description.trim() || Buffer.byteLength(description) > 4096))
-		|| (iconSlug !== undefined && (typeof iconSlug !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/u.test(iconSlug)))
-		|| !uiTargets?.length || !Array.isArray(capabilities) || capabilities.some(item => item?.kind !== 'mcp')) {
-		throw new Error('Expected a schema 2 MCP-only plugin with explicit window targets');
+		|| typeof displayName !== 'string' || !displayName.trim()
+		|| (license !== undefined && (typeof license !== 'string' || !license.trim()))
+		|| (description !== undefined && (typeof description !== 'string' || !description.trim() || Buffer.byteLength(description) > 4096))
+		|| (iconSlug !== undefined && !/^[a-z][a-z0-9-]{0,63}$/u.test(iconSlug))
+		|| !uiTargets?.length || mcpRuntimes !== undefined || (capabilities !== undefined && (!Array.isArray(capabilities) || capabilities.length))) {
+		throw new Error('Expected an MCP-only Agent Plugin with explicit window targets');
 	}
-	const selected = capabilities.filter(item => item.id === id);
-	const definition = selected[0]?.path;
-	if (!/^[a-z0-9][a-z0-9-]*$/u.test(id) || selected.length !== 1 || typeof definition !== 'string'
-		|| !/^mcp\/[a-z0-9_-]+\.json$/iu.test(definition) || !(await lstat(resolve(source, 'mcp'))).isDirectory()) {
-		throw new Error('Expected one MCP capability defined directly under mcp/');
+	const config = await readObject(resolve(source, 'mcp.json'));
+	const servers = config.mcpServers;
+	if (config.$schema !== 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+		|| id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(id)
+		|| !servers || typeof servers !== 'object' || Array.isArray(servers) || !Object.hasOwn(servers, id)) {
+		throw new Error('Expected a named server in mcp.json');
 	}
-	const spec = await readObject(resolve(source, definition));
-	const { command, args = [] } = spec;
-	if (spec.schemaVersion !== 1 || spec.transport !== 'stdio' || Object.keys(spec).some(key => !['schemaVersion', 'transport', 'command', 'args'].includes(key))
-		|| typeof command !== 'string' || !/^server\/(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*$/iu.test(command)
-		|| !Array.isArray(args) || args.length > 128 || args.some(arg => typeof arg !== 'string' || /[\r\n\0]/u.test(arg))
+	const spec = (servers as Record<string, Record<string, unknown>>)[id];
+	const command = typeof spec?.command === 'string' && spec.command.startsWith('./') ? spec.command.slice(2) : undefined;
+	const args = spec?.args === undefined ? [] : spec.args;
+	if (spec?.type !== 'stdio' || Object.keys(spec).some(key => !['type', 'command', 'args'].includes(key))
+		|| !command || !/^server\/(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*$/iu.test(command)
+		|| !Array.isArray(args) || args.length > 128 || args.some(arg => typeof arg !== 'string' || /[\r\n\0]/u.test(arg) || arg.includes('${PLUGIN_ROOT}') || arg.includes('${PLUGIN_DATA}'))
 		|| Buffer.byteLength(args.join('')) > 16384) {
 		throw new Error('Expected a packaged stdio command under server/');
 	}
@@ -82,12 +85,16 @@ export async function stageLocalMcpProject(catalog: string, source: string, id: 
 			await mkdir(dirname(file), { recursive: true });
 			await writeFile(file, JSON.stringify(data, null, 2) + '\n');
 		};
-		await json(resolve(extension, definition), { transport: { type: 'stdio', executable: command, args } });
-		await json(resolve(extension, '.ash-plugin/plugin.json'), {
-			schemaVersion: 1, id: 'local/' + name, version, displayName, description, license, uiTargets,
-			metadata: iconSlug ? { 'ash/icon': iconSlug } : undefined, compatibility: { ash: '>=0.1.0' },
-			permissions: [{ type: 'process', executable: command }],
-			contributions: { mcpServers: [{ id, definition }] },
+		await json(resolve(extension, 'mcp.json'), { $schema: config.$schema, mcpServers: { [id]: spec } });
+		await json(resolve(extension, 'plugin.json'), {
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version, description, license,
+			extensions: {
+				'io.github.chogng.ash': {
+					id: 'local/' + name, displayName, uiTargets,
+					metadata: iconSlug ? { 'ash/icon': iconSlug } : undefined, compatibility: { ash: '>=0.1.0' },
+					permissions: [{ type: 'process', executable: command }],
+				},
+			},
 		});
 		await json(resolve(temp, '.vscode/launch.json'), {
 			version: '0.2.0', configurations: uiTargets.map(target => ({
@@ -101,7 +108,7 @@ export async function stageLocalMcpProject(catalog: string, source: string, id: 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-	const [manifest, source, id, output, iconSlug] = process.argv.slice(2);
-	if (process.argv.length < 6 || process.argv.length > 7) throw new Error('Usage: package:local-mcp <catalog.json> <payload> <capability-id> <new-project> [local-icon]');
-	await stageLocalMcpProject(manifest, source, id, output, iconSlug);
+	const [source, id, output, iconSlug] = process.argv.slice(2);
+	if (process.argv.length < 5 || process.argv.length > 6) throw new Error('Usage: package:local-mcp <payload> <capability-id> <new-project> [local-icon]');
+	await stageLocalMcpProject(source, id, output, iconSlug);
 }

@@ -9,6 +9,7 @@ import { belongsToPlugin } from '../../../../workbench/contrib/extensions/browse
 import { getSkillSummary } from '../../../../workbench/contrib/extensions/browser/extensionsActions.js';
 import { ashSkillVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
+import type { CustomizeImporter } from './customizeImport.js';
 import { readMarketplace } from './customizeMarketplace.js';
 import { pluginsSection } from './customizePluginsSection.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
@@ -37,7 +38,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super();
-		this.actions = this._register(instantiationService.createInstance(CustomizeSkillActions, host.document));
+		this.actions = this._register(instantiationService.createInstance(CustomizeSkillActions));
 		this._register(prompts.onDidChangeSkills(host.refresh));
 	}
 
@@ -69,17 +70,20 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, query, this.host.readInstalled(skillsSection));
 	}
 
+	public get importer(): CustomizeImporter {
+		return {
+			kind: 'skill',
+			enabled: this.actions.isAvailable,
+			importFiles: async (files, signal) => {
+				if (await this.actions.uploadFiles(files, signal) && !signal.aborted) {
+					this.host.showInstalled();
+				}
+			},
+		};
+	}
+
 	public getAddActions(): readonly CustomizeAddAction[] {
 		return [
-			{
-				id: 'uploadSkill', label: localize('customize.uploadSkill', 'Upload skill'), icon: Lxicon.exportTray,
-				enabled: this.actions.isAvailable,
-				run: async () => {
-					if (await this.actions.upload()) {
-						this.host.showInstalled();
-					}
-				},
-			},
 			{
 				id: 'createSkill', label: localize('customize.createSkill', 'Create a skill'), icon: Lxicon.edit, group: 'create',
 				enabled: this.actions.isAvailable,

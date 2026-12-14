@@ -1,4 +1,5 @@
 {
+  "overview": "Academy 支持按章节组织论文内容、插入引用和整理参考文献。",
   "academy.displayName": "Academy（实验性）",
   "academy.description": "实验性的文档与论文编辑，支持标题、摘要、章节、引用和参考文献。",
   "academy.editor": "Academy 文档",

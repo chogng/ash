@@ -702,7 +702,6 @@ fn plugin_commands_preserve_version_and_permission_boundaries() {
         core_plugins::PluginActivationAuthority::open(harness.profile.join("plugins")).unwrap();
     for version in ["1.0.0", "2.0.0"] {
         let root = harness.root.path().join(version);
-        std::fs::create_dir_all(root.join(".ash-plugin")).unwrap();
         std::fs::create_dir_all(root.join("skills/review")).unwrap();
         std::fs::write(
             root.join("skills/review/SKILL.md"),
@@ -710,11 +709,14 @@ fn plugin_commands_preserve_version_and_permission_boundaries() {
         )
         .unwrap();
         std::fs::write(
-            root.join(".ash-plugin/plugin.json"),
+            root.join("plugin.json"),
             serde_json::to_vec(&serde_json::json!({
-                "schemaVersion": 1, "id": "acme/review", "version": version,
-                "displayName": "Review", "compatibility": { "ash": ">=0.1.0" },
-                "contributions": { "skills": [{ "id": "review", "path": "skills/review" }] }
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "review", "version": version,
+                "extensions": {"io.github.chogng.ash": {
+                    "id": "acme/review",
+                    "displayName": "Review", "compatibility": { "ash": ">=0.1.0" }
+                }}
             }))
             .unwrap(),
         )

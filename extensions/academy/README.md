@@ -60,7 +60,7 @@ pnpm package:editor extensions/academy .build/academy-submission darwin-arm64=.b
 ```
 
 The command accepts additional `<target-platform>=<executable>` arguments. Its
-output contains `catalog.json` and `package/`, ready for the registry's `editors`
+output contains `package/plugin.json` and its sibling resources, ready for the registry's `editors`
 family; signing and online publication belong to the registry release workflow.
 A new output directory is required. Sources and build files are not payload assets.
 Source maintenance remains in this repository until a separate move is chosen.

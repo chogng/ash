@@ -1,7 +1,12 @@
+mod agent;
 mod editor_extension;
 mod model;
 mod validation;
 
+pub use agent::AGENT_MCP_PATH;
+pub use agent::AgentMcpServer;
+pub use agent::MAX_MCP_DEFINITION_BYTES;
+pub use agent::agent_mcp_servers;
 pub use editor_extension::EditorExtensionActivationEvent;
 pub use editor_extension::EditorExtensionApi;
 pub use editor_extension::EditorExtensionCapability;

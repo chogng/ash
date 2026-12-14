@@ -2,21 +2,21 @@ use super::*;
 use std::fs;
 
 fn package(root: &std::path::Path) {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("skills/review")).unwrap();
     fs::write(root.join("skills/review/SKILL.md"), "# Review").unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         br#"{
-          "schemaVersion": 1,
-          "id": "acme/review",
-          "version": "1.2.0",
-          "displayName": "Acme Review",
+          "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+          "name": "review", "version": "1.2.0",
           "description": "Review repository changes",
-          "compatibility": {"ash": ">=0.1.0"},
-          "contributions": {"skills": [{"id": "review", "path": "skills/review"}]},
-          "permissions": []
-        }"#,
+          "extensions": {"io.github.chogng.ash": {
+              "id": "acme/review",
+              "displayName": "Acme Review",
+              "compatibility": {"ash": ">=0.1.0"},
+              "permissions": []
+          }}
+      }"#,
     )
     .unwrap();
 }

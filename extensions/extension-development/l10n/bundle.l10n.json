@@ -13,7 +13,7 @@
   "Choose an extension template": "Choose an extension template",
   "Expected a relative path inside the extension.": "Expected a relative path inside the extension.",
   "Cannot read {0}.": "Cannot read {0}.",
-  "Check schemaVersion, id, version, displayName, compatibility, uiTargets and contributions in .ash-plugin/plugin.json.": "Check schemaVersion, id, version, displayName, compatibility, uiTargets and contributions in .ash-plugin/plugin.json.",
+  "Check the schema, name, version and Ash settings in plugin.json.": "Check the schema, name, version and Ash settings in plugin.json.",
   "Declare at least one contribution and use arrays of entries with an id.": "Declare at least one contribution and use arrays of entries with an id.",
   "Checked the manifest and entry files for {0} {1}.": "Checked the manifest and entry files for {0} {1}.",
   "Choose a development window": "Choose a development window",

@@ -105,7 +105,7 @@ tools that agents should be able to invoke.
 
 For a local MCP plugin, declare `uiTargets: ["agents"]`, a server with ID
 `chat-session` and exactly one connector whose `mcpServer` names that server
-in `.ash-plugin/plugin.json`. [Connected Echo](../../examples/extensions/connected-chat)
+in `plugin.json`. [Connected Echo](../../examples/extensions/connected-chat)
 shows the complete manifest and an offline server. Once enabled and granted,
 the package supplies native chat directly. Ash checks the connector declaration,
 account and installed package before dispatch. A missing or ambiguous connector
@@ -167,7 +167,7 @@ exercise the same offline service through a local connector and a signed
 standalone package. Both paths work with the shared native chat UI. For an
 online service, verify that its authorization covers each operation.
 
-A schema 2 marketplace plugin can register a session provider directly through
+An Agent Plugins 1.0 marketplace package can register a session provider directly through
 MCP. The Agent Window watches installed packages. It checks the installation,
 package digest, plugin type and explicit `agents` target before registering
 **New Chat with …**. The release supplies its display name and optional
@@ -175,37 +175,24 @@ signed SVG artwork via the catalog's `icon` field. The marketplace manager saves
 the verified summary with the installation, so discovery after a restart needs
 no catalog lookup. No editor extension, SDK callback or bundled desktop view is required.
 
-For a standalone package, include the following fields in the catalog entry.
-The command runs from the package and must implement the app-only `chat_session`
-tool and JSON operations described [above](#connector-backed-sessions).
+The root `plugin.json` contains an `extensions["io.github.chogng.extensions"]` listing
+with `packageType` set to `plugin` and `uiTargets` including `agents`. The publisher
+discovers `chat-session` in `mcp.json`. The command runs from the package and implements
+the app-only `chat_session` tool and operations described [above](#connector-backed-sessions).
+
+The [offline demo server](../../examples/extensions/connected-chat/mcp/server.cjs) needs
+execute permission when used as a packaged command. A root `mcp.json` can declare it as follows.
 
 ```json
 {
-  "packageType": "plugin",
-  "uiTargets": ["agents"],
-  "capabilities": [
-    { "kind": "mcp", "id": "chat-session", "path": "mcp/package.json" }
-  ]
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": { "chat-session": { "type": "stdio", "command": "./mcp/server.cjs" } }
 }
 ```
 
-An example `mcp/package.json` for the [offline demo server](../../examples/extensions/connected-chat/mcp/server.cjs)
-follows. Include the executable with its path and execution permissions intact.
-
-```json
-{ "schemaVersion": 1, "transport": "stdio", "command": "mcp/server.cjs", "args": [] }
-```
-
-For a remote service, use an HTTPS MCP definition and add a connector in the
-same package. Both capabilities must have the local ID `chat-session`. The
-connector must point to that MCP declaration. A minimal capability list is
-
-```json
-[
-  { "kind": "connector", "id": "chat-session", "path": "connectors/account.json" },
-  { "kind": "mcp", "id": "chat-session", "path": "mcp/package.json" }
-]
-```
+For a remote service, add a connector to the listing's `capabilities` array.
+Use `{ "kind": "connector", "id": "chat-session", "path": "connectors/account.json" }`.
+The connector references the server by its key in `mcp.json`.
 
 Example `connectors/account.json` for a service using an API token
 
@@ -222,7 +209,10 @@ Example `connectors/account.json` for a service using an API token
 An HTTPS definition has the following shape. Replace the example URL with the service's endpoint.
 
 ```json
-{ "schemaVersion": 1, "transport": "http", "url": "https://example.org/mcp" }
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": { "chat-session": { "type": "streamable-http", "url": "https://example.org/mcp" } }
+}
 ```
 
 An account-backed provider stays inactive until its matching connector is
@@ -289,13 +279,12 @@ Ash displays the plugin name, provides the file chooser, validates the results
 and owns conversation storage and browser navigation. If a package also
 declares `chat-session`, its live session provider takes precedence.
 
+Set `uiTargets` to `["agents"]` in the registry listing and declare the reader in `mcp.json`.
+
 ```json
 {
-  "uiTargets": ["agents"],
-  "icon": "assets/icon.svg",
-  "capabilities": [
-    { "kind": "mcp", "id": "chat-archive", "path": "mcp/reader.json" }
-  ]
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": { "chat-archive": { "type": "stdio", "command": "./server/reader" } }
 }
 ```
 
@@ -345,21 +334,24 @@ and development installations have separate storage within each profile.
 
 #### Test a standalone marketplace reader with F5
 
-From an Ash checkout, stage a new local project from a schema 2 MCP-only
-source package. Pass the catalog JSON, payload directory, capability ID and
+From an Ash checkout, stage a new local project from an MCP-only Agent Plugin.
+Pass the package root, capability ID and
 an unused output path with an existing parent. The optional last argument selects
 a built-in glyph for the local project. Marketplace SVGs use the signed distribution path.
 
 ```sh
-pnpm package:local-mcp /path/to/catalog.json /path/to/payload chat-archive /tmp/reader-project book
+pnpm package:local-mcp /path/to/payload chat-archive /tmp/reader-project book
 ```
 
-The [builder](../../build/builtin/localMcpPackage.ts) copies the self-contained
-`server/` directory, license and readme. It converts the selected `mcp/*.json`
-stdio definition and preserves the arguments. Use a packaged executable under
-`server/` and keep its execute bit. The resulting local identity is independent
-of the marketplace installation. No signing key or preapproved permission is
-included.
+The [builder](../../build/builtin/localMcpPackage.ts) writes an Agent Plugins 1.0
+manifest at `extension/plugin.json` and copies the self-contained `server/`
+directory, `LICENSE` and `README.md`. The manifest's `license` field is optional.
+For example, `ash/chatgpt-web` becomes `local/chatgpt-web` in the development
+project. The local installation has its own permissions.
+
+The selected server in `mcp.json` must use a packaged stdio executable under
+`server/` with its execute bit set. The builder preserves command arguments.
+Definitions that require a managed `runtime` use the signed Marketplace installation.
 
 Open the generated project folder in Ash IDE and press F5. In the temporary
 Agent Window, review the folder and executable permissions. Right-click
@@ -379,12 +371,12 @@ matching server ID. File servers such as `word-files` run independently.
 The app calls `document_provider` with `_meta.ui.visibility: ["app"]` for the
 connection lifecycle. Return one text item containing JSON up to 262,144 UTF-8 bytes.
 
-| Action                 | Behavior                                                                                                                                                              |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe` | Return `{kind:"provider", version:1, name, available}` without opening a document. |
-| `connect` | Single-document providers pin a document and return `{kind:"document", id, name}`. Reads require confirmation. |
-| `bind` with `id` | Confirm a pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread. |
-| `disconnect` with `id` | Release the handle and its document workers. Return `{kind:"disconnected"}`. |
+| Action                 | Behavior                                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `describe`             | Return `{kind:"provider", version:1, name, available}` without opening a document.                             |
+| `connect`              | Single-document providers pin a document and return `{kind:"document", id, name}`. Reads require confirmation. |
+| `bind` with `id`       | Confirm a pending handle once and return `{kind:"bound"}`. Ash binds it to the requesting session and thread.  |
+| `disconnect` with `id` | Release the handle and its document workers. Return `{kind:"disconnected"}`.                                   |
 
 The Word application provider adds `scope:"application"` to `describe`. After the
 user connects Word, each ordinary local chat obtains its own opaque
@@ -691,4 +683,4 @@ Items may supply a resource URI, a theme icon or light/dark URI icons, an untrus
 
 ### Product window metadata
 
-Declare `ashUiTargets` in an editor extension's `package.json` as `["ide"]`, `["agents"]`, or `["ide", "agents"]`. Package builders preserve it as `uiTargets` in the signed market `catalog.json`; local Plugin manifests use `uiTargets` directly. Marketplace, details and recommendations consume this declaration. Omission preserves an unknown audience for legacy packages and does not imply shared support. Recommendation rules and capability types cannot override it. This metadata is separate from OS/runtime compatibility and execution authorization.
+Declare `ashUiTargets` in an editor extension's `package.json` as `["ide"]`, `["agents"]`, or `["ide", "agents"]`. Package builders preserve it as `uiTargets` in the `io.github.chogng.extensions` listing of `plugin.json`. Local projects use `io.github.chogng.ash` for explicit Ash window declarations. Marketplace, details and recommendations consume this declaration. Omission preserves an unknown audience for legacy packages and does not imply shared support. Recommendation rules and capability types cannot override it. This metadata is separate from OS/runtime compatibility and execution authorization.

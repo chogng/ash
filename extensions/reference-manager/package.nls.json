@@ -1,4 +1,5 @@
 {
+  "overview": "Reference Manager opens a reference library and imports citations from RIS files into the library.",
   "referenceManager.displayName": "Reference Manager",
   "referenceManager.description": "Manage reference libraries and import RIS files in Ash.",
   "referenceManager.editor": "Reference Library"

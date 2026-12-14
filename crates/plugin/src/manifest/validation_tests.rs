@@ -1,5 +1,6 @@
 use super::*;
 use crate::PluginManifest;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[test]
@@ -114,7 +115,8 @@ fn valid_manifest() -> Value {
 }
 
 fn parse(value: &Value) -> Result<PluginManifest, crate::PluginError> {
-    PluginManifest::from_json(&serde_json::to_vec(value).unwrap())
+    PluginManifest::deserialize(value)
+        .map_err(|error| PluginError::new(PluginErrorKind::ManifestInvalid, error.to_string()))
 }
 
 #[test]
@@ -360,7 +362,7 @@ fn unknown_and_duplicate_json_fields_are_rejected() {
         "compatibility": {"ash": ">=0.1.0"},
         "contributions": {"assets": [{"id": "icon", "path": "assets/icon.png"}]}
     }"#;
-    assert!(PluginManifest::from_json(duplicate).is_err());
+    assert!(serde_json::from_slice::<PluginManifest>(duplicate).is_err());
 }
 
 #[test]
@@ -550,9 +552,11 @@ fn javascript_terminal_providers_preserve_the_admitted_capability_ceiling() {
 
 #[test]
 fn sdk_example_manifest_declares_the_supported_javascript_contract() {
-    let manifest = PluginManifest::from_json(include_bytes!(
-        "../../../../examples/extensions/inspect/.ash-plugin/plugin.json"
-    ))
+    let manifest = PluginManifest::from_agent_plugin(
+        include_bytes!("../../../../examples/extensions/inspect/plugin.json"),
+        std::iter::empty(),
+        None,
+    )
     .unwrap();
     assert_eq!(
         manifest.contributions.editor_extensions[0].runtime,

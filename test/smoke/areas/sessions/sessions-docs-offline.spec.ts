@@ -23,10 +23,11 @@ test('Docs offline archive installs with no remote catalog, survives restart and
 	await page.locator('[data-action-id="sessions.open.customize"] button').click();
 	const root = page.locator('.ash-customize');
 	await root.getByRole('button', { name: '添加', exact: true }).click();
-	await page.getByRole('menuitem', { name: '上传插件' }).click();
-	const drop = root.getByRole('button', { name: /将插件拖到此处/ });
-	const error = root.locator('.ash-plugin-upload p.error');
-	const [invalid] = await Promise.all([page.waitForEvent('filechooser'), drop.click()]);
+	await page.getByRole('menuitem', { name: '导入插件或技能', exact: true }).click();
+	const drop = root.getByRole('button', { name: /将文件或文件夹拖到此处/ });
+	const error = root.locator('.ash-customize-import p.error');
+	await drop.click();
+	const [invalid] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: '选择文件…', exact: true }).click()]);
 	await invalid.setFiles({
 		name: 'docs-0.7.0-offline-preview.zip', mimeType: 'application/zip',
 		buffer: zip(new Map([['README.md', Buffer.from('# Docs')]])),
@@ -71,7 +72,10 @@ test('Docs offline archive installs with no remote catalog, survives restart and
 	const restarted = await reloadWorkbench('quit');
 	const reopened = await restarted.workbench.openAgentsWindow(target.kind, 'chat');
 	await reopened.locator('[data-action-id="sessions.open.customize"] button').click();
-	const docs = reopened.getByRole('treeitem', { name: 'Docs', exact: true });
+	const catalog = reopened.locator('.ash-customize');
+	await catalog.getByRole('tab', { name: '我的', exact: true }).click();
+	await catalog.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
+	const docs = catalog.locator('.ash-customize-grid').getByRole('button', { name: 'Docs', exact: true });
 	await docs.click();
 	const panel = reopened.locator('.ash-customize-resource-details');
 	await expect(panel.getByText('离线包', { exact: true })).toBeVisible();
@@ -79,17 +83,19 @@ test('Docs offline archive installs with no remote catalog, survives restart and
 	await panel.getByRole('button', { name: '更多操作', exact: true }).click();
 	await reopened.getByRole('menuitem', { name: '卸载', exact: true }).click();
 	await reopened.getByRole('dialog', { name: '卸载扩展', exact: true }).getByRole('button', { name: '卸载', exact: true }).click();
-	await expect(docs).toHaveCount(0);
 	await expect.poll(installed).toEqual([]);
-	await reopened.getByRole('button', { name: '返回插件' }).click();
-	await reopened.locator('.ash-customize').getByRole('button', { name: '添加', exact: true }).click();
-	await reopened.getByRole('menuitem', { name: '上传插件' }).click();
+	await catalog.getByRole('button', { name: '返回插件' }).click();
+	await expect(docs).toHaveCount(0);
+	await catalog.getByRole('button', { name: '添加', exact: true }).click();
+	await reopened.getByRole('menuitem', { name: '导入插件', exact: true }).click();
+	await reopened.getByRole('button', { name: /将文件或文件夹拖到此处/ }).click();
 	const [picker] = await Promise.all([
 		reopened.waitForEvent('filechooser'),
-		reopened.getByRole('button', { name: /将插件拖到此处/ }).click(),
+		reopened.getByRole('menuitem', { name: '选择文件…', exact: true }).click(),
 	]);
 	await picker.setFiles(exported);
 	await expect(panel.getByRole('button', { name: '连接 Microsoft Word…' })).toBeEnabled({ timeout: 60000 });
-	await expect(docs).toHaveCount(1);
 	await expect(panel.getByText('离线包', { exact: true })).toBeVisible();
+	await catalog.getByRole('button', { name: '返回插件' }).click();
+	await expect(docs).toHaveCount(1);
 });

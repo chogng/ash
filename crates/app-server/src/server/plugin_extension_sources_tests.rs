@@ -12,13 +12,16 @@ use std::sync::Arc;
 #[test]
 fn retired_javascript_is_not_projected_even_when_old_records_remain_active() {
     let source = tempfile::tempdir().unwrap();
-    fs::create_dir(source.path().join(".ash-plugin")).unwrap();
-    fs::write(source.path().join(".ash-plugin/plugin.json"), serde_json::json!({
-        "schemaVersion":1,"id":"acme/retired","version":"1.0.0","displayName":"Retired",
-        "compatibility":{"ash":">=0.1.0"},"permissions":[],"contributions":{"editorExtensions":[{
-            "id":"runtime","runtime":"javascript","api":"vscode","entrypoint":"extension.js",
-            "runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"retired.run"}],"capabilities":["command"]
-        }]}
+    fs::write(source.path().join("plugin.json"), serde_json::json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "retired", "version": "1.0.0",
+        "extensions": {"io.github.chogng.ash": {
+            "id": "acme/retired","displayName":"Retired",
+            "compatibility":{"ash":">=0.1.0"},"permissions":[],"contributions":{"editorExtensions":[{
+                "id":"runtime","runtime":"javascript","api":"vscode","entrypoint":"extension.js",
+                "runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"retired.run"}],"capabilities":["command"]
+            }]}
+        }}
     }).to_string()).unwrap();
     fs::write(source.path().join("package.json"), r#"{"publisher":"acme","name":"retired","version":"1.0.0","main":"extension.js","contributes":{"commands":[{"command":"retired.run","title":"Retired"}]}}"#).unwrap();
     fs::write(
@@ -71,13 +74,16 @@ fn retired_javascript_is_not_projected_even_when_old_records_remain_active() {
 #[test]
 fn ash_package_declarations_share_runtime_enablement_and_revocation() {
     let source = tempfile::tempdir().unwrap();
-    fs::create_dir_all(source.path().join(".ash-plugin")).unwrap();
-    fs::write(source.path().join(".ash-plugin/plugin.json"), serde_json::json!({
-        "schemaVersion": 1, "id": "acme/standard", "version": "1.0.0", "displayName": "Standard",
-        "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
-        "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
-            "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
-            "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command"]}]}
+    fs::write(source.path().join("plugin.json"), serde_json::json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "standard", "version": "1.0.0",
+        "extensions": {"io.github.chogng.ash": {
+            "id": "acme/standard", "displayName": "Standard",
+            "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+            "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
+                "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
+                "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command"]}]}
+        }}
     }).to_string()).unwrap();
     let manifest = serde_json::json!({
         "name": "standard", "publisher": "acme", "version": "1.0.0", "main": "./extension.cjs",
@@ -223,7 +229,6 @@ fn projects_only_effective_declarative_extension_packages() {
 fn mixed_package_binding_selects_javascript_and_preserves_host_rpc_only_catalogs() {
     for javascript in [true, false] {
         let source = tempfile::tempdir().unwrap();
-        fs::create_dir_all(source.path().join(".ash-plugin")).unwrap();
         let mut entries = vec![serde_json::json!({
             "id": "host", "runtime": "hostRpc", "entrypoint": "host-program",
             "runtimeApiVersion": 1, "activationEvents": [{"type": "startup"}],
@@ -237,12 +242,16 @@ fn mixed_package_binding_selects_javascript_and_preserves_host_rpc_only_catalogs
             }));
         }
         fs::write(
-            source.path().join(".ash-plugin/plugin.json"),
+            source.path().join("plugin.json"),
             serde_json::json!({
-                "schemaVersion": 1, "id": "acme/mixed", "version": "1.0.0", "displayName": "Mixed",
-                "compatibility": {"ash": ">=0.1.0"},
-                "permissions": [{"type": "process", "executable": "host-program"}],
-                "contributions": {"editorExtensions": entries}
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "mixed", "version": "1.0.0",
+                "extensions": {"io.github.chogng.ash": {
+                    "id": "acme/mixed", "displayName": "Mixed",
+                    "compatibility": {"ash": ">=0.1.0"},
+                    "permissions": [{"type": "process", "executable": "host-program"}],
+                    "contributions": {"editorExtensions": entries}
+                }}
             })
             .to_string(),
         )
@@ -313,19 +322,20 @@ fn apply(
 }
 
 fn write_plugin(root: &std::path::Path) {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("extensions/theme/themes")).unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         r#"{
-            "schemaVersion": 1,
-            "id": "acme/theme",
-            "version": "1.0.0",
-            "displayName": "Theme",
-            "compatibility": {"ash": ">=0.1.0"},
-            "contributions": {
-                "declarativeExtensions": [{"id":"theme","path":"extensions/theme"}]
-            }
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "theme", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/theme",
+                "displayName": "Theme",
+                "compatibility": {"ash": ">=0.1.0"},
+                "contributions": {
+                    "declarativeExtensions": [{"id":"theme","path":"extensions/theme"}]
+                }
+            }}
         }"#,
     )
     .unwrap();

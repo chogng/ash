@@ -1,4 +1,4 @@
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Dialogs } from '../../../automation/dialogs.js';
@@ -78,10 +78,10 @@ for (const window of ['Code', 'Agents']) {
 		const accountTest = durable ? durableExtensionTest : test;
 		accountTest(`Add connection authorizes an installed service account in ${window}${durable ? ' and survives restart' : ''}${recovery === 'offline' ? ' with offline MCP' : ''}`, { tag: durable ? ['@electron-app-server', '@darwin'] : ['@browser-app-server', '@electron-app-server'] }, async ({ target, testWorkspace, application, workbench, runningApplication }, testInfo) => {
 			const root = join(testWorkspace.directory, 'account-extension');
-			await mkdir(join(root, '.ash-plugin'), { recursive: true });
+			await mkdir(root, { recursive: true });
 			await mkdir(join(root, 'mcp'), { recursive: true });
-			await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-				schemaVersion: 1, id: 'acme/account-smoke', version: '1.0.0', displayName: 'Account smoke',
+			await writeFile(join(root, 'plugin.json'), pluginFixture({
+				id: 'acme/account-smoke', version: '1.0.0', displayName: 'Account smoke',
 				compatibility: { ash: '>=0.1.0' },
 				contributions: {
 					mcpServers: [{ id: 'tools', definition: 'mcp/tools.json' }],
@@ -452,9 +452,9 @@ test('Extensions view tab uses the extensions icon', async ({ workbench }) => {
 durableExtensionTest('Local standard extension shares durable state and private secrets across windows and restart, and retires on revoke', { tag: ['@electron-app-server', '@darwin'] }, async ({ target, testWorkspace, application, workbench, reloadWorkbench, runningApplication }) => {
 	test.setTimeout(120_000);
 	const root = join(testWorkspace.directory, 'standard-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/standard-smoke', version: '1.0.0', displayName: 'Standard extension smoke',
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/standard-smoke', version: '1.0.0', displayName: 'Standard extension smoke',
 		compatibility: { ash: '>=0.1.0' },
 		contributions: {
 			editorExtensions: [{

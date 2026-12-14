@@ -2,7 +2,7 @@ import type { Workbench } from '../../../automation/workbench.js';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, join, sep } from 'node:path';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { openTasksOutput } from './taskOutputFixture.js';
 
 test.beforeEach(async ({ target, testWorkspace }) => {
@@ -787,10 +787,10 @@ test('task platform overrides resolve the execution host command, cwd and merged
 test('installed declarative extension matchers parse task diagnostics and retire when disabled', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'matcher-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await mkdir(join(root, 'matcher'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/matcher-smoke', version: '1.0.0', displayName: 'Matcher smoke', compatibility: { ash: '>=0.1.0' },
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/matcher-smoke', version: '1.0.0', displayName: 'Matcher smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: { declarativeExtensions: [{ id: 'matcher', path: 'matcher' }] }, permissions: [{ type: 'directory', access: 'read' }],
 	}));
 	await writeFile(join(root, 'matcher', 'package.json'), JSON.stringify({
@@ -1075,9 +1075,9 @@ test('first task discovery activates an installed dormant provider and disable r
 	test.setTimeout(90_000);
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'task-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/lazy-task-smoke', version: '1.0.0', displayName: 'Lazy task smoke', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/lazy-task-smoke', version: '1.0.0', displayName: 'Lazy task smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onTaskType', taskType: 'lazy-build' }], capabilities: ['taskProvider', 'command'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));
@@ -1148,8 +1148,8 @@ exports.activate = function(context) {
 test('a standard command-only extension starts the built-in build Task and receives a void result', { tag: ['@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'command-task-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/command-task-smoke', version: '1.0.0', displayName: 'Command task smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.commandTask.build' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/command-task-smoke', version: '1.0.0', displayName: 'Command task smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.commandTask.build' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'command-task', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', contributes: { commands: [{ command: 'acme.commandTask.build', title: 'Build through standard command API' }] } }));
 	await writeFile(join(root, 'extension.cjs'), `const v = require('@ash/sdk');
 exports.activate = context => context.subscriptions.push(v.commands.register('acme.commandTask.build', async () => {
@@ -1180,8 +1180,8 @@ exports.activate = context => context.subscriptions.push(v.commands.register('ac
 test('standard Task command variables receive variable arrays once per process and shell run and cancel before execution', { tag: ['@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'task-variable-map-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/task-variable-map-smoke', version: '1.0.0', displayName: 'Task variable map smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: ['acme.taskVariables.pick', 'acme.taskVariables.report'].map(id => ({ type: 'onCommand', id })), capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/task-variable-map-smoke', version: '1.0.0', displayName: 'Task variable map smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: ['acme.taskVariables.pick', 'acme.taskVariables.report'].map(id => ({ type: 'onCommand', id })), capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'task-variable-map', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', contributes: { commands: [{ command: 'acme.taskVariables.pick', title: 'Pick Task argument' }, { command: 'acme.taskVariables.report', title: 'Report Task variable calls' }] } }));
 	await writeFile(join(root, 'extension.cjs'), `const v = require('@ash/sdk'); let calls = 0;
 exports.activate = context => context.subscriptions.push(
@@ -1230,8 +1230,8 @@ exports.activate = context => context.subscriptions.push(
 test('a standard CommonJS extension preserves configured problem reveal after repeated fetched Task edits', { tag: ['@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'fetched-task-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/fetched-task-smoke', version: '1.0.0', displayName: 'Fetched task smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.fetchedTask.edit' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/fetched-task-smoke', version: '1.0.0', displayName: 'Fetched task smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.fetchedTask.edit' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fetched-task', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', activationEvents: ['onCommand:acme.fetchedTask.edit'], contributes: { commands: [{ command: 'acme.fetchedTask.edit', title: 'Edit fetched Task' }], taskDefinitions: [{ type: 'fetched-task', required: [], properties: {} }], configuration: { properties: { 'fetchedTask.argument': { type: 'string', default: 'EXTENSION_DEFAULT' } } }, problemMatchers: [{ name: 'fetched-edit', owner: 'fetched-edit', pattern: { regexp: '^(.+)\\((\\d+),(\\d+)\\): (warning|error) TS([^:]+): (.*)$', file: 1, line: 2, column: 3, severity: 4, code: 5, message: 6 } }] } }));
 	await writeFile(join(root, 'extension.cjs'), `const v = require('@ash/sdk');
 let task; let edits = 0;
@@ -1300,8 +1300,8 @@ test('a standard extension edits and copies fetched CustomExecution while releas
 	test.setTimeout(90_000);
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'fetched-custom-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/fetched-custom-smoke', version: '1.0.0', displayName: 'Fetched custom smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.fetchedCustom.edit' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/fetched-custom-smoke', version: '1.0.0', displayName: 'Fetched custom smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.fetchedCustom.edit' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fetched-custom', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', contributes: { commands: [{ command: 'acme.fetchedCustom.edit', title: 'Edit fetched CustomExecution' }, { command: 'acme.fetchedCustom.stop', title: 'Stop edited CustomExecution' }], taskDefinitions: [{ type: 'fetched-custom', required: [], properties: {} }] } }));
 	await writeFile(join(root, 'extension.cjs'), `const v = require('@ash/sdk');
 let task; let fetched; let original; let active; let edits = 0; let creates = 0; let closes = 0; let releasedListeners = 0;
@@ -1375,9 +1375,9 @@ test('installed task observer receives ordered process events after termination 
 	test.setTimeout(90_000);
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'task-events-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/task-events-smoke', version: '1.0.0', displayName: 'Task events smoke', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/task-events-smoke', version: '1.0.0', displayName: 'Task events smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onTaskType', taskType: 'event-watch' }], capabilities: ['taskProvider', 'command'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));
@@ -1509,8 +1509,8 @@ test('configured task capacity policies replace the selected process, cancel the
 test('superseding an extension task query delivers cancellation and retains the active provider', { tag: ['@electron-app-server'] }, async ({ workbench, application, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'cancellation-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/task-cancellation', version: '1.0.0', displayName: 'Task cancellation smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.taskCancellation.arm' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/task-cancellation', version: '1.0.0', displayName: 'Task cancellation smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'tasks', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.taskCancellation.arm' }], capabilities: ['command', 'taskProvider'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeEditorExtensionFixture(root, `
 const ash = require('@ash/sdk'); const { commands, tasks, window } = ash;
 let armed = false;

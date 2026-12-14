@@ -3,6 +3,7 @@ import { type IWorkbenchHost } from '../../../../../workbench/browser/rendererAp
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { FileUserDataProvider } from '../../../../../platform/userData/common/fileUserDataProvider.js';
@@ -38,7 +39,7 @@ function fixture(profileAvailable = true) {
 	};
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(IFileService, files);
-	services.registerInstance(IDialogService, { input: async () => state.input, prompt: async () => ({}) } as unknown as IDialogService);
+	services.registerInstance(IDialogService, { input: async () => state.input } as unknown as IDialogService);
 	services.registerInstance(IPathService, { userHome: async () => home, getHostPath: async (resource: URI) => resource.path } as IPathService);
 	registerTestWorkbenchHostServices(services, { userDataHome: profileAvailable ? home : undefined } as IWorkbenchHost);
 	services.registerInstance(ISessionPrimaryProviderServices, {
@@ -57,7 +58,7 @@ function fixture(profileAvailable = true) {
 			state.drafts.push(text);
 		}
 	} as IChatSessionNavigationService);
-	const actions = resources.add(services.createInstance(CustomizeSkillActions, { createElement() { throw new Error('Unexpected file picker'); } } as unknown as Document));
+	const actions = resources.add(services.createInstance(CustomizeSkillActions));
 	return { resources, files, state, actions };
 }
 
@@ -99,7 +100,11 @@ test('Cancelled and invalid skill forms never publish files or register sources'
 	using lifetime = resources;
 	state.input = { confirmed: false };
 	assert.equal(await actions.create(), false);
-	assert.equal(await actions.upload(), false);
+	assert.equal(await actions.uploadFiles([]), false);
+	const controller = new AbortController();
+	const pending = actions.uploadFiles([new File([instructions], 'SKILL.md')], controller.signal);
+	controller.abort();
+	await assert.rejects(pending, isCancellationError);
 	state.input = { confirmed: true, values: ['../unsafe', 'Description', 'Instructions'] };
 	await assert.rejects(actions.create(), /valid name/);
 	await assert.rejects(files.stat(target));

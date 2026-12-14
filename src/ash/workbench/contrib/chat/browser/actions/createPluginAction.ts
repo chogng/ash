@@ -12,10 +12,11 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
+import { skillManifestName } from '../../common/promptSyntax/promptFileParser.js';
 import { CHAT_CATEGORY } from './chatActions.js';
 
 function validatePluginId(value: string): string | undefined {
-	return /^[a-z0-9][a-z0-9-]{0,63}\/[a-z0-9][a-z0-9-]{0,63}$/u.test(value.trim()) ? undefined
+	return /^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u.test(value.trim()) ? undefined
 		: localize('chat.plugin.create.invalidId', 'Use publisher/plugin-name with lowercase letters, numbers and hyphens.');
 }
 
@@ -66,8 +67,12 @@ class CreatePluginAction extends Action2 {
 		}))?.trim();
 		if (!sourcePath || configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 		const source = URI.joinPath(folder.uri, sourcePath);
-		if ((await files.stat(source)).kind !== FileKind.Directory || (await files.stat(URI.joinPath(source, 'SKILL.md'))).kind !== FileKind.File) {
-			throw new Error(localize('chat.plugin.create.noSkill', 'Choose a folder containing a regular SKILL.md file.'));
+		const skill = URI.joinPath(source, 'SKILL.md');
+		const regular = (await files.stat(source)).kind === FileKind.Directory && (await files.stat(skill)).kind === FileKind.File;
+		const skillName = regular && skillManifestName(skill, new TextDecoder('utf-8', { fatal: true }).decode(
+			(await files.readFileBytes(skill, { size: 1024 * 1024 })).bytes));
+		if (!skillName) {
+			throw new Error(localize('chat.plugin.create.noSkill', 'Choose a folder containing a valid SKILL.md with a name and description.'));
 		}
 		const name = id.split('/')[1];
 		const target = URI.joinPath(folder.uri, name);
@@ -78,13 +83,11 @@ class CreatePluginAction extends Action2 {
 		try {
 			await files.createDirectory(URI.joinPath(staging, 'skills'));
 			// The original file provider owns recursive copying and filesystem authority.
-			await files.copy(source, URI.joinPath(staging, 'skills', name));
-			await files.createDirectory(URI.joinPath(staging, '.ash-plugin'));
+			await files.copy(source, URI.joinPath(staging, 'skills', skillName));
 			await files.writeFile({
-				resource: URI.joinPath(staging, '.ash-plugin', 'plugin.json'), content: JSON.stringify({
-					schemaVersion: 1, id, version: '0.1.0', displayName: name,
-					compatibility: { ash: '>=0.1.0' }, permissions: [],
-					contributions: { skills: [{ id: name, path: `skills/${name}` }] },
+				resource: URI.joinPath(staging, 'plugin.json'), content: JSON.stringify({
+					$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version: '0.1.0',
+					extensions: { 'io.github.chogng.ash': { id } },
 				}, null, '\t') + '\n'
 			}, { create: true, overwrite: false });
 			// Publishing the complete directory rejects collisions without touching the destination.
@@ -95,7 +98,7 @@ class CreatePluginAction extends Action2 {
 			throw error;
 		}
 		if (navigation.revision === revision && editors.activeEditor === activeEditor) {
-			await editors.openEditor({ resource: URI.joinPath(target, '.ash-plugin', 'plugin.json') }, { pinned: true });
+			await editors.openEditor({ resource: URI.joinPath(target, 'plugin.json') }, { pinned: true });
 		}
 	}
 }

@@ -1,7 +1,7 @@
 # Plugin
 
 - Consumes shared Plugin identities from [`ash-utils-plugins`](../utils/plugins/README.md).
-- Defines the `.ash-plugin` package format, contribution paths and permissions.
+- Reads [Agent Plugins 1.0](https://agent-plugins.org/specification) from root `plugin.json`, discovers skills and supported HTTPS and permission-gated packaged stdio MCP servers, and validates permissions and Ash-specific contributions in `extensions["io.github.chogng.ash"]`.
 - Validates manifest bytes and defines package identities. Filesystem observations and storage belong to [Plugin Materialization](../plugin-materialization/README.md).
 - Contains no installation, Extensions, activation, credential or runtime lifecycle.
 

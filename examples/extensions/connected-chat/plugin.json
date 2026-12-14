@@ -1,0 +1,45 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "connected-chat-example",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.github.chogng.ash": {
+      "id": "ash/connected-chat-example",
+      "displayName": "Connected Echo",
+      "uiTargets": ["agents"],
+      "compatibility": {
+        "ash": ">=0.1.0"
+      },
+      "permissions": [
+        {
+          "type": "process",
+          "executable": "mcp/server.cjs"
+        }
+      ],
+      "credentialSlots": [
+        {
+          "name": "demo",
+          "kind": "secretText",
+          "requiredFor": ["connector:account", "mcp:chat-session"]
+        }
+      ],
+      "contributions": {
+        "mcpServers": [
+          {
+            "id": "chat-session",
+            "definition": "mcp/chat.json"
+          }
+        ],
+        "connectors": [
+          {
+            "id": "account",
+            "displayName": "Demo account",
+            "description": "Offline demo. Enter demo in every field. Never enter a real token.",
+            "mcpServer": "chat-session"
+          }
+        ]
+      }
+    }
+  }
+}

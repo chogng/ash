@@ -224,31 +224,32 @@ fn dir_config_path(label: &str) -> PathBuf {
 }
 
 fn connector_plugin(root: &Path) -> LocalPluginPackage {
-    std::fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     std::fs::create_dir_all(root.join("mcp")).unwrap();
     std::fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         r#"{
-            "schemaVersion": 1,
-            "id": "acme/live",
-            "version": "1.0.0",
-            "displayName": "Live Plugin",
-            "compatibility": {"ash": ">=0.1.0"},
-            "contributions": {
-                "mcpServers": [{"id": "live", "definition": "mcp/live.json"}],
-                "connectors": [{
-                    "id": "account",
-                    "displayName": "Live account",
-                    "description": "A live activation test connector.",
-                    "mcpServer": "live"
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "live", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/live",
+                "displayName": "Live Plugin",
+                "compatibility": {"ash": ">=0.1.0"},
+                "contributions": {
+                    "mcpServers": [{"id": "live", "definition": "mcp/live.json"}],
+                    "connectors": [{
+                        "id": "account",
+                        "displayName": "Live account",
+                        "description": "A live activation test connector.",
+                        "mcpServer": "live"
+                    }]
+                },
+                "permissions": [{"type": "network", "hosts": ["example.com"]}],
+                "credentialSlots": [{
+                    "name": "token",
+                    "kind": "secretText",
+                    "requiredFor": ["connector:account", "mcp:live"]
                 }]
-            },
-            "permissions": [{"type": "network", "hosts": ["example.com"]}],
-            "credentialSlots": [{
-                "name": "token",
-                "kind": "secretText",
-                "requiredFor": ["connector:account", "mcp:live"]
-            }]
+            }}
         }"#,
     )
     .unwrap();

@@ -27,3 +27,8 @@ pub use manifest::EditorExtensionApi;
 pub use manifest::EditorExtensionRuntime;
 pub use manifest::ExtensionUiTarget;
 pub use manifest::validate_release_metadata;
+
+pub use manifest::AGENT_MCP_PATH;
+pub use manifest::AgentMcpServer;
+pub use manifest::MAX_MCP_DEFINITION_BYTES;
+pub use manifest::agent_mcp_servers;

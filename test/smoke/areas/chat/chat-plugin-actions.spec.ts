@@ -1,15 +1,15 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { Workbench } from '../../../automation/workbench.js';
 
 for (const surface of ['IDE', 'Agent Window']) {
 	test(`Chat Plugins opens the installed catalog with keyboard navigation in ${surface}`, { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ application, target, testWorkspace, workbench }, testInfo) => {
 		const root = join(testWorkspace.directory, 'chat-plugin-fixture');
-		await mkdir(join(root, '.ash-plugin'), { recursive: true });
-		await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-			schemaVersion: 1, id: 'acme/chat-plugin', version: '1.0.0', displayName: 'Chat plugin fixture',
+		await mkdir(root, { recursive: true });
+		await writeFile(join(root, 'plugin.json'), pluginFixture({
+			id: 'acme/chat-plugin', version: '1.0.0', displayName: 'Chat plugin fixture',
 			compatibility: { ash: '>=0.1.0' }, permissions: [],
 			contributions: {
 				editorExtensions: [{
@@ -117,11 +117,11 @@ for (const surface of ['IDE', 'Agent Window']) {
 		await folder.fill('skill-source'); await folder.press('Enter');
 		const output = join(testWorkspace.directory, 'created-skill');
 		await expect.poll(async () => {
-			try { return JSON.parse(await readFile(join(output, '.ash-plugin', 'plugin.json'), 'utf8')).id; } catch { return undefined; }
+			try { return JSON.parse(await readFile(join(output, 'plugin.json'), 'utf8')).extensions['io.github.chogng.ash'].id; } catch { return undefined; }
 		}).toBe('acme/created-skill');
 		await expect(page.getByRole('tab', { name: 'plugin.json', exact: true })).toBeVisible();
-		expect(await readFile(join(output, 'skills', 'created-skill', 'SKILL.md'), 'utf8')).toBe(instructions);
-		expect(new Uint8Array(await readFile(join(output, 'skills', 'created-skill', 'scripts', 'check.txt')))).toEqual(asset);
+		expect(await readFile(join(output, 'skills', 'review-fixture', 'SKILL.md'), 'utf8')).toBe(instructions);
+		expect(new Uint8Array(await readFile(join(output, 'skills', 'review-fixture', 'scripts', 'check.txt')))).toEqual(asset);
 		expect((await readdir(testWorkspace.directory)).some(name => name.startsWith('.ash-plugin-'))).toBe(false);
 		await window.quickaccess.runCommand('workbench.action.chat.managePlugins');
 		const catalog = surface === 'Agent Window' ? page.locator('.ash-customize') : page.locator('[data-view-id="ash.extensions.plugins"]');

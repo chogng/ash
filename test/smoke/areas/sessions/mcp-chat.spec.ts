@@ -2,18 +2,18 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, ElectronApplication, Page } from '@playwright/test';
 import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
-import { expect, test } from '../../../automation/test.js';
+import { pluginFixture, expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 
 test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en' } });
 
 async function createReader(directory: string) {
 	const root = join(directory, 'notes');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await writeFile(join(root, 'reader.cjs'), await readFile(join(import.meta.dirname, 'archiveReader.cjs')), { mode: 0o755 });
 	await writeFile(join(root, 'reader.json'), JSON.stringify({ transport: { type: 'stdio', executable: 'reader.cjs' } }));
-	await writeFile(join(root, '.ash-plugin/plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'local/notes', displayName: 'Notes reader', version: '1.0.0',
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'local/notes', displayName: 'Notes reader', version: '1.0.0',
 		description: 'Read a saved notebook.', uiTargets: ['agents'], metadata: { 'ash/icon': 'book' },
 		compatibility: { ash: '>=0.1.0' }, permissions: [{ type: 'process', executable: 'reader.cjs' }],
 		contributions: { mcpServers: [{ id: 'chat-archive', definition: 'reader.json' }] },

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
-import { expect, test } from '../../../automation/test.js';
+import { pluginFixture, expect, test } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 
 const chinese = test.extend({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
@@ -48,10 +48,10 @@ chinese('Create an MCP template with localized prompts and a scoped host permiss
 	await workbench.page.getByRole('button', { name: '创建并打开', exact: true }).click();
 	await opened;
 	const root = join(testWorkspace.directory, 'example-server/extension');
-	const manifest = JSON.parse(await readFile(join(root, '.ash-plugin/plugin.json'), 'utf8'));
-	expect(manifest.permissions).toEqual([{ type: 'network', hosts: ['mcp.example.invalid'] }]);
-	expect(manifest.contributions.mcpServers).toEqual([{ id: 'tools', definition: 'mcp/tools.json' }]);
-	expect(JSON.parse(await readFile(join(root, 'mcp/tools.json'), 'utf8'))).toEqual({ transport: { type: 'streamableHttp', url: 'https://mcp.example.invalid/tools' } });
+	expect(JSON.parse(await readFile(join(root, 'mcp.json'), 'utf8'))).toEqual({
+		$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+		mcpServers: { tools: { type: 'streamable-http', url: 'https://mcp.example.invalid/tools' } },
+	});
 });
 
 for (const [template, target, compiled] of [
@@ -71,9 +71,10 @@ for (const [template, target, compiled] of [
 		await workbench.page.getByPlaceholder('my-extension').fill(name);
 		await workbench.page.getByRole('button', { name: 'Create and Open' }).click();
 		const page = await opened;
-		const manifestFile = join(project, 'extension/.ash-plugin/plugin.json');
+		const manifestFile = join(project, 'extension/plugin.json');
 		const originalManifest = await readFile(manifestFile, 'utf8');
-		const manifest = JSON.parse(originalManifest);
+		const plugin = JSON.parse(originalManifest);
+		const manifest = plugin.extensions['io.github.chogng.ash'];
 		expect(manifest.id).toBe('local/' + name);
 		expect(manifest.uiTargets).toEqual(target === 'both' ? ['agents', 'ide'] : [target]);
 		const skill = join(project, 'extension/skills', name, 'SKILL.md');
@@ -102,7 +103,7 @@ for (const [template, target, compiled] of [
 				pkg.main = './dist/main.js';
 				manifest.contributions.editorExtensions[0].entrypoint = 'dist/main.js';
 				await writeFile(packageFile, JSON.stringify(pkg));
-				await writeFile(manifestFile, JSON.stringify(manifest));
+				await writeFile(manifestFile, JSON.stringify(plugin));
 			}
 			await setSourceBreakpoint(ide, join(project, 'extension', debugFile), 'console.log(message)');
 		}
@@ -166,7 +167,7 @@ for (const [template, target, compiled] of [
 					await expect.poll(async () => (await output.innerText()).split(loaded).length).toBe(3);
 					// The package authority must reject the new files before retiring the running snapshot.
 					manifest.contributions.editorExtensions[0].entrypoint = 'missing.js';
-					await writeFile(manifestFile, JSON.stringify(manifest));
+					await writeFile(manifestFile, JSON.stringify(plugin));
 					await expect(output).toContainText('Extension development failed.');
 				}
 				const pane = page.locator('[data-view-container-id="ash.debug"]');
@@ -243,7 +244,7 @@ for (const hybrid of [false, true]) {
 		if (await trust.isVisible()) await trust.getByRole('button', { name: 'Trust Folder', exact: true }).click();
 		await ready;
 		const pkg = join(root, 'extension');
-		const manifest = JSON.parse(await readFile(join(pkg, '.ash-plugin/plugin.json'), 'utf8'));
+		const manifest = JSON.parse(await readFile(join(pkg, 'plugin.json'), 'utf8')).extensions['io.github.chogng.ash'];
 		expect(manifest.uiTargets).toEqual(hybrid ? ['agents', 'ide'] : ['agents']);
 		expect(!!manifest.contributions.editorExtensions).toBe(hybrid);
 		const server = JSON.parse(await readFile(join(pkg, 'mcp/tools.json'), 'utf8'));
@@ -444,12 +445,12 @@ test('IDE chat uses the extension development skill and reviewed project tools',
 	const directory = testWorkspace.directory;
 	const project = join(directory, 'from-chat');
 	const pkg = join(directory, 'extension');
-	await mkdir(join(pkg, '.ash-plugin'), { recursive: true });
+	await mkdir(pkg, { recursive: true });
 	await mkdir(join(pkg, 'skills/demo'), { recursive: true });
 	await writeFile(join(pkg, 'skills/demo/SKILL.md'), '---\nname: demo\ndescription: Sample extension skill.\n---\nList files.\n');
-	await writeFile(join(pkg, '.ash-plugin/plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'local/demo', version: '0.1.0', displayName: 'Demo', compatibility: { ash: '*' },
-		uiTargets: ['agents'], contributions: { skills: [{ id: 'demo', path: 'skills/demo' }] },
+	await writeFile(join(pkg, 'plugin.json'), pluginFixture({
+		id: 'local/demo', version: '0.1.0', displayName: 'Demo', compatibility: { ash: '*' },
+		uiTargets: ['agents'],
 	}));
 	await observeDevelopmentChild(application);
 	const profile = await connectProfile(application, undefined, directory, workbench.page);

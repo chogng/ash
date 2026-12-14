@@ -32,8 +32,7 @@ export async function buildDeclarativePackage(source: string, output: string, la
 			throw new Error('Ash submissions require author Ash and localized descriptions and overviews');
 		}
 		listing = {
-			developer: manifest.author,
-			description: { en: description, 'zh-CN': zh.description },
+			translations: { 'zh-CN': zh.description },
 			overview: { en: messages.overview, 'zh-CN': zh.overview },
 		};
 	}
@@ -57,14 +56,20 @@ export async function buildDeclarativePackage(source: string, output: string, la
 		await cp(resolve(source, 'README.md'), resolve(staging, 'package/README.md'));
 		const license = manifest.license === 'MIT' ? resolve(assets, 'LICENSE') : resolve(import.meta.dirname, '../../LICENSE');
 		await writeFile(resolve(staging, 'package/LICENSE'), (await readFile(license, 'utf8')).replaceAll('\r\n', '\n'));
-		const catalog = {
-			schemaVersion: 2, packageType: kind, source: 'official', id: `${manifest.publisher}/${manifest.name}`, version: manifest.version,
+		const listingFields = {
+			packageType: kind, source: 'official', publisher: manifest.publisher,
 			displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName,
-			...(listing ?? { description }),
+			...listing,
 			uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities: [{ kind: 'asset', id: `${kind}-resources`, path: kind }],
 			...(languages.length ? { languages: languages.map((language: { id: string; aliases?: string[]; extensions?: string[]; }) => ({ id: language.id, displayName: languageDisplayNames?.get(language.id) ?? language.aliases?.[0] ?? language.id, aliases: language.aliases ?? [], fileExtensions: language.extensions ?? [] })) } : {}),
 		};
-		await writeFile(resolve(staging, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+		const plugin = {
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+			name: manifest.name, version: manifest.version, description,
+			author: listing ? { name: manifest.author } : undefined,
+			extensions: { 'io.github.chogng.extensions': listingFields },
+		};
+		await writeFile(resolve(staging, 'package/plugin.json'), JSON.stringify(plugin, null, 2) + '\n');
 		await publishDeclarativePackageDirectory(staging, output);
 	} catch (error) { await rm(staging, { recursive: true, force: true }); throw error; }
 }

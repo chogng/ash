@@ -2490,3 +2490,24 @@ fn failed_deferred_removal_preserves_the_last_lease_for_retry() {
             .is_empty()
     );
 }
+
+#[test]
+fn signed_agent_servers_are_selected_by_capability_id() {
+    use crate::McpDefinition;
+    let plugin=br#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"example"}"#;
+    let config =
+        br#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
+        "local":{"type":"stdio","command":"./server/start","args":["--reader"]},
+        "remote":{"type":"streamable-http","url":"https://example.org/mcp"},
+        "invalid":{"type":"stdio","command":"./../start"}
+    }}"#;
+    let parse = |id| McpDefinition::from_agent_plugin(config, plugin, id);
+    assert!(
+        matches!(parse("local"), Ok(McpDefinition::Stdio{command,args,runtime:None,..}) if command=="server/start" && args==["--reader"])
+    );
+    assert!(
+        matches!(parse("remote"), Ok(McpDefinition::Http{url,..}) if url=="https://example.org/mcp")
+    );
+    assert!(parse("missing").is_err());
+    assert!(parse("invalid").is_err());
+}

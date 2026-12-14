@@ -256,7 +256,6 @@ fn shared_profile_disconnect_revokes_loaded_connector_in_both_directories() {
 }
 
 fn fixture_package(root: &Path) -> LocalPluginPackage {
-    fs::create_dir(root.join(".ash-plugin")).unwrap();
     #[cfg(windows)]
     let (launcher, script) = ("launch.cmd", "@echo off\r\n%*\r\n");
     #[cfg(unix)]
@@ -267,20 +266,24 @@ fn fixture_package(root: &Path) -> LocalPluginPackage {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(root.join(launcher), fs::Permissions::from_mode(0o700)).unwrap();
     }
-    fs::write(root.join(".ash-plugin/plugin.json"), json!({
-        "schemaVersion": 1, "id": "acme/revocation", "version": "1.0.0",
-        "displayName": "Revocation fixture", "compatibility": {"ash": ">=0.1.0"},
-        "contributions": {
-            "mcpServers": [{"id": "fixture", "definition": "mcp.json"}],
-            "connectors": [{
-                "id": "account", "displayName": "Fixture account",
-                "description": "Connector revocation test.", "mcpServer": "fixture"
+    fs::write(root.join("plugin.json"), json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "revocation", "version": "1.0.0",
+        "extensions": {"io.github.chogng.ash": {
+            "id": "acme/revocation",
+            "displayName": "Revocation fixture", "compatibility": {"ash": ">=0.1.0"},
+            "contributions": {
+                "mcpServers": [{"id": "fixture", "definition": "mcp.json"}],
+                "connectors": [{
+                    "id": "account", "displayName": "Fixture account",
+                    "description": "Connector revocation test.", "mcpServer": "fixture"
+                }]
+            },
+            "permissions": [{"type": "process", "executable": launcher}],
+            "credentialSlots": [{
+                "name": "token", "kind": "secretText", "requiredFor": ["connector:account", "mcp:fixture"]
             }]
-        },
-        "permissions": [{"type": "process", "executable": launcher}],
-        "credentialSlots": [{
-            "name": "token", "kind": "secretText", "requiredFor": ["connector:account", "mcp:fixture"]
-        }]
+        }}
     }).to_string()).unwrap();
     let (_, module) = module_path!().split_once("::").unwrap();
     fs::write(root.join("mcp.json"), json!({

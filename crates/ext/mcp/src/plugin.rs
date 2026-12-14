@@ -28,7 +28,6 @@ use crate::RuntimeInvocationFence;
 use crate::RuntimeInvocationLease;
 use crate::StandaloneMcpServer;
 
-const MAX_PLUGIN_MCP_DEFINITION_BYTES: u64 = 64 * 1024;
 const MAX_PLUGIN_MCP_ARGUMENTS: usize = 128;
 const MAX_PLUGIN_MCP_ARGUMENT_BYTES: usize = 16 * 1024;
 
@@ -86,6 +85,7 @@ impl PluginConnectorMcpRuntimeProvider {
                     tool_set: ash_connectors::PackageSource::Plugin
                         .tool_set(&manifest.id.to_string()),
                 });
+            let mut portable = None;
             for contribution in &manifest.contributions.mcp_servers {
                 let server_id =
                     McpServerId::new(ash_utils_plugins::mcp_connector::plugin_mcp_server_id(
@@ -93,7 +93,38 @@ impl PluginConnectorMcpRuntimeProvider {
                         contribution.id.as_str(),
                     ))
                     .map_err(|error| runtime_error(error.to_string()))?;
-                let definition = parse_definition(package, &contribution.definition)?;
+                let definition = if contribution.definition.as_str() == ash_plugin::AGENT_MCP_PATH {
+                    if portable.is_none() {
+                        let contents = package
+                            .read_utf8_file(
+                                &contribution.definition,
+                                ash_plugin::MAX_MCP_DEFINITION_BYTES,
+                            )
+                            .map_err(|error| runtime_error(error.to_string()))?;
+                        portable = Some(ash_plugin::agent_mcp_servers(contents.as_bytes()));
+                    }
+                    let server = portable
+                        .as_mut()
+                        .and_then(|servers| servers.remove(&contribution.id))
+                        .ok_or_else(|| runtime_error("Missing Agent Plugins MCP server"))?;
+                    let transport = match server {
+                        ash_plugin::AgentMcpServer::Http(url) => {
+                            PluginMcpTransport::StreamableHttp {
+                                url: url.to_string(),
+                            }
+                        }
+                        ash_plugin::AgentMcpServer::Stdio { executable, args } => {
+                            PluginMcpTransport::Stdio {
+                                executable,
+                                args,
+                                credential_env: None,
+                            }
+                        }
+                    };
+                    PluginMcpDefinition { transport }
+                } else {
+                    parse_definition(package, &contribution.definition)?
+                };
                 validate_definition_permissions(package, &definition)?;
                 let connectors = manifest
                     .contributions
@@ -286,7 +317,7 @@ fn parse_definition(
     path: &PluginPath,
 ) -> Result<PluginMcpDefinition, ConnectorMcpRuntimeError> {
     let contents = package
-        .read_utf8_file(path, MAX_PLUGIN_MCP_DEFINITION_BYTES)
+        .read_utf8_file(path, ash_plugin::MAX_MCP_DEFINITION_BYTES)
         .map_err(|error| runtime_error(error.to_string()))?;
     serde_json::from_str(&contents).map_err(|error| {
         runtime_error(format!(
@@ -452,7 +483,9 @@ fn materialize_transport(
             let executable = package
                 .resolve_file(executable)
                 .map_err(|error| runtime_error(error.to_string()))?;
-            let command = StdioServerCommand::new(executable).with_args(args);
+            let command = StdioServerCommand::new(executable)
+                .with_args(args)
+                .with_current_dir(package.package_root());
             let command = match (credential_env, credential) {
                 (Some(environment), Some(credential)) => command.with_env(environment, credential),
                 (None, None) => command,

@@ -1,6 +1,6 @@
 # Plugin utilities
 
-`ash-utils-plugins` owns shared plugin IDs and their serialization validation, `.ash-plugin`
+`ash-utils-plugins` owns shared plugin IDs and their serialization validation, `plugin.json`
 marker discovery and manifest location, exact `PluginSkillRoot` descriptors and stable Skill
 source naming, Plugin MCP routing names, and plaintext `$` / `@` mention sigils.
 

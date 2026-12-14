@@ -1,5 +1,5 @@
 import { directoryPermissionPrompt } from '../../../automation/dialogs.js';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import type { MethodResult } from '../../../../.build/protocol/typescript/index.js';
 import { appServerRequest } from '../../../../src/ash/platform/agentHost/browser/appServerRequest.js';
@@ -124,9 +124,9 @@ test.describe('standard resolver startup', () => {
 		let remotePage: import('@playwright/test').Page | undefined;
 		try {
 			const remoteRoot = join(testWorkspace.directory, 'remote-environment');
-			await mkdir(join(remoteRoot, '.ash-plugin'), { recursive: true });
-			await writeFile(join(remoteRoot, '.ash-plugin', 'plugin.json'), JSON.stringify({
-				schemaVersion: 1, id: 'acme/remote-environment', version: '1.0.0', displayName: 'Remote environment', compatibility: { ash: '>=0.1.0' },
+			await mkdir(remoteRoot, { recursive: true });
+			await writeFile(join(remoteRoot, 'plugin.json'), pluginFixture({
+				id: 'acme/remote-environment', version: '1.0.0', displayName: 'Remote environment', compatibility: { ash: '>=0.1.0' },
 				contributions: { editorExtensions: [{ id: 'environment', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'startup' }], capabilities: ['command'] }] }, permissions: [],
 			}));
 			await writeFile(join(remoteRoot, 'extension.js'), `
@@ -146,9 +146,9 @@ exports.activate = function(context) {
 				await appServerRequest(remoteProfile.client, 'plugin/grant', { commandId: 'remote-environment-authorize', expectedRevision: enabled.revision, id: installed.id, version: installed.version, digest: installed.digest });
 			} finally { await remoteProfile.close(); }
 			const root = join(testWorkspace.directory, 'standard-resolver');
-			await mkdir(join(root, '.ash-plugin'), { recursive: true });
-			await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-				schemaVersion: 1, id: 'acme/standard-resolver', version: '1.0.0', displayName: 'Standard resolver', compatibility: { ash: '>=0.1.0' },
+			await mkdir(root, { recursive: true });
+			await writeFile(join(root, 'plugin.json'), pluginFixture({
+				id: 'acme/standard-resolver', version: '1.0.0', displayName: 'Standard resolver', compatibility: { ash: '>=0.1.0' },
 				contributions: { editorExtensions: [{ id: 'remote', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'startup' }], capabilities: ['command', 'remoteAuthorityResolver'] }] },
 				permissions: [],
 			}));

@@ -1,11 +1,10 @@
-use crate::{PluginError, PluginErrorKind, PluginPackageId, PluginPath, PluginVersion};
+use crate::{PluginPackageId, PluginPath, PluginVersion};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
-use super::MAX_MANIFEST_BYTES;
 use super::editor_extension::EditorExtensionContribution;
 
 const MAX_LOCAL_ID_BYTES: usize = 64;
@@ -18,7 +17,7 @@ pub enum ExtensionUiTarget {
     Agents,
 }
 
-/// Strictly parsed v1 Plugin manifest.
+/// Normalized activation contract. Package files are read by `from_agent_plugin`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PluginManifest {
@@ -71,24 +70,6 @@ impl<'de> Deserialize<'de> for PluginManifest {
         };
         manifest.validate().map_err(serde::de::Error::custom)?;
         Ok(manifest)
-    }
-}
-
-impl PluginManifest {
-    /// Strict-parses and semantically validates one v1 manifest.
-    pub fn from_json(bytes: &[u8]) -> Result<Self, PluginError> {
-        if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-            return Err(PluginError::new(
-                PluginErrorKind::ManifestInvalid,
-                "plugin manifest exceeds the 1 MiB size limit",
-            ));
-        }
-        serde_json::from_slice(bytes).map_err(|error| {
-            PluginError::new(
-                PluginErrorKind::ManifestInvalid,
-                format!("plugin manifest is not valid strict JSON: {error}"),
-            )
-        })
     }
 }
 

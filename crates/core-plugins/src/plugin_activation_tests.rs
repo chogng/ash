@@ -7,20 +7,21 @@ use crate::PluginActivationSnapshot;
 use crate::PluginPackageStore;
 
 fn package(root: &std::path::Path, version: &str) -> LocalPluginPackage {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("mcp")).unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         format!(
             r#"{{
-                "schemaVersion": 1,
-                "id": "acme/review",
-                "version": "{version}",
-                "displayName": "Review",
-                "compatibility": {{"ash": ">=0.1.0"}},
-                "contributions": {{
-                    "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}]
-                }}
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "review", "version": "{version}",
+                "extensions": {{"io.github.chogng.ash": {{
+                    "id": "acme/review",
+                    "displayName": "Review",
+                    "compatibility": {{"ash": ">=0.1.0"}},
+                    "contributions": {{
+                        "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}]
+                    }}
+                }}}}
             }}"#
         ),
     )
@@ -52,18 +53,11 @@ fn activation_resolves_immutable_objects_and_rejects_two_active_versions() {
 }
 
 #[test]
-fn skill_roots_resolve_declared_contributions_inside_the_installed_object() {
+fn skill_roots_resolve_discovered_contributions_inside_the_installed_object() {
     let source = tempdir().unwrap();
     let store_root = tempdir().unwrap();
     let local = package(source.path(), "1.0.0");
-    let manifest_path = source.path().join(".ash-plugin/plugin.json");
-    let mut manifest: serde_json::Value =
-        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-    manifest["contributions"]["skills"] = serde_json::json!([
-        {"id": "review", "path": "skills/review"}
-    ]);
-    fs::write(&manifest_path, serde_json::to_vec(&manifest).unwrap()).unwrap();
-    for name in ["review", "undeclared"] {
+    for name in ["review", "nested/ignored"] {
         fs::create_dir_all(source.path().join("skills").join(name)).unwrap();
         fs::write(
             source.path().join("skills").join(name).join("SKILL.md"),

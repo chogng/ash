@@ -76,7 +76,7 @@
     "chat.plugin.create.id": "插件标识符",
     "chat.plugin.create.source": "要包含的 Skill 文件夹",
     "chat.plugin.create.sourceHint": "相对于 {0}；将复制整个文件夹",
-    "chat.plugin.create.noSkill": "请选择包含常规 SKILL.md 文件的文件夹。",
+    "chat.plugin.create.noSkill": "请选择含有效 SKILL.md 的文件夹，文件头须包含名称和描述。",
     "chat.plugin.create.cleanup": "插件创建失败，且无法移除临时文件夹：{0}",
     "chat.plugins.createHelp": "“聊天：从 Skill 创建插件”会询问插件标识符和相对于工作区的 Skill 文件夹。它会将整个文件夹复制到所选工作区中的新插件内，并打开清单。不会替换已有文件。创建不会安装或启用插件。在创建前按 Escape 可取消。",
     "chat.plugins.manage": "插件",

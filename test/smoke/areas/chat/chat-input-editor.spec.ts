@@ -1,14 +1,14 @@
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 test('Chat context extensions activate on first selection and preserve captured content after disablement', { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
 	test.setTimeout(180_000);
 	const root = join(testWorkspace.directory, 'context-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin/plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/context-smoke', version: '1.0.0', displayName: 'Context provider smoke',
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/context-smoke', version: '1.0.0', displayName: 'Context provider smoke',
 		compatibility: { ash: '>=0.1.0' }, permissions: [],
 		contributions: {
 			editorExtensions: [{

@@ -35,9 +35,11 @@ import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/
 import './customizeDetailWidget.css';
 import { CustomizeDiscoveryCache } from './customizeDiscoveryCache.js';
 import { installedItems } from './customizeMarketplace.js';
+import { createImportAction } from './customizeImport.js';
 import { CustomizeItemsModel } from './customizeItemsModel.js';
 import {
 	customizeSectionRegistry,
+	type CustomizeAddAction,
 	type CustomizeSection,
 	type CustomizeSectionContribution,
 } from './customizeSectionRegistry.js';
@@ -161,10 +163,7 @@ export class CustomizeWidget extends Disposable {
 			onFilter: () => { void this.load(); },
 			onViewChange: () => this.renderRows(),
 			focusResults: () => this.list.focus(),
-			getAddActions: () => this.section
-				? this.getSection(this.section).getAddActions()
-				: (this.collection === 'discover' ? this.catalogs : this.sections)
-					.flatMap(section => this.getSection(section).getAddActions().filter(action => action.id !== 'discover')),
+			getAddActions: () => this.getAddActions(),
 			run: (action: () => Promise<void>) => this.run(action),
 		}));
 		this.panel = h(document, 'div', {
@@ -397,6 +396,23 @@ export class CustomizeWidget extends Disposable {
 		this.retry.element.hidden = background;
 	}
 
+	private getAddActions(): CustomizeAddAction[] {
+		const sections = (this.section ? [this.section] : this.collection === 'discover' ? this.catalogs : this.sections)
+			.map(section => this.getSection(section));
+		const actions = sections.flatMap(section => section.getAddActions?.() ?? [])
+			.filter(action => this.section || action.id !== 'discover');
+		const importers = sections.flatMap(section => section.importer ?? []);
+		if (importers.length) {
+			actions.unshift(createImportAction(importers, this.menus, mount => {
+				if (!this.shown || this.isDisposed) { return; }
+				const signal = this.beginDetails();
+				this.returnFocus = () => { this.toolbar.focusAdd(); return true; };
+				this.detailResources.add(mount(this.detailHost, signal));
+			}));
+		}
+		return actions;
+	}
+
 	private getSection(section: CustomizeSectionContribution): CustomizeSection {
 		const existing = this.sectionInstances.get(section.id);
 		if (existing) {
@@ -421,14 +437,8 @@ export class CustomizeWidget extends Disposable {
 			},
 			showInstalled: () => {
 				if (isVisible()) {
-					this.openCatalog(section.id, 'yours', '', false);
+					this.openCatalog(section.id, 'yours', '', !this.details.hidden);
 				}
-			},
-			openAddPage: mount => {
-				if (!isVisible()) { return; }
-				const signal = this.beginDetails();
-				this.returnFocus = () => { this.toolbar.focusAdd(); return true; };
-				this.detailResources.add(mount(this.detailHost, signal));
 			},
 			openInput: input => this.openInput(input),
 		});
@@ -626,7 +636,7 @@ export class CustomizeWidget extends Disposable {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. In Skills, Add offers Upload skill (a SKILL.md file or skill folder), Create a skill, and Create with Ash. Upload and Create save a personal skill; Create opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. In Plugins, choose Add and then Upload plugin to drop or select an offline package. Installation starts immediately. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. Choose Add, then Import plugin or skill. Drop or select a .zip or .plugin archive to install it immediately, or select SKILL.md to save a personal skill. Drop a folder to detect a plugin or skill, or press Enter on the drop area to choose a file or folder. Installing a plugin from Git requires an open workspace folder. In Skills, Create a skill opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

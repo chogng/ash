@@ -38,8 +38,11 @@ before(async function () {
 		await stagePdfReadingRuntime(source, join(submission, 'package'));
 	} else {
 		await buildPdfReadingPackage(source, submission);
-		const manifest = JSON.parse(await readFile(join(submission, 'catalog.json'), 'utf8'));
-		assert.equal(manifest.capabilities.find((item: { kind: string; }) => item.kind === 'mcp').id, 'pdf');
+		const manifest = JSON.parse(await readFile(join(submission, 'package/plugin.json'), 'utf8'));
+		assert.equal(manifest.name, 'pdf-reading');
+		const config = JSON.parse(await readFile(join(submission, 'package/mcp.json'), 'utf8'));
+		assert.deepEqual(config.mcpServers.pdf, { type: 'stdio', command: './server/launch' });
+		assert.ok((await readFile(join(submission, 'package/skills/pdf-reading/SKILL.md'), 'utf8')).includes('name: pdf-reading'));
 	}
 	client = new Client({ name: 'ash-pdf-test', version: '1' });
 	await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(root, 'submission/package/server/launch')], stderr: 'inherit', env: { TMPDIR: root, TMP: root, TEMP: root } }));

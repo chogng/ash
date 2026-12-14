@@ -16,7 +16,7 @@ retain the demo connection when disabled. The example server ignores the token.
 5. In **Customize** → **Connections**, turn off **Demo account**. The project and
    previous chat disappear. Starting another Connected Echo chat requires confirmation.
 
-The [manifest](.ash-plugin/plugin.json) binds one connector to the `chat-session`
+The [manifest](plugin.json) binds one connector to the `chat-session`
 server. Ash invokes its [private MCP tool](mcp/server.cjs) directly through the
 [native chat interface](../../../sdk/typescript/README.md#connector-backed-sessions).
 The example stores no transcript on disk.

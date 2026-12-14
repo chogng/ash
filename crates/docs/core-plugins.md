@@ -172,12 +172,13 @@ ExtensionPackageManager；领域页面不另建安装记录、更新策略或下
 | `localization`                                   | `platform/languagePacks` → `workbench/services/localization` | 读取静态 locale catalog，按 locale 和 catalog contract 应用；选择与 lookup 保持在 client/window                                    | 文案提取、产品 bundle 设计与 UI 重建        |
 | `executable` + 可选 `ash/editor-extensions.json` | Editor Extension source/admission → Host                     | Ash consumer sidecar 绑定 exact executable；admission generation/lease 与 ExtensionPackageManager lease 同时成立                   | enable/grant、目录执行 capability、进程隔离 |
 
-Editor family 使用 `schemaVersion: 2`、`packageType: "editor"`，恰好一个 `asset` 指向 `editor/`，
+Editor family 在市场扩展中使用 `packageType: "editor"`，恰好一个 `asset` 指向 `editor/`，
 可附带显式 `runtime` 的 executable。`editor/package.json` 是该 family 的公开标准扩展资产格式，
 远端 registry 原样归档和签名其中的扩展字段与自有运行声明，不解析 Ash 的运行时协议。
 Ash 的可选 `editor/ash/editor-extensions.json` sidecar 由本地 product adapter 解释；既有包根
-`ash/editor-extensions.json` 只保留已有包兼容。它们不是远端 catalog 的 consumer metadata，
-新 schema 2 catalog 的 `consumers` 与 `.marketplace/consumers/` 仍被禁止。
+`ash/editor-extensions.json` 只保留已有包兼容。
+
+新版市场包和本地包共用根目录的 Agent Plugins 1.0 清单 `plugin.json`。发布者从 `extensions["io.github.chogng.extensions"]`、`skills/<id>/SKILL.md` 和 `mcp.json` 生成签名目录。已发布旧版保留原始文件和下载地址。
 没有 sidecar 的 executable 可以继续被 Language 等其他 consumer 使用；
 有 sidecar 但没有产品 admission grant 时也不会执行。`ash-editor-extension-host` 只消费已经规范化并
 授权的 deployment，不解析 Extensions 或 Plugin manifest。
@@ -201,7 +202,7 @@ repository 链接用于展示与审计，但不会让 Renderer 绕过 Core Plugi
 
 ### 本地 MCP 的 Python 和 Node.js 环境
 
-每个 stdio MCP 可以在签名定义中单独声明 `runtime`。App Server 通过
+每个 stdio MCP 可以在市场扩展的 `mcpRuntimes` 中按服务 ID 声明运行时锁。App Server 通过
 `with_mcp_interpreters` 提供当前配置下已验证的解释器、版本和租约。
 安装或更新时，Core Plugins 检查解释器版本和锁定的直接、间接依赖。
 省略 `runtime.dependencySource` 或设为 `registry` 时，缺少的 wheel 和 npm 压缩包
@@ -231,7 +232,7 @@ Node.js 使用包的私有副本和独立的 `node_modules`，支持扁平的依
 | ------------------- | -------------------------------------------------------------------------- |
 | `PluginId`          | `name@source`，用于发现、查询、安装和更新；名称不要求发布者前缀            |
 | `ExtensionSourceId` | host 配置中的唯一来源名，绑定一个 provider                                 |
-| `PluginPackageId`   | 现有 `.ash-plugin` 包格式中的 `publisher/name`；仅该包格式和对应消费方使用 |
+| `PluginPackageId`   | 现有 `plugin.json` 包格式中的 `publisher/name`；仅该包格式和对应消费方使用 |
 | `PackageRef.id`     | 对外返回完整 `PluginId`；客户端原样传回，版本和摘要使用独立字段            |
 
 通用 ID 校验只约束非空、长度和安全字符。插件名允许 ASCII 字母、数字、`_`、`-` 与分隔非空名称段的
@@ -254,7 +255,7 @@ get/install/update 只访问 ID 指定的来源，并核对返回的名称和精
 
 旧安装状态没有来源名。首次打开时仅在配置了原来的单个来源时写入完整 ID，并重新生成安装和 capability
 引用；包内容继续复用。存在旧记录且同时配置多个来源时，打开失败并要求先用原来源完成一次迁移；不会猜测
-来源或改写文件。完成迁移后可以添加来源。现有独立 `.ash-plugin` 配置请求仍使用 `PluginPackageId`。
+来源或改写文件。完成迁移后可以添加来源。现有独立 `plugin.json` 配置请求仍使用 `PluginPackageId`。
 
 ## 配置与启动
 

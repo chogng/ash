@@ -2,20 +2,20 @@ use super::*;
 use std::fs;
 
 fn package(root: &Path, body: &str) {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("skills/review")).unwrap();
     fs::write(root.join("skills/review/SKILL.md"), body).unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         br#"{
-          "schemaVersion": 1,
-          "id": "acme/review",
-          "version": "1.2.0",
-          "displayName": "Acme Review",
-          "compatibility": {"ash": ">=0.1.0"},
-          "contributions": {"skills": [{"id": "review", "path": "skills/review"}]},
-          "permissions": []
-        }"#,
+          "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+          "name": "review", "version": "1.2.0",
+          "extensions": {"io.github.chogng.ash": {
+              "id": "acme/review",
+              "displayName": "Acme Review",
+              "compatibility": {"ash": ">=0.1.0"},
+              "permissions": []
+          }}
+      }"#,
     )
     .unwrap();
 }
@@ -203,7 +203,7 @@ fn source_identity_change_after_discovery_is_not_silently_installed() {
     let source = temporary.path().join("source");
     package(&source, "# Review");
     let local = LocalPluginPackage::load(&source).unwrap();
-    let manifest_path = source.join(".ash-plugin/plugin.json");
+    let manifest_path = source.join("plugin.json");
     let manifest = fs::read_to_string(&manifest_path)
         .unwrap()
         .replace("1.2.0", "2.0.0");

@@ -1,4 +1,5 @@
 {
+  "overview": "PDF 查看器可以在 Ash 中打开本地文档，支持翻页、搜索文字和添加批注。",
   "pdfViewer.displayName": "PDF 查看器",
   "pdfViewer.description": "在 Ash 中阅读 PDF 文件。",
   "pdfViewer.editor": "PDF 阅读器"

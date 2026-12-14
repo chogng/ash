@@ -61,7 +61,7 @@ class DevelopmentDebugContribution extends Disposable {
 				if (typeof extensionPath !== 'string' || !isPackagePath(extensionPath) || (target !== 'ide' && target !== 'agents' && target !== 'both')) {
 					throw new Error(localize('extensionDevelopment.target', 'Use a relative extensionPath and select ide, agents or both as the target.'));
 				}
-				const manifest = URI.joinPath(folder.uri, extensionPath, '.ash-plugin', 'plugin.json');
+				const manifest = URI.joinPath(folder.uri, extensionPath, 'plugin.json');
 				try {
 					await files.stat(manifest);
 				} catch {

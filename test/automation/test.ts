@@ -321,9 +321,18 @@ async function captureRestartDialogs(application: import('@playwright/test').Ele
 
 export { expect } from '@playwright/test';
 
+/** Write portable metadata once and keep the Ash-specific fields namespaced. */
+export function pluginFixture({ version, description, ...ash }: { id: string; version: string; description?: string;[key: string]: unknown; }): string {
+	return JSON.stringify({
+		$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: ash.id.split('/')[1], version, description,
+		extensions: { 'io.github.chogng.ash': ash },
+	});
+}
+
 /** Writes an Ash SDK package alongside its Plugin authority envelope. */
 export async function writeEditorExtensionFixture(root: string, source: string, debuggerDefaults?: readonly unknown[]): Promise<void> {
-	const plugin = JSON.parse(await readFile(join(root, '.ash-plugin', 'plugin.json'), 'utf8'));
+	const manifest = JSON.parse(await readFile(join(root, 'plugin.json'), 'utf8'));
+	const plugin = manifest.extensions['io.github.chogng.ash'];
 	const commands = [...source.matchAll(/commands\.register\('([^']+)'/g)].flatMap(match => {
 		if (match[1] === 'acme.debugCancellation.descriptor.') return ['undefined', 'null'].map(value => match[1] + value);
 		if (match[1] === 'acme.debugCancellation.') return ['before.undefined', 'before.null', 'after.undefined', 'after.null'].map(value => match[1] + value);
@@ -332,7 +341,7 @@ export async function writeEditorExtensionFixture(root: string, source: string, 
 	const types = (method: string): string[] => [...source.matchAll(new RegExp(method + '\\([\'"]([^\'"]+)[\'"]', 'g'))].map(match => match[1]).filter(value => value !== '*');
 	const contribution = plugin.contributions.editorExtensions[0];
 	await writeFile(join(root, 'package.json'), JSON.stringify({
-		publisher: plugin.id.split('/')[0], name: plugin.id.split('/')[1], version: plugin.version, main: 'extension.js', engines: { ash: '*' },
+		publisher: plugin.id.split('/')[0], name: plugin.id.split('/')[1], version: manifest.version, main: 'extension.js', engines: { ash: '*' },
 		activationEvents: contribution.activationEvents.map((event: { type: string; id?: string; taskType?: string; debugType?: string; }) => event.type === 'startup' ? '*' : event.type === 'onCommand' ? 'onCommand:' + event.id : event.type === 'onTaskType' ? 'onTaskType:' + event.taskType : event.type === 'onDebugType' ? 'onDebugResolve:' + event.debugType : 'onDebug'),
 		contributes: {
 			// Visible titles differ from stable IDs so commands participate in the Command Palette.

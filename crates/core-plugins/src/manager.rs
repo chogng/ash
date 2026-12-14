@@ -413,7 +413,12 @@ impl ExtensionPackageManager {
             command,
             runtime: Some(lock),
             ..
-        } = activation::parse_mcp(&self.store, &source.package, &source.relative_path)?
+        } = activation::parse_mcp(
+            &self.store,
+            &source.package,
+            &source.relative_path,
+            &source.id,
+        )?
         else {
             return Err(capability_not_found());
         };
@@ -494,6 +499,7 @@ impl ExtensionPackageManager {
         self.ensure_supported_package(&installation.package)?;
         if installation.state != InstallationState::Installed
             || installation.package != source.package
+            || capability.descriptor.id != source.id
             || capability.descriptor.kind != source.kind
             || capability.path != source.relative_path
             || self

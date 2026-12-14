@@ -21,13 +21,16 @@ fn product_git_activation_does_not_wait_for_workbench_restoration() {
 fn local_ash_package_waits_for_manifest_activation_and_revocation_retires_authority() {
     for valid_activation in [true, false] {
         let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join(".ash-plugin")).unwrap();
-        std::fs::write(root.path().join(".ash-plugin/plugin.json"), serde_json::json!({
-            "schemaVersion": 1, "id": "acme/standard", "version": "1.0.0", "displayName": "Standard",
-            "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
-            "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
-                "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
-                "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command", "taskProvider"]}]}
+        std::fs::write(root.path().join("plugin.json"), serde_json::json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "standard", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/standard", "displayName": "Standard",
+                "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+                "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
+                    "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
+                    "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command", "taskProvider"]}]}
+            }}
         }).to_string()).unwrap();
         std::fs::write(
             root.path().join("extension.cjs"),
@@ -155,12 +158,11 @@ fn local_ash_package_waits_for_manifest_activation_and_revocation_retires_author
 #[test]
 fn effective_javascript_package_launches_product_host_with_exact_identity_and_read_ceiling() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(root.path().join(".ash-plugin")).unwrap();
     std::fs::create_dir_all(root.path().join("example")).unwrap();
     std::fs::create_dir_all(root.path().join("dist")).unwrap();
     std::fs::write(
-        root.path().join(".ash-plugin/plugin.json"),
-        include_bytes!("../../../../../examples/extensions/inspect/.ash-plugin/plugin.json"),
+        root.path().join("plugin.json"),
+        include_bytes!("../../../../../examples/extensions/inspect/plugin.json"),
     )
     .unwrap();
     std::fs::write(
@@ -319,19 +321,19 @@ fn standard_task_and_debug_packages_wait_for_their_declared_activation_event() {
         ),
     ] {
         let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join(".ash-plugin")).unwrap();
         let mut manifest: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../../../examples/extensions/inspect/.ash-plugin/plugin.json"
+            "../../../../../examples/extensions/inspect/plugin.json"
         ))
         .unwrap();
-        let contribution = &mut manifest["contributions"]["editorExtensions"][0];
+        let contribution = &mut manifest["extensions"]["io.github.chogng.ash"]["contributions"]["editorExtensions"]
+            [0];
         // Keep coverage for installed providers while these capabilities await Ash SDK migration.
         contribution["api"] = "ash".into();
         contribution["entrypoint"] = "extension.js".into();
         contribution["activationEvents"] = serde_json::json!([event]);
         contribution["capabilities"] = serde_json::json!([capability]);
         std::fs::write(
-            root.path().join(".ash-plugin/plugin.json"),
+            root.path().join("plugin.json"),
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();

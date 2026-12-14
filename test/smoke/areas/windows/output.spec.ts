@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { writeFile, mkdir, readdir, readFile, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import type { ElectronApplication } from '@playwright/test';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
@@ -604,9 +604,9 @@ for (const locale of ['en', 'zh-CN']) {
 for (const windowMode of ['workbench', 'agents']) test(`Output wiring reaches real extension, logger and language producers (${windowMode})`, { tag: ['@electron-app-server', '@darwin'] }, async ({ application, target, workbench, testWorkspace, reloadWorkbench }, testInfo) => {
 	test.setTimeout(120_000);
 	const root = join(testWorkspace.directory, 'output-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/output-smoke', version: '1.0.0', displayName: 'Output wiring smoke', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/output-smoke', version: '1.0.0', displayName: 'Output wiring smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'output', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.output.start' }], capabilities: ['command'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));

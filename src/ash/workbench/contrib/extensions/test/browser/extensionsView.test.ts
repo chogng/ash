@@ -1249,7 +1249,7 @@ suite('extensions browser component', () => {
 			await page.goto(`/extensions.html?locale=${locale}`);
 			await page.evaluate(() => window.ashExtensionsIntegration.startCommand('ash.extensions.installLocal'));
 			const installation = page.getByRole('dialog', { name: installTitle, exact: true });
-			await expect(installation).toContainText('.ash-plugin/plugin.json');
+			await expect(installation).toContainText('plugin.json');
 			await installation.getByRole('textbox').fill('examples/extensions/inspect');
 			await installation.getByRole('textbox').press('Enter');
 			const installedMessage = page.getByRole('dialog').filter({ hasText: 'acme/sdk 1.0.0' });

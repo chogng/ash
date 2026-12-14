@@ -6,6 +6,18 @@ import { parse, type YamlNode, type YamlParseError } from '../../../../../base/c
 import { Range } from '../../../../../editor/common/core/range.js';
 import { getPromptFileType, PromptsType } from './promptTypes.js';
 
+/** The package directory must match the name declared by the skill. */
+export function skillManifestName(resource: URI, content: string): string | undefined {
+	const parsed = new PromptFileParser().parse(resource, content);
+	const name = parsed.header?.getAttribute('name')?.value;
+	const description = parsed.header?.getAttribute('description')?.value;
+	if (!parsed.header || parsed.header.errors.length || name?.type !== 'scalar' || name.value.length > 64
+		|| !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.value) || description?.type !== 'scalar' || !description.value.trim()) {
+		return undefined;
+	}
+	return name.value;
+}
+
 /** Keeps the exact document and separates its Markdown body for readonly snapshot consumers. */
 export class ParsedPromptFile {
 	constructor(

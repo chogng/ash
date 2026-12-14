@@ -19,7 +19,7 @@ function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }
 	const files = {
 		createDirectory: async () => undefined,
 		readDirectory: async (resource: URI) => {
-			const names = resource.path.endsWith('/.ash-plugin') ? ['plugin.json'] : ['.git', '.ash-plugin', 'README.md'];
+			const names = ['.git', 'plugin.json', 'README.md'];
 			return names.map(name => ({ name, resource: URI.joinPath(resource, name), kind: name.startsWith('.') ? FileKind.Directory : FileKind.File }));
 		},
 		copy: async (source: URI) => { copies.push(source.path); },
@@ -41,7 +41,7 @@ function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }
 		list: async () => ({ revision: 7, packages: [], activationGeneration: 1 }),
 		installLocal: async params => {
 			installation = params;
-			assert.ok(copies.some(path => path.endsWith('/.ash-plugin/plugin.json')));
+			assert.ok(copies.some(path => path.endsWith('/plugin.json')));
 			assert.ok(copies.every(path => !path.includes('/.git/')));
 			return { id: 'example/plugin', version: '1.0.0', digest: 'digest', command: { revision: 8, activationGeneration: 1, disposition: 'updated' } };
 		},

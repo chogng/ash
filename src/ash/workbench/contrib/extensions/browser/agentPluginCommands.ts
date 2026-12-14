@@ -31,7 +31,7 @@ export function registerAgentPluginCommands(): DisposableStore {
 			const input = await dialogs.input({
 				title: localize({ bundle: 'ash.extensions', key: 'installLocalExtension' }, 'Install extension from workspace'),
 				message: localize({ bundle: 'ash.extensions', key: 'localExtensionPath' }, 'Enter the extension package path relative to the selected workspace directory.'),
-				detail: localize({ bundle: 'ash.extensions', key: 'localExtensionInstallNotice' }, 'The package must contain .ash-plugin/plugin.json. Installation copies the package into your profile; enablement and permissions are managed separately.'),
+				detail: localize({ bundle: 'ash.extensions', key: 'localExtensionInstallNotice' }, 'The package must contain plugin.json. Installation copies the package into your profile; enablement and permissions are managed separately.'),
 				inputs: [{ placeholder: 'examples/extensions/inspect' }],
 				primaryButton: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'),
 			});
@@ -79,7 +79,7 @@ export function registerAgentPluginCommands(): DisposableStore {
 			const input = await dialogs.input({
 				title: localize({ bundle: 'ash.extensions', key: 'installGitExtension' }, 'Install extension from Git repository'),
 				message: localize({ bundle: 'ash.extensions', key: 'gitInstallSource' }, 'Enter the repository URL, optional branch, tag or full commit ID, and package directory.'),
-				detail: localize({ bundle: 'ash.extensions', key: 'gitInstallNotice' }, 'The package directory defaults to the repository root and must contain .ash-plugin/plugin.json. Installation uses a temporary checkout in {0}; enablement and permissions are managed separately.', folder.name),
+				detail: localize({ bundle: 'ash.extensions', key: 'gitInstallNotice' }, 'The package directory defaults to the repository root and must contain plugin.json. Installation uses a temporary checkout in {0}; enablement and permissions are managed separately.', folder.name),
 				inputs: [
 					{ placeholder: localize({ bundle: 'ash.extensions', key: 'gitRepositoryUrl' }, 'Git repository URL') },
 					{ placeholder: localize({ bundle: 'ash.extensions', key: 'gitReference' }, 'Branch, tag or full commit ID (optional)') },

@@ -13,7 +13,7 @@
   "Choose an extension template": "选择扩展模板",
   "Expected a relative path inside the extension.": "请使用扩展内的相对路径。",
   "Cannot read {0}.": "无法读取 {0}。",
-  "Check schemaVersion, id, version, displayName, compatibility, uiTargets and contributions in .ash-plugin/plugin.json.": "请检查 .ash-plugin/plugin.json 中的 schemaVersion、id、version、displayName、compatibility、uiTargets 和 contributions。",
+  "Check the schema, name, version and Ash settings in plugin.json.": "请检查 plugin.json 的架构、名称、版本和 Ash 设置。",
   "Declare at least one contribution and use arrays of entries with an id.": "请至少声明一项贡献。每种贡献类型应使用数组，且每项都应有 id。",
   "Checked the manifest and entry files for {0} {1}.": "已检查 {0} {1} 的清单和入口文件。",
   "Choose a development window": "选择开发窗口",

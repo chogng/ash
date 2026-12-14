@@ -11,7 +11,7 @@ use ash_tools::DiscoveryAction;
 use crate::ConnectorCatalog;
 
 fn manifest() -> PluginManifest {
-    PluginManifest::from_json(
+    serde_json::from_slice(
         br#"{
           "schemaVersion": 1,
           "id": "acme/github",

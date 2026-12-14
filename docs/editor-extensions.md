@@ -73,7 +73,7 @@
 
 内置扩展负责创建和检查项目。工作台的 `contrib/debug` 注册调试适配器，`platform/debug` 传递会话事件，`WindowsMainService` 管理开发实例。`platform/extensions` 检查包路径和目标窗口，`workbench/services/extensions` 监听保存并请求加载。App Server 校验新包，核对原包摘要和安装记录版本后一次替换。相同摘要保留原有授权。
 
-已有项目可直接打开含 `.ash-plugin/plugin.json` 的本地包目录并运行上述命令。自定义 F5 配置使用 `"type": "ashExtension"`、`"request": "launch"`、相对于工作区文件夹的 `"extensionPath": "."` 和 `"target": "agents"`、`"ide"` 或 `"both"`。开发窗口支持本地 schema 1 包，市场 schema 2 包仍使用签名分发流程。
+已有项目可直接打开含 `plugin.json` 的本地包目录并运行上述命令。自定义 F5 配置使用 `"type": "ashExtension"`、`"request": "launch"`、相对于工作区文件夹的 `"extensionPath": "."` 和 `"target": "agents"`、`"ide"` 或 `"both"`。开发窗口使用 [Agent Plugins 清单](plugins.md#5-本地插件格式) 中的 Ash 专有配置，市场包使用同一份根清单，并通过签名目录分发。
 
 开发配置与日常配置的安装记录、授权和登录状态分开。项目文件仍在原工作目录，可执行扩展的 Node 进程具有当前用户权限。只运行可信任的代码。MCP 模板使用公开的 HTTPS 地址，凭据不应写入项目文件。
 
@@ -248,7 +248,7 @@ IDE 和 Agent Window 共用 Extensions 入口，默认包含可折叠的 Skills�
 
 Recommended 读取各工作区文件夹的 `.ash/extensions.json`，以及多根工作区文件中的顶层 `extensions` 对象。配置支持 JSONC，`recommendations` 声明推荐 ID，`unwantedRecommendations` 排除 ID；合并时忽略大小写并去重，任一工作区声明的排除项适用于合并结果。现有记录可能包含 Open VSX 的 `publisher.name`；Ash 包使用目录中的完整 ID，退休旧来源不能改写已有包的来源身份。读取遵循当前文件服务的授权范围，不可访问的配置会显示诊断。文件修改自动刷新；无效编辑显示诊断并保留当前工作区的上次有效配置，删除文件则清空对应声明。推荐提供发现入口，安装和权限审核继续由包详情处理。
 
-扩展清单是窗口适用范围的唯一来源。签名市场清单 `catalog.json` 和本地 `.ash-plugin/plugin.json` 可声明非空 `uiTargets` 数组，值为 `["ide"]`、`["agents"]` 或 `["ide", "agents"]`；重复项和未知值被拒绝。扩展源码 `package.json` 使用 `ashUiTargets`，打包工具将作者声明原样写入市场清单的 `uiTargets`。市场摘要、包详情和推荐读取同一声明，分别显示 IDE、Agent Window、两者或“未声明”；旧包缺少字段时保留未知，不按技术类型、能力列表或产品推荐规则猜测。混合能力包由作者明确声明两者，不自动按能力取并集。字段描述面向的产品窗口，不替代运行时、平台、启用和授权契约，也不增加另一份安装状态。
+扩展清单是窗口适用范围的唯一来源。根目录 `plugin.json` 的市场字段 `extensions["io.github.chogng.extensions"]` 和本地字段 `extensions["io.github.chogng.ash"]` 可声明非空 `uiTargets` 数组，值为 `["ide"]`、`["agents"]` 或 `["ide", "agents"]`；重复项和未知值被拒绝。扩展源码 `package.json` 使用 `ashUiTargets`，打包工具将作者声明原样写入市场清单的 `uiTargets`。市场摘要、包详情和推荐读取同一声明，分别显示 IDE、Agent Window、两者或“未声明”；旧包缺少字段时保留未知，不按技术类型、能力列表或产品推荐规则猜测。混合能力包由作者明确声明两者，不自动按能力取并集。字段描述面向的产品窗口，不替代运行时、平台、启用和授权契约，也不增加另一份安装状态。
 
 IDE 和 Agent Window 分别在窗口组合入口为 `IExtensionRecommendationsService` 指定当前场景，列表和通知消费同一份已过滤结果。推荐规则只描述触发依据，不能重新定义包的 `uiTargets`。缺少声明的包可在市场和显式工作区声明中查看，但不自动提示；已声明的推荐按当前窗口过滤。安装、更新、启用、授权和全局忽略继续由原有唯一 owner 管理。 全部产品扩展的逐项核对见[适用窗口清单](extension-ui-targets-audit.md)。
 

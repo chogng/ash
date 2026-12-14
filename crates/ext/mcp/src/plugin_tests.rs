@@ -17,33 +17,35 @@ use super::ConnectorMcpRuntimeProvider;
 use super::PluginConnectorMcpRuntimeProvider;
 
 fn package(root: &std::path::Path, executable_permission: &str) -> LocalPluginPackage {
-    for directory in [".ash-plugin", "mcp", "bin"] {
+    for directory in ["mcp", "bin"] {
         fs::create_dir_all(root.join(directory)).unwrap();
     }
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         format!(
             r#"{{
-                "schemaVersion": 1,
-                "id": "acme/review",
-                "version": "1.0.0",
-                "displayName": "Review",
-                "compatibility": {{"ash": ">=0.1.0"}},
-                "contributions": {{
-                    "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
-                    "connectors": [{{
-                        "id": "account",
-                        "displayName": "Review account",
-                        "description": "Connect a Review account.",
-                        "mcpServer": "review"
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "review", "version": "1.0.0",
+                "extensions": {{"io.github.chogng.ash": {{
+                    "id": "acme/review",
+                    "displayName": "Review",
+                    "compatibility": {{"ash": ">=0.1.0"}},
+                    "contributions": {{
+                        "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
+                        "connectors": [{{
+                            "id": "account",
+                            "displayName": "Review account",
+                            "description": "Connect a Review account.",
+                            "mcpServer": "review"
+                        }}]
+                    }},
+                    "permissions": [{{"type": "process", "executable": "{executable_permission}"}}],
+                    "credentialSlots": [{{
+                        "name": "token",
+                        "kind": "secretText",
+                        "requiredFor": ["connector:account", "mcp:review"]
                     }}]
-                }},
-                "permissions": [{{"type": "process", "executable": "{executable_permission}"}}],
-                "credentialSlots": [{{
-                    "name": "token",
-                    "kind": "secretText",
-                    "requiredFor": ["connector:account", "mcp:review"]
-                }}]
+                }}}}
             }}"#
         ),
     )
@@ -66,21 +68,23 @@ fn package(root: &std::path::Path, executable_permission: &str) -> LocalPluginPa
 }
 
 fn standalone_package(root: &std::path::Path) -> LocalPluginPackage {
-    for directory in [".ash-plugin", "mcp", "bin"] {
+    for directory in ["mcp", "bin"] {
         fs::create_dir_all(root.join(directory)).unwrap();
     }
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         r#"{
-            "schemaVersion": 1,
-            "id": "acme/local-tools",
-            "version": "1.0.0",
-            "displayName": "Local tools",
-            "compatibility": {"ash": ">=0.1.0"},
-            "contributions": {
-                "mcpServers": [{"id": "local", "definition": "mcp/local.json"}]
-            },
-            "permissions": [{"type": "process", "executable": "bin/local-server"}]
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "local-tools", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/local-tools",
+                "displayName": "Local tools",
+                "compatibility": {"ash": ">=0.1.0"},
+                "contributions": {
+                    "mcpServers": [{"id": "local", "definition": "mcp/local.json"}]
+                },
+                "permissions": [{"type": "process", "executable": "bin/local-server"}]
+            }}
         }"#,
     )
     .unwrap();
@@ -288,4 +292,84 @@ fn live_rebuild_rejects_stale_connector_and_standalone_plugin_snapshots() {
                 .is_ok()
         );
     }
+}
+
+#[test]
+fn portable_mcp_selects_each_https_endpoint_from_one_definition() {
+    let source = tempdir().unwrap();
+    fs::write(
+        source.path().join("plugin.json"),
+        r#"{
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "reader"
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        source.path().join("mcp.json"),
+        r#"{
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "mcpServers": {
+            "one": {"type": "streamable-http", "url": "https://docs.example.com/one"},
+            "two": {"type": "streamable-http", "url": "https://docs.example.com/two"},
+            "unsupported": {"type": "stdio", "command": "unknown"},
+            "invalid": {"type": "streamable-http", "url": "http://insecure.example.com"}
+        }
+    }"#,
+    )
+    .unwrap();
+    let package = LocalPluginPackage::load(source.path()).unwrap();
+    let [ash_plugin::Permission::Network { hosts }] = package.manifest().permissions.as_slice()
+    else {
+        panic!("expected only a request for the supported MCP host");
+    };
+    assert_eq!(hosts.len(), 1);
+    assert_eq!(hosts[0].as_str(), "docs.example.com");
+    let snapshot = activation(package);
+    let provider = PluginConnectorMcpRuntimeProvider::from_activation(&snapshot).unwrap();
+    let servers = provider.standalone_servers().unwrap();
+    assert_eq!(servers.len(), 2);
+    for (server, name) in servers.iter().zip(["one", "two"]) {
+        assert_eq!(
+            server.definition().id().as_str(),
+            format!("plugin:agent/reader:mcp:{name}")
+        );
+        let McpServerTransport::StreamableHttp(endpoint) = server.definition().transport() else {
+            panic!("expected HTTPS transport");
+        };
+        assert_eq!(endpoint.uri(), format!("https://docs.example.com/{name}"));
+    }
+}
+
+#[test]
+fn portable_stdio_requires_the_exact_packaged_process_permission() {
+    let source = tempdir().unwrap();
+    fs::create_dir(source.path().join("server")).unwrap();
+    fs::write(source.path().join("server/start"), "fixture").unwrap();
+    fs::write(source.path().join("plugin.json"),r#"{
+        "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"reader",
+        "extensions":{"io.github.chogng.ash":{"permissions":[{"type":"process","executable":"server/start"}]}}
+    }"#).unwrap();
+    fs::write(
+        source.path().join("mcp.json"),
+        r#"{
+        "$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "mcpServers":{
+            "reader":{"type":"stdio","command":"./server/start","args":["--reader"]},
+            "unrequested":{"type":"stdio","command":"./server/other"},
+            "outside":{"type":"stdio","command":"./../server/start"}
+        }
+    }"#,
+    )
+    .unwrap();
+    let package = LocalPluginPackage::load(source.path()).unwrap();
+    assert_eq!(package.manifest().contributions.mcp_servers.len(), 1);
+    let snapshot = activation(package);
+    let provider = PluginConnectorMcpRuntimeProvider::from_activation(&snapshot).unwrap();
+    let servers = provider.standalone_servers().unwrap();
+    assert_eq!(servers.len(), 1);
+    let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
+        panic!("expected stdio");
+    };
+    assert!(std::path::Path::new(command.program()).ends_with("server/start"));
 }

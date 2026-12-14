@@ -9,7 +9,6 @@ use ash_mcp::McpServerTransport;
 use ash_rmcp_client::BearerToken;
 use ash_rmcp_client::StdioServerCommand;
 use ash_rmcp_client::StreamableHttpServer;
-use serde::Deserialize;
 use url::Url;
 
 use super::runtime_error;
@@ -75,7 +74,15 @@ impl ExtensionsMcpTransport {
 pub(super) fn parse_transport(
     source: &LocalCapabilitySource,
 ) -> Result<ExtensionsMcpTransport, String> {
-    let definition: McpDefinition = read_json(source.host_path())?;
+    let bytes = read_definition(source.host_path(), MAX_DEFINITION_BYTES)?;
+    let definition: McpDefinition = if source.relative_path() == "mcp.json" {
+        let plugin = read_definition(&source.package_root().join("plugin.json"), 1024 * 1024)?;
+        McpDefinition::from_agent_plugin(&bytes, &plugin, source.id())
+            .map_err(|_| "Invalid Agent Plugins MCP server".to_owned())?
+    } else {
+        serde_json::from_slice(&bytes)
+            .map_err(|_| "Extensions capability definition is invalid".to_string())?
+    };
     match definition {
         McpDefinition::Stdio {
             schema_version: 1,
@@ -110,16 +117,13 @@ pub(super) fn parse_transport(
     }
 }
 
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
+fn read_definition(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|_| "Extensions capability definition is unavailable".to_string())?;
-    if !metadata.is_file() || metadata.len() > MAX_DEFINITION_BYTES {
+    if !metadata.is_file() || metadata.len() > limit {
         return Err("Extensions capability definition exceeds its file contract".into());
     }
-    let bytes = std::fs::read(path)
-        .map_err(|_| "Extensions capability definition is unavailable".to_string())?;
-    serde_json::from_slice(&bytes)
-        .map_err(|_| "Extensions capability definition is invalid".to_string())
+    std::fs::read(path).map_err(|_| "Extensions capability definition is unavailable".to_string())
 }
 
 fn resolve_executable(package_root: &Path, relative: &str) -> Result<PathBuf, String> {

@@ -94,22 +94,26 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 	if (kind === 'mcp') {
 		const url = await ash.commands.execute<string>('ash.extensions.requestDevelopmentEndpoint');
 		if (!url) return;
-		const host = new URL(url).hostname;
-		permissions.push({ type: 'network', hosts: [host] });
-		contributions.mcpServers = [{ id: 'tools', definition: 'mcp/tools.json' }];
-		files['extension/mcp/tools.json'] = json({ transport: { type: 'streamableHttp', url } });
+		files['extension/mcp.json'] = json({
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+			mcpServers: { tools: { type: 'streamable-http', url } },
+		});
 	}
 	if (kind === 'agents' || kind === 'skill' || kind === 'both') {
-		contributions.skills = [{ id: '__extension_name__', path: 'skills/__extension_name__' }];
 		files['extension/skills/__extension_name__/SKILL.md'] = [
 			'---', 'name: __extension_name__',
 			'description: Summarize the selected project when asked for a project overview.',
 			'---', '', 'Summarize the project from its README. Cite the file and identify any missing information.', '',
 		].join('\n');
 	}
-	files['extension/.ash-plugin/plugin.json'] = json({
-		schemaVersion: 1, id: 'local/__extension_name__', version: '0.1.0', displayName: '__extension_name__',
-		compatibility: { ash: '>=0.1.0' }, uiTargets, contributions, permissions,
+	files['extension/plugin.json'] = json({
+		$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: '__extension_name__', version: '0.1.0',
+		extensions: {
+			'io.github.chogng.ash': {
+				id: 'local/__extension_name__', compatibility: { ash: '>=0.1.0' },
+				uiTargets, contributions, permissions,
+			},
+		},
 	});
 	const launches = configurations('extension', uiTargets, rust);
 	if (rust) launches.push(...rustConfigurations());
@@ -121,7 +125,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 
 async function inspect(folder: Pick<ash.WorkspaceFolder, 'uri'>) {
 	const entries = await ash.workspace.fs.readDirectory(folder.uri);
-	const path = entries.some(([name]) => name === '.ash-plugin') ? '.' : 'extension';
+	const path = entries.some(([name]) => name === 'plugin.json') ? '.' : 'extension';
 	const root = ash.Uri.joinPath(folder.uri, path);
 	const resolve = (relative: unknown) => {
 		if (typeof relative !== 'string' || relative.split('/').some(part => !part || part === '..' || part === '.' || /[\\:\0]/u.test(part))) {
@@ -137,24 +141,40 @@ async function inspect(folder: Pick<ash.WorkspaceFolder, 'uri'>) {
 			throw new Error(ash.l10n.t('Cannot read {0}.', resource.fsPath));
 		}
 	};
-	const manifest = JSON.parse(await read('.ash-plugin/plugin.json'));
+	const plugin = JSON.parse(await read('plugin.json'));
+	const settings = plugin?.extensions?.['io.github.chogng.ash'];
+	const manifest = { ...settings, version: plugin?.version, contributions: { ...settings?.contributions } };
 	const targets = manifest?.uiTargets ?? ['ide', 'agents'];
-	if (manifest?.schemaVersion !== 1 || typeof manifest.id !== 'string' || manifest.id.length > 128
+	if (plugin?.$schema !== 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json' || typeof plugin.name !== 'string' || typeof manifest.id !== 'string' || manifest.id.length > 128
 		|| !/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(manifest.id)
 		|| typeof manifest.version !== 'string' || !manifest.version.trim()
-		|| typeof manifest.displayName !== 'string' || !manifest.displayName.trim()
-		|| typeof manifest.compatibility?.ash !== 'string' || !manifest.compatibility.ash.trim()
+		|| (settings.compatibility !== undefined && typeof settings.compatibility?.ash !== 'string')
 		|| !Array.isArray(targets) || !targets.length || targets.some(target => target !== 'ide' && target !== 'agents')
-		|| new Set(targets).size !== targets.length || !manifest.contributions || Array.isArray(manifest.contributions) || typeof manifest.contributions !== 'object') {
-		throw new Error(ash.l10n.t('Check schemaVersion, id, version, displayName, compatibility, uiTargets and contributions in .ash-plugin/plugin.json.'));
+		|| new Set(targets).size !== targets.length || Array.isArray(settings.contributions)) {
+		throw new Error(ash.l10n.t('Check the schema, name, version and Ash settings in plugin.json.'));
 	}
-	const { skills = [], mcpServers = [], editorExtensions = [], assets = [], declarativeExtensions = [] } = manifest.contributions;
+	const { mcpServers = [], editorExtensions = [], assets = [], declarativeExtensions = [] } = manifest.contributions;
+	const files = path === '.' ? entries : await ash.workspace.fs.readDirectory(root);
+	if (files.some(([name]) => name === 'skills')) {
+		const skills = [];
+		for (const [id, type] of await ash.workspace.fs.readDirectory(resolve('skills'))) {
+			if (type !== ash.FileType.Directory) continue;
+			const dir = resolve('skills/' + id);
+			if ((await ash.workspace.fs.readDirectory(dir)).some(([name]) => name === 'SKILL.md')) skills.push({ id });
+		}
+		if (skills.length) manifest.contributions.skills = skills;
+	}
+	if (files.some(([name]) => name === 'mcp.json')) {
+		const config = JSON.parse(await read('mcp.json'));
+		if (config?.$schema === 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json') {
+			manifest.contributions.mcpServers = [...mcpServers, ...Object.keys(config.mcpServers ?? {}).map(id => ({ id }))];
+		}
+	}
 	const groups = Object.values(manifest.contributions);
 	if (!groups.every(group => Array.isArray(group) && group.every(item => typeof item?.id === 'string'))
 		|| !groups.some(group => Array.isArray(group) && group.length)) {
 		throw new Error(ash.l10n.t('Declare at least one contribution and use arrays of entries with an id.'));
 	}
-	for (const skill of skills) await ash.workspace.fs.stat(ash.Uri.joinPath(resolve(skill.path), 'SKILL.md'));
 	let rust = false;
 	for (const server of mcpServers) {
 		const { transport } = JSON.parse(await read(server.definition));

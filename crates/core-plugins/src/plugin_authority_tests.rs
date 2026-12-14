@@ -17,20 +17,21 @@ use crate::PluginPackageId;
 use crate::PluginPackageStore;
 
 fn package(root: &std::path::Path, id: &str, version: &str) -> LocalPluginPackage {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("mcp")).unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
+        root.join("plugin.json"),
         format!(
             r#"{{
-                "schemaVersion": 1,
-                "id": "{id}",
-                "version": "{version}",
-                "displayName": "Test Plugin",
-                "compatibility": {{"ash": ">=0.1.0"}},
-                "contributions": {{
-                    "mcpServers": [{{"id": "test", "definition": "mcp/test.json"}}]
-                }}
+                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "name": "review", "version": "{version}",
+                "extensions": {{"io.github.chogng.ash": {{
+                    "id": "{id}",
+                    "displayName": "Test Plugin",
+                    "compatibility": {{"ash": ">=0.1.0"}},
+                    "contributions": {{
+                        "mcpServers": [{{"id": "test", "definition": "mcp/test.json"}}]
+                    }}
+                }}}}
             }}"#
         ),
     )
@@ -1118,10 +1119,10 @@ fn old_local_javascript_grants_retire_without_removing_other_plugin_grants() {
             let ordinary_root = source.path().join("ordinary");
             let ordinary = package(&ordinary_root, "acme/ordinary", "1.0.0");
             package(&javascript_root, "acme/javascript", "1.0.0");
-            let manifest_path = javascript_root.join(".ash-plugin/plugin.json");
+            let manifest_path = javascript_root.join("plugin.json");
             let mut manifest: serde_json::Value =
                 serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
-            manifest["contributions"]["editorExtensions"] = serde_json::json!([{
+            manifest["extensions"]["io.github.chogng.ash"]["contributions"]["editorExtensions"] = serde_json::json!([{
                 "id": "commands", "runtime": "javascript", "api": api, "entrypoint": "extension.cjs",
                 "runtimeApiVersion": 1, "activationEvents": [{ "type": "onCommand", "id": "test.command" }],
                 "capabilities": ["command", "taskProvider"]
@@ -1209,10 +1210,10 @@ fn retired_author_packages_cannot_enter_authority_through_local_or_direct_instal
     let profile = tempdir().unwrap();
     let source = tempdir().unwrap();
     package(source.path(), "acme/retired", "1.0.0");
-    let path = source.path().join(".ash-plugin/plugin.json");
+    let path = source.path().join("plugin.json");
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    manifest["contributions"]["editorExtensions"] = serde_json::json!([{
+    manifest["extensions"]["io.github.chogng.ash"]["contributions"]["editorExtensions"] = serde_json::json!([{
         "id": "commands", "runtime": "javascript", "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
         "activationEvents": [{"type": "onCommand", "id": "test.run"}], "capabilities": ["command"]
     }]);

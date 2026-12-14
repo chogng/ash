@@ -245,14 +245,17 @@ fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_dis
         let directory = tempfile::tempdir().unwrap();
         let (launcher, _) = install_node_fixture(directory.path());
         let package = directory.path().join("extension");
-        std::fs::create_dir(package.join(".ash-plugin")).unwrap();
-        std::fs::write(package.join(".ash-plugin/plugin.json"), json!({
-            "schemaVersion": 1, "id": "acme/ash-sdk", "version": "1.0.0", "displayName": "Ash SDK",
-            "compatibility": {"ash": ">=0.1.0"},
-            "permissions": if package_read { json!([{"type": "directory", "access": "read"}]) } else { json!([]) },
-            "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
-                "entrypoint": "extension.mjs", "runtimeApiVersion": 1,
-                "activationEvents": [{"type": "onCommand", "id": "test.node"}], "capabilities": ["command"]}]}
+        std::fs::write(package.join("plugin.json"), json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "ash-sdk", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/ash-sdk", "displayName": "Ash SDK",
+                "compatibility": {"ash": ">=0.1.0"},
+                "permissions": if package_read { json!([{"type": "directory", "access": "read"}]) } else { json!([]) },
+                "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
+                    "entrypoint": "extension.mjs", "runtimeApiVersion": 1,
+                    "activationEvents": [{"type": "onCommand", "id": "test.node"}], "capabilities": ["command"]}]}
+            }}
         }).to_string()).unwrap();
         std::fs::write(package.join("package.json"), json!({
             "publisher": "acme", "name": "ash-sdk", "version": "1.0.0", "main": "./extension.mjs",
@@ -1208,14 +1211,17 @@ fn admitted_plugin_terminal_resources_survive_factory_disposal_and_retire_on_rev
     let directory = tempfile::tempdir().unwrap();
     let (launcher, _) = install_node_fixture(directory.path());
     let package = directory.path().join("extension");
-    std::fs::create_dir(package.join(".ash-plugin")).unwrap();
-    std::fs::write(package.join(".ash-plugin/plugin.json"), json!({
-        "schemaVersion": 1, "id": "acme/terminal-followup", "version": "1.0.0",
-        "displayName": "Terminal followup", "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
-        "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
-            "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
-            "activationEvents": [{"type": "onCommand", "id": "test.node"}],
-            "capabilities": ["command", "terminalProfileProvider", "terminalLinkProvider", "speechProvider"]}]}
+    std::fs::write(package.join("plugin.json"), json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "terminal-followup", "version": "1.0.0",
+        "extensions": {"io.github.chogng.ash": {
+            "id": "acme/terminal-followup",
+            "displayName": "Terminal followup", "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+            "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
+                "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
+                "activationEvents": [{"type": "onCommand", "id": "test.node"}],
+                "capabilities": ["command", "terminalProfileProvider", "terminalLinkProvider", "speechProvider"]}]}
+        }}
     }).to_string()).unwrap();
     std::fs::write(package.join("package.json"), json!({
         "publisher": "acme", "name": "terminal-followup", "version": "1.0.0", "main": "./extension.cjs",

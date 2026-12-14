@@ -90,7 +90,6 @@ fn archive_requests_round_trip_only_installed_content_on_authorized_connections(
 #[test]
 fn declarative_extensions_are_manageable_without_becoming_effective_on_install() {
     let source = tempdir().unwrap();
-    fs::create_dir_all(source.path().join(".ash-plugin")).unwrap();
     fs::create_dir_all(source.path().join("matcher")).unwrap();
     fs::write(
         source.path().join("matcher/package.json"),
@@ -98,15 +97,20 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     )
     .unwrap();
     fs::write(
-        source.path().join(".ash-plugin/plugin.json"),
+        source.path().join("plugin.json"),
         r#"{
-            "schemaVersion":1,"id":"acme/matcher","version":"1.0.0","displayName":"Matcher",
-            "compatibility":{"ash":">=0.1.0"},
-            "metadata":{"ash/icon":"book"},
-            "description":"Match workspace items.",
-            "developer":"Ash", "updatedAt":"2026-12-12",
-            "contributions":{"declarativeExtensions":[{"id":"matcher","path":"matcher"}]},
-            "permissions":[]
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "matcher", "version": "1.0.0",
+            "description": "Match workspace items.",
+            "author": {"name": "Ash"},
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/matcher","displayName":"Matcher",
+                "compatibility":{"ash":">=0.1.0"},
+                "metadata":{"ash/icon":"book"},
+                "updatedAt":"2026-12-12",
+                "contributions":{"declarativeExtensions":[{"id":"matcher","path":"matcher"}]},
+                "permissions":[]
+            }}
         }"#,
     )
     .unwrap();
@@ -149,11 +153,10 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
 fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access() {
     let source = tempdir().unwrap();
     let root = source.path();
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
     fs::create_dir_all(root.join("mcp")).unwrap();
     fs::write(
-        root.join(".ash-plugin/plugin.json"),
-        include_str!("../../../../examples/extensions/connected-chat/.ash-plugin/plugin.json"),
+        root.join("plugin.json"),
+        include_str!("../../../../examples/extensions/connected-chat/plugin.json"),
     )
     .unwrap();
     fs::write(
@@ -199,19 +202,19 @@ fn local_chat_exposes_its_mcp_binding_before_activation_without_granting_access(
 #[test]
 fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
     let source = tempdir().unwrap();
-    fs::create_dir_all(source.path().join(".ash-plugin")).unwrap();
     fs::create_dir_all(source.path().join("skills/review")).unwrap();
     fs::write(source.path().join("skills/review/SKILL.md"), "# Review").unwrap();
     fs::write(
-        source.path().join(".ash-plugin/plugin.json"),
+        source.path().join("plugin.json"),
         r#"{
-            "schemaVersion": 1,
-            "id": "acme/review",
-            "version": "1.0.0",
-            "displayName": "Review",
-            "compatibility": {"ash": ">=0.1.0"},
-            "contributions": {"skills": [{"id": "review", "path": "skills/review"}]},
-            "permissions": []
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "review", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/review",
+                "displayName": "Review",
+                "compatibility": {"ash": ">=0.1.0"},
+                "permissions": []
+            }}
         }"#,
     )
     .unwrap();
@@ -540,13 +543,17 @@ fn sdk_installation_rejects_a_package_link_outside_the_authorized_directory() {
 }
 
 fn write_sdk_package(root: &std::path::Path) {
-    fs::create_dir_all(root.join(".ash-plugin")).unwrap();
+    fs::create_dir_all(root).unwrap();
     fs::write(root.join("extension.js"), "export function activate() {}\n").unwrap();
-    fs::write(root.join(".ash-plugin/plugin.json"), r#"{
-        "schemaVersion":1,"id":"acme/sdk","version":"1.0.0","displayName":"SDK fixture",
-        "compatibility":{"ash":">=0.1.0"},
-        "contributions":{"editorExtensions":[{"id":"inspect","runtime":"javascript","api":"ash","entrypoint":"extension.js","runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"acme.inspect"}],"capabilities":["command"]}]},
-        "permissions":[{"type":"directory","access":"read"}]
+    fs::write(root.join("plugin.json"), r#"{
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "sdk", "version": "1.0.0",
+        "extensions": {"io.github.chogng.ash": {
+            "id": "acme/sdk","displayName":"SDK fixture",
+            "compatibility":{"ash":">=0.1.0"},
+            "contributions":{"editorExtensions":[{"id":"inspect","runtime":"javascript","api":"ash","entrypoint":"extension.js","runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"acme.inspect"}],"capabilities":["command"]}]},
+            "permissions":[{"type":"directory","access":"read"}]
+        }}
     }"#).unwrap();
 }
 

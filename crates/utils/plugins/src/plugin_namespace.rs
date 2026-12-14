@@ -5,8 +5,7 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
-const PLUGIN_METADATA_DIR: &str = ".ash-plugin";
-pub const PLUGIN_MANIFEST_PATH: &str = ".ash-plugin/plugin.json";
+pub const PLUGIN_MANIFEST_PATH: &str = "plugin.json";
 
 /// Discovers this package root or its immediate package children, in deterministic path order.
 ///
@@ -14,7 +13,7 @@ pub const PLUGIN_MANIFEST_PATH: &str = ".ash-plugin/plugin.json";
 /// validator must report the unsafe package instead of silently ignoring it. Discovery never
 /// reads a manifest, follows ancestors, or admits a package for activation.
 pub fn discover_plugin_roots(source_directory: &Path) -> io::Result<Vec<PathBuf>> {
-    if marker_exists(&source_directory.join(PLUGIN_METADATA_DIR))? {
+    if marker_exists(&source_directory.join(PLUGIN_MANIFEST_PATH))? {
         return Ok(vec![source_directory.to_path_buf()]);
     }
     let mut entries = fs::read_dir(source_directory)?.collect::<io::Result<Vec<_>>>()?;
@@ -22,7 +21,7 @@ pub fn discover_plugin_roots(source_directory: &Path) -> io::Result<Vec<PathBuf>
     let mut roots = Vec::new();
     for entry in entries {
         let path = entry.path();
-        if marker_exists(&path.join(PLUGIN_METADATA_DIR))? {
+        if entry.file_type()?.is_dir() && marker_exists(&path.join(PLUGIN_MANIFEST_PATH))? {
             roots.push(path);
         }
     }

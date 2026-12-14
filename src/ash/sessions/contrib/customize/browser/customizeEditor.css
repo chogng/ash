@@ -25,39 +25,40 @@
 	min-height: 0;
 }
 
-.ash-plugin-upload-scroll {
+.ash-customize-import-scroll {
 	height: 100%;
 }
 
-.ash-plugin-upload {
+.ash-customize-import {
 	box-sizing: border-box;
 	padding-bottom: var(--ash-spacing-size320);
 	overflow-wrap: anywhere;
 }
 
-.ash-plugin-upload h1,
-.ash-plugin-upload h2 {
+.ash-customize-import h1 {
 	margin: 0;
 	font-size: var(--ash-fontSize-heading2);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
 
-.ash-plugin-upload h2 {
-	margin-bottom: var(--ash-spacing-size80);
-	font-size: var(--ash-fontSize-heading3);
+.ash-customize-import-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-top: var(--ash-spacing-size160);
 }
 
-.ash-plugin-upload p {
+.ash-customize-import p {
 	margin: var(--ash-spacing-size80) 0 0;
 	color: var(--ash-description-foreground);
 }
 
-.ash-plugin-upload p.error {
+.ash-customize-import p.error {
 	color: var(--ash-error-foreground);
 }
 
-.ash-plugin-upload-notice,
-.ash-plugin-upload-drop {
+.ash-customize-import-notice,
+.ash-customize-import-drop {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size120);
@@ -67,17 +68,17 @@
 	border-radius: var(--ash-cornerRadius-xLarge);
 }
 
-.ash-plugin-upload-notice {
+.ash-customize-import-notice {
 	margin-block: var(--ash-spacing-size240);
 }
 
-.ash-plugin-upload .ash-icon {
+.ash-customize-import .ash-icon {
 	flex-shrink: 0;
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-heading2);
 }
 
-.ash-plugin-upload-drop {
+.ash-customize-import-drop {
 	box-sizing: border-box;
 	flex-direction: column;
 	justify-content: center;
@@ -90,23 +91,23 @@
 	cursor: pointer;
 }
 
-.ash-plugin-upload-drop > * {
+.ash-customize-import-drop > * {
 	pointer-events: none;
 }
 
-.ash-plugin-upload-drop:disabled {
+.ash-customize-import-drop:disabled {
 	cursor: progress;
 }
 
-.ash-plugin-upload-drop:hover:not(:disabled),
-.ash-plugin-upload-drop.dragging,
-.ash-plugin-upload-drop:focus-visible {
+.ash-customize-import-drop:hover:not(:disabled),
+.ash-customize-import-drop.dragging,
+.ash-customize-import-drop:focus-visible {
 	border-color: var(--ash-focusBorder);
 	background-color: var(--ash-toolbar-hoverBackground);
 	color: var(--ash-foreground);
 }
 
-.ash-plugin-upload-drop:focus-visible {
+.ash-customize-import-drop:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: var(--ash-strokeThickness);
 }

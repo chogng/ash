@@ -7,7 +7,7 @@ The `ash.example.inspect` command takes a native filesystem path within the auth
 and returns its persisted UTF-8 contents from the Rust filesystem service. It does not read
 unsaved editor text. Its command title is available in English and Simplified Chinese.
 
-The package manifest declares the command; `.ash-plugin/plugin.json` explicitly selects
+The package manifest declares the command; `plugin.json` explicitly selects
 `api: ash` and requests directory access. Installation does not grant execution or file access.
 The product host binds `@ash/sdk` to this exact extension instance and forwards file requests
 through the existing Host RPC. Rust validates package permission and workspace containment.

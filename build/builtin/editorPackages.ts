@@ -16,6 +16,16 @@ export async function buildEditorPackage(packageRoot: string, binaries: readonly
 	const manifest = JSON.parse(await readFile(resolve(packageRoot, 'package.json'), 'utf8'));
 	if (manifest.ashRuntime?.kind !== 'rust' || !manifest.ashRuntime.client || !/^[a-z0-9-]+$/u.test(manifest.ashRuntime.entrypoint) || !/^[a-z0-9-]+$/u.test(manifest.publisher) || !/^[a-z0-9-]+$/u.test(manifest.name)) throw new Error('Invalid editor source manifest');
 	const messages = JSON.parse(await readFile(resolve(packageRoot, 'package.nls.json'), 'utf8'));
+	const zh = JSON.parse(await readFile(resolve(packageRoot, 'package.nls.zh-CN.json'), 'utf8'));
+	const descriptionKey = manifest.description?.slice(1, -1);
+	const description = messages[descriptionKey] ?? manifest.description ?? manifest.name;
+	const listing = manifest.publisher === 'ash' ? {
+		translations: { 'zh-CN': zh[descriptionKey] },
+		overview: { en: messages.overview, 'zh-CN': zh.overview },
+	} : undefined;
+	if (listing && (manifest.author !== 'Ash' || ![description, zh[descriptionKey], messages.overview, zh.overview].every(value => typeof value === 'string' && value.trim()))) {
+		throw new Error('Ash submissions require author Ash and localized descriptions and overviews');
+	}
 	const platforms = new Set<string>();
 	for (const binary of binaries) {
 		if (!/^(?:darwin-(?:arm64|x64)|linux-(?:arm64|armhf|x64)|win32-(?:arm64|ia32|x64))$/u.test(binary.targetPlatform) || platforms.has(binary.targetPlatform)) throw new Error('Invalid or duplicate editor executable platform');
@@ -51,8 +61,19 @@ export async function buildEditorPackage(packageRoot: string, binaries: readonly
 		}
 		await mkdir(resolve(assets, 'ash'));
 		await writeFile(resolve(assets, 'ash/editor-extensions.json'), JSON.stringify({ schemaVersion: 1, editorExtensions: declarations }, null, 2) + '\n');
-		const catalog = { schemaVersion: 2, packageType: 'editor', source: 'official', id: `${manifest.publisher}/${manifest.name}`, version: manifest.version, displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName ?? manifest.name, description: messages[manifest.description?.slice(1, -1)] ?? manifest.description ?? manifest.name, license: 'LicenseRef-Ash', uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities };
-		await writeFile(resolve(staging, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
+		const plugin = {
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+			name: manifest.name, version: manifest.version, license: 'LicenseRef-Ash',
+			description, author: listing ? { name: manifest.author } : undefined,
+			extensions: {
+				'io.github.chogng.extensions': {
+					packageType: 'editor', source: 'official', publisher: manifest.publisher, ...listing,
+					displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName ?? manifest.name,
+					uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities,
+				},
+			},
+		};
+		await writeFile(resolve(payload, 'plugin.json'), JSON.stringify(plugin, null, 2) + '\n');
 		await rename(staging, output);
 	} catch (error) {
 		await rm(staging, { recursive: true, force: true });

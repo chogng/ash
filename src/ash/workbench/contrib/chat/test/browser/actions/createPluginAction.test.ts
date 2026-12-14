@@ -61,13 +61,12 @@ suite('Create Ash plugin from Skill', () => {
 	// The registry is process-scoped; the tests also verify explicit teardown.
 	test('the real command copies a complete Skill and publishes an installable manifest', async () => {
 		using f = new Fixture(); await f.prepare(); await f.run();
-		const manifest = URI.joinPath(root, 'review-plugin', '.ash-plugin', 'plugin.json');
+		const manifest = URI.joinPath(root, 'review-plugin', 'plugin.json');
 		assert.deepEqual(JSON.parse((await f.files.readFile(manifest)).content), {
-			schemaVersion: 1, id: 'acme/review-plugin', version: '0.1.0', displayName: 'review-plugin',
-			compatibility: { ash: '>=0.1.0' }, permissions: [],
-			contributions: { skills: [{ id: 'review-plugin', path: 'skills/review-plugin' }] },
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'review-plugin', version: '0.1.0',
+			extensions: { 'io.github.chogng.ash': { id: 'acme/review-plugin' } },
 		});
-		assert.deepEqual((await f.files.readFileBytes(URI.joinPath(root, 'review-plugin', 'skills', 'review-plugin', 'references', 'checks.md'))).bytes, new Uint8Array([0, 1, 255]));
+		assert.deepEqual((await f.files.readFileBytes(URI.joinPath(root, 'review-plugin', 'skills', 'code-review', 'references', 'checks.md'))).bytes, new Uint8Array([0, 1, 255]));
 		assert.equal((await f.files.readFile(URI.joinPath(root, 'source', 'SKILL.md'))).content.includes('Read references/checks.md.'), true);
 		assert.deepEqual(f.opened.map(uri => uri.toString()), [manifest.toString()]);
 		assert.deepEqual((await f.files.readDirectory(root)).map(entry => entry.name).sort(), ['review-plugin', 'source']);
@@ -104,7 +103,7 @@ suite('Create Ash plugin from Skill', () => {
 		f.provider.copy = async (source, target) => { await copy(source, target); f.revision++; };
 		await f.run();
 		assert.deepEqual(f.opened, []);
-		assert.ok(await f.files.stat(URI.joinPath(root, 'review-plugin', '.ash-plugin', 'plugin.json')));
+		assert.ok(await f.files.stat(URI.joinPath(root, 'review-plugin', 'plugin.json')));
 	});
 
 	test('AI disablement does not request paths or write files', async () => {

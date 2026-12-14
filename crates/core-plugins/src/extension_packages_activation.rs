@@ -33,7 +33,7 @@ pub(crate) fn descriptor(
     let mut lock = None;
     let (permissions, authentication_provider) = match record.descriptor.kind {
         CapabilityKind::Mcp => {
-            let definition = parse_mcp(store, package, &record.path)?;
+            let definition = parse_mcp(store, package, &record.path, &record.descriptor.id)?;
             let host = match definition {
                 McpDefinition::Http {
                     schema_version,
@@ -91,7 +91,12 @@ pub(crate) fn acquire_spec(
             resource: resource_ref(&capability.descriptor.reference.id),
         })),
         CapabilityKind::Mcp => {
-            let definition = parse_mcp(store, &installation.package, &capability.path)?;
+            let definition = parse_mcp(
+                store,
+                &installation.package,
+                &capability.path,
+                &capability.descriptor.id,
+            )?;
             let (transport, network_hosts) = match definition {
                 McpDefinition::Stdio {
                     schema_version: 1,
@@ -229,7 +234,12 @@ pub(crate) fn open_resource(
                 command,
                 args,
                 ..
-            } = parse_mcp(store, &installation.package, &capability.path)?
+            } = parse_mcp(
+                store,
+                &installation.package,
+                &capability.path,
+                &capability.descriptor.id,
+            )?
             else {
                 return Err(resource_not_found());
             };
@@ -299,15 +309,67 @@ pub enum McpDefinition {
     },
 }
 
+impl McpDefinition {
+    /// Select a server by the verified capability ID. Only the signed registry
+    /// can supply a managed runtime for a packaged command.
+    pub fn from_agent_plugin(
+        config: &[u8],
+        plugin: &[u8],
+        id: &str,
+    ) -> Result<Self, ExtensionsClientError> {
+        if config.len() > 64 * 1024 || plugin.len() > 1024 * 1024 {
+            return Err(unsupported());
+        }
+        let plugin: serde_json::Value =
+            serde_json::from_slice(plugin).map_err(|_| unsupported())?;
+        if plugin["$schema"] != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json" {
+            return Err(unsupported());
+        }
+        let key = ash_plugin::ManifestLocalId::new(id).map_err(|_| unsupported())?;
+        match ash_plugin::agent_mcp_servers(config)
+            .remove(&key)
+            .ok_or_else(unsupported)?
+        {
+            ash_plugin::AgentMcpServer::Http(url) => Ok(Self::Http {
+                schema_version: 1,
+                url: url.to_string(),
+            }),
+            ash_plugin::AgentMcpServer::Stdio { executable, args } => {
+                let command = executable.as_str();
+                let runtime = plugin["extensions"]["io.github.chogng.extensions"]["mcpRuntimes"]
+                    .get(id)
+                    .map(|value| serde_json::from_value(value.clone()))
+                    .transpose()
+                    .map_err(|_| unsupported())?;
+                Ok(Self::Stdio {
+                    schema_version: 1,
+                    command: command.to_owned(),
+                    args,
+                    runtime,
+                })
+            }
+        }
+    }
+}
+
 pub(crate) fn parse_mcp(
     store: &Store,
     package: &PackageRef,
     path: &str,
+    id: &str,
 ) -> Result<McpDefinition, ExtensionsClientError> {
     let bytes = store.read_package_file(package, path)?;
     if bytes.len() > 64 * 1024 {
         return Err(unsupported());
     }
+    if path == "mcp.json" {
+        return McpDefinition::from_agent_plugin(
+            &bytes,
+            &store.read_package_file(package, "plugin.json")?,
+            id,
+        );
+    }
+    // Published archives keep their original per-server definitions.
     serde_json::from_slice(&bytes).map_err(|_| unsupported())
 }
 

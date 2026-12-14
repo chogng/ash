@@ -4,6 +4,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { ICustomizationMarketplaceCursor } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import type { CustomizeImporter } from './customizeImport.js';
 import type { CustomizeItem } from './customizeItems.js';
 
 export interface CustomizeCatalog {
@@ -44,7 +45,6 @@ export interface CustomizeSectionHost {
 	isVisible(): boolean;
 	refresh(): void;
 	showInstalled(): void;
-	openAddPage(mount: (container: HTMLElement, signal: AbortSignal) => IDisposable): void;
 	openInput(input: EditorInput): Promise<void>;
 }
 
@@ -52,7 +52,8 @@ export interface CustomizeSectionHost {
 export interface CustomizeSection extends IDisposable {
 	readInstalled(sessionId: string | undefined): Promise<CustomizeCatalog>;
 	readDiscover?(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog>;
-	getAddActions(): readonly CustomizeAddAction[];
+	readonly importer?: CustomizeImporter;
+	getAddActions?(): readonly CustomizeAddAction[];
 }
 
 export type CustomizeSectionContribution = {

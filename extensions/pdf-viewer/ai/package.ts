@@ -13,14 +13,31 @@ export async function buildPdfReadingPackage(source: string, output: string): Pr
 	const payload = join(staging, 'package');
 	try {
 		await stagePdfReadingRuntime(source, payload);
-		await mkdir(join(payload, 'mcp'));
-		await writeFile(join(payload, 'mcp/package.json'), JSON.stringify({ schemaVersion: 1, transport: 'stdio', command: 'server/launch', args: [] }, null, 2) + '\n');
+		await writeFile(join(payload, 'mcp.json'), JSON.stringify({
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+			mcpServers: { pdf: { type: 'stdio', command: './server/launch' } },
+		}, null, 2) + '\n');
 		await cp(join(source, 'ai/skill'), join(payload, 'skills/pdf-reading'), { recursive: true });
 		await cp(join(source, 'ai/README.md'), join(payload, 'README.md'));
 		await cp(resolve(source, '../../LICENSE'), join(payload, 'LICENSE'));
 		const require = createRequire(join(source, 'package.json'));
 		await cp(join(dirname(require.resolve('@modelcontextprotocol/sdk/server/index.js')), '../../..', 'LICENSE'), join(payload, 'MCP-SDK-LICENSE'));
-		await writeFile(join(staging, 'catalog.json'), JSON.stringify({ schemaVersion: 2, packageType: 'plugin', source: 'official', id: 'ash/pdf-reading', version: '1.0.0', displayName: 'PDF Reading', description: 'Read PDF text and page images with AI, with page citations and source version checks.', license: 'LicenseRef-Ash', capabilities: [{ kind: 'mcp', id: 'pdf', path: 'mcp/package.json' }, { kind: 'skill', id: 'pdf-reading', path: 'skills/pdf-reading' }] }, null, 2) + '\n');
+		await writeFile(join(payload, 'plugin.json'), JSON.stringify({
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+			name: 'pdf-reading', version: '1.0.0', author: { name: 'Ash' }, license: 'LicenseRef-Ash',
+			description: 'Read PDF text and page images with page citations and source version checks.',
+			extensions: {
+				'io.github.chogng.extensions': {
+					publisher: 'ash', packageType: 'plugin', source: 'official', displayName: 'PDF Reading',
+					uiTargets: ['ide', 'agents'], updatedAt: '2026-12-14',
+					translations: { 'zh-CN': '读取 PDF 文字和页面图像，引用页码并检查文件版本。' },
+					overview: {
+						en: 'Ask about a local PDF. Ash can inspect a page or a selected area and cite the physical page number.',
+						'zh-CN': '针对本地 PDF 提问时，Ash 可以查看整页或指定区域，并在回答中标注文件页码。',
+					},
+				},
+			},
+		}, null, 2) + '\n');
 		await rename(staging, output);
 	} catch (error) { await rm(staging, { recursive: true, force: true }); throw error; }
 }

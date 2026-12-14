@@ -10,31 +10,31 @@ use tempfile::tempdir;
 use super::PluginSkillSourceProvider;
 
 #[test]
-fn effective_plugin_contributions_project_only_declared_exact_skill_directories() {
+fn effective_plugin_contributions_project_only_direct_skill_directories() {
     let root = tempdir().unwrap();
     let source = root.path().join("source");
-    fs::create_dir_all(source.join(".ash-plugin")).unwrap();
     fs::create_dir_all(source.join("skills/review")).unwrap();
-    fs::create_dir_all(source.join("skills/undeclared")).unwrap();
+    fs::create_dir_all(source.join("skills/extra/undeclared")).unwrap();
     fs::write(
         source.join("skills/review/SKILL.md"),
         "---\nname: review\ndescription: Review code.\n---\n# Review",
     )
     .unwrap();
     fs::write(
-        source.join("skills/undeclared/SKILL.md"),
+        source.join("skills/extra/undeclared/SKILL.md"),
         "---\nname: undeclared\ndescription: Hidden.\n---\n# Hidden",
     )
     .unwrap();
     fs::write(
-        source.join(".ash-plugin/plugin.json"),
+        source.join("plugin.json"),
         r#"{
-            "schemaVersion": 1,
-            "id": "acme/review",
-            "version": "1.0.0",
-            "displayName": "Review",
-            "compatibility": {"ash": ">=0.1.0"},
-            "contributions": {"skills": [{"id": "review", "path": "skills/review"}]}
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "review", "version": "1.0.0",
+            "extensions": {"io.github.chogng.ash": {
+                "id": "acme/review",
+                "displayName": "Review",
+                "compatibility": {"ash": ">=0.1.0"}
+            }}
         }"#,
     )
     .unwrap();

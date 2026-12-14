@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import { join, resolve, sep } from 'node:path';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { createSshFixture } from '../../../automation/ssh.js';
@@ -205,9 +205,9 @@ test('debug preLaunchTask waits for background compilation readiness before star
 test('withdrawing an unrelated declarative debugger preserves a launch waiting for its background task', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'unrelated-debug-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await mkdir(join(root, 'debugger'));
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/unrelated-debug-smoke', version: '1.0.0', displayName: 'Unrelated debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/unrelated-debug-smoke', version: '1.0.0', displayName: 'Unrelated debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'debugger', 'package.json'), JSON.stringify({ name: 'unrelated-debug', publisher: 'acme', version: '1.0.0', contributes: { debuggers: [{ type: 'unrelated', label: 'Unrelated', runtime: process.execPath, program: './adapter.cjs' }] } }));
 	await writeFile(join(root, 'debugger', 'adapter.cjs'), "throw Error('Unrelated adapter must never start');");
 	const page = workbench.page;
@@ -666,9 +666,9 @@ test('installed Debug configuration provider creates launch templates and resolv
 	test.setTimeout(90_000);
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-provider-smoke', version: '1.0.0', displayName: 'Debug provider smoke',
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-provider-smoke', version: '1.0.0', displayName: 'Debug provider smoke',
 		compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'debugAdapter' }], capabilities: ['command', 'debugAdapter'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
@@ -769,9 +769,9 @@ test('Debug type redirection activates a second installed dormant owner before i
 	};
 	for (const type of ['redirect-source', 'redirect-target']) {
 		const root = join(directory, type);
-		await mkdir(join(root, '.ash-plugin'), { recursive: true });
-		await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-			schemaVersion: 1, id: `acme/${type}`, version: '1.0.0', displayName: type,
+		await mkdir(root, { recursive: true });
+		await writeFile(join(root, 'plugin.json'), pluginFixture({
+			id: `acme/${type}`, version: '1.0.0', displayName: type,
 			compatibility: { ash: '>=0.1.0' },
 			contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: type }], capabilities: ['debugAdapter'] }] },
 			permissions: [{ type: 'directory', access: 'read' }],
@@ -823,9 +823,9 @@ test('installed Debug observer receives early custom events and termination afte
 	test.setTimeout(90_000);
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-events-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-events-smoke', version: '1.0.0', displayName: 'Debug events smoke', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-events-smoke', version: '1.0.0', displayName: 'Debug events smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: {
 			editorExtensions: [{
 				id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1,
@@ -987,9 +987,9 @@ for (const transport of ['server', 'pipe', 'debugServer'] as const) {
 		const connection = transport === 'pipe' ? { type: 'namedPipe', path: pipePath } : { type: 'server', port };
 		try {
 			const root = join(directory, 'debug-network');
-			await mkdir(join(root, '.ash-plugin'), { recursive: true });
-			await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-				schemaVersion: 1, id: 'acme/debug-network', version: '1.0.0', displayName: 'Debug network', compatibility: { ash: '>=0.1.0' },
+			await mkdir(root, { recursive: true });
+			await writeFile(join(root, 'plugin.json'), pluginFixture({
+				id: 'acme/debug-network', version: '1.0.0', displayName: 'Debug network', compatibility: { ash: '>=0.1.0' },
 				contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'network' }], capabilities: ['debugAdapter'] }] },
 				permissions: [{ type: 'directory', access: 'read' }],
 			}));
@@ -1028,11 +1028,11 @@ test('installed inline Debug implementation handles DAP and completes disposal b
 	const directory = testWorkspace.directory;
 	const page = workbench.page;
 	const root = join(directory, 'debug-inline');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await mkdir(join(root, 'defaults'));
 	await writeFile(join(root, 'defaults', 'package.json'), JSON.stringify({ name: 'debug-defaults', publisher: 'acme', version: '1.0.0', contributes: { debuggers: [{ type: 'inline', label: 'Inline default', runtime: 'default-must-not-spawn', runtimeArgs: ['$HOME', ''], program: './adapter.cjs', args: ['arg', '$HOME', ''] }, { type: 'pure-inline', label: 'Pure inline' }] } }));
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-inline', version: '1.0.0', displayName: 'Debug inline', compatibility: { ash: '>=0.1.0' },
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-inline', version: '1.0.0', displayName: 'Debug inline', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'inline' }], capabilities: ['debugAdapter'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));
@@ -1105,9 +1105,9 @@ exports.activate = function(context) {
 test('installed standard declarative Debug runtime resolves its package file and platform arguments', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'declarative-debug-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await mkdir(join(root, 'debugger'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/declarative-debug-smoke', version: '1.0.0', displayName: 'Declarative debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/declarative-debug-smoke', version: '1.0.0', displayName: 'Declarative debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	const platform = process.platform === 'darwin' ? 'osx' : process.platform === 'win32' ? 'windows' : 'linux';
 	await writeFile(join(root, 'debugger', 'package.json'), JSON.stringify({
 		name: 'declarative-debug', publisher: 'acme', version: '1.0.0', contributes: {
@@ -1159,13 +1159,13 @@ test('installed standard declarative Debug runtime resolves its package file and
 test('installed standard Debug command aliases activate their owner and resolve once per launch', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, workbench, testWorkspace, restartWorkbench }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'alias-debug-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
+	await mkdir(root, { recursive: true });
 	await mkdir(join(root, 'debugger'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/alias-debug-smoke', version: '1.0.0', displayName: 'Alias debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }], editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.debugAlias.pick' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/alias-debug-smoke', version: '1.0.0', displayName: 'Alias debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { declarativeExtensions: [{ id: 'debugger', path: 'debugger' }], editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.debugAlias.pick' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'debug-alias-command', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', contributes: { commands: [{ command: 'acme.debugAlias.pick', title: 'Pick Debug target' }] } }));
 	const bootstrapRoot = join(directory, 'bootstrap-debug-extension');
-	await mkdir(join(bootstrapRoot, '.ash-plugin'), { recursive: true });
-	await writeFile(join(bootstrapRoot, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/bootstrap-debug-smoke', version: '1.0.0', displayName: 'Bootstrap debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.debugAlias.bootstrap' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(bootstrapRoot, { recursive: true });
+	await writeFile(join(bootstrapRoot, 'plugin.json'), pluginFixture({ id: 'acme/bootstrap-debug-smoke', version: '1.0.0', displayName: 'Bootstrap debug smoke', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'commands', runtime: 'javascript', api: 'ash', entrypoint: 'extension.cjs', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.debugAlias.bootstrap' }], capabilities: ['command'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeFile(join(bootstrapRoot, 'package.json'), JSON.stringify({ name: 'debug-bootstrap-command', publisher: 'acme', version: '1.0.0', engines: { ash: '*' }, main: './extension.cjs', l10n: './l10n', contributes: { commands: [{ command: 'acme.debugAlias.bootstrap', title: 'Debug bootstrap' }] } }));
 	await mkdir(join(bootstrapRoot, 'l10n'));
 	await writeFile(join(bootstrapRoot, 'l10n', 'bundle.l10n.zh-cn.json'), JSON.stringify({ 'Target {0}': '目标 {0}' }));
@@ -1322,9 +1322,9 @@ exports.activate = async context => {
 test('installed Debug child shares its parent console and stops both owned adapters', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-session-options');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-session-options', version: '1.0.0', displayName: 'Debug session options', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-session-options', version: '1.0.0', displayName: 'Debug session options', compatibility: { ash: '>=0.1.0' },
 		contributions: {
 			editorExtensions: [{
 				id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1,
@@ -1406,8 +1406,8 @@ exports.activate = function(context) {
 test('installed adapter starts a DAP child and acknowledges its parent-managed lifecycle', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-reverse-start');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/debug-reverse', version: '1.0.0', displayName: 'Debug reverse request', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'reverse-start' }], capabilities: ['debugAdapter'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/debug-reverse', version: '1.0.0', displayName: 'Debug reverse request', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'reverse-start' }], capabilities: ['debugAdapter'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await writeEditorExtensionFixture(root, `
 const ash = require('@ash/sdk'); const { debug, window } = ash;
 exports.activate = function(context) {
@@ -1486,8 +1486,8 @@ exports.activate = function(context) {
 test('Debug provider undefined cancels and null opens the configuration in both resolution phases without starting Tasks or DAP', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-cancellation');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/debug-cancellation', version: '1.0.0', displayName: 'Debug cancellation', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'cancel-provider' }], capabilities: ['command', 'debugAdapter'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/debug-cancellation', version: '1.0.0', displayName: 'Debug cancellation', compatibility: { ash: '>=0.1.0' }, contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'cancel-provider' }], capabilities: ['command', 'debugAdapter'] }] }, permissions: [{ type: 'directory', access: 'read' }] }));
 	await mkdir(join(root, 'defaults'));
 	await writeFile(join(root, 'defaults', 'package.json'), JSON.stringify({ name: 'empty-debug-defaults', publisher: 'acme', version: '1.0.0', contributes: { debuggers: [{ type: 'empty-descriptor', label: 'Empty descriptor', debugAdapter: { program: process.execPath, args: [join(directory, 'debug-adapter.cjs'), join(directory, 'debug-program.js'), join(directory, 'debug-requests.jsonl')] } }] } }));
 	const mustNotRun = join(directory, 'task-must-not-run');
@@ -1600,9 +1600,9 @@ exports.activate = function(context) {
 test('Shift+F5 cancels the first Debug session waiting for an extension adapter descriptor', { tag: ['@browser-app-server', '@electron-app-server', '@darwin'] }, async ({ application, workbench, testWorkspace }) => {
 	const directory = testWorkspace.directory;
 	const root = join(directory, 'debug-pending-descriptor');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-pending-descriptor', version: '1.0.0', displayName: 'Debug pending descriptor', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-pending-descriptor', version: '1.0.0', displayName: 'Debug pending descriptor', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'debug', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDebugType', debugType: 'pending-descriptor' }], capabilities: ['command', 'debugAdapter'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));
@@ -2091,9 +2091,9 @@ test('Debug memory, loaded scripts and exception details use the real Desktop in
 
 test('installed Ash command visualizer renders a paused variable snapshot in a read-only editor', { tag: ['@electron-app-server', '@darwin'] }, async ({ workbench, application, testWorkspace }) => {
 	const root = join(testWorkspace.directory, 'visualizer-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin', 'plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/debug-visualizer', version: '1.0.0', displayName: 'Visualizer smoke', compatibility: { ash: '>=0.1.0' },
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/debug-visualizer', version: '1.0.0', displayName: 'Visualizer smoke', compatibility: { ash: '>=0.1.0' },
 		contributions: { editorExtensions: [{ id: 'visualizer', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onCommand', id: 'acme.visualizer.format' }], capabilities: ['command'] }] },
 		permissions: [{ type: 'directory', access: 'read' }],
 	}));

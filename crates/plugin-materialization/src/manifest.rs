@@ -54,7 +54,15 @@ impl LocalPluginPackage {
                 format!("plugin package is missing '{PLUGIN_MANIFEST_PATH}'"),
             )
         })?;
-        let manifest = PluginManifest::from_json(&manifest_bytes)?;
+        let files = scanned
+            .entries
+            .iter()
+            .filter_map(|(path, kind)| (*kind == ScannedEntryKind::File).then_some(path.as_str()));
+        let manifest = PluginManifest::from_agent_plugin(
+            &manifest_bytes,
+            files,
+            scanned.mcp_bytes.as_deref(),
+        )?;
         validate_contribution_paths(&root, &manifest, &scanned.entries)?;
         Ok(Self {
             source: PluginPackageSource::LocalDevelopment {
@@ -194,7 +202,9 @@ fn validate_contribution_paths(
             "MCP definition",
         )?;
         require_contained(root, &server.definition)?;
-        unique_location(&mut locations, &server.definition, "MCP server")?;
+        if server.definition.as_str() != ash_plugin::AGENT_MCP_PATH {
+            unique_location(&mut locations, &server.definition, "MCP server")?;
+        }
     }
     for extension in &manifest.contributions.editor_extensions {
         require_entry(

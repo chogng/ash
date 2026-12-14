@@ -10,7 +10,7 @@ use super::ManifestLocalId;
 use super::Permission;
 use super::PluginManifest;
 
-const SUPPORTED_SCHEMA_VERSION: u32 = 1;
+pub(super) const SUPPORTED_SCHEMA_VERSION: u32 = 1;
 const MAX_DISPLAY_NAME_BYTES: usize = 200;
 const MAX_DESCRIPTION_BYTES: usize = 4096;
 const MAX_DECLARATIVE_EXTENSION_CONTRIBUTIONS: usize = 128;

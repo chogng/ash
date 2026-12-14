@@ -9,7 +9,7 @@ import { threadIdentity } from '../../../../src/ash/workbench/services/sessions/
 import { appServerRequest } from '../../../../src/ash/platform/agentHost/browser/appServerRequest.js';
 import type { ISandboxGlobals } from '../../../../src/ash/base/parts/sandbox/electron-browser/sandboxTypes.js';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
+import { pluginFixture, expect, test, writeEditorExtensionFixture } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { installMainChannelTestClient } from '../../../automation/mainProcessIpc.js';
 import { browserNetworkToken, installBrowserNetworkPolicy } from '../../../automation/browserNetwork.js';
@@ -177,8 +177,8 @@ test('registered Canvas providers open through the SDK, hydrate without revealin
 	if (!address || typeof address === 'string') { throw new Error('Missing Canvas fixture origin'); }
 	const url = `http://127.0.0.1:${address.port}`;
 	const root = join(testWorkspace.directory, 'canvas-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin/plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/canvas-smoke', version: '1.0.0', displayName: 'Canvas provider smoke', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['command', 'dataChannel'] }] } }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/canvas-smoke', version: '1.0.0', displayName: 'Canvas provider smoke', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['command', 'dataChannel'] }] } }));
 	await writeEditorExtensionFixture(root, `
 const ash = require('@ash/sdk'); const { commands, window } = ash;
 exports.activate = context => {
@@ -363,9 +363,9 @@ test('Agents Canvas skips the pinned page and restores the editor working set', 
 	const fileText = 'Canvas working set fixture';
 	await writeFile(join(testWorkspace.directory, fileName), fileText);
 	const root = join(testWorkspace.directory, 'canvas-working-set-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin/plugin.json'), JSON.stringify({
-		schemaVersion: 1, id: 'acme/canvas-working-set', version: '1.0.0', displayName: 'Canvas working set fixture',
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({
+		id: 'acme/canvas-working-set', version: '1.0.0', displayName: 'Canvas working set fixture',
 		compatibility: { ash: '>=0.1.0' }, permissions: [],
 		contributions: {
 			editorExtensions: [{
@@ -483,8 +483,8 @@ test('Agent Canvas provider URL changes retain the old page until the user opens
 	if (!address || typeof address === 'string') { throw new Error('Missing Canvas fixture origin'); }
 	const url = `http://127.0.0.1:${address.port}`;
 	const root = join(testWorkspace.directory, 'canvas-refresh-extension');
-	await mkdir(join(root, '.ash-plugin'), { recursive: true });
-	await writeFile(join(root, '.ash-plugin/plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/canvas-refresh', version: '1.0.0', displayName: 'Canvas refresh fixture', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['command', 'dataChannel'] }] } }));
+	await mkdir(root, { recursive: true });
+	await writeFile(join(root, 'plugin.json'), pluginFixture({ id: 'acme/canvas-refresh', version: '1.0.0', displayName: 'Canvas refresh fixture', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['command', 'dataChannel'] }] } }));
 	await writeEditorExtensionFixture(root, `
 const ash = require('@ash/sdk');
 exports.activate = context => {
@@ -565,8 +565,8 @@ test('a secondary SSH host presents and pins its own registered Canvas and recon
 		const localRoot = join(ssh.root, 'local-workspace'), remoteRoot = join(ssh.root, 'remote-workspace');
 		await Promise.all([mkdir(localRoot), mkdir(remoteRoot)]);
 		const extension = join(remoteRoot, 'remote-canvas');
-		await mkdir(join(extension, '.ash-plugin'), { recursive: true });
-		await writeFile(join(extension, '.ash-plugin/plugin.json'), JSON.stringify({ schemaVersion: 1, id: 'acme/remote-canvas', version: '1.0.0', displayName: 'Remote Canvas fixture', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['dataChannel'] }] } }));
+		await mkdir(extension, { recursive: true });
+		await writeFile(join(extension, 'plugin.json'), pluginFixture({ id: 'acme/remote-canvas', version: '1.0.0', displayName: 'Remote Canvas fixture', compatibility: { ash: '>=0.1.0' }, permissions: [], contributions: { editorExtensions: [{ id: 'canvas', runtime: 'javascript', api: 'ash', entrypoint: 'extension.js', runtimeApiVersion: 1, activationEvents: [{ type: 'onDemand', capability: 'dataChannel' }], capabilities: ['dataChannel'] }] } }));
 		await writeEditorExtensionFixture(extension, `const { window } = require('@ash/sdk'); exports.activate = context => { context.subscriptions.push(window.registerCanvasProvider('board', { openCanvas: source => ({ url: 'http://127.0.0.1:${port}/?thread=' + encodeURIComponent(source.threadId), title: 'Remote board' }), resolveCanvas: source => ({ url: 'http://127.0.0.1:${port}/?thread=' + encodeURIComponent(source.threadId), title: 'Remote board' }), closeCanvas() {} })); };`);
 		const manifest = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
 		manifest.activationEvents = ['onDemand:dataChannel'];

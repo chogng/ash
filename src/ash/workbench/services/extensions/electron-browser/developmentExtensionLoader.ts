@@ -118,7 +118,7 @@ export class DevelopmentExtensionLoader extends Disposable {
 		this.loading = true;
 		try {
 			if (!hasDevelopmentPermissions(await this.grants.readWorkspaceDirectory(folder.id)) || !active()) return;
-			const manifest = URI.joinPath(folder.uri, this.project.path, '.ash-plugin', 'plugin.json');
+			const manifest = URI.joinPath(folder.uri, this.project.path, 'plugin.json');
 			const data = validateDevelopmentManifest(JSON.parse((await this.files.readFile(manifest)).content),
 				this.project.target === 'both' ? ['ide', 'agents'] : [this.project.target]);
 			const catalog = await this.plugins.list();
@@ -153,7 +153,7 @@ export class DevelopmentExtensionLoader extends Disposable {
 			if (!active()) return;
 			if (!plugin?.effective) throw new Error(localize('extensionDevelopment.inactive', 'The development package is inactive.'));
 			if (plugin.hasEditorExtensions && !alreadyActive) await this.extensions.reload();
-			if (active()) await this.observer.loaded(plugin, data.hasMcpServers);
+			if (active()) await this.observer.loaded(plugin, !!plugin.mcpServers?.length);
 		} catch (error) {
 			if (active()) this.observer.report(localize('extensionDevelopment.error', 'Extension development failed. {0}', error instanceof Error ? error.message : String(error)), true);
 		} finally {

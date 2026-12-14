@@ -76,7 +76,10 @@ suite('Customize page', () => {
 		}
 		await page.screenshot({ path: browser.info.outputPath('discover-all.png') });
 		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
-		await expect(page.getByRole('menuitemcheckbox', { name: 'Recommended' })).toBeChecked();
+		const recommended = page.getByRole('menuitemcheckbox', { name: 'Recommended' });
+		await expect(recommended).toBeChecked();
+		await expect(recommended.locator('.ash-menu-leading-slot')).toBeHidden();
+		await expect(recommended.locator('.ash-menu-trailing-slot [data-ash-icon-id="check"]')).toBeVisible();
 		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
 		await page.getByRole('menuitemcheckbox', { name: 'Recently updated' }).click();
 		await expect(names.first()).toHaveText('Standalone');
@@ -362,18 +365,18 @@ suite('Customize page', () => {
 		}
 	});
 
-	test('plugin upload accepts one archive, reports failures and restores Add on Back', async () => {
+	test('shared import accepts one archive, reports failures and restores Add on Back', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
 		const add = root.getByRole('button', { name: 'Add', exact: true });
 		await add.click();
 		const menu = page.getByRole('menu');
 		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText([
-			'Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill',
+			'Import plugin or skill',
 			'',
 			'Create a skill', 'Create with Ash',
 		]);
-		const longest = menu.getByRole('menuitem', { name: 'Install from Git repository' });
+		const longest = menu.getByRole('menuitem', { name: 'Import plugin or skill' });
 		const divider = (await menu.getByRole('separator').boundingBox())!;
 		const icon = (await longest.locator('.ash-menu-leading-slot').boundingBox())!;
 		const textEnd = await longest.locator('.ash-button-label').evaluate(label => {
@@ -384,16 +387,23 @@ suite('Customize page', () => {
 		expect(icon.x).toBeCloseTo(divider.x, 0);
 		expect(textEnd).toBeCloseTo(divider.x + divider.width, 0);
 		await menu.screenshot({ path: browser.info.outputPath('customize-add-menu.png') });
-		await menu.getByRole('menuitem', { name: 'Upload plugin' }).press('Enter');
+		await menu.getByRole('menuitem', { name: 'Import plugin or skill' }).press('Enter');
 		const back = root.getByRole('button', { name: 'Back to Discover' });
 		await expect(back).toBeFocused();
-		const drop = root.getByRole('button', { name: /Drop a plugin/ });
+		const drop = root.getByRole('button', { name: /Drop a file/ });
 		await back.press('Tab');
 		await expect(drop).toBeFocused();
-		await expect(root).toContainText('.ash-plugin/plugin.json');
+		await expect(root).toContainText('plugin.json');
+		await expect(root.getByRole('button', { name: /from workspace|Choose.*folder/i })).toHaveCount(0);
 		await page.screenshot({ path: browser.info.outputPath('plugin-upload.png') });
-		const [picker] = await Promise.all([page.waitForEvent('filechooser'), drop.press('Enter')]);
+		await drop.press('Enter');
+		await expect(menu.getByRole('menuitem')).toHaveText(['Choose File...', 'Choose Folder...']);
+		await page.keyboard.press('Escape');
+		await expect(drop).toBeFocused();
+		await drop.press('Enter');
+		const [picker] = await Promise.all([page.waitForEvent('filechooser'), menu.getByRole('menuitem', { name: 'Choose File...' }).press('Enter')]);
 		expect(picker.isMultiple()).toBe(false);
+		expect(await picker.element().getAttribute('accept')).toBe('.zip,.plugin,.md');
 		await picker.setFiles({ name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('other') });
 		await expect(root.getByRole('status')).toContainText('Choose one');
 		await drop.evaluate(element => {
@@ -403,11 +413,57 @@ suite('Customize page', () => {
 		});
 		await expect(root.getByRole('status')).toContainText('Could not install broken.zip');
 		await expect(drop).toBeEnabled();
+		const git = root.getByRole('button', { name: 'Install plugin from Git repository' });
+		await git.click();
+		await expect(page.getByText('Open a workspace folder to install an extension from Git.', { exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(git).toBeFocused();
 		await page.setViewportSize({ width: 650, height: 650 });
 		expect(await drop.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 		await back.click();
 		await expect(add).toBeFocused();
 		await expect(root.locator('.ash-customize-row')).toHaveCount(4);
+	});
+
+	test('import routes SKILL.md to skill validation and scopes the available sources to the selected type', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const add = root.getByRole('button', { name: 'Add', exact: true });
+		const types = root.locator('.ash-segmented-control');
+		const drop = root.getByRole('button', { name: /Drop a file/ });
+		await add.click();
+		await page.getByRole('menuitem', { name: 'Import plugin or skill' }).click();
+		await drop.evaluate(element => {
+			const dataTransfer = new DataTransfer();
+			dataTransfer.items.add(new File(['missing frontmatter'], 'SKILL.md'));
+			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+		});
+		await expect(root.getByRole('status')).toContainText('The skill needs a valid name');
+		await drop.evaluate(element => {
+			const dataTransfer = new DataTransfer();
+			dataTransfer.items.add(new File(['invalid'], 'SKILL.md'));
+			dataTransfer.items.add(new File(['invalid'], 'plugin.zip'));
+			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+		});
+		await expect(root.getByRole('status')).toContainText('Choose one');
+		await root.getByRole('button', { name: 'Back to Discover' }).click();
+		await types.getByRole('button', { name: 'Skills', exact: true }).click();
+		await add.click();
+		await page.getByRole('menuitem', { name: 'Import skill' }).click();
+		await expect(root.getByRole('button', { name: /from workspace|from Git/ })).toHaveCount(0);
+		await drop.click();
+		const folder = page.getByRole('menuitem', { name: 'Choose Folder...' });
+		const [picker] = await Promise.all([page.waitForEvent('filechooser'), folder.click()]);
+		expect(await picker.element().evaluate(input => (input as HTMLInputElement).webkitdirectory)).toBe(true);
+		await picker.element().dispatchEvent('cancel');
+		await expect(drop).toBeFocused();
+		await root.getByRole('button', { name: 'Back to Skills' }).click();
+		await types.getByRole('button', { name: 'Plugins', exact: true }).click();
+		await add.click();
+		await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Import plugin']);
+		await page.getByRole('menuitem', { name: 'Import plugin' }).click();
+		await expect(drop).toBeEnabled();
+		await expect(root.getByRole('button', { name: 'Install plugin from Git repository' })).toBeEnabled();
 	});
 
 	test('keeps tabs, shared actions and results aligned across all three catalogs', async () => {
@@ -1433,7 +1489,7 @@ suite('Customize page', () => {
 		await root.getByRole('tab', { name: 'Yours' }).click();
 		await root.getByRole('button', { name: 'Add', exact: true }).click();
 		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText([
-			'Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill', 'Add connection',
+			'Import plugin or skill', 'Add connection',
 			'',
 			'Create a skill', 'Create with Ash',
 		]);
@@ -2190,7 +2246,7 @@ suite('Customize page', () => {
 		await expect(indicator).toHaveCSS('font-size', '12px');
 		await add.click();
 		const menu = page.getByRole('menu');
-		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText(['上传技能', '', '创建技能', '用 Ash 创建']);
+		await expect(menu.getByRole('menuitem').or(menu.getByRole('separator'))).toHaveText(['导入技能', '', '创建技能', '用 Ash 创建']);
 		await expect(menu.getByRole('separator')).toBeVisible();
 		await expect(menu).toHaveCSS('padding', '6px');
 		await expect(menu).toHaveCSS('min-width', '0px');

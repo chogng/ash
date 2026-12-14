@@ -624,6 +624,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const serverEvents = globalThis.ashWebWorkbenchHost!.api.events;
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost!.api,
+		userDataHome: URI.file('/fixture-profile'),
 		events: {
 			subscribe(listener) {
 				const server = serverEvents.subscribe(listener);

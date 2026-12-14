@@ -3,7 +3,8 @@ import { suite, test } from 'mocha';
 import { isPackagePath, validateDevelopmentManifest } from '../../common/extensionValidator.js';
 
 suite('Extension development manifest', () => {
-	const manifest = { schemaVersion: 1, id: 'local/example', version: '1.0.0' };
+	const manifest = { id: 'local/example' };
+	const plugin = (fields: object) => ({ $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'example', extensions: { 'io.github.chogng.ash': fields } });
 
 	test('accepts the workspace itself and nested package paths', () => {
 		for (const path of ['.', 'extension', 'packages/示例 1']) assert.ok(isPackagePath(path));
@@ -12,19 +13,19 @@ suite('Extension development manifest', () => {
 		}
 	});
 
-	test('reports MCP contributions and accepts all requested windows', () => {
-		assert.deepEqual(validateDevelopmentManifest(manifest, ['agents', 'ide']), { id: manifest.id, hasMcpServers: false });
-		const both = { ...manifest, uiTargets: ['ide', 'agents'], contributions: { mcpServers: [{ id: 'example' }] } };
-		assert.deepEqual(validateDevelopmentManifest(both, ['agents', 'ide']), { id: manifest.id, hasMcpServers: true });
-		assert.equal(validateDevelopmentManifest(both, ['ide']).id, manifest.id);
+	test('accepts all requested windows', () => {
+		assert.deepEqual(validateDevelopmentManifest(plugin(manifest), ['agents', 'ide']), { id: manifest.id });
+		const both = { ...manifest, uiTargets: ['ide', 'agents'] };
+		assert.deepEqual(validateDevelopmentManifest(plugin(both), ['agents', 'ide']), { id: manifest.id });
+		assert.equal(validateDevelopmentManifest(plugin(both), ['ide']).id, manifest.id);
 	});
 
 	test('rejects incompatible, unknown and repeated targets and non-local schemas', () => {
 		for (const uiTargets of [[], 'ide', ['agents'], ['ide', 'ide'], ['ide', 'other']]) {
-			assert.throws(() => validateDevelopmentManifest({ ...manifest, uiTargets }, ['ide']));
+			assert.throws(() => validateDevelopmentManifest(plugin({ ...manifest, uiTargets }), ['ide']));
 		}
-		assert.throws(() => validateDevelopmentManifest({ ...manifest, uiTargets: ['ide'] }, ['agents', 'ide']));
-		assert.throws(() => validateDevelopmentManifest({ ...manifest, schemaVersion: 2 }, ['agents']));
+		assert.throws(() => validateDevelopmentManifest(plugin({ ...manifest, uiTargets: ['ide'] }), ['agents', 'ide']));
+		assert.throws(() => validateDevelopmentManifest({ ...plugin(manifest), $schema: 'unknown' }, ['agents']));
 		assert.throws(() => validateDevelopmentManifest(null, ['agents']));
 	});
 });

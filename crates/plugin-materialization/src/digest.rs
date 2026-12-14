@@ -56,6 +56,7 @@ struct ScannedFile {
 
 pub(super) struct ScannedPackage {
     pub(super) digest: PluginPackageDigest,
+    pub(super) mcp_bytes: Option<Vec<u8>>,
     pub(super) manifest_bytes: Option<Vec<u8>>,
     pub(super) entries: BTreeMap<PluginPath, ScannedEntryKind>,
     pub(super) stats: PackageFileStats,
@@ -96,6 +97,7 @@ pub(super) fn scan(
     let mut hasher = Sha256::new();
     hasher.update(domain);
     let mut manifest_bytes = None;
+    let mut mcp_bytes = None;
     for file in &files {
         update_length(&mut hasher, file.relative.len() as u64);
         hasher.update(file.relative.as_bytes());
@@ -106,6 +108,11 @@ pub(super) fn scan(
             && file.relative == PLUGIN_MANIFEST_PATH
         {
             Some(manifest_bytes.insert(Vec::new()) as &mut dyn Write)
+        } else if matches!(layout, PackageLayout::LocalPlugin)
+            && file.relative == ash_plugin::AGENT_MCP_PATH
+            && file.metadata.len() <= ash_plugin::MAX_MCP_DEFINITION_BYTES
+        {
+            Some(mcp_bytes.insert(Vec::new()) as &mut dyn Write)
         } else {
             None
         };
@@ -114,6 +121,7 @@ pub(super) fn scan(
     Ok(ScannedPackage {
         digest: PluginPackageDigest::from_hasher(hasher),
         manifest_bytes,
+        mcp_bytes,
         entries,
         stats,
     })

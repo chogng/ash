@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { exportArchive, SignedExtensionRegistry, zip } from '../../../automation/extensionRegistry.js';
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
@@ -344,6 +345,92 @@ test.describe('Marketplace plugin actions', () => {
 test.describe('Offline Agent plugins', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN', 'screenshot.globalShortcut': false } });
 
+	const pluginFiles = (version: string) => new Map([
+		['plugin.json', Buffer.from(JSON.stringify({
+			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'offline-notes', version,
+			description: 'Organize notes into decisions and next steps.',
+		}))],
+		['skills/offline-notes/SKILL.md', Buffer.from([
+			'---', 'name: offline-notes', 'description: Organize meeting notes into decisions and next steps.', '---',
+			'Summarize the supplied notes in their original language. Group decisions, action items and open questions.',
+			'Include owners and deadlines only when stated in the notes.',
+		].join('\n'))],
+	]);
+
+	for (const method of ['Choose folder', 'Drop folder']) {
+		test(`${method} recognizes a skill and a plugin with a bundled skill`, { tag: '@electron-app-server' }, async ({ target, workbench }, testInfo) => {
+			const page = await workbench.openAgentsWindow(target.kind, 'chat');
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			const root = page.locator('.ash-customize');
+			const chooseFolder = async (name: string, entries: ReadonlyMap<string, Buffer>) => {
+				const folder = testInfo.outputPath(name);
+				for (const [path, bytes] of entries) {
+					const file = resolve(folder, path);
+					await mkdir(dirname(file), { recursive: true });
+					await writeFile(file, bytes);
+				}
+				await root.getByRole('button', { name: '添加', exact: true }).click();
+				await page.getByRole('menuitem', { name: '导入插件或技能', exact: true }).click();
+				const drop = root.getByRole('button', { name: /将文件或文件夹拖到此处/ });
+				if (method === 'Drop folder') {
+					const bounds = (await drop.boundingBox())!;
+					const session = await page.context().newCDPSession(page);
+					try {
+						for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+							await session.send('Input.dispatchDragEvent', {
+								type, x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2,
+								data: { items: [], files: [folder], dragOperationsMask: 1 },
+							});
+						}
+					} finally {
+						await session.detach();
+					}
+					return;
+				}
+				await drop.click();
+				const [picker] = await Promise.all([
+					page.waitForEvent('filechooser'),
+					page.getByRole('menuitem', { name: '选择文件夹…', exact: true }).click(),
+				]);
+				await picker.setFiles(folder);
+			};
+			await chooseFolder('notes-plugin', pluginFiles('1.0.0'));
+			const details = root.locator('.ash-customize-resource-details');
+			await expect(details.getByRole('heading', { name: 'offline-notes' })).toBeVisible();
+			await expect(details.getByRole('switch')).not.toBeChecked();
+			await root.getByRole('button', { name: '返回发现' }).click();
+			await chooseFolder('folder-checklist', new Map([
+				['SKILL.md', Buffer.from('---\nname: folder-checklist\ndescription: Write a checklist.\n---\nUse the checklist template.\n')],
+				['references/template.md', Buffer.from('Checklist template')],
+			]));
+			await expect(root.getByRole('tab', { name: '我的' })).toHaveAttribute('aria-selected', 'true');
+			await expect(root.getByRole('button', { name: 'folder-checklist', exact: true })).toBeVisible();
+		});
+	}
+
+	test('Import a personal skill from Discover and open it in Yours', { tag: '@electron-app-server' }, async ({ target, workbench }) => {
+		const page = await workbench.openAgentsWindow(target.kind, 'chat');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await root.getByRole('button', { name: '添加', exact: true }).click();
+		await page.getByRole('menuitem', { name: '导入插件或技能', exact: true }).click();
+		await root.getByRole('button', { name: /将文件或文件夹拖到此处/ }).click();
+		const [picker] = await Promise.all([
+			page.waitForEvent('filechooser'),
+			page.getByRole('menuitem', { name: '选择文件…', exact: true }).click(),
+		]);
+		await picker.setFiles({
+			name: 'SKILL.md', mimeType: 'text/markdown',
+			buffer: Buffer.from('---\nname: offline-checklist\ndescription: Organize notes into a checklist.\n---\nList the action items.\n'),
+		});
+		await expect(root.getByRole('tab', { name: '我的' })).toHaveAttribute('aria-selected', 'true');
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: '技能' })).toHaveAttribute('aria-pressed', 'true');
+		await root.getByRole('button', { name: 'offline-checklist', exact: true }).click();
+		const details = root.locator('.ash-customize-resource-details');
+		await details.getByRole('tab', { name: '说明', exact: true }).click();
+		await expect(details.getByRole('tabpanel')).toContainText('List the action items.');
+	});
+
 	test('Offline plugin upload, export, update and uninstall in Customize', { tag: '@electron-app-server' }, async ({ application, target, workbench }, testInfo) => {
 		if (!('windows' in application)) { throw new Error('Expected Electron'); }
 		const page = await workbench.openAgentsWindow(target.kind, 'chat');
@@ -351,23 +438,12 @@ test.describe('Offline Agent plugins', () => {
 		const root = page.locator('.ash-customize');
 		const openUpload = async () => {
 			await root.getByRole('button', { name: '添加', exact: true }).click();
-			await page.getByRole('menuitem', { name: '上传插件' }).click();
-			await expect(root.getByRole('heading', { name: '上传插件' })).toBeVisible();
+			await page.getByRole('menuitem', { name: '导入插件或技能', exact: true }).click();
+			await expect(root.getByRole('heading', { name: '导入插件或技能', exact: true })).toBeVisible();
 		};
-		const archive = (version: string) => zip(new Map([
-			['.ash-plugin/plugin.json', Buffer.from(JSON.stringify({
-				schemaVersion: 1, id: 'acme/offline', version, displayName: 'Offline Notes',
-				description: 'Organize notes into decisions and next steps.', compatibility: { ash: '>=0.1.0' },
-				contributions: { skills: [{ id: 'offline-notes', path: 'skills/offline-notes' }] },
-			}))],
-			['skills/offline-notes/SKILL.md', Buffer.from([
-				'---', 'name: offline-notes', 'description: Organize meeting notes into decisions and next steps.', '---',
-				'Summarize the supplied notes in their original language. Group decisions, action items and open questions.',
-				'Include owners and deadlines only when stated in the notes.',
-			].join('\n'))],
-		]));
+		const archive = (version: string) => zip(pluginFiles(version));
 		await openUpload();
-		const drop = root.getByRole('button', { name: /将插件拖到此处/ });
+		const drop = root.getByRole('button', { name: /将文件或文件夹拖到此处/ });
 		await page.screenshot({ path: testInfo.outputPath('upload-zh.png') });
 		await drop.evaluate((element, bytes) => {
 			const dataTransfer = new DataTransfer();
@@ -375,7 +451,7 @@ test.describe('Offline Agent plugins', () => {
 			element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
 		}, [...archive('1.0.0')]);
 		const details = root.locator('.ash-customize-resource-details');
-		await expect(details.getByRole('heading', { name: 'Offline Notes' })).toBeVisible();
+		await expect(details.getByRole('heading', { name: 'offline-notes' })).toBeVisible();
 		await expect(details.getByRole('switch')).not.toBeChecked();
 		const more = details.getByRole('button', { name: '更多操作', exact: true });
 		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
@@ -392,9 +468,10 @@ test.describe('Offline Agent plugins', () => {
 		await menu('卸载').click();
 		await page.getByRole('dialog').getByRole('button', { name: '卸载', exact: true }).click();
 		await expect(more).toBeHidden();
-		await root.getByRole('button', { name: '返回插件' }).click();
+		await root.getByRole('button', { name: '返回发现' }).click();
 		await openUpload();
-		const [picker] = await Promise.all([page.waitForEvent('filechooser'), drop.click()]);
+		await drop.click();
+		const [picker] = await Promise.all([page.waitForEvent('filechooser'), menu('选择文件…').click()]);
 		await picker.setFiles(path);
 		await expect(details.getByText('1.0.0', { exact: true })).toBeVisible();
 		await expect(details.getByRole('switch')).not.toBeChecked();

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "scm-fixture",
+  "version": "1.0.0",
+  "extensions": {
+    "io.github.chogng.ash": {
+      "id": "ash-test/scm-fixture",
+      "displayName": "Independent SCM fixture",
+      "compatibility": {
+        "ash": ">=0.1.0"
+      },
+      "contributions": {
+        "editorExtensions": [
+          {
+            "id": "scm",
+            "runtime": "javascript",
+            "api": "ash",
+            "entrypoint": "extension.js",
+            "runtimeApiVersion": 1,
+            "activationEvents": [
+              {
+                "type": "startup"
+              }
+            ],
+            "capabilities": [
+              "command",
+              "sourceControl"
+            ]
+          }
+        ]
+      },
+      "permissions": [
+        {
+          "type": "directory",
+          "access": "read"
+        }
+      ]
+    }
+  }
+}

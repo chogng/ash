@@ -5,7 +5,7 @@ configuration and Tree-sitter highlighting, outline and folding queries.
 
 Build a standalone submission for the signed Extensions registry with
 `pnpm package:declarative language-extensions/zig/extension .build/packages/zig`.
-A standalone Git repository with `.ash-plugin/plugin.json` at its root can also
+A standalone Git repository with `plugin.json` at its root can also
 be installed through **Install extension from Git repository** in the IDE. For
 local development, install and enable the `language-extensions/zig` directory
 as a plug-in.

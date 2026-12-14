@@ -15,8 +15,8 @@ description: 测试或验收 Ash 内置扩展、本地扩展和市场插件。�
 | --- | --- |
 | 随 Ash 分发 | 同仓 Browser 包用 `pnpm prepare:extensions` 检查资源快照。Desktop 前端与后端运行时可能携带不同版本。内置清单变更后用 `pnpm prepare:backend` 和 `pnpm build` 刷新，再启动新实例。`pnpm run smoketest` 和 `pnpm scenario` 已包含这两步。 |
 | 扩展开发项目 | 按[开发窗口用例](../../../test/smoke/areas/windows/extension-development.spec.ts)运行 `ash.extensionDevelopment.validate`，再用 `ash.extensionDevelopment.run` 打开目标窗口。临时 profile 中的结果只覆盖开发模式。 |
-| 本地安装包 | 在授权工作区内准备含 `.ash-plugin/plugin.json` 的包。按[本地安装用例](../../../test/smoke/areas/chat/extensions.spec.ts)执行 `ash.extensions.installLocal`，输入包目录的相对路径。安装会复制文件，源码变化后重新构建并安装。排查未生效时，按 [App Server 测试](../../../crates/app-server/src/server/plugin_operations_tests.rs)用 `plugin/installLocal` 返回的摘要在 `plugin/list` 定位目标包，检查 `enabled`、`granted`、`effective` 和 `revoked`。 |
-| 市场包 | schema 2 提交目录走签名分发。用签名测试源或已发布源在 Ash 发现并安装指定版本，参考[签名编辑器包用例](../../../test/smoke/areas/sessions/sessions-docs-extension.spec.ts)。缺少对应源时继续验证包内容，标明市场安装未验证。不要用本地安装替代、绕过签名或修改生产信任根。 |
+| 本地安装包 | 在授权工作区内准备含 `plugin.json` 的包。按[本地安装用例](../../../test/smoke/areas/chat/extensions.spec.ts)执行 `ash.extensions.installLocal`，输入包目录的相对路径。安装会复制文件，源码变化后重新构建并安装。排查未生效时，按 [App Server 测试](../../../crates/app-server/src/server/plugin_operations_tests.rs)用 `plugin/installLocal` 返回的摘要在 `plugin/list` 定位目标包，检查 `enabled`、`granted`、`effective` 和 `revoked`。 |
+| 市场包 | 包含 `plugin.json` 的提交目录走签名分发。用签名测试源或已发布源在 Ash 发现并安装指定版本，参考[签名编辑器包用例](../../../test/smoke/areas/sessions/sessions-docs-extension.spec.ts)。缺少对应源时继续验证包内容，标明市场安装未验证。不要用本地安装替代、绕过签名或修改生产信任根。 |
 
 ## 选择能证明结果的测试
 

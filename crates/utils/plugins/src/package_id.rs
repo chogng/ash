@@ -8,7 +8,7 @@ use std::fmt;
 
 const MAX_PLUGIN_ID_BYTES: usize = 128;
 
-/// Publisher-owned identity declared by the `.ash-plugin` package format.
+/// Publisher-owned identity declared by the `plugin.json` package format.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PluginPackageId(String);
 
@@ -67,7 +67,7 @@ impl<'de> Deserialize<'de> for PluginPackageId {
     }
 }
 
-/// Reason a `.ash-plugin` package identity was rejected.
+/// Reason a `plugin.json` package identity was rejected.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InvalidPluginPackageId {
     TooLong,

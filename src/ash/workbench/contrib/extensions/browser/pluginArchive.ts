@@ -35,7 +35,7 @@ export async function installPluginArchive(
 		}
 		throw new Error(previous
 			? localize({ bundle: 'ash.extensions', key: 'pluginUpdateFailed' }, 'Could not update {0}. Choose a newer package for the same plugin.', previous.id)
-			: localize({ bundle: 'ash.extensions', key: 'pluginUploadFailed' }, 'Could not install {0}. Choose an intact offline release supported by Ash or a local plugin with a valid .ash-plugin/plugin.json.', file.name));
+			: localize({ bundle: 'ash.extensions', key: 'pluginUploadFailed' }, 'Could not install {0}. Choose an intact offline release supported by Ash or a local plugin with a valid plugin.json.', file.name));
 	}
 	if (signal.aborted) { return undefined; }
 	if ('installationId' in installed) {

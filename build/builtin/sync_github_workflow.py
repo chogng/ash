@@ -34,16 +34,30 @@ def main() -> None:
     revoked = json.loads(read_source(root, "revocations/revocations.json"))["revoked"]
     if any(item["id"] == PACKAGE and item["version"] == version for item in revoked):
         parser.error(f"{PACKAGE}@{version} has been revoked")
-    manifest = json.loads(read_source(root, f"catalog/plugins/github/{version}.json"))
+    package = f"src/plugins/github/{version}"
+    if (root / package / "plugin.json").exists():
+        manifest = json.loads(read_source(root, f"{package}/plugin.json"))
+        listing = manifest["extensions"]["io.github.chogng.extensions"]
+        if (
+            manifest["$schema"]
+            != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+        ):
+            parser.error("Expected Agent Plugins 1.0")
+        identity = f"{listing['publisher']}/{manifest['name']}"
+    else:
+        manifest = listing = json.loads(
+            read_source(root, f"catalog/plugins/github/{version}.json")
+        )
+        identity = manifest["id"]
+        if SKILL not in listing["capabilities"]:
+            parser.error("Archived release lacks github-workflow")
     if (
-        manifest["id"] != PACKAGE
+        identity != PACKAGE
         or manifest["version"] != version
-        or manifest["packageType"] != "plugin"
-        or manifest["source"] != "official"
-        or SKILL not in manifest["capabilities"]
+        or listing["packageType"] != "plugin"
+        or listing["source"] != "official"
     ):
         parser.error(f"Expected {PACKAGE}@{version} with github-workflow")
-    package = f"src/plugins/github/{version}"
     workflow = f"{package}/{SKILL['path']}"
     files = {
         "SKILL.md": read_source(root, f"{workflow}/SKILL.md"),

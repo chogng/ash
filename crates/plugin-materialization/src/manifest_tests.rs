@@ -4,33 +4,34 @@ use std::fs;
 fn manifest(id: &str, version: &str) -> String {
     format!(
         r#"{{
-            "schemaVersion": 1,
-            "id": "{id}",
-            "version": "{version}",
-            "displayName": "Review",
-            "compatibility": {{"ash": ">=0.1.0"}},
-            "contributions": {{
-                "skills": [{{"id": "review", "path": "skills/review"}}],
-                "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
-                "assets": [{{"id": "icon", "path": "assets/icon.txt"}}]
-            }},
-            "permissions": [
-                {{"type": "process", "executable": "bin/review-server"}},
-                {{"type": "directory", "access": "read"}},
-                {{"type": "network", "hosts": ["api.example.com"]}}
-            ],
-            "credentialSlots": [
-                {{"name": "token", "kind": "secretText", "requiredFor": ["mcp:review"]}}
-            ]
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "name": "review", "version": "{version}",
+            "extensions": {{"io.github.chogng.ash": {{
+                "id": "{id}",
+                "displayName": "Review",
+                "compatibility": {{"ash": ">=0.1.0"}},
+                "contributions": {{
+                    "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
+                    "assets": [{{"id": "icon", "path": "assets/icon.txt"}}]
+                }},
+                "permissions": [
+                    {{"type": "process", "executable": "bin/review-server"}},
+                    {{"type": "directory", "access": "read"}},
+                    {{"type": "network", "hosts": ["api.example.com"]}}
+                ],
+                "credentialSlots": [
+                    {{"name": "token", "kind": "secretText", "requiredFor": ["mcp:review"]}}
+                ]
+            }}}}
         }}"#
     )
 }
 
 fn create_package(root: &Path, id: &str, version: &str, asset: &str) {
-    for directory in [".ash-plugin", "skills/review", "mcp", "assets", "bin"] {
+    for directory in ["skills/review", "mcp", "assets", "bin"] {
         fs::create_dir_all(root.join(directory)).unwrap();
     }
-    fs::write(root.join(".ash-plugin/plugin.json"), manifest(id, version)).unwrap();
+    fs::write(root.join("plugin.json"), manifest(id, version)).unwrap();
     fs::write(root.join("skills/review/SKILL.md"), "# Review").unwrap();
     fs::write(root.join("mcp/review.json"), "{}").unwrap();
     fs::write(root.join("assets/icon.txt"), asset).unwrap();
@@ -38,11 +39,11 @@ fn create_package(root: &Path, id: &str, version: &str, asset: &str) {
 }
 
 fn declare_editor_extension(root: &Path, entrypoint: &str) {
-    let manifest_path = root.join(".ash-plugin/plugin.json");
+    let manifest_path = root.join("plugin.json");
     let mut value =
         serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&manifest_path).unwrap())
             .unwrap();
-    value["contributions"]["editorExtensions"] = serde_json::json!([{
+    value["extensions"]["io.github.chogng.ash"]["contributions"]["editorExtensions"] = serde_json::json!([{
         "id": "review-runtime",
         "entrypoint": entrypoint,
         "runtime": "hostRpc",
@@ -52,7 +53,7 @@ fn declare_editor_extension(root: &Path, entrypoint: &str) {
         ],
         "capabilities": ["command"]
     }]);
-    value["permissions"]
+    value["extensions"]["io.github.chogng.ash"]["permissions"]
         .as_array_mut()
         .unwrap()
         .push(serde_json::json!({"type": "process", "executable": entrypoint}));
@@ -60,11 +61,11 @@ fn declare_editor_extension(root: &Path, entrypoint: &str) {
 }
 
 fn declare_declarative_extension(root: &Path, path: &str) {
-    let manifest_path = root.join(".ash-plugin/plugin.json");
+    let manifest_path = root.join("plugin.json");
     let mut value =
         serde_json::from_str::<serde_json::Value>(&fs::read_to_string(&manifest_path).unwrap())
             .unwrap();
-    value["contributions"]["declarativeExtensions"] = serde_json::json!([{
+    value["extensions"]["io.github.chogng.ash"]["contributions"]["declarativeExtensions"] = serde_json::json!([{
         "id": "review-theme",
         "path": path
     }]);
@@ -129,15 +130,14 @@ fn local_and_registry_digests_use_distinct_domains_for_identical_files() {
 }
 
 #[test]
-fn missing_or_wrong_type_contribution_fails_the_whole_package() {
+fn missing_skill_does_not_suppress_other_components() {
     let directory = tempfile::tempdir().unwrap();
     create_package(directory.path(), "acme/review", "1.0.0", "icon");
     fs::remove_file(directory.path().join("skills/review/SKILL.md")).unwrap();
 
-    let error = LocalPluginPackage::load(directory.path()).unwrap_err();
-
-    assert_eq!(error.kind(), PluginErrorKind::ContributionInvalid);
-    assert!(error.to_string().contains("SKILL.md"));
+    let package = LocalPluginPackage::load(directory.path()).unwrap();
+    assert!(package.manifest().contributions.skills.is_empty());
+    assert_eq!(package.manifest().contributions.mcp_servers.len(), 1);
 }
 
 #[test]
@@ -298,4 +298,59 @@ fn local_catalog_rejects_ambiguous_exact_versions() {
 
     assert_eq!(error.kind(), PluginErrorKind::PackageConflict);
     assert!(error.to_string().contains("acme/review 1.0.0"));
+}
+
+#[test]
+fn portable_manifest_discovers_only_direct_skills_and_ignores_foreign_settings() {
+    let root = tempfile::tempdir().unwrap();
+    for dir in ["skills/one", "skills/two", "skills/other/nested", "docs"] {
+        let dir = root.path().join(dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), "# Skill").unwrap();
+    }
+    fs::write(root.path().join("mcp.json"), "malformed").unwrap();
+    fs::write(
+        root.path().join("plugin.json"),
+        r#"{
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "team.tools", "version": "nightly", "author": {"name": "Team"},
+        "permissions": [{"type": "directory", "access": "write"}],
+        "extensions": {"org.example.client": {"id": "other/plugin"}}
+    }"#,
+    )
+    .unwrap();
+    let package = LocalPluginPackage::load(root.path()).unwrap();
+    let manifest = package.manifest();
+    assert_eq!(manifest.display_name, "team.tools");
+    assert_eq!(manifest.developer.as_deref(), Some("Team"));
+    assert_eq!(manifest.metadata["agent-plugins/version"], "nightly");
+    assert!(manifest.permissions.is_empty());
+    assert_eq!(
+        manifest
+            .contributions
+            .skills
+            .iter()
+            .map(|s| s.id.as_str())
+            .collect::<Vec<_>>(),
+        ["one", "two"]
+    );
+}
+
+#[test]
+fn only_agent_plugins_manifests_identify_a_package() {
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join("skills/one")).unwrap();
+    fs::write(root.path().join("skills/one/SKILL.md"), "# One").unwrap();
+    for invalid in [
+        serde_json::json!({"schemaVersion": 1, "id": "acme/one"}),
+        serde_json::json!({"$schema": "unrecognized", "name": "one"}),
+        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "name": "bad--name"}),
+        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "name": "one", "author": "invalid"}),
+    ] {
+        fs::write(root.path().join("plugin.json"), invalid.to_string()).unwrap();
+        assert_eq!(
+            LocalPluginPackage::load(root.path()).unwrap_err().kind(),
+            PluginErrorKind::ManifestInvalid
+        );
+    }
 }
