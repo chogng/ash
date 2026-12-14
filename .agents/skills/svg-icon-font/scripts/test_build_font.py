@@ -436,7 +436,7 @@ glyphs:
             glyphs = instance.getGlyphSet()
             for name, width, height in (("add", 14, 14), ("close", 12, 12), ("search", 15, 15),
                                         ("copy", 15.25, 15.25), ("folder", 16, 13.25), ("mic", 14, 16),
-                                        ("hourglass", 14, 15.5), ("projects", 15, 15), ("projects-filled", 15, 15),
+                                        ("hourglass", 14, 15.5), ("projects", 14, 16), ("projects-filled", 14, 16),
                                         ("artifacts", 16, 16), ("artifacts-filled", 16, 16),
                                         ("briefcase", 15.5, 14.5), ("briefcase-filled", 15.5, 14.5)):
                 with self.subTest(name=name):

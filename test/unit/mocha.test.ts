@@ -497,7 +497,7 @@ test('retains a dependency loaded after cleanup', async () => {
 });
 
 for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
-	test(`${signal} stops all concurrent Mocha descendants and leaves queued files unstarted`, { skip: process.platform === 'win32', timeout: 20_000 }, async t => {
+	test(`${signal} stops all concurrent Mocha descendants and leaves queued files unstarted`, { skip: process.platform === 'win32', timeout: workerStartupTimeout * 3 }, async t => {
 		const markers = [0, 1].map(index => join(directory, `ready-${signal}-${index}`));
 		const later = join(directory, `later-${signal}`);
 		const waiting = [0, 1].map(index => join(directory, `0${index}-waiting-${signal}.test.js`));
@@ -531,7 +531,8 @@ test('waiting', async function() {
 			for (const pid of [child.pid, ...pids]) if (pid) try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
 			await stopped;
 		});
-		const deadline = Date.now() + 10_000;
+		// Each worker also starts a child and waits for its IPC handshake before marking ready.
+		const deadline = Date.now() + workerStartupTimeout * 2;
 		while (!markers.every(marker => existsSync(marker)) && Date.now() < deadline) {
 			await new Promise(resolveWait => setTimeout(resolveWait, 25));
 			if (child.exitCode !== null) throw new Error(output);
