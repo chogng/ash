@@ -123,6 +123,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 					),
 				};
 			}),
+			sourceFailed: !!snapshot.unavailableSources.length,
 			note: snapshot.unavailableSources.join(' · '),
 		};
 	}

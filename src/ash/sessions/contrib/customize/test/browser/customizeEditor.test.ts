@@ -15,6 +15,28 @@ async function openInstalledSkills(page: Page): Promise<void> {
 	await expect(page.locator('.ash-customize-row')).toHaveCount(3);
 }
 
+async function holdDiscovery(page: Page, response: 'offline' | 'empty' | 'skills') {
+	return page.evaluateHandle(response => {
+		const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+		const { search, searchPage } = api;
+		let release!: () => void;
+		const pending = new Promise<void>(resolve => { release = resolve; });
+		if (response === 'skills') {
+			api.searchPage = async params => {
+				await pending;
+				return searchPage.call(api, params);
+			};
+		} else {
+			api.search = async () => {
+				await pending;
+				if (response === 'offline') throw new Error('offline');
+				return { packages: [], unavailableSources: [] };
+			};
+		}
+		return () => { api.search = search; api.searchPage = searchPage; release(); };
+	}, response);
+}
+
 suite('Customize page', () => {
 	const browser = useBrowserTests();
 	setup(async () => {
@@ -65,6 +87,149 @@ suite('Customize page', () => {
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
 		await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
 		await expect(panel.getByRole('button', { name: 'Install Data explorer' })).toBeVisible();
+	});
+
+	test('a cold plugin read shows the localized status and replaces the skeleton with Retry on error', async () => {
+		const { page } = browser;
+		await page.locator('[data-action-id="sessions.open.projects"] button').first().click();
+		await expect(page.locator('.ash-customize')).toBeHidden();
+		await page.goto('/sessions.html?customize&locale=zh-CN');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const gate = await holdDiscovery(page, 'offline');
+		const panel = page.locator('.ash-customize-panel');
+		await page.clock.install();
+		await page.clock.pauseAt(new Date(Date.now() + 2000));
+		try {
+			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			await expect(panel.getByRole('status')).toHaveText('正在加载资源…');
+			await page.clock.runFor(149);
+			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
+			await page.clock.runFor(1);
+			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(8);
+			await page.locator('.ash-customize').screenshot({ path: browser.info.outputPath('customize-plugins-skeleton.png') });
+		} finally {
+			await gate.evaluate(release => release());
+			await gate.dispose();
+			await page.clock.resume();
+		}
+		await expect(panel.getByRole('status')).toContainText('offline');
+		await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
+		await panel.getByRole('button', { name: '重试', exact: true }).click();
+		await expect(panel.getByRole('article')).toHaveCount(4);
+	});
+
+	test('shows delayed, noninteractive discovery skeletons only until the first page arrives', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const panel = root.getByRole('tabpanel');
+		const skeleton = panel.locator('.ash-customize-skeleton');
+		const gate = await holdDiscovery(page, 'skills');
+		let bounds;
+		try {
+			await page.setViewportSize({ width: 1280, height: 850 });
+			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await expect(skeleton).toHaveCount(8);
+			await expect(skeleton.first()).toHaveAttribute('aria-hidden', 'true');
+			await expect(panel.locator('.ash-customize-grid button')).toHaveCount(0);
+			await expect(panel.getByRole('status')).toHaveText('Loading resources…');
+			await expect(panel.locator('.ash-customize-hero')).toBeVisible();
+			bounds = await skeleton.first().boundingBox();
+			expect((await skeleton.nth(1).boundingBox())!.y).toBe(bounds!.y);
+			await page.screenshot({ path: browser.info.outputPath('customize-skeleton.png') });
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await page.setViewportSize({ width: 740, height: 850 });
+			await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+			await expect(root).toHaveClass(/narrow/);
+			expect((await skeleton.nth(1).boundingBox())!.y).toBeGreaterThan(bounds!.y);
+			await expect(skeleton.first().locator('.ash-customize-skeleton-icon')).toHaveCSS('animation-name', 'none');
+			await page.screenshot({ path: browser.info.outputPath('customize-skeleton-narrow.png') });
+			await page.setViewportSize({ width: 1280, height: 850 });
+		} finally {
+			await gate.evaluate(release => release());
+			await gate.dispose();
+		}
+		await expect(skeleton).toHaveCount(0);
+		await expect(panel.getByRole('article')).toHaveCount(4);
+		expect(await panel.getByRole('article').first().boundingBox()).toEqual(bounds);
+	});
+
+	test('revalidates an expired plugin page in place and keeps the last good rows on failure', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const panel = root.getByRole('tabpanel');
+		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
+		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await expect(panel).toHaveAttribute('aria-busy', 'false');
+		await page.clock.install();
+		await page.clock.fastForward(61_000);
+		const gate = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const search = api.search;
+			let release!: () => void;
+			const pending = new Promise<void>(resolve => { release = resolve; });
+			api.search = async params => {
+				await pending;
+				return search.call(api, params);
+			};
+			return {
+				release,
+				fail: () => { api.search = async () => ({ packages: [], unavailableSources: ['offline'] }); },
+				change: () => {
+					api.search = async params => {
+						const result = await search.call(api, params);
+						return { ...result, packages: result.packages.map((item, index) => index ? item : { ...item, description: 'Updated tools' }) };
+					};
+				},
+				restore: () => { api.search = search; release(); },
+			};
+		});
+		try {
+			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+			await expect(panel).toHaveAttribute('aria-busy', 'true');
+			await expect(panel.getByRole('button', { name: /^Install / })).toHaveCount(4);
+			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
+			const row = panel.getByRole('button', { name: 'Document studio', exact: true });
+			await row.focus();
+			const initial = await panel.evaluateHandle(el => Array.from(el.querySelectorAll('article')));
+			await gate.evaluate(value => value.release());
+			await expect(panel).toHaveAttribute('aria-busy', 'false');
+			await expect(row).toBeFocused();
+			expect(await initial.evaluate(rows => rows.every(row => row.isConnected))).toBe(true);
+			await gate.evaluate(value => value.fail());
+			await refresh.click();
+			await expect(panel.getByRole('status')).toContainText('offline');
+			expect(await initial.evaluate(rows => rows.every(row => row.isConnected))).toBe(true);
+			await gate.evaluate(value => value.change());
+			await panel.getByRole('button', { name: 'Retry' }).click();
+			await expect(panel.getByText('Updated tools')).toBeVisible();
+			expect(await initial.evaluate(rows => rows.map(row => row.isConnected))).toEqual([false, true, true, true]);
+			await initial.dispose();
+		} finally {
+			await gate.evaluate(value => value.restore());
+			await gate.dispose();
+		}
+	});
+
+	test('switching tabs cancels manual refresh feedback and ignores the late response', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const panel = root.getByRole('tabpanel');
+		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
+		const gate = await holdDiscovery(page, 'empty');
+		try {
+			await refresh.click();
+			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'ash-customize-refresh');
+			await expect(panel.getByRole('article')).toHaveCount(4);
+			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'none');
+		} finally {
+			await gate.evaluate(release => release());
+			await gate.dispose();
+		}
+		await expect(panel).toHaveAttribute('aria-busy', 'false');
+		await expect(panel.getByRole('article')).toHaveCount(4);
+		await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+		await expect(panel.getByRole('article')).toHaveCount(4);
 	});
 
 	test('keeps truncated plugin descriptions free of tooltips', async () => {

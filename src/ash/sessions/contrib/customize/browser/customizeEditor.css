@@ -313,6 +313,20 @@ img.ash-customize-resource-icon {
 	color: var(--ash-description-foreground);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	.ash-customize-panel.refreshing
+		.ash-customize-results-heading
+		.ash-icon:not(.ash-reduce-motion *) {
+		animation: ash-customize-refresh 1s linear infinite;
+	}
+}
+
+@keyframes ash-customize-refresh {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
 .ash-customize.narrow .ash-customize-detail-navigation {
 	padding-block: var(--ash-spacing-size200);
 }

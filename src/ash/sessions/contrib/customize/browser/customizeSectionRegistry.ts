@@ -9,6 +9,8 @@ import type { CustomizeItem } from './customizeItems.js';
 export interface CustomizeCatalog {
 	readonly items: readonly CustomizeItem[];
 	readonly note?: string;
+	/** An incomplete read can be retried. A disabled source is an intentional change. */
+	readonly sourceFailed?: boolean;
 	readonly cursor?: ICustomizationMarketplaceCursor;
 }
 

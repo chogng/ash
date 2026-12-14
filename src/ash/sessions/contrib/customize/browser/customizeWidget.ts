@@ -3,7 +3,7 @@ import type { EditorInput } from '../../../../workbench/common/editor/editorInpu
 import { h, type IDimension } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
-import { raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
+import { disposableTimeout, raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -99,6 +99,7 @@ export class CustomizeWidget extends Disposable {
 		this.discovery = instantiationService.createInstance(CustomizeDiscoveryCache);
 		this._register(marketplace.onDidChangeSources(() => {
 			this.discovery.clear(this.sections);
+			if (this.collection === 'discover') this.request?.dispose(true);
 			if (this.shown) {
 				this.refresh.schedule();
 			}
@@ -306,19 +307,26 @@ export class CustomizeWidget extends Disposable {
 		const sourceId = this.toolbar.sourceId;
 		const changed = this.model.resetIfChanged(this.collection === 'allInstalled' ? 'yours' : section.id, discover, sourceId, query);
 		const append = mode === 'append' && !changed;
-		const browse = discover && section.cacheDiscovery && !query && !sourceId && !append;
-		if (mode === 'refresh') this.discovery.invalidate(section);
+		const browse = discover && !!section.cacheDiscovery && !query && !sourceId && !append;
+		const cached = browse ? this.discovery.get(section) : undefined;
+		const background = mode === 'read' && !!cached?.page.items.length;
+		if (mode === 'refresh' && !browse) this.discovery.invalidate(section);
 		this.retry.element.hidden = true;
+		using loading = new DisposableStore();
+		loading.add(request.token.onCancellationRequested(() => loading.dispose()));
 		try {
-			const cached = browse && mode === 'read' && this.discovery.get(section);
-			if (cached) {
+			if (cached?.fresh && mode === 'read') {
 				if (changed) {
-					this.model.setPage(cached, false);
+					this.model.setPage(cached.page, false);
 					this.renderRows();
 				}
 				return;
 			}
 			this.panel.setAttribute('aria-busy', 'true');
+			if (mode === 'refresh') {
+				this.panel.classList.add('refreshing');
+				loading.add(toDisposable(() => this.panel.classList.remove('refreshing')));
+			}
 			this.more.enabled = false;
 			const pending = discover
 				? this.getSection(section).readDiscover({
@@ -329,32 +337,56 @@ export class CustomizeWidget extends Disposable {
 					? this.model.readAllInstalled(this.sections)
 					: this.model.readInstalled(section);
 			if (changed) {
-				const preview = browse && this.discovery.preview(section, pending, request.token);
-				if (preview) this.model.setPreview(preview);
-				this.renderRows();
+				if (cached) {
+					this.model.setPage(cached.page, false);
+				} else if (browse) {
+					const preview = this.discovery.preview(section, pending, request.token);
+					if (preview) this.model.setPreview(preview);
+				}
+				if (this.model.empty) {
+					this.list.setItems([]);
+					this.more.element.hidden = true;
+				} else {
+					this.renderRows();
+				}
 			}
-			if (this.model.empty) this.setMessage(localize('customize.loading', 'Loading resources…'));
+			if (this.model.empty) {
+				const skeleton = discover && section.cacheDiscovery;
+				this.setMessage(localize('customize.loading', 'Loading resources…'), !skeleton);
+				if (skeleton) disposableTimeout(() => loading.add(this.list.showSkeleton()), 150, loading);
+			}
 			const result = await pending;
+			loading.dispose();
 			if (request.token.isCancellationRequested || !this.shown) return;
 			if (sessionId !== this.sessions.getActiveConversation()?.sessionId) {
 				this.refresh.schedule();
 				return;
 			}
+			// A failed provider may return a partial page instead of rejecting the read.
+			if (result.sourceFailed && result.note && !append && (!this.model.empty || !result.items.length)) {
+				this.showLoadFailure(result.note, background);
+				return;
+			}
 			if (browse) this.discovery.remember(section, result);
 			this.model.setPage(result, append);
 			this.renderRows();
+			if (!request.token.isCancellationRequested && result.sourceFailed) this.retry.element.hidden = false;
 		} catch (error) {
 			if (request.token.isCancellationRequested || !this.shown || isCancellationError(error)) return;
-			this.model.clearCursor();
-			this.more.element.hidden = true;
-			this.setMessage(localize('customize.loadFailed', 'Could not load resources: {0}', String(error)));
-			this.retry.element.hidden = false;
+			this.showLoadFailure(localize('customize.loadFailed', 'Could not load resources: {0}', String(error)), background);
 		} finally {
 			if (this.request === request && !request.token.isCancellationRequested) {
 				this.panel.setAttribute('aria-busy', 'false');
 				this.more.enabled = true;
 			}
 		}
+	}
+
+	private showLoadFailure(message: string, background: boolean): void {
+		this.model.clearCursor();
+		this.more.element.hidden = true;
+		this.setMessage(message, !background);
+		this.retry.element.hidden = background;
 	}
 
 	private getSection(section: CustomizeSectionContribution): CustomizeSection {
@@ -415,7 +447,7 @@ export class CustomizeWidget extends Disposable {
 					run: (token: CancellationToken) => this.run(() => this.installResource(target, token)),
 				},
 			};
-		}));
+		}), this.collection === 'discover' && !!this.section.cacheDiscovery);
 		if (focused && !this.list.focusedId) this.toolbar.focus();
 		const message = [
 			this.model.note,
@@ -434,7 +466,7 @@ export class CustomizeWidget extends Disposable {
 	}
 
 	private setMessage(text: string, visible = true): void {
-		this.message.textContent = text;
+		if (this.message.textContent !== text) this.message.textContent = text;
 		this.message.hidden = !text;
 		// Counts and refresh announcements must not insert a row above the results.
 		this.message.classList.toggle('status-only', !visible);

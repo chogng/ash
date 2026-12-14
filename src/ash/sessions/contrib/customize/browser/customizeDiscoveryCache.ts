@@ -36,9 +36,9 @@ export class CustomizeDiscoveryCache {
 		}
 	}
 
-	get(section: CustomizeSectionContribution): CustomizeCatalog | undefined {
+	get(section: CustomizeSectionContribution): { page: CustomizeCatalog; fresh: boolean; } | undefined {
 		const cached = this.pages.get(section.id);
-		return cached && cached.expires > Date.now() ? cached.page : undefined;
+		return cached && { page: cached.page, fresh: cached.expires > Date.now() };
 	}
 
 	preview(section: CustomizeSectionContribution, pending: Promise<CustomizeCatalog>, token: CancellationToken): CustomizeCatalog | undefined {
@@ -70,8 +70,8 @@ export class CustomizeDiscoveryCache {
 	}
 
 	remember(section: CustomizeSectionContribution, page: CustomizeCatalog): void {
-		this.invalidate(section);
 		if (page.note) return;
+		this.invalidate(section);
 		// Match the renderer's browse lifetime. Continuations belong to the original query.
 		if (!page.cursor) this.pages.set(section.id, { page, expires: Date.now() + 60_000 });
 		const items = page.items.slice(0, maxPreviewItems).map(({ id, name, description }) => ({ id, name, description }));
@@ -79,7 +79,7 @@ export class CustomizeDiscoveryCache {
 		const key = storageKey(section);
 		if (!items.length || raw.length > maxPreviewSize) {
 			this.storage.remove(key, StorageScope.PROFILE);
-		} else {
+		} else if (this.storage.get(key, StorageScope.PROFILE) !== raw) {
 			this.storage.store(key, raw, StorageScope.PROFILE, StorageTarget.MACHINE);
 		}
 	}

@@ -5,7 +5,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Action } from '../../../../base/common/actions.js';
-import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
+import { cancelOnDispose, type CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -43,15 +43,27 @@ export function appendResourceIcon(container: HTMLElement, icon: Icon): HTMLElem
 }
 
 interface RenderedItem {
-	readonly id: string;
+	item: CustomizationListItem;
+	readonly article: HTMLElement;
+	readonly resources: DisposableStore;
 	readonly main: HTMLButtonElement;
 	readonly actionBar?: WorkbenchToolBar;
+}
+
+// Discovery IDs include the release version. Its artwork and publisher belong to
+// that release, but handlers must always resolve against the latest installation.
+function samePresentation(a: CustomizationListItem, b: CustomizationListItem): boolean {
+	return a.name === b.name && a.description === b.description && a.metadata === b.metadata
+		&& a.icon.id === b.icon.id && !!a.loadIcon === !!b.loadIcon
+		&& a.showDescriptionHover === b.showDescriptionHover
+		&& (a.verified === b.verified || (typeof a.verified === 'function' && typeof b.verified === 'function'))
+		&& a.action?.id === b.action?.id && a.action?.label === b.action?.label
+		&& a.action?.primary === b.action?.primary && a.action?.icon.id === b.action?.icon.id;
 }
 
 /** One presentation for installed resources, discovery results and plugin-owned skills. */
 export class CustomizationListWidget extends Disposable {
 	private readonly grid: HTMLElement;
-	private readonly resources = this._register(new DisposableStore());
 	private rows: RenderedItem[] = [];
 
 	constructor(parent: HTMLElement, private readonly contextMenus: IContextMenuProvider) {
@@ -59,7 +71,10 @@ export class CustomizationListWidget extends Disposable {
 		this.grid = h(parent.ownerDocument, 'div', { className: 'ash-customize-grid' });
 		parent.append(this.grid);
 		this._register(addDisposableListener(this.grid, 'keydown', event => this.navigate(event)));
-		this._register(toDisposable(() => this.grid.remove()));
+		this._register(toDisposable(() => {
+			for (const row of this.rows) row.resources.dispose();
+			this.grid.remove();
+		}));
 	}
 
 	get focusedId(): string | undefined {
@@ -68,29 +83,55 @@ export class CustomizationListWidget extends Disposable {
 	}
 
 	focus(id?: string): boolean {
-		const row = id === undefined ? this.rows[0] : this.rows.find(row => row.id === id);
+		const row = id === undefined ? this.rows[0] : this.rows.find(row => row.item.id === id);
 		row?.main.focus({ preventScroll: id !== undefined });
 		return !!row;
 	}
 
-	setItems(items: readonly CustomizationListItem[]): void {
-		const focused = this.focusedId;
-		this.resources.clear();
-		this.grid.replaceChildren();
-		const source = new CancellationTokenSource();
-		this.resources.add(toDisposable(() => source.dispose(true)));
-		this.rows = items.map(item => this.renderItem(item, source.token));
-		if (focused !== undefined) this.focus(focused);
+	showSkeleton() {
+		const doc = this.grid.ownerDocument;
+		const rows = Array.from({ length: 8 }, () => h(doc, 'div', {
+			className: 'ash-customize-item ash-customize-skeleton',
+			attributes: { 'aria-hidden': 'true' },
+		},
+			h(doc, 'span', { className: 'ash-customize-skeleton-icon' }),
+			h(doc, 'span', { className: 'ash-customize-row-text' }, h(doc, 'span'), h(doc, 'span')),
+			h(doc, 'span', { className: 'ash-customize-skeleton-action' }),
+		));
+		this.grid.append(...rows);
+		return toDisposable(() => rows.forEach(row => row.remove()));
 	}
 
-	private renderItem(item: CustomizationListItem, token: CancellationToken): RenderedItem {
-		const resources = this.resources;
+	setItems(items: readonly CustomizationListItem[], reuseReleases = false): void {
+		const focused = this.focusedId;
+		const previous = new Map(this.rows.map(row => [row.item.id, row]));
+		this.rows = items.map(item => {
+			const row = previous.get(item.id);
+			if (!reuseReleases || !row || !samePresentation(row.item, item)) return this.renderItem(item);
+			previous.delete(item.id);
+			row.item = item;
+			return row;
+		});
+		for (const row of previous.values()) {
+			row.resources.dispose();
+			row.article.remove();
+		}
+		let next = this.grid.firstElementChild;
+		for (const row of this.rows) {
+			if (row.article === next) next = next.nextElementSibling;
+			else this.grid.insertBefore(row.article, next);
+		}
+		if (focused !== undefined && !this.focusedId) this.focus(focused);
+	}
+
+	private renderItem(item: CustomizationListItem): RenderedItem {
+		const resources = new DisposableStore();
+		const token = cancelOnDispose(resources);
 		const doc = this.grid.ownerDocument;
 		const article = h(doc, 'article', { className: 'ash-customize-item ash-action-row' });
 		article.dataset.resourceId = item.id;
-		this.grid.append(article);
 		const main = resources.add(new Button(article, {
-			...defaultButtonStyles, label: '', ariaLabel: item.name, onClick: item.open,
+			...defaultButtonStyles, label: '', ariaLabel: item.name, onClick: () => row.item.open(),
 		})).element;
 		main.classList.add('ash-customize-row');
 		const description = [item.description, item.metadata].filter(Boolean).join(' · ');
@@ -143,17 +184,18 @@ export class CustomizationListWidget extends Disposable {
 			presentation: command && !command.primary ? 'inline-action' : 'default',
 		}));
 		toolbar.element.classList.add('ash-customize-row-actions');
+		const row: RenderedItem = { item, article, resources, main, actionBar: command ? toolbar : undefined };
 		if (command) {
 			const action: Action = resources.add(new Action(command.id, command.label, '', true, async () => {
 				const restoreFocus = article.contains(doc.activeElement);
 				action.enabled = false;
 				try {
-					await command.run(token);
+					await row.item.action?.run(token);
 				} finally {
 					if (!token.isCancellationRequested) action.enabled = true;
 					// Installation may have replaced the action with the row's details shortcut.
 					if (restoreFocus && this.grid.isConnected && doc.activeElement === doc.body) {
-						const current = this.rows.find(row => row.id === item.id);
+						const current = this.rows.find(row => row.item.id === item.id);
 						if (current?.actionBar) current.actionBar.focus();
 						else current?.main.focus({ preventScroll: true });
 					}
@@ -162,7 +204,7 @@ export class CustomizationListWidget extends Disposable {
 			action.icon = command.icon;
 			action.tooltip = command.label;
 			toolbar.setActions([action]);
-			return { id: item.id, main, actionBar: toolbar };
+			return row;
 		}
 		const label = localize({ bundle: 'ash.extensions', key: 'resourceDetails' }, 'Details for {0}', item.name);
 		// The row already opens details with Enter. Keep just one tab stop for this action.
@@ -171,10 +213,10 @@ export class CustomizationListWidget extends Disposable {
 			id: 'customize.resourceDetails', label, tooltip: label, icon: Lxicon.arrowRight, enabled: true,
 			run: () => {
 				main.focus({ preventScroll: true });
-				item.open();
+				row.item.open();
 			},
 		}]);
-		return { id: item.id, main };
+		return row;
 	}
 
 	private navigate(event: KeyboardEvent): void {
