@@ -278,14 +278,7 @@ img.ash-customize-resource-icon {
 }
 
 .ash-customize .ash-button.ash-customize-row {
-	--ash-button-secondaryBackground: transparent;
 	--ash-button-border-radius: var(--ash-cornerRadius-xLarge);
-}
-
-.ash-customize-item:hover {
-	--ash-description-foreground: var(
-		--ash-sessions-page-highlight-description
-	);
 }
 
 .ash-customize .ash-customize-row-text {

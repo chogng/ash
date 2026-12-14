@@ -23,10 +23,12 @@ interface CustomizationListItem {
 	readonly loadIcon?: () => Promise<string | undefined>;
 	readonly name: string;
 	readonly description: string;
+	readonly showDescriptionHover?: boolean;
 	readonly metadata?: string;
 	readonly verified?: AshVerification;
 	readonly open: () => void;
 	readonly action?: {
+		readonly primary?: boolean;
 		readonly id: string;
 		readonly label: string;
 		readonly icon: Icon;
@@ -84,7 +86,7 @@ export class CustomizationListWidget extends Disposable {
 	private renderItem(item: CustomizationListItem, token: CancellationToken): RenderedItem {
 		const resources = this.resources;
 		const doc = this.grid.ownerDocument;
-		const article = h(doc, 'article', { className: 'ash-customize-item' });
+		const article = h(doc, 'article', { className: 'ash-customize-item ash-action-row' });
 		article.dataset.resourceId = item.id;
 		this.grid.append(article);
 		const main = resources.add(new Button(article, {
@@ -103,9 +105,10 @@ export class CustomizationListWidget extends Disposable {
 		});
 		const content = h(doc, 'span', { className: 'ash-customize-row-text' });
 		main.append(content);
-		const line = (parent: HTMLElement, className: string, value: string) => {
+		const line = (parent: HTMLElement, className: string, value: string, showHover = true) => {
 			const element = h(doc, 'span', { className }, value);
 			parent.append(element);
+			if (!showHover) { return; }
 			resources.add(getHoverDelegate().setupDelayedHover(element, () => ({
 				content: element.scrollWidth > element.clientWidth ? value : '',
 			}), { appearance: { compact: true } }));
@@ -132,11 +135,14 @@ export class CustomizationListWidget extends Disposable {
 				}, () => { /* An unavailable release has no verified attribution. */ });
 			}));
 		}
-		if (item.description) { line(content, 'ash-customize-row-description', item.description); }
+		if (item.description) { line(content, 'ash-customize-row-description', item.description, item.showDescriptionHover); }
 		if (item.metadata) { line(main, 'ash-customize-row-metadata', item.metadata); }
-		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, { ariaLabel: item.name }));
-		toolbar.element.classList.add('ash-customize-row-actions');
 		const command = item.action;
+		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, {
+			ariaLabel: item.name,
+			presentation: command && !command.primary ? 'inline-action' : 'default',
+		}));
+		toolbar.element.classList.add('ash-customize-row-actions');
 		if (command) {
 			const action: Action = resources.add(new Action(command.id, command.label, '', true, async () => {
 				const restoreFocus = article.contains(doc.activeElement);

@@ -98,10 +98,6 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-customize-item:hover > .ash-customize-row:not(:active) {
-	background: var(--ash-button-hoverBackground);
-}
-
 .ash-customize-item > .ash-customize-row-actions {
 	position: absolute;
 	inset-inline-end: calc(

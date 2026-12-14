@@ -41,7 +41,7 @@ export interface MoreActionsPlacement {
 }
 
 /** Component-owned visual adaptation selected by a toolbar host. */
-export type ToolBarPresentation = 'default' | 'inherit-foreground';
+export type ToolBarPresentation = 'default' | 'inherit-foreground' | 'inline-action';
 
 /**
  * Presents primary actions inline, secondary actions in a menu, and pinned

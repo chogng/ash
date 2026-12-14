@@ -403,8 +403,10 @@ export class CustomizeWidget extends Disposable {
 			return {
 				id: item.id, icon: item.icon ?? this.section.icon, loadIcon: item.loadIcon, name: item.name,
 				description: item.description, metadata: item.metadata, verified: item.verified,
+				showDescriptionHover: this.collection !== 'discover' || this.section.id !== 'plugins',
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
+					primary: !!target.update,
 					id: target.update ? 'customize.updateResource' : 'customize.installResource',
 					icon: target.update ? Lxicon.sync : Lxicon.add,
 					label: target.update

@@ -1,4 +1,4 @@
-import { registerColor } from '../colorUtils.js';
+import { registerColor, transparent } from '../colorUtils.js';
 import { contrastBorder, foreground, widgetBorder } from './baseColors.js';
 
 const owner = 'platform.theme.components';
@@ -17,6 +17,16 @@ export const actionBarToggledBackground = color('actionBar.toggledBackground', '
 export const tabListHoverBackground = color('tabList.hoverBackground', '#45454b', '#e2e2e4', '#333333', '#dddddd', 'Background for a hovered TabList tab.');
 export const tabListActiveBackground = color('tabList.activeBackground', '#37373d', '#e4e6f2', '#333333', '#dddddd', 'Background for a selected TabList tab.');
 export const toolbarHoverBackground = color('toolbar.hoverBackground', '#5a5d5e50', '#5a5d5e29', '#333333', '#dddddd', 'Hovered toolbar item background.');
+const actionRowColor = (id: string, opacity: number, hcDark: string, hcLight: string, description: string) =>
+	registerColor(id, {
+		dark: transparent(foreground, opacity), light: transparent(foreground, opacity), hcDark, hcLight,
+	}, { description, owner });
+
+actionRowColor('actionRow.hoverBackground', 0.04, '#333333', '#dddddd', 'Background of a hovered row with inline actions.');
+actionRowColor('actionRow.actionBackground', 0.05, '#000000', '#ffffff', 'Background of an inline action while its row is hovered.');
+actionRowColor('actionRow.actionHoverBackground', 0.08, '#454545', '#cccccc', 'Background of a hovered inline action.');
+actionRowColor('actionRow.pressedBackground', 0.12, '#555555', '#bbbbbb', 'Background of a pressed row or inline action.');
+
 export const dialogBackground = color('dialog.background', '#252526', '#ffffff', '#000000', '#ffffff', 'Dialog background.');
 export const dialogBorder = alias('dialog.border', widgetBorder, 'Dialog border.');
 export const dialogBackdropBackground = color('dialog.backdropBackground', '#00000073', '#00000059', '#000000', '#ffffff', 'Backdrop behind modal dialogs.');

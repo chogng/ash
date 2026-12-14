@@ -67,6 +67,18 @@ suite('Customize page', () => {
 		await expect(panel.getByRole('button', { name: 'Install Data explorer' })).toBeVisible();
 	});
 
+	test('keeps truncated plugin descriptions free of tooltips', async () => {
+		const { page } = browser;
+		const description = page.locator('.ash-customize-grid .ash-customize-row-description').first();
+		await page.addStyleTag({ content: '.ash-customize-row-description { max-width: 60px }' });
+		await expect(description).toBeVisible();
+		expect(await description.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+		await page.clock.install();
+		await description.hover();
+		await page.clock.runFor(1000);
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
+	});
+
 	test('returning to a fresh plugin page skips the extra package lookup until Refresh', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
@@ -1264,8 +1276,8 @@ suite('Customize page', () => {
 		await review.press('Tab');
 		await expect(rows.nth(1)).toBeFocused();
 		await description.hover();
-		await expect(description).toHaveCSS('color', 'rgb(97, 97, 97)');
-		await expect(review.locator('[data-ash-icon-id="verified"]')).toHaveCSS('color', 'rgb(97, 97, 97)');
+		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
+		await expect(review.locator('[data-ash-icon-id="verified"]')).toHaveCSS('color', 'rgb(113, 113, 113)');
 		await expect(page.getByRole('tooltip')).toHaveText(summary);
 		await page.keyboard.press('Escape');
 		await page.mouse.move(0, 0);
@@ -1484,9 +1496,9 @@ suite('Customize page', () => {
 			const details = root.getByRole('button', { name: 'Data explorer', exact: true });
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), chinese ? 'ash-light' : 'ash-dark');
 			await details.hover();
-			await expect(details).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(details).toHaveCSS('background-color', /, 0\.04\)$/);
 			const rowHover = await details.evaluate(element => getComputedStyle(element).backgroundColor);
-			await expect(install).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(install).toHaveCSS('background-color', /, 0\.05\)$/);
 			await expect(details).not.toContainText('Ash fixtures');
 			const rowBounds = (await details.boundingBox())!;
 			const actionBounds = (await install.boundingBox())!;
@@ -1495,11 +1507,20 @@ suite('Customize page', () => {
 			expect(actionBounds.y + actionBounds.height / 2).toBeCloseTo(rowBounds.y + rowBounds.height / 2, 1);
 			await install.hover();
 			await expect(details).toHaveCSS('background-color', rowHover);
-			await expect(install).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-			await expect(install).not.toHaveCSS('background-color', rowHover);
+			await expect(install).toHaveCSS('background-color', /, 0\.08\)$/);
+			await page.mouse.down();
+			try {
+				await expect(install).toHaveCSS('background-color', /, 0\.12\)$/);
+				await expect(details).toHaveCSS('background-color', rowHover);
+				await page.mouse.move(0, 0);
+			} finally {
+				await page.mouse.up();
+			}
+			await expect(install).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await install.hover();
 			await page.screenshot({ path: browser.info.outputPath(`customize-install-hover-${locale}.png`) });
 			await details.hover();
-			await expect(install).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(install).toHaveCSS('background-color', /, 0\.05\)$/);
 			await details.press('Tab');
 			await expect(install).toBeFocused();
 			await page.keyboard.press('Enter');
