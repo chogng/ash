@@ -466,6 +466,24 @@
 	padding-inline-start: var(--ash-spacing-size120);
 }
 
+.ash-sessions-window .ash-menu-indicators-trailing {
+	--ash-menu-submenu-icon-size: var(--ash-lxiconFontSize);
+}
+
+/* Center narrow keys, wide symbols and the arrow on the same axis. */
+.ash-sessions-window
+	.ash-menu-indicators-trailing
+	.ash-button
+	> .ash-submenu-indicator,
+.ash-sessions-window
+	.ash-menu-keybinding
+	> .ash-keybinding-label-single-character {
+	display: inline-flex;
+	width: var(--ash-spacing-size80);
+	flex: 0 0 auto;
+	justify-content: center;
+}
+
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
 	.ash-menu:not(.ash-canvas-editor-menu)

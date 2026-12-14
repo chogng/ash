@@ -7,6 +7,23 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('the upload shortcut keeps its full width and ends at the submenu arrow slot', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
+		await page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context', exact: true }).click();
+		const menu = page.getByRole('menu', { name: 'Add content or context' });
+		const upload = menu.getByRole('menuitem', { name: 'Upload or add files' });
+		const projects = menu.getByRole('menuitem', { name: 'Add to project' });
+		await projects.hover();
+		await expect(projects).toHaveAttribute('aria-expanded', 'true');
+		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;
+		const arrow = (await projects.locator('.ash-submenu-indicator').boundingBox())!;
+		expect(shortcut.width).toBeGreaterThan(arrow.width);
+		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width, 0);
+	});
+
 	test('the draft project picker lifts both bars vertically in sequence and keeps the tray still', async () => {
 		const { page } = browserTests;
 		await page.emulateMedia({ reducedMotion: 'no-preference' });

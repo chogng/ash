@@ -85,6 +85,7 @@ export class KeybindingLabel extends Disposable {
 			}
 			const token = h(ownerDocument, 'kbd');
 			token.textContent = part.label;
+			if (parts.length === 1 && part.label.length === 1) token.className = 'ash-keybinding-label-single-character';
 			setAriaAttribute(token, 'label', part.ariaLabel);
 			return token;
 		}));

@@ -29,6 +29,27 @@ suite('Sessions list toolbar', () => {
 		const moreName = chinese ? '更多会话操作' : 'More Sessions Actions';
 		const createName = chinese ? '创建项目' : 'Create project';
 
+		test(`centers single-character shortcuts and submenu arrows on the same axis (${locale})`, async () => {
+			const { page } = browser;
+			await page.goto(`/sessions.html?multiHost&search&locale=${locale}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			const row = page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true });
+			await row.click({ button: 'right' });
+			const menu = page.getByRole('menu');
+			const shortcuts = menu.locator('.ash-menu-keybinding kbd');
+			const copy = menu.getByRole('menuitem', { name: chinese ? '复制' : 'Copy', exact: true });
+			await expect(shortcuts).toHaveText(['P', 'R', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+			const arrow = (await copy.locator('.ash-submenu-indicator > .ash-icon').boundingBox())!;
+			// Measure the rendered text, since the delete glyph can be wider than its slot.
+			const centers = await shortcuts.evaluateAll(keys => keys.filter(key => key.textContent.length === 1).map(key => {
+				const range = document.createRange();
+				range.selectNodeContents(key);
+				const bounds = range.getBoundingClientRect();
+				return bounds.left + bounds.width / 2;
+			}));
+			for (const center of centers) expect(center).toBeCloseTo(arrow.x + arrow.width / 2, 0);
+		});
+
 		test(`opens the matching draft above Projects when switching from Chat to Code (${locale})`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?catalog&search&locale=${locale}`);
