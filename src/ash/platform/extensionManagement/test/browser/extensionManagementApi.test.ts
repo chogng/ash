@@ -24,6 +24,23 @@ test('Extensions filtered search requires an advertised search contract before s
 });
 
 
+test('installed lookup sends one source-qualified batch and stays local with older servers', async () => {
+	const calls: unknown[] = [];
+	const contracts: Record<string, { version: number; }> = {};
+	const result = { packages: [], unavailableSources: [] };
+	const connection = {
+		capabilities: { contracts },
+		request: async (definition: { method: string; }, params: unknown) => { calls.push([definition.method, params]); return result; },
+	} as unknown as AppServerProtocolClient;
+	const api = createAppServerExtensionManagementApi(connection);
+	const params = { packageIds: ['ash.github@ash', 'ash.github@team', 'ash.code-review@ash'] };
+	assert.deepEqual(await api.lookup(params), result);
+	assert.deepEqual(calls, []);
+	contracts.extensionsLookup = { version: 1 };
+	assert.deepEqual(await api.lookup(params), result);
+	assert.deepEqual(calls, [['extensions/lookup', params]]);
+});
+
 test('Extension tool detection requires its capability and requests the current App Server only', async () => {
 	const calls: unknown[] = [];
 	const contracts: Record<string, { version: number; }> = {};

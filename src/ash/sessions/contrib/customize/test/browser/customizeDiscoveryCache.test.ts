@@ -40,8 +40,10 @@ test('Discover retains only localized display data when a page has a continuatio
 		storage.store(key!, invalid, StorageScope.PROFILE, StorageTarget.MACHINE);
 		assert.equal(preview(), undefined);
 	}
-	cache.remember(section, { items: [live] });
+	cache.remember(section, { items: [live] }, 'first');
+	assert.equal(cache.get(section, 'first')?.page.items[0], live);
+	assert.equal(cache.get(section, 'second'), undefined);
 	cache.clear([section]);
-	assert.equal(cache.get(section), undefined);
+	assert.equal(cache.get(section, 'first'), undefined);
 	assert.equal(preview(), undefined);
 });

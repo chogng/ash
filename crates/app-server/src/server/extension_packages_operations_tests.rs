@@ -61,6 +61,19 @@ fn app_server_exposes_only_the_manager_business_contract() {
     assert_eq!(found["result"]["packages"][0]["updatedAt"], "2026-12-12");
     assert_eq!(found["result"]["packages"][0]["recommendationRank"], 3);
     assert_eq!(found["result"]["packages"][0]["hasIcon"], true);
+    assert_eq!(
+        initialized["result"]["capabilities"]["contracts"]["extensionsLookup"]["version"],
+        1
+    );
+    let matched = call(
+        &server,
+        &mut connection,
+        32,
+        "extensions/lookup",
+        json!({"packageIds": ["ash.github@ash", "ash.code-review@ash"]}),
+    );
+    assert_eq!(matched["result"]["packages"][0]["id"], "ash.github@ash");
+    assert_eq!(matched["result"]["packages"][0]["hasIcon"], true);
     let icon = call(
         &server,
         &mut connection,
@@ -241,7 +254,36 @@ fn app_server_exposes_only_the_manager_business_contract() {
 
 struct FakeExtensionPackageManager;
 
+impl FakeExtensionPackageManager {
+    fn summary(id: &str) -> ash_core_plugins::SearchPackagesResult {
+        ash_core_plugins::SearchPackagesResult {
+            unavailable_sources: Vec::new(),
+            packages: vec![ash_core_plugins::PackageSummary {
+                localized_descriptions: None,
+                has_icon: true,
+                updated_at: Some("2026-12-12".to_owned()),
+                recommendation_rank: Some(3),
+                ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Agents]),
+                id: id.to_owned(),
+                version: "1.1.0".to_owned(),
+                package_type: "plugin".to_owned(),
+                display_name: "GitHub".to_owned(),
+                description: "GitHub integration".to_owned(),
+            }],
+        }
+    }
+}
+
 impl ExtensionPackageService for FakeExtensionPackageManager {
+    fn lookup(
+        &self,
+        package_ids: &[String],
+    ) -> Result<ash_core_plugins::SearchPackagesResult, ash_core_plugins::ExtensionsClientError>
+    {
+        assert_eq!(package_ids, ["ash.github@ash", "ash.code-review@ash"]);
+        Ok(Self::summary(&package_ids[0]))
+    }
+
     fn search_page(
         &self,
         request: ash_core_plugins::SearchPackagesPageRequest,
@@ -268,21 +310,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         );
         assert_eq!(request.language_id.as_deref(), Some("typescriptreact"));
         assert_eq!(request.limit, Some(20));
-        Ok(ash_core_plugins::SearchPackagesResult {
-            unavailable_sources: Vec::new(),
-            packages: vec![ash_core_plugins::PackageSummary {
-                localized_descriptions: None,
-                has_icon: true,
-                updated_at: Some("2026-12-12".to_owned()),
-                recommendation_rank: Some(3),
-                ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Agents]),
-                id: "extensions/github".to_owned(),
-                version: "1.1.0".to_owned(),
-                package_type: "plugin".to_owned(),
-                display_name: "GitHub".to_owned(),
-                description: "GitHub integration".to_owned(),
-            }],
-        })
+        Ok(Self::summary("extensions/github"))
     }
 
     fn icon(

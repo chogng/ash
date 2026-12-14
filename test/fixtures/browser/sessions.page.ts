@@ -526,12 +526,15 @@ if (new URL(location.href).searchParams.has('customize')) {
 			['fixture.skill@ash', 'Standalone', 'Reusable instructions for the current workspace.'],
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
-			hasIcon: withArtwork && id === 'ash.github@ash',
+			hasIcon: withArtwork && (id === 'ash.github@ash' || id === 'fixture.skill@ash'),
 			recommendationRank: ['ash.chatgpt-web@ash', 'ash.github@ash', 'ash.linear@ash', 'fixture.skill@ash'].indexOf(id) + 1,
 			updatedAt: id === 'fixture.skill@ash' ? '2026-12-13' : '2026-12-12',
 			...(id === 'ash.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
 			id, version: nativeGitHub && id === 'ash.github@ash' ? '1.1.1' : '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
+	}
+	if (new URL(location.href).searchParams.has('builtInSkillListing')) {
+		summaries.unshift({ id: 'ash.code-review@ash', version: '1.0.3', packageType: 'skill', displayName: 'Code Review', description: 'Review a code change.' });
 	}
 	const githubIdentity = { name: 'github', publisher: 'ash', version: '0.1.0', displayName: 'GitHub' };
 	const manifestJson = JSON.stringify({
@@ -545,7 +548,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const digest = nativeGitHub ? await crypto.subtle.digest('SHA-256', new TextEncoder().encode(manifestJson)) : undefined;
 	if (nativeGitHub) {
 		if (!withPluginSkills) {
-			summaries.push({ id: 'ash.github@ash', version: '1.1.1', packageType: 'plugin', displayName: 'GitHub', description: 'GitHub via MCP' });
+			summaries.push({ ...(withArtwork && { hasIcon: true }), id: 'ash.github@ash', version: '1.1.1', packageType: 'plugin', displayName: 'GitHub', description: 'GitHub via MCP' });
 		}
 		summaries.push({ id: 'ash.github@other', version: '1.0.0', packageType: 'plugin', displayName: 'GitHub', description: 'Another source' });
 	}
@@ -599,6 +602,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			installed.push({
 				installationId: 'installed:' + id, package: { id, version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
 				firstInstalledAt: name === 'standalone' ? 500 : 400,
+				...(name !== 'standalone' && { summary: { ...summaries.find(item => item.id === id)!, version: '1.0.0' } }),
 				capabilities: [{ reference: { id: 'skill:' + name }, kind: 'skill', id: name, contractVersion: '1', permissions: [], authenticationProvider: null }],
 			});
 		}
@@ -662,7 +666,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		} : disconnectedApi.extensions,
 		extensionManagement: {
 			...disconnectedApi.extensionManagement,
-			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0')
+			icon: async ({ packageId, version }) => (withArtwork && (packageId === 'ash.github@ash' || packageId === 'fixture.package-0' || packageId === 'fixture.skill@ash')
 				&& summaries.some(item => item.id === packageId && item.version === version))
 				|| (upgradeDocs && withArtwork && packageId === 'ash.docs@ash' && version === '0.9.0') ? {
 				mediaType: 'image/svg+xml', dataBase64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#3080ED"/></svg>'),
@@ -723,6 +727,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (installed.some(item => item.package.id === packageId)) throw new Error('Duplicate installation');
 				const result = {
 					firstInstalledAt: Date.now(), installedSizeBytes: 25165824, installationId: `installed:${packageId}`, package: { id: packageId, version: version!, digest: 'a'.repeat(64) }, state: 'installed' as const,
+					summary: summaries.find(item => item.id === packageId && item.version === version),
 					capabilities: standaloneMcp && packageId === 'fixture.package-0'
 						? [{ reference: { id: 'mcp:data' }, kind: 'mcp' as const, id: 'data', contractVersion: '1', permissions: [], authenticationProvider: null }]
 						: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
@@ -740,6 +745,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				return policy;
 			},
 			sources: async () => ({ revision: 1, sources: [{ id: 'Ash fixtures', kind: 'ash', enabled: true, productOwned: true }] }),
+			lookup: async ({ packageIds }) => ({ unavailableSources: [], packages: summaries.filter(item => packageIds.includes(item.id)) }),
 			search: async ({ query, packageType }) => ({ unavailableSources: [], packages: summaries.filter(item =>
 				(!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase())) }),
 			searchPage: async ({ query, cursor, packageType }) => {

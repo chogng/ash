@@ -267,7 +267,10 @@ fn signed_registry_verifies_archives_before_install_and_update() {
     let root = serde_json::to_vec(&files["/metadata/1.root.json"]).unwrap();
     let fetches = Arc::new(AtomicUsize::new(0));
     let requests = Arc::clone(&fetches);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let server_reads = Arc::clone(&reads);
     let server = Server::route(move |line, stream| {
+        server_reads.fetch_add(1, Ordering::SeqCst);
         let path = line
             .strip_prefix("GET ")
             .unwrap()
@@ -326,6 +329,16 @@ fn signed_registry_verifies_archives_before_install_and_update() {
         })
         .unwrap();
     assert_eq!(details.archive_size_bytes, Some(archive_size));
+    // A batch reuses the verified index, including matches past 200 missing IDs.
+    let before = reads.load(Ordering::SeqCst);
+    let mut ids: Vec<_> = (0..257).map(|i| format!("ash.item-{i}@test")).collect();
+    ids.push("ash.review@test".into());
+    let matches = manager.lookup(&ids).unwrap();
+    assert_eq!(matches.packages.len(), 1);
+    assert_eq!(matches.packages[0].id, "ash.review@test");
+    assert_eq!(matches.packages[0].version, "4.0.0");
+    assert_eq!(reads.load(Ordering::SeqCst), before);
+
     let install = |version: &str| {
         manager.install(InstallPackageRequest {
             package_id: "ash.review@test".into(),

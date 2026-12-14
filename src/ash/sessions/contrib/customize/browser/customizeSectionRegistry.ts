@@ -60,7 +60,7 @@ export type CustomizeSectionContribution = {
 	readonly label: string;
 	readonly icon: Icon;
 	readonly sessionScoped?: boolean;
-	/** The unfiltered Discover page contains only profile-wide marketplace entries. */
+	/** Allow reuse of an unfiltered page within the current session. */
 	readonly cacheDiscovery?: boolean;
 	readonly supportsSourceFilter?: boolean;
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;

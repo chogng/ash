@@ -14,6 +14,7 @@ export interface IExtensionManagementApi {
 	sources(): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
 	addSource(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsAddSourceParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
 	setSourceEnabled(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsSetSourceEnabledParams): Promise<import('../../../../../.build/protocol/typescript/index.js').ExtensionsSourcesResult>;
+	lookup(params: import('../../../../../.build/protocol/typescript/index.js').ExtensionsLookupParams): Promise<ExtensionsSearchResult>;
 	search(params: ExtensionsSearchParams): Promise<ExtensionsSearchResult>;
 	icon(params: ExtensionsIconParams): Promise<ExtensionsResourceContentDto | null>;
 	get(params: ExtensionsGetParams): Promise<ExtensionsPackageDetailsDto>;

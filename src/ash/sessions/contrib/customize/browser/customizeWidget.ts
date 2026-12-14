@@ -7,7 +7,6 @@ import { disposableTimeout, raceCancellationError, RunOnceScheduler } from '../.
 import { CancellationTokenSource, type CancellationToken } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import {
@@ -34,6 +33,7 @@ import type { CustomizeItem, CustomizeInstallTarget } from './customizeItems.js'
 import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
 import './customizeDetailWidget.css';
 import { CustomizeDiscoveryCache } from './customizeDiscoveryCache.js';
+import { installedItems } from './customizeMarketplace.js';
 import { CustomizeItemsModel } from './customizeItemsModel.js';
 import {
 	customizeSectionRegistry,
@@ -314,7 +314,7 @@ export class CustomizeWidget extends Disposable {
 		const changed = this.model.resetIfChanged(type.id, discover, sourceId, query);
 		const append = mode === 'append' && !changed;
 		const browse = discover && !!type.cacheDiscovery && !query && !sourceId && !append;
-		const cached = browse ? this.discovery.get(type) : undefined;
+		const cached = browse ? this.discovery.get(type, sessionId) : undefined;
 		const background = mode === 'read' && !!cached?.page.items.length;
 		this.retry.element.hidden = true;
 		using loading = new DisposableStore();
@@ -356,10 +356,12 @@ export class CustomizeWidget extends Disposable {
 			const result = await pending;
 			loading.dispose();
 			if (request.token.isCancellationRequested || !this.shown) return;
-			if (sessionId !== this.sessions.getActiveConversation()?.sessionId) {
+			const sessionChanged = () => {
+				if (sessionId === this.sessions.getActiveConversation()?.sessionId) return false;
 				this.refresh.schedule();
-				return;
-			}
+				return true;
+			};
+			if (sessionChanged()) return;
 			// A failed provider may return a partial page instead of rejecting the read.
 			if (result.sourceFailed && result.note && !append && (!this.model.empty || !result.items.length)) {
 				this.showLoadFailure(result.note, background);
@@ -371,7 +373,16 @@ export class CustomizeWidget extends Disposable {
 				for (const target of section ? [section] : this.catalogs) this.discovery.invalidate(target);
 			}
 			this.model.setPage(result, append);
-			if (browse) this.discovery.remember(type, { ...result, items: this.model.getItems('', 'recommended') });
+			const ids = discover ? [] : [...new Set(result.items.flatMap(item => item.registryIds ?? []))].sort();
+			if (ids.length) {
+				// Show local resources immediately. A slow marketplace must not block their actions.
+				const cached = this.extensions.cachedLookup(ids);
+				if (!cached) void this.renderRows();
+				const gallery = cached ?? await this.extensions.lookup(ids).catch(() => undefined);
+				if (request.token.isCancellationRequested || !this.shown || sessionChanged()) return;
+				if (gallery) this.model.setPage({ ...result, items: installedItems(this.extensions, result.items, gallery) }, false);
+			}
+			if (browse) this.discovery.remember(type, { ...result, items: this.model.getItems('', 'recommended') }, sessionId);
 			await this.renderRows();
 			if (!request.token.isCancellationRequested && result.sourceFailed) this.retry.element.hidden = false;
 		} catch (error) {
@@ -502,7 +513,7 @@ export class CustomizeWidget extends Disposable {
 		return request.signal;
 	}
 
-	private async openInput(input: EditorInput, icon?: Icon): Promise<void> {
+	private async openInput(input: EditorInput, item?: CustomizeItem): Promise<void> {
 		if (!this.shown || this.isDisposed) {
 			input.dispose();
 			return;
@@ -515,7 +526,11 @@ export class CustomizeWidget extends Disposable {
 			help: localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'),
 			getHint: () => this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize),
 			sessionId: this.sessions.getActiveConversation()?.sessionId,
-			fallbackIcon: icon,
+			fallbackIcon: item && (item.icon ?? this.section?.icon ?? Lxicon.extensions),
+			catalog: item && {
+				...(item.packageId && { title: item.name, description: item.description }),
+				...(item.loadIcon && { icon: { loadRegistryIcon: item.loadIcon } }),
+			},
 			open: (next: EditorInput) => this.openInput(next),
 			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 		});
@@ -568,7 +583,7 @@ export class CustomizeWidget extends Disposable {
 			input.dispose();
 			return;
 		}
-		await this.openInput(input, this.collection === 'discover' ? undefined : item.icon ?? this.section?.icon ?? Lxicon.extensions);
+		await this.openInput(input, item);
 	}
 
 	private async run(action: () => Promise<unknown>): Promise<void> {

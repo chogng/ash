@@ -117,6 +117,7 @@ impl RequestLane {
                 | ClientMethod::DictationStop
                 | ClientMethod::DictationCleanup
                 // Catalog I/O can outlive navigation and must not occupy the workers used by Settings reads.
+                | ClientMethod::ExtensionsLookup
                 | ClientMethod::ExtensionsSearch
                 | ClientMethod::ExtensionsSearchPage
                 | ClientMethod::ExtensionsRecommendationEnvironment

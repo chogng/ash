@@ -282,6 +282,8 @@ impl ServerCapabilities {
                 CapabilityContract { version: 1 },
             );
             self.contracts
+                .insert("extensionsLookup".into(), CapabilityContract { version: 1 });
+            self.contracts
                 .insert("extensionsPaging".into(), CapabilityContract { version: 1 });
             self.contracts
                 .insert("extensionsSearch".into(), CapabilityContract { version: 1 });

@@ -15,10 +15,10 @@ async function openInstalledSkills(page: Page): Promise<void> {
 	await expect(page.locator('.ash-customize-row')).toHaveCount(3);
 }
 
-async function holdDiscovery(page: Page, response: 'offline' | 'skills') {
+async function holdDiscovery(page: Page, response: 'offline' | 'skills' | 'plugins') {
 	return page.evaluateHandle(response => {
 		const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
-		const { search, searchPage } = api;
+		const { lookup, search, searchPage } = api;
 		let release!: () => void;
 		const pending = new Promise<void>(resolve => { release = resolve; });
 		if (response === 'skills') {
@@ -26,13 +26,18 @@ async function holdDiscovery(page: Page, response: 'offline' | 'skills') {
 				await pending;
 				return searchPage.call(api, params);
 			};
+		} else if (response === 'plugins') {
+			api.lookup = async params => {
+				await pending;
+				return lookup.call(api, params);
+			};
 		} else {
 			api.search = async () => {
 				await pending;
 				throw new Error('offline');
 			};
 		}
-		return () => { api.search = search; api.searchPage = searchPage; release(); };
+		return () => { api.lookup = lookup; api.search = search; api.searchPage = searchPage; release(); };
 	}, response);
 }
 
@@ -85,9 +90,56 @@ suite('Customize page', () => {
 		}
 		await root.getByRole('tab', { name: 'Yours' }).click();
 		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
-		await expect(names).toHaveText(['standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await expect(names).toHaveText(['Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
 		await types.getByRole('button', { name: 'Skills' }).click();
 		await expect(root.getByRole('button', { name: 'Team library', exact: true })).toHaveCount(0);
+	});
+
+	test('Yours matches plugins and skills in one exact batch without browsing unrelated packages', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills&nativeGitHub=enabled&builtInSkillListing');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+		const calls = await page.evaluateHandle(() => {
+			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+			const { lookup, search, get } = api;
+			const batches: string[][] = [];
+			let searches = 0;
+			let skillDetails = 0;
+			api.get = params => {
+				if (params.packageId === 'fixture.skill@ash') skillDetails++;
+				return get.call(api, params);
+			};
+			api.lookup = params => { batches.push(params.packageIds); return lookup.call(api, params); };
+			api.search = params => { searches++; return search.call(api, params); };
+			return () => ({ batches, searches, skillDetails });
+		});
+		await root.getByRole('tab', { name: 'Yours' }).click();
+		await expect(root.getByRole('button', { name: 'Standalone', exact: true })).toContainText('Reusable instructions');
+		await expect(root.getByRole('button', { name: 'GitHub', exact: true })).toContainText('Work with repositories');
+		await expect(root.getByRole('button', { name: 'Code Review', exact: true })).toContainText('Review a code change.');
+		expect(await calls.evaluate(read => read())).toEqual({
+			batches: [['ash.code-review@ash', 'ash.github@ash', 'fixture.skill@ash', 'marketplace.github@ash']], searches: 0, skillDetails: 0,
+		});
+		await calls.dispose();
+	});
+
+	test('a failed batch lookup keeps the installed native resource usable offline', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&nativeGitHub=enabled');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => {
+			globalThis.ashWebWorkbenchHost!.api.extensionManagement.lookup = async () => { throw new Error('offline'); };
+		});
+		await openInstalled(page, 'plugins');
+		const root = page.locator('.ash-customize');
+		await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+		const github = root.getByRole('button', { name: 'GitHub', exact: true });
+		await expect(github).toContainText('Native GitHub tools');
+		await github.click();
+		await expect(root.getByRole('switch')).toBeChecked();
 	});
 
 	test('a new plugin leads Yours without moving or disappearing in Discover', async () => {
@@ -104,7 +156,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Details for Linear', exact: true })).toBeVisible();
 		await expect(names).toHaveText(order);
 		await root.getByRole('tab', { name: 'Yours' }).click();
-		await expect(names).toHaveText(['Linear', 'standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await expect(names).toHaveText(['Linear', 'Standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
 		await root.getByRole('tab', { name: 'Discover' }).click();
 		await expect(names).toHaveText(order);
 	});
@@ -638,7 +690,7 @@ suite('Customize page', () => {
 			await expect(dialog.getByRole('button', { name: 'Connect with API token', exact: true })).toBeVisible();
 			await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 		};
-		await openPlugin(page, 'fixture.package-0');
+		await openPlugin(page, 'Data explorer');
 		const connect = root.locator('.extension-connector').getByRole('button', { name: 'Connect', exact: true });
 		await connect.press('Enter');
 		await cancelChoice();
@@ -659,7 +711,7 @@ suite('Customize page', () => {
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			const root = page.locator('.ash-customize');
-			await openPlugin(page, 'fixture.package-0');
+			await openPlugin(page, 'Data explorer');
 			const message = variant === 'native' ? 'Team library' : 'The required service is unavailable in this version of Ash.';
 			await expect(root.locator(variant === 'native' ? '.extension-connector' : '.extension-detail-info')).toContainText(message);
 			const card = root.locator('.extension-connector');
@@ -713,6 +765,38 @@ suite('Customize page', () => {
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
 	});
 
+	test('Yours opens a built-in immediately and shares its gallery artwork with Discover without a companion install', async () => {
+		const { page } = browser;
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		await expect(page.locator('.ash-customize')).toBeHidden();
+		await page.goto('/sessions.html?customize&nativeGitHub=enabled&registryArtwork');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const release = await holdDiscovery(page, 'plugins');
+		const root = page.locator('.ash-customize');
+		const github = root.getByRole('button', { name: 'GitHub', exact: true });
+		try {
+			await openInstalled(page, 'plugins');
+			await expect(github).toContainText('Native GitHub tools');
+			await expect(github.locator('[data-ash-icon-id="github"]')).toBeVisible();
+		} finally {
+			await release.evaluate(done => done());
+			await release.dispose();
+		}
+		await expect(github).toContainText('GitHub via MCP');
+		const image = github.locator('img.ash-customize-resource-icon');
+		await expect(image).toBeVisible();
+		const src = await image.getAttribute('src');
+		expect(src).toMatch(/^data:image\/svg\+xml;base64,/u);
+		await github.click();
+		await expect(root.locator('.extension-detail-icon img')).toHaveAttribute('src', src!);
+		await expect(root.locator('.extension-summary')).toHaveText('GitHub via MCP');
+		await expect(root.getByRole('switch')).toBeChecked();
+		await root.getByRole('button', { name: /^Back to / }).click();
+		await root.getByRole('tab', { name: 'Discover' }).click();
+		const listing = root.getByRole('article').filter({ hasText: 'GitHub via MCP' });
+		await expect(listing.locator('img.ash-customize-resource-icon')).toHaveAttribute('src', src!);
+	});
+
 	for (const enabled of [true, false]) {
 		test(`unifies GitHub in Customize with the native provider ${enabled ? 'enabled' : 'disabled and MCP installed'}`, async () => {
 			const { page } = browser;
@@ -725,16 +809,28 @@ suite('Customize page', () => {
 			await expect(installed.filter({ hasText: /^GitHub$/ })).toHaveCount(1);
 			await expect(installed.filter({ hasText: 'marketplace.github@ash' })).toHaveCount(0);
 			await expect(installed.filter({ hasText: 'code-review' })).toHaveCount(1);
+			const description = enabled ? 'GitHub via MCP' : 'Work with repositories, issues, pull requests and workflow checks.';
+			const yours = root.getByRole('button', { name: 'GitHub', exact: true });
+			await expect(yours).toContainText(description);
+			const image = yours.locator('img.ash-customize-resource-icon');
+			if (enabled) await expect(yours.locator('[data-ash-icon-id="github"]')).toBeVisible();
+			else await expect(image).toBeVisible();
+			const artwork = enabled ? undefined : await image.getAttribute('src');
 			await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+			const listing = root.getByRole('article').filter({ hasText: description });
+			await expect(listing).toBeVisible();
+			if (artwork) await expect(listing.locator('img.ash-customize-resource-icon')).toHaveAttribute('src', artwork);
 			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 			const grid = root.getByRole('tabpanel', { name: 'Discover plugins' });
-			const native = grid.getByRole('article').filter({ hasText: 'Native GitHub tools' });
+			const native = grid.getByRole('article').filter({ hasText: description });
 			await expect(native.locator(enabled ? '[data-ash-icon-id="github"]' : 'img.ash-customize-resource-icon')).toHaveCSS('width', '32px');
 			await expect(native.locator(enabled ? '[data-ash-icon-id="arrow-right"]' : '[data-ash-icon-id="sync"]')).toBeVisible();
 			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
 			await expect(grid.getByRole('button', { name: 'GitHub', exact: true })).toHaveCount(2);
 			if (enabled) await page.screenshot({ path: browser.info.outputPath('github-discovery.png') });
 			await native.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
+			await expect(root.locator('.extension-summary')).toContainText(description);
+			if (artwork) await expect(root.locator('.extension-detail-icon img')).toHaveAttribute('src', artwork);
 			await expect(root.locator('.extension-detail-info dd').nth(1)).toHaveText('ash.github');
 			await expect(root.locator('.extension-info-verified')).toHaveText('Verified');
 			await expect(root.locator('.extension-detail-info dd').last()).toHaveText('Built-in');
@@ -920,7 +1016,7 @@ suite('Customize page', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		const root = page.locator('.ash-customize');
-		const plugin = root.getByRole('article').filter({ hasText: 'Native GitHub tools' });
+		const plugin = root.getByRole('article').filter({ hasText: 'GitHub via MCP' });
 		const detail = root.locator('.ash-customize-resource-details');
 		const tabs = detail.locator('.extension-detail-tabs');
 		const active = tabs.locator('.ash-tab.checked');
@@ -976,7 +1072,7 @@ suite('Customize page', () => {
 		await page.goto('/sessions.html?customize&packageConnector&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
-		await openPlugin(page, 'fixture.package-0');
+		await openPlugin(page, 'Data explorer');
 		const section = page.locator('.ash-customize .extension-plugin-connectors');
 		await expect(section.getByRole('heading', { name: '连接器', exact: true })).toBeVisible();
 		await expect(page.locator('.ash-customize .extension-detail-status')).toBeHidden();
@@ -998,10 +1094,14 @@ suite('Customize page', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		const pick = page.locator('.ash-customize').getByRole('button', { name: 'Connect Local Word Document…', exact: true });
-		await openPlugin(page, 'marketplace.docs@other');
+		await openInstalled(page, 'plugins');
+		const docs = page.locator('.ash-customize-grid').getByRole('article').filter({ hasText: 'Docs' });
+		await expect(docs).toHaveCount(2);
+		await docs.filter({ hasText: 'marketplace.docs@other' }).getByRole('button', { name: 'Docs', exact: true }).click();
 		await expect(page.locator('.ash-customize').getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
-		await openPlugin(page, 'Docs');
+		await openInstalled(page, 'plugins');
+		await docs.filter({ hasNotText: 'marketplace.docs@other' }).getByRole('button', { name: 'Docs', exact: true }).click();
 		await expect(page.locator('.ash-customize').getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
 		await expect(pick).toHaveCount(0);
 		const root = page.locator('.ash-customize');
@@ -1020,6 +1120,47 @@ suite('Customize page', () => {
 		await expect(page.locator('body')).not.toHaveAttribute('data-docs-released', 'true');
 	});
 
+	test('an official listing for a built-in skill keeps the local command and has no install action', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&builtInSkillListing');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const row = root.getByRole('button', { name: 'Code Review', exact: true });
+		await expect(row).toContainText('Review a code change.');
+		await expect(root.getByRole('button', { name: 'Install Code Review' })).toHaveCount(0);
+		await row.click();
+		await root.getByRole('tab', { name: 'Diagnostics' }).click();
+		await expect(root.getByRole('tabpanel')).toContainText('$code-review');
+		await openInstalled(page, 'skills');
+		await expect(row).toContainText('Review a code change.');
+		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toHaveCount(0);
+	});
+
+	test('a standalone skill shares the listing and artwork across both collections and opens its own instructions', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills&registryArtwork');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const row = root.getByRole('button', { name: 'Standalone', exact: true });
+		const description = 'Reusable instructions for the current workspace.';
+		const image = row.locator('img.ash-customize-resource-icon');
+		await expect(image).toBeVisible();
+		const src = await image.getAttribute('src');
+		for (const collection of ['Discover', 'Yours']) {
+			await root.getByRole('tab', { name: collection, exact: true }).click();
+			await expect(row).toContainText(description);
+			await expect(image).toHaveAttribute('src', src!);
+			await row.click();
+			await expect(root.getByRole('heading', { name: 'Standalone', exact: true })).toBeVisible();
+			await expect(root.locator('.extension-summary')).toHaveText(description);
+			await expect(root.locator('.extension-detail-icon img')).toHaveAttribute('src', src!);
+			await expect(root.getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
+			await root.getByRole('tab', { name: 'Diagnostics' }).click();
+			await expect(root.getByRole('tabpanel')).toContainText('$standalone');
+			await root.getByRole('button', { name: /^Back to / }).click();
+		}
+	});
+
 	test('keeps bundled skills in their plugins and shares unframed rows with Discover', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1400, height: 900 });
@@ -1029,10 +1170,10 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		const item = (name: string) => root.getByRole('button', { name, exact: true });
 		await openInstalled(page, 'skills');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['standalone', 'research-notes', 'writing-guide', 'code-review']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Standalone', 'research-notes', 'writing-guide', 'code-review']);
 		await expect(item('code-review')).toHaveCount(1);
 		await expect(item('local-notes')).toHaveCount(0);
-		await expect(item('standalone')).toBeVisible();
+		await expect(item('Standalone')).toBeVisible();
 		await expect(item('fixture.skill@ash')).toHaveCount(0);
 		await openPlugin(page, 'Local productivity');
 		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
@@ -1178,7 +1319,7 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		await page.setViewportSize({ width: 1280, height: 900 });
 		await openInstalled(page, 'plugins');
-		const registryPlugin = root.getByRole('button', { name: 'fixture.package-0', exact: true });
+		const registryPlugin = root.getByRole('button', { name: 'Data explorer', exact: true });
 		const localPlugin = root.getByRole('button', { name: 'Local productivity', exact: true });
 		await expect(registryPlugin).toBeVisible();
 		await expect(localPlugin).toHaveAccessibleDescription('Local plugin');
@@ -1677,7 +1818,7 @@ suite('Customize page', () => {
 		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
 		await root.getByRole('button', { name: 'Word', exact: true }).click();
 		const details = root.locator('.ash-customize-resource-details:visible');
-		await expect(details.getByRole('heading', { name: 'Docs', exact: true })).toBeVisible();
+		await expect(details.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
 		await expect(details).toContainText('0.2.0');
 		const permissions = details.getByRole('tab', { name: 'Permissions' });
 		await permissions.click();
@@ -1706,7 +1847,7 @@ suite('Customize page', () => {
 		await page.goto('/sessions.html?customize&upgradeDocs');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
-		await openPlugin(page, 'Docs');
+		await openPlugin(page, 'Word');
 		const root = page.locator('.ash-customize');
 		await expect(root).toContainText('0.2.0');
 		await root.getByRole('button', { name: 'Update', exact: true }).click();
@@ -1764,7 +1905,7 @@ suite('Customize page', () => {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), chinese ? 'ash-light' : 'ash-dark');
 			const root = page.locator('.ash-customize');
 			await openInstalled(page, 'plugins');
-			await expect(root.locator('.ash-customize-row-name')).toHaveText(['Local productivity', 'Docs']);
+			await expect(root.locator('.ash-customize-row-name')).toHaveText(['Local productivity', 'Word']);
 			await root.getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true }).click();
 			const toolbar = root.getByRole('toolbar', { name: 'Word', exact: true });
 			const update = toolbar.getByRole('button', { name: chinese ? '将 Word 更新到 0.9.0' : 'Update Word to 0.9.0', exact: true });

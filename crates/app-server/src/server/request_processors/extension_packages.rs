@@ -5,6 +5,7 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsDownloadPar
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsGetParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstallParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsListInstalledResult;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsLookupParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsOpenResourceParams;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsProviderToolDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsReleaseCapabilityParams;
@@ -623,6 +624,15 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             );
         }
         Ok(sources)
+    }
+
+    pub(super) fn extension_packages_lookup(&self, params: &Value) -> Result<Value, RpcError> {
+        let params: ExtensionsLookupParams = decode(params)?;
+        let found = self
+            .plugin_packages()?
+            .lookup(&params.package_ids)
+            .map_err(extension_packages_error)?;
+        result(&extension_packages_projection::search_result(found))
     }
 
     pub(super) fn extension_packages_search(&self, params: &Value) -> Result<Value, RpcError> {

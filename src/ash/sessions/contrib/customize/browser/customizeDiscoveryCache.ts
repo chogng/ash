@@ -20,7 +20,7 @@ function storageKey(section: DiscoveryKey): string {
 
 /** Live actions belong to this editor. Only inert, localized first-page labels survive a restart. */
 export class CustomizeDiscoveryCache {
-	private readonly pages = new Map<string, { page: CustomizePage; expires: number; }>();
+	private readonly pages = new Map<string, { page: CustomizePage; expires: number; sessionId?: string; }>();
 
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
@@ -38,9 +38,9 @@ export class CustomizeDiscoveryCache {
 		}
 	}
 
-	get(section: DiscoveryKey): { page: CustomizePage; fresh: boolean; } | undefined {
+	get(section: DiscoveryKey, sessionId?: string): { page: CustomizePage; fresh: boolean; } | undefined {
 		const cached = this.pages.get(section.id);
-		return cached && { page: cached.page, fresh: cached.expires > Date.now() };
+		return cached && cached.sessionId === sessionId ? { page: cached.page, fresh: cached.expires > Date.now() } : undefined;
 	}
 
 	preview(section: DiscoveryKey, pending: Promise<CustomizePage>, token: CancellationToken): CustomizePage | undefined {
@@ -71,11 +71,11 @@ export class CustomizeDiscoveryCache {
 		return { items };
 	}
 
-	remember(section: DiscoveryKey, page: CustomizePage): void {
+	remember(section: DiscoveryKey, page: CustomizePage, sessionId?: string): void {
 		if (page.note) return;
 		this.invalidate(section);
 		// Match the renderer's browse lifetime. Continuations belong to the original query.
-		if (!page.cursor && !page.continuations?.size) this.pages.set(section.id, { page, expires: Date.now() + 60_000 });
+		if (!page.cursor && !page.continuations?.size) this.pages.set(section.id, { page, sessionId, expires: Date.now() + 60_000 });
 		const items = page.items.slice(0, maxPreviewItems).map(({ id, name, description }) => ({ id, name, description }));
 		const raw = JSON.stringify({ language: getNLSLanguage(), items });
 		const key = storageKey(section);

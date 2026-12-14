@@ -4292,7 +4292,10 @@ impl AppServer {
                 if params.definition.project_id.is_some()
                     && !connection.allows_product_host_capabilities()
                 {
-                    return Err(RpcError::new(-32073, AppServerErrorName::PermissionRequired));
+                    return Err(RpcError::new(
+                        -32073,
+                        AppServerErrorName::PermissionRequired,
+                    ));
                 }
                 if params.status == ash_protocol::AutomationStatus::Enabled
                     && !self
@@ -4516,6 +4519,9 @@ impl AppServer {
             Some(ClientMethod::ExtensionsRecommendationEnvironment) => self
                 .extension_packages_processor()
                 .extension_recommendations_environment(&request.params),
+            Some(ClientMethod::ExtensionsLookup) => self
+                .extension_packages_processor()
+                .extension_packages_lookup(&request.params),
             Some(ClientMethod::ExtensionsSearch) => self
                 .extension_packages_processor()
                 .extension_packages_search(&request.params),

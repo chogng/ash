@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
-import { findPackageInstallation, IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IPluginManagementService } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { IExtensionApi } from '../../../../platform/extensions/common/extensionApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -14,8 +14,8 @@ import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { AgentPluginEditorInput } from '../../../../workbench/contrib/extensions/common/agentPluginEditorInput.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity, getPackageIcon } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
-import { getInstallTarget, installedPackageInput, type CustomizeItem } from './customizeItems.js';
-import { readMarketplace } from './customizeMarketplace.js';
+import { installedPackageInput, type CustomizeItem } from './customizeItems.js';
+import { marketplaceItem, readMarketplace } from './customizeMarketplace.js';
 import { mountPluginUpload } from './customizePluginUpload.js';
 import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
@@ -48,10 +48,6 @@ export const pluginsSection: CustomizeSectionContribution = {
 	supportsSourceFilter: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
 };
-
-interface BuiltInPluginItem extends CustomizeItem {
-	readonly registryIds?: readonly string[];
-}
 
 function skillOwners(...owners: (PluginSkillOwner | undefined)[]): PluginSkillOwner[] {
 	return owners.filter(owner => owner !== undefined);
@@ -121,29 +117,8 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			});
 		}
 		return {
-			items: packages.map(summary => {
-				const native = builtIn.find(item => item.registryIds?.includes(summary.id));
-				const installTarget = getInstallTarget(snapshot.installed, summary.id, summary.version);
-				// A bundled integration owns its actions, but the listed release owns the artwork.
-				const listing = {
-					id: `${summary.id}/${summary.version}`,
-					packageId: summary.id, updatedAt: summary.updatedAt, recommendationRank: summary.recommendationRank,
-					loadIcon: summary.hasIcon ? () => this.extensions.getPackageIcon(summary.id, summary.version) : undefined,
-				};
-				if (native) return { ...native, ...listing, installTarget: installTarget?.update ? installTarget : undefined };
-				return {
-					...listing,
-					name: summary.displayName,
-					verified: ashPackageVerification(this.extensions, summary),
-					icon: getRegistryPluginIcon(summary.id),
-					description: summary.description,
-					installTarget,
-					getInput: async () => {
-						const installed = findPackageInstallation(await this.extensions.listInstalled(), summary.id);
-						return installed ? installedPackageInput(installed, summary.displayName) : new ExtensionsInput(summary);
-					},
-				};
-			}),
+			items: packages.map(summary => marketplaceItem(this.extensions, summary, snapshot.installed,
+				builtIn.find(item => item.registryIds?.includes(summary.id)), getRegistryPluginIcon(summary.id))),
 			note: snapshot.unavailableSources.filter(id => !sourceId || id === sourceId).join(' · '),
 		};
 	}
@@ -160,24 +135,15 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			(left.successorId ?? left.package.id).localeCompare(right.successorId ?? right.package.id)) : [];
 		const localPlugins = local.status === 'fulfilled' ? local.value.packages : [];
 		const nativePlugins = builtIn.status === 'fulfilled' ? builtIn.value : [];
-		const registryPlugins = await Promise.all(installed.map(async installation => {
-			if (nativePlugins.some(item => item.registryIds?.includes(installation.package.id))) {
-				return undefined;
-			}
-			const { id, version, digest } = installation.package;
-			// A standalone skill and a plugin bundling a skill use the same capability kind.
-			const hasEditor = installation.capabilities.some(capability => capability.kind === 'editorExtension');
-			const fromAsh = id.endsWith('@ash');
-			if (isEditorPlugin(id) || (!fromAsh && !hasEditor && !installation.capabilities.some(capability => capability.kind === 'skill'))) {
-				return { installation, name: id };
-			}
-			const details = installation.summary ?? await this.extensions.get(id, version)
-				.then(result => result.package.digest === digest ? result : undefined, () => undefined);
-			if (details?.packageType === 'skill' || (hasEditor && details?.packageType !== 'plugin')) { return undefined; }
-			// Keep the source visible for independent registries, including same-name plugins.
-			const name = fromAsh && details ? details.displayName.trim() || id : id;
-			return { installation, name };
-		}));
+		const registryPlugins = installed.filter(({ package: { id }, summary, capabilities }) => {
+			if (nativePlugins.some(item => item.registryIds?.includes(id))) return false;
+			if (isEditorPlugin(id)) return true;
+			if (summary?.packageType === 'skill') return false;
+			if (capabilities.some(capability => capability.kind === 'editorExtension')) return summary?.packageType === 'plugin';
+			// Older installs can lack a saved summary. A plugin bundling skills also exposes MCP or a connector.
+			return !!summary || !capabilities.some(capability => capability.kind === 'skill')
+				|| capabilities.some(capability => capability.kind === 'mcp' || capability.kind === 'connector');
+		});
 		return {
 			note: [builtIn, registry, local]
 				.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
@@ -192,29 +158,29 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 						skillOwners: [...item.skillOwners ?? [], ...skillOwners(...companions.map(registrySkillOwner))],
 					} : item;
 				}),
-				...registryPlugins.filter(item => item !== undefined).map(({ installation, name }) => ({
-					id: installation.installationId,
-					firstInstalledAt: installation.firstInstalledAt,
-					verified: ashPackageVerification(this.extensions, installation.package),
-					icon: getRegistryPluginIcon(installation.package.id),
-					loadIcon: async () => {
-						const icon = await this.extensions.getPackageIcon(installation.package.id, installation.package.version);
-						if (icon || !installation.successorId) return icon;
-						const snapshot = await this.extensions.browse('', pluginBrowseOptions);
-						const version = snapshot.packages.find(entry => entry.id === installation.successorId)?.version;
-						return version ? this.extensions.getPackageIcon(installation.successorId, version) : undefined;
-					},
-					skillOwners: skillOwners(registrySkillOwner(installation)),
-					name,
-					description: installation.summary?.description || (name === installation.package.id
-						? installation.capabilities.map(capability => capability.kind).join(' · ')
-						: `${getPackageDisplayIdentity(installation.package.id).identifier} · ${installation.package.version}`),
-					metadata:
-						installation.state === 'pendingRemoval'
-							? localize('customize.removing', 'Removal pending')
-							: undefined,
-					getInput: () => installedPackageInput(installation, name),
-				})),
+				...registryPlugins.map(installation => {
+					const { id, version } = installation.package;
+					const { identifier, registry: source } = getPackageDisplayIdentity(id);
+					const name = installation.summary?.displayName.trim() || id;
+					return {
+						id: installation.installationId, registryIds: [installation.successorId ?? id],
+						loadIcon: () => this.extensions.getPackageIcon(id, version),
+						firstInstalledAt: installation.firstInstalledAt,
+						verified: ashPackageVerification(this.extensions, installation.package),
+						icon: getRegistryPluginIcon(id),
+						skillOwners: skillOwners(registrySkillOwner(installation)),
+						name,
+						description: installation.summary?.description || (name === id
+							? installation.capabilities.map(capability => capability.kind).join(' · ')
+							: `${identifier} · ${version}`),
+						metadata: [
+							// Keep independent registries distinguishable when their display names match.
+							source && source !== 'ash' ? id : undefined,
+							installation.state === 'pendingRemoval' ? localize('customize.removing', 'Removal pending') : undefined,
+						].filter(Boolean).join(' · ') || undefined,
+						getInput: () => installedPackageInput(installation, name),
+					};
+				}),
 				...localPlugins.map(plugin => ({
 					id: `local/${plugin.id}/${plugin.digest}`,
 					firstInstalledAt: plugin.firstInstalledAt,
@@ -238,7 +204,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		};
 	}
 
-	private async readBuiltInPlugins(): Promise<BuiltInPluginItem[]> {
+	private async readBuiltInPlugins(): Promise<CustomizeItem[]> {
 		const catalog = await this.extensionCatalog.list('cached', { includeDisabled: true });
 		const candidates = catalog.extensions.flatMap(extension => {
 			if (extension.sourceKind !== 'builtIn') {
@@ -252,7 +218,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		}
 		const { providers } = await this.extensions.listBuiltInProviders();
 		const localization = this.instantiationService.createInstance(MainThreadLocalization);
-		const items: BuiltInPluginItem[] = [];
+		const items: CustomizeItem[] = [];
 		for (const { extension, plugin } of candidates) {
 			if (!providers.some(item => item.id === extension.id)) {
 				continue;

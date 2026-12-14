@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -58,6 +59,16 @@ pub trait ExtensionSource: Send + Sync {
         &self,
         request: SearchPackagesRequest,
     ) -> Result<SearchPackagesResult, ExtensionsClientError>;
+
+    /// Read the latest summaries for a set of names from one verified catalog snapshot.
+    fn lookup(
+        &self,
+        _names: &BTreeSet<String>,
+    ) -> Result<Vec<crate::PackageSummary>, ExtensionsClientError> {
+        Err(ExtensionsClientError::invalid_request(
+            "source does not support catalog lookup",
+        ))
+    }
 
     /// Optional verified-catalog paging. Sources without this capability fail explicitly.
     fn search_page(
@@ -168,6 +179,43 @@ impl ExtensionSources {
         Ok(Self {
             providers: registered,
             disabled: Default::default(),
+        })
+    }
+
+    pub(crate) fn lookup(
+        &self,
+        package_ids: &[String],
+    ) -> Result<SearchPackagesResult, ExtensionsClientError> {
+        let mut batches = BTreeMap::<_, BTreeSet<String>>::new();
+        for value in package_ids {
+            // A disabled or removed source must not block other installed resources.
+            if let Ok((id, _)) = self.route(value) {
+                batches
+                    .entry(id.source_id().clone())
+                    .or_default()
+                    .insert(id.plugin_name().to_owned());
+            }
+        }
+        let mut packages = Vec::new();
+        let mut unavailable_sources = Vec::new();
+        for (source, mut names) in batches {
+            let batch = self.providers[&source].lookup(&names).and_then(|mut rows| {
+                for row in &mut rows {
+                    if !names.remove(&row.id) || semver::Version::parse(&row.version).is_err() {
+                        return Err(ExtensionsClientError::package_untrusted());
+                    }
+                    row.id = source_id(&row.id, &source)?.to_string();
+                }
+                Ok(rows)
+            });
+            match batch {
+                Ok(rows) => packages.extend(rows),
+                Err(_) => unavailable_sources.push(source.to_string()),
+            }
+        }
+        Ok(SearchPackagesResult {
+            packages,
+            unavailable_sources,
         })
     }
 

@@ -59,6 +59,22 @@ impl ExtensionSource for ExtensionsRemoteClient {
         self.source.config().product_runtime_authority(package_name)
     }
 
+    fn lookup(
+        &self,
+        names: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<crate::PackageSummary>, ExtensionsClientError> {
+        self.with_catalog(CatalogRead::PreferCache, |catalog| {
+            Ok(names
+                .iter()
+                .filter_map(|name| {
+                    let mut summary = catalog.latest_summary(&package_id(name).ok()?)?;
+                    summary.id = plugin_name(&summary.id);
+                    Some(summary)
+                })
+                .collect())
+        })
+    }
+
     fn search_page(
         &self,
         mut request: crate::SearchPackagesPageRequest,

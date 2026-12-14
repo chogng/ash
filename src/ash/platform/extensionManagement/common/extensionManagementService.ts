@@ -245,6 +245,9 @@ export interface IExtensionManagementService {
 	sources(): Promise<ExtensionRegistrySources>;
 	addSource(source: AshExtensionSource, expectedRevision: number): Promise<ExtensionRegistrySources>;
 	setSourceEnabled(sourceId: string, enabled: boolean, expectedRevision: number): Promise<ExtensionRegistrySources>;
+	/** Exact source-qualified catalog matches for local resources, independent of search pages. */
+	cachedLookup(packageIds: readonly string[]): ExtensionsBrowseSnapshot | undefined;
+	lookup(packageIds: readonly string[]): Promise<ExtensionsBrowseSnapshot>;
 	cachedBrowse(query: string, options?: ExtensionsSearchOptions): ExtensionsBrowseSnapshot | undefined;
 	browse(query: string, options?: ExtensionsSearchOptions): Promise<ExtensionsBrowseSnapshot>;
 	refreshBrowse(query: string, options?: ExtensionsSearchOptions): Promise<ExtensionsBrowseSnapshot>;

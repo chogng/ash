@@ -152,6 +152,14 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		this._register(toDisposable(() => subscription.dispose()));
 	}
 
+	cachedLookup(packageIds: readonly string[]): ExtensionsBrowseSnapshot | undefined {
+		return this.browseSnapshots.get(browseKey(packageIds));
+	}
+
+	lookup(packageIds: readonly string[]): Promise<ExtensionsBrowseSnapshot> {
+		return this.loadBrowse(packageIds, {}, false);
+	}
+
 	cachedBrowse(query: string, options: ExtensionsSearchOptions = {}): ExtensionsBrowseSnapshot | undefined {
 		return this.browseSnapshots.get(browseKey(query, options));
 	}
@@ -241,10 +249,11 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		return this.api.openResource({ leaseId, resource: { id: resourceId } });
 	}
 
-	private loadBrowse(query: string, options: ExtensionsSearchOptions, refresh: boolean): Promise<ExtensionsBrowseSnapshot> {
-		return this.browseSnapshots.read(browseKey(query, options), refresh, async () => {
+	private loadBrowse(request: string | readonly string[], options: ExtensionsSearchOptions, refresh: boolean): Promise<ExtensionsBrowseSnapshot> {
+		const query = typeof request === 'string' ? request : '';
+		return this.browseSnapshots.read(browseKey(request, options), refresh, async () => {
 			const [searchResult, installed] = await Promise.all([
-				this.api.search({
+				typeof request !== 'string' ? this.api.lookup({ packageIds: [...request] }) : this.api.search({
 					query, packageType: options.packageType ?? null, limit: options.limit ?? null,
 					capabilityKind: options.capabilityKind ?? null, languageId: options.languageId ?? null,
 					...(refresh && { forceRefresh: true }),
@@ -265,7 +274,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 	}
 }
 
-function browseKey(query: string, options: ExtensionsSearchOptions = {}): string {
+function browseKey(query: string | readonly string[], options: ExtensionsSearchOptions = {}): string {
 	return JSON.stringify([query, options.packageType ?? null, options.limit ?? null, options.capabilityKind ?? null, options.languageId ?? null]);
 }
 

@@ -1442,6 +1442,24 @@ fn official_plugin_rename_replaces_the_installed_release_without_matching_other_
 struct VersionProvider(&'static str);
 
 impl ExtensionSource for VersionProvider {
+    fn lookup(
+        &self,
+        names: &std::collections::BTreeSet<String>,
+    ) -> Result<Vec<crate::PackageSummary>, ExtensionsClientError> {
+        let template = self
+            .search(SearchPackagesRequest::default())?
+            .packages
+            .remove(0);
+        Ok(names
+            .iter()
+            .filter(|name| name.as_str() != "missing")
+            .map(|name| crate::PackageSummary {
+                id: name.clone(),
+                ..template.clone()
+            })
+            .collect())
+    }
+
     fn search_page(
         &self,
         request: crate::SearchPackagesPageRequest,
@@ -1489,6 +1507,45 @@ fn named_providers() -> crate::ExtensionSources {
         ),
     ])
     .unwrap()
+}
+
+#[test]
+fn lookup_batches_exact_installed_ids_without_a_search_limit() {
+    let mut sources = named_providers();
+    sources.providers.insert(
+        ash_utils_plugins::ExtensionSourceId::new("offline").unwrap(),
+        Arc::new(FakeRegistry),
+    );
+    let mut ids: Vec<_> = (0..257).map(|i| format!("ash.item-{i}@team")).collect();
+    ids.extend([
+        "ash.item-256@team".to_owned(),
+        "ash.item-256@third-party".to_owned(),
+        "missing@team".to_owned(),
+        "ash.item-1@removed".to_owned(),
+        "ash.item-1@offline".to_owned(),
+    ]);
+    let result = sources.lookup(&ids).unwrap();
+    assert_eq!(result.packages.len(), 258);
+    assert_eq!(result.unavailable_sources, ["offline"]);
+    assert!(
+        result
+            .packages
+            .iter()
+            .any(|p| p.id == "ash.item-256@team" && p.version == "1.0.0")
+    );
+    assert!(
+        result
+            .packages
+            .iter()
+            .any(|p| p.id == "ash.item-256@third-party" && p.version == "2.0.0")
+    );
+    sources
+        .disabled
+        .insert(ash_utils_plugins::ExtensionSourceId::new("team").unwrap());
+    let result = sources.lookup(&ids).unwrap();
+    assert_eq!(result.packages.len(), 1);
+    assert_eq!(result.packages[0].id, "ash.item-256@third-party");
+    assert!(sources.lookup(&[]).unwrap().packages.is_empty());
 }
 
 #[test]

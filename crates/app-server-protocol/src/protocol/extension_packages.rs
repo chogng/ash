@@ -104,6 +104,13 @@ pub enum ExtensionsUiTargetDto {
     Agents,
 }
 
+/// Latest catalog summaries for exact source-qualified IDs, independent of search pagination.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionsLookupParams {
+    pub package_ids: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsSearchParams {

@@ -51,6 +51,8 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 		return {
 			items: standalone.map(skill => ({
 				id: JSON.stringify(skill.id),
+				registryIds: skill.sourceKind === 'extensions' && skill.package ? [skill.package.id]
+					: skill.sourceKind === 'builtIn' && skill.id.source === 'builtin:skill-source:ash-release' ? [`ash.${skill.id.name}@ash`] : undefined,
 				name: skill.name,
 				firstInstalledAt: skill.firstInstalledAt,
 				verified: ashSkillVerification(skill),
@@ -64,7 +66,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 	}
 
 	public readDiscover(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, query);
+		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.Skill, query, this.host.readInstalled(skillsSection));
 	}
 
 	public getAddActions(): readonly CustomizeAddAction[] {

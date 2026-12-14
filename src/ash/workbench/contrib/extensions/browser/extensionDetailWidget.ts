@@ -50,6 +50,7 @@ interface ExtensionDetailNavigation {
 	getHint(): string | undefined;
 	readonly sessionId?: string;
 	readonly fallbackIcon?: Icon;
+	readonly catalog?: Partial<Pick<ExtensionDetails, 'title' | 'description' | 'icon'>>;
 	open(input: EditorInput): Promise<void>;
 	openInstalledVersions(query: string): void | Promise<void>;
 }
@@ -352,7 +353,8 @@ export class ExtensionDetailWidget extends Disposable {
 
 	private update(patch: Partial<ExtensionDetails>, signal: AbortSignal): void {
 		const previous = this.details;
-		const next = this.details = { title: '', ...previous, ...patch };
+		const catalog = this.replacementInput.value ? undefined : this.navigation.catalog;
+		const next = this.details = { title: '', ...previous, ...patch, ...catalog };
 		if (!previous || next.title !== previous.title) { this.title.textContent = next.title; }
 		if (this.attribution && this.metadata) {
 			if (!previous || previous.facts?.developer !== next.facts?.developer) {

@@ -1,5 +1,5 @@
 import type { Icon } from '../../../../base/common/icon.js';
-import { type ExtensionsInstalledPackage, type ExtensionsPackageSummary, canUpdatePackage, findPackageInstallation } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { type ExtensionsInstalledPackage, type ExtensionsPackageSummary, canUpdatePackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { PluginSkillOwner } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginSkills.js';
 import type { AshVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
@@ -10,6 +10,10 @@ export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'vers
 export interface CustomizeItem {
 	/** Source-qualified identity shared by a bundle and its discoverable capabilities. */
 	readonly packageId?: string;
+	/** Full marketplace identities that can supply this local resource's presentation. */
+	readonly registryIds?: readonly string[];
+	/** A connection keeps its own label even when its parent supplies the artwork. */
+	readonly usePackageIconOnly?: boolean;
 	readonly recommendationRank?: number;
 	readonly updatedAt?: string;
 	/** Local installation time in Unix milliseconds. Never derived from a release date. */
@@ -35,8 +39,7 @@ export function installedPackageInput(installation: ExtensionsInstalledPackage, 
 	}, installation.installationId);
 }
 
-export function getInstallTarget(installed: readonly ExtensionsInstalledPackage[], id: string, version: string): CustomizeInstallTarget | undefined {
-	const current = findPackageInstallation(installed, id);
+export function getInstallTarget(current: ExtensionsInstalledPackage | undefined, id: string, version: string): CustomizeInstallTarget | undefined {
 	if (!current) return { id, version };
 	return canUpdatePackage(current, id, version)
 		? { id, version, update: current } : undefined;

@@ -85,12 +85,15 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 				?? (connector.mcpServerId ? packageServers.get(connector.mcpServerId)?.installation : undefined)
 				: installations.find(installation => installation.capabilities.some(capability => capability.kind === 'connector'
 					&& getMarketplaceConnectorId(installation.package.id, capability.id) === connector.id));
+			const builtIn = !owner ? Array.from(builtInPluginRegistry.all).find(plugin => plugin.account?.connectorId === connector.id) : undefined;
 			items.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
+				registryIds: owner ? [owner.successorId ?? owner.package.id] : builtIn?.registryIds,
+				usePackageIconOnly: true,
 				name: connector.displayName,
 				firstInstalledAt: owner?.firstInstalledAt,
 				verified: owner ? ashPackageVerification(this.extensions, owner.package)
-					: Array.from(builtInPluginRegistry.all).some(plugin => plugin.id.startsWith('ash.') && plugin.account?.connectorId === connector.id),
+					: !!builtIn?.id.startsWith('ash.'),
 				loadIcon: owner?.summary?.hasIcon ? () => this.extensions.getPackageIcon(owner.package.id, owner.package.version) : undefined,
 				description: connector.description,
 				metadata: [
@@ -106,6 +109,8 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			}
 			items.set(id, {
 				id,
+				registryIds: [installation.successorId ?? installation.package.id],
+				usePackageIconOnly: true,
 				name: capability.id,
 				firstInstalledAt: installation.firstInstalledAt,
 				verified: ashPackageVerification(this.extensions, installation.package),

@@ -235,7 +235,7 @@ test.describe('Signed Agent plugins', () => {
 			await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version }, state: 'installed' }]);
 			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
-			await root.getByRole('button', { name: name.toLowerCase(), exact: true }).click();
+			await row.click();
 			await expect(detail.getByRole('switch', { name: 'Enable skill' })).toBeVisible();
 			await expectRelease();
 			await test.info().attach('installed-skill.png', { body: await info.screenshot(), contentType: 'image/png' });

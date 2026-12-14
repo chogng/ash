@@ -367,6 +367,11 @@ impl Catalog {
         }
     }
 
+    pub(super) fn latest_summary(&self, package_id: &str) -> Option<PackageSummary> {
+        let (_, release) = self.releases.get(package_id)?.last_key_value()?;
+        Some(release.summary())
+    }
+
     pub(crate) fn search(
         &self,
         request: &crate::SearchPackagesRequest,

@@ -272,6 +272,7 @@ const api: IExtensionManagementApi = {
 		};
 	},
 	recommendationEnvironment: async () => ({ platform: 'other', executables: new URLSearchParams(location.search).has('productTips') ? ['python3'] : [] }),
+	lookup: async () => { throw new Error('Unexpected installed catalog lookup'); },
 	searchPage: async params => {
 		requests.push(['searchPage', params]);
 		if (holdSearch) { holdSearch = false; await new Promise<void>((_, reject) => { rejectSearch = reject; }); }

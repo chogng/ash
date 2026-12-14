@@ -22,6 +22,10 @@ use crate::UpdatePackageRequest;
 /// Core Plugins uses this interface for remote discovery and local lifecycle operations.
 /// Implementations must keep remote protocol, cache, package paths, and filesystem layout private.
 pub trait ExtensionPackageService: Send + Sync {
+    /// Match installed identities against their sources without discovery filters or limits.
+    fn lookup(&self, package_ids: &[String])
+    -> Result<SearchPackagesResult, ExtensionsClientError>;
+
     fn search_page(
         &self,
         request: crate::SearchPackagesPageRequest,

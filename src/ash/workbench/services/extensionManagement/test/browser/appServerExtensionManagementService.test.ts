@@ -35,6 +35,30 @@ test('Extensions paged adapter preserves source, cursor and filters without keep
 	assert.deepEqual(requests, [{ query: 'review', sourceId: 'signed', capabilityKind: 'skill', pageSize: 30, cursor: 'backend-page-one', packageType: null, languageId: null }]);
 });
 
+test('an exact lookup reads over 200 installed packages in one batch and caches only complete results', async () => {
+	const ids = Array.from({ length: 257 }, (_, index) => 'ash.item-' + index + '@ash');
+	const requests: string[][] = [];
+	const api: Pick<IExtensionManagementApi, 'lookup' | 'listInstalled'> = {
+		lookup: async ({ packageIds }) => {
+			requests.push(packageIds);
+			return {
+				unavailableSources: requests.length === 1 ? ['offline'] : [],
+				packages: packageIds.map(id => ({ id, version: '1.0.0', packageType: 'skill', displayName: id, description: '' })),
+			};
+		},
+		listInstalled: async () => ({ instanceId: 'test', generation: 1, packages: [] }),
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	assert.deepEqual((await service.lookup(ids)).packages.map(item => item.id), ids);
+	assert.equal(service.cachedLookup(ids), undefined);
+	const complete = await service.lookup(ids);
+	assert.equal(service.cachedLookup(ids), complete);
+	assert.equal(service.cachedLookup(['ash.item-0@other']), undefined);
+	assert.equal(service.cachedBrowse(''), undefined);
+	assert.equal(await service.lookup(ids), complete);
+	assert.deepEqual(requests, [ids, ids]);
+});
+
 test('Extensions browse snapshots survive view recreation and invalidate after lifecycle changes', async () => {
 	let searches = 0;
 	const requests: Parameters<IExtensionManagementApi['search']>[0][] = [];
@@ -53,6 +77,7 @@ test('Extensions browse snapshots survive view recreation and invalidate after l
 		setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },
 		checkForUpdates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 		recommendationEnvironment: async () => ({ platform: 'other', executables: [] }),
+		lookup: async () => { throw new Error('Unexpected installed catalog lookup'); },
 		searchPage: async () => { throw new Error('This test exercises the existing browse API'); },
 		builtInProviders: async () => ({ revision: 1, canChangeEnablement: true, providers: [] }),
 		toolDetails: async () => { throw new Error('unused'); },

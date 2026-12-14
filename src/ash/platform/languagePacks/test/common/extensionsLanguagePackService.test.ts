@@ -140,6 +140,8 @@ function createExtensions(catalogs: readonly LanguagePackCatalog[]): IExtensionM
 		sources: async () => ({ revision: 0, sources: [] }),
 		addSource: async () => { throw new Error('unused'); },
 		setSourceEnabled: async () => { throw new Error('unused'); },
+		cachedLookup: () => undefined,
+		lookup: () => Promise.reject(new Error('unused')),
 		cachedBrowse: () => undefined,
 		browse: () => Promise.reject(new Error('unused')),
 		refreshBrowse: () => Promise.reject(new Error('unused')),

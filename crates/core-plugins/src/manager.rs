@@ -1273,6 +1273,13 @@ impl ExtensionPackageManager {
 }
 
 impl ExtensionPackageService for ExtensionPackageManager {
+    fn lookup(
+        &self,
+        package_ids: &[String],
+    ) -> Result<SearchPackagesResult, ExtensionsClientError> {
+        self.source_providers()?.lookup(package_ids)
+    }
+
     fn search_page(
         &self,
         request: crate::SearchPackagesPageRequest,

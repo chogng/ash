@@ -1892,6 +1892,8 @@ use crate::protocol::extension_packages::ExtensionsListInstalledResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsLocalizationActivationSpecDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsLookupParams;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsMcpActivationSpecDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsMcpTransportDto;
@@ -4937,6 +4939,11 @@ client_methods! {
         response: ExtensionsSourcesResult,
         serialization: GlobalExclusive,
     },
+    ExtensionsLookup => "extensions/lookup" {
+        params: ExtensionsLookupParams,
+        response: ExtensionsSearchResult,
+        serialization: None,
+    },
     ExtensionsSearchPage => "extensions/searchPage" {
         params: ExtensionsSearchPageParams,
         response: ExtensionsSearchPageResult,
@@ -7262,6 +7269,7 @@ typescript_bindings! {
     ExtensionsSearchResult,
     ExtensionsRecommendationEnvironmentResult,
     ExtensionsRecommendationPlatformDto,
+    ExtensionsLookupParams,
     ExtensionsSearchPageParams,
     ExtensionsSearchPageResult,
     ExtensionsSourcesResult,
