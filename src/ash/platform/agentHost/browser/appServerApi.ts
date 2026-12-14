@@ -214,6 +214,7 @@ function normalizeSkill(skill: SkillDto, connection: AppServerProtocolClient | u
 	const owner = connection && skillPackage(connection, skill);
 	return Object.freeze({
 		id: Object.freeze({ source, name }), sourceKind: skill.sourceKind, description,
+		...(skill.firstInstalledAt !== undefined && { firstInstalledAt: skill.firstInstalledAt }),
 		...(owner && { package: owner }),
 		metadata: Object.freeze(Object.fromEntries(metadata)), contentDigest,
 		enabled: skill.enablement === 'enabled', compatible: skill.compatibility.type === 'compatible',

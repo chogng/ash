@@ -83,6 +83,14 @@ pub struct ExtensionsPackageSummaryDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub has_icon: Option<bool>,
+    /// Signed listing date in YYYY-MM-DD format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub updated_at: Option<String>,
+    /// One-based editorial position within the source's recommended packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recommendation_rank: Option<u32>,
     /// Absent for legacy packages that have not declared their product windows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -321,6 +329,10 @@ pub enum ExtensionsInstallationStateDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionsInstalledPackageDto {
+    /// First installation in Unix milliseconds, preserved across updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub first_installed_at: Option<u64>,
     /// Materialized payload and private MCP files, excluding shared caches and interpreters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]

@@ -47,6 +47,10 @@ pub enum SkillCompatibilityDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillDto {
+    /// First package install or creation of a local skill directory, in Unix milliseconds when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub first_installed_at: Option<u64>,
     pub id: SkillId,
     pub description: String,
     /// Author-declared display metadata from the validated Skill catalog.

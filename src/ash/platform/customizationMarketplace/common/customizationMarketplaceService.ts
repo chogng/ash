@@ -24,6 +24,8 @@ export type CustomizationMarketplaceInstallation = {
 };
 
 export interface ICustomizationMarketplaceResource {
+	readonly recommendationRank?: number;
+	readonly updatedAt?: string;
 	readonly hasIcon?: boolean;
 	readonly sourceId: string;
 	readonly identifier: string;
@@ -40,6 +42,8 @@ export function getCustomizationMarketplaceResourceKey(resource: Pick<ICustomiza
 }
 
 export interface ICustomizationMarketplaceQuery {
+	/** Restrict capability searches to packages of the requested kind, excluding plugin bundles. */
+	readonly standaloneOnly?: boolean;
 	readonly forceRefresh?: boolean;
 	readonly query?: string;
 	readonly mediaType?: CustomizationMarketplaceMediaType;
@@ -139,12 +143,12 @@ export class CustomizationMarketplaceService extends Disposable {
 		const requestedSize = options.pageSize ?? 30;
 		const pageSize = Math.min(requestedSize, 100);
 		const sourceIds = [...options.sourceIds].sort();
-		if (query.length > 4096 || !Number.isSafeInteger(requestedSize) || requestedSize <= 0 ||
+		if ((options.standaloneOnly && !options.mediaType) || query.length > 4096 || !Number.isSafeInteger(requestedSize) || requestedSize <= 0 ||
 			(options.mediaType !== undefined && !Object.values(CustomizationMarketplaceMediaType).includes(options.mediaType)) ||
 			new Set(sourceIds).size !== sourceIds.length || sourceIds.some(id => !this.providers.some(provider => provider.sourceId === id))) {
 			throw new Error(localize({ bundle: 'ash.extensions', key: 'marketplaceInvalidQuery' }, 'The marketplace query is invalid.'));
 		}
-		const identity = JSON.stringify([query, options.mediaType ?? null, pageSize, sourceIds]);
+		const identity = JSON.stringify([query, options.mediaType ?? null, !!options.standaloneOnly, pageSize, sourceIds]);
 		for (const [id, page] of this.pages) { if (page.expires <= Date.now()) { this.pages.delete(id); } }
 		const previous = options.cursor ? this.pages.get(options.cursor.token) : undefined;
 		if (options.cursor && (!previous || previous.identity !== identity)) {
@@ -166,7 +170,7 @@ export class CustomizationMarketplaceService extends Disposable {
 				if (feed.buffer.length || feed.exhausted) { return; }
 				try {
 					const next = await feed.provider.query({
-						query, mediaType: options.mediaType, pageSize, cursor: feed.cursor,
+						query, mediaType: options.mediaType, standaloneOnly: options.standaloneOnly, pageSize, cursor: feed.cursor,
 						...(options.forceRefresh && !feed.cursor && { forceRefresh: true }),
 					}, cancellation.token);
 					if (next.items.length > pageSize || (next.nextCursor !== undefined && (feed.cursors.has(next.nextCursor) || !next.nextCursor)) ||

@@ -18,6 +18,10 @@ pub struct PluginMcpServerDto {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginPackageDto {
+    /// First installation in Unix milliseconds, preserved across updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub first_installed_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub developer: Option<ExtensionsDeveloperDto>,

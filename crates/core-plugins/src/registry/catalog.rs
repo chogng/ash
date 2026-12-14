@@ -142,6 +142,7 @@ pub(crate) struct Release {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct PackageListing {
+    pub recommendation_rank: Option<std::num::NonZeroU32>,
     pub developer: Option<String>,
     pub updated_at: Option<String>,
     pub description: BTreeMap<String, String>,
@@ -372,8 +373,8 @@ impl Catalog {
         limit: usize,
     ) -> Vec<PackageSummary> {
         let query = request.query.trim().to_ascii_lowercase();
-        let releases = &self.releases;
-        releases
+        let matches = self
+            .releases
             .values()
             .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
             .filter(|release| {
@@ -381,9 +382,14 @@ impl Catalog {
                     && release.manifest.matches_filters(request)
                     && release.matches(&query)
             })
-            .take(limit)
-            .map(Release::summary)
-            .collect()
+            .map(Release::summary);
+        if !request.is_discovery() {
+            return matches.take(limit).collect();
+        }
+        let mut packages: Vec<_> = matches.collect();
+        request.order_discovery(&mut packages);
+        packages.truncate(limit);
+        packages
     }
 
     /// Read one coherent catalog view. Archive identities bind pages even when metadata changes
@@ -392,19 +398,9 @@ impl Catalog {
         &self,
         request: &crate::SearchPackagesRequest,
     ) -> (Vec<PackageSummary>, Vec<PackageRef>) {
-        let query = request.query.trim().to_ascii_lowercase();
-        let releases = &self.releases;
-        let packages = releases
-            .values()
-            .filter_map(|versions| versions.last_key_value().map(|(_, release)| release))
-            .filter(|release| {
-                !release.unlisted
-                    && release.manifest.matches_filters(request)
-                    && release.matches(&query)
-            })
-            .map(Release::summary)
-            .collect();
-        let identities = releases
+        let packages = self.search(request, usize::MAX);
+        let identities = self
+            .releases
             .values()
             .flat_map(|versions| versions.values())
             .map(|release| release.target.package().clone())
@@ -510,6 +506,9 @@ impl CatalogManifest {
     fn summary(&self, listing: Option<&PackageListing>, has_icon: bool) -> PackageSummary {
         PackageSummary {
             has_icon,
+            updated_at: listing.and_then(|listing| listing.updated_at.clone()),
+            recommendation_rank: listing
+                .and_then(|listing| listing.recommendation_rank.map(Into::into)),
             id: self.id.clone(),
             version: self.version.to_string(),
             package_type: self.package_type.as_str().to_owned(),

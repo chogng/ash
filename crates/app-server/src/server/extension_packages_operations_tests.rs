@@ -58,6 +58,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         json!({"query": "github", "packageType": "plugin", "capabilityKind": "skill", "languageId": "typescriptreact", "limit": 20, "forceRefresh": true}),
     );
     assert_eq!(found["result"]["packages"][0]["id"], "extensions/github");
+    assert_eq!(found["result"]["packages"][0]["updatedAt"], "2026-12-12");
+    assert_eq!(found["result"]["packages"][0]["recommendationRank"], 3);
     assert_eq!(found["result"]["packages"][0]["hasIcon"], true);
     let icon = call(
         &server,
@@ -85,6 +87,8 @@ fn app_server_exposes_only_the_manager_business_contract() {
         }),
     );
     assert_eq!(paged["result"]["packages"][0]["id"], "extensions/github");
+    assert_eq!(paged["result"]["packages"][0]["updatedAt"], "2026-12-12");
+    assert_eq!(paged["result"]["packages"][0]["recommendationRank"], 3);
     assert_eq!(
         paged["result"]["packages"][0]["uiTargets"],
         json!(["agents"])
@@ -131,6 +135,10 @@ fn app_server_exposes_only_the_manager_business_contract() {
         json!({"packageId": "extensions/github", "version": "1.1.0"}),
     );
     assert_eq!(installed["result"]["installationId"], "ins_opaque");
+    assert_eq!(
+        installed["result"]["firstInstalledAt"],
+        1_723_456_789_000_u64
+    );
     assert_eq!(installed["result"]["installedSizeBytes"], 98_765);
     assert_eq!(installed["result"]["capabilities"][0]["kind"], "skill");
     assert!(installed.to_string().find("path").is_none());
@@ -265,6 +273,8 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
             packages: vec![ash_core_plugins::PackageSummary {
                 localized_descriptions: None,
                 has_icon: true,
+                updated_at: Some("2026-12-12".to_owned()),
+                recommendation_rank: Some(3),
                 ui_targets: Some(vec![ash_core_plugins::ExtensionUiTarget::Agents]),
                 id: "extensions/github".to_owned(),
                 version: "1.1.0".to_owned(),
@@ -339,6 +349,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
         _: ash_core_plugins::InstallPackageRequest,
     ) -> Result<ash_core_plugins::InstalledPackage, ash_core_plugins::ExtensionsClientError> {
         Ok(ash_core_plugins::InstalledPackage {
+            first_installed_at: Some(1_723_456_789_000),
             installed_size_bytes: Some(98_765),
             summary: None,
             installation_id: "ins_opaque".to_owned(),
@@ -381,6 +392,7 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
     ) -> Result<Vec<ash_core_plugins::InstalledPackage>, ash_core_plugins::ExtensionsClientError>
     {
         Ok(vec![ash_core_plugins::InstalledPackage {
+            first_installed_at: Some(1_723_456_789_000),
             installed_size_bytes: Some(98_765),
             summary: None,
             installation_id: "ins_opaque".to_owned(),

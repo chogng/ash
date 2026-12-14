@@ -487,6 +487,8 @@ impl ExtensionSource for Registry {
             packages: vec![PackageSummary {
                 localized_descriptions: None,
                 has_icon: false,
+                updated_at: None,
+                recommendation_rank: None,
                 id: "marketplace.github".into(),
                 version: "1.0.0".into(),
                 package_type: "plugin".into(),

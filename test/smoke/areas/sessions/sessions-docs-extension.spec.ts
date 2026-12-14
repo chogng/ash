@@ -23,8 +23,9 @@ test('Optional Academy opens research papers alongside built-in Docs', { tag: ['
 	await quick.runCommand('workbench.action.chat.managePlugins');
 	const customize = page.locator('.ash-customize');
 	await expect(customize.getByRole('tabpanel', { name: 'Your plugins', exact: true })).toBeVisible();
-	await customize.getByRole('tab', { name: 'Plugins', exact: true }).click();
-	await expect(customize.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
+	await customize.getByRole('tab', { name: 'Discover', exact: true }).click();
+	await customize.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
+	await expect(customize.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await customize.locator(`[data-resource-id^="${registry.packageId}/"] .ash-customize-row-name`).click();
 	const details = customize.locator('.ash-customize-resource-details');
 	await details.getByRole('button', { name: 'Install', exact: true }).click();

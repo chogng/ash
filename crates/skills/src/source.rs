@@ -53,7 +53,7 @@ pub struct SkillSourceRoot {
 #[derive(Clone)]
 enum SkillSourceLayout {
     Collection,
-    ExactSkill(SkillName),
+    ExactSkill(SkillName, Option<u64>),
 }
 
 impl SkillSourceRoot {
@@ -90,7 +90,9 @@ impl SkillSourceRoot {
             PluginSkillSource::LocalPlugin => SkillSourceKind::Plugin,
             PluginSkillSource::Extensions => SkillSourceKind::Registry,
         };
-        Self::new_exact(id, kind, name, &root.path)
+        let mut source = Self::new(id, kind, &root.path)?;
+        source.layout = SkillSourceLayout::ExactSkill(name, root.first_installed_at);
+        Ok(source)
     }
 
     pub fn view(&self) -> &SkillSourceView {
@@ -107,17 +109,17 @@ impl SkillSourceRoot {
     pub(crate) fn skill_directory(&self, name: &SkillName) -> Option<PathBuf> {
         match &self.layout {
             SkillSourceLayout::Collection => Some(self.canonical_root.join(name.as_str())),
-            SkillSourceLayout::ExactSkill(exact) if exact == name => {
+            SkillSourceLayout::ExactSkill(exact, _) if exact == name => {
                 Some(self.canonical_root.clone())
             }
-            SkillSourceLayout::ExactSkill(_) => None,
+            SkillSourceLayout::ExactSkill(..) => None,
         }
     }
 
-    pub(crate) fn exact_skill_name(&self) -> Option<&SkillName> {
+    pub(crate) fn exact_skill(&self) -> Option<(&SkillName, Option<u64>)> {
         match &self.layout {
             SkillSourceLayout::Collection => None,
-            SkillSourceLayout::ExactSkill(name) => Some(name),
+            SkillSourceLayout::ExactSkill(name, time) => Some((name, *time)),
         }
     }
 
@@ -144,17 +146,6 @@ impl SkillSourceRoot {
             canonical_root,
             layout: SkillSourceLayout::Collection,
         }))
-    }
-
-    fn new_exact(
-        id: SkillSourceId,
-        kind: SkillSourceKind,
-        name: SkillName,
-        root: &Path,
-    ) -> Result<Self, SkillError> {
-        let mut source = Self::new(id, kind, root)?;
-        source.layout = SkillSourceLayout::ExactSkill(name);
-        Ok(source)
     }
 }
 

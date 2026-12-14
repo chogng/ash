@@ -2,7 +2,6 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
-import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IMcpServerManagementService } from '../../../../platform/mcp/common/mcpServerManagementService.js';
@@ -21,18 +20,13 @@ import { builtInPluginRegistry } from '../../../../workbench/contrib/extensions/
 import { ashPackageVerification } from '../../../../workbench/contrib/extensions/browser/extensionReleaseFacts.js';
 import { ExtensionsCapabilityInput } from '../../../../workbench/contrib/extensions/common/extensionsInput.js';
 import type { CustomizeItem } from './customizeItems.js';
-import { readMarketplace } from './customizeMarketplace.js';
-import type { CustomizeAddAction, CustomizeCatalog, CustomizeDiscoveryQuery, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
+import type { CustomizeAddAction, CustomizeCatalog, CustomizeSection, CustomizeSectionContribution, CustomizeSectionHost } from './customizeSectionRegistry.js';
 
 export const connectorsSection: CustomizeSectionContribution = {
 	id: 'connectors',
-	label: localize('customize.connectors', 'Connectors'),
-	installedLabel: localize('customize.connections', 'Connections'),
+	discoverIn: 'plugins',
+	label: localize('customize.connections', 'Connections'),
 	icon: Lxicon.connectors,
-	title: localize('customize.connectorsTitle', 'Bring your tools into the chat'),
-	description: localize('customize.connectorsDescription', 'Connect your services and MCP servers to work with the context you need.'),
-	cacheDiscovery: true,
-	supportsSourceFilter: true,
 	create: (service, host) => service.createInstance(CustomizeConnectorsSection, host),
 };
 
@@ -41,7 +35,6 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 
 	constructor(
 		private readonly host: CustomizeSectionHost,
-		@ICustomizationMarketplaceService private readonly marketplace: ICustomizationMarketplaceService,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@IConnectorService private readonly connectors: IConnectorService,
 		@IMcpServerManagementService private readonly mcp: IMcpServerManagementService,
@@ -70,10 +63,6 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 		];
 	}
 
-	public readDiscover(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog> {
-		return readMarketplace(this.marketplace, this.extensions, CustomizationMarketplaceMediaType.McpServer, query);
-	}
-
 	public async readInstalled(): Promise<CustomizeCatalog> {
 		// Independent owners can fail separately; keep usable accounts and servers visible.
 		const [accounts, configuration, runtime, packages] = await Promise.allSettled([
@@ -99,6 +88,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(`connector/${connector.id}`, {
 				id: `connector/${connector.id}`,
 				name: connector.displayName,
+				firstInstalledAt: owner?.firstInstalledAt,
 				verified: owner ? ashPackageVerification(this.extensions, owner.package)
 					: Array.from(builtInPluginRegistry.all).some(plugin => plugin.id.startsWith('ash.') && plugin.account?.connectorId === connector.id),
 				loadIcon: owner?.summary?.hasIcon ? () => this.extensions.getPackageIcon(owner.package.id, owner.package.version) : undefined,
@@ -117,6 +107,7 @@ class CustomizeConnectorsSection extends Disposable implements CustomizeSection 
 			items.set(id, {
 				id,
 				name: capability.id,
+				firstInstalledAt: installation.firstInstalledAt,
 				verified: ashPackageVerification(this.extensions, installation.package),
 				loadIcon: installation.summary?.hasIcon ? () => this.extensions.getPackageIcon(installation.package.id, installation.package.version) : undefined,
 				description: localize('customize.connectionFromPlugin', 'From {0}', installation.summary?.displayName ?? installation.package.id),

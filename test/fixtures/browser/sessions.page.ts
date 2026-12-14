@@ -486,6 +486,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const catalog = { generation: 1, skills: skillNames.map((name): SkillDescriptor => ({
 		id: { source: name === 'code-review' ? 'builtin:skill-source:ash-release' : 'fixture', name },
 		sourceKind: name === 'code-review' ? 'builtIn' : 'user',
+		firstInstalledAt: name === 'code-review' ? undefined : name === 'research-notes' ? 300 : 100,
 		description: name === 'writing-guide' ? 'Reusable writing instructions.' : name === 'research-notes' ? 'Reusable research instructions.'
 			: `Reusable ${name.toLowerCase()} instructions with a deliberately long description to verify card wrapping without pushing actions outside the page.`,
 		metadata: name === 'code-review' ? { author: 'Ash', version: '1.0.0', 'updated-at': '2026-10-22' } : { author: 'Ash', verified: 'true' },
@@ -507,13 +508,14 @@ if (new URL(location.href).searchParams.has('customize')) {
 			['extension_packages-fixture.skill@ash:skill-source:standalone', 'standalone', 'extensions', 'fixture.skill@ash'],
 		] as const) {
 			catalog.skills.push({
-				...catalog.skills[0]!, id: { source, name }, sourceKind, description: source, enabled: false,
+				...catalog.skills[0]!, id: { source, name }, sourceKind, description: source, enabled: false, firstInstalledAt: name === 'standalone' ? 500 : 400,
 				package: { id, loadRelease: async () => ({ developer: { name: 'Ash', verified: id === 'ash.github@ash' }, version: '1.0.0', installedSizeBytes: 512 }) },
 			});
 		}
 	}
+	const standaloneMcp = new URL(location.href).searchParams.has('standaloneMcp');
 	const summaries = ['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion'].map((displayName, index) => ({
-		id: `fixture.package-${index}`, version: '1.0.0', packageType: 'plugin', displayName, description: `Tools and reusable instructions for ${displayName.toLowerCase()}.`,
+		id: `fixture.package-${index}`, version: '1.0.0', packageType: standaloneMcp && index === 0 ? 'mcp' : 'plugin', displayName, description: `Tools and reusable instructions for ${displayName.toLowerCase()}.`,
 	}));
 	if (withPluginSkills) {
 		const packages = [
@@ -524,6 +526,8 @@ if (new URL(location.href).searchParams.has('customize')) {
 		] as const;
 		summaries.splice(0, summaries.length, ...packages.map(([id, displayName, description]) => ({
 			hasIcon: withArtwork && id === 'ash.github@ash',
+			recommendationRank: ['ash.chatgpt-web@ash', 'ash.github@ash', 'ash.linear@ash', 'fixture.skill@ash'].indexOf(id) + 1,
+			updatedAt: id === 'fixture.skill@ash' ? '2026-12-13' : '2026-12-12',
 			...(id === 'ash.chatgpt-web@ash' && { localizedDescriptions: { en: 'Continue ChatGPT conversations.', 'zh-CN': '继续 ChatGPT 对话。' } }),
 			id, version: nativeGitHub && id === 'ash.github@ash' ? '1.1.1' : '1.0.0', packageType: id === 'fixture.skill@ash' ? 'skill' : 'plugin', displayName, description,
 		})));
@@ -550,7 +554,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	const packageIssue = packageConnector === 'broken';
 	const packageIssues: Awaited<ReturnType<typeof disconnectedApi.connectors.list>>['packageIssues'] = packageIssue ? { 'fixture.package-0': 'missingService' } : {};
 	const installed: Awaited<ReturnType<typeof disconnectedApi.extensionManagement.install>>[] = withPackageConnector ? [{
-		installationId: 'installed:fixture.package-0', package: { id: 'fixture.package-0', version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
+		installationId: 'installed:fixture.package-0', firstInstalledAt: 400, package: { id: 'fixture.package-0', version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
 		...(withArtwork && { summary: { id: 'fixture.package-0', version: '1.0.0', packageType: 'plugin', displayName: 'Data explorer', description: 'Data tools', hasIcon: true } }),
 		capabilities: [
 			{ reference: { id: 'connector:library' }, kind: 'connector', id: 'library', contractVersion: '1', permissions: [], authenticationProvider: 'library' },
@@ -564,7 +568,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 	if (upgradeDocs) {
 		summaries.unshift({ id: 'ash.docs@ash', version: '0.9.0', packageType: 'plugin', displayName: 'Word', description: 'Edit documents' });
 		installed.push({
-			installationId: 'old-docs', package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
+			installationId: 'old-docs', firstInstalledAt: 150, package: { id: 'marketplace.docs@ash', version: '0.2.0', digest: 'a'.repeat(64) },
 			summary: { id: 'marketplace.docs@ash', version: '0.2.0', displayName: 'Docs', packageType: 'plugin', description: 'Old Docs' },
 			successorId: 'ash.docs@ash', state: 'installed', capabilities: [],
 		});
@@ -593,6 +597,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		for (const [id, name] of [['ash.github@ash', 'code-review'], ['fixture.skill@ash', 'standalone']] as const) {
 			installed.push({
 				installationId: 'installed:' + id, package: { id, version: '1.0.0', digest: 'a'.repeat(64) }, state: 'installed',
+				firstInstalledAt: name === 'standalone' ? 500 : 400,
 				capabilities: [{ reference: { id: 'skill:' + name }, kind: 'skill', id: name, contractVersion: '1', permissions: [], authenticationProvider: null }],
 			});
 		}
@@ -632,7 +637,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 			},
 		},
 		plugins: { ...disconnectedApi.plugins, list: async () => ({ revision: 1, activationGeneration: 1, packages: [{
-			id: 'fixture.local', version: '1.0.0', digest: 'a'.repeat(64), displayName: 'Local productivity', permissions: [],
+			id: 'fixture.local', firstInstalledAt: 200, version: '1.0.0', digest: 'a'.repeat(64), displayName: 'Local productivity', permissions: [],
 			hasEditorExtensions: true, enabled: true, granted: withPluginSkills, effective: withPluginSkills, revoked: false,
 		}] }) },
 		connectors: { ...disconnectedApi.connectors, list: async () => ({
@@ -695,7 +700,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 				}
 				if (!upgradeDocs || installationId !== 'old-docs' || version !== '0.9.0') throw new Error('Unexpected upgrade');
 				const result = {
-					installationId: 'new-docs', package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
+					installationId: 'new-docs', firstInstalledAt: installed[0]!.firstInstalledAt, package: { id: 'ash.docs@ash', version, digest: 'b'.repeat(64) },
 					summary: summaries[0], state: 'installed' as const, capabilities: docsCapabilities,
 				};
 				installed.splice(0, 1, result);
@@ -706,8 +711,10 @@ if (new URL(location.href).searchParams.has('customize')) {
 				if (new URL(location.href).searchParams.has('installFails')) throw new Error('Synthetic installation failure');
 				if (installed.some(item => item.package.id === packageId)) throw new Error('Duplicate installation');
 				const result = {
-					installedSizeBytes: 25165824, installationId: `installed:${packageId}`, package: { id: packageId, version: version!, digest: 'a'.repeat(64) }, state: 'installed' as const,
-					capabilities: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
+					firstInstalledAt: Date.now(), installedSizeBytes: 25165824, installationId: `installed:${packageId}`, package: { id: packageId, version: version!, digest: 'a'.repeat(64) }, state: 'installed' as const,
+					capabilities: standaloneMcp && packageId === 'fixture.package-0'
+						? [{ reference: { id: 'mcp:data' }, kind: 'mcp' as const, id: 'data', contractVersion: '1', permissions: [], authenticationProvider: null }]
+						: [{ reference: { id: `skill:${packageId}` }, kind: 'skill' as const, id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }],
 				};
 				installed.push(result);
 				notifyExtensionsChanged();
@@ -724,9 +731,9 @@ if (new URL(location.href).searchParams.has('customize')) {
 			sources: async () => ({ revision: 1, sources: [{ id: 'Ash fixtures', kind: 'ash', enabled: true, productOwned: true }] }),
 			search: async ({ query, packageType }) => ({ unavailableSources: [], packages: summaries.filter(item =>
 				(!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase())) }),
-			searchPage: async ({ query, cursor }) => {
+			searchPage: async ({ query, cursor, packageType }) => {
 				if (query === 'error') throw new Error('Synthetic catalog failure');
-				const matches = summaries.filter(item => item.displayName.toLowerCase().includes(query.toLowerCase()));
+				const matches = summaries.filter(item => (!packageType || item.packageType === packageType) && item.displayName.toLowerCase().includes(query.toLowerCase()));
 				return { packages: matches.slice(cursor ? 2 : 0, cursor ? 4 : 2), total: BigInt(matches.length), nextCursor: !cursor && matches.length > 2 ? 'page-two' : null };
 			},
 			get: async ({ packageId }) => {
@@ -736,7 +743,9 @@ if (new URL(location.href).searchParams.has('customize')) {
 					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false }, archiveSizeBytes: 2048 }),
 					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', archiveSizeBytes: 35077, downloadSizeBytes: 12058624, uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
 					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
-					capabilities: upgradeDocs && packageId === 'ash.docs@ash' ? docsCapabilities : [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
+					capabilities: upgradeDocs && packageId === 'ash.docs@ash' ? docsCapabilities
+						: summary.packageType === 'mcp' ? [{ kind: 'mcp', id: 'data', contractVersion: '1', permissions: [], authenticationProvider: null }]
+						: [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},
 		},
 	} };

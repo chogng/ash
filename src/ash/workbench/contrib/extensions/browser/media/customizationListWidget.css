@@ -1,16 +1,20 @@
+.ash-customize-grid,
+.ash-customize-resource-icon {
+	--ash-customize-resource-icon-size: var(--ash-spacing-size320);
+}
+
 .ash-customize-grid {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(
+		var(--ash-customize-columns, 2),
+		minmax(0, 1fr)
+	);
 	gap: var(--ash-strokeThickness) var(--ash-spacing-size160);
 	margin-bottom: var(--ash-spacing-size240);
 }
 
-/* Only separate items with another item above them in the same column. */
-.ash-customize-grid > .ash-customize-item:nth-child(n + 3)::before,
-.ash-customize.narrow
-	.ash-customize-grid
-	> .ash-customize-item:nth-child(2)::before {
-	content: "";
+/* Each item owns its top divider. Hide both adjoining dividers on hover. */
+.ash-customize-grid > .ash-customize-item::before {
 	position: absolute;
 	inset-block-end: 100%;
 	inset-inline-start: calc(
@@ -25,22 +29,30 @@
 	pointer-events: none;
 }
 
-/* Each item owns its top divider. The next item in its column owns the bottom one. */
-.ash-customize-grid > .ash-customize-item:hover::before,
-.ash-customize:not(.narrow)
-	.ash-customize-grid
-	> .ash-customize-item:hover
-	+ .ash-customize-item
-	+ .ash-customize-item::before,
-.ash-customize.narrow
-	.ash-customize-grid
-	> .ash-customize-item:hover
-	+ .ash-customize-item::before {
-	visibility: hidden;
+@container style(--ash-customize-columns: 1) {
+	.ash-customize-item:nth-child(n + 2)::before {
+		content: "";
+	}
+
+	.ash-customize-item:hover + .ash-customize-item::before {
+		visibility: hidden;
+	}
 }
 
-.ash-customize.narrow .ash-customize-grid {
-	grid-template-columns: minmax(0, 1fr);
+@container not style(--ash-customize-columns: 1) {
+	.ash-customize-item:nth-child(n + 3)::before {
+		content: "";
+	}
+
+	.ash-customize-item:hover
+		+ .ash-customize-item
+		+ .ash-customize-item::before {
+		visibility: hidden;
+	}
+}
+
+.ash-customize-item:hover::before {
+	visibility: hidden;
 }
 
 .ash-customize-item {
@@ -52,6 +64,7 @@
 }
 
 .ash-button.ash-customize-row {
+	--ash-button-border-radius: var(--ash-cornerRadius-xLarge);
 	flex: 1;
 	min-width: 0;
 	gap: var(--ash-customize-row-spacing);
@@ -62,13 +75,24 @@
 	text-align: start;
 }
 
+img.ash-customize-resource-icon {
+	width: var(--ash-customize-resource-icon-size);
+	height: var(--ash-customize-resource-icon-size);
+	object-fit: contain;
+}
+
+.ash-customize-resource-icon {
+	display: flex;
+	font-size: var(--ash-customize-resource-icon-size);
+	color: var(--ash-foreground);
+}
+
 .ash-customize-row-text {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	flex: 1;
 	min-width: 0;
 	gap: var(--ash-spacing-size40);
-	line-height: 1.4;
 }
 
 .ash-customize-row-title {
@@ -92,6 +116,10 @@
 	text-overflow: ellipsis;
 }
 
+.ash-customize-row-description {
+	color: var(--ash-description-foreground);
+}
+
 .ash-customize-row-metadata {
 	max-width: 35%;
 	font-size: var(--ash-fontSize-body2);
@@ -102,6 +130,42 @@
 	position: absolute;
 	inset-inline-end: calc(
 		var(--ash-strokeThickness) + var(--ash-customize-row-spacing)
+	);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.ash-customize-item:not(:hover, :has(:focus-visible)) {
+		& > .ash-customize-row-actions:not(.primary) {
+			opacity: 0;
+			pointer-events: none;
+		}
+
+		& > .ash-customize-row-actions.primary .ash-button {
+			color: var(--ash-accent-background);
+			background: transparent;
+			box-shadow: none;
+		}
+	}
+}
+
+/* Resolve the accent foreground before the window's button palette overrides it. */
+.ash-customize-row-actions.primary {
+	color: var(--ash-button-primaryForeground);
+}
+
+.ash-customize-row-actions.primary .ash-button {
+	border-radius: var(--ash-cornerRadius-circle);
+	color: inherit;
+	background: var(--ash-accent-background);
+	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+		var(--ash-contrastBorder, transparent);
+}
+
+.ash-customize-row-actions.primary .ash-button:enabled:hover {
+	background: color-mix(
+		in srgb,
+		var(--ash-accent-background) 86%,
+		var(--ash-foreground)
 	);
 }
 

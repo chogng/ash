@@ -519,6 +519,8 @@ impl ExtensionSource for LanguageRegistry {
             packages: vec![PackageSummary {
                 localized_descriptions: None,
                 has_icon: false,
+                updated_at: None,
+                recommendation_rank: None,
                 ui_targets: None,
                 id: "example.demo-language".into(),
                 version: "1.0.0".into(),

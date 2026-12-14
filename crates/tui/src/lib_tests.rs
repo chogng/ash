@@ -461,6 +461,7 @@ fn enabled_unique_skills_become_dollar_selector_items() {
         &SkillListResult {
             generation: 1,
             skills: vec![SkillDto {
+                first_installed_at: None,
                 id: skill_id.clone(),
                 description: "draft a commit message".into(),
                 metadata: Default::default(),
@@ -492,6 +493,7 @@ fn effective_plugins_become_at_mention_items() {
         permissions: Vec::new(),
         description: None,
         developer: None,
+        first_installed_at: None,
         updated_at: None,
         icon_slug: None,
         mcp_servers: None,

@@ -314,7 +314,7 @@
     "automations.scheduleOnce": "仅一次 · {0}",
     "automations.scheduleInterval": "每 {0} 分钟",
     "automations.scheduleWeekly": "{0} · {1}:{2}（{3}）",
-    "automations.activityHelp": "定时任务汇总聊天和代码任务及其运行记录，可按聊天或代码筛选。新任务默认使用当前窗口模式。可以在关联的聊天或会话中查看结果。",
+    "automations.activityHelp": "定时任务汇总聊天和代码任务及其运行记录，可按聊天或代码筛选。新任务默认使用当前窗口模式。可以在关联的聊天或会话中查看结果。代码计划可在例程中创建或编辑、立即运行或暂停，也可在关联会话中查看结果。",
     "automations.retryLoad": "重试",
     "automations.name": "名称",
     "automations.instructions": "指令",

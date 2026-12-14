@@ -33,6 +33,7 @@ fn package_descriptors_preserve_source_identity_and_only_scan_the_declared_skill
         let source = SkillSourceRoot::from_plugin(PluginSkillRoot {
             path: root.path().to_path_buf(),
             source,
+            first_installed_at: Some(1234),
             plugin_id: package.into(),
             skill_name: "review".into(),
         })
@@ -42,6 +43,10 @@ fn package_descriptors_preserve_source_identity_and_only_scan_the_declared_skill
         assert!(!source.view().allows_automatic_activation());
         let catalog = crate::SkillCatalog::discover(vec![source]).unwrap();
         assert_eq!(catalog.snapshot().list().len(), 1);
+        assert_eq!(
+            catalog.snapshot().list()[0].first_installed_at(),
+            Some(1234)
+        );
         assert_eq!(catalog.snapshot().list()[0].id().name.as_str(), "review");
     }
 }
@@ -57,6 +62,7 @@ fn package_descriptors_still_require_a_valid_skill_name_and_existing_directory()
             SkillSourceRoot::from_plugin(PluginSkillRoot {
                 path,
                 source: PluginSkillSource::LocalPlugin,
+                first_installed_at: None,
                 plugin_id: "acme/review".into(),
                 skill_name: name.into(),
             })
@@ -123,4 +129,40 @@ fn source_root_rejects_symbolic_links() {
 
     assert_eq!(error.kind(), SkillErrorKind::SourceUnavailable);
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn local_skill_edits_keep_the_directory_creation_time_and_builtins_have_no_install_time() {
+    let root = tempdir().unwrap();
+    let directory = root.path().join("review");
+    fs::create_dir(&directory).unwrap();
+    let manifest = directory.join("SKILL.md");
+    let write = |text: &str| {
+        fs::write(
+            &manifest,
+            format!("---\nname: review\ndescription: Review code.\n---\n{text}"),
+        )
+        .unwrap()
+    };
+    write("First");
+    let source = SkillSourceRoot::user(
+        SkillSourceId::new("user:skill-source:test").unwrap(),
+        root.path(),
+    )
+    .unwrap();
+    let mut catalog = crate::SkillCatalog::discover(vec![source]).unwrap();
+    let first = catalog.snapshot().list()[0].first_installed_at();
+    if fs::metadata(&directory).unwrap().created().is_ok() {
+        assert!(first.is_some());
+    }
+    fs::remove_file(&manifest).unwrap();
+    write("Second");
+    assert_eq!(catalog.refresh().list()[0].first_installed_at(), first);
+    let source = SkillSourceRoot::built_in(
+        SkillSourceId::new("builtin:skill-source:test").unwrap(),
+        root.path(),
+    )
+    .unwrap();
+    let catalog = crate::SkillCatalog::discover(vec![source]).unwrap();
+    assert_eq!(catalog.snapshot().list()[0].first_installed_at(), None);
 }

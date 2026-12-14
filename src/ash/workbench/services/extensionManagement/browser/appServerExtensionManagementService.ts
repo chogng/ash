@@ -288,6 +288,8 @@ function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSu
 		id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName,
 		description: localizedText(value.localizedDescriptions) ?? value.description,
 		...(value.hasIcon && { hasIcon: true }),
+		...(value.updatedAt && { updatedAt: value.updatedAt }),
+		...(value.recommendationRank && { recommendationRank: value.recommendationRank }),
 		...(value.uiTargets ? { uiTargets: uiTargets(value.uiTargets) } : {}),
 	};
 }

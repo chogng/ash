@@ -23,7 +23,6 @@ interface CustomizationListItem {
 	readonly loadIcon?: () => Promise<string | undefined>;
 	readonly name: string;
 	readonly description: string;
-	readonly showDescriptionHover?: boolean;
 	readonly metadata?: string;
 	readonly verified?: AshVerification;
 	readonly open: () => void;
@@ -55,7 +54,6 @@ interface RenderedItem {
 function samePresentation(a: CustomizationListItem, b: CustomizationListItem): boolean {
 	return a.name === b.name && a.description === b.description && a.metadata === b.metadata
 		&& a.icon.id === b.icon.id && !!a.loadIcon === !!b.loadIcon
-		&& a.showDescriptionHover === b.showDescriptionHover
 		&& (a.verified === b.verified || (typeof a.verified === 'function' && typeof b.verified === 'function'))
 		&& a.action?.id === b.action?.id && a.action?.label === b.action?.label
 		&& a.action?.primary === b.action?.primary && a.action?.icon.id === b.action?.icon.id;
@@ -146,10 +144,9 @@ export class CustomizationListWidget extends Disposable {
 		});
 		const content = h(doc, 'span', { className: 'ash-customize-row-text' });
 		main.append(content);
-		const line = (parent: HTMLElement, className: string, value: string, showHover = true) => {
+		const line = (parent: HTMLElement, className: string, value: string) => {
 			const element = h(doc, 'span', { className }, value);
 			parent.append(element);
-			if (!showHover) { return; }
 			resources.add(getHoverDelegate().setupDelayedHover(element, () => ({
 				content: element.scrollWidth > element.clientWidth ? value : '',
 			}), { appearance: { compact: true } }));
@@ -176,7 +173,7 @@ export class CustomizationListWidget extends Disposable {
 				}, () => { /* An unavailable release has no verified attribution. */ });
 			}));
 		}
-		if (item.description) { line(content, 'ash-customize-row-description', item.description, item.showDescriptionHover); }
+		if (item.description) { line(content, 'ash-customize-row-description', item.description); }
 		if (item.metadata) { line(main, 'ash-customize-row-metadata', item.metadata); }
 		const command = item.action;
 		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, {
@@ -186,6 +183,7 @@ export class CustomizationListWidget extends Disposable {
 		toolbar.element.classList.add('ash-customize-row-actions');
 		const row: RenderedItem = { item, article, resources, main, actionBar: command ? toolbar : undefined };
 		if (command) {
+			toolbar.element.classList.toggle('primary', !!command.primary);
 			const action: Action = resources.add(new Action(command.id, command.label, '', true, async () => {
 				const restoreFocus = article.contains(doc.activeElement);
 				action.enabled = false;

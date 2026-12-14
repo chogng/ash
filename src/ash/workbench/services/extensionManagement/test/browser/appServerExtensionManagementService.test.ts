@@ -24,7 +24,7 @@ test('Extension update adapter reads authoritative snapshots and preserves polic
 
 test('Extensions paged adapter preserves source, cursor and filters without keeping a second catalog', async () => {
 	const requests: unknown[] = [];
-	const summary = { id: 'example/review@ash', version: '1.0.0', packageType: 'skill', displayName: 'Review', description: 'Review changes.', hasIcon: true, uiTargets: ['agents' as const] };
+	const summary = { id: 'example/review@ash', version: '1.0.0', packageType: 'skill', displayName: 'Review', description: 'Review changes.', updatedAt: '2026-12-10', recommendationRank: 2, hasIcon: true, uiTargets: ['agents' as const] };
 	const api: Pick<IExtensionManagementApi, 'searchPage'> = {
 		searchPage: async params => { requests.push(params); return { packages: [summary], total: 257n, nextCursor: 'backend-page-two' }; },
 	};

@@ -59,8 +59,8 @@ fn scan_source(
         return;
     }
 
-    if let Some(name) = source.exact_skill_name() {
-        scan_skill(source, name, root, entries, diagnostics);
+    if let Some((name, first_installed_at)) = source.exact_skill() {
+        scan_skill(source, name, root, first_installed_at, entries, diagnostics);
         return;
     }
 
@@ -142,7 +142,25 @@ fn scan_source(
             ));
             continue;
         };
-        scan_skill(source, &name, &path, entries, diagnostics);
+        // Local skills live in their own directory. Editing SKILL.md must not reorder them.
+        let first_installed_at = match source.view().kind() {
+            crate::SkillSourceKind::User | crate::SkillSourceKind::Directory => metadata
+                .created()
+                .ok()
+                .and_then(|created| created.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|time| u64::try_from(time.as_millis()).ok()),
+            crate::SkillSourceKind::BuiltIn
+            | crate::SkillSourceKind::Plugin
+            | crate::SkillSourceKind::Registry => None,
+        };
+        scan_skill(
+            source,
+            &name,
+            &path,
+            first_installed_at,
+            entries,
+            diagnostics,
+        );
     }
 }
 
@@ -150,6 +168,7 @@ fn scan_skill(
     source: &SkillSourceRoot,
     name: &SkillName,
     directory: &Path,
+    first_installed_at: Option<u64>,
     entries: &mut Vec<SkillCatalogEntry>,
     diagnostics: &mut Vec<SkillDiagnostic>,
 ) {
@@ -282,6 +301,7 @@ fn scan_skill(
         .unwrap_or(SkillCompatibility::Compatible);
     entries.push(SkillCatalogEntry::new(
         SkillId::new(source.view().id().clone(), name.clone()),
+        first_installed_at,
         source.view().clone(),
         scanned.digest,
         SkillMetadata::new(

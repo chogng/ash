@@ -1,12 +1,12 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import type { CustomizeItem } from './customizeItems.js';
-import type { CustomizeCatalog, CustomizeSection, CustomizeSectionContribution } from './customizeSectionRegistry.js';
+import type { CustomizeCatalog, CustomizeDiscoveryQuery, CustomizePage, CustomizeSection, CustomizeSectionContribution } from './customizeSectionRegistry.js';
 
 /** Per-editor catalog for discovery and installed resources. Sections own the underlying domain data. */
 export class CustomizeItemsModel extends Disposable {
 	private readonly installedReads = new Map<string, { sessionId: string | undefined; result: Promise<CustomizeCatalog>; }>();
 	private queryKey: string | undefined;
-	private catalog: CustomizeCatalog & { readonly preview?: boolean; } = { items: [] };
+	private catalog: CustomizePage & { readonly preview?: boolean; } = { items: [] };
 
 	constructor(
 		private readonly getSection: (section: CustomizeSectionContribution) => CustomizeSection,
@@ -16,7 +16,7 @@ export class CustomizeItemsModel extends Disposable {
 	}
 
 	get note(): string { return this.catalog.note ?? ''; }
-	get cursor() { return this.catalog.cursor; }
+	get hasMore(): boolean { return !!this.catalog.cursor || !!this.catalog.continuations?.size; }
 	get empty(): boolean { return this.catalog.items.length === 0; }
 
 	invalidateInstalled(id: string): void {
@@ -57,6 +57,38 @@ export class CustomizeItemsModel extends Disposable {
 		return { items: catalogs.flatMap(catalog => catalog.items), note: catalogs.map(catalog => catalog.note).filter(Boolean).join('\n') };
 	}
 
+	async readDiscovery(sections: readonly CustomizeSectionContribution[], query: CustomizeDiscoveryQuery, append: boolean): Promise<CustomizePage> {
+		if (sections.length === 1) {
+			return this.getSection(sections[0]!).readDiscover!({ ...query, cursor: append ? this.catalog.cursor : undefined });
+		}
+		const previous = this.catalog.continuations;
+		const active = sections.filter(section => (!query.sourceId || section.supportsSourceFilter) && (!append || previous?.has(section.id)));
+		const pages = await Promise.allSettled(active.map(section =>
+			this.getSection(section).readDiscover!({ ...query, cursor: append ? previous?.get(section.id) : undefined })));
+		const continuations = new Map<string, NonNullable<CustomizeCatalog['cursor']>>();
+		const notes = new Set<string>();
+		const items = new Map<string, CustomizeItem>();
+		let sourceFailed = false;
+		// Prefer the plugin's native actions over a second entry for its bundled skill.
+		for (const [index, result] of pages.entries()) {
+			const section = active[index]!;
+			if (result.status === 'rejected') {
+				sourceFailed = true;
+				notes.add(String(result.reason));
+				continue;
+			}
+			const page = result.value;
+			if (page.note) notes.add(page.note);
+			if (page.sourceFailed) sourceFailed = true;
+			if (page.cursor) continuations.set(section.id, page.cursor);
+			for (const item of page.items) {
+				const id = item.packageId ? JSON.stringify([item.packageId]) : JSON.stringify([section.id, item.id]);
+				if (!items.has(id)) items.set(id, { ...item, id, icon: item.icon ?? section.icon, getInput: () => item.getInput() });
+			}
+		}
+		return { items: [...items.values()], continuations, sourceFailed, note: [...notes].join('\n') };
+	}
+
 	/** Preserve a visible page during refresh, but never reuse a cursor across queries or sessions. */
 	resetIfChanged(section: string, discover: boolean, sourceId: string | undefined, query: string): boolean {
 		const key = JSON.stringify([section, discover, sourceId, discover ? query : '', this.getSessionId()]);
@@ -68,24 +100,43 @@ export class CustomizeItemsModel extends Disposable {
 	}
 
 	clearCursor(): void {
-		this.catalog = { ...this.catalog, cursor: undefined };
+		this.catalog = { ...this.catalog, cursor: undefined, continuations: undefined };
 	}
 
 	setPreview(page: CustomizeCatalog): void {
 		this.catalog = { items: page.items, preview: true };
 	}
 
-	setPage(page: CustomizeCatalog, append: boolean): void {
+	setPage(page: CustomizePage, append: boolean): void {
 		const items = append ? [...this.catalog.items, ...page.items] : page.items;
-		const unique = new Map(items.map(item => [item.id, item]));
+		const unique = new Map<string, CustomizeItem>();
+		for (const item of items) {
+			if (!page.continuations || !unique.has(item.id)) unique.set(item.id, item);
+		}
 		this.catalog = { ...page, items: [...unique.values()] };
 	}
 
-	/** Discovery is filtered by the provider. Only filter installed items locally. */
-	getItems(filter: string, descending: boolean): CustomizeItem[] {
+	/** Keep provider order for ties. Discovery search may also match text outside the visible summary. */
+	getItems(filter: string, sort: 'recommended' | 'updated' | 'installed'): CustomizeItem[] {
 		const query = filter.trim().toLocaleLowerCase();
-		return this.catalog.items
-			.filter(item => !query || `${item.name} ${item.description} ${item.metadata ?? ''}`.toLocaleLowerCase().includes(query))
-			.sort((left, right) => left.name.localeCompare(right.name) * (descending ? -1 : 1));
+		const matches = (item: CustomizeItem) => `${item.name} ${item.description} ${item.metadata ?? ''}`.toLocaleLowerCase().includes(query);
+		const relevance = (item: CustomizeItem) => {
+			const name = item.name.toLocaleLowerCase();
+			return name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : 3;
+		};
+		return this.catalog.items.filter(item => sort !== 'installed' || !query || matches(item)).sort((left, right) => {
+			if (sort === 'installed') {
+				return (right.firstInstalledAt ?? -1) - (left.firstInstalledAt ?? -1);
+			}
+			if (query) {
+				const score = relevance(left) - relevance(right);
+				if (score) return score;
+			}
+			if (sort === 'recommended') {
+				const rank = (left.recommendationRank ?? Infinity) - (right.recommendationRank ?? Infinity);
+				if (rank) return rank;
+			}
+			return (right.updatedAt ?? '').localeCompare(left.updatedAt ?? '');
+		});
 	}
 }

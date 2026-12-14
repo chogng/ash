@@ -82,6 +82,7 @@ impl<'a> PluginRequestProcessor<'a> {
                     })
                     .collect::<Vec<_>>();
                 Ok(PluginPackageDto {
+                    first_installed_at: snapshot.first_installed_at(package),
                     id: package.id.as_str().to_owned(),
                     version: package.version.to_string(),
                     digest: package.digest.as_str().to_owned(),

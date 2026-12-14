@@ -188,7 +188,8 @@ test.describe('Signed standalone MCP chat', () => {
 		const panel = (page: Page) => page.locator('.ash-customize-resource-details:visible');
 		await expect(page.getByText('Connected project', { exact: true })).toHaveCount(0);
 		await customize(page).click();
-		await page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true }).click();
+		await page.locator('.ash-customize').getByRole('tab', { name: 'Discover', exact: true }).click();
+		await page.locator('.ash-customize').locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 		await page.locator('.ash-customize').getByRole('button', { name: connected.title, exact: true }).click();
 		await panel(page).getByRole('button', { name: 'Install', exact: true }).click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();

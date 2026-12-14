@@ -102,6 +102,7 @@ export interface SkillPackageRelease extends ExtensionReleaseMetadata {
 }
 
 export interface SkillDescriptor {
+	readonly firstInstalledAt?: number;
 	readonly id: SkillIdentity;
 	/** Provenance assigned by the host independently of SKILL.md and the source ID. */
 	readonly sourceKind: 'builtIn' | 'user' | 'directory' | 'plugin' | 'extensions';

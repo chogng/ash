@@ -116,12 +116,21 @@ fn archive_install_and_update_are_bound_to_the_selected_package_without_transfer
         authority.snapshot().enabled(),
         std::slice::from_ref(&installed)
     );
+    let first_installed_at = authority.snapshot().first_installed_at(&installed).unwrap();
     let second = archive("acme/review", "2.0.0");
     let upgraded = update(&second).unwrap();
     assert_eq!(
         update(&second).unwrap().command.disposition,
         PluginAuthorityDisposition::Replayed
     );
+    let reopened = PluginActivationAuthority::open(profile.path())
+        .unwrap()
+        .snapshot();
+    assert_eq!(
+        reopened.first_installed_at(&upgraded.package),
+        Some(first_installed_at)
+    );
+    assert_eq!(reopened.first_installed_at(&installed), None);
     assert_eq!(authority.snapshot().installed(), &[upgraded.package]);
     assert!(authority.snapshot().enabled().is_empty());
     assert!(authority.snapshot().granted().is_empty());

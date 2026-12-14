@@ -40,6 +40,8 @@ pub enum PluginSkillSource {
 /// the directory and Skill content before use. No recursive discovery is implied by this root.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PluginSkillRoot {
+    /// Original installation time of the owning package, independent of its current version.
+    pub first_installed_at: Option<u64>,
     pub path: PathBuf,
     pub source: PluginSkillSource,
     pub plugin_id: String,

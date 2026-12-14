@@ -52,6 +52,61 @@ suite('Customize page', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('Discover combines install targets, sorts by recommendation or release and keeps the search across types', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const types = root.locator('.ash-segmented-control');
+		const names = root.locator('.ash-customize-row-name');
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
+		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
+		await expect(types.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(names).toHaveText(['ChatGPT Web', 'GitHub', 'Linear', 'Standalone']);
+		for (const name of ['GitHub', 'Standalone']) {
+			await expect(root.getByRole('toolbar', { name, exact: true }).locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
+		}
+		await page.screenshot({ path: browser.info.outputPath('discover-all.png') });
+		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Recommended' })).toBeChecked();
+		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
+		await page.getByRole('menuitemcheckbox', { name: 'Recently updated' }).click();
+		await expect(names.first()).toHaveText('Standalone');
+		await root.getByRole('button', { name: 'Search', exact: true }).click();
+		await root.getByRole('searchbox').fill('GitHub');
+		await expect(names).toHaveText(['GitHub']);
+		for (const name of ['Skills', 'Plugins', 'All']) {
+			await types.getByRole('button', { name }).click();
+			await expect(root.getByRole('searchbox')).toHaveValue('GitHub');
+			await expect(names).toHaveText(['GitHub']);
+		}
+		await root.getByRole('tab', { name: 'Yours' }).click();
+		await expect(types.getByRole('button')).toHaveText(['All', 'Plugins', 'Skills']);
+		await expect(names).toHaveText(['standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await types.getByRole('button', { name: 'Skills' }).click();
+		await expect(root.getByRole('button', { name: 'Team library', exact: true })).toHaveCount(0);
+	});
+
+	test('a new plugin leads Yours without moving or disappearing in Discover', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const names = root.locator('.ash-customize-row-name');
+		const order = ['ChatGPT Web', 'GitHub', 'Linear', 'Standalone'];
+		await expect(names).toHaveText(order);
+		await root.getByRole('button', { name: 'Linear', exact: true }).hover();
+		await root.getByRole('button', { name: 'Install Linear', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
+		await expect(root.getByRole('button', { name: 'Details for Linear', exact: true })).toBeVisible();
+		await expect(names).toHaveText(order);
+		await root.getByRole('tab', { name: 'Yours' }).click();
+		await expect(names).toHaveText(['Linear', 'standalone', 'GitHub', 'research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await root.getByRole('tab', { name: 'Discover' }).click();
+		await expect(names).toHaveText(order);
+	});
+
 	test('restores Discover before a slow registry responds and uses only the refreshed package actions', async () => {
 		const { page } = browser;
 		// Leave Customize before reload so the workbench does not restore it before the gate is installed.
@@ -85,7 +140,7 @@ suite('Customize page', () => {
 			await gate.dispose();
 		}
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
-		await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
+		await expect(panel.locator('.ash-customize-row-name')).toHaveText(['Data explorer', 'Document studio', 'Team knowledge', 'Writing companion']);
 		await expect(panel.getByRole('button', { name: 'Install Data explorer' })).toBeVisible();
 	});
 
@@ -101,6 +156,7 @@ suite('Customize page', () => {
 		await page.clock.pauseAt(new Date(Date.now() + 2000));
 		try {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
+			await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: '插件' }).click();
 			await expect(panel.getByRole('status')).toHaveText('正在加载资源…');
 			await page.clock.runFor(149);
 			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
@@ -127,7 +183,7 @@ suite('Customize page', () => {
 		let bounds;
 		try {
 			await page.setViewportSize({ width: 1280, height: 850 });
-			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 			await expect(skeleton).toHaveCount(8);
 			await expect(skeleton.first()).toHaveAttribute('aria-hidden', 'true');
 			await expect(panel.locator('.ash-customize-grid button')).toHaveCount(0);
@@ -156,9 +212,11 @@ suite('Customize page', () => {
 	test('revalidates an expired plugin page in place and keeps the last good rows on failure', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
+		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
+		await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
 		const panel = root.getByRole('tabpanel');
 		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
 		await page.clock.install();
 		await page.clock.fastForward(61_000);
@@ -184,7 +242,7 @@ suite('Customize page', () => {
 			};
 		});
 		try {
-			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 			await expect(panel).toHaveAttribute('aria-busy', 'true');
 			await expect(panel.getByRole('button', { name: /^Install / })).toHaveCount(4);
 			await expect(panel.locator('.ash-customize-skeleton')).toHaveCount(0);
@@ -213,6 +271,8 @@ suite('Customize page', () => {
 	test('switching tabs cancels manual refresh feedback and ignores the late response', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
+		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
+		await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
 		const panel = root.getByRole('tabpanel');
 		const refresh = panel.getByRole('button', { name: 'Refresh', exact: true });
 		const gate = await holdDiscovery(page, 'empty');
@@ -220,7 +280,7 @@ suite('Customize page', () => {
 			await refresh.click();
 			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'ash-customize-refresh');
 			await expect(panel.getByRole('article')).toHaveCount(4);
-			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 			await expect(refresh.locator('.ash-icon')).toHaveCSS('animation-name', 'none');
 		} finally {
 			await gate.evaluate(release => release());
@@ -228,11 +288,11 @@ suite('Customize page', () => {
 		}
 		await expect(panel).toHaveAttribute('aria-busy', 'false');
 		await expect(panel.getByRole('article')).toHaveCount(4);
-		await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 		await expect(panel.getByRole('article')).toHaveCount(4);
 	});
 
-	test('keeps truncated plugin descriptions free of tooltips', async () => {
+	test('shows the full description only when the shared row truncates it', async () => {
 		const { page } = browser;
 		const description = page.locator('.ash-customize-grid .ash-customize-row-description').first();
 		await page.addStyleTag({ content: '.ash-customize-row-description { max-width: 60px }' });
@@ -241,13 +301,15 @@ suite('Customize page', () => {
 		await page.clock.install();
 		await description.hover();
 		await page.clock.runFor(1000);
-		await expect(page.getByRole('tooltip')).toHaveCount(0);
+		await expect(page.getByRole('tooltip')).toHaveText((await description.textContent())!);
 	});
 
 	test('returning to a fresh plugin page skips the extra package lookup until Refresh', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await page.locator('.ash-customize .ash-segmented-control').getByRole('button', { name: 'Plugins' }).click();
+		await expect(page.locator('.ash-customize-panel')).toHaveAttribute('aria-busy', 'false');
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
 		const reads = await page.evaluateHandle(() => {
 			const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
@@ -257,7 +319,7 @@ suite('Customize page', () => {
 			return { count: () => count, restore: () => { api.get = get; } };
 		});
 		try {
-			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 			await expect(root.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
 			await expect(root.locator('.ash-customize-row')).toHaveCount(4);
 			expect(await reads.evaluate(value => value.count())).toBe(0);
@@ -275,9 +337,9 @@ suite('Customize page', () => {
 		const add = root.getByRole('button', { name: 'Add', exact: true });
 		await add.click();
 		const menu = page.locator('.ash-customize-add-menu');
-		await expect(menu.getByRole('menuitem')).toHaveText(['Upload plugin', 'Install from workspace', 'Install from Git repository']);
+		await expect(menu.getByRole('menuitem')).toHaveText(['Upload plugin', 'Install from workspace', 'Install from Git repository', 'Upload skill', 'Create a skill', 'Create with Ash']);
 		await menu.getByRole('menuitem', { name: 'Upload plugin' }).press('Enter');
-		const back = root.getByRole('button', { name: 'Back to Plugins' });
+		const back = root.getByRole('button', { name: 'Back to Discover' });
 		await expect(back).toBeFocused();
 		const drop = root.getByRole('button', { name: /Drop a plugin/ });
 		await back.press('Tab');
@@ -302,13 +364,13 @@ suite('Customize page', () => {
 		await expect(root.locator('.ash-customize-row')).toHaveCount(4);
 	});
 
-	test('keeps tabs, shared actions and results aligned across all four catalogs', async () => {
+	test('keeps tabs, shared actions and results aligned across all three catalogs', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
 		const panel = root.getByRole('tabpanel');
 		const positions = () => root.evaluate(element => {
 			const controls = element.querySelectorAll(
-				'.ash-catalog-toolbar [role="tab"], .ash-customize-actions [data-action-id]:not([data-action-id="filterSources"]), .ash-customize-results-heading, .ash-customize-grid',
+				'.ash-catalog-toolbar [role="tab"], .ash-customize-actions [data-action-id], .ash-customize-results-heading, .ash-customize-grid',
 			);
 			return Array.from(controls, control => {
 				const { x, y } = control.getBoundingClientRect();
@@ -320,8 +382,10 @@ suite('Customize page', () => {
 			await expect(root).toHaveClass(width === 820 ? /narrow/ : /^(?!.*narrow)/);
 			await expect(panel).toHaveAttribute('aria-busy', 'false');
 			const initial = await positions();
-			for (const name of ['Yours', 'Skills', 'Plugins', 'Connectors', 'Yours']) {
-				await root.getByRole('tab', { name, exact: true }).click();
+			for (const name of ['Yours', 'Skills', 'Plugins', 'All', 'Discover']) {
+				const control = name === 'Yours' || name === 'Discover' ? root.getByRole('tab', { name, exact: true })
+					: root.locator('.ash-segmented-control').getByRole('button', { name, exact: true });
+				await control.click();
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				expect(await positions(), name).toEqual(initial);
 			}
@@ -332,7 +396,7 @@ suite('Customize page', () => {
 		browser.use({ deviceScaleFactor: 2 });
 
 		test('centers the category label above a 1.5px underline', async () => {
-			await browser.page.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await browser.page.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 			const active = browser.page.locator('.ash-customize .ash-catalog-toolbar .ash-tab.checked');
 			await active.screenshot({ path: browser.info.outputPath('customize-tab-2x.png') });
 			await expect(active).toHaveCSS('height', '28px');
@@ -348,8 +412,8 @@ suite('Customize page', () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
 		await root.getByRole('tab', { name: 'Yours' }).click();
-		const plugins = root.getByRole('tab', { name: 'Plugins', exact: true });
-		const tab = root.locator('.ash-tab').filter({ has: page.getByRole('tab', { name: 'Plugins', exact: true }) });
+		const plugins = root.getByRole('tab', { name: 'Discover', exact: true });
+		const tab = root.locator('.ash-tab').filter({ has: page.getByRole('tab', { name: 'Discover', exact: true }) });
 		const before = await plugins.boundingBox();
 		await plugins.hover();
 		await expect(tab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -424,7 +488,7 @@ suite('Customize page', () => {
 		await expect(toggle).toBeVisible();
 	});
 
-	test('opens Discover by default and supports filtering and sorting installed skills', async () => {
+	test('opens Discover by default and supports type and search filters for installed skills', async () => {
 		const { page } = browser;
 		const entry = page
 			.locator('.ash-sessions-activity-content')
@@ -432,15 +496,15 @@ suite('Customize page', () => {
 		await expect(entry).toHaveAttribute('aria-current', 'page');
 		await expect(entry.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
 		const root = page.locator('.ash-customize');
-		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
-		await expect(root.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
+		await expect(root.getByRole('tab', { name: 'Discover', exact: true })).toHaveAttribute('aria-selected', 'true');
 		await expect(root.locator('.ash-customize-hero')).toBeVisible();
 		await openInstalledSkills(page);
 		await expect(root.getByRole('tab', { name: 'Yours' })).toHaveAttribute('aria-selected', 'true');
 		await expect(root.locator('.ash-customize-row-name')).toHaveText([
-			'code-review',
 			'research-notes',
 			'writing-guide',
+			'code-review',
 		]);
 		const search = root.getByRole('button', { name: 'Search', exact: true });
 		await expect(root.getByRole('searchbox')).toBeHidden();
@@ -452,17 +516,14 @@ suite('Customize page', () => {
 		await expect(root.getByRole('searchbox')).toBeHidden();
 		await expect(search).toBeFocused();
 		await expect(root.locator('.ash-customize-row')).toHaveCount(3);
-		await root.getByRole('button', { name: 'Sort resources' }).click();
-		await page.getByRole('menuitemcheckbox', { name: 'Name: Z to A' }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText([
-			'writing-guide',
-			'research-notes',
-			'code-review',
-		]);
-		await expect(root.getByRole('button', { name: 'Sort resources' })).toBeFocused();
+		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
+		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
+		await expect(root.getByRole('button', { name: 'Filter and sort resources' })).toBeFocused();
 		await page.getByRole('button', { name: 'Hide sidebar', exact: true }).click();
 		await expect(root).toBeVisible();
-		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
 		await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
 		await expect(entry).toBeVisible();
 		await expect(root.getByRole('tab', { name: 'Yours' })).toHaveAttribute('aria-selected', 'true');
@@ -485,18 +546,20 @@ suite('Customize page', () => {
 		const add = root.getByRole('button', { name: 'Add', exact: true });
 		await add.click();
 		await page.getByRole('menuitem', { name: 'Duplicate template' }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Template copy', 'Writing template']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Writing template', 'Template copy']);
 		await add.click();
 		await page.getByRole('menuitem', { name: 'Browse catalog' }).click();
-		await expect(root.getByRole('tab', { name: 'Templates' })).toHaveAttribute('aria-selected', 'true');
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: 'Templates' })).toHaveAttribute('aria-pressed', 'true');
 		await expect(root.locator('.ash-customize-hero')).toContainText('Template library');
-		await expect(root.getByRole('button', { name: 'Filter sources' })).toHaveCount(0);
+		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'All sources' })).toHaveCount(0);
+		await page.keyboard.press('Escape');
 		await root.getByRole('button', { name: 'Search', exact: true }).click();
 		await root.getByRole('searchbox').fill('Notes');
 		await expect(root.locator('.ash-customize-row-name')).toHaveText('Notes');
 		await openInstalled(page, 'skills');
 		await openInstalled(page, 'templates');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Template copy', 'Writing template']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Writing template', 'Template copy']);
 	});
 
 	test('a package can contribute a feature without changing the catalog or the detail widget', async () => {
@@ -510,7 +573,7 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
 		await root.getByRole('tab', { name: 'Samples', exact: true }).click();
 		await expect(root.getByRole('tabpanel', { name: 'Samples' })).toHaveText('Example from a contributed feature');
-		await root.getByRole('button', { name: 'Back to Plugins' }).click();
+		await root.getByRole('button', { name: 'Back to Discover' }).click();
 		await openInstalled(page, 'templates');
 		await root.getByRole('button', { name: 'Writing template', exact: true }).click();
 		await expect(root.getByRole('tabpanel')).toHaveText('Template instructions');
@@ -658,8 +721,9 @@ suite('Customize page', () => {
 			await expect(installed.filter({ hasText: /^GitHub$/ })).toHaveCount(1);
 			await expect(installed.filter({ hasText: 'marketplace.github@ash' })).toHaveCount(0);
 			await expect(installed.filter({ hasText: 'code-review' })).toHaveCount(1);
-			await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
-			const grid = root.getByRole('tabpanel', { name: 'Plugins' });
+			await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
+			const grid = root.getByRole('tabpanel', { name: 'Discover plugins' });
 			const native = grid.getByRole('article').filter({ hasText: 'Native GitHub tools' });
 			await expect(native.locator(enabled ? '[data-ash-icon-id="arrow-right"]' : '[data-ash-icon-id="sync"]')).toBeVisible();
 			await expect(grid.getByRole('article').filter({ hasText: 'Another source' }).getByRole('button', { name: 'Install GitHub' })).toBeVisible();
@@ -705,6 +769,22 @@ suite('Customize page', () => {
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			await openInstalledSkills(page);
 			const root = page.locator('.ash-customize');
+			const filter = root.getByRole('button', { name: chinese ? '筛选和排序资源' : 'Filter and sort resources' });
+			await filter.hover();
+			await expect(page.getByRole('tooltip')).toHaveText(chinese ? '筛选' : 'Filter');
+			const select = async (name: string) => {
+				await filter.click();
+				await page.getByRole('menuitemcheckbox', { name, exact: true }).click();
+			};
+			const names = root.locator('.ash-customize-row-name');
+			await expect(names).toHaveCount(3);
+			await select(chinese ? '已验证' : 'Verified');
+			await expect(names).toHaveText(['code-review']);
+			await select(chinese ? '社区' : 'Community');
+			await expect(names).toHaveCount(2);
+			await expect(root.getByRole('button', { name: 'code-review', exact: true })).toHaveCount(0);
+			await select(chinese ? '全部' : 'All');
+			await expect(names).toHaveCount(3);
 			await expect(root.locator('.ash-customize-row-title [data-ash-icon-id="verified"]')).toHaveCount(1);
 			await expect(root.getByRole('button', { name: 'writing-guide', exact: true }).locator('[data-ash-icon-id="verified"]')).toHaveCount(0);
 			await root.getByRole('button', { name: 'code-review', exact: true }).click();
@@ -808,13 +888,13 @@ suite('Customize page', () => {
 		});
 	}
 
-	test('shows the same Ash publisher icon for marketplace plugins, skills and connectors', async () => {
+	test('shows the same Ash publisher icon for marketplace plugins and skills', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&pluginSkills');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
 		const root = page.locator('.ash-customize');
-		for (const name of ['Plugins', 'Skills', 'Connectors']) {
-			await root.getByRole('tab', { name, exact: true }).click();
+		for (const name of ['Plugins', 'Skills']) {
+			await root.locator('.ash-segmented-control').getByRole('button', { name, exact: true }).click();
 			await root.getByRole('button', { name: 'Search', exact: true }).click();
 			await root.getByRole('searchbox').fill('ChatGPT');
 			const row = root.getByRole('button', { name: 'ChatGPT Web', exact: true });
@@ -944,7 +1024,7 @@ suite('Customize page', () => {
 		const root = page.locator('.ash-customize');
 		const item = (name: string) => root.getByRole('button', { name, exact: true });
 		await openInstalled(page, 'skills');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['code-review', 'research-notes', 'standalone', 'writing-guide']);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['standalone', 'research-notes', 'writing-guide', 'code-review']);
 		await expect(item('code-review')).toHaveCount(1);
 		await expect(item('local-notes')).toHaveCount(0);
 		await expect(item('standalone')).toBeVisible();
@@ -959,6 +1039,10 @@ suite('Customize page', () => {
 		await expect(skills.locator('.ash-customize-row-metadata')).toHaveCount(0);
 		await expect(skills.locator('[data-ash-icon-id="verified"]')).toBeVisible();
 		const skillRow = skills.getByRole('button', { name: 'code-review', exact: true });
+		const skillActions = skills.getByRole('toolbar', { name: 'code-review', exact: true });
+		await expect(skillActions).toHaveCSS('opacity', '0');
+		await skillRow.hover();
+		await expect(skillActions).toHaveCSS('opacity', '1');
 		await expect(skillRow.locator(':scope > [data-ash-icon-id="skill"]')).toHaveCSS('width', '32px');
 		await expect(skills.getByRole('article')).toHaveCSS('border-width', '0px');
 		const size = await skillRow.boundingBox();
@@ -970,8 +1054,9 @@ suite('Customize page', () => {
 		await expect(info.getByText('512B', { exact: true })).toBeVisible();
 		await expect(root.getByRole('switch', { name: 'Enable skill' })).not.toBeChecked();
 		await openInstalled(page, 'plugins');
-		await root.getByRole('tab', { name: 'Plugins', exact: true }).click();
-		const discover = root.getByRole('tabpanel', { name: 'Plugins' });
+		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
+		const discover = root.getByRole('tabpanel', { name: 'Discover plugins' });
 		await expect(discover.locator('.ash-customize-row-name')).toHaveText(['ChatGPT Web', 'GitHub', 'Linear']);
 		await expect(discover).not.toContainText('1.0.0');
 		for (const [name, icon] of [['GitHub', 'github'], ['Linear', 'linear'], ['ChatGPT Web', 'extensions']] as const) {
@@ -1025,8 +1110,9 @@ suite('Customize page', () => {
 		expect([arrow.width, arrow.height]).toEqual([plus.width, plus.height]);
 		expect(first.right - (plus.x + plus.width / 2)).toBeCloseTo(second.right - (arrow.x + arrow.width / 2), 1);
 		await page.screenshot({ path: browser.info.outputPath('customize-discover-plugins.png') });
-		await open.hover();
 		const githubRow = rows.nth(1);
+		await githubRow.hover();
+		await open.hover();
 		await expect(githubRow).toHaveCSS('border-radius', '12px');
 		await expect(open).toHaveCSS('border-radius', '8px');
 		const highlight = await githubRow.evaluate(row => getComputedStyle(row).backgroundColor);
@@ -1062,6 +1148,7 @@ suite('Customize page', () => {
 		await rows.first().hover();
 		expect(await visibleDividers()).toEqual([3]);
 		await page.screenshot({ path: browser.info.outputPath('customize-divider-hover.png') });
+		await rows.nth(2).hover();
 		await rows.nth(2).getByRole('button', { name: /^Install / }).hover();
 		expect(await visibleDividers()).toEqual([3]);
 		await rows.nth(1).hover();
@@ -1137,6 +1224,11 @@ suite('Customize page', () => {
 		const menu = page.locator('.ash-customize-add-menu');
 		await expect(menu.getByRole('menuitem', { name: 'Browse catalog' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'telescope');
 		await expect(menu.getByRole('menuitem', { name: 'Add connection' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'connectors');
+		await menu.getByRole('menuitem', { name: 'Browse catalog' }).click();
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await root.getByRole('tab', { name: 'Yours' }).click();
+		await root.getByRole('button', { name: 'Add', exact: true }).click();
+		await expect(menu.getByRole('menuitem', { name: 'Add connection' })).toBeVisible();
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
@@ -1169,7 +1261,7 @@ suite('Customize page', () => {
 				const collectionBounds = (await collection.boundingBox())!;
 				expect(collectionBounds.y).toBeGreaterThanOrEqual(title.y + title.height);
 				expect(collectionBounds.x).toBeCloseTo(title.x);
-				await root.getByRole('tab', { name: chinese ? '连接器' : 'Connectors', exact: true }).click();
+				await root.getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true }).click();
 				await page.evaluate(() => window.ashSessionsIntegration.setCustomizeDetailsRead('hold'));
 				await yours.click();
 				try {
@@ -1193,7 +1285,8 @@ suite('Customize page', () => {
 				}
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				await page.screenshot({ path: browser.info.outputPath(`customize-results-${locale}-${width}.png`) });
-				await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
+				await root.getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true }).click();
+				await root.locator('.ash-segmented-control').getByRole('button', { name: chinese ? '技能' : 'Skills', exact: true }).click();
 				await expect(rows).toHaveCount(4);
 				await expect(panel.locator('.ash-customize-results-heading .ash-count-badge')).toHaveCount(0);
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
@@ -1205,10 +1298,10 @@ suite('Customize page', () => {
 						0,
 					);
 				}
-				await root.getByRole('tab', { name: chinese ? '插件' : 'Plugins', exact: true }).click();
+				await root.locator('.ash-segmented-control').getByRole('button', { name: chinese ? '插件' : 'Plugins', exact: true }).click();
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
-				await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
+				await root.locator('.ash-segmented-control').getByRole('button', { name: chinese ? '技能' : 'Skills', exact: true }).click();
 				await yours.click();
 				await expect(rows).toHaveCount(5);
 				expect(await collection.boundingBox()).toEqual(collectionBounds);
@@ -1222,7 +1315,7 @@ suite('Customize page', () => {
 		});
 	}
 
-	test('opens embedded skill details and restores the filtered, sorted and scrolled catalog with keyboard focus', async () => {
+	test('opens embedded skill details and restores the filtered and scrolled catalog with keyboard focus', async () => {
 		const { page } = browser;
 		await openInstalledSkills(page);
 		await page.setViewportSize({ width: 760, height: 400 });
@@ -1230,15 +1323,12 @@ suite('Customize page', () => {
 		const catalog = root.locator('.ash-customize-catalog');
 		await root.getByRole('button', { name: 'Search', exact: true }).click();
 		await root.getByRole('searchbox').fill('instructions');
-		await root.getByRole('button', { name: 'Sort resources' }).click();
-		await page.getByRole('menuitemcheckbox', { name: 'Name: Z to A' }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText([
-			'writing-guide',
-			'research-notes',
-			'code-review',
-		]);
+		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
+		await expect(page.getByRole('menuitemcheckbox', { name: /^Name:/ })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
 		const open = root.getByRole('button', { name: 'code-review', exact: true });
-		await open.scrollIntoViewIfNeeded();
+		await open.evaluate(element => element.scrollIntoView({ block: 'center' }));
 		await open.focus();
 		const scrollTop = await catalog.evaluate(element => element.scrollTop);
 		expect(scrollTop).toBeGreaterThan(0);
@@ -1266,11 +1356,7 @@ suite('Customize page', () => {
 		await expect(detail).toHaveCount(0);
 		await expect(open).toBeFocused();
 		await expect(root.getByRole('searchbox')).toHaveValue('instructions');
-		await expect(root.locator('.ash-customize-row-name')).toHaveText([
-			'writing-guide',
-			'research-notes',
-			'code-review',
-		]);
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'writing-guide', 'code-review']);
 		expect(await catalog.evaluate(element => element.scrollTop)).toBe(scrollTop);
 		await open.press('Enter');
 		await expect(root.locator('.ash-customize-resource-details')).toHaveCount(1);
@@ -1411,7 +1497,7 @@ suite('Customize page', () => {
 			expect(await root.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.screenshot({ path: browser.info.outputPath(`customize-detail-narrow-${locale}.png`) });
 			await back.click();
-			await expect(root.getByRole('button', { name: 'writing-guide', exact: true })).toBeFocused();
+			await expect(skill).toBeFocused();
 			await checkColumn(catalogHeader, grid);
 		});
 	}
@@ -1427,7 +1513,7 @@ suite('Customize page', () => {
 		const summary = (await description.textContent())!;
 		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
 		await expect(description).toHaveCSS('line-height', '21px');
-		await expect(review).toHaveAccessibleDescription(`${summary} · Verified`);
+		await expect(review).toHaveAccessibleDescription(`${summary} · This badge confirms that Ash is the publisher.`);
 		await expect(description).toHaveCSS('white-space', 'nowrap');
 		await expect(description).toHaveCSS('text-overflow', 'ellipsis');
 		await expect(review).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -1438,7 +1524,7 @@ suite('Customize page', () => {
 		await expect(icon).toHaveCSS('height', '32px');
 		const arrow = grid.getByRole('button', { name: 'Details for code-review', exact: true });
 		await expect(arrow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
-		await review.press('Tab');
+		await rows.first().press('Tab');
 		await expect(rows.nth(1)).toBeFocused();
 		await description.hover();
 		await expect(description).toHaveCSS('color', 'rgb(113, 113, 113)');
@@ -1457,11 +1543,11 @@ suite('Customize page', () => {
 				})),
 			);
 			expect(dimensions).toEqual([
+				{ lines: 1, truncated: false },
+				{ lines: 1, truncated: false },
 				{ lines: 1, truncated: true },
-				{ lines: 1, truncated: false },
-				{ lines: 1, truncated: false },
 			]);
-			const first = (await review.boundingBox())!;
+			const first = (await rows.first().boundingBox())!;
 			const second = (await rows.nth(1).boundingBox())!;
 			const heights = await rows.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height));
 			expect(heights).toEqual([first.height, first.height, first.height]);
@@ -1494,7 +1580,7 @@ suite('Customize page', () => {
 		await expect(input).toBeFocused();
 		await input.press('Backspace');
 		await expect(input).toHaveValue('riting');
-		await root.getByRole('button', { name: 'Sort resources' }).focus();
+		await root.getByRole('button', { name: 'Filter and sort resources' }).focus();
 		await expect(input).toBeVisible();
 		await page.keyboard.press('ArrowLeft');
 		await expect(input).toBeFocused();
@@ -1505,7 +1591,7 @@ suite('Customize page', () => {
 		await expect(root.locator('.ash-customize-row')).toHaveCount(3);
 		await search.click();
 		await input.press('ArrowDown');
-		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toBeFocused();
+		await expect(root.getByRole('button', { name: 'research-notes', exact: true })).toBeFocused();
 		await expect(input).toBeHidden();
 		await expect(root.locator('.ash-toolbar-search-field')).toHaveAttribute('inert', '');
 		await search.click();
@@ -1522,8 +1608,9 @@ suite('Customize page', () => {
 		await collapseSidebar(page);
 		const root = page.locator('.ash-customize');
 		await root.getByRole('tab', { name: 'Yours', exact: true }).click();
-		await expect(root.locator('.ash-customize-row-name')).toHaveText(['code-review', 'Local productivity', 'research-notes', 'Team library', 'writing-guide']);
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['research-notes', 'Local productivity', 'writing-guide', 'code-review', 'Team library']);
+		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		await expect(root.locator('.ash-customize-item')).toHaveCount(4);
 		await expect(root.locator('.ash-customize-row-metadata')).toHaveCount(0);
 		await expect(root.locator('.ash-customize-hero')).toBeVisible();
@@ -1543,7 +1630,7 @@ suite('Customize page', () => {
 		const inputBounds = (await root.getByRole('searchbox').boundingBox())!;
 		expect(inputBounds.x - iconBounds.x - iconBounds.width).toBeGreaterThanOrEqual(8);
 		await expect(
-			root.getByRole('button', { name: 'Filter sources' }).locator('.ash-icon-label-icon > .ash-icon'),
+			root.getByRole('button', { name: 'Filter and sort resources' }).locator('.ash-icon-label-icon > .ash-icon'),
 		).toHaveAttribute('data-ash-icon-id', 'list-filter');
 		for (const control of [
 			field,
@@ -1551,13 +1638,14 @@ suite('Customize page', () => {
 		]) {
 			await expect(control).toHaveCSS('border-radius', '8px');
 		}
-		for (const name of ['Filter sources', 'Sort resources', 'Add', 'Refresh', 'Install Data explorer']) {
+		for (const name of ['Filter and sort resources', 'Add', 'Refresh', 'Install Data explorer']) {
+			if (name === 'Install Data explorer') await root.getByRole('button', { name: 'Data explorer', exact: true }).hover();
 			await root.getByRole('button', { name, exact: true }).hover();
-			await expect(page.getByRole('tooltip')).toHaveText(name);
+			await expect(page.getByRole('tooltip')).toHaveText(name === 'Filter and sort resources' ? 'Filter' : name);
 			await page.keyboard.press('Escape');
 		}
 		await page.screenshot({ path: browser.info.outputPath('customize-light.png') });
-		await root.getByRole('button', { name: 'Filter sources' }).click();
+		await root.getByRole('button', { name: 'Filter and sort resources' }).click();
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Ash fixtures' })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await root.getByRole('button', { name: 'Search', exact: true }).click();
@@ -1601,13 +1689,16 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
 	});
 
-	test('package actions install connectors and plugins from Discover and then offer the details action', async () => {
+	test('Plugins installs standalone MCP packages and regular plugins and then offers details', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
-		for (const [tab, name] of [['Connectors', 'Data explorer'], ['Plugins', 'Document studio']]) {
-			await root.getByRole('tab', { name: tab, exact: true }).click();
+		await page.goto('/sessions.html?customize&standaloneMcp');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
+		for (const name of ['Data explorer', 'Document studio']) {
 			const toolbar = root.getByRole('toolbar', { name, exact: true });
 			const install = toolbar.getByRole('button', { name: 'Install ' + name, exact: true });
+			await root.getByRole('button', { name, exact: true }).hover();
 			await install.click();
 			const review = page.getByRole('dialog', { name: 'Install', exact: true });
 			await review.getByRole('button', { name: 'Install', exact: true }).click();
@@ -1624,19 +1715,33 @@ suite('Customize page', () => {
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), chinese ? 'ash-light' : 'ash-dark');
-			const toolbar = page.locator('.ash-customize').getByRole('toolbar', { name: 'Word', exact: true });
+			const root = page.locator('.ash-customize');
+			await openInstalled(page, 'plugins');
+			await expect(root.locator('.ash-customize-row-name')).toHaveText(['Local productivity', 'Docs']);
+			await root.getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true }).click();
+			const toolbar = root.getByRole('toolbar', { name: 'Word', exact: true });
 			const update = toolbar.getByRole('button', { name: chinese ? '将 Word 更新到 0.9.0' : 'Update Word to 0.9.0', exact: true });
 			await expect(update.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'sync');
-			await expect(update).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			const word = page.locator('.ash-customize').getByRole('button', { name: 'Word', exact: true });
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(update).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			const accent = await update.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
+			await word.hover();
+			await expect(update).toHaveCSS('background-color', accent);
 			await expect(update.locator('.ash-icon')).toHaveCSS('color', 'rgb(255, 255, 255)');
 			await page.screenshot({ path: browser.info.outputPath(`plugin-update-${locale}.png`) });
+			await page.mouse.move(0, 0);
+			await expect(update).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await word.press('Tab');
+			await expect(update).toBeFocused();
+			await expect(update).toHaveCSS('background-color', accent);
 			const label = chinese ? '更新' : 'Update';
 			const review = page.getByRole('dialog', { name: label, exact: true });
 			await update.click();
 			await expect(review).toHaveCount(0);
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 			await openInstalled(page, 'plugins');
-			await expect(page.locator('.ash-customize-row-name').filter({ hasText: /^Word$/ })).toHaveCount(1);
+			await expect(root.locator('.ash-customize-row-name')).toHaveText(['Local productivity', 'Word']);
 			await expect(page.locator('.ash-customize-row-name').filter({ hasText: /^Docs$/ })).toHaveCount(0);
 		});
 
@@ -1652,15 +1757,18 @@ suite('Customize page', () => {
 					.click();
 			}
 			const root = page.locator('.ash-customize');
-			await root.getByRole('tab', { name: chinese ? '技能' : 'Skills', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: chinese ? '技能' : 'Skills', exact: true }).click();
 			const install = root.getByRole('button', {
 				name: chinese ? '安装 Data explorer' : 'Install Data explorer',
 				exact: true,
 			});
 			await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 			const details = root.getByRole('button', { name: 'Data explorer', exact: true });
+			const actions = root.getByRole('toolbar', { name: 'Data explorer', exact: true });
+			await expect(actions).toHaveCSS('opacity', '0');
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), chinese ? 'ash-light' : 'ash-dark');
 			await details.hover();
+			await expect(actions).toHaveCSS('opacity', '1');
 			await expect(details).toHaveCSS('background-color', /, 0\.04\)$/);
 			const rowHover = await details.evaluate(element => getComputedStyle(element).backgroundColor);
 			await expect(install).toHaveCSS('background-color', /, 0\.05\)$/);
@@ -1682,12 +1790,15 @@ suite('Customize page', () => {
 				await page.mouse.up();
 			}
 			await expect(install).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await details.hover();
 			await install.hover();
 			await page.screenshot({ path: browser.info.outputPath(`customize-install-hover-${locale}.png`) });
 			await details.hover();
 			await expect(install).toHaveCSS('background-color', /, 0\.05\)$/);
 			await details.press('Tab');
 			await expect(install).toBeFocused();
+			await page.mouse.move(0, 0);
+			await expect(actions).toHaveCSS('opacity', '1');
 			await page.keyboard.press('Enter');
 			const review = page.getByRole('dialog', { name: chinese ? '安装' : 'Install', exact: true });
 			await expect(review).toBeVisible();
@@ -1719,6 +1830,7 @@ suite('Customize page', () => {
 					await expect(details).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
 				}
 			}
+			await details.hover();
 			await arrow.click();
 			await expect(page.locator('.ash-customize-resource-details')).toContainText('Data explorer');
 			await expect(toast).toHaveCount(0);
@@ -1734,8 +1846,9 @@ suite('Customize page', () => {
 			.getByRole('button', { name: 'Customize', exact: true })
 			.click();
 		const root = page.locator('.ash-customize');
-		await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 		const install = root.getByRole('button', { name: 'Install Data explorer', exact: true });
+		await root.getByRole('button', { name: 'Data explorer', exact: true }).hover();
 		await install.click();
 		const review = page.getByRole('dialog', { name: 'Install', exact: true });
 		await expect(review).toBeVisible();
@@ -1758,35 +1871,36 @@ suite('Customize page', () => {
 		await openInstalledSkills(page);
 		await collapseSidebar(page);
 		const root = page.locator('.ash-customize');
-		await root.getByRole('tab', { name: 'Skills', exact: true }).focus();
+		await root.getByRole('tab', { name: 'Discover', exact: true }).click();
+		await root.locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).focus();
 		await page.keyboard.press('ArrowRight');
-		await expect(root.getByRole('tab', { name: 'Connectors', exact: true })).toBeFocused();
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true })).toBeFocused();
 		await page.keyboard.press('Enter');
-		await expect(root.getByRole('tab', { name: 'Connectors', exact: true })).toHaveAttribute(
-			'aria-selected',
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true })).toHaveAttribute(
+			'aria-pressed',
 			'true',
 		);
 		const actions = root.getByRole('toolbar', { name: 'Customization actions' });
-		await actions.getByRole('button', { name: 'Sort resources' }).focus();
+		await actions.getByRole('button', { name: 'Filter and sort resources' }).focus();
 		await page.keyboard.press('ArrowRight');
 		await expect(actions.getByRole('button', { name: 'Add', exact: true })).toBeFocused();
 		await page.keyboard.press('ArrowLeft');
-		await expect(actions.getByRole('button', { name: 'Sort resources' })).toBeFocused();
+		await expect(actions.getByRole('button', { name: 'Filter and sort resources' })).toBeFocused();
 		await page.keyboard.press('ArrowDown');
-		await expect(page.getByRole('menuitemcheckbox', { name: 'Name: A to Z' })).toBeVisible();
+		await expect(page.getByRole('menuitemcheckbox', { name: 'Recommended' })).toBeVisible();
 		await page.keyboard.press('Escape');
-		await expect(actions.getByRole('button', { name: 'Sort resources' })).toBeFocused();
-		await root.getByRole('tab', { name: 'Yours', exact: true }).click();
+		await expect(actions.getByRole('button', { name: 'Filter and sort resources' })).toBeFocused();
+		await root.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
 		await expect(root.locator('.ash-customize-row')).toHaveCount(5);
 		await root.getByRole('button', { name: 'Search', exact: true }).click();
 		await page.keyboard.press('ArrowDown');
-		await expect(root.getByRole('button', { name: 'code-review', exact: true })).toBeFocused();
+		await expect(root.getByRole('button', { name: 'research-notes', exact: true })).toBeFocused();
 		await page.keyboard.press('ArrowDown');
 		await expect(root.locator('.ash-customize-row').nth(2)).toBeFocused();
 		await page.keyboard.press('ArrowUp');
 		await expect(root.locator('.ash-customize-row').first()).toBeFocused();
 		await page.keyboard.press('End');
-		await expect(root.getByRole('button', { name: 'writing-guide', exact: true })).toBeFocused();
+		await expect(root.getByRole('button', { name: 'Team library', exact: true })).toBeFocused();
 		await page.setViewportSize({ width: 740, height: 900 });
 		await expect(root).toHaveClass(/narrow/);
 		expect(await root.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -1808,10 +1922,10 @@ suite('Customize page', () => {
 			.click();
 		const root = page.locator('.ash-customize');
 		await expect(root.getByRole('heading', { name: '自定义', exact: true })).toBeVisible();
-		await expect(root.getByRole('tab')).toHaveText(['我的', '插件', '技能', '连接器']);
-		await expect(root.getByRole('tab', { name: '插件', exact: true })).toHaveAttribute('aria-selected', 'true');
-		await root.getByRole('tab', { name: '技能', exact: true }).click();
-		await expect(root.getByRole('tab', { name: '技能', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await expect(root.getByRole('tab')).toHaveText(['我的', '发现']);
+		await expect(root.getByRole('tab', { name: '发现', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await root.locator('.ash-segmented-control').getByRole('button', { name: '技能', exact: true }).click();
+		await expect(root.locator('.ash-segmented-control').getByRole('button', { name: '技能', exact: true })).toHaveAttribute('aria-pressed', 'true');
 		await expect(root.locator('.ash-customize-hero')).toContainText('让 Ash 学会新的工作方法');
 		await expect(root.getByRole('status')).toContainText('4 个资源');
 		await root.getByRole('button', { name: '搜索', exact: true }).click();
@@ -1819,15 +1933,16 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: '关闭搜索', exact: true })).toBeVisible();
 		await root.getByRole('searchbox').press('Escape');
 		await expect(root.getByRole('button', { name: '搜索', exact: true })).toBeFocused();
-		for (const name of ['筛选来源', '资源排序', '添加', '刷新']) {
+		for (const name of ['筛选和排序资源', '添加', '刷新']) {
 			await root.getByRole('button', { name, exact: true }).hover();
-			await expect(page.getByRole('tooltip')).toHaveText(name);
+			await expect(page.getByRole('tooltip')).toHaveText(name === '筛选和排序资源' ? '筛选' : name);
 			await page.keyboard.press('Escape');
 		}
 		await page.screenshot({ path: browser.info.outputPath('customize-zh-cn.png') });
 		const add = root.getByRole('button', { name: '添加', exact: true });
 		await expect(add.locator('.ash-icon-label-container')).toBeVisible();
-		await expect(add.locator('.ash-dropdown-menu-indicator')).toBeVisible();
+		await expect(add.locator('[data-ash-icon-id="add"]')).toHaveCount(0);
+		await expect(add.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
 		await add.click();
 		const menu = page.locator('.ash-customize-add-menu');
 		await expect(menu.getByRole('menuitem')).toHaveText(['上传技能', '创建技能', '用 Ash 创建']);

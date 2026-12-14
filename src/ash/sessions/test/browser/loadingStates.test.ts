@@ -14,7 +14,7 @@ suite('Region loading in the Sessions workbench', () => {
 			await page.goto(`/sessions.html?customize&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			const discover = page.locator('.ash-customize').getByRole('tab', { name: chinese ? '插件' : 'Plugins', exact: true });
+			const discover = page.locator('.ash-customize').getByRole('tab', { name: chinese ? '发现' : 'Discover', exact: true });
 			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			await expect(page.locator('.ash-customize-grid').getByRole('article')).toHaveCount(4);
 			const hold = () => page.evaluateHandle(() => {

@@ -1041,6 +1041,7 @@ fn plugin_result(enabled: bool) -> PluginListResult {
             permissions: vec![],
             description: None,
             developer: None,
+            first_installed_at: None,
             updated_at: None,
             icon_slug: None,
             mcp_servers: None,

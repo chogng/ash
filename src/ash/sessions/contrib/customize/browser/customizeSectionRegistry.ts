@@ -14,6 +14,11 @@ export interface CustomizeCatalog {
 	readonly cursor?: ICustomizationMarketplaceCursor;
 }
 
+/** Each marketplace continuation must only be sent back to the section that issued it. */
+export interface CustomizePage extends CustomizeCatalog {
+	readonly continuations?: ReadonlyMap<string, ICustomizationMarketplaceCursor>;
+}
+
 export interface CustomizeDiscoveryQuery {
 	readonly forceRefresh?: boolean;
 	readonly query: string;
@@ -45,30 +50,31 @@ export interface CustomizeSectionHost {
 /** One instance per editor, shared by both collections. */
 export interface CustomizeSection extends IDisposable {
 	readInstalled(sessionId: string | undefined): Promise<CustomizeCatalog>;
-	readDiscover(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog>;
+	readDiscover?(query: CustomizeDiscoveryQuery): Promise<CustomizeCatalog>;
 	getAddActions(): readonly CustomizeAddAction[];
 }
 
-export interface CustomizeSectionContribution {
+export type CustomizeSectionContribution = {
 	readonly id: string;
 	readonly label: string;
 	readonly icon: Icon;
-	readonly title: string;
-	readonly description: string;
-	readonly installedLabel?: string;
 	readonly sessionScoped?: boolean;
 	/** The unfiltered Discover page contains only profile-wide marketplace entries. */
 	readonly cacheDiscovery?: boolean;
 	readonly supportsSourceFilter?: boolean;
 	create(instantiationService: IInstantiationService, host: CustomizeSectionHost): CustomizeSection;
-}
+} & (
+		| { readonly title: string; readonly description: string; readonly discoverIn?: never; }
+		// Installed connections have their own management surface but share the plugin catalog.
+		| { readonly discoverIn: string; }
+	);
 
-/** Contributions register at startup in tab order. The first contribution is the initial catalog. */
+/** Registration order determines the order of type filters and the preferred rendition of a shared package. */
 class CustomizeSectionRegistry {
 	private readonly contributions = new Map<string, CustomizeSectionContribution>();
 
 	public register(section: CustomizeSectionContribution): void {
-		if (!section.id || section.id === 'discover' || section.id === 'yours' || section.id.includes(':') || this.contributions.has(section.id)) {
+		if (!section.id || section.id === 'all' || section.id === 'discover' || section.id === 'yours' || section.id.includes(':') || this.contributions.has(section.id)) {
 			throw new Error(`Invalid or duplicate Customize section: ${section.id}`);
 		}
 		this.contributions.set(section.id, section);

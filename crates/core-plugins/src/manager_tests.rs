@@ -178,6 +178,17 @@ fn in_flight_automatic_update_does_not_restore_an_uninstalled_package() {
     );
 }
 
+fn assert_same_release_after_reinstall(
+    original: &crate::InstalledPackage,
+    reinstalled: &crate::InstalledPackage,
+) {
+    // Reinstalling identical bytes starts a new installation, even when the ID is reused.
+    let mut expected = original.clone();
+    assert!(reinstalled.first_installed_at.is_some());
+    expected.first_installed_at = reinstalled.first_installed_at;
+    assert_eq!(reinstalled, &expected);
+}
+
 #[test]
 fn in_flight_update_cannot_replace_a_reinstalled_copy_of_the_same_package() {
     let root = tempfile::tempdir().unwrap();
@@ -203,7 +214,7 @@ fn in_flight_update_cannot_replace_a_reinstalled_copy_of_the_same_package() {
             })
             .unwrap();
         let reinstalled = manager.install(request).unwrap();
-        assert_eq!(reinstalled, installed);
+        assert_same_release_after_reinstall(&installed, &reinstalled);
         resume.send(()).unwrap();
         assert_eq!(
             update.join().unwrap().unwrap_err().kind(),
@@ -460,6 +471,58 @@ fn local_manager_persists_the_full_installed_state() {
 }
 
 #[test]
+fn updating_preserves_the_original_time_even_when_unknown_and_reinstall_starts_over() {
+    for time in [Some(1234_u64), None] {
+        let root = tempfile::tempdir().unwrap();
+        let open = || {
+            ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap()
+        };
+        let install = |manager: &ExtensionPackageManager| {
+            manager
+                .install(InstallPackageRequest {
+                    package_id: "demo@test".into(),
+                    version: Some("1.0.0".into()),
+                })
+                .unwrap()
+        };
+        let first = install(&open());
+        assert!(first.first_installed_at.is_some());
+        let path = root.path().join("manager-state.json");
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let record = &mut state["installations"][&first.installation_id];
+        if let Some(time) = time {
+            record["firstInstalledAt"] = time.into();
+        } else {
+            record.as_object_mut().unwrap().remove("firstInstalledAt");
+        }
+        fs::write(&path, serde_json::to_vec(&state).unwrap()).unwrap();
+        let manager = open();
+        assert_eq!(install(&manager).first_installed_at, time);
+        let upgraded = manager
+            .update(UpdatePackageRequest {
+                installation_id: first.installation_id,
+                version: Some("2.0.0".into()),
+            })
+            .unwrap();
+        assert_eq!(upgraded.first_installed_at, time);
+        drop(manager);
+        let manager = open();
+        assert_eq!(
+            manager.list_installed(ListInstalledRequest {}).unwrap()[0].first_installed_at,
+            time
+        );
+        manager
+            .uninstall(UninstallPackageRequest {
+                installation_id: upgraded.installation_id,
+                mode: UninstallMode::IfUnused,
+            })
+            .unwrap();
+        assert!(install(&manager).first_installed_at.unwrap() > 1234);
+    }
+}
+
+#[test]
 fn historical_registry_payloads_remain_removable_without_becoming_ash_packages() {
     let root = tempfile::tempdir().unwrap();
     let manager =
@@ -625,6 +688,8 @@ fn local_manager_updates_uninstalls_and_owns_resource_leases() {
         })
         .unwrap();
     assert_eq!(updated.package.version, "2.0.0");
+    assert!(installed.first_installed_at.is_some());
+    assert_eq!(updated.first_installed_at, installed.first_installed_at);
     assert_eq!(changes.try_iter().count(), 1);
     installed.state = crate::InstallationState::PendingRemoval;
     let mut expected = vec![installed.clone(), updated.clone()];
@@ -741,6 +806,7 @@ fn local_capability_sources_revalidate_the_immutable_artifact() {
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].id(), "demo");
     let skill_root = sources[0].skill_root().unwrap();
+    assert!(skill_root.first_installed_at.is_some());
     assert_eq!(
         skill_root.source_id(),
         "extension_packages-demo@test:skill-source:demo"
@@ -868,6 +934,8 @@ impl ExtensionSource for FakeRegistry {
             packages: vec![PackageSummary {
                 localized_descriptions: None,
                 has_icon: false,
+                updated_at: None,
+                recommendation_rank: None,
                 ui_targets: None,
                 id: "demo".into(),
                 version: "2.0.0".into(),
@@ -1315,6 +1383,7 @@ fn official_plugin_rename_replaces_the_installed_release_without_matching_other_
         })
         .unwrap();
     assert_eq!(new.package, check.available[0].available);
+    assert_eq!(new.first_installed_at, old.first_installed_at);
     assert_eq!(
         manager.list_installed(ListInstalledRequest {}).unwrap(),
         vec![new]
@@ -1655,7 +1724,7 @@ fn offline_archives_require_the_exact_catalog_contents_and_survive_repacking() {
     let reinstalled = manager
         .install_offline(crate::PluginArchive::unpack(&bytes).unwrap())
         .unwrap();
-    assert_eq!(reinstalled, installed);
+    assert_same_release_after_reinstall(&installed, &reinstalled);
 }
 
 #[test]

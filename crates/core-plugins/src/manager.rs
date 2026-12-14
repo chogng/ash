@@ -133,6 +133,9 @@ struct UpdateCheckState {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct InstallationRecord {
+    // Unknown for installations made before the manager recorded this timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    first_installed_at: Option<u64>,
     #[serde(default)]
     payload_bytes: Option<u64>,
     // Rebuild from the verified locks on startup, including for pre-existing installations.
@@ -170,6 +173,7 @@ pub(crate) struct CapabilityRecord {
 /// continue to use capability leases and opaque resources.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalCapabilitySource {
+    first_installed_at: Option<u64>,
     package: PackageRef,
     capability: CapabilityRef,
     kind: CapabilityKind,
@@ -196,6 +200,7 @@ impl LocalCapabilitySource {
         (self.kind == CapabilityKind::Skill).then(|| ash_utils_plugins::PluginSkillRoot {
             path: self.host_path.clone(),
             source: ash_utils_plugins::PluginSkillSource::Extensions,
+            first_installed_at: self.first_installed_at,
             plugin_id: self.package.id.clone(),
             skill_name: self.id.clone(),
         })
@@ -658,7 +663,7 @@ impl ExtensionPackageManager {
             }
         };
         let runtime = self.lock_runtime()?;
-        let now = update_time()?;
+        let now = unix_millis()?;
         if cancelled.load(Ordering::Acquire)
             || !runtime.durable.update_policy.auto_check_updates
             || runtime
@@ -681,7 +686,7 @@ impl ExtensionPackageManager {
             let mut runtime = self.lock_runtime()?;
             runtime.update_check = UpdateCheckState {
                 checking: true,
-                last_checked_at: Some(update_time()?),
+                last_checked_at: Some(unix_millis()?),
                 ..Default::default()
             };
             publish_change(&mut runtime)?;
@@ -846,6 +851,7 @@ impl ExtensionPackageManager {
                         return Err(ExtensionsClientError::package_untrusted());
                     }
                     Ok(LocalCapabilitySource {
+                        first_installed_at: installation.first_installed_at,
                         editor_extension_root,
                         product_runtime: installation.product_runtime_authority.is_some()
                             && installation.product_runtime_authority
@@ -934,6 +940,7 @@ impl ExtensionPackageManager {
             })
             .collect::<Vec<_>>();
         let mut installation = InstallationRecord {
+            first_installed_at: None,
             payload_bytes: Some(downloaded.expected_size_bytes()),
             cache_keys: Some(BTreeSet::new()),
             // Bind the display metadata to the same source-qualified identity as the payload.
@@ -1016,6 +1023,11 @@ impl ExtensionPackageManager {
             installation.product_runtime_authority =
                 self.product_runtime_authority(&installation.package.id, &runtime.durable)?;
         }
+        // Stamp the commit, not the download. Updates can replace both the ID and the digest.
+        installation.first_installed_at = match operation {
+            InstallationOperation::Install => Some(unix_millis()?),
+            InstallationOperation::Update(previous) => previous.first_installed_at,
+        };
         installation.generation = runtime.generation;
         let mut durable = runtime.durable.clone();
         let installation = durable
@@ -1432,6 +1444,7 @@ impl InstallationRecord {
                 .try_fold(payload, |total, env| total.checked_add(env.size_bytes?))
         });
         InstalledPackage {
+            first_installed_at: self.first_installed_at,
             installed_size_bytes,
             summary: self.summary.clone(),
             installation_id: self.installation_id.clone(),
@@ -1518,7 +1531,7 @@ fn installation_not_found() -> ExtensionsClientError {
     )
 }
 
-fn update_time() -> Result<u64, ExtensionsClientError> {
+pub(crate) fn unix_millis() -> Result<u64, ExtensionsClientError> {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()

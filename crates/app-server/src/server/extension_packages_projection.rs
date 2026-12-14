@@ -123,6 +123,7 @@ pub(super) fn artifact_handle(value: ArtifactHandle) -> ExtensionsArtifactHandle
 
 pub(super) fn installed_package(value: InstalledPackage) -> ExtensionsInstalledPackageDto {
     ExtensionsInstalledPackageDto {
+        first_installed_at: value.first_installed_at,
         installed_size_bytes: value.installed_size_bytes,
         successor_id: ash_core_plugins::plugin_successor(&value.package.id).map(str::to_owned),
         summary: value.summary.map(package_summary),
@@ -157,6 +158,8 @@ pub(super) fn resource_content(value: ResourceContent) -> ExtensionsResourceCont
 pub(super) fn package_summary(value: PackageSummary) -> ExtensionsPackageSummaryDto {
     ExtensionsPackageSummaryDto {
         has_icon: value.has_icon.then_some(true),
+        updated_at: value.updated_at,
+        recommendation_rank: value.recommendation_rank,
         id: value.id,
         version: value.version,
         package_type: value.package_type,

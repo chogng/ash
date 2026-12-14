@@ -215,7 +215,7 @@
 
 .ash-customize-resource-details .extension-info-community {
 	color: var(--ash-charts-orange);
-	background: hsl(from var(--ash-charts-orange) h s 50% / 9%);
+	background: color-mix(in srgb, var(--ash-charts-orange) 9%, transparent);
 }
 
 :is(.hc-black, .hc-light)

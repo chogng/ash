@@ -30,7 +30,8 @@ test('Signed Excel and PowerPoint route their shared document-provider connector
 		await new QuickAccess(page).runCommand('ash.extensions.manageLocal');
 		await root.locator('.ash-customize-grid').getByRole('button', { name, exact: true }).click();
 	};
-	await root.getByRole('tab', { name: '插件', exact: true }).click();
+	await root.getByRole('tab', { name: '发现', exact: true }).click();
+	await root.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
 	for (const plugin of plugins) {
 		const row = root.locator(`[data-resource-id="${plugin.id}/0.4.0"]`);
 		await expect(row.locator('.ash-customize-row-name')).toHaveText(plugin.name);

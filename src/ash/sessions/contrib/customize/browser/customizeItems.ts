@@ -7,6 +7,12 @@ import type { EditorInput } from '../../../../workbench/common/editor/editorInpu
 export type CustomizeInstallTarget = Pick<ExtensionsPackageSummary, 'id' | 'version'> & { readonly update?: ExtensionsInstalledPackage; };
 
 export interface CustomizeItem {
+	/** Source-qualified identity shared by a bundle and its discoverable capabilities. */
+	readonly packageId?: string;
+	readonly recommendationRank?: number;
+	readonly updatedAt?: string;
+	/** Local installation time in Unix milliseconds. Never derived from a release date. */
+	readonly firstInstalledAt?: number;
 	readonly icon?: Icon;
 	readonly loadIcon?: () => Promise<string | undefined>;
 	readonly skillOwners?: readonly PluginSkillOwner[];

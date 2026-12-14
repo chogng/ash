@@ -51,6 +51,7 @@ impl SkillMetadata {
 /// One valid metadata-only Skill catalog entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SkillCatalogEntry {
+    first_installed_at: Option<u64>,
     id: SkillId,
     source: SkillSourceView,
     content_digest: ContentDigest,
@@ -60,6 +61,10 @@ pub struct SkillCatalogEntry {
 }
 
 impl SkillCatalogEntry {
+    pub fn first_installed_at(&self) -> Option<u64> {
+        self.first_installed_at
+    }
+
     pub fn id(&self) -> &SkillId {
         &self.id
     }
@@ -86,6 +91,7 @@ impl SkillCatalogEntry {
 
     pub(crate) fn new(
         id: SkillId,
+        first_installed_at: Option<u64>,
         source: SkillSourceView,
         content_digest: ContentDigest,
         metadata: SkillMetadata,
@@ -93,6 +99,7 @@ impl SkillCatalogEntry {
     ) -> Self {
         Self {
             id,
+            first_installed_at,
             source,
             content_digest,
             metadata,

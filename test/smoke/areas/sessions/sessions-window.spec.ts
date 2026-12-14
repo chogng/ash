@@ -46,7 +46,7 @@ test('Sessions routes agent resources to Customize and editor extensions to the 
 	await quick.runCommand('workbench.action.chat.configure.skills');
 	await expect(categories.getByRole('tab', { name: 'Yours', exact: true })).toHaveAttribute('aria-selected', 'true');
 	await expect(customize.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
-	await categories.getByRole('tab', { name: 'Connectors', exact: true }).click();
+	await categories.getByRole('tab', { name: 'Yours', exact: true }).click();
 	await customize.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('menuitem', { name: 'Add connection', exact: true })).toBeVisible();
 	await page.keyboard.press('Escape');

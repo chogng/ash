@@ -52,6 +52,7 @@ class CustomizeSkillsSection extends Disposable implements CustomizeSection {
 			items: standalone.map(skill => ({
 				id: JSON.stringify(skill.id),
 				name: skill.name,
+				firstInstalledAt: skill.firstInstalledAt,
 				verified: ashSkillVerification(skill),
 				description: getSkillSummary(skill),
 				getInput: () => new ExtensionsCapabilityInput({

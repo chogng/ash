@@ -73,7 +73,7 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 				const kind = options.mediaType === CustomizationMarketplaceMediaType.Skill ? 'skill'
 					: options.mediaType === CustomizationMarketplaceMediaType.McpServer ? 'mcp' : undefined;
 				const page = await raceCancellationError(this.extensions.searchPage(options.query ?? '', {
-					sourceId, capabilityKind: kind, pageSize: options.pageSize ?? 30, cursor: options.cursor,
+					sourceId, capabilityKind: kind, ...(options.standaloneOnly && { packageType: kind }), pageSize: options.pageSize ?? 30, cursor: options.cursor,
 					...(options.forceRefresh && { forceRefresh: true }),
 				}), token);
 				const items = await raceCancellationError(Promise.all(page.packages.map(async summary => {
@@ -89,6 +89,8 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 					const resource: ICustomizationMarketplaceResource = {
 						sourceId, identifier: summary.id, version: summary.version,
 						...(summary.hasIcon && { hasIcon: true }),
+						...(summary.updatedAt && { updatedAt: summary.updatedAt }),
+						...(summary.recommendationRank && { recommendationRank: summary.recommendationRank }),
 						displayName: summary.displayName, description: summary.description,
 						mediaType: resourceKind === 'skill' ? CustomizationMarketplaceMediaType.Skill : CustomizationMarketplaceMediaType.McpServer,
 						installation: { kind: 'providerCatalog', resourceKind, selectionId: summary.id },

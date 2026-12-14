@@ -129,6 +129,7 @@ pub struct PluginInstallResult {
 pub struct PluginAuthoritySnapshot {
     revision: u64,
     installed: Vec<InstalledPluginRef>,
+    first_installed_at: BTreeMap<PluginPackageDigest, u64>,
     enabled: Vec<InstalledPluginRef>,
     granted: Vec<InstalledPluginRef>,
     revoked: Vec<InstalledPluginRef>,
@@ -142,6 +143,10 @@ impl PluginAuthoritySnapshot {
 
     pub fn installed(&self) -> &[InstalledPluginRef] {
         &self.installed
+    }
+
+    pub fn first_installed_at(&self, package: &InstalledPluginRef) -> Option<u64> {
+        self.first_installed_at.get(&package.digest).copied()
     }
 
     /// Exact packages selected by profile policy, independent of grants.
@@ -199,6 +204,7 @@ struct AuthorityState {
     revision: u64,
     activation_generation: u64,
     installed: BTreeMap<InstalledKey, InstalledPluginRef>,
+    first_installed_at: BTreeMap<PluginPackageDigest, u64>,
     enabled: BTreeMap<PluginPackageId, InstalledPluginRef>,
     granted: BTreeMap<InstalledKey, InstalledPluginRef>,
     revoked: BTreeMap<InstalledKey, InstalledPluginRef>,
@@ -377,6 +383,7 @@ impl PluginActivationAuthority {
                     revision: persisted.revision,
                     activation_generation: persisted.activation_generation,
                     installed,
+                    first_installed_at: persisted.first_installed_at,
                     enabled,
                     granted,
                     revoked,
@@ -401,6 +408,7 @@ impl PluginActivationAuthority {
         PluginAuthoritySnapshot {
             revision: state.revision,
             installed: state.installed.values().cloned().collect(),
+            first_installed_at: state.first_installed_at.clone(),
             enabled: state.enabled.values().cloned().collect(),
             granted: state.granted.values().cloned().collect(),
             revoked: state.revoked.values().cloned().collect(),
@@ -575,12 +583,14 @@ impl PluginActivationAuthority {
             .checked_add(1)
             .ok_or_else(|| authority_unavailable("Plugin authority revision overflow"))?;
         let mut installed = state.installed.clone();
+        let mut first_installed_at = state.first_installed_at.clone();
         let mut enabled = state.enabled.clone();
         let mut granted = state.granted.clone();
         let mut revoked = state.revoked.clone();
         apply_command(
             &self.inner.store,
             &mut installed,
+            &mut first_installed_at,
             &mut enabled,
             &mut granted,
             &mut revoked,
@@ -617,6 +627,7 @@ impl PluginActivationAuthority {
                 revision: result_revision,
                 activation_generation,
                 installed: &installed,
+                first_installed_at: &first_installed_at,
                 enabled: &enabled,
                 granted: &granted,
                 revoked: &revoked,
@@ -636,6 +647,7 @@ impl PluginActivationAuthority {
             _ => None,
         };
         state.installed = installed;
+        state.first_installed_at = first_installed_at;
         state.enabled = enabled;
         state.granted = granted;
         state.revoked = revoked;
@@ -876,6 +888,7 @@ fn validate_author_api_admission(
 fn apply_command(
     store: &PluginPackageStore,
     installed: &mut BTreeMap<InstalledKey, InstalledPluginRef>,
+    first_installed_at: &mut BTreeMap<PluginPackageDigest, u64>,
     enabled: &mut BTreeMap<PluginPackageId, InstalledPluginRef>,
     granted: &mut BTreeMap<InstalledKey, InstalledPluginRef>,
     revoked: &mut BTreeMap<InstalledKey, InstalledPluginRef>,
@@ -932,6 +945,15 @@ fn apply_command(
                 }
                 granted.remove(&prior_key);
                 installed.remove(&prior_key);
+                // Replacements change the digest, but keep the age of the selected installation.
+                if let Some(time) = first_installed_at.remove(previous) {
+                    first_installed_at.insert(package.digest.clone(), time);
+                }
+            } else if !installed.contains_key(&key) {
+                let now = crate::manager::unix_millis().map_err(|_| {
+                    authority_unavailable("Plugin installation time is unavailable")
+                })?;
+                first_installed_at.insert(package.digest.clone(), now);
             }
             if revoked.get(&key) == Some(package) {
                 return Err(authority_error(
@@ -1041,6 +1063,7 @@ fn apply_command(
                 ));
             }
             installed.remove(&key);
+            first_installed_at.remove(&package.digest);
         }
     }
     Ok(())

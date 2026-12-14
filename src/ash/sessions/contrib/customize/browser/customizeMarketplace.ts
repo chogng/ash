@@ -1,7 +1,7 @@
 import { localize } from '../../../../nls.js';
 import {
 	getCustomizationMarketplaceResourceKey,
-	type CustomizationMarketplaceMediaType,
+	CustomizationMarketplaceMediaType,
 	type ICustomizationMarketplaceService,
 } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import type { IExtensionManagementService } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -10,7 +10,7 @@ import { ExtensionsInput } from '../../../../workbench/contrib/extensions/common
 import { getInstallTarget } from './customizeItems.js';
 import type { CustomizeCatalog, CustomizeDiscoveryQuery } from './customizeSectionRegistry.js';
 
-/** Skills and connectors share the verified marketplace and its paging and source semantics. */
+/** Map marketplace pages to installable resources while preserving source identity. */
 export async function readMarketplace(
 	marketplace: ICustomizationMarketplaceService,
 	extensions: IExtensionManagementService,
@@ -18,14 +18,18 @@ export async function readMarketplace(
 	{ query, sourceId, cursor, forceRefresh, token }: CustomizeDiscoveryQuery,
 ): Promise<CustomizeCatalog> {
 	const [page, installed] = await Promise.all([
-		marketplace.query({ query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor, forceRefresh }, token),
+		marketplace.query({
+			query, mediaType, sourceIds: sourceId ? [sourceId] : undefined, pageSize: 30, cursor, forceRefresh,
+			standaloneOnly: mediaType === CustomizationMarketplaceMediaType.McpServer,
+		}, token),
 		extensions.listInstalled(),
 	]);
 	return {
 		items: page.items.map(resource => {
 			const selectionId = resource.installation.selectionId;
 			return {
-				id: getCustomizationMarketplaceResourceKey(resource),
+				id: getCustomizationMarketplaceResourceKey(resource), packageId: selectionId,
+				updatedAt: resource.updatedAt, recommendationRank: resource.recommendationRank,
 				name: resource.displayName,
 				verified: ashPackageVerification(extensions, { id: selectionId, version: resource.version }),
 				loadIcon: resource.hasIcon ? () => extensions.getPackageIcon(selectionId, resource.version) : undefined,

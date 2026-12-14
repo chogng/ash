@@ -58,7 +58,8 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 	let page = await workbench.openAgentsWindow(target.kind, 'chat');
 	await expectUninstalled(page);
 	await customize(page).click();
-	await page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true }).click();
+	await page.locator('.ash-customize').getByRole('tab', { name: 'Discover', exact: true }).click();
+	await page.locator('.ash-customize').locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 	await page.locator('.ash-customize').getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
 	await details(page).getByRole('button', { name: 'Install', exact: true }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();

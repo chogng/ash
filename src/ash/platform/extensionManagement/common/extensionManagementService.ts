@@ -55,6 +55,8 @@ export interface ExtensionsPackageRef {
 }
 
 export interface ExtensionsPackageSummary {
+	readonly recommendationRank?: number;
+	readonly updatedAt?: string;
 	readonly hasIcon?: boolean;
 	readonly id: string;
 	readonly version: string;
@@ -112,6 +114,7 @@ export interface ExtensionsPackageDetails extends ExtensionReleaseMetadata {
 }
 
 export interface ExtensionsInstalledPackage {
+	readonly firstInstalledAt?: number;
 	readonly installedSizeBytes?: number;
 	readonly successorId?: string;
 	readonly summary?: ExtensionsPackageSummary;

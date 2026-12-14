@@ -1,7 +1,8 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { Action, type IAction } from '../../../../base/common/actions.js';
+import { SegmentedControl, type SegmentedControlItem } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
+import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -12,9 +13,11 @@ import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchAc
 import type { CustomizeAddAction } from './customizeSectionRegistry.js';
 
 interface CustomizeToolbarOptions {
+	readonly types: readonly SegmentedControlItem<string>[];
+	onTypeChange(id: string): void;
 	onSearch(): void;
 	onFilter(): void;
-	onSort(): void;
+	onViewChange(): void;
 	focusResults(): void;
 	getAddActions(): readonly CustomizeAddAction[];
 	run(action: () => Promise<void>): Promise<void>;
@@ -26,11 +29,14 @@ export class CustomizeToolbar extends Disposable {
 	private readonly search: HTMLInputElement;
 	private searchItem!: ToolbarSearchActionViewItem;
 	private readonly searchAction: IAction;
-	private readonly filter = this._register(new Action('filterSources', localize('customize.filter', 'Filter sources')));
-	private readonly sort = this._register(new Action('sortResources', localize('customize.sort', 'Sort resources')));
+	private readonly filter = this._register(new Action('filterResources', localize('customize.filter', 'Filter and sort resources')));
+	private showSources = false;
+	private verified: boolean | undefined;
 	private readonly add = this._register(new Action('addResource', localize('customize.add', 'Add')));
 	private source: string | undefined;
-	private sortDescending = false;
+	private readonly types: SegmentedControl<string>;
+	private discover = true;
+	private order: 'recommended' | 'updated' = 'recommended';
 
 	constructor(
 		parent: HTMLElement,
@@ -42,6 +48,10 @@ export class CustomizeToolbar extends Disposable {
 		const document = parent.ownerDocument;
 		const tools = h(document, 'div', { className: 'ash-customize-tools' });
 		parent.append(tools);
+		this.types = this._register(new SegmentedControl(tools, {
+			ariaLabel: localize('customize.types', 'Resource type'),
+			items: options.types, selectedId: 'all', onActivate: options.onTypeChange,
+		}));
 		const label = localize('customize.search', 'Search');
 		this.search = h(document, 'input', {
 			className: 'ash-customize-search',
@@ -64,10 +74,8 @@ export class CustomizeToolbar extends Disposable {
 		};
 		this.filter.icon = Lxicon.listFilter;
 		this.filter.checked = false;
-		this.sort.icon = Lxicon.sort;
-		this.add.icon = Lxicon.add;
 		this.filter.tooltip = localize('customize.filterTooltip', 'Filter');
-		for (const action of [this.sort, this.add]) action.tooltip = action.label;
+		this.add.tooltip = this.add.label;
 		this.toolbar = this._register(new WorkbenchToolBar(tools, menus, {
 			ariaLabel: localize('customize.actions', 'Customization actions'),
 			actionViewItemProvider: (action, viewOptions) => {
@@ -86,20 +94,22 @@ export class CustomizeToolbar extends Disposable {
 							...delegate, anchorAlignment: AnchorAlignment.Right, gap: 8,
 							getMenuClassName: () => 'ash-customize-add-menu',
 						}),
-					}, { ...viewOptions, iconOnly: false, buttonPresentation: 'primary' });
+					}, { ...viewOptions, iconOnly: false, buttonPresentation: 'primary', compactIndicator: true });
 				}
-				if (action !== this.filter && action !== this.sort) return undefined;
+				if (action !== this.filter) return undefined;
 				return new DropdownMenuActionViewItem(action,
-					() => action === this.filter ? this.filterActions() : this.sortActions(), menus,
+					() => Separator.join(this.verificationActions(), this.showSources ? this.sourceActions() : [], this.discover ? this.sortActions() : []), menus,
 					{ ...viewOptions, iconOnly: true, buttonPresentation: 'secondary' });
 			},
 		}));
 		this.toolbar.element.classList.add('ash-customize-actions');
+		this.toolbar.setActions([this.searchAction, this.filter, this.add]);
 	}
 
 	get query(): string { return this.search.value; }
 	get sourceId(): string | undefined { return this.source; }
-	get descending(): boolean { return this.sortDescending; }
+	get verification(): boolean | undefined { return this.verified; }
+	get sort() { return this.discover ? this.order : 'installed' as const; }
 
 	focus(): void {
 		this.searchItem.focus();
@@ -111,23 +121,41 @@ export class CustomizeToolbar extends Disposable {
 
 	reset(query: string): void {
 		this.source = undefined;
-		this.filter.checked = false;
+		this.filter.checked = this.verified !== undefined;
 		this.search.value = query;
 		this.searchItem.setExpanded(!!query);
 	}
 
-	setSourceFilterVisible(visible: boolean): void {
-		this.toolbar.setActions(visible
-			? [this.filter, this.searchAction, this.sort, this.add]
-			: [this.searchAction, this.sort, this.add]);
+	setCatalog(id: string, discover: boolean, sources: boolean): void {
+		this.types.setSelection(id);
+		this.discover = discover;
+		this.showSources = discover && sources;
+		if (!this.showSources) this.source = undefined;
+		this.filter.checked = !!this.source || this.verified !== undefined;
 	}
 
-	private filterActions(): IAction[] {
+	private verificationActions(): IAction[] {
+		const select = (value: boolean | undefined, id: string, label: string): IAction => ({
+			id, label, tooltip: '', enabled: true, checked: this.verified === value,
+			run: () => {
+				this.verified = value;
+				this.filter.checked = value !== undefined || !!this.source;
+				this.options.onViewChange();
+			},
+		});
+		return [
+			select(undefined, 'allResources', localize('customize.allResources', 'All')),
+			select(true, 'verified', localize({ bundle: 'ash.extensions', key: 'detailDeveloperVerified' }, 'Verified')),
+			select(false, 'community', localize({ bundle: 'ash.extensions', key: 'detailDeveloperCommunity' }, 'Community')),
+		];
+	}
+
+	private sourceActions(): IAction[] {
 		const select = (id: string | undefined, label: string): IAction => ({
 			id: id ?? 'all', label, tooltip: '', enabled: true, checked: this.source === id,
 			run: () => {
 				this.source = id;
-				this.filter.checked = !!id;
+				this.filter.checked = !!id || this.verified !== undefined;
 				this.options.onFilter();
 			},
 		});
@@ -138,17 +166,16 @@ export class CustomizeToolbar extends Disposable {
 	}
 
 	private sortActions(): IAction[] {
-		const select = (descending: boolean, label: string): IAction => ({
-			id: descending ? 'descending' : 'ascending', label, tooltip: '', enabled: true,
-			checked: this.sortDescending === descending,
+		const select = (order: 'recommended' | 'updated', label: string): IAction => ({
+			id: order, label, tooltip: '', enabled: true, checked: this.order === order,
 			run: () => {
-				this.sortDescending = descending;
-				this.options.onSort();
+				this.order = order;
+				this.options.onViewChange();
 			},
 		});
 		return [
-			select(false, localize('customize.ascending', 'Name: A to Z')),
-			select(true, localize('customize.descending', 'Name: Z to A')),
+			select('recommended', localize('customize.recommended', 'Recommended')),
+			select('updated', localize('customize.updated', 'Recently updated')),
 		];
 	}
 

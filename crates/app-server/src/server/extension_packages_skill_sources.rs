@@ -42,18 +42,22 @@ impl DynamicSkillSourceProvider for ExtensionsSkillSourceProvider {
         if let Some(policy) = &self.policy {
             sources.retain(|source| policy.is_extension_enabled(&source.package().id));
         }
-        let fingerprint = sources
+        // Reinstalling the same release can change only its installation time between reads.
+        let (fingerprint, roots): (Vec<_>, Vec<_>) = sources
             .iter()
-            .map(|source| {
-                format!(
-                    "{}\0{}\0{}\0{}",
+            .filter_map(|source| {
+                let root = source.skill_root()?;
+                let key = format!(
+                    "{}\0{}\0{}\0{}\0{:?}",
                     source.package().id,
                     source.package().version,
                     source.package().digest,
-                    source.capability().id
-                )
+                    source.capability().id,
+                    root.first_installed_at,
+                );
+                Some((key, root))
             })
-            .collect::<Vec<_>>();
+            .unzip();
         let generation = {
             let mut state = self
                 .state
@@ -67,9 +71,8 @@ impl DynamicSkillSourceProvider for ExtensionsSkillSourceProvider {
             }
             state.generation.max(1)
         };
-        let roots = sources
-            .iter()
-            .filter_map(|source| source.skill_root())
+        let roots = roots
+            .into_iter()
             .map(SkillSourceRoot::from_plugin)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;

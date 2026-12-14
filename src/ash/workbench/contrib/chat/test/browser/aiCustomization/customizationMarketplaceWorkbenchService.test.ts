@@ -80,6 +80,14 @@ suite('Customization marketplace backend catalog', () => {
 		assert.equal(combined.sourceErrors?.length, 1);
 	});
 
+	test('standalone MCP discovery excludes plugin bundles at the source', async () => {
+		using owner = fixture();
+		await owner.service.query({ mediaType: CustomizationMarketplaceMediaType.McpServer, standaloneOnly: true }, CancellationToken.None);
+		assert.deepEqual(owner.requests, ['ash', 'offline'].map(sourceId => ['', {
+			sourceId, capabilityKind: 'mcp', packageType: 'mcp', pageSize: 30, cursor: undefined,
+		}]));
+	});
+
 	test('disabled discovery and an empty source selection never query the registry', async () => {
 		using owner = fixture();
 		assert.deepEqual((await owner.service.query({ sourceIds: [] }, CancellationToken.None)).items, []);

@@ -6,42 +6,44 @@ import { getNLSLanguage } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { CustomizationMarketplaceConfiguration } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceSources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { CustomizeCatalog, CustomizeSectionContribution } from './customizeSectionRegistry.js';
+import type { CustomizePage, CustomizeSectionContribution } from './customizeSectionRegistry.js';
+
+type DiscoveryKey = Pick<CustomizeSectionContribution, 'id' | 'cacheDiscovery' | 'supportsSourceFilter'>;
 
 // Limit synchronous storage and rendering to the first few screens of a large catalog.
 const maxPreviewItems = 40;
 const maxPreviewSize = 128 * 1024;
 
-function storageKey(section: CustomizeSectionContribution): string {
+function storageKey(section: DiscoveryKey): string {
 	return `sessions.customize.discover.${section.id}`;
 }
 
 /** Live actions belong to this editor. Only inert, localized first-page labels survive a restart. */
 export class CustomizeDiscoveryCache {
-	private readonly pages = new Map<string, { page: CustomizeCatalog; expires: number; }>();
+	private readonly pages = new Map<string, { page: CustomizePage; expires: number; }>();
 
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) { }
 
-	invalidate(section: CustomizeSectionContribution): void {
+	invalidate(section: DiscoveryKey): void {
 		this.pages.delete(section.id);
 	}
 
-	clear(sections: readonly CustomizeSectionContribution[]): void {
+	clear(sections: readonly DiscoveryKey[]): void {
 		this.pages.clear();
 		for (const section of sections) {
 			if (section.cacheDiscovery) this.storage.remove(storageKey(section), StorageScope.PROFILE);
 		}
 	}
 
-	get(section: CustomizeSectionContribution): { page: CustomizeCatalog; fresh: boolean; } | undefined {
+	get(section: DiscoveryKey): { page: CustomizePage; fresh: boolean; } | undefined {
 		const cached = this.pages.get(section.id);
 		return cached && { page: cached.page, fresh: cached.expires > Date.now() };
 	}
 
-	preview(section: CustomizeSectionContribution, pending: Promise<CustomizeCatalog>, token: CancellationToken): CustomizeCatalog | undefined {
+	preview(section: DiscoveryKey, pending: Promise<CustomizePage>, token: CancellationToken): CustomizePage | undefined {
 		if (section.supportsSourceFilter && !this.configuration.getValue<boolean>(CustomizationMarketplaceConfiguration.MarketplaceEnabled)) return;
 		const raw = this.storage.get(storageKey(section), StorageScope.PROFILE);
 		if (!raw || raw.length > maxPreviewSize) return;
@@ -69,11 +71,11 @@ export class CustomizeDiscoveryCache {
 		return { items };
 	}
 
-	remember(section: CustomizeSectionContribution, page: CustomizeCatalog): void {
+	remember(section: DiscoveryKey, page: CustomizePage): void {
 		if (page.note) return;
 		this.invalidate(section);
 		// Match the renderer's browse lifetime. Continuations belong to the original query.
-		if (!page.cursor) this.pages.set(section.id, { page, expires: Date.now() + 60_000 });
+		if (!page.cursor && !page.continuations?.size) this.pages.set(section.id, { page, expires: Date.now() + 60_000 });
 		const items = page.items.slice(0, maxPreviewItems).map(({ id, name, description }) => ({ id, name, description }));
 		const raw = JSON.stringify({ language: getNLSLanguage(), items });
 		const key = storageKey(section);

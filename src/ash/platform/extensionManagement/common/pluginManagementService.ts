@@ -4,6 +4,7 @@ import type { IWorkspaceFolder } from '../../workspace/common/workspace.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
 export interface PluginPackageView extends ExtensionReleaseMetadata {
+	readonly firstInstalledAt?: number;
 	readonly id: string;
 	readonly version: string;
 	readonly digest: string;

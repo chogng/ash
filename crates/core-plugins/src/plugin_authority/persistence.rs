@@ -13,6 +13,7 @@ use super::NODE_EXECUTION_CONTRACT_VERSION;
 use crate::InstalledPluginRef;
 use crate::PluginError;
 use crate::PluginErrorKind;
+use crate::PluginPackageDigest;
 
 const AUTHORITY_SCHEMA_VERSION: u32 = 3;
 const MAX_AUTHORITY_BYTES: u64 = 4 * 1024 * 1024;
@@ -43,6 +44,8 @@ pub(super) struct PersistedAuthority {
     #[serde(default)]
     pub node_execution_contract_version: u16,
     pub installed: Vec<InstalledPluginRef>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub first_installed_at: BTreeMap<PluginPackageDigest, u64>,
     #[serde(default)]
     pub enabled: Vec<InstalledPluginRef>,
     #[serde(default)]
@@ -58,6 +61,7 @@ pub(super) struct AuthorityStateRef<'a> {
     pub revision: u64,
     pub activation_generation: u64,
     pub installed: &'a BTreeMap<InstalledKey, InstalledPluginRef>,
+    pub first_installed_at: &'a BTreeMap<PluginPackageDigest, u64>,
     pub enabled: &'a BTreeMap<crate::PluginPackageId, InstalledPluginRef>,
     pub granted: &'a BTreeMap<InstalledKey, InstalledPluginRef>,
     pub revoked: &'a BTreeMap<InstalledKey, InstalledPluginRef>,
@@ -73,6 +77,7 @@ impl PersistedAuthority {
             activation_generation: 1,
             node_execution_contract_version: NODE_EXECUTION_CONTRACT_VERSION,
             installed: Vec::new(),
+            first_installed_at: BTreeMap::new(),
             enabled: Vec::new(),
             granted: Vec::new(),
             revoked: Vec::new(),
@@ -88,6 +93,7 @@ impl PersistedAuthority {
             activation_generation: state.activation_generation,
             node_execution_contract_version: NODE_EXECUTION_CONTRACT_VERSION,
             installed: state.installed.values().cloned().collect(),
+            first_installed_at: state.first_installed_at.clone(),
             enabled: state.enabled.values().cloned().collect(),
             granted: state.granted.values().cloned().collect(),
             revoked: state.revoked.values().cloned().collect(),

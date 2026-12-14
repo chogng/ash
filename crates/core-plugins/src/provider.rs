@@ -216,6 +216,7 @@ impl ExtensionSources {
             packages.extend(normalized);
         }
         packages.sort_by(|left, right| (&left.id, &left.version).cmp(&(&right.id, &right.version)));
+        request.order_discovery(&mut packages);
         packages.truncate(limit);
         Ok(SearchPackagesResult {
             packages,

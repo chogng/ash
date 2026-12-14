@@ -214,6 +214,7 @@ fn skill_list_result(snapshot: &SkillRuntimeSnapshot) -> SkillListResult {
             .map(|entry| {
                 let catalog = &entry.catalog_entry;
                 SkillDto {
+                    first_installed_at: catalog.first_installed_at(),
                     id: catalog.id().clone(),
                     description: catalog.metadata().description().to_owned(),
                     metadata: catalog.metadata().extensions().clone(),

@@ -86,6 +86,7 @@ impl PluginActivationSnapshot {
                 roots.push(PluginSkillRoot {
                     path: package.resolve_directory(&contribution.path)?,
                     source: PluginSkillSource::LocalPlugin,
+                    first_installed_at: None,
                     plugin_id: package.manifest().id.to_string(),
                     skill_name: contribution.id.to_string(),
                 });

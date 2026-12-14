@@ -26,7 +26,8 @@ test('Signed Word installs independently of the built-in local file editor', { t
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('[data-action-id="sessions.open.customize"] button').click();
 	const root = page.locator('.ash-customize');
-	await root.getByRole('tab', { name: '插件', exact: true }).click();
+	await root.getByRole('tab', { name: '发现', exact: true }).click();
+	await root.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
 	const row = root.locator(`[data-resource-id="${registry.packageId}/${wordVersion}"]`);
 	await expect(row.locator('.ash-customize-row-name')).toHaveText('Word');
 	await expect(row.locator('img')).toBeVisible();
@@ -141,7 +142,8 @@ test('Signed Word connects to the confirmed running Word application without a f
 	const customize = page.locator('[data-action-id="sessions.open.customize"] button');
 	await customize.click();
 	const root = page.locator('.ash-customize');
-	await root.getByRole('tab', { name: '插件', exact: true }).click();
+	await root.getByRole('tab', { name: '发现', exact: true }).click();
+	await root.locator('.ash-segmented-control').getByRole('button', { name: '插件', exact: true }).click();
 	const row = root.locator(`[data-resource-id="${registry.packageId}/${wordVersion}"]`);
 	await row.locator('.ash-customize-row-name').click();
 	await root.getByRole('button', { name: '安装', exact: true }).click();

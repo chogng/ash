@@ -15,6 +15,8 @@ fn verified_catalog_pages_continue_beyond_the_legacy_search_cap_and_bind_the_que
         .map(|index| crate::PackageSummary {
             localized_descriptions: None,
             has_icon: false,
+            updated_at: None,
+            recommendation_rank: None,
             ui_targets: None,
             id: format!("example.item-{index:03}"),
             version: "1.0.0".into(),
@@ -36,6 +38,18 @@ fn verified_catalog_pages_continue_beyond_the_legacy_search_cap_and_bind_the_que
         version: "1.0.0".into(),
         digest: "sha256:original-archive".into(),
     }];
+    let mut ranked = packages.clone();
+    ranked[256].recommendation_rank = Some(1);
+    ranked[189].updated_at = Some("2026-12-13".into());
+    let mut discovery = request.clone();
+    discovery.search.capability_kind = Some(crate::CapabilityKind::Skill);
+    discovery.search.order_discovery(&mut ranked);
+    let page = super::catalog_page(&discovery, ranked.clone(), &identities).unwrap();
+    assert_eq!(page.packages[0].id, packages[256].id);
+    assert_eq!(page.packages[1].id, packages[189].id);
+    discovery.search.query = "item 23".into();
+    discovery.search.order_discovery(&mut ranked);
+    assert_eq!(ranked[0].id, packages[23].id);
     let first = super::catalog_page(&request, packages.clone(), &identities).unwrap();
     assert_eq!(first.total, 257);
     assert_eq!(first.packages, packages[..100]);

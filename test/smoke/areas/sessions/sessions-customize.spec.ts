@@ -124,7 +124,7 @@ test('Settings opens Advisor and Hooks in their own categories', async ({ target
 	await expect(settings).toHaveCount(0);
 	await expect(page.getByRole('tabpanel', { name: 'Your skills', exact: true })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Customize', exact: true })).toHaveCount(0);
-	await expect(page.locator('.ash-customize').getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
+	await expect(page.locator('.ash-customize').getByRole('tab')).toHaveText(['Yours', 'Discover']);
 	await expect(page.locator('.ash-extensions-view-container')).toHaveCount(0);
 	expect(failures).toEqual([]);
 });
@@ -142,15 +142,15 @@ test.describe('Signed discovery catalog', () => {
 		const open = async () => {
 			const page = await workbench.openAgentsWindow(target.kind);
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
-			const discover = page.locator('.ash-customize').getByRole('tab', { name: 'Plugins', exact: true });
+			const discover = page.locator('.ash-customize').getByRole('tab', { name: 'Discover', exact: true });
 			await expect(discover).toHaveAttribute('aria-selected', 'true');
 			const root = page.locator('.ash-customize');
-			await expect(root.getByRole('tab')).toHaveText(['Yours', 'Plugins', 'Skills', 'Connectors']);
-			await expect(root.getByRole('tabpanel', { name: 'Plugins', exact: true })).toBeVisible();
+			await expect(root.getByRole('tab')).toHaveText(['Yours', 'Discover']);
+			await expect(root.getByRole('tabpanel', { name: 'Discover', exact: true })).toBeVisible();
 			// This registry contains only a language pack. An empty category is a successful read.
-			for (const name of ['Skills', 'Connectors', 'Plugins']) {
-				await root.getByRole('tab', { name, exact: true }).click();
-				const panel = root.getByRole('tabpanel', { name, exact: true });
+			for (const name of ['Skills', 'Plugins']) {
+				await root.locator('.ash-segmented-control').getByRole('button', { name, exact: true }).click();
+				const panel = root.getByRole('tabpanel', { name: `Discover ${name.toLowerCase()}`, exact: true });
 				await expect(panel).toHaveAttribute('aria-busy', 'false');
 				await expect(panel.locator('.ash-customize-message')).toHaveText('No resources are available from these sources.');
 			}
@@ -164,7 +164,7 @@ test.describe('Signed discovery catalog', () => {
 		const root = await open();
 		expect(registry.requests).toHaveLength(count);
 		await root.getByRole('button', { name: 'Refresh', exact: true }).click();
-		await expect(root.getByRole('tabpanel', { name: 'Plugins' })).toHaveAttribute('aria-busy', 'false');
+		await expect(root.getByRole('tabpanel', { name: 'Discover plugins' })).toHaveAttribute('aria-busy', 'false');
 		expect(registry.requests.slice(count).filter(request => request.path === '/metadata/timestamp.json')).toMatchObject([{ release: 2, status: 200 }]);
 		expect(registry.requests.some(request => request.path.endsWith('.zip'))).toBe(false);
 	});
@@ -217,7 +217,7 @@ test.describe('Signed Agent plugins', () => {
 			const page = await workbench.openAgentsWindow(target.kind, 'chat');
 			await page.locator('[data-action-id="sessions.open.customize"] button').click();
 			const root = page.locator('.ash-customize');
-			await root.getByRole('tab', { name: 'Skills', exact: true }).click();
+			await root.locator('.ash-segmented-control').getByRole('button', { name: 'Skills', exact: true }).click();
 			const row = root.getByRole('button', { name, exact: true });
 			await expect(row).toHaveCount(1);
 			await row.click();

@@ -73,7 +73,7 @@ test('Managed skills read developer verification only from their own active pack
 				case 'config/read': return { revision: 2 };
 				case 'skills/list': return {
 					generation: 1, diagnostics: [], skills: [
-						skill('extensions', source), skill('plugin', 'plugin-team/docs:skill-source:review'),
+						{ ...skill('extensions', source), firstInstalledAt: 1234 }, skill('plugin', 'plugin-team/docs:skill-source:review'),
 						skill('user', source), skill('directory', 'builtin:skill-source:ash-release'),
 						skill('extensions', 'extension_packages-ash.docs@ash:skill-source:other'),
 					],
@@ -102,6 +102,7 @@ test('Managed skills read developer verification only from their own active pack
 	assert.deepEqual(calls, ['config/read', 'skills/list']);
 	assert.deepEqual(catalog.skills.map(entry => entry.package?.id), [id, 'team/docs', undefined, undefined, undefined]);
 	const [marketplace, local] = catalog.skills;
+	assert.equal(marketplace.firstInstalledAt, 1234);
 	assert.deepEqual(await marketplace.package?.loadRelease(), { developer, version: pkg.version, updatedAt: '2026-12-12', installedSizeBytes: 7654 });
 	assert.deepEqual(await local.package?.loadRelease(), { developer: { name: 'Ash', verified: false }, version: '0.9.0', updatedAt: undefined });
 	digest = 'replacement';

@@ -94,7 +94,7 @@ agentsTest('Agents routes pending view reads and cancellable operations through 
 	try {
 		// This public action is in the Agents palette; its underlying command is not a palette entry.
 		await workbench.quickaccess.runCommand('ash.extensions.manageLocal');
-		const plugins = page.locator('.ash-customize').getByRole('tabpanel', { name: 'Plugins', exact: true });
+		const plugins = page.locator('.ash-customize').getByRole('tabpanel', { name: 'Your plugins', exact: true });
 		await expect.poll(() => page.evaluate(() => globalThis.ashTestProgressRequests.requests.some(request => request.method === 'extensions/listInstalled'))).toBe(true);
 		await expect(plugins).toHaveAttribute('aria-busy', 'true');
 		await expect(plugins.getByRole('status')).toHaveText('Loading resources…');

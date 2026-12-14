@@ -132,11 +132,15 @@ fn verified_developer_requires_a_pinned_publisher_and_exact_name() {
 fn signed_listing_checks_developer_and_calendar_date() {
     let mut value = serde_json::json!({
         "description": {"en": "Read a file."}, "overview": {"en": "Ask about tables."},
-        "developer": "Ash", "updatedAt": "2024-02-29", "verified": true
+        "developer": "Ash", "updatedAt": "2024-02-29", "recommendationRank": 2, "verified": true
     });
     let listing = super::package_listing(&value).unwrap();
     assert_eq!(listing.developer.as_deref(), Some("Ash"));
     assert_eq!(listing.updated_at.as_deref(), Some("2024-02-29"));
+    assert_eq!(listing.recommendation_rank.unwrap().get(), 2);
+    value["recommendationRank"] = serde_json::json!(0);
+    assert!(super::package_listing(&value).is_none());
+    value["recommendationRank"] = serde_json::Value::Null;
     value["updatedAt"] = serde_json::json!("2025-02-29");
     assert!(super::package_listing(&value).is_none());
     value["updatedAt"] = serde_json::json!("2026-12-12");

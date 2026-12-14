@@ -150,6 +150,8 @@ impl ExtensionSource for Registry {
             packages: vec![PackageSummary {
                 localized_descriptions: None,
                 has_icon: false,
+                updated_at: None,
+                recommendation_rank: None,
                 ui_targets: None,
                 id: "marketplace.demo-plugin".into(),
                 version: "1.0.0".into(),

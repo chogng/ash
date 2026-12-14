@@ -74,6 +74,10 @@ pub use ash_plugin::ExtensionUiTarget;
 pub struct PackageSummary {
     #[serde(default)]
     pub has_icon: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommendation_rank: Option<u32>,
     pub id: String,
     pub version: String,
     pub package_type: String,
@@ -167,6 +171,46 @@ pub struct SearchPackagesRequest {
     pub limit: Option<usize>,
 }
 
+impl SearchPackagesRequest {
+    pub(crate) fn is_discovery(&self) -> bool {
+        self.package_type.as_deref() == Some("plugin")
+            || matches!(
+                self.capability_kind,
+                Some(CapabilityKind::Skill | CapabilityKind::Mcp)
+            )
+    }
+
+    /// Order the complete match set before applying a page boundary or a source limit.
+    /// Preserve source order for ties and for unrelated extension queries.
+    pub(crate) fn order_discovery(&self, packages: &mut [PackageSummary]) {
+        if !self.is_discovery() {
+            return;
+        }
+        let query = self.query.trim().to_lowercase();
+        packages.sort_by_cached_key(|package| {
+            let relevance = if query.is_empty() {
+                0
+            } else {
+                let name = package.display_name.to_lowercase();
+                if name == query {
+                    0
+                } else if name.starts_with(&query) {
+                    1
+                } else if name.contains(&query) {
+                    2
+                } else {
+                    3
+                }
+            };
+            (
+                relevance,
+                package.recommendation_rank.unwrap_or(u32::MAX),
+                std::cmp::Reverse(package.updated_at.clone()),
+            )
+        });
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SearchPackagesResult {
@@ -236,6 +280,8 @@ pub enum InstallationState {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InstalledPackage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_installed_at: Option<u64>,
     /// Materialized payload and private MCP files, excluding shared caches and interpreters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_size_bytes: Option<u64>,
