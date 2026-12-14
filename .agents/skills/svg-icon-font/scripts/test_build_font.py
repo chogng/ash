@@ -13,9 +13,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fontTools.fontBuilder import FontBuilder
+from fontTools.misc.transform import Transform
 from fontTools.pens.areaPen import AreaPen
 from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.pointInsidePen import PointInsidePen
+from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import otTables
 from fontTools.varLib.instancer import instantiateVariableFont
@@ -448,6 +450,21 @@ glyphs:
                     for lo, hi, span in ((left, right, width), (bottom, top, height)):
                         self.assertAlmostEqual((hi - lo) * 20 / UPM, span, delta=0.05)
                         self.assertAlmostEqual((hi + lo) * 10 / UPM, 10, delta=0.05)
+
+    def test_sessions_verified_badge_has_eight_equal_lobes(self):
+        with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
+            for weight in (400, 500, 600, 700):
+                glyphs = font.getGlyphSet(location={"wght": weight})
+                for name in ("verified", "verified.size16"):
+                    with self.subTest(name=name, weight=weight):
+                        # Rotating the ink bounds by 45° measures the four diagonal tips as well.
+                        radii = []
+                        for angle in (0, math.pi / 4):
+                            pen = BoundsPen(glyphs)
+                            transform = Transform().rotate(angle).translate(-UPM / 2, -UPM / 2)
+                            glyphs[name].draw(TransformPen(pen, transform))
+                            radii.extend(abs(edge) for edge in pen.bounds)
+                        self.assertLessEqual(max(radii) - min(radii), 2, radii)
 
     def test_sessions_uses_designed_strokes_across_optical_sizes(self):
         path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
