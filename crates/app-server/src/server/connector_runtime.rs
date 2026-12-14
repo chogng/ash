@@ -1,47 +1,23 @@
 use super::update_broker::UpdateBroker;
 use connectors::ConnectorAuthority;
 use std::sync::Arc;
-use std::thread::JoinHandle;
-use std::time::Duration;
 
 pub(crate) struct ConnectorWatcher {
-    shutdown: Option<std::sync::mpsc::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    _worker: crate::server::subscription_worker::SubscriptionWorker,
 }
 
 impl ConnectorWatcher {
     pub(crate) fn start(authority: &ConnectorAuthority, updates: Arc<UpdateBroker>) -> Self {
-        let changes = authority.subscribe();
-        let (shutdown, shutdown_receiver) = std::sync::mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("ash-connector-notifications".into())
-            .spawn(move || {
-                loop {
-                    if shutdown_receiver.try_recv().is_ok() {
-                        break;
-                    }
-                    match changes.recv_timeout(Duration::from_millis(100)) {
-                        Ok(generation) => updates.publish_connectors_changed(generation.get()),
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
+        let (changes, unsubscribe) = authority.subscribe_cancellable();
+        let worker = crate::server::subscription_worker::SubscriptionWorker::start(
+            "ash-connector-notifications",
+            unsubscribe,
+            move || {
+                for change in changes {
+                    updates.publish_connectors_changed(change.get());
                 }
-            })
-            .ok();
-        Self {
-            shutdown: Some(shutdown),
-            thread,
-        }
-    }
-}
-
-impl Drop for ConnectorWatcher {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+            },
+        );
+        Self { _worker: worker }
     }
 }

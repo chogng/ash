@@ -14,6 +14,8 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::AppServer;
 use crate::AppServerOptions;
@@ -32,6 +34,8 @@ use ash_remote::SshTarget;
 use ash_remote_profile_store::RemoteConnectionProfileStore;
 
 const MAX_PRODUCT_SERVICES_IDENTITY_BYTES: u64 = 1024 * 1024;
+const DIRECTORY_SWEEP: Duration = Duration::from_secs(60);
+const DIRECTORY_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const IDLE_DIRECTORY_CACHE_CAPACITY: usize = 4;
 static DIRECTORY_ACCESS_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -48,6 +52,7 @@ struct DirRuntime {
     opening: Mutex<DirectoryOpening>,
     changed: Condvar,
     last_used: AtomicU64,
+    idle_since: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -494,7 +499,7 @@ impl DirectoryStartup {
         adapters: crate::HostAdapters,
     ) -> Result<Self, String> {
         let (input, incoming) = mpsc::sync_channel::<DirectoryRequest>(32);
-        let incoming = Arc::new(Mutex::new(incoming));
+        let incoming = Arc::new(Mutex::new((incoming, Instant::now() + DIRECTORY_SWEEP)));
         let mut startup = Self {
             input: Some(input),
             workers: Vec::new(),
@@ -511,8 +516,36 @@ impl DirectoryStartup {
                     .name(format!("ash-directory-startup-{index}"))
                     .spawn(move || {
                         loop {
-                            let Ok(request) = incoming.lock().unwrap().recv() else {
-                                break;
+                            // One shared deadline for the pool, even when other directories keep opening.
+                            let request = {
+                                let mut queue = incoming.lock().unwrap();
+                                let wait = queue.1.saturating_duration_since(Instant::now());
+                                let result = if wait.is_zero() {
+                                    Err(mpsc::RecvTimeoutError::Timeout)
+                                } else {
+                                    queue.0.recv_timeout(wait)
+                                };
+                                if matches!(result, Err(mpsc::RecvTimeoutError::Timeout)) {
+                                    queue.1 = Instant::now() + DIRECTORY_SWEEP;
+                                }
+                                result
+                            };
+                            let request = match request {
+                                Ok(request) => request,
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                                Err(mpsc::RecvTimeoutError::Timeout) => {
+                                    let grace = if ash_memory_diagnostics::system_memory_is_low() {
+                                        Duration::ZERO
+                                    } else {
+                                        DIRECTORY_IDLE_TIMEOUT
+                                    };
+                                    if let Err(error) =
+                                        retire_directories(&servers, 0, Instant::now(), grace)
+                                    {
+                                        log::warn!("Idle directory cleanup failed: {error}");
+                                    }
+                                    continue;
+                                }
                             };
                             if matches!(*request.waiter.lock().unwrap(), DirectoryWaiter::Released)
                             {
@@ -568,6 +601,7 @@ fn resolve_directory(
             .entry(key)
             .or_default(),
     );
+    *runtime.idle_since.lock().unwrap() = None;
     runtime.last_used.store(
         DIRECTORY_ACCESS_SEQUENCE.fetch_add(1, Ordering::Relaxed),
         Ordering::Relaxed,
@@ -590,17 +624,30 @@ fn prune_idle_directories(
     servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
     capacity: usize,
 ) -> Result<(), String> {
+    retire_directories(servers, capacity, Instant::now(), Duration::ZERO)
+}
+
+fn retire_directories(
+    servers: &Mutex<BTreeMap<DirRuntimeKey, Arc<DirRuntime>>>,
+    capacity: usize,
+    now: Instant,
+    grace: Duration,
+) -> Result<(), String> {
     let candidates = servers
         .lock()
         .map_err(|_| "local App Server dir registry lock poisoned".to_string())?
         .iter()
         .filter(|(key, runtime)| {
-            (capacity != 0 || key.dir_root.is_some())
+            let unused = (capacity != 0 || key.dir_root.is_some())
                 && Arc::strong_count(runtime) == 1
                 && runtime
                     .server
                     .get()
-                    .is_some_and(|server| Arc::strong_count(server) == 1)
+                    .is_some_and(|server| Arc::strong_count(server) == 1);
+            if !unused {
+                *runtime.idle_since.lock().unwrap() = None;
+            }
+            unused
         })
         .map(|(key, runtime)| (key.clone(), Arc::clone(runtime)))
         .collect::<Vec<_>>();
@@ -611,7 +658,14 @@ fn prune_idle_directories(
         .into_iter()
         .filter(|(_, runtime)| {
             let server = runtime.server.get().expect("ready directory candidate");
-            server.active_terminal_count() == 0 && matches!(server.queue_needs_host(), Ok(false))
+            let available = server.active_terminal_count() == 0
+                && matches!(server.queue_needs_host(), Ok(false));
+            let mut since = runtime.idle_since.lock().unwrap();
+            if !available {
+                *since = None;
+                return false;
+            }
+            now.saturating_duration_since(*since.get_or_insert(now)) >= grace
         })
         .collect::<Vec<_>>();
     idle.sort_by_key(|(_, runtime)| runtime.last_used.load(Ordering::Relaxed));
@@ -625,6 +679,11 @@ fn prune_idle_directories(
             // Recheck admission after the idle query: a new connection may have acquired
             // either reference while the registry lock was released.
             if Arc::strong_count(runtime) == 2
+                && runtime
+                    .idle_since
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|since| now.saturating_duration_since(since) >= grace)
                 && runtime
                     .server
                     .get()

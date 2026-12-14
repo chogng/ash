@@ -247,7 +247,12 @@ pub(crate) fn run(
             } else {
                 idle_since = None;
             }
-            endpoint.wait_for_activity(IDLE_POLL_INTERVAL)?;
+            // Socket readiness wakes immediately. Only maintenance needs a deadline.
+            let maintenance = Duration::from_secs(1).min(idle_timeout);
+            let wait = idle_since.map_or(maintenance, |since| {
+                maintenance.min(idle_timeout.saturating_sub(since.elapsed()))
+            });
+            endpoint.wait_for_activity(wait)?;
         }
     }
 }

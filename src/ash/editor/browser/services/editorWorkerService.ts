@@ -1,3 +1,4 @@
+import { RunOnceScheduler } from '../../../base/common/async.js';
 import { type LanguageCompletionRequest, type LanguageCompletionProvider, type LanguageCompletionResult, type IInplaceReplaceSupportResult, type TextEdit } from '../../common/languages.js';
 import type { IWebWorkerService } from '../../../platform/webWorker/browser/webWorkerService.js';
 import { WebWorkerDescriptor } from '../../../platform/webWorker/browser/webWorkerDescriptor.js';
@@ -32,6 +33,8 @@ export function createEditorWorkerClient(model: TextModel, workers: IWebWorkerSe
 
 /** Browser-side editor worker client with model-version gating and one reusable worker implementation. */
 export class VersionedEditorWorkerClient extends Disposable implements IVersionedEditorWorkerClient {
+	private pending = 0;
+	private readonly idle = this._register(new RunOnceScheduler(() => this.coordinator.restartWorker(), 5 * 60_000));
 	private readonly coordinator: LanguageRequestCoordinator<EditorWorkerLane, EditorWorkerRequest, EditorWorkerResult>;
 
 	constructor(model: TextModel, createWorker: EditorWorkerImplementationFactory) {
@@ -56,11 +59,17 @@ export class VersionedEditorWorkerClient extends Disposable implements IVersione
 	}
 
 	private async run(lane: EditorWorkerLane, payload: EditorWorkerRequest, signal?: AbortSignal): Promise<EditorWorkerResult> {
-		let value: EditorWorkerResult;
-		const outcome = await this.coordinator.runLatest(lane, payload, result => {
-			value = result.value;
-		}, signal ? { signal } : {});
-		return outcome.status === LanguageRequestStatus.Applied ? value : undefined;
+		this.idle.cancel();
+		this.pending++;
+		try {
+			let value: EditorWorkerResult;
+			const outcome = await this.coordinator.runLatest(lane, payload, result => {
+				value = result.value;
+			}, signal ? { signal } : {});
+			return outcome.status === LanguageRequestStatus.Applied ? value : undefined;
+		} finally {
+			if (--this.pending === 0 && !this.isDisposed) this.idle.schedule();
+		}
 	}
 }
 

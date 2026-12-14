@@ -1034,3 +1034,101 @@ fn ide_windows_are_discovered_across_real_profile_directory_runtimes() {
     assert_eq!(listed["result"]["windows"], serde_json::json!([]));
     tui_server.close_connection(tui);
 }
+
+#[test]
+fn idle_deadline_resets_on_use_and_pressure_never_evicts_a_live_directory() {
+    let servers = Mutex::new(BTreeMap::new());
+    let runtime = Arc::new(DirRuntime::default());
+    let server = Arc::new(crate::server::request_dispatch::tests::server());
+    let weak = Arc::downgrade(&server);
+    runtime.server.get_or_init(|| server);
+    servers.lock().unwrap().insert(
+        DirRuntimeKey {
+            dir_root: Some(PathBuf::from("workspace")),
+            dir_grant_source: GrantSource::HostConfiguration,
+            product_services_identity: None,
+        },
+        runtime,
+    );
+    let start = Instant::now();
+    let sweep = |minute, grace| {
+        retire_directories(&servers, 0, start + Duration::from_secs(minute * 60), grace).unwrap()
+    };
+    sweep(0u64, DIRECTORY_IDLE_TIMEOUT);
+    sweep(29, DIRECTORY_IDLE_TIMEOUT);
+    let window = weak.upgrade().unwrap();
+    sweep(30, Duration::ZERO);
+    drop(window);
+    sweep(31, DIRECTORY_IDLE_TIMEOUT);
+    sweep(60, DIRECTORY_IDLE_TIMEOUT);
+    assert!(weak.upgrade().is_some());
+    sweep(61, DIRECTORY_IDLE_TIMEOUT);
+    assert!(weak.upgrade().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn dormant_directory_reopens_the_durable_session_and_releases_its_tools() {
+    use serde_json::json;
+
+    let profile = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let registry = Arc::new(
+        ProfileAppServerRegistry::open(
+            ConnectionOptions::new(profile.path(), None, GrantSource::HostConfiguration, None),
+            crate::TEST_ADAPTERS,
+        )
+        .unwrap(),
+    );
+    let options = registry.local_options(root.path());
+    let mut gateway = Gateway::start(Arc::clone(&registry));
+    gateway.client.send(
+        2,
+        "session/create",
+        json!({
+            "commandId":"idle-reopen", "title":"Idle reopen","kind":"code",
+            "executionTarget":{"type":"local","root":root.path()}
+        }),
+    );
+    let created = loop {
+        let message = gateway.client.read();
+        if message["id"] == 2 {
+            break message;
+        }
+    };
+    let session = &created["result"]["session"];
+    assert!(session["sessionId"].is_string(), "{created}");
+    let server = registry.server_for(options).unwrap();
+    let mcp = Arc::downgrade(&server.mcp_runtime);
+    let tools = Arc::downgrade(&server.multi_agent);
+    drop(server);
+    prune_idle_directories(&registry.servers, 0).unwrap();
+    assert!(mcp.upgrade().is_some());
+    drop(gateway);
+    let start = Instant::now();
+    retire_directories(&registry.servers, 0, start, DIRECTORY_IDLE_TIMEOUT).unwrap();
+    retire_directories(
+        &registry.servers,
+        0,
+        start + DIRECTORY_IDLE_TIMEOUT,
+        DIRECTORY_IDLE_TIMEOUT,
+    )
+    .unwrap();
+    assert!(mcp.upgrade().is_none());
+    assert!(tools.upgrade().is_none());
+    let mut gateway = Gateway::start(registry);
+    gateway.client.send(
+        2,
+        "session/thread/read",
+        json!({
+            "sessionId":session["sessionId"],"threadId":session["threads"][0]["threadId"]
+        }),
+    );
+    loop {
+        let message = gateway.client.read();
+        if message["id"] == 2 {
+            assert!(message["result"].is_object(), "{message}");
+            break;
+        }
+    }
+}

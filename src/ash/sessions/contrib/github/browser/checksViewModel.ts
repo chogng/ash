@@ -34,6 +34,7 @@ export class ChecksViewModel extends Disposable {
 	private readonly pending = this._register(new MutableDisposable<CancellationTokenSource>());
 	private readonly refresh = this._register(new RunOnceScheduler(() => { void this.load(); }, 60_000));
 	private owner: string | undefined;
+	private polling = true;
 	private readonly actions = this._register(new DisposableStore());
 
 
@@ -53,7 +54,7 @@ export class ChecksViewModel extends Disposable {
 			if (this.selectionKey() !== this.owner) {
 				this.state.set({ loading: false, checks: [] }, undefined);
 			}
-			this.refresh.schedule(0);
+			if (this.polling) this.refresh.schedule(0);
 		};
 		this._register(sessions.onDidChange(invalidate));
 		this._register(associations.onDidChange(invalidate));
@@ -63,6 +64,14 @@ export class ChecksViewModel extends Disposable {
 			invalidate();
 		}));
 		void this.load();
+	}
+
+	/** Pauses presentation reads without interrupting user actions or PR follow-up. */
+	setPolling(enabled: boolean): void {
+		if (this.polling === enabled) return;
+		this.polling = enabled;
+		if (enabled) this.refresh.schedule(0);
+		else this.refresh.cancel();
 	}
 
 	private operationKey(entry: ChecksEntry, kind: 'rerun' | 'fix'): string {
@@ -219,7 +228,7 @@ export class ChecksViewModel extends Disposable {
 				}, undefined);
 			}
 		} finally {
-			if (!token.isCancellationRequested && !this.isDisposed) { this.refresh.schedule(); }
+			if (this.polling && !token.isCancellationRequested && !this.isDisposed) { this.refresh.schedule(); }
 		}
 	}
 }

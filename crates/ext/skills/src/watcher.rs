@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const ALIASED_PATH_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 pub struct SkillWatcher {
@@ -60,7 +60,7 @@ fn watch_skill_sources(
     else {
         return;
     };
-    let config_changes = runtime
+    let mut config_changes = runtime
         .upgrade()
         .and_then(|runtime| runtime.config.config_changes());
     tokio_runtime.block_on(async move {
@@ -79,27 +79,28 @@ fn watch_skill_sources(
             return;
         };
         let mut receiver = DebouncedWatchReceiver::new(receiver, Duration::from_millis(75));
-        let mut config_poll = tokio::time::interval(Duration::from_millis(250));
+        // Dynamic sources can change without a config commit or filesystem event.
+        let mut sources = tokio::time::interval(Duration::from_secs(2));
+        sources.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let _ = ready.send(());
         loop {
             tokio::select! {
                 _ = &mut shutdown => break,
-                _ = config_poll.tick() => {
+                _ = sources.tick() => {}
+                changed = async {
+                    match &mut config_changes {
+                        Some(changes) => changes.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if changed.is_err() {
+                        config_changes = None;
+                        continue;
+                    }
                     let Some(skill_runtime) = runtime.upgrade() else {
                         break;
                     };
-                    if config_changes
-                        .as_ref()
-                        .is_some_and(|changes| changes.try_iter().count() > 0)
-                    {
-                        let _ = skill_runtime.list(SkillCatalogReload::Cached);
-                    }
-                    refresh_registered_paths(
-                        &skill_runtime,
-                        &subscriber,
-                        &mut registration,
-                        &mut watched_paths,
-                    );
+                    let _ = skill_runtime.list(SkillCatalogReload::Cached);
                 }
                 event = receiver.recv() => {
                     let Some(event) = event else {
@@ -111,14 +112,17 @@ fn watch_skill_sources(
                     if event_affects_catalog(&skill_runtime, &event) {
                         let _ = skill_runtime.list(SkillCatalogReload::Refresh);
                     }
-                    refresh_registered_paths(
-                        &skill_runtime,
-                        &subscriber,
-                        &mut registration,
-                        &mut watched_paths,
-                    );
                 }
             }
+            let Some(skill_runtime) = runtime.upgrade() else {
+                break;
+            };
+            refresh_registered_paths(
+                &skill_runtime,
+                &subscriber,
+                &mut registration,
+                &mut watched_paths,
+            );
         }
         drop(registration);
     });

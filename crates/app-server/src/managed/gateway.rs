@@ -712,13 +712,20 @@ pub(super) fn serve<R: BufRead, W: Write + Send>(
                         // The durable root is only a routing tag here. The registry resolves
                         // filesystem aliases and opens the shared runtime on the route task.
                         let root = PathBuf::from(root);
-                        if local.get(&root).is_some_and(|target| !target.is_alive()) {
+                        if local.get(&root).is_some_and(|target| !target.touch()) {
                             let mut target = local.remove(&root).expect("existing local target");
                             target.close();
                             target.join()?;
                             target.dispose();
                         }
                         if !local.contains_key(&root) {
+                            for (_, mut retired) in
+                                local.extract_if(.., |_, route| route.is_closed())
+                            {
+                                retired.close();
+                                retired.join()?;
+                                retired.dispose();
+                            }
                             if local.len() == MAX_LOCAL_TARGETS {
                                 outbound
                                     .send(

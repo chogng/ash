@@ -6,6 +6,8 @@
 2. `DirConfigStore` 严格读取目录提供的 `.ash/config.toml`；目录文档只能表达待处理的配置意图，不能给自身增加 capability。
 3. `DirectoryGrantsConfig` 按 `DirId` 保存用户明确授予的 capability 集合；缺失条目表示没有持久授权，不使用 Trusted、Restricted 或目录级 Trust 状态。
 
+配置 API 提交后立即通知订阅者。外部编辑和其他进程的提交默认每 100 ms 检查一次，连续 5 秒无变化后改为每 500 ms 检查一次。取消独立订阅会断开对应接收端。
+
 Plugin 包标识与版本直接复用 `ash-plugin` 的类型和校验，配置层只保存请求及其作用域。
 
 配置合并、来源边界和运行时生效点见 [`docs/config.md`](../../docs/config.md)，环境与目录授权语义见

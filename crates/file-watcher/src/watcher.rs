@@ -92,7 +92,7 @@ enum BackendWatcher {
         #[cfg(not(target_os = "macos"))]
         metadata: PollWatcher,
         #[cfg(target_os = "macos")]
-        watcher: crate::native::NativeWatcher,
+        watcher: Option<crate::native::PollingLease>,
         #[cfg(target_os = "macos")]
         paths: BTreeMap<PathBuf, (RecursiveMode, bool)>,
         #[cfg(target_os = "macos")]
@@ -154,8 +154,7 @@ impl BackendWatcher {
         #[cfg(target_os = "macos")]
         {
             return Ok(Self::Polling {
-                watcher: crate::native::NativeWatcher::new_polling(events.clone())
-                    .map_err(|error| notify::Error::generic(&error))?,
+                watcher: None,
                 paths: BTreeMap::new(),
                 replaced: BTreeSet::new(),
                 interval,
@@ -359,13 +358,15 @@ impl BackendWatcher {
                 interval,
                 events,
             } => {
-                if !watcher.is_alive() || watcher.apply_polling(paths, replaced, *interval).is_err()
+                if paths.is_empty() {
+                    *watcher = None;
+                } else if !replaced.is_empty()
+                    || !watcher.as_ref().is_some_and(|lease| lease.matches(paths))
                 {
-                    *watcher = crate::native::NativeWatcher::new_polling(events.clone())
-                        .map_err(|error| notify::Error::generic(&error))?;
-                    watcher
-                        .apply_polling(paths, replaced, *interval)
-                        .map_err(|error| notify::Error::generic(&error))?;
+                    *watcher = Some(
+                        crate::native::PollingLease::acquire(paths, *interval, events.clone())
+                            .map_err(|error| notify::Error::generic(&error))?,
+                    );
                 }
                 replaced.clear();
                 Ok(())
@@ -784,6 +785,53 @@ impl FileWatcher {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn try_restore_native(
+        weak: &std::sync::Weak<Mutex<FileWatcherInner>>,
+        start: impl FnOnce(crate::ingress::EventSender) -> Result<crate::native::NativeWatcher, String>,
+    ) -> bool {
+        let Some(inner) = weak.upgrade() else {
+            return false;
+        };
+        let (events, paths) = {
+            let inner = inner.lock().unwrap();
+            let BackendWatcher::Polling { events, .. } = &inner.watcher else {
+                return false;
+            };
+            (events.clone(), inner.watched_paths.clone())
+        };
+        drop(inner);
+        if paths.is_empty() {
+            return false;
+        }
+        // Probe off the registration path. Never discard a concurrent scope update.
+        let Ok(mut watcher) = start(events.clone()) else {
+            return false;
+        };
+        let added = paths
+            .iter()
+            .map(|(path, settings)| (path.clone(), settings.mode))
+            .collect();
+        if watcher.restore(&added).is_err() {
+            return false;
+        }
+        let Some(inner) = weak.upgrade() else {
+            return false;
+        };
+        let mut inner = inner.lock().unwrap();
+        if inner.watched_paths != paths || !matches!(inner.watcher, BackendWatcher::Polling { .. })
+        {
+            return false;
+        }
+        inner.watcher = BackendWatcher::Isolated {
+            watcher,
+            added: BTreeMap::new(),
+            removed: BTreeSet::new(),
+            events,
+        };
+        true
+    }
+
     fn spawn_event_loop(
         &self,
         mut raw_rx: crate::ingress::EventReceiver,
@@ -797,7 +845,61 @@ impl FileWatcher {
         let inner = self.inner.as_ref().map(Arc::downgrade);
         let watch_parents = self.watch_parents;
         handle.spawn(async move {
-            while let Some(result) = raw_rx.recv().await {
+            #[cfg(target_os = "macos")]
+            let mut retry = None;
+            #[cfg(target_os = "macos")]
+            let mut probe: Option<tokio::task::JoinHandle<bool>> = None;
+            loop {
+                #[cfg(target_os = "macos")]
+                let recovering = inner.as_ref().filter(|weak| {
+                    watch_parents
+                        && weak.upgrade().is_some_and(|inner| {
+                            let inner = inner.lock().unwrap();
+                            matches!(
+                                inner.watcher,
+                                BackendWatcher::Polling {
+                                    watcher: Some(_),
+                                    ..
+                                }
+                            )
+                        })
+                });
+                #[cfg(target_os = "macos")]
+                let result = if let Some(task) = probe.as_mut() {
+                    // A slow native probe must never delay polling notifications.
+                    tokio::select! {
+                        event = raw_rx.recv() => event,
+                        restored = task => {
+                            probe = None;
+                            if matches!(restored, Ok(true)) {
+                                Self::require_rescan(&state).await;
+                            }
+                            continue;
+                        }
+                    }
+                } else if let Some(weak) = recovering {
+                    let deadline = *retry.get_or_insert_with(|| {
+                        tokio::time::Instant::now() + crate::native::BACKEND_RETRY_INTERVAL
+                    });
+                    tokio::select! {
+                        event = raw_rx.recv() => event,
+                        _ = tokio::time::sleep_until(deadline) => {
+                            retry = None;
+                            let weak = weak.clone();
+                            probe = Some(tokio::task::spawn_blocking(move || {
+                                crate::native::backend_available()
+                                    && Self::try_restore_native(&weak, crate::native::NativeWatcher::new)
+                            }));
+                            continue;
+                        }
+                    }
+                } else {
+                    retry = None;
+                    raw_rx.recv().await
+                };
+                #[cfg(not(target_os = "macos"))]
+                let result = raw_rx.recv().await;
+                let Some(result) = result else { break };
                 match result {
                     Ok(event) if event.need_rescan() => {
                         // A polling baseline can observe removal/recreation without a path

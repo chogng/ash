@@ -1,3 +1,4 @@
+import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
@@ -23,6 +24,7 @@ export class DraftWorkspaceChanges extends Disposable {
 	private target: { readonly draftId: string; readonly providerId: string; readonly workspace: ISessionWorkspace; } | undefined;
 	private readonly summaryRequest = this._register(new MutableDisposable());
 	private readonly diffRequest = this._register(new MutableDisposable());
+	private quiet = false;
 	private readonly refresh = this._register(new RunOnceScheduler(() => void this.readSummary(), 5000));
 
 	constructor(
@@ -45,6 +47,13 @@ export class DraftWorkspaceChanges extends Disposable {
 		container.append(this.button);
 		this._register(addDisposableListener(this.button, 'click', () => void this.openDiff()));
 		this._register(toDisposable(() => this.button.remove()));
+		this._register(observeWindowActivity(document, state => {
+			this.quiet = state !== WindowActivity.Active;
+			if (this.quiet) {
+				this.refresh.cancel();
+				this.summaryRequest.clear();
+			} else if (this.target && !this.diffRequest.value) this.refresh.schedule(0);
+		}));
 	}
 
 	update(draft: IUntitledChatSession | undefined): void {
@@ -59,7 +68,7 @@ export class DraftWorkspaceChanges extends Disposable {
 		this.diffRequest.clear();
 		this.refresh.cancel();
 		this.setCount(0);
-		if (target) this.refresh.schedule(0);
+		if (target && !this.quiet) this.refresh.schedule(0);
 	}
 
 	private setCount(count: number): void {
@@ -87,7 +96,7 @@ export class DraftWorkspaceChanges extends Disposable {
 		} catch {
 			if (!controller.signal.aborted) this.setCount(0);
 		} finally {
-			if (!controller.signal.aborted) this.refresh.schedule();
+			if (!controller.signal.aborted && !this.quiet) this.refresh.schedule();
 		}
 	}
 
@@ -115,7 +124,7 @@ export class DraftWorkspaceChanges extends Disposable {
 		} finally {
 			if (this.diffRequest.value === request) {
 				this.diffRequest.clear();
-				this.refresh.schedule();
+				if (!this.quiet) this.refresh.schedule();
 			}
 		}
 	}

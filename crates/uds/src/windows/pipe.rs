@@ -219,6 +219,11 @@ impl IpcStream {
         identity::inspect(pipe.as_raw_handle(), self.0.side)
     }
 
+    /// Waits for input, EOF or local shutdown without a polling timer.
+    pub fn wait_readable(&self) -> io::Result<()> {
+        readiness::wait(self.ready(Direction::Read), None)
+    }
+
     pub(super) async fn ready(&self, direction: Direction) -> io::Result<()> {
         // Create the notification before inspecting state so shutdown/EOF cannot be lost
         // between the check and registering the pipe's readiness future.

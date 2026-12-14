@@ -10,6 +10,10 @@ Core remains the owner of Sessions, Threads, Turns, messages, usage and timing.
 The App Server supplies authenticated tracker IO and Core execution. Each renderer
 uses its existing connection and keeps only a disposable presentation cache.
 
+When idle, the scheduler wakes on a local commit, the next scheduled deadline,
+or a two-second check for other SQLite writers. In-flight workers keep their
+250 ms reconciliation interval. Shutdown cancels either wait immediately.
+
 ## Built-in workflow
 
 [WORKFLOW.md](WORKFLOW.md) contains the instructions for maintenance, development,

@@ -79,6 +79,19 @@ fn process_helper() {
     let mut input = BufReader::new(socket);
     let request = read_frame::<WatchRequest>(&mut input).unwrap().unwrap();
     match mode.as_str() {
+        "recover" => {
+            assert!(!request.paths.is_empty());
+            assert!(!request.probe.is_empty());
+            write_frame(
+                &mut output,
+                &Reply::Applied {
+                    id: request.id,
+                    error: None,
+                },
+            )
+            .unwrap();
+            let _ = read_frame::<WatchRequest>(&mut input);
+        }
         "hang-on-second" => {
             write_frame(
                 &mut output,
@@ -333,6 +346,7 @@ fn closing_the_parent_socket_terminates_the_real_helper() {
         let _ = write_frame(
             &mut socket,
             &WatchRequest {
+                registration: Registration::Update,
                 polling_interval_millis: None,
                 id: 1,
                 paths: vec![WireWatch {
@@ -425,7 +439,7 @@ async fn unchanged_polling_registrations_do_not_trigger_another_consumer_rescan(
 #[test]
 #[ignore = "polling helper with a blocked baseline scan"]
 fn polling_blocked_process_helper() {
-    polling::run_with_scan(|_, _, _| {
+    polling::run_with_scan(|_| {
         std::fs::write(
             std::env::var_os("ASH_TEST_POLL_SCAN_ENTERED").unwrap(),
             b"scanning",

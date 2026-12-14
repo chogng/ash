@@ -10,7 +10,7 @@ doctest = false
 
 [dependencies]
 ash-protocol.workspace = true
-ash-async-utils.workspace = true
+ash-async-utils = { workspace = true, features = ["wait"] }
 liquid.workspace = true
 chrono.workspace = true
 shell-words.workspace = true

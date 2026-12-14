@@ -1479,3 +1479,39 @@ fn language_diagnostics_and_capabilities_are_delivered_only_to_the_owning_connec
     assert_eq!(first.drain().len(), 3);
     assert!(second.drain().is_empty());
 }
+
+#[test]
+fn idle_route_needs_all_subscription_owners_to_release_it() {
+    let broker = UpdateBroker::default();
+    let queue = NotificationQueue::default();
+    let session = ash_protocol::SessionId::new("idle-session").unwrap();
+    broker.register(5, true, &queue);
+    assert!(broker.can_release_route(5));
+    broker.subscribe_session(5, session.clone());
+    broker.subscribe_catalog(5);
+    broker.unsubscribe_catalog(5);
+    assert!(!broker.can_release_route(5));
+    let _ = broker.unsubscribe_session(5, &session);
+    assert!(broker.can_release_route(5));
+    let _ = broker.unregister(5);
+    assert!(!broker.can_release_route(5));
+}
+
+#[test]
+fn idle_deadline_wait_wakes_on_new_request_and_stops_per_owner() {
+    let (broker, _, session, thread) = subscription_lifecycle_fixture();
+    let stopped = std::sync::atomic::AtomicBool::new(false);
+    let other = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| broker.wait_for_interaction_deadline(&stopped));
+        let second = scope.spawn(|| broker.wait_for_interaction_deadline(&other));
+        broker.stop_deadline_wait(&stopped);
+        assert!(!first.join().unwrap());
+        let mut request = approval_request(&session, &thread);
+        request.interaction.deadline = Some(ash_protocol::InteractionDeadline {
+            expires_at_unix_ms: unix_time_millis() + 25,
+        });
+        broker.offer_agent_request(request, 1);
+        assert!(second.join().unwrap());
+    });
+}

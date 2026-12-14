@@ -40,6 +40,55 @@ fn query(text: &str) -> Query {
 }
 
 #[test]
+fn idle_suspend_protects_active_searches_and_reopens_after_offline_edits() {
+    let (_temporary, root) = fixture();
+    let path = root.canonical_path().join("source.rs");
+    fs::write(&path, "before\n").unwrap();
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    assert_eq!(
+        service
+            .search(&root, &query("before"), &token)
+            .unwrap()
+            .matches
+            .len(),
+        1
+    );
+    let active = service.index_for(&root, &token).unwrap().unwrap();
+    service
+        .suspend_idle_indexes(Duration::ZERO, &token)
+        .unwrap();
+    assert!(service.index_status(&root, &token).unwrap().active);
+    drop(active);
+    service
+        .suspend_idle_indexes(Duration::from_secs(30), &token)
+        .unwrap();
+    assert!(service.index_status(&root, &token).unwrap().active);
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        service
+            .suspend_idle_indexes(Duration::ZERO, &token)
+            .unwrap();
+        if !service.index_status(&root, &token).unwrap().active {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "idle search process did not suspend"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fs::write(&path, "after\n").unwrap();
+    let result = service.search(&root, &query("after"), &token).unwrap();
+    assert_eq!(result.matches.len(), 1);
+    assert_eq!(result.freshness, Freshness::Indexed);
+    service
+        .release_directory(root.canonical_path(), &token)
+        .unwrap();
+}
+
+#[test]
 fn current_and_explicit_file_queries_do_not_open_index_sessions() {
     let (_temporary, root) = fixture();
     fs::write(root.canonical_path().join("source.rs"), "needle\n").unwrap();

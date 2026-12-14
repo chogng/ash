@@ -16,6 +16,18 @@ use sysinfo::ProcessesToUpdate;
 use sysinfo::System;
 use sysinfo::get_current_pid;
 
+/// Conservative cache eviction hint. Unsupported memory readings must not
+/// cause every directory to cold-start.
+pub fn system_memory_is_low() -> bool {
+    let mut system = System::new();
+    system.refresh_memory();
+    low_available_memory(system.available_memory(), system.total_memory())
+}
+
+fn low_available_memory(available: u64, total: u64) -> bool {
+    available > 0 && available < (total / 20).min(1024 * 1024 * 1024)
+}
+
 const SUMMARY_SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 const DETAIL_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 

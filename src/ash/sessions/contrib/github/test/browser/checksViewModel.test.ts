@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import { IChatService } from '../../../../../workbench/services/chat/common/chatService.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -54,6 +55,31 @@ async function ready(model: ChecksViewModel): Promise<void> {
 
 suite('Session Changes CI reads', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('quiet checks skip periodic reads and coalesce activity into one catch-up', async () => {
+		mock.timers.enable({ apis: ['setTimeout'] });
+		try {
+			let reads = 0;
+			const context = fixture({
+				readChecks: async () => {
+					reads++;
+					return { state: 'success', checks: [], statuses: [], nextPage: null };
+				}
+			});
+			using resources = context.resources;
+			await ready(context.model);
+			context.model.setPolling(false);
+			context.associations.fire();
+			mock.timers.tick(60 * 60_000);
+			await ready(context.model);
+			assert.equal(reads, 1);
+			context.model.setPolling(true);
+			context.model.setPolling(true);
+			mock.timers.tick(0);
+			await ready(context.model);
+			assert.equal(reads, 2);
+		} finally { mock.timers.reset(); }
+	});
 
 	test('reads every page at the current PR head and includes legacy statuses', async () => {
 		const reads: unknown[] = [];

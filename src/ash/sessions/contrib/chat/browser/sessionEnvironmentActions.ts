@@ -1,3 +1,4 @@
+import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
@@ -22,6 +23,7 @@ export class SessionEnvironmentActions extends Disposable {
 	private statusRequest = 0;
 	private statusRoot: string | undefined;
 	private visible = false;
+	private quiet = false;
 
 	constructor(
 		container: HTMLElement,
@@ -58,6 +60,13 @@ export class SessionEnvironmentActions extends Disposable {
 		this._register(git.onDidChange(() => this.update(true)));
 		this._register(model.onDidChange(() => this.update()));
 		this._register(sessions.onDidChange(() => this.update()));
+		this._register(observeWindowActivity(document, state => {
+			const quiet = state !== WindowActivity.Active;
+			if (this.quiet === quiet) return;
+			this.quiet = quiet;
+			if (quiet) this.statusRefresh.cancel();
+			else if (this.visible) void this.refreshStatus();
+		}));
 		this.update();
 	}
 
@@ -115,7 +124,7 @@ export class SessionEnvironmentActions extends Disposable {
 			this.status.hidden = true;
 			this.statusRoot = key;
 		}
-		if (!root) { return; }
+		if (!root || this.quiet) { return; }
 		const current = (): boolean => !this.isDisposed && request === this.statusRequest;
 		try {
 			const repositories = await this.git.readRepositories(root);
@@ -137,7 +146,7 @@ export class SessionEnvironmentActions extends Disposable {
 				this.status.hidden = false;
 			}
 		} finally {
-			if (current()) { this.statusRefresh.schedule(); }
+			if (current() && !this.quiet) { this.statusRefresh.schedule(); }
 		}
 	}
 }

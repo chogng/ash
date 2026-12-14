@@ -156,7 +156,7 @@ struct ConnectorAuthorityInner {
     credential_updates: Mutex<()>,
     drained: Condvar,
     persistence: Persistence,
-    subscribers: Mutex<Vec<mpsc::Sender<ConnectorSnapshotGeneration>>>,
+    subscribers: Arc<ash_async_utils::ChangeSubscribers<ConnectorSnapshotGeneration>>,
 }
 
 /// Durable authority for Connector connection state and retry-safe mutation receipts.
@@ -214,7 +214,7 @@ impl ConnectorAuthority {
                 credential_updates: Mutex::new(()),
                 drained: Condvar::new(),
                 persistence,
-                subscribers: Mutex::new(Vec::new()),
+                subscribers: ash_async_utils::ChangeSubscribers::new(),
             }),
         }
     }
@@ -239,13 +239,19 @@ impl ConnectorAuthority {
     }
 
     pub fn subscribe(&self) -> ConnectorAuthoritySubscription {
-        let (sender, receiver) = mpsc::channel();
-        self.inner
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(sender);
-        ConnectorAuthoritySubscription { receiver }
+        ConnectorAuthoritySubscription {
+            receiver: self.inner.subscribers.subscribe().0,
+        }
+    }
+
+    /// Explicit unsubscription wakes a blocking notification worker during shutdown.
+    pub fn subscribe_cancellable(
+        &self,
+    ) -> (
+        mpsc::Receiver<ConnectorSnapshotGeneration>,
+        impl FnOnce() + Send + Sync + use<>,
+    ) {
+        self.inner.subscribers.subscribe()
     }
 
     /// Returns whether a committed disconnect still owns a durable secret-deletion obligation.
@@ -549,11 +555,7 @@ impl ConnectorAuthority {
     }
 
     fn publish(&self, generation: ConnectorSnapshotGeneration) {
-        self.inner
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|subscriber| subscriber.send(generation).is_ok());
+        self.inner.subscribers.publish(generation);
     }
 }
 

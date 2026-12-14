@@ -98,7 +98,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::thread::JoinHandle;
 use std::time::Duration;
 
 mod model_context;
@@ -2741,8 +2740,7 @@ fn open_attachments(
 }
 
 pub(crate) struct ToolConfigWatcher {
-    shutdown: Option<std::sync::mpsc::Sender<()>>,
-    thread: Option<JoinHandle<()>>,
+    _worker: crate::server::subscription_worker::SubscriptionWorker,
 }
 
 struct BuiltInToolUpdates {
@@ -2785,7 +2783,7 @@ impl ToolConfigWatcher {
             mcp_changes,
             mcp_runtime_intent_changes,
         } = inputs;
-        let changes = config.subscribe_changes();
+        let (changes, unsubscribe) = config.subscribe_changes_cancellable();
         let mut semantic_binding = None;
         let connectors = connector_runtime.as_ref().map(|runtime| {
             runtime
@@ -2814,10 +2812,10 @@ impl ToolConfigWatcher {
             .map(|runtime| runtime.apps.clone())
             .unwrap_or_default();
         drop(connectors);
-        let (shutdown, shutdown_receiver) = std::sync::mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("ash-tool-config".into())
-            .spawn(move || {
+        let worker = crate::server::subscription_worker::SubscriptionWorker::start(
+            "ash-tool-config",
+            unsubscribe,
+            move || {
                 let mut catalog_generation = 1_u64;
                 // Initial composition and watcher startup are separate moments. Apply the
                 // current snapshots once after subscribing; an observed version is not proof
@@ -2834,11 +2832,16 @@ impl ToolConfigWatcher {
                     .unwrap_or_default();
                 let mut plugin_dirty = plugin_changes.is_some() || apps.remotes().next().is_some();
                 let mut extension_packages_dirty = extension_packages_changes.is_some();
+                // Config commits and shutdown wake the receiver immediately. Other
+                // providers expose only snapshots or independent change queues.
+                let mut last_change = std::time::Instant::now();
                 loop {
-                    if shutdown_receiver.try_recv().is_ok() {
-                        break;
-                    }
-                    let config_changed = match changes.recv_timeout(Duration::from_millis(100)) {
+                    let interval = if last_change.elapsed() < Duration::from_secs(3) {
+                        Duration::from_millis(100)
+                    } else {
+                        Duration::from_secs(1)
+                    };
+                    let config_changed = match changes.recv_timeout(interval) {
                         Ok(_) => {
                             while changes.try_recv().is_ok() {}
                             true
@@ -2934,6 +2937,7 @@ impl ToolConfigWatcher {
                     {
                         continue;
                     }
+                    last_change = std::time::Instant::now();
                     if config_dirty {
                         let mut applied = true;
                         network_policy.update(network_access(&snapshot.values.network));
@@ -3116,23 +3120,9 @@ impl ToolConfigWatcher {
                     mcp_runtime.publish_catalog(mcp_status, chat_providers);
                     catalog_dirty = false;
                 }
-            })
-            .ok();
-        Self {
-            shutdown: Some(shutdown),
-            thread,
-        }
-    }
-}
-
-impl Drop for ToolConfigWatcher {
-    fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+            },
+        );
+        Self { _worker: worker }
     }
 }
 
@@ -3148,8 +3138,10 @@ impl SkillConfigSnapshotProvider for LocalSkillConfigProvider {
             .map_err(|error| error.0)
     }
 
-    fn config_changes(&self) -> Option<std::sync::mpsc::Receiver<ash_config::ConfigChange>> {
-        Some(self.config.subscribe_changes())
+    fn config_changes(
+        &self,
+    ) -> Option<tokio::sync::watch::Receiver<ash_config::ResolvedConfigSnapshot>> {
+        Some(self.config.subscribe_committed())
     }
 }
 

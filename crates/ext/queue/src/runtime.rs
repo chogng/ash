@@ -90,7 +90,14 @@ impl<'a> QueueWorker<'a> {
             if stop.try_recv() != Err(mpsc::TryRecvError::Empty) {
                 break;
             }
-            self.store.wait(observed, Duration::from_millis(100));
+            // Local mutations and shutdown signal the condition variable. Keep
+            // the short retry for scheduled work, leases and uncertain reads.
+            let timeout = if matches!(self.store.needs_host(), Ok(false)) {
+                Duration::from_secs(1)
+            } else {
+                Duration::from_millis(100)
+            };
+            self.store.wait(observed, timeout);
         }
     }
 

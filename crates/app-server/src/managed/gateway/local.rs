@@ -5,7 +5,9 @@ use crate::server::message_queue::OutboundSender;
 use crate::server::request_dispatch::IncomingRequest;
 use crate::server::request_dispatch::RequestDispatchHandle;
 use crate::server::request_dispatch::RequestLane;
+use ash_app_server_protocol::protocol::registry::ClientMethod;
 use ash_app_server_protocol::protocol::registry::ServerNotificationMethod;
+use ash_app_server_protocol::protocol::registry::client_method;
 use ash_async_utils::CancellationSource;
 use serde_json::Value;
 use std::io;
@@ -14,6 +16,10 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
+use std::time::Instant;
+
+const ROUTE_GRACE: Duration = Duration::from_secs(5 * 60);
 
 const REQUEST_CAPACITY: usize = 64;
 const CONTROL_CAPACITY: usize = 16;
@@ -25,6 +31,55 @@ struct State {
     target: Option<Arc<Target>>,
     ordinary: usize,
     control: usize,
+    last_use: Option<Instant>,
+    owns_handles: bool,
+}
+
+impl State {
+    fn next_check(&self, now: Instant) -> Duration {
+        self.last_use
+            .and_then(|last| ROUTE_GRACE.checked_sub(now.saturating_duration_since(last)))
+            .filter(|remaining| !remaining.is_zero())
+            .unwrap_or(ROUTE_GRACE)
+    }
+
+    fn idle(&self, now: Instant) -> bool {
+        !self.closed
+            && !self.owns_handles
+            && self.ordinary == 0
+            && self.control == 0
+            && self
+                .last_use
+                .is_some_and(|last| now.saturating_duration_since(last) >= ROUTE_GRACE)
+    }
+}
+
+// New methods conservatively retain the route. In particular, resource handles,
+// terminals, document leases and debug sessions are tied to a connection ID.
+fn replayable(method: Option<ClientMethod>) -> bool {
+    matches!(
+        method,
+        Some(
+            ClientMethod::SessionCreate
+                | ClientMethod::SessionRead
+                | ClientMethod::SessionRequest
+                | ClientMethod::SessionThreadRead
+                | ClientMethod::SessionSubscribe
+                | ClientMethod::SessionUnsubscribe
+                | ClientMethod::SessionThreadSubscribe
+                | ClientMethod::SessionThreadUnsubscribe
+                | ClientMethod::SessionUsage
+                | ClientMethod::MessageCheckpoints
+                | ClientMethod::ThreadHistoryState
+                | ClientMethod::SessionDirList
+                | ClientMethod::SessionEnvironmentProfileRead
+                | ClientMethod::ThreadGoalGet
+                | ClientMethod::ThreadGoalSet
+                | ClientMethod::ThreadGoalClear
+                | ClientMethod::GitWorktreeChanges
+                | ClientMethod::GitChangesSummary
+        )
+    )
 }
 
 struct Admission {
@@ -35,6 +90,7 @@ struct Admission {
 impl Drop for Admission {
     fn drop(&mut self) {
         let mut state = self.state.lock().unwrap();
+        state.last_use = Some(Instant::now());
         match self.lane {
             RequestLane::Control => state.control -= 1,
             _ => state.ordinary -= 1,
@@ -175,7 +231,35 @@ impl<'scope> LocalTarget<'scope> {
                     }
                 }
             });
-            while let Ok(request) = incoming.recv() {
+            loop {
+                let timeout = opening_state.lock().unwrap().next_check(Instant::now());
+                let request = match incoming.recv_timeout(timeout) {
+                    Ok(request) => request,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if !opening_state.lock().unwrap().idle(Instant::now())
+                            || target.server.active_terminal_count() != 0
+                            || !matches!(target.server.queue_needs_host(), Ok(false))
+                            || !target
+                                .server
+                                .updates
+                                .can_release_route(target.connection.connection_id)
+                        {
+                            continue;
+                        }
+                        // Admission and retirement linearize on this lock. A lookup that
+                        // raced the idle checks refreshes last_use before dispatch.
+                        let mut state = opening_state.lock().unwrap();
+                        if !state.idle(Instant::now()) {
+                            continue;
+                        }
+                        state.closed = true;
+                        state.target.take();
+                        drop(state);
+                        target.server.close_connection(target.connection.clone());
+                        break;
+                    }
+                };
                 if opening_state.lock().unwrap().closed {
                     break;
                 }
@@ -241,8 +325,13 @@ impl<'scope> LocalTarget<'scope> {
         }
     }
 
-    pub(super) fn is_alive(&self) -> bool {
-        let state = self.state.lock().unwrap();
+    pub(super) fn is_closed(&self) -> bool {
+        self.state.lock().unwrap().closed
+    }
+
+    pub(super) fn touch(&self) -> bool {
+        let mut state = self.state.lock().unwrap();
+        state.last_use = Some(Instant::now());
         !state.closed && !state.missing_directory
     }
 
@@ -277,6 +366,7 @@ impl<'scope> LocalTarget<'scope> {
             )
         })?;
         *count += 1;
+        state.owns_handles |= !replayable(request["method"].as_str().and_then(client_method));
         let session_operation = if request["method"] == "session/request" {
             request["params"]["request"]["type"].as_str()
         } else {
@@ -351,3 +441,7 @@ impl<'scope> LocalTarget<'scope> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "local_tests.rs"]
+mod tests;

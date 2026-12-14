@@ -28,6 +28,8 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+pub(crate) type ChangeSubscribers = ash_async_utils::ChangeSubscribers<ConfigChange>;
+
 /// TOML-backed user configuration with SQLite transaction metadata and exact command receipts.
 ///
 /// General settings and Hooks each have one editable source. SQLite serializes API
@@ -36,7 +38,7 @@ pub struct ConfigStore {
     database_path: PathBuf,
     config_path: PathBuf,
     connection: Mutex<Connection>,
-    subscribers: Arc<Mutex<Vec<Sender<ConfigChange>>>>,
+    subscribers: Arc<ChangeSubscribers>,
     committed: Arc<watch::Sender<ResolvedConfigSnapshot>>,
     monitor_shutdown: Option<Sender<()>>,
     monitor_thread: Option<JoinHandle<()>>,
@@ -117,7 +119,7 @@ impl ConfigStore {
             },
         )?;
         let authority = synchronize_authority(&connection, &config_path)?;
-        let subscribers = Arc::new(Mutex::new(Vec::new()));
+        let subscribers = ChangeSubscribers::new();
         let (committed, _) = watch::channel(authority.snapshot());
         let committed = Arc::new(committed);
         let (monitor_shutdown, monitor_receiver) = mpsc::channel();
@@ -172,12 +174,15 @@ impl ConfigStore {
 
     /// Subscribes to committed API changes and valid external TOML edits.
     pub fn subscribe_changes(&self) -> Receiver<ConfigChange> {
-        let (sender, receiver) = mpsc::channel();
-        self.subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(sender);
-        receiver
+        self.subscribe_changes_cancellable().0
+    }
+
+    /// Disconnects just this receiver when the returned closure is called. A blocking
+    /// consumer can wait for the next committed change without polling for shutdown.
+    pub fn subscribe_changes_cancellable(
+        &self,
+    ) -> (Receiver<ConfigChange>, impl FnOnce() + Send + Sync + use<>) {
+        self.subscribers.subscribe()
     }
 
     /// Applies one retry-safe typed command at its expected observed revision.

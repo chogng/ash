@@ -1,3 +1,4 @@
+import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { h, addDisposableListener } from '../../../../base/browser/dom.js';
 import { setupLabelHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
@@ -72,6 +73,9 @@ export class ChecksWidget extends Disposable {
 			if (event.key === checksCollapseStateKey) updateCollapsed();
 		}));
 		const model = this._register(instantiation.createInstance(ChecksViewModel));
+		this._register(observeWindowActivity(container.ownerDocument, state => {
+			model.setPolling(state === WindowActivity.Active);
+		}));
 		this._register(autorun(reader => {
 			const state = model.checksObs.read(reader);
 			this.element.hidden = !state.loading && !state.error && !state.checks.length;

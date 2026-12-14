@@ -31,8 +31,8 @@
 `LanguageServerControl::Suspend` 只释放没有匹配打开文档、没有在途请求的 Ready server；
 进程退出完成后才发布 `LanguageServerState::Idle`。它保留 definition，区别于显式用户 Stop，
 后者不会因语言请求自动恢复。Desktop 的本地用户设置 `languageServers.autoSuspend` 和
-`languageServers.idleTimeoutMinutes` 决定何时请求回收：默认关闭自动回收，让已启动的服务
-保留进程内分析结果。显式启用后，最后一个匹配编辑器关闭再等待 10 分钟；打开文件、
+`languageServers.idleTimeoutMinutes` 决定何时请求回收：默认启用自动回收，
+最后一个匹配编辑器关闭后等待 10 分钟；打开文件、
 语言请求和服务器 progress 会延后回收。已有显式设置不被默认值变更覆盖。关闭的缓存 TextModel 不算
 打开的编辑器。再次打开文件或执行语言功能时恢复 server；基础 Tree-sitter 语法服务不参与启停。
 恢复会重新建立进程内分析缓存，因此基础高亮、滚动和折叠不应触发 LSP 唤醒。

@@ -14,26 +14,28 @@ macOS 默认使用 `notify` 的 FSEvents backend，在当前产品可执行文�
 `--ash-native-file-watcher` 子进程内运行。directory watcher 会递归覆盖整棵目录；不能改用
 kqueue，因为它会为大量 watched entry 持有 file descriptor，并在大型工作区耗尽进程资源。
 当宿主确认 requested/canonical namespace 不同（例如 `/var` 与 `/private/var`）时，可显式选择
-`FileWatcherBackend::Polling`。原生 helper 初始化超过 2 秒、一次注册超过 1 秒、进程退出或
+`FileWatcherBackend::Polling`。原生 helper 初始化超过 2 秒、前台注册超过 1 秒、进程退出或
 注册后的就绪事件无法送达时，该 watcher 记录 warning、终止并回收 helper，将全部现有 scopes
-恢复到 200 ms polling，并发送 `RescanRequired` 弥补切换窗口。此恢复按 watcher 实例发生；
-不会把所有目录永久改为 polling，也不会静默退化成 noop。Polling 仅对显式内容 scopes 比较
-文件内容，缺失目标的 ancestor scopes 只检查 metadata，避免读取不相关兄弟文件。
-macOS 的 polling 也运行在私有 `--ash-polling-file-watcher` helper 内：控制线程接受有界的完整 scope
-快照并及时确认，内容扫描在独立线程执行，只保留尚未应用的最新快照。首次基线扫描完成后发送
-`RescanRequired`，消费者须重读以覆盖注册到基线完成之间的变化；注册成功不表示基线已扫描完。
-大目录的内容扫描不能阻塞产品初始化、scope 更新或退出；父进程关闭时终止并回收整个 helper。
-合并尚未扫描的快照时保留当前 roots 的重绑标记；另以 inode 和纳秒 mtime 观察注册 root，补足
-notify polling 的秒级目录时间比较，覆盖快速删除／重建且时间戳不变的情况。此观察只 stat roots，
-不读取 ancestor 的兄弟文件内容。
-仅用于原生 inode 恢复的 parent lease 不进入 polling；缺失目标的最近现有 ancestor 仍须监听。
-这样切换不会枚举整个工作区父目录或系统临时目录。进程级原生故障会将新实例的探测推迟
-30 秒；路径自身的注册失败不触发这个退避，现有健康监听继续运行。
+切换到轮询。使用推荐后端且仍有监听时，约每 30 秒尝试恢复原生监听。探针通过且注册范围
+仍一致时才切回，并发送 `RescanRequired`。显式选择轮询的实例始终使用轮询。
+
+macOS 在私有 `--ash-polling-file-watcher` 子进程内扫描。同一进程内，根目录、监听模式、
+内容标记和间隔完全相同的订阅共用一次扫描。控制线程独立确认注册。第一次扫描完成后发送
+`RescanRequired`，之后加入的订阅也会收到一次提示。消费者据此重读注册期间可能变化的数据。
+
+轮询比较设备、inode、文件大小和纳秒级 mtime、ctime，不读取文件内容。递归扫描不跟随
+子目录中的符号链接，跳过 `.build`、`node_modules`、`.git/objects`、`.git/subtree-cache`
+和与 `Cargo.toml` 同级的 `target` 内部。需要这些目录内的事件时应直接注册对应目录或文件。
+仅供原生后端恢复 inode 的父目录不参与轮询，缺失目标的最近现有祖先仍参与监听。
+自动回退默认间隔为 200 ms。条目达到 1024 个后，间隔随扫描耗时和连续无变化次数增加，
+默认最长等待 5 秒，另计扫描耗时。变化批次过大时发送 `RescanRequired`。
 
 每批根目录增删只提交一次原生 stream 变更。内容／metadata 修改直接投递 hint，不销毁监听；
 只有 create、remove、rename 等可能替换 inode 的事件触发重绑。每次原生提交还在父进程拥有的
-临时目录创建一个独立探针文件，须在 750 ms 内收到其 mutation；探针不会投影为产品事件，
-helper 被终止后也由父进程清理。注册返回成功不等于已经验证事件投递正常。
+临时目录创建独立探针文件。前台注册等待探针事件最多 750 ms，后台恢复最多等待 8 秒。
+后台探测期间轮询继续投递事件。探针不会投影为产品事件，helper 终止后由父进程清理。
+macOS 上可执行 `just test ash-file-watcher --profile ci-test --lib live_fsevents_recovers -- --ignored`
+验证实际回切及下一次写入通知。
 hermetic Bazel toolchain 必须提供 FSEvents 所需的 `CoreServices` framework 链接边界；
 Linux/Windows 继续使用 `notify` 的推荐平台 backend。
 
@@ -148,10 +150,10 @@ Backend 只转发 create、modify 和 remove；access/open 事件被过滤。所
 - state lock 与 backend lock 始终按 state → backend 顺序获取，注册、注销和 watch mode
   reconfiguration 对其他操作呈一致顺序；
 - receiver 不使用有界 mpsc 丢弃 path；pending path 存入 `BTreeSet`，因此批次稳定排序并去重；
-- `FileWatcher` drop 先关闭私有 socket、终止并 wait helper、join reader，再清理临时探针；
+- 最后一个监听持有者释放时，先关闭私有 socket、终止并 wait helper、join reader，再清理临时探针；
   helper 的独立控制线程在父 socket EOF 时退出整个进程，避免父进程意外退出后留下卡住的
   FSEvents 线程。后台 loop 在 channel 关闭后退出；
-- watcher 不持有 catalog snapshot、不执行业务 rescan、不发布产品 update；Polling 的内容
+- watcher 不持有 catalog snapshot、不执行业务 rescan、不发布产品 update；Polling 的元数据
   比较和原生就绪探针仅服务于 invalidation 检测。
 
 注册批次必须完成 backend commit 或显式 polling 恢复后才能返回 guard；两者都失败时回滚该批次

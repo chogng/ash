@@ -1342,6 +1342,7 @@ name = "ash-config"
 version = "0.1.0"
 dependencies = [
  "ash-agent-environment",
+ "ash-async-utils",
  "ash-execpolicy",
  "ash-features",
  "ash-file-access",
@@ -1390,6 +1391,7 @@ dependencies = [
 name = "ash-connectors-extension"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-core-plugins",
  "ash-file-system",
  "ash-http-client",
@@ -1478,6 +1480,7 @@ dependencies = [
 name = "ash-core-plugins"
 version = "0.1.0"
 dependencies = [
+ "ash-async-utils",
  "ash-http-client",
  "ash-http-test-support",
  "ash-package-store",

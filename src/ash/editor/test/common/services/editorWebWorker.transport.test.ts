@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import { registerTestCodeEditorFeatures } from '../../../../../../test/fixtures/codeEditorFeatures.js';
 import { after as afterCodeFeatures } from 'mocha';
 import { LanguageCompletionTriggerKind } from '../../../common/languages.js';
@@ -135,3 +136,27 @@ test('editor worker transport rejects invalid edit coordinates and EOL before ex
 
 const codeFeatures = registerTestCodeEditorFeatures();
 afterCodeFeatures(() => codeFeatures.dispose());
+
+test('an idle editor worker releases its mirror and resumes from the current full model', async () => {
+	mock.timers.enable({ apis: ['setTimeout'] });
+	try {
+		using resources = new DisposableStore();
+		using model = new TextModel('true');
+		const ports: MemoryWirePort[] = [];
+		using client = new VersionedEditorWorkerClient(model, () => {
+			const [port, peer] = createPortPair();
+			ports.push(port);
+			resources.add(new WorkerTextModelSyncServer(peer, editorWorkerWireCodec, new EditorWorker()));
+			return new WorkerTextModelSyncClient(port, editorWorkerWireCodec);
+		});
+		const run = () => client.navigateValueSet(model.getFullModelRange(), true, /[A-Za-z]+/g);
+		const pending = run();
+		mock.timers.tick(600_000);
+		assert.equal((await pending)?.value, 'false');
+		mock.timers.tick(300_000);
+		model.applyEdits([{ range: model.getFullModelRange(), text: 'false' }]);
+		assert.equal((await run())?.value, 'true');
+		assert.equal(ports.length, 2);
+		assert.equal(ports[1]!.sentMessages[0]!.snapshot?.kind, 'full');
+	} finally { mock.timers.reset(); }
+});

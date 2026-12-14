@@ -28,8 +28,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     let [mode, root] = arguments.as_slice() else {
-        return Err("usage: watch_probe native|ash|poll|native-delete|native-alias-delete|ash-root|poll-root <directory>".into());
+        return Err("usage: watch_probe native|ash|poll|poll-idle|native-delete|native-alias-delete|ash-root|poll-root <directory>".into());
     };
+    #[cfg(target_os = "macos")]
+    if mode == "poll-idle" {
+        return idle_probe(PathBuf::from(root).canonicalize()?);
+    }
     if !matches!(
         mode.as_str(),
         "native"
@@ -151,5 +155,72 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     phase("observed_write");
     fs::remove_file(file)?;
     phase("completed");
+    Ok(())
+}
+
+/// Keep three independent owners alive until the sampler signals a wake.
+/// The only write is in a temporary sibling scope, never in the measured tree.
+#[cfg(target_os = "macos")]
+fn idle_probe(root: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = tempfile::tempdir()?;
+    let scratch_root = scratch.path().canonicalize()?;
+    let file = scratch_root.join("wake");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    let _entered = runtime.enter();
+    let mut owners = Vec::new();
+    for _ in 0..3 {
+        let watcher = Arc::new(FileWatcher::new_with_backend(
+            FileWatcherBackend::Polling {
+                interval: Duration::from_millis(200),
+            },
+        )?);
+        let (subscriber, events) = watcher.add_subscriber();
+        let registration = subscriber.register_paths(vec![
+            WatchPath {
+                path: root.clone(),
+                recursive: true,
+            },
+            WatchPath {
+                path: scratch_root.clone(),
+                recursive: true,
+            },
+        ])?;
+        owners.push((watcher, subscriber, registration, events));
+    }
+    runtime.block_on(async {
+        for (_, _, _, events) in &mut owners {
+            while !matches!(
+                events.recv().await.ok_or("watcher closed")?,
+                FileWatcherEvent::RescanRequired { .. }
+            ) {}
+        }
+        Ok::<_, &'static str>(())
+    })?;
+    phase("ready");
+    // Keep the event loop running while the external sampler waits.
+    let bytes = runtime.block_on(async {
+        tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new())).await
+    })??;
+    if bytes == 0 {
+        return Ok(());
+    }
+    fs::write(&file, b"awake")?;
+    runtime.block_on(async {
+        for (index, (_, _, _, events)) in owners.iter_mut().enumerate() {
+            loop {
+                match events.recv().await.ok_or("watcher closed")? {
+                    FileWatcherEvent::PathsChanged { paths } if paths.contains(&file) => break,
+                    FileWatcherEvent::RescanRequired { .. } => {
+                        eprintln!("owner {index} requested a rescan")
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok::<_, &'static str>(())
+    })?;
+    phase("observed_write");
     Ok(())
 }

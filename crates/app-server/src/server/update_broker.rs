@@ -61,8 +61,10 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
+use std::sync::Condvar;
 use std::sync::Mutex;
 use std::sync::RwLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -81,6 +83,7 @@ pub(crate) struct UpdateBroker {
     hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
     hook_events: Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
     state: Arc<Mutex<BrokerState>>,
+    deadline_changed: Arc<Condvar>,
     pub(super) transcripts: Arc<LiveThreadTranscripts>,
     next_connection_id: Arc<AtomicU64>,
     next_scope_id: Arc<AtomicU64>,
@@ -248,6 +251,7 @@ impl Default for UpdateBroker {
             hooks: Arc::new(RwLock::new(None)),
             hook_events: Arc::new(Mutex::new(None)),
             state: Arc::new(Mutex::new(BrokerState::default())),
+            deadline_changed: Arc::default(),
             transcripts: Arc::default(),
             next_connection_id: Arc::new(AtomicU64::new(1)),
             next_scope_id: Arc::new(AtomicU64::new(2)),
@@ -618,6 +622,28 @@ impl UpdateBroker {
         Some(target)
     }
 
+    /// Only a fully detached local route can be recreated from durable session data.
+    pub(crate) fn can_release_route(&self, id: u64) -> bool {
+        let Ok(state) = self.state.lock() else {
+            return false;
+        };
+        state.subscribers.get(&id).is_some_and(|subscriber| {
+            subscriber.sessions.is_empty()
+                && subscriber.threads.is_empty()
+                && subscriber.collaboration_rooms.is_empty()
+                && !subscriber.catalog
+        }) && !state
+            .interaction_assignments
+            .values()
+            .any(|owner| *owner == id)
+            && !state.handoff_turn_owners.values().any(|owner| *owner == id)
+            && !state
+                .conversation_handoffs
+                .values()
+                .any(|handoff| handoff.source == id || handoff.ready == Some(id))
+            && !state.login_owners.values().any(|owner| *owner == id)
+    }
+
     pub(super) fn unregister(&self, connection_id: u64) -> Vec<AgentRequestEnvelope> {
         if let Ok(mut state) = self.state.lock() {
             let lost = take_owned_dynamic_interactions(&mut state, connection_id, |_| true);
@@ -663,6 +689,9 @@ impl UpdateBroker {
             ) {
                 return;
             }
+            if request.interaction.deadline.is_some() {
+                self.deadline_changed.notify_all();
+            }
             state
                 .pending_interactions
                 .insert(request.interaction.request_id.clone(), request);
@@ -693,6 +722,49 @@ impl UpdateBroker {
             .and_then(|state| state.pending_interactions.get(request_id).cloned())
             .and_then(|request| request.interaction.deadline)
             .is_some_and(|deadline| deadline.expires_at_unix_ms <= now_unix_ms)
+    }
+
+    // The same broker may serve several directory runtimes. Each worker
+    // must wake for a new deadline and be able to stop independently.
+    pub(super) fn wait_for_interaction_deadline(&self, stopped: &AtomicBool) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        while !stopped.load(Ordering::Acquire) {
+            let next = state
+                .pending_interactions
+                .values()
+                .filter_map(|request| request.interaction.deadline)
+                .map(|deadline| deadline.expires_at_unix_ms)
+                .min();
+            let wait = match next {
+                None => self.deadline_changed.wait(state).ok(),
+                Some(deadline) => {
+                    let remaining = deadline.saturating_sub(unix_time_millis());
+                    if remaining == 0 {
+                        return true;
+                    }
+                    // Recheck a wall-clock deadline after clock changes or system sleep.
+                    self.deadline_changed
+                        .wait_timeout(state, std::time::Duration::from_millis(remaining.min(1000)))
+                        .ok()
+                        .map(|(guard, _)| guard)
+                }
+            };
+            let Some(guard) = wait else { return false };
+            state = guard;
+        }
+        false
+    }
+
+    pub(super) fn stop_deadline_wait(&self, stopped: &AtomicBool) {
+        // Serialize shutdown with the transition from checking to sleeping.
+        let _state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stopped.store(true, Ordering::Release);
+        self.deadline_changed.notify_all();
     }
 
     pub(super) fn expired_agent_requests(&self, now_unix_ms: u64) -> Vec<AgentRequestEnvelope> {
@@ -1158,6 +1230,9 @@ impl UpdateBroker {
                         InteractionDeliveryStatus::Pending(interaction.request_id.clone()),
                     ) {
                         continue;
+                    }
+                    if interaction.deadline.is_some() {
+                        self.deadline_changed.notify_all();
                     }
                     state.pending_interactions.insert(
                         interaction.request_id.clone(),

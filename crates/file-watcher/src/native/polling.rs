@@ -1,26 +1,245 @@
-//! PollWatcher's initial content scan is synchronous too. Admit complete root snapshots on
+//! File system calls can block indefinitely. Admit complete root snapshots on
 //! the control thread, scan them in this killable process, then invalidate the baseline gap.
 
 use super::*;
+use crate::ingress::EventSender;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Condvar;
+use std::sync::Weak;
 
-type Roots = BTreeMap<PathBuf, (RecursiveMode, bool)>;
+pub(super) type Roots = BTreeMap<PathBuf, (RecursiveMode, bool)>;
+
+// Identical subscriptions can belong to independent Tokio runtimes. The native
+// reader fans out to their bounded queues and never owns a runtime or a lease.
+static SCANS: Mutex<Vec<Weak<ScanSlot>>> = Mutex::new(Vec::new());
+
+struct ScanSlot {
+    roots: Roots,
+    interval: Duration,
+    current: Mutex<Weak<SharedScan>>,
+}
+
+impl ScanSlot {
+    fn get(roots: &Roots, interval: Duration) -> Arc<Self> {
+        let mut scans = SCANS.lock().unwrap();
+        scans.retain(|slot| slot.strong_count() > 0);
+        if let Some(slot) = scans
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|slot| slot.interval == interval && slot.roots == *roots)
+        {
+            return slot;
+        }
+        let slot = Arc::new(Self {
+            roots: roots.clone(),
+            interval,
+            current: Mutex::new(Weak::new()),
+        });
+        scans.push(Arc::downgrade(&slot));
+        slot
+    }
+}
+
+#[derive(Default)]
+struct Listeners {
+    ready: bool,
+    sinks: Vec<Weak<EventSender>>,
+}
+
+impl Listeners {
+    fn attach(&mut self, listener: &Arc<EventSender>) {
+        self.sinks.push(Arc::downgrade(listener));
+        // A late join needs one baseline hint. Before the initial scan completes,
+        // wait for its real acknowledgement rather than enqueueing a duplicate.
+        if self.ready {
+            let _ = listener.send(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan)));
+        }
+    }
+
+    fn dispatch(&mut self, event: notify::Result<Event>) {
+        self.ready |= event.as_ref().is_ok_and(Event::need_rescan);
+        for sink in self.sinks.iter().filter_map(Weak::upgrade) {
+            let _ = sink.send(
+                event
+                    .as_ref()
+                    .cloned()
+                    .map_err(|err| notify::Error::generic(&err.to_string())),
+            );
+        }
+    }
+}
+
+struct SharedScan {
+    slot: Arc<ScanSlot>,
+    listeners: Arc<Mutex<Listeners>>,
+    helper: NativeWatcher,
+}
+
+pub(crate) struct PollingLease {
+    scan: Arc<SharedScan>,
+    listener: Arc<EventSender>,
+}
+
+impl Drop for PollingLease {
+    fn drop(&mut self) {
+        self.scan
+            .listeners
+            .lock()
+            .unwrap()
+            .sinks
+            .retain(|entry| entry.as_ptr() != Arc::as_ptr(&self.listener));
+    }
+}
+
+impl PollingLease {
+    pub(crate) fn matches(&self, roots: &Roots) -> bool {
+        self.scan.slot.roots == *roots && self.scan.helper.is_alive()
+    }
+
+    pub(crate) fn acquire(
+        roots: &Roots,
+        interval: Duration,
+        events: EventSender,
+    ) -> Result<Self, String> {
+        let listener = Arc::new(events);
+        // Only identical registrations wait for a helper startup or timeout.
+        let slot = ScanSlot::get(roots, interval);
+        let mut current = slot.current.lock().unwrap();
+        if let Some(scan) = current.upgrade().filter(|scan| scan.helper.is_alive()) {
+            scan.listeners.lock().unwrap().attach(&listener);
+            return Ok(Self { scan, listener });
+        }
+        let listeners = Arc::new(Mutex::new(Listeners::default()));
+        listeners.lock().unwrap().attach(&listener);
+        let sinks = Arc::clone(&listeners);
+        let mut helper = NativeWatcher::spawn_with_sink(
+            helper_command(HelperMode::Polling)?,
+            move |event| sinks.lock().unwrap().dispatch(event),
+            REGISTER_TIMEOUT,
+        )?;
+        helper.apply_polling(roots, &BTreeSet::new(), interval)?;
+        let scan = Arc::new(SharedScan {
+            slot: Arc::clone(&slot),
+            listeners,
+            helper,
+        });
+        *current = Arc::downgrade(&scan);
+        Ok(Self { scan, listener })
+    }
+}
 
 /// Runs the private macOS polling helper; it loads no product state or credentials.
 pub fn run_polling_watcher() -> Result<(), String> {
-    run_with_scan(|watcher, path, mode| {
-        watcher.watch(path, mode).map_err(|error| error.to_string())
-    })
+    run_with_scan(scan_roots)
 }
 
-pub(super) fn run_with_scan(
-    mut scan: impl FnMut(
-        &mut notify::PollWatcher,
-        &std::path::Path,
-        RecursiveMode,
-    ) -> Result<(), String>,
-) -> Result<(), String> {
+type Snapshot = HashMap<PathBuf, Entry>;
+
+#[derive(PartialEq)]
+pub(super) struct Entry {
+    identity: (u64, u64),
+    modified: (i64, i64),
+    changed: (i64, i64),
+    size: u64,
+    directory: bool,
+}
+
+// An explicit watch inside a generated tree still works. Do not follow nested
+// symlinks (notably Bazel execroots) or read file bodies to detect edits.
+fn generated(path: &std::path::Path) -> bool {
+    path.ends_with(".build")
+        || path.ends_with("node_modules")
+        || path.ends_with(".git/objects")
+        || path.ends_with(".git/subtree-cache")
+        || (path.ends_with("target") && path.with_file_name("Cargo.toml").is_file())
+}
+
+fn scan_roots(roots: &Roots) -> Snapshot {
+    let mut entries = Snapshot::new();
+    let mut traversed = std::collections::HashSet::new();
+    for (root, (mode, _)) in roots {
+        let recursive = *mode == RecursiveMode::Recursive;
+        let mut pending = vec![root.clone()];
+        while let Some(path) = pending.pop() {
+            let explicit = &path == root;
+            let meta = if explicit {
+                std::fs::metadata(&path)
+            } else {
+                std::fs::symlink_metadata(&path)
+            };
+            let Ok(meta) = meta else { continue };
+            let directory = meta.is_dir();
+            entries.insert(
+                path.clone(),
+                Entry {
+                    identity: (meta.dev(), meta.ino()),
+                    modified: (meta.mtime(), meta.mtime_nsec()),
+                    changed: (meta.ctime(), meta.ctime_nsec()),
+                    size: meta.len(),
+                    directory,
+                },
+            );
+            if directory
+                && (explicit || (recursive && !generated(&path)))
+                && (!recursive || traversed.insert(path.clone()))
+                && let Ok(children) = std::fs::read_dir(path)
+            {
+                pending.extend(children.flatten().map(|child| child.path()));
+            }
+        }
+    }
+    entries
+}
+
+fn publish_changes(
+    previous: &Snapshot,
+    current: &Snapshot,
+    writer: &Mutex<UnixStream>,
+) -> Result<bool, String> {
+    let mut topology = Vec::new();
+    let mut contents = Vec::new();
+    let mut metadata = Vec::new();
+    let mut bytes = 0;
+    for (path, entry) in current {
+        let target = match previous.get(path) {
+            Some(old) if old == entry => continue,
+            Some(old) if old.identity == entry.identity && !entry.directory => &mut contents,
+            Some(old) if old.identity == entry.identity => &mut metadata,
+            _ => &mut topology,
+        };
+        bytes += path.as_os_str().len();
+        if bytes > 256 * 1024 {
+            break;
+        }
+        target.push(path.as_os_str().as_bytes().to_vec());
+    }
+    for path in previous.keys().filter(|path| !current.contains_key(*path)) {
+        bytes += path.as_os_str().len();
+        if bytes > 256 * 1024 {
+            break;
+        }
+        topology.push(path.as_os_str().as_bytes().to_vec());
+    }
+    if bytes > 256 * 1024 || topology.len() + contents.len() + metadata.len() > MAX_PATHS {
+        write_frame(&mut *writer.lock().unwrap(), &Reply::Rescan {})?;
+    } else {
+        for (kind, paths) in [
+            (Change::Topology, topology),
+            (Change::Content, contents),
+            (Change::Metadata, metadata),
+        ] {
+            if !paths.is_empty() {
+                write_frame(
+                    &mut *writer.lock().unwrap(),
+                    &Reply::Changed { kind, paths },
+                )?;
+            }
+        }
+    }
+    Ok(bytes != 0)
+}
+
+pub(super) fn run_with_scan(mut scan: impl FnMut(&Roots) -> Snapshot) -> Result<(), String> {
     let socket = UnixStream::from(
         std::io::stdin()
             .as_fd()
@@ -82,122 +301,56 @@ pub(super) fn run_with_scan(
             }
         })
         .map_err(|error| error.to_string())?;
-    let mut watchers = None;
     let mut active = Roots::new();
-    let mut root_metadata = BTreeMap::new();
-    let mut poll_interval = Duration::from_millis(200);
+    let mut previous = Snapshot::new();
+    let mut interval = Duration::ZERO;
+    let mut delay = Duration::ZERO;
     loop {
-        let (roots, replaced, interval) = {
+        let baseline = {
             let mut next = desired.0.lock().unwrap();
-            if next.is_none() {
-                next = desired.1.wait_timeout(next, poll_interval).unwrap().0;
+            if active.is_empty() {
+                next = desired.1.wait_while(next, |next| next.is_none()).unwrap();
+            } else if next.is_none() {
+                next = desired
+                    .1
+                    .wait_timeout_while(next, delay, |next| next.is_none())
+                    .unwrap()
+                    .0;
             }
-            let Some(next) = next.take() else {
-                drop(next);
-                observe_root_identity(&active, &mut root_metadata, &writer)?;
-                continue;
-            };
-            next
+            if let Some((roots, replaced, millis)) = next.take() {
+                if roots == active && replaced.is_empty() {
+                    continue;
+                }
+                active = roots;
+                interval = Duration::from_millis(millis);
+                true
+            } else {
+                false
+            }
         };
-        // Registering another lease can resend the same complete root set. There is
-        // no new baseline gap in that case: emitting a rescan would cause every
-        // consumer to repeat its full reconciliation for an unchanged registration.
-        // Explicit replacement markers still force a baseline even for equal paths.
-        if watchers.is_some() && roots == active && replaced.is_empty() {
+        if active.is_empty() {
+            previous = Snapshot::new();
             continue;
         }
-        poll_interval = Duration::from_millis(interval);
-        let (contents, metadata) = match watchers.as_mut() {
-            Some(watchers) => watchers,
-            None => watchers.insert((
-                poller(Arc::clone(&writer), interval, true)?,
-                poller(Arc::clone(&writer), interval, false)?,
-            )),
+        let start = Instant::now();
+        let current = scan(&active);
+        let changed = if baseline {
+            write_frame(&mut *writer.lock().unwrap(), &Reply::Rescan {})?;
+            true
+        } else {
+            publish_changes(&previous, &current, &writer)?
         };
-        for (path, settings) in &active {
-            if roots.get(path) != Some(settings) || replaced.contains(path) {
-                let watcher = if settings.1 {
-                    &mut *contents
-                } else {
-                    &mut *metadata
-                };
-                if let Err(error) = watcher.unwatch(path)
-                    && !matches!(error.kind, notify::ErrorKind::WatchNotFound)
-                {
-                    return Err(error.to_string());
-                }
-            }
-        }
-        for (path, settings) in &roots {
-            if active.get(path) != Some(settings) || replaced.contains(path) {
-                let watcher = if settings.1 {
-                    &mut *contents
-                } else {
-                    &mut *metadata
-                };
-                scan(watcher, path, settings.0)?;
-            }
-        }
-        active = roots;
-        root_metadata = active
-            .keys()
-            .map(|path| (path.clone(), fingerprint(path)))
-            .collect();
-        // A mutation can precede its polling baseline. Consumers must reread their owned state
-        // after that baseline; successful registration alone does not assert an initial snapshot.
-        write_frame(&mut *writer.lock().unwrap(), &Reply::Rescan {})?;
+        // Bound scanning duty on large worktrees. Small subscriptions retain
+        // their configured latency.
+        delay = if current.len() < 1024 {
+            interval
+        } else {
+            let ceiling = interval.max(Duration::from_secs(5));
+            let next = if changed { interval } else { delay * 2 };
+            next.max(start.elapsed() * 10).min(ceiling)
+        };
+        previous = current;
     }
-}
-
-// notify's PollWatcher compares second-resolution mtimes and file hashes. A rapid directory
-// replacement can preserve both and lose its descendants; stat only the registered roots at
-// nanosecond/inode resolution, without reading unrelated ancestor contents.
-type Fingerprint = Option<(u64, u64, u64, i64, i64)>;
-
-fn fingerprint(path: &std::path::Path) -> Fingerprint {
-    std::fs::metadata(path).ok().map(|metadata| {
-        (
-            metadata.dev(),
-            metadata.ino(),
-            metadata.len(),
-            metadata.mtime(),
-            metadata.mtime_nsec(),
-        )
-    })
-}
-
-fn observe_root_identity(
-    roots: &Roots,
-    previous: &mut BTreeMap<PathBuf, Fingerprint>,
-    writer: &Mutex<UnixStream>,
-) -> Result<(), String> {
-    let mut topology = Vec::new();
-    let mut metadata = Vec::new();
-    for path in roots.keys() {
-        let current = fingerprint(path);
-        if let Some(old) = previous.insert(path.clone(), current)
-            && old != current
-        {
-            let same_identity = match (old, current) {
-                (Some(old), Some(current)) => old.0 == current.0 && old.1 == current.1,
-                _ => false,
-            };
-            if same_identity {
-                metadata.push(path.as_os_str().as_bytes().to_vec());
-            } else {
-                topology.push(path.as_os_str().as_bytes().to_vec());
-            }
-        }
-    }
-    for (kind, paths) in [(Change::Topology, topology), (Change::Metadata, metadata)] {
-        if !paths.is_empty() {
-            write_frame(
-                &mut *writer.lock().unwrap(),
-                &Reply::Changed { kind, paths },
-            )?;
-        }
-    }
-    Ok(())
 }
 
 fn decode_roots(
@@ -208,7 +361,8 @@ fn decode_roots(
     let millis = request
         .polling_interval_millis
         .ok_or("missing polling interval")?;
-    if request.id <= last_id
+    if request.registration != Registration::Update
+        || request.id <= last_id
         || !(1..=60_000).contains(&millis)
         || interval.is_some_and(|interval| interval != millis)
         || request.paths.len() > MAX_PATHS
@@ -242,40 +396,6 @@ fn decode_roots(
         .map(decode_path)
         .collect::<Result<BTreeSet<_>, _>>()?;
     Ok((roots, replaced, millis))
-}
-
-fn poller(
-    writer: Arc<Mutex<UnixStream>>,
-    interval: u64,
-    contents: bool,
-) -> Result<notify::PollWatcher, String> {
-    notify::PollWatcher::new(
-        move |event: notify::Result<Event>| {
-            let reply = match event {
-                Ok(event) if !event.need_rescan() && is_mutation(event.kind) => Reply::Changed {
-                    kind: match event.kind {
-                        EventKind::Modify(ModifyKind::Data(_)) => Change::Content,
-                        EventKind::Modify(ModifyKind::Metadata(_)) => Change::Metadata,
-                        _ => Change::Topology,
-                    },
-                    paths: event
-                        .paths
-                        .iter()
-                        .map(|path| path.as_os_str().as_bytes().to_vec())
-                        .collect(),
-                },
-                Ok(event) if !event.need_rescan() => return,
-                Ok(_) | Err(_) => Reply::Rescan {},
-            };
-            if write_frame(&mut *writer.lock().unwrap(), &reply).is_err() {
-                std::process::exit(1);
-            }
-        },
-        notify::Config::default()
-            .with_compare_contents(contents)
-            .with_poll_interval(Duration::from_millis(interval)),
-    )
-    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

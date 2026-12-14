@@ -83,7 +83,10 @@ impl LocalStream {
         let mut descriptor = rustix::event::PollFd::new(&self.state.stream, events);
         let timeout = rustix::event::Timespec::try_from(std::time::Duration::from_millis(25))
             .expect("fixed poll duration");
-        match rustix::event::poll(std::slice::from_mut(&mut descriptor), Some(&timeout)) {
+        // shutdown(Both) wakes a blocked reader. Keep a bounded retry only
+        // for writes stalled behind a full peer buffer.
+        let deadline = (events == rustix::event::PollFlags::OUT).then_some(&timeout);
+        match rustix::event::poll(std::slice::from_mut(&mut descriptor), deadline) {
             Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
             Err(error) => Err(io::Error::from(error)),
         }
@@ -111,12 +114,7 @@ impl Read for LocalStream {
                     #[cfg(unix)]
                     self.wait(rustix::event::PollFlags::IN)?;
                     #[cfg(windows)]
-                    ash_uds::wait_for_ipc_activity(
-                        None,
-                        &[&self.state.stream],
-                        &[],
-                        std::time::Duration::from_millis(25),
-                    )?;
+                    self.state.stream.wait_readable()?;
                 }
                 Err(error) => {
                     self.close();

@@ -180,3 +180,13 @@ fn source_waits_for_demand_samples_only_requested_metrics_and_joins_promptly() {
 
     assert!(started.elapsed() < Duration::from_millis(250));
 }
+
+#[test]
+fn memory_pressure_ignores_missing_samples_and_caps_large_machines() {
+    let gib = 1024 * 1024 * 1024;
+    assert!(!super::low_available_memory(0, 0));
+    assert!(!super::low_available_memory(0, 8 * gib));
+    assert!(super::low_available_memory(gib / 4, 8 * gib));
+    assert!(!super::low_available_memory(gib / 2, 8 * gib));
+    assert!(!super::low_available_memory(gib, 64 * gib));
+}

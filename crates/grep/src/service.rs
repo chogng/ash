@@ -31,6 +31,7 @@ use std::sync::RwLock;
 use std::sync::TryLockError;
 use std::sync::Weak;
 use std::time::Duration;
+use std::time::Instant;
 
 /// Shared engine selection, repository storage, and independent directory registrations.
 pub struct Service {
@@ -66,6 +67,7 @@ struct DirectoryState {
     admission: Admission,
     index: IndexPhase,
     active: usize,
+    last_used: Instant,
 }
 #[derive(PartialEq)]
 enum Admission {
@@ -96,6 +98,20 @@ struct OpeningLifetime {
     _directory: DirectoryUse,
 }
 
+impl Index {
+    fn detach(
+        index: Arc<Self>,
+        cancellation: &CancellationToken,
+    ) -> (Result<(), Error>, Option<Arc<Self>>) {
+        let mut index = Arc::try_unwrap(index)
+            .unwrap_or_else(|_| panic!("drained directory retained a search reference"));
+        let result = index.search.close(cancellation).map_err(index_error);
+        // Keep the storage lease and registration if detachment needs a retry.
+        let retained = result.is_err().then(|| Arc::new(index));
+        (result, retained)
+    }
+}
+
 impl DirectoryIndex {
     fn new(root: &Dir) -> Self {
         Self {
@@ -104,6 +120,7 @@ impl DirectoryIndex {
                 admission: Admission::Open,
                 index: IndexPhase::Vacant,
                 active: 0,
+                last_used: Instant::now(),
             }),
             changed: Condvar::new(),
         }
@@ -120,6 +137,54 @@ impl DirectoryIndex {
         Ok(DirectoryUse {
             directory: Arc::clone(self),
         })
+    }
+
+    fn suspend_if_idle(
+        self: &Arc<Self>,
+        cutoff: Instant,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let (usage, index) = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.admission != Admission::Open || state.active != 0 || state.last_used > cutoff {
+                return Ok(());
+            }
+            let IndexPhase::Ready(index) = &state.index else {
+                return Ok(());
+            };
+            let index = Arc::clone(index);
+            state.active += 1;
+            (
+                DirectoryUse {
+                    directory: Arc::clone(self),
+                },
+                index,
+            )
+        };
+        // Never hold the directory lock across RPC. A search may start and
+        // finish while we check for background indexing, so recheck both gates.
+        let status = index.search.status(cancellation).map_err(index_error)?;
+        drop(index);
+        if status.indexing || !status.ready {
+            return Ok(());
+        }
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.admission != Admission::Open || state.active != 1 || state.last_used > cutoff {
+            return Ok(());
+        }
+        // Reuse the opening gate: new searches wait for detach then reopen
+        // lazily, and a concurrent directory drain waits for our usage guard.
+        let IndexPhase::Ready(index) = std::mem::replace(&mut state.index, IndexPhase::Opening)
+        else {
+            unreachable!("idle check holds a live index")
+        };
+        drop(state);
+        let (result, retained) = Index::detach(index, cancellation);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.index = retained.map_or(IndexPhase::Vacant, IndexPhase::Ready);
+        drop(state);
+        drop(usage);
+        result
     }
 
     fn close(&self, cancellation: &CancellationToken) -> Result<(), Error> {
@@ -152,14 +217,7 @@ impl DirectoryIndex {
         let index = std::mem::replace(&mut state.index, IndexPhase::Vacant);
         drop(state);
         let (result, retained) = match index {
-            IndexPhase::Ready(index) => {
-                let mut index = Arc::try_unwrap(index)
-                    .unwrap_or_else(|_| panic!("drained directory retained a search reference"));
-                let result = index.search.close(cancellation).map_err(index_error);
-                // Keep the storage lease and registration if detachment needs a retry.
-                let retained = result.is_err().then(|| Arc::new(index));
-                (result, retained)
-            }
+            IndexPhase::Ready(index) => Index::detach(index, cancellation),
             IndexPhase::Vacant => (Ok(()), None),
             IndexPhase::Opening => unreachable!("opening directory has an active caller"),
         };
@@ -182,6 +240,7 @@ impl Drop for DirectoryUse {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         state.active -= 1;
+        state.last_used = Instant::now();
         self.directory.changed.notify_all();
     }
 }
@@ -346,6 +405,34 @@ impl Service {
             total_match_count: found.total_match_count,
             scanned_file_count: found.scanned_file_count,
         }))
+    }
+
+    /// Releases idle search sessions while preserving directory admission.
+    /// Disk indexes remain available to the next query.
+    pub fn suspend_idle_indexes(
+        &self,
+        idle: Duration,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Error> {
+        let Some(cutoff) = Instant::now().checked_sub(idle) else {
+            return Ok(());
+        };
+        let directories = self
+            .state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .indexes
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut result = Ok(());
+        for directory in directories {
+            cancelled(cancellation)?;
+            if let Err(error) = directory.suspend_if_idle(cutoff, cancellation) {
+                result = Err(error);
+            }
+        }
+        result
     }
 
     /// Drains only this canonical directory before filesystem removal, observing cancellation.

@@ -1,4 +1,4 @@
-use ash_config::ConfigChange;
+use ash_config::ResolvedConfigSnapshot;
 use ash_config::SkillEnablement;
 use ash_config::SkillSourceEnablement;
 use ash_config::SkillsConfig;
@@ -32,7 +32,7 @@ const DIR_SOURCE_ID: &str = "dir:skill-source:.ash";
 pub trait SkillConfigSnapshotProvider: Send + Sync {
     fn snapshot(&self) -> Result<SkillsConfig, String>;
 
-    fn config_changes(&self) -> Option<std::sync::mpsc::Receiver<ConfigChange>> {
+    fn config_changes(&self) -> Option<tokio::sync::watch::Receiver<ResolvedConfigSnapshot>> {
         None
     }
 }

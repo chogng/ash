@@ -23,7 +23,7 @@ import { AppServerLanguageLifecycleService } from '../../browser/appServerLangua
 
 async function flush(): Promise<void> { for (let i = 0; i < 12; i++) await Promise.resolve(); }
 
-function fixture(resources: DisposableStore, source = '{"languageServers.autoSuspend":true}') {
+function fixture(resources: DisposableStore, source = '{}') {
 	const workspace = resources.add(new TestConfigurationService({ workspace: { id: 'project', uri: URI.file('/project') }, source }));
 	const notifications = resources.add(new Emitter<ServerNotification>());
 	const added = resources.add(new Emitter<TextModel>());
@@ -70,15 +70,15 @@ function fixture(resources: DisposableStore, source = '{"languageServers.autoSus
 suite('Language server idle lifecycle', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
-	test('default policy retains started analysis between visits until idle release is explicitly enabled', async () => {
+	test('explicit opt-out retains analysis until idle release is enabled again', async () => {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {
 			using resources = new DisposableStore();
-			const f = fixture(resources, '{}');
+			const f = fixture(resources, '{"languageServers.autoSuspend":false}');
 			const first = f.open();
 			f.close(first); await flush();
 			mock.timers.tick(24 * 60 * 60_000); await flush();
-			assert.equal(f.controls.length, 0, 'closing the last editor keeps the existing server by default');
+			assert.equal(f.controls.length, 0, 'closing the last editor keeps the server with the opt-out');
 			const second = f.open();
 			await f.lifecycle.withActivity({ languageId: 'rust' }, undefined, async () => undefined);
 			assert.equal(f.controls.length, 0, 'returning to Rust does not restart the server');

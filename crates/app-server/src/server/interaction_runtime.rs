@@ -3,15 +3,16 @@ use super::update_broker::unix_time_millis;
 use core_api::InteractionLifecycle;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::mpsc;
+use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-const DEADLINE_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const EXPIRY_RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 /// Enforces durable Agent interaction deadlines at the App Server delivery boundary.
 pub(super) struct InteractionDeadlineWatcher {
-    shutdown: Option<mpsc::Sender<()>>,
+    stopped: Arc<AtomicBool>,
+    updates: Arc<UpdateBroker>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -21,22 +22,22 @@ impl InteractionDeadlineWatcher {
         updates: Arc<UpdateBroker>,
         mutation_gate: Arc<Mutex<()>>,
     ) -> Self {
-        let (shutdown, shutdown_receiver) = mpsc::channel();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&stopped);
+        let broker = Arc::clone(&updates);
         let thread = std::thread::Builder::new()
             .name("ash-agent-interaction-deadlines".into())
             .spawn(move || {
-                loop {
-                    match shutdown_receiver.recv_timeout(DEADLINE_POLL_INTERVAL) {
-                        Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            expire_deadlines(threads.as_ref(), &updates, &mutation_gate);
-                        }
-                    }
+                while broker.wait_for_interaction_deadline(&stop) {
+                    expire_deadlines(threads.as_ref(), &broker, &mutation_gate);
+                    // A different directory may own this request or storage may be busy.
+                    std::thread::park_timeout(EXPIRY_RETRY_INTERVAL);
                 }
             })
             .ok();
         Self {
-            shutdown: Some(shutdown),
+            stopped,
+            updates,
             thread,
         }
     }
@@ -44,10 +45,9 @@ impl InteractionDeadlineWatcher {
 
 impl Drop for InteractionDeadlineWatcher {
     fn drop(&mut self) {
-        if let Some(shutdown) = self.shutdown.take() {
-            let _ = shutdown.send(());
-        }
+        self.updates.stop_deadline_wait(&self.stopped);
         if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }

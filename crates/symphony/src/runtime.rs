@@ -10,7 +10,6 @@ use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::SystemTime;
@@ -39,7 +38,6 @@ pub trait Executor: Send + Sync + 'static {
 /// One profile scheduler, independent of renderer connections. Drop cancels IO and joins workers.
 pub struct Runtime {
     cancellation: CancellationSource,
-    stop: mpsc::Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -47,13 +45,11 @@ impl Runtime {
     pub fn start(store: Arc<Store>, executor: Arc<dyn Executor>) -> Result<Self, std::io::Error> {
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
-        let (stop, receiver) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("ash-symphony".into())
-            .spawn(move || Scheduler::new(store, executor, token).run(receiver))?;
+            .spawn(move || Scheduler::new(store, executor, token).run())?;
         Ok(Self {
             cancellation,
-            stop,
             worker: Some(worker),
         })
     }
@@ -62,7 +58,6 @@ impl Runtime {
 impl Drop for Runtime {
     fn drop(&mut self) {
         self.cancellation.cancel();
-        let _ = self.stop.send(());
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -148,12 +143,32 @@ impl Scheduler {
         }
     }
 
-    fn run(mut self, stop: mpsc::Receiver<()>) {
+    fn run(mut self) {
         while !self.cancellation.is_cancelled() {
-            if let Err(error) = self.tick(now()) {
-                self.executor.report_error(&error.to_string());
-            }
-            if stop.recv_timeout(Duration::from_millis(250)) != Err(mpsc::RecvTimeoutError::Timeout)
+            // Register before reading the schedule so a concurrent submission
+            // cannot slip between the due check and the wait.
+            let changed = self.store.changed.listen();
+            let idle = match self.tick(now()) {
+                Ok(delay) => delay,
+                Err(error) => {
+                    self.executor.report_error(&error.to_string());
+                    None
+                }
+            };
+            let deadline = std::time::Instant::now() + idle.unwrap_or(Duration::from_millis(250));
+            let wake = async {
+                match idle {
+                    Some(_) => changed.await,
+                    // Do not let the coordinator's own commits spin an active tick.
+                    None => std::future::pending().await,
+                }
+            };
+            if ash_async_utils::block_on(ash_async_utils::wait_until(
+                wake,
+                deadline,
+                &self.cancellation,
+            ))
+            .is_err()
             {
                 break;
             }
@@ -164,14 +179,15 @@ impl Scheduler {
         self.reviews.join();
     }
 
-    fn tick(&mut self, now: u64) -> Result<(), crate::Error> {
+    fn tick(&mut self, now: u64) -> Result<Option<Duration>, crate::Error> {
         // In-flight work must be reconciled even if a control paused the workflow.
         if self.polls.is_empty()
             && self.reviews.is_empty()
             && self.executions.is_empty()
-            && !self.store.work_due(now)?
+            && let delay = self.store.idle_wait(now)?
+            && !delay.is_zero()
         {
-            return Ok(());
+            return Ok(Some(delay));
         }
         let before = self.store.scheduler_snapshot()?;
         let refreshed;
@@ -192,7 +208,7 @@ impl Scheduler {
         if changed {
             self.executor.changed();
         }
-        Ok(())
+        Ok(None)
     }
 
     fn reconcile(&mut self, now: u64) -> bool {

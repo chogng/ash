@@ -9,8 +9,6 @@ use core_api::HookEventScope;
 use core_api::HookService;
 use std::sync::Arc;
 use std::sync::RwLock;
-use std::thread::JoinHandle;
-use std::time::Duration;
 
 #[derive(Clone)]
 struct LanguageConfigurationTarget {
@@ -114,8 +112,7 @@ impl ConfigWatcher {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hooks);
     }
 
-    /// Composition replaces the registry several times; keep one subscriber so those updates
-    /// do not wait for the old notification thread's receive timeout on every replacement.
+    /// Keep one subscriber while composition replaces the extension registry.
     pub(super) fn replace_extensions(&self, extensions: Arc<ash_extension_api::ExtensionRegistry>) {
         *self
             .extensions
@@ -125,8 +122,7 @@ impl ConfigWatcher {
 }
 
 pub(crate) struct ConfigSubscription {
-    shutdown: std::sync::mpsc::Sender<()>,
-    thread: Option<JoinHandle<()>>,
+    _worker: crate::server::subscription_worker::SubscriptionWorker,
 }
 
 impl ConfigSubscription {
@@ -134,30 +130,17 @@ impl ConfigSubscription {
         config: &ConfigStore,
         on_change: impl Fn(ConfigChange) + Send + 'static,
     ) -> Self {
-        let changes = config.subscribe_changes();
-        let (shutdown, shutdown_receiver) = std::sync::mpsc::channel();
-        let thread = std::thread::Builder::new()
-            .name("ash-config-notifications".into())
-            .spawn(move || {
-                while shutdown_receiver.try_recv().is_err() {
-                    match changes.recv_timeout(Duration::from_millis(100)) {
-                        Ok(change) => on_change(change),
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
+        let (changes, unsubscribe) = config.subscribe_changes_cancellable();
+        let worker = crate::server::subscription_worker::SubscriptionWorker::start(
+            "ash-config-notifications",
+            unsubscribe,
+            move || {
+                for change in changes {
+                    on_change(change);
                 }
-            })
-            .ok();
-        Self { shutdown, thread }
-    }
-}
-
-impl Drop for ConfigSubscription {
-    fn drop(&mut self) {
-        let _ = self.shutdown.send(());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+            },
+        );
+        Self { _worker: worker }
     }
 }
 

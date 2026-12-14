@@ -831,7 +831,7 @@
     "snapshot.codeDescription": "将编辑器中选中的代码生成为图片，无需屏幕录制权限。",
     "lsp.idle.invalidEnabled": "自动释放语言服务器必须为 true 或 false。",
     "lsp.idle.enabledTitle": "自动释放闲置语言服务器",
-    "lsp.idle.enabledDescription": "最后一个相关文件关闭，并经过等待时间后，释放语言服务器。默认关闭，以保留内存中的分析结果，方便再次使用。启用后可释放进程内存，但重启后的语言功能可能较慢。相关文件仍打开时服务保持运行。基础高亮和折叠不受影响。",
+    "lsp.idle.enabledDescription": "最后一个相关文件关闭并经过等待时间后，语言服务器会释放内存。重新启动时，语言功能可能暂时变慢。相关文件仍打开时服务保持运行。基础高亮和折叠不受影响。",
     "lsp.idle.invalidMinutes": "闲置等待时间必须是 1 到 120 分钟之间的整数。",
     "lsp.idle.minutesTitle": "闲置等待时间（分钟）",
     "lsp.idle.minutesDescription": "最后一个相关文件关闭后，等待指定时间再释放语言服务器。重新打开文件会取消等待。仅在启用自动释放时生效。",

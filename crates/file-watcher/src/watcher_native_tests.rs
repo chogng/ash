@@ -4,6 +4,18 @@ use std::process::Command;
 use std::time::Duration;
 use std::time::Instant;
 
+fn helper(mode: &str) -> Command {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.args([
+        "--exact",
+        "native::tests::process_helper",
+        "--ignored",
+        "--nocapture",
+    ]);
+    child.env("ASH_WATCHER_TEST_CHILD", mode);
+    child
+}
+
 #[tokio::test]
 async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
     let scratch = tempfile::tempdir().unwrap();
@@ -15,14 +27,7 @@ async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
     let file = first.join("tracked.txt");
     std::fs::write(&file, "before").unwrap();
     let (events, raw_rx) = crate::ingress::event_channel();
-    let mut child = Command::new(std::env::current_exe().unwrap());
-    child.args([
-        "--exact",
-        "native::tests::process_helper",
-        "--ignored",
-        "--nocapture",
-    ]);
-    child.env("ASH_WATCHER_TEST_CHILD", "hang-on-second");
+    let child = helper("hang-on-second");
     let native =
         crate::native::NativeWatcher::spawn(child, events.clone(), Duration::from_millis(100))
             .unwrap();
@@ -48,7 +53,7 @@ async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
         }])
         .unwrap();
     let started = Instant::now();
-    let _second = subscriber
+    let second_lease = subscriber
         .register_paths(vec![WatchPath {
             path: second.clone(),
             recursive: true,
@@ -96,4 +101,94 @@ async fn stalled_native_update_restores_old_and_new_scopes_and_future_edits() {
         .await
         .unwrap();
     }
+
+    // A concurrent unregistration invalidates the snapshot used by the probe.
+    let weak = Arc::downgrade(watcher.inner.as_ref().unwrap());
+    let recover = |events| {
+        crate::native::NativeWatcher::spawn(helper("recover"), events, Duration::from_secs(2))
+    };
+    assert!(!FileWatcher::try_restore_native(&weak, |events| {
+        drop(second_lease);
+        recover(events)
+    }));
+    assert!(matches!(
+        watcher.inner.as_ref().unwrap().lock().unwrap().watcher,
+        BackendWatcher::Polling { .. }
+    ));
+    assert!(FileWatcher::try_restore_native(&weak, recover));
+    assert!(matches!(
+        watcher.inner.as_ref().unwrap().lock().unwrap().watcher,
+        BackendWatcher::Isolated { .. }
+    ));
+    assert_eq!(watcher.backend_contents_for_test(&first), Some(true));
+    assert_eq!(watcher.backend_contents_for_test(&second), None);
+}
+
+#[tokio::test]
+#[ignore = "requires a live macOS FSEvents service and the full 30 second retry period"]
+async fn live_fsevents_recovers_from_polling_and_delivers_the_next_edit() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    let (events, raw_rx) = crate::ingress::event_channel();
+    // Enter the same state as a recommended watcher started during a backend outage.
+    let watcher = Arc::new(FileWatcher {
+        inner: Some(Arc::new(Mutex::new(FileWatcherInner {
+            watcher: BackendWatcher::polling(events, Duration::from_millis(200)).unwrap(),
+            watched_paths: HashMap::new(),
+        }))),
+        state: Arc::new(RwLock::new(WatchState::default())),
+        watch_parents: true,
+    });
+    watcher.spawn_event_loop(raw_rx, Vec::new());
+    let (subscriber, mut receiver) = watcher.add_subscriber();
+    let _lease = subscriber
+        .register_paths(vec![WatchPath {
+            path: root.clone(),
+            recursive: true,
+        }])
+        .unwrap();
+    let native = || {
+        matches!(
+            watcher.inner.as_ref().unwrap().lock().unwrap().watcher,
+            BackendWatcher::Isolated { .. }
+        )
+    };
+    let baseline = tokio::time::timeout(Duration::from_secs(3), receiver.recv())
+        .await
+        .unwrap();
+    assert!(matches!(
+        baseline,
+        Some(FileWatcherEvent::RescanRequired { .. })
+    ));
+    assert!(!native());
+    tokio::time::timeout(
+        crate::native::BACKEND_RETRY_INTERVAL + Duration::from_secs(14),
+        async {
+            loop {
+                if matches!(
+                    receiver.recv().await.unwrap(),
+                    FileWatcherEvent::RescanRequired { .. }
+                ) && native()
+                {
+                    break;
+                }
+            }
+        },
+    )
+    .await
+    .expect("the live native helper never became ready");
+    let path = root.join("after-recovery.txt");
+    std::fs::write(&path, "new").unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let FileWatcherEvent::PathsChanged { paths } = receiver.recv().await.unwrap()
+                && paths.contains(&path)
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("native helper did not deliver the edit");
+    assert!(native());
 }

@@ -842,3 +842,16 @@ fn failed_claim_does_not_block_another_thread_on_the_same_page() {
         QueueStatus::Started
     );
 }
+
+#[test]
+fn enqueue_interrupts_the_empty_queue_wait_even_when_it_races_the_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let store = QueueStore::open(&root.path().join("queue.db")).unwrap();
+    let generation = store.wake_generation();
+    assert!(!store.needs_host().unwrap());
+    store.enqueue(&input("wake")).unwrap();
+    let started = std::time::Instant::now();
+    store.wait(generation, Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(store.needs_host().unwrap());
+}

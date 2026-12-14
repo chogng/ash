@@ -10,8 +10,7 @@ export const LanguageServerLifecycleConfiguration = {
 
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 registry.registerConfiguration({
-	// Retain computed analysis between visits; releasing the process loses its in-memory cache.
-	key: LanguageServerLifecycleConfiguration.autoSuspend, defaultValue: false, scope: ConfigurationScope.APPLICATION,
+	key: LanguageServerLifecycleConfiguration.autoSuspend, defaultValue: true, scope: ConfigurationScope.APPLICATION,
 	parse(value: unknown): boolean {
 		if (typeof value !== 'boolean') throw new TypeError(localize({ bundle: 'ash.settings', key: 'lsp.idle.invalidEnabled' }, 'Automatic language server release must be true or false.'));
 		return value;
@@ -19,7 +18,7 @@ registry.registerConfiguration({
 	setting: {
 		valueType: 'boolean',
 		get title() { return localize({ bundle: 'ash.settings', key: 'lsp.idle.enabledTitle' }, 'Release idle language servers'); },
-		get description() { return localize({ bundle: 'ash.settings', key: 'lsp.idle.enabledDescription' }, 'Release a language server after its last file closes and the waiting time passes. Off by default to retain computed analysis in memory for your next visit. Turning this on frees process memory, but language features may be slower after the server restarts. Matching open files keep the server running. Basic highlighting and folding remain available.'); },
+		get description() { return localize({ bundle: 'ash.settings', key: 'lsp.idle.enabledDescription' }, 'Release a language server after its last file closes and the waiting time passes. This frees memory. Language features may be slower while the server restarts. Matching open files keep the server running. Basic highlighting and folding remain available.'); },
 	},
 });
 registry.registerConfiguration({

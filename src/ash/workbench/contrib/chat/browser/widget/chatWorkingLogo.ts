@@ -1,4 +1,5 @@
-import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { observeWindowActivity, WindowActivity } from '../../../../services/userActivity/browser/domActivityTracker.js';
+import { h } from '../../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { observeIntersection, observeResize } from '../../../../../base/browser/observer.js';
 import { PixelRatio, type IPixelRatioMonitor } from '../../../../../base/browser/pixelRatio.js';
@@ -28,6 +29,7 @@ export class ChatWorkingLogo extends Disposable {
 	private size = '';
 	private active = false;
 	private inViewport = true;
+	private activity = WindowActivity.Active;
 
 	constructor(ownerDocument: Document, @IAccessibilityService private readonly accessibilityService: IAccessibilityService) {
 		super();
@@ -43,7 +45,10 @@ export class ChatWorkingLogo extends Disposable {
 			this.domNode.remove();
 		}));
 		this._register(accessibilityService.onDidChangeReducedMotion(() => this.updateAnimation()));
-		this._register(addDisposableListener(ownerDocument, 'visibilitychange', () => this.updateAnimation()));
+		this._register(observeWindowActivity(ownerDocument, state => {
+			this.activity = state;
+			this.updateAnimation();
+		}));
 		this._register(observeIntersection(this.domNode, entry => {
 			this.inViewport = entry.isIntersecting;
 			this.updateAnimation();
@@ -70,7 +75,7 @@ export class ChatWorkingLogo extends Disposable {
 
 	private updateAnimation(): void {
 		if (this.isDisposed) return;
-		if (!this.active || this.accessibilityService.isMotionReduced()) {
+		if (!this.active || this.activity === WindowActivity.Asleep || this.accessibilityService.isMotionReduced()) {
 			this.clearAtlas();
 			this.atlasFailed = false;
 			for (const animation of this.animations) animation.cancel();
@@ -78,7 +83,7 @@ export class ChatWorkingLogo extends Disposable {
 			this.domNode.classList.remove('working');
 			return;
 		}
-		if (this.domNode.hidden || !this.inViewport || this.domNode.ownerDocument.hidden) {
+		if (this.activity !== WindowActivity.Active || this.domNode.hidden || !this.inViewport || this.domNode.ownerDocument.hidden) {
 			for (const animation of this.animations) animation.pause();
 			if (!this.atlasSheet) this.clearAtlas();
 			return;

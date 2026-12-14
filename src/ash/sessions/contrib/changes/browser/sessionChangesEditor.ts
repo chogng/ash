@@ -1,3 +1,4 @@
+import { observeWindowActivity, WindowActivity } from '../../../../workbench/services/userActivity/browser/domActivityTracker.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
@@ -74,6 +75,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private inputRequest = 0;
 	private readonly pending = this._register(new MutableDisposable<IDisposable & { readonly signal: AbortSignal; completion?: Promise<void>; }>());
 	private readonly scopeRequest = this._register(new MutableDisposable<IDisposable>());
+	private activity = WindowActivity.Active;
 	private readonly uncommittedWatch = this._register(new MutableDisposable<DisposableStore>());
 	private readonly uncommittedRefresh = this._register(new RunOnceScheduler(() => { void this.refreshUncommitted(); }, 4_000));
 	private readonly scopeContext;
@@ -142,6 +144,16 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.domNode.append(this.messageDomNode);
 		parent.append(this.domNode);
 		super.create(this.domNode);
+		this._register(observeWindowActivity(parent.ownerDocument, state => {
+			if (state === this.activity) return;
+			this.activity = state;
+			if (state !== WindowActivity.Active) this.uncommittedRefresh.cancel();
+			if (state >= WindowActivity.Idle) this.uncommittedWatch.clear();
+			if (state === WindowActivity.Active) {
+				if (!this.uncommittedWatch.value) this.updateUncommittedWatch();
+				if (this.uncommittedWatch.value) this.uncommittedRefresh.schedule(0);
+			}
+		}));
 		this._register(toDisposable(() => this.domNode.remove()));
 	}
 
@@ -372,12 +384,13 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		this.uncommittedRefresh.cancel();
 		this.uncommittedWatch.clear();
 		const scope = this.gitComparison;
-		if (!this.visible || scope?.comparison.kind !== 'uncommitted') return;
+		if (!this.visible || this.activity >= WindowActivity.Idle || scope?.comparison.kind !== 'uncommitted') return;
 		const watch = new DisposableStore();
 		this.uncommittedWatch.value = watch;
 		const root = scope.root;
 		if (this.files.hasProvider(root)) watch.add(this.files.watch(root, { recursive: true, excludes: [] }));
 		watch.add(this.files.onDidChangeFiles(({ resources }) => {
+			if (this.domNode.ownerDocument.visibilityState === 'hidden') return;
 			if (!resources || resources.some(resource => extUriBiasedIgnorePathCase.isEqualOrParent(resource, root)
 				|| extUriBiasedIgnorePathCase.isEqualOrParent(root, resource))) this.uncommittedRefresh.schedule(150);
 		}));
@@ -635,7 +648,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				this.domNode.setAttribute('aria-busy', 'false');
 				this.layout(this.dimension);
 				// Session worktrees may have no renderer-visible file events. Recheck only while this scope is visible.
-				if (this.uncommittedWatch.value && !this.uncommittedRefresh.isScheduled()) this.uncommittedRefresh.schedule();
+				if (this.activity === WindowActivity.Active && this.uncommittedWatch.value && !this.uncommittedRefresh.isScheduled()) this.uncommittedRefresh.schedule();
 			}
 		}
 	}

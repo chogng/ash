@@ -4,7 +4,7 @@
 > 的 cancellation 演进见
 > [`docs/agent-runtime.md`](../../docs/agent-runtime.md)。
 
-`ash-async-utils` 默认仅提供依赖 `std` 的 cooperative cancellation。可选 `wait` feature
+`ash-async-utils` 默认提供仅依赖 `std` 的 cooperative cancellation 和可取消的变更订阅 `ChangeSubscribers`。可选 `wait` feature
 增加共享截止等待和通知，使用不要求调用方持有 Tokio runtime 的计时器；不拥有任务启动、
 业务状态、持久计划、系统信号或进程终止。设计原因与成本边界见
 [Agent 时间与等待](../docs/agent-wait.md)。

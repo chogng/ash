@@ -39,9 +39,10 @@ use std::time::Instant;
 
 /// Private arg0 role implemented by products that embed this watcher.
 pub const NATIVE_WATCHER_ARGUMENT: &str = "--ash-native-file-watcher";
-const VERSION: u16 = 2;
+const VERSION: u16 = 3;
 
 mod polling;
+pub(crate) use polling::PollingLease;
 pub use polling::run_polling_watcher;
 pub const POLLING_WATCHER_ARGUMENT: &str = "--ash-polling-file-watcher";
 const MAX_FRAME: u64 = 4 * 1024 * 1024;
@@ -49,7 +50,16 @@ const MAX_PATHS: usize = 10_000;
 const START_TIMEOUT: Duration = Duration::from_secs(2);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(1);
 const EVENT_TIMEOUT: Duration = Duration::from_millis(750);
-const BACKEND_RETRY_INTERVAL: Duration = Duration::from_secs(30);
+// FSEvents may batch the first notification for several seconds under I/O load.
+// Only asynchronous recovery can wait this long. Polling stays live until handoff.
+const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq)]
+enum Registration {
+    Update,
+    Recover,
+}
+pub(crate) const BACKEND_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 static RETRY_AFTER: Mutex<Option<Instant>> = Mutex::new(None);
 
 pub(crate) fn backend_available() -> bool {
@@ -66,6 +76,7 @@ fn backend_failed() {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WatchRequest {
+    registration: Registration,
     id: u64,
     paths: Vec<WireWatch>,
     replace: Vec<Vec<u8>>,
@@ -186,8 +197,22 @@ impl NativeWatcher {
     }
 
     pub(crate) fn spawn(
-        mut command: Command,
+        command: Command,
         events: crate::ingress::EventSender,
+        timeout: Duration,
+    ) -> Result<Self, String> {
+        Self::spawn_with_sink(
+            command,
+            move |event| {
+                let _ = events.send(event);
+            },
+            timeout,
+        )
+    }
+
+    fn spawn_with_sink(
+        mut command: Command,
+        send: impl Fn(notify::Result<Event>) + Send + 'static,
         timeout: Duration,
     ) -> Result<Self, String> {
         // The parent owns probe cleanup even when the helper must be killed inside an OS call.
@@ -234,7 +259,7 @@ impl NativeWatcher {
             thread::Builder::new()
                 .name("ash-native-watcher-reader".into())
                 .spawn(move || {
-                    let result = read_replies(reader, &waiting, &events);
+                    let result = read_replies(reader, &waiting, &send);
                     let message = result
                         .err()
                         .unwrap_or_else(|| "native watcher exited".into());
@@ -243,7 +268,7 @@ impl NativeWatcher {
                     }
                     if live.swap(false, Ordering::AcqRel) {
                         backend_failed();
-                        let _ = events.send(Err(notify::Error::generic(&message)));
+                        send(Err(notify::Error::generic(&message)));
                     }
                 })
                 .map_err(|error| error.to_string())?,
@@ -258,11 +283,6 @@ impl NativeWatcher {
         self.alive.load(Ordering::Acquire)
     }
 
-    pub(crate) fn new_polling(events: crate::ingress::EventSender) -> Result<Self, String> {
-        let command = helper_command(HelperMode::Polling)?;
-        Self::spawn(command, events, REGISTER_TIMEOUT)
-    }
-
     pub(crate) fn apply_polling(
         &mut self,
         paths: &BTreeMap<PathBuf, (RecursiveMode, bool)>,
@@ -274,6 +294,7 @@ impl NativeWatcher {
             .checked_add(1)
             .ok_or("polling watcher request IDs exhausted")?;
         let request = WatchRequest {
+            registration: Registration::Update,
             id,
             paths: paths
                 .iter()
@@ -308,6 +329,26 @@ impl NativeWatcher {
         added: &BTreeMap<PathBuf, RecursiveMode>,
         removed: &BTreeSet<PathBuf>,
     ) -> Result<(), String> {
+        self.register(added, removed, Registration::Update)
+    }
+
+    pub(crate) fn restore(
+        &mut self,
+        paths: &BTreeMap<PathBuf, RecursiveMode>,
+    ) -> Result<(), String> {
+        self.register(paths, &BTreeSet::new(), Registration::Recover)
+    }
+
+    fn register(
+        &mut self,
+        added: &BTreeMap<PathBuf, RecursiveMode>,
+        removed: &BTreeSet<PathBuf>,
+        registration: Registration,
+    ) -> Result<(), String> {
+        let timeout = match registration {
+            Registration::Update => self.timeout,
+            Registration::Recover => self.timeout + RECOVERY_PROBE_TIMEOUT,
+        };
         if !self.is_alive() {
             return Err("native watcher is unavailable".into());
         }
@@ -322,6 +363,7 @@ impl NativeWatcher {
             .checked_add(1)
             .ok_or("native watcher request IDs exhausted")?;
         let request = WatchRequest {
+            registration,
             id,
             polling_interval_millis: None,
             probe: self
@@ -352,7 +394,7 @@ impl NativeWatcher {
         let result = write_frame(&mut self.socket, &request)
             .inspect_err(|_| backend_failed())
             .and_then(|()| {
-                receiver.recv_timeout(self.timeout).map_err(|_| {
+                receiver.recv_timeout(timeout).map_err(|_| {
                     backend_failed();
                     "native watcher registration deadline elapsed".to_string()
                 })?
@@ -385,7 +427,7 @@ impl Drop for NativeWatcher {
 fn read_replies(
     socket: UnixStream,
     pending: &Pending,
-    events: &crate::ingress::EventSender,
+    send: &impl Fn(notify::Result<Event>),
 ) -> Result<(), String> {
     let mut reader = BufReader::new(socket);
     while let Some(reply) = read_frame::<Reply>(&mut reader)? {
@@ -420,10 +462,10 @@ fn read_replies(
                     .into_iter()
                     .map(decode_path)
                     .collect::<Result<_, _>>()?;
-                let _ = events.send(Ok(event));
+                send(Ok(event));
             }
             Reply::Rescan {} => {
-                let _ = events.send(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan)));
+                send(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan)));
             }
         }
     }
@@ -631,13 +673,17 @@ pub fn run_native_watcher() -> Result<(), String> {
         {
             // FSEventStreamStart succeeding does not prove events are being delivered.
             // Check the newly committed stream with a unique file outside all product roots.
+            let timeout = match request.registration {
+                Registration::Update => EVENT_TIMEOUT,
+                Registration::Recover => RECOVERY_PROBE_TIMEOUT,
+            };
             let result = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&path)
                 .map_err(|error| error.to_string())
                 .and_then(|_| {
-                    receiver.recv_timeout(EVENT_TIMEOUT).map_err(|_| {
+                    receiver.recv_timeout(timeout).map_err(|_| {
                         "native watcher did not deliver its readiness event".to_string()
                     })
                 });

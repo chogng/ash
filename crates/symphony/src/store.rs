@@ -378,6 +378,7 @@ struct Database {
 /// One profile owns this store. SQLite transactions arbitrate controls and scheduler observations.
 pub struct Store {
     database: Mutex<Database>,
+    pub(crate) changed: ash_async_utils::Notify,
 }
 
 impl Store {
@@ -421,6 +422,7 @@ impl Store {
         }
         transaction.commit()?;
         Ok(Self {
+            changed: ash_async_utils::Notify::default(),
             database: Mutex::new(Database {
                 connection,
                 schedule: None,
@@ -466,6 +468,7 @@ impl Store {
         transaction.commit()?;
         if changed {
             db.schedule = None;
+            self.changed.notify();
         }
         Ok(result)
     }
@@ -1372,8 +1375,19 @@ impl Store {
         Ok(schedule)
     }
 
+    /// Local mutations signal the scheduler. Bound the wait for commits from
+    /// other SQLite connections and never sleep past a known retry deadline.
+    pub(crate) fn idle_wait(&self, now: u64) -> Result<std::time::Duration, Error> {
+        let remaining = self
+            .schedule()?
+            .due_at
+            .map_or(u64::MAX, |at| at.saturating_sub(now));
+        Ok(std::time::Duration::from_millis(remaining.min(2_000)))
+    }
+
+    #[cfg(test)]
     pub(crate) fn work_due(&self, now: u64) -> Result<bool, Error> {
-        Ok(self.schedule()?.due_at.is_some_and(|at| at <= now))
+        Ok(self.idle_wait(now)?.is_zero())
     }
 
     pub fn needs_host(&self) -> Result<bool, Error> {

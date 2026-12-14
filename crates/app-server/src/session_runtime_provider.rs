@@ -153,7 +153,9 @@ impl SessionRuntimeProvider {
             .name("ash-session-runtime-authority".into())
             .spawn(move || {
                 loop {
-                    match updates.recv_timeout(Duration::from_millis(100)) {
+                    // Policy changes wake the receiver immediately. The timeout
+                    // only reaps a detached observer if the policy outlives it.
+                    match updates.recv_timeout(Duration::from_secs(5)) {
                         Ok(_) => {
                             let Some(runtime) = weak.upgrade() else {
                                 break;

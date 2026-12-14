@@ -1336,12 +1336,41 @@ fn continuation_keeps_its_worker_slot_when_a_higher_priority_issue_arrives() {
 }
 
 #[test]
+fn local_commit_wakes_idle_scheduler_even_before_wait_is_polled() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(&root.path().join("state.db")).unwrap();
+    let changed = store.changed.listen();
+    assert!(!store.work_due(10).unwrap());
+    store
+        .submit(
+            "local",
+            None,
+            root.path(),
+            SymphonyTemplate::Maintenance,
+            "Run",
+            "",
+            SymphonySubmitMode::Queue,
+        )
+        .unwrap();
+    let result = ash_async_utils::block_on(ash_async_utils::wait_until(
+        changed,
+        std::time::Instant::now() + std::time::Duration::from_secs(1),
+        &ash_async_utils::CancellationSource::new().token(),
+    ))
+    .unwrap();
+    assert_eq!(result, ash_async_utils::WaitOutcome::Ready(()));
+}
+
+#[test]
 fn idle_schedule_tracks_local_and_external_commits_and_retry_deadlines() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("state.db");
     let store = Store::open(&path).unwrap();
     let writer = Store::open(&path).unwrap();
-    assert!(!store.work_due(10).unwrap());
+    assert_eq!(
+        store.idle_wait(10).unwrap(),
+        std::time::Duration::from_secs(2)
+    );
     assert!(!store.needs_host().unwrap());
     writer
         .submit(
@@ -1362,7 +1391,10 @@ fn idle_schedule_tracks_local_and_external_commits_and_retry_deadlines() {
         .unwrap();
     let retry_at = store.job(&job.id).unwrap().retry_at;
     assert!(retry_at > 20);
-    assert!(!store.work_due(retry_at - 1).unwrap());
+    assert_eq!(
+        store.idle_wait(retry_at - 1).unwrap(),
+        std::time::Duration::from_millis(1)
+    );
     assert!(store.work_due(retry_at).unwrap());
 }
 

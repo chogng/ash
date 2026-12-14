@@ -8,6 +8,8 @@
 
 mod future;
 mod source;
+mod subscribers;
+pub use subscribers::ChangeSubscribers;
 mod tree;
 #[cfg(feature = "wait")]
 mod wait;

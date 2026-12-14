@@ -343,6 +343,22 @@ impl EnvironmentRuntime {
                         log::debug!("grep index warmup failed: {error}");
                     }
                 }
+                // Use the existing cancellable worker so a slow detach never
+                // stalls directory admission or configuration updates.
+                const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+                while ash_async_utils::block_on(ash_async_utils::wait_until(
+                    std::future::pending::<()>(),
+                    std::time::Instant::now() + IDLE,
+                    &token,
+                ))
+                .is_ok()
+                {
+                    if let Err(error) = grep.suspend_idle_indexes(IDLE, &token)
+                        && !token.is_cancelled()
+                    {
+                        log::debug!("failed to suspend idle search index: {error}");
+                    }
+                }
             }) {
             Ok(worker) => {
                 self.workspace.grep_warmup_workers.push(worker);

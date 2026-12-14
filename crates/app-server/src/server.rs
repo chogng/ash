@@ -258,6 +258,7 @@ mod semantic_index_job;
 mod session_operations;
 #[path = "server/request_processors/session_runtime.rs"]
 mod session_runtime_processor;
+pub(crate) mod subscription_worker;
 mod wire_log;
 
 #[path = "server/request_processors/skills.rs"]

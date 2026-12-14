@@ -1290,6 +1290,27 @@ URL 服务在编辑器服务完成注册后接入 `IOpenerService`，并在窗�
 编码形式、query、fragment 和 `originalUrl`。URL 服务不执行扩展 JavaScript，也不完成身份认证；
 接收回调的功能仍须注册自己的处理器并校验回调状态。
 
+### 6.9 静默与休眠
+
+每个文档共享一个活动计时器。窗口隐藏或连续 30 秒无输入后，Git 摘要、变更视图的定时刷新、
+GitHub 检查轮询和聊天工作动画暂停。无输入满 5 分钟后变更视图释放文件监听，满 30 分钟后
+工作动画释放图集。输入、重新显示或聚焦会恢复界面，重新读取当前数据。
+
+后台执行独立判断是否空闲。编辑器 Worker 在最后一次请求结束 5 分钟后释放，下一次请求重建。
+[语言服务](../crates/lsp-manager/README.md)、[目录服务](../crates/app-server/README.md#受管后台进程)
+和[文件监听](../crates/file-watcher/README.md)按各自的使用情况回收。切换窗口不会中断 Agent 或终端。
+
+macOS 下可用以下命令测量三个相同订阅共享轮询时的资源占用和写入通知延迟。
+
+```sh
+just verify ash-file-watcher --lib
+python3 scripts/idle_resources.py --probe . --seconds 3600 --interval 30
+```
+
+将 `--probe .` 换成 `--pid <PID>` 可采样运行中的进程树。每行 JSON 包含 CPU、RSS、物理内存占用
+和唤醒次数。CPU 的 100% 对应一个核心。增量只统计相邻两次采样都存在的同一进程。
+探针在独立临时目录写入，记录三个订阅全部收到通知所需的时间。
+
 ## 7. 浏览器能力
 
 Electron Main 是 Browser Target 的唯一权威持有者。

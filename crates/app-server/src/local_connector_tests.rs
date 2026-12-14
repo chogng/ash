@@ -273,7 +273,7 @@ fn fixture_package(root: &Path) -> LocalPluginPackage {
             "id": "acme/revocation",
             "displayName": "Revocation fixture", "compatibility": {"ash": ">=0.1.0"},
             "contributions": {
-                "mcpServers": [{"id": "fixture", "definition": "mcp.json"}],
+                "mcpServers": [{"id": "fixture", "definition": "fixture-mcp.json"}],
                 "connectors": [{
                     "id": "account", "displayName": "Fixture account",
                     "description": "Connector revocation test.", "mcpServer": "fixture"
@@ -286,7 +286,7 @@ fn fixture_package(root: &Path) -> LocalPluginPackage {
         }}
     }).to_string()).unwrap();
     let (_, module) = module_path!().split_once("::").unwrap();
-    fs::write(root.join("mcp.json"), json!({
+    fs::write(root.join("fixture-mcp.json"), json!({
         "transport": {
             "type": "stdio", "executable": launcher, "credentialEnv": "ASH_REVOCATION_FIXTURE_TOKEN",
             "args": [std::env::current_exe().unwrap(), "--exact",

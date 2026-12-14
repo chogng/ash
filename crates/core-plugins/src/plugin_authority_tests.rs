@@ -506,7 +506,7 @@ fn delayed_uninstall_preserves_the_same_digest_reinstalled_from_another_director
     thread::scope(|scope| {
         // Stop both commands at publication, after their authority commits. This makes
         // the new reference visible before the old uninstall can attempt object cleanup.
-        let publication = authority.inner.subscribers.lock().unwrap();
+        let publication = authority.inner.publication.lock().unwrap();
         let uninstall_request = request(
             &authority,
             "uninstall",
@@ -649,7 +649,7 @@ fn failed_concurrent_same_digest_install_preserves_the_committed_object() {
     let authority = PluginActivationAuthority::open(profile.path()).unwrap();
 
     let installed = thread::scope(|scope| {
-        let publication = authority.inner.subscribers.lock().unwrap();
+        let publication = authority.inner.publication.lock().unwrap();
         let successful = scope.spawn(|| {
             authority.install_local(
                 PluginAuthorityCommandId::new("successful").unwrap(),

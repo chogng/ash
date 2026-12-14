@@ -91,7 +91,7 @@ ash-agent-environment = { workspace = true }
 ash-environment-id.workspace = true
 ash-apply-patch = { workspace = true }
 agent-roles = { workspace = true }
-ash-async-utils = { workspace = true }
+ash-async-utils = { workspace = true, features = ["wait"] }
 ash-attachments = { workspace = true }
 ash-collab = { workspace = true }
 ash-codebase = { workspace = true }

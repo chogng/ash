@@ -14,5 +14,6 @@ pub use process_resources::ProcessResourcesReading;
 pub use process_resources::ProcessResourcesSampler;
 pub use process_resources::ProcessResourcesSource;
 pub use process_resources::ProcessTreeResourceUsage;
+pub use process_resources::system_memory_is_low;
 pub use session::MemoryDiagnostics;
 pub use session::MemoryDiagnosticsError;

@@ -236,7 +236,9 @@ struct PluginActivationAuthorityInner {
     state: Mutex<AuthorityState>,
     drained: Condvar,
     persistence: Persistence,
-    subscribers: Mutex<Vec<mpsc::Sender<PluginAuthorityChange>>>,
+    #[cfg(test)]
+    publication: Mutex<()>,
+    subscribers: Arc<ash_async_utils::ChangeSubscribers<PluginAuthorityChange>>,
 }
 
 /// Durable source of truth for installed packages and the exact active Plugin set.
@@ -394,7 +396,9 @@ impl PluginActivationAuthority {
                 }),
                 drained: Condvar::new(),
                 persistence,
-                subscribers: Mutex::new(Vec::new()),
+                #[cfg(test)]
+                publication: Mutex::new(()),
+                subscribers: ash_async_utils::ChangeSubscribers::new(),
             }),
         })
     }
@@ -417,13 +421,19 @@ impl PluginActivationAuthority {
     }
 
     pub fn subscribe(&self) -> PluginAuthoritySubscription {
-        let (sender, receiver) = mpsc::channel();
-        self.inner
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(sender);
-        PluginAuthoritySubscription { receiver }
+        PluginAuthoritySubscription {
+            receiver: self.inner.subscribers.subscribe().0,
+        }
+    }
+
+    /// Explicit unsubscription wakes a blocking notification worker during shutdown.
+    pub fn subscribe_cancellable(
+        &self,
+    ) -> (
+        mpsc::Receiver<PluginAuthorityChange>,
+        impl FnOnce() + Send + Sync + use<>,
+    ) {
+        self.inner.subscribers.subscribe()
     }
 
     /// Reads metadata from an exact installed object, including disabled and ungranted packages.
@@ -722,18 +732,12 @@ impl PluginActivationAuthority {
     }
 
     fn publish(&self, revision: u64, activation_generation: u64) {
-        self.inner
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|subscriber| {
-                subscriber
-                    .send(PluginAuthorityChange {
-                        revision,
-                        activation_generation,
-                    })
-                    .is_ok()
-            });
+        #[cfg(test)]
+        let _publication = self.inner.publication.lock().unwrap();
+        self.inner.subscribers.publish(PluginAuthorityChange {
+            revision,
+            activation_generation,
+        });
     }
 
     fn wait_for_drain(&self, drained: Vec<InvocationKey>) -> Result<(), PluginError> {

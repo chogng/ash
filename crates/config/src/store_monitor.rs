@@ -1,15 +1,14 @@
 use crate::ConfigChange;
 use crate::ConfigError;
 use crate::ResolvedConfigSnapshot;
+use crate::store::ChangeSubscribers;
 use rusqlite::Connection;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::Duration;
 use std::time::Instant;
@@ -88,7 +87,7 @@ pub(crate) fn start(
     connection: Connection,
     config_path: PathBuf,
     shutdown: Receiver<()>,
-    subscribers: Arc<Mutex<Vec<Sender<ConfigChange>>>>,
+    subscribers: Arc<ChangeSubscribers>,
     committed: Arc<watch::Sender<ResolvedConfigSnapshot>>,
 ) -> Result<JoinHandle<()>, ConfigError> {
     std::thread::Builder::new()
@@ -97,8 +96,16 @@ pub(crate) fn start(
             let hooks_path = crate::hooks::document_path(&config_path);
             let mut previous = None;
             let mut retry_at = None;
+            // API commits publish synchronously. Only external edits and other
+            // processes require sampling, so back off after a stable period.
+            let mut unchanged_since = Instant::now();
             loop {
-                match shutdown.recv_timeout(Duration::from_millis(100)) {
+                let interval = if unchanged_since.elapsed() >= Duration::from_secs(5) {
+                    Duration::from_millis(500)
+                } else {
+                    Duration::from_millis(100)
+                };
+                match shutdown.recv_timeout(interval) {
                     Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
                 }
@@ -109,6 +116,7 @@ pub(crate) fn start(
                 {
                     continue;
                 }
+                unchanged_since = Instant::now();
                 match crate::store::reconcile_external_snapshot(&connection, &config_path) {
                     Ok(snapshot) => {
                         if let Some(observed) = &mut observed {
@@ -130,7 +138,7 @@ pub(crate) fn start(
 }
 
 pub(crate) fn publish(
-    subscribers: &Mutex<Vec<Sender<ConfigChange>>>,
+    subscribers: &ChangeSubscribers,
     committed: &watch::Sender<ResolvedConfigSnapshot>,
     snapshot: ResolvedConfigSnapshot,
 ) {
@@ -144,10 +152,7 @@ pub(crate) fn publish(
             generation: snapshot.generation,
         };
         *current = snapshot;
-        subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|subscriber| subscriber.send(change).is_ok());
+        subscribers.publish(change);
         true
     });
 }

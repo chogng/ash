@@ -70,6 +70,24 @@ fn input_eof_wakes_a_writer_when_the_peer_retains_its_read_half() -> io::Result<
 }
 
 #[test]
+fn connection_close_interrupts_an_idle_reader() -> io::Result<()> {
+    let (stream, _peer) = IpcStream::pair()?;
+    let (mut reader, writer) = crate::LocalStream::pair(stream)?;
+    let (finished, result) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        finished.send(reader.read(&mut [0])).unwrap();
+    });
+    assert!(result.recv_timeout(Duration::from_millis(50)).is_err());
+    writer.shutdown_handle().close();
+    let read = result
+        .recv_timeout(Duration::from_secs(1))
+        .expect("shutdown must wake reader");
+    assert!(matches!(read, Ok(0) | Err(_)));
+    worker.join().unwrap();
+    Ok(())
+}
+
+#[test]
 fn connection_close_interrupts_a_backpressured_writer() -> io::Result<()> {
     let (stream, _peer) = IpcStream::pair()?;
     let (reader, mut writer) = crate::LocalStream::pair(stream)?;

@@ -4195,3 +4195,23 @@ fn commit_message_toggle_preserves_the_model_and_inherited_authorization_is_exac
         .is_err()
     );
 }
+
+#[test]
+fn cancelling_a_listener_disconnects_only_its_own_waiter() {
+    let path = config_path("cancel-change-listener");
+    let store = ConfigStore::open(&path).unwrap();
+    let (changes, cancel) = store.subscribe_changes_cancellable();
+    let survivor = store.subscribe_changes();
+    cancel();
+    assert_eq!(
+        changes.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    );
+    let committed = configure_provider(&store, 0, "openai");
+    assert_eq!(
+        survivor.try_recv().unwrap().generation,
+        committed.generation
+    );
+    drop(store);
+    remove_config_files(&path);
+}
