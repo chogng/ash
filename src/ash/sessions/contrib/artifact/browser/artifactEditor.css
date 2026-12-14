@@ -14,6 +14,9 @@
 .ash-artifacts-workspaces[hidden] {
 	display: none;
 }
+.ash-artifacts-home > .ash-scrollbar-viewport > .ash-scrollbar-content {
+	display: flex;
+}
 .ash-artifact-popout {
 	display: flex;
 	flex-direction: column;
