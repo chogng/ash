@@ -49,6 +49,12 @@
 	align-items: baseline;
 	min-width: 0;
 	gap: var(--ash-spacing-size80);
+	color: var(--ash-foreground);
+}
+
+.ash-chat-input-model-action:not(:hover, :focus-visible)
+	.ash-chat-input-model-effort {
+	color: var(--ash-description-foreground);
 }
 
 .ash-chat-input-model-action:has(> .ash-chat-input-model-width-samples) {

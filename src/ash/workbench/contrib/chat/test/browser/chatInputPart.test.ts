@@ -4165,6 +4165,14 @@ suite('chatInput browser component', () => {
 			const model = page.getByRole('button', { name: 'Test Model 低', exact: true });
 			const effort = model.locator('.ash-chat-input-model-effort');
 			await expect(effort).toHaveText('低');
+			const modelColor = await model.locator('.ash-chat-input-picker-label').first().evaluate(element => getComputedStyle(element).color);
+			if (theme === 'hcDark') {
+				await expect(effort).toHaveCSS('color', modelColor);
+			} else {
+				await expect(effort).not.toHaveCSS('color', modelColor);
+			}
+			await model.hover();
+			await expect(effort).toHaveCSS('color', modelColor);
 			await model.press('ArrowDown');
 			const picker = page.locator('.ash-chat-model-picker');
 			const selected = picker.getByRole('menuitemradio', { name: 'Test Model', exact: true, checked: true });
@@ -4193,7 +4201,6 @@ suite('chatInput browser component', () => {
 			await effortMenu.getByRole('menuitemradio', { name: '低', exact: true }).click();
 			await expect(picker).toHaveCount(0);
 			expect(await page.evaluate(() => window.ashChatInputIntegration.modelState())).toMatchObject({ selectedReasoningEffort: 'low' });
-			await expect(effort).toHaveCSS('color', await model.evaluate(element => getComputedStyle(element).color));
 			const label = model.locator('.ash-chat-input-model-label');
 			await expect(label).toHaveCSS('align-items', 'baseline');
 			const nameBounds = (await label.locator('.ash-chat-input-picker-label').first().boundingBox())!;
