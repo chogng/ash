@@ -1,3 +1,4 @@
+import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { URI } from '../../../../base/common/uri.js';
 
 /** Product schedule values are mapped to the owning provider's backend contract. */
@@ -6,7 +7,13 @@ export type IAutomationSchedule =
 	| { readonly type: 'interval'; readonly anchor: number; readonly minutes: number; }
 	| { readonly type: 'weekly'; readonly timezone: string; readonly weekdays: readonly number[]; readonly hour: number; readonly minute: number; };
 
+export function localAutomationTimeZone(): string {
+	return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
 export interface AutomationTarget {
+	readonly model?: ModelRef;
+	readonly projectId?: string;
 	readonly providerId: string;
 	readonly directory: string;
 	readonly session: { readonly type: 'new'; } | { readonly type: 'newChat'; } | { readonly type: 'continue'; readonly sessionId: string; readonly threadId: string; };

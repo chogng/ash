@@ -30,6 +30,10 @@ pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), Auto
                 "Chat schedules do not accept an execution directory".into(),
             ));
         }
+    } else if definition.project_id.is_some() {
+        return Err(AutomationError::Invalid(
+            "only new Chat schedules accept a project".into(),
+        ));
     } else if definition.directory.len() > 4_096
         || definition.directory.contains('\0')
         || !std::path::Path::new(&definition.directory).is_absolute()

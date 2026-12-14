@@ -1211,7 +1211,7 @@ suite('Customize page', () => {
 		await expect(root.locator('.ash-customize-row-metadata')).toContainText('From fixture.package-0');
 		await expect(root.locator('.ash-customize-row > .ash-customize-resource-icon')).toHaveAttribute('data-ash-icon-id', 'connectors');
 		await root.getByRole('button', { name: 'Add', exact: true }).click();
-		const menu = page.locator('.ash-customize-add-menu');
+		const menu = page.getByRole('menu');
 		await expect(menu.getByRole('menuitem', { name: 'Browse catalog' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'telescope');
 		await expect(menu.getByRole('menuitem', { name: 'Add connection' }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'connectors');
 		await menu.getByRole('menuitem', { name: 'Browse catalog' }).click();
@@ -1969,14 +1969,19 @@ suite('Customize page', () => {
 		const add = root.getByRole('button', { name: '添加', exact: true });
 		await expect(add.locator('.ash-icon-label-container')).toBeVisible();
 		await expect(add.locator('[data-ash-icon-id="add"]')).toHaveCount(0);
-		await expect(add.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+		const indicator = add.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]');
+		await expect(indicator).toBeVisible();
+		await expect(indicator).toHaveCSS('font-size', '12px');
 		await add.click();
-		const menu = page.locator('.ash-customize-add-menu');
+		const menu = page.getByRole('menu');
 		await expect(menu.getByRole('menuitem')).toHaveText(['上传技能', '创建技能', '用 Ash 创建']);
-		await expect(menu).toHaveCSS('padding', '8px');
+		await expect(menu).toHaveCSS('padding', '6px');
+		await expect(menu).toHaveCSS('min-width', '0px');
 		for (const item of await menu.getByRole('menuitem').all()) {
-			await expect(item).toHaveCSS('height', '36px');
+			await expect(item).toHaveCSS('height', '28px');
+			await expect(item).toHaveCSS('column-gap', '10px');
 			await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toBeVisible();
+			await expect(item.locator('.ash-menu-trailing-slot')).toBeHidden();
 		}
 		const buttonBounds = (await add.boundingBox())!;
 		const surface = menu.locator('..');

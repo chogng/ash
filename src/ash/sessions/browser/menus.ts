@@ -11,6 +11,7 @@ export const Menus = {
 	SessionActivityBar: new MenuId('SessionActivityBar'),
 	SessionActivityBarContext: new MenuId('SessionActivityBarContext'),
 	CustomViewScheduled: new MenuId('CustomViewScheduled'),
+	ScheduledNewTask: new MenuId('ScheduledNewTask'),
 	CustomViewCanvas: new MenuId('CustomViewCanvas'),
 	SidebarBotContext: new MenuId('SidebarBotContext'),
 	SidebarChatSessionContext: new MenuId('SidebarChatSessionContext'),

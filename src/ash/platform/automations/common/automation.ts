@@ -1,3 +1,4 @@
+import type { ModelRef } from '../../models/common/agentModels.js';
 import type { Event } from '../../../base/common/event.js';
 
 export type AutomationSchedule = { readonly type: 'once'; readonly at: number; } | { readonly type: 'interval'; readonly anchor: number; readonly minutes: number; } | { readonly type: 'weekly'; readonly timezone: string; readonly weekdays: readonly number[]; readonly hour: number; readonly minute: number; };
@@ -37,6 +38,8 @@ export interface PullRequestCreationCondition {
 }
 
 export interface AutomationDefinition {
+	readonly model?: ModelRef;
+	readonly projectId?: string;
 	readonly title: string;
 	readonly prompt: string;
 	readonly directory: string;

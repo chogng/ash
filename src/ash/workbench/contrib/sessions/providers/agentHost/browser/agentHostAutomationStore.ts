@@ -6,7 +6,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import type { Automation, AutomationDefinition, AutomationRun, IAutomationBackendService } from '../../../../../../platform/automations/common/automation.js';
-import type { IAutomationDescriptor, IAutomationRun, IAutomationRunResult, IAutomationSchedule } from '../../../../../services/automation/common/automation.js';
+import type { AutomationTarget, IAutomationDescriptor, IAutomationRun, IAutomationRunResult, IAutomationSchedule } from '../../../../../services/automation/common/automation.js';
 import type { AutomationCatalogueState, ICreateAutomationOptions, IGuardedAutomationUpdateResult, IUpdateAutomationOptions, IAutomationRunRequestResult } from '../../../../../services/automation/common/automationService.js';
 import type { ISessionsProviderAutomations } from '../../../common/sessionsProvider.js';
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
@@ -297,7 +297,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 			name: value.definition.title,
 			...(value.definition.condition ? { kind: 'pullRequestFollowUp' as const } : {}),
 			prompt: value.definition.prompt,
-			target: { providerId: this.providerId, directory: value.definition.directory, session: value.definition.session },
+			target: target(this.providerId, value.definition),
 			schedule: value.definition.schedule,
 			enabled: value.status === 'enabled',
 			revision: value.revision,
@@ -314,7 +314,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 				name: value.definition.title,
 				prompt: value.definition.prompt,
 				schedule: value.definition.schedule,
-				target: { providerId: this.providerId, directory: value.definition.directory, session: value.definition.session },
+				target: target(this.providerId, value.definition),
 			},
 			id: this.identity(value.id),
 			automationId: this.identity(value.automationId),
@@ -353,12 +353,18 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 	}
 }
 
+function target(providerId: string, { directory, session, model, projectId }: AutomationDefinition): AutomationTarget {
+	return { providerId, directory, session, ...(model && { model }), ...(projectId && { projectId }) };
+}
+
 function definition(options: ICreateAutomationOptions): AutomationDefinition {
 	return {
 		title: options.name,
 		prompt: options.prompt,
 		directory: options.target.directory,
 		session: options.target.session,
+		...(options.target.model && { model: options.target.model }),
+		...(options.target.projectId && { projectId: options.target.projectId }),
 		schedule: options.schedule
 	};
 }

@@ -47,7 +47,7 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 			initialValues: {
 				...options.initialValues,
 				target: chat
-					? { providerId: providers[0]!.id, directory: '', session: { type: 'newChat' } }
+					? { ...options.initialValues?.target, providerId: providers[0]!.id, directory: '', session: { type: 'newChat' } }
 					: options.initialValues?.target ?? { providerId: requested ?? providers[0]!.id, directory, session: { type: 'new' } },
 			},
 			commit,

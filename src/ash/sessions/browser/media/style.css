@@ -235,6 +235,12 @@
 	flex-basis: var(--ash-lxiconFontSize-large);
 }
 
+.ash-sessions-window .ash-button > .ash-dropdown-menu-indicator > .ash-icon {
+	width: var(--ash-lxiconFontSize-compact);
+	height: var(--ash-lxiconFontSize-compact);
+	font-size: var(--ash-lxiconFontSize-compact);
+}
+
 .ash-sessions-window,
 .ash-sessions-directory-permission-dialog {
 	--ash-button-border-radius: var(--ash-cornerRadius-large);

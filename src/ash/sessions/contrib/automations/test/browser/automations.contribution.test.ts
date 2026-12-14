@@ -791,9 +791,33 @@ suite('automations browser component', () => {
 			await expect(page.locator('.ash-automation-summary')).toContainText(zh ? '1 项需要输入' : '1 need input');
 			await expect(page.locator('.ash-automation-run[data-status="needsInput"]')).toContainText(zh ? '需要输入' : 'Needs input');
 			await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-overview.png') });
-			const create = page.getByRole('button', { name: zh ? '新建定时任务' : 'New scheduled task', exact: true });
+			const create = page.getByRole('button', { name: zh ? '新建任务' : 'New task', exact: true });
+			const indicator = create.locator('.ash-dropdown-menu-indicator [data-ash-icon-id="chevron-down-compact"]');
+			await expect(indicator).toBeVisible();
+			await expect(indicator).toHaveCSS('font-size', '12px');
+			await expect(indicator).toHaveCSS('width', '12px');
+			await expect(indicator).toHaveCSS('height', '12px');
+			await expect(create.locator('.ash-icon-add')).toHaveCount(0);
+			await create.press('ArrowDown');
+			const menu = page.getByRole('menu');
+			await expect(menu.getByRole('menuitem')).toHaveText(zh ? ['用 Ash 创建', '手动设置'] : ['Create with Ash', 'Set up manually']);
+			await expect(menu).toHaveCSS('padding', '6px');
+			for (const [index, icon] of ['chat', 'edit'].entries()) {
+				const item = menu.getByRole('menuitem').nth(index);
+				await expect(item).toHaveCSS('height', '28px');
+				await expect(item).toHaveCSS('column-gap', '10px');
+				await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toHaveAttribute('data-ash-icon-id', icon);
+				await expect(item.locator('.ash-menu-leading-slot .ash-icon')).toHaveCSS('font-size', '20px');
+				await expect(item.locator('.ash-menu-trailing-slot')).toBeHidden();
+			}
+			await expect(create).toHaveAttribute('aria-expanded', 'true');
+			await page.keyboard.press('Escape');
+			await expect(create).toBeFocused();
+			await expect(create).toHaveAttribute('aria-expanded', 'false');
 			await create.press('Enter');
-			const dialog = page.getByRole('dialog', { name: zh ? '新建定时任务' : 'New scheduled task', exact: true });
+			await page.keyboard.press('ArrowDown');
+			await page.keyboard.press('Enter');
+			const dialog = page.getByRole('dialog', { name: zh ? '新建任务' : 'New task', exact: true });
 			const name = dialog.getByLabel(zh ? '名称' : 'Name', { exact: true });
 			await page.addStyleTag({ path: 'src/ash/base/browser/ui/dialog/dialog.css' });
 			await expect(dialog).toHaveCSS('width', '560px');
@@ -803,8 +827,9 @@ suite('automations browser component', () => {
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('padding', '0px');
 			await expect(name).toBeFocused();
 			const instructions = dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true });
-			const fill = await instructions.evaluate(element => getComputedStyle(element).backgroundColor);
-			await expect(instructions).toHaveCSS('border-radius', '8px');
+			const composer = dialog.locator('.ash-automation-composer');
+			const fill = await composer.evaluate(element => getComputedStyle(element).backgroundColor);
+			await expect(composer).toHaveCSS('border-radius', '8px');
 			await page.keyboard.press('Tab');
 			await expect(instructions).toBeFocused();
 			await expect(name).toHaveCSS('background-color', fill);
@@ -823,7 +848,7 @@ suite('automations browser component', () => {
 			expect(style.color).not.toBe('rgba(0, 0, 0, 0)');
 			expect(style.width).toBeGreaterThan(0);
 			await dialog.screenshot({ path: browserTests.info.outputPath('automation-dialog.png') });
-			await dialog.getByRole('button', { name: zh ? '保存定时任务' : 'Save scheduled task', exact: true }).press('Enter');
+			await dialog.getByRole('button', { name: zh ? '创建' : 'Create', exact: true }).press('Enter');
 			await expect(dialog).toHaveCount(0);
 			expect(await page.evaluate(() => window.ashAutomations.saved[0]?.directory)).toBe('/captured');
 			await expect(page.getByRole('button', { name: 'Keyboard review', exact: true })).toBeVisible();
@@ -838,8 +863,10 @@ suite('automations browser component', () => {
 			await runNow.press('Enter');
 			await expect(page.locator('.ash-automation-history')).toContainText(zh ? '运行中' : 'Running');
 			await page.setViewportSize({ width: 360, height: 640 });
-			await page.getByRole('button', { name: zh ? '新建定时任务' : 'New scheduled task', exact: true }).press('Enter');
-			await dialog.getByLabel(zh ? '计划' : 'Schedule', { exact: true }).selectOption('weekly');
+			await create.click();
+			await menu.getByRole('menuitem', { name: zh ? '手动设置' : 'Set up manually' }).click();
+			await dialog.getByRole('combobox', { name: zh ? '计划' : 'Schedule', exact: true }).click();
+			await page.locator('.ash-select-box-list').getByText(zh ? '每周指定日期' : 'Days of the week').click();
 			const cancel = dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true });
 			await cancel.scrollIntoViewIfNeeded();
 			const geometry = await dialog.evaluate(element => {
@@ -880,11 +907,11 @@ suite('automations browser component', () => {
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('名称', { exact: true }).fill('Unsaved edit');
 		await page.evaluate(() => window.ashAutomations.rejectSave());
-		await dialog.getByRole('button', { name: '保存定时任务', exact: true }).press('Enter');
+		await dialog.getByRole('button', { name: '保存', exact: true }).press('Enter');
 		await expect(dialog.getByRole('status', { name: '保存状态' })).toContainText('Rejected test write');
 		await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('Unsaved edit');
 		await page.evaluate(() => window.ashAutomations.remoteEdit());
-		await dialog.getByRole('button', { name: '保存定时任务', exact: true }).press('Enter');
+		await dialog.getByRole('button', { name: '保存', exact: true }).press('Enter');
 		await expect(dialog.getByRole('status', { name: '保存状态' })).toContainText('已发生更改');
 		await page.keyboard.press('Escape');
 		await page.getByRole('button', { name: '放弃更改', exact: true }).click();
@@ -900,7 +927,7 @@ suite('automations browser component', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashAutomations.disconnect());
 		await expect(page.getByRole('button', { name: 'Scheduled review', exact: true })).toBeEnabled();
-		await expect(page.getByRole('button', { name: 'New scheduled task', exact: true })).toBeDisabled();
+		await expect(page.getByRole('button', { name: 'New task', exact: true })).toBeDisabled();
 		await expect(page.locator('.ash-automations').getByRole('status')).toContainText('unavailable');
 	});
 
@@ -911,7 +938,7 @@ suite('automations browser component', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		expect(await page.evaluate(() => window.ashAutomations.registered)).toBe(false);
 		await expect(page.locator('[data-part="customview"]')).toBeHidden();
-		await expect(page.getByRole('button', { name: 'New scheduled task', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'New task', exact: true })).toHaveCount(0);
 	});
 
 	test('A committed automation closes its dialog even when history refresh fails', async function () {
@@ -919,12 +946,13 @@ suite('automations browser component', () => {
 
 		await page.goto('/automations.html?locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('button', { name: '新建定时任务', exact: true }).click();
+		await page.getByRole('button', { name: '新建任务', exact: true }).click();
+		await page.getByRole('menuitem', { name: '手动设置' }).click();
 		const dialog = page.getByRole('dialog');
 		await dialog.getByLabel('名称', { exact: true }).fill('Saved once');
 		await dialog.getByLabel('指令', { exact: true }).fill('Review changes');
 		await page.evaluate(() => window.ashAutomations.failHistory());
-		await dialog.getByRole('button', { name: '保存定时任务', exact: true }).click();
+		await dialog.getByRole('button', { name: '创建', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Saved once', exact: true })).toBeEnabled();
 		const history = page.getByRole('region', { name: '运行历史', exact: true });
@@ -1034,7 +1062,7 @@ suite('automations browser component', () => {
 		await card.getByRole('button', { name: '删除', exact: true }).press('Enter');
 		await expect(card).toHaveCount(0);
 		await expect(page.getByRole('heading', { name: '创建第一个定时任务' })).toBeVisible();
-		await expect(page.getByRole('button', { name: '新建定时任务', exact: true })).toBeEnabled();
+		await expect(page.getByRole('button', { name: '新建任务', exact: true })).toBeEnabled();
 	});
 
 	test('Automations searches and filters retained cards, with a keyboard path out of empty results', async function () {
@@ -1105,19 +1133,20 @@ suite('automations browser component', () => {
 		await expect(page.getByRole('heading', { name: '创建第一个定时任务' })).toBeVisible();
 		const template = page.getByRole('button', { name: '每日简报', exact: true });
 		await expect(template).toBeFocused();
+		await expect(page.locator('.ash-automation-template p').first()).toHaveText('每天 · 09:00');
 		await expect(page.locator('.ash-automation-history-section')).toBeHidden();
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-designed-empty.png') });
 		await template.press('Enter');
 		const dialog = page.getByRole('dialog');
 		await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('每日简报');
 		await expect(dialog.getByLabel('指令', { exact: true })).toHaveValue('查看此项目的近期活动，总结进展、指出阻碍，并建议接下来的优先事项。');
-		await expect(dialog.getByLabel('计划', { exact: true })).toHaveValue('daily');
+		await expect(dialog.getByLabel('计划', { exact: true })).toHaveText('每天');
 		await expect(dialog.getByLabel('时间', { exact: true })).toHaveValue('09:00');
 		expect(await page.evaluate(() => window.ashAutomations.saved)).toEqual([]);
 		await page.keyboard.press('Escape');
 		await expect(template).toBeFocused();
 		await page.getByRole('button', { name: '每周回顾', exact: true }).press('Enter');
-		await dialog.getByRole('button', { name: '保存定时任务', exact: true }).press('Enter');
+		await dialog.getByRole('button', { name: '创建', exact: true }).press('Enter');
 		await expect(dialog).toHaveCount(0);
 		await expect(page.getByRole('article', { name: '每周回顾' })).toBeVisible();
 		const saved = await page.evaluate(() => window.ashAutomations.saved);
@@ -1157,25 +1186,102 @@ suite('automations browser component', () => {
 		await expect(title).toBeFocused();
 	});
 
-	test('Automation previews show the saved timezone before submission and duplicates start paused', async function () {
+	test('Create with Ash opens a separate task draft without saving or submitting it', async function () {
 		const { page } = browserTests;
+		await page.goto('/automations.html');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.getByRole('button', { name: 'New task', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Create with Ash' }).click();
+		await expect(page.locator('[data-part="customview"]')).toBeHidden();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		expect(await page.evaluate(() => ({
+			title: window.ashAutomations.selectedTitle(), prompts: window.ashAutomations.prompts, saved: window.ashAutomations.saved,
+		}))).toEqual({ title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
+	});
 
+	test('Scheduled Chat keeps project and model choices with the prompt and the schedule on one line', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByText(/Where to run|Time zone|Enabled|Upcoming runs/)).toHaveCount(0);
+		await expect(dialog.getByLabel('Directory')).toHaveCount(0);
+		const frequency = dialog.getByRole('combobox', { name: 'Schedule' });
+		const time = dialog.getByLabel('Time', { exact: true });
+		const center = async (element: typeof time) => element.evaluate(node => {
+			const rect = node.getBoundingClientRect();
+			return rect.y + rect.height / 2;
+		});
+		expect(Math.abs(await center(frequency) - await center(time))).toBeLessThan(2);
+		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-chat.png') });
+		await dialog.getByLabel('Name', { exact: true }).fill('Morning check');
+		await dialog.getByLabel('Instructions').fill('Summarize changes');
+		const project = dialog.getByRole('combobox', { name: 'Project' });
+		await project.click();
+		const list = page.locator('.ash-select-box-list');
+		await expect(list).not.toContainText('Archived project');
+		await list.getByText('Briefings', { exact: true }).click();
+		const model = dialog.getByRole('combobox', { name: 'Model' });
+		await model.press('Enter');
+		await list.getByText('Review model', { exact: true }).click();
+		await expect(model).toContainText('Review model');
+		await dialog.getByRole('button', { name: 'Create' }).click();
+		await expect(dialog).toHaveCount(0);
+		const timezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+		expect(await page.evaluate(() => window.ashAutomations.saved)).toEqual([expect.objectContaining({
+			projectId: 'brief', model: { provider: 'fixture', model: 'review' }, session: { type: 'newChat' }, directory: '',
+			schedule: { type: 'weekly', weekdays: [1, 2, 3, 4, 5, 6, 7], timezone, hour: 9, minute: 0 },
+		})]);
+		await page.evaluate(() => window.ashAutomations.editChatTask());
+		await expect(project).toContainText('Briefings');
+		await expect(model).toContainText('Review model');
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+	});
+
+	test('Weekly schedules keep the day buttons in line and save only selected days', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1&locale=zh-CN&theme=dark');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const dialog = page.getByRole('dialog');
+		await dialog.getByLabel('名称', { exact: true }).fill('周报');
+		await dialog.getByLabel('指令').fill('总结项目进展');
+		await dialog.getByRole('combobox', { name: '计划' }).click();
+		await page.locator('.ash-select-box-list').getByText('每周指定日期').click();
+		await dialog.getByLabel('时间', { exact: true }).fill('17:15');
+		const days = dialog.getByRole('checkbox');
+		await expect(days).toHaveCount(7);
+		await dialog.getByLabel('周一').uncheck();
+		await dialog.getByLabel('周日').check();
+		const row = dialog.locator('.ash-automation-timing');
+		expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientHeight < 48)).toBe(true);
+		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-weekly-zh.png') });
+		await dialog.getByRole('button', { name: '创建' }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved[0]?.schedule)).toMatchObject({ weekdays: [2, 3, 4, 5, 7], hour: 17, minute: 15 });
+	});
+
+	test('Duplicates retain the saved time zone and start paused without extra form controls', async function () {
+		const { page } = browserTests;
 		await page.goto('/automations.html?catalogue=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.getByRole('button', { name: 'Daily briefing', exact: true }).click();
 		await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Daily briefing copy');
-		await expect(dialog.getByLabel('Enabled', { exact: true })).not.toBeChecked();
-		await expect(dialog.getByRole('heading', { name: 'Upcoming runs (America/Los_Angeles)' })).toBeVisible();
-		await expect(dialog.locator('.ash-automation-schedule-preview li')).toHaveCount(3);
-		await dialog.getByRole('button', { name: 'Save scheduled task', exact: true }).scrollIntoViewIfNeeded();
-		await expect(dialog.getByRole('button', { name: 'Save scheduled task', exact: true })).toBeInViewport();
-		await dialog.locator('.ash-automation-schedule-preview').scrollIntoViewIfNeeded();
-		await dialog.screenshot({ path: browserTests.info.outputPath('automation-schedule-preview.png') });
-		await dialog.getByLabel('Time zone', { exact: true }).fill('Invalid/Zone');
-		await expect(dialog.locator('.ash-automation-schedule-preview li')).toHaveCount(0);
-		expect(await page.evaluate(() => window.ashAutomations.saved)).toEqual([]);
+		await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue('09:00');
+		await expect(dialog.getByLabel('Enabled', { exact: true })).toHaveCount(0);
+		await expect(dialog.locator('.ash-automation-schedule-preview')).toHaveCount(0);
+		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved[0]?.schedule)).toMatchObject({ timezone: 'America/Los_Angeles' });
+		await page.getByRole('button', { name: 'Back to scheduled tasks' }).click();
+		const copy = page.getByRole('article', { name: 'Daily briefing copy' });
+		await expect(copy.getByRole('img', { name: 'Paused' })).toBeVisible();
+		const localZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+		await expect(copy.getByText(localZone === 'America/Los_Angeles' ? 'Weekdays · 09:00' : 'Weekdays · 09:00 (America/Los_Angeles)', { exact: true })).toBeVisible();
 	});
 
 	test('Automation notifications ignore initial history, deduplicate changes and open their result without Chat', async function () {
@@ -1220,10 +1326,16 @@ suite('automations browser component', () => {
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			const chinese = locale === 'zh-CN';
 			const hosts = page.getByRole('region', { name: chinese ? '连接' : 'Connections', exact: true });
-			await page.getByRole('button', { name: chinese ? '新建定时任务' : 'New scheduled task', exact: true }).click();
+			await page.getByRole('button', { name: chinese ? '新建任务' : 'New task', exact: true }).click();
+			await page.getByRole('menuitem', { name: chinese ? '手动设置' : 'Set up manually' }).click();
 			const initialForm = page.getByRole('dialog');
 			// An unowned destination is unsafe even when only one Automation provider is available.
-			await expect(initialForm.locator('select option', { hasText: 'Unknown host conversation' })).toHaveCount(0);
+			const sessionLabel = chinese ? '会话' : 'Session';
+			await initialForm.getByRole('combobox', { name: sessionLabel, exact: true }).click();
+			const choices = page.locator('.ash-select-box-list');
+			await expect(choices).toContainText('Local conversation');
+			await expect(choices).not.toContainText('Unknown host conversation');
+			await page.keyboard.press('Escape');
 			await page.keyboard.press('Escape');
 			await expect(initialForm).toHaveCount(0);
 			await page.evaluate(() => { void window.ashAutomations.manageHosts(); });
@@ -1245,16 +1357,21 @@ suite('automations browser component', () => {
 			const accessible = await page.evaluate(() => window.ashAutomations.help());
 			expect(accessible.help).toContain(chinese ? '切换宿主' : 'Changing hosts');
 			expect(accessible.view).toContain('Shared review · build-b');
-			await page.getByRole('button', { name: chinese ? '新建定时任务' : 'New scheduled task', exact: true }).click();
+			await page.getByRole('button', { name: chinese ? '新建任务' : 'New task', exact: true }).click();
+			await page.getByRole('menuitem', { name: chinese ? '手动设置' : 'Set up manually' }).click();
 			const form = page.getByRole('dialog');
-			const provider = form.getByLabel(chinese ? '运行于' : 'Run on', { exact: true });
+			const provider = form.getByRole('combobox', { name: chinese ? '运行于' : 'Run on', exact: true });
 			const directory = form.getByLabel(chinese ? '执行目录' : 'Directory', { exact: true });
-			const conversation = form.locator('select').filter({ has: page.locator('option[value="new"]') });
-			await expect(conversation.locator('option')).toHaveCount(2);
-			await provider.selectOption({ label: 'build-b' });
+			const conversation = form.getByRole('combobox', { name: sessionLabel, exact: true });
+			await conversation.click();
+			await choices.getByText('Local conversation').click();
+			await provider.click();
+			await choices.getByText('build-b').click();
 			await expect(directory).toHaveValue('');
-			await expect(conversation.locator('option')).toHaveCount(1);
-			await expect(conversation).toHaveValue('new');
+			await expect(conversation).toHaveText(chinese ? '每次运行新建会话' : 'New session for each run');
+			await conversation.click();
+			await expect(choices.locator('.ash-select-box-option')).toHaveCount(1);
+			await page.keyboard.press('Escape');
 			await page.keyboard.press('Escape');
 			await page.getByRole('button', { name: chinese ? '放弃更改' : 'Discard', exact: true }).click();
 			await expect(form).toHaveCount(0);

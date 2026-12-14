@@ -7,7 +7,9 @@ import { ISessionsListModelService } from '../../../../../workbench/contrib/sess
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
-import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -34,7 +36,7 @@ import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Severity, INotificationService, type INotificationHandle } from '../../../../../platform/notification/common/notification.js';
-import type { AutomationTarget, IAutomationDescriptor, IAutomationRun, IAutomationSchedule } from '../../../../../workbench/services/automation/common/automation.js';
+import { localAutomationTimeZone, type AutomationTarget, type IAutomationDescriptor, type IAutomationRun, type IAutomationSchedule } from '../../../../../workbench/services/automation/common/automation.js';
 import { IAutomationService } from '../../../../../workbench/services/automation/common/automationService.js';
 import { IAutomationDialogService } from '../../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
 import { IAutomationRunner } from '../../../../../workbench/contrib/chat/common/automations/automationRunner.js';
@@ -362,7 +364,7 @@ export class AutomationsCardsWidget extends Disposable {
 	}
 
 	private createTemplates(container: HTMLElement): readonly Button[] {
-		const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		const timezone = localAutomationTimeZone();
 		const templates = readAutomationTemplates();
 		const grid = h(container.ownerDocument, 'div', { className: 'ash-automation-templates' });
 		container.append(grid);
@@ -375,9 +377,12 @@ export class AutomationsCardsWidget extends Disposable {
 				presentation: 'secondary',
 				label: template.name,
 				icon: template.icon,
-				onClick: () => { void this.perform('template', () => this.dialogs.showAutomationDialog({ initialValues: { name: template.name, prompt: template.prompt, schedule } })); },
+				onClick: () => {
+					const initialValues = { name: template.name, prompt: template.prompt, schedule: { ...schedule, timezone: localAutomationTimeZone() } };
+					void this.perform('template', () => this.dialogs.showAutomationDialog({ initialValues }));
+				},
 			}));
-			item.append(h(container.ownerDocument, 'p', {}, this.scheduleLabel(schedule)));
+			item.append(h(container.ownerDocument, 'p', {}, this.scheduleLabel(schedule, timezone)));
 			return button;
 		});
 	}
@@ -385,6 +390,7 @@ export class AutomationsCardsWidget extends Disposable {
 	private updatePlans(plans: readonly IAutomationDescriptor[], runs: readonly IAutomationRun[]): Record<AutomationPlanStatus, number> {
 		const counts = { enabled: 0, paused: 0, running: 0, completed: 0, failed: 0 };
 		const providers = this.automations.availableProviders.get();
+		const timezone = localAutomationTimeZone();
 		const multipleHosts = new Set(plans.map(plan => plan.target.providerId)).size > 1;
 		const query = this.query.get().trim().toLocaleLowerCase();
 		const filter = this.filter.get();
@@ -467,7 +473,7 @@ export class AutomationsCardsWidget extends Disposable {
 			card.element.dataset.enabled = String(plan.enabled);
 			card.element.hidden = (filter !== 'all' && status !== filter) || ![plan.name, plan.prompt, plan.target.directory, host].some(value => value.toLocaleLowerCase().includes(query));
 			card.prompt.textContent = plan.prompt;
-			card.schedule.textContent = this.scheduleLabel(plan.schedule);
+			card.schedule.textContent = this.scheduleLabel(plan.schedule, timezone);
 			const directory = multipleHosts
 				? localize('automations.runsOn', 'Runs on {0} in {1}', host, plan.target.directory)
 				: localize('automations.runsIn', 'Runs in {0}', plan.target.directory);
@@ -885,7 +891,7 @@ export class AutomationsCardsWidget extends Disposable {
 		return localize('scheduled.emptyHistory', 'No runs yet. Run a task now or wait for its next scheduled time.');
 	}
 
-	private scheduleLabel(schedule: IAutomationSchedule): string {
+	private scheduleLabel(schedule: IAutomationSchedule, localZone = localAutomationTimeZone()): string {
 		switch (schedule.type) {
 			case 'once': return localize('automations.scheduleOnce', 'Once · {0}', new Date(schedule.at).toLocaleString(getNLSLanguage()));
 			case 'interval': return localize('automations.scheduleInterval', 'Every {0} minutes', schedule.minutes);
@@ -894,7 +900,8 @@ export class AutomationsCardsWidget extends Disposable {
 				const dayLabel = schedule.weekdays.length === 7 ? localize('automations.everyDay', 'Every day')
 					: schedule.weekdays.length === 5 && [1, 2, 3, 4, 5].every(day => schedule.weekdays.includes(day)) ? localize('automations.weekdays', 'Weekdays')
 						: schedule.weekdays.map(day => days[day - 1]).join(', ');
-				return localize('automations.scheduleWeekly', '{0} · {1}:{2} ({3})', dayLabel, String(schedule.hour).padStart(2, '0'), String(schedule.minute).padStart(2, '0'), schedule.timezone);
+				const label = localize('automations.scheduleWeekly', '{0} · {1}:{2}', dayLabel, String(schedule.hour).padStart(2, '0'), String(schedule.minute).padStart(2, '0'));
+				return schedule.timezone === localZone ? label : localize('automations.scheduleWithZone', '{0} ({1})', label, schedule.timezone);
 			}
 		}
 	}
@@ -1057,17 +1064,44 @@ export class AutomationsCustomViewContribution extends Disposable {
 				id: SCHEDULED_CUSTOM_VIEW_ID,
 				ctor: new SyncDescriptor(AutomationsCustomView),
 				layout: 'catalog',
-				actions: { menuId: Menus.CustomViewScheduled, primaryActionId: 'sessionsView.newScheduledTask' }
+				actions: { menuId: Menus.CustomViewScheduled, primaryActionId: `submenu.${Menus.ScheduledNewTask.id}` }
 			}));
 			lifetime.add(registerAutomationsAccessibility());
+			lifetime.add(MenusRegistry.appendMenuItem(Menus.CustomViewScheduled, {
+				title: localize2('scheduled.new', 'New task'),
+				submenu: Menus.ScheduledNewTask, group: 'navigation', order: 1,
+			}));
+			lifetime.add(registerAction2(class CreateScheduledTaskWithAsh extends Action2 {
+				constructor() {
+					super({
+						id: 'sessionsView.createScheduledTaskWithAsh',
+						title: localize2('scheduled.createWithAsh', 'Create with Ash'),
+						icon: Lxicon.chat,
+						precondition: ContextKeyExpr.has('sessions.scheduledCanCreate'),
+						menu: { id: Menus.ScheduledNewTask, group: 'navigation', order: 1 }
+					});
+				}
+				override async run(accessor: ServicesAccessor): Promise<void> {
+					if (!canCreate.get()) return;
+					const sessions = accessor.get(ISessionsService);
+					const navigation = accessor.get(IChatSessionNavigationService);
+					// Only Code sessions have access to the automation_save tool.
+					if (windowMode.get() === 'chat') {
+						await accessor.get(ICommandService).executeCommand('sessions.open.code', 'conversation');
+						if (windowMode.get() !== 'code' || !canCreate.get()) return;
+					}
+					sessions.openNewSession(localize('scheduled.new', 'New task'));
+					navigation.appendToActiveDraft(localize('scheduled.createPrompt', 'Help me create a scheduled task. Ask what it should do and when it should run.'));
+				}
+			}));
 			lifetime.add(registerAction2(class NewScheduledTask extends Action2 {
 				constructor() {
 					super({
 						id: 'sessionsView.newScheduledTask',
-						title: localize2('scheduled.new', 'New scheduled task'),
-						icon: Lxicon.add,
+						title: localize2('scheduled.manual', 'Set up manually'),
+						icon: Lxicon.edit,
 						precondition: ContextKeyExpr.has('sessions.scheduledCanCreate'),
-						menu: { id: Menus.CustomViewScheduled, group: 'navigation', order: 1 }
+						menu: { id: Menus.ScheduledNewTask, group: 'navigation', order: 2 }
 					});
 				}
 				override async run(accessor: ServicesAccessor): Promise<void> {

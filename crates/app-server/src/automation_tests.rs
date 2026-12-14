@@ -361,6 +361,64 @@ fn chat_schedules_use_the_profile_and_keep_code_catalogues_compatible() {
 }
 
 #[test]
+fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());
+    let server = server()
+        .with_local_projects(&dir.path().join("projects.db"))
+        .unwrap()
+        .with_automation_store(Arc::clone(&store));
+    let mut host = server.product_host_connection();
+    initialize(&server, &mut host);
+    let project = call(
+        &server,
+        &mut host,
+        json!({"jsonrpc":"2.0", "id":2, "method":"project/create",
+        "params":{"commandId":"create-project","projectId":"brief","name":"Brief","description":""}}),
+    );
+    assert_eq!(
+        project["result"]["project"]["projectId"], "brief",
+        "{project}"
+    );
+    let model = json!({"provider":"openai","model":"gpt-5"});
+    let request = json!({"jsonrpc":"2.0", "id":3, "method":"automation/write","params":{
+        "commandId":"create-chat", "id":"chat", "expectedRevision":0, "status":"paused",
+        "definition":{"title":"Brief","prompt":"Summarize","directory":"","session":{"type":"newChat"},
+            "projectId":"brief","model":model,"schedule":{"type":"interval","anchor":0,"minutes":60}}
+    }});
+    let mut client = server.connection();
+    initialize(&server, &mut client);
+    assert_eq!(
+        call(&server, &mut client, request.clone())["error"]["message"],
+        "PermissionRequired"
+    );
+    let created = call(&server, &mut host, request);
+    assert_eq!(created["result"]["definition"]["model"], model, "{created}");
+    let now = ash_automation::now().unwrap();
+    let run = store.run_now("chat", "run-chat", now).unwrap();
+    let started = server.advance_automation_run(&run, now).unwrap();
+    assert!(started.turn_id.is_some(), "{started:?}");
+    let retry = server.advance_automation_run(&run, now).unwrap();
+    assert_eq!(retry.turn_id, started.turn_id);
+    let project = call(
+        &server,
+        &mut host,
+        json!({"jsonrpc":"2.0", "id":4, "method":"project/read",
+        "params":{"projectId":"brief"}}),
+    );
+    assert_eq!(
+        project["result"]["project"]["sessionIds"],
+        json!([started.session_id]),
+        "{project}"
+    );
+    let thread = server
+        .agent_runtime()
+        .read_thread(started.thread_id.as_ref().unwrap())
+        .unwrap();
+    assert_eq!(serde_json::to_value(&thread.turns[0].model).unwrap(), model);
+}
+
+#[test]
 fn code_only_clients_cannot_access_chat_plans_or_run_receipts() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(AutomationStore::open(&dir.path().join("state.db")).unwrap());

@@ -1,6 +1,4 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -9,6 +7,7 @@ import { localize } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
+import { createCatalogDropdown } from '../../../browser/ui/catalogPage.js';
 import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
 import type { CustomizeAddAction } from './customizeSectionRegistry.js';
 
@@ -89,15 +88,12 @@ export class CustomizeToolbar extends Disposable {
 					return this.searchItem;
 				}
 				if (action === this.add) {
-					return new DropdownMenuActionViewItem(action, () => this.addActions(), {
-						showContextMenu: delegate => menus.showContextMenu({
-							...delegate, anchorAlignment: AnchorAlignment.Right, gap: 8,
-							getMenuClassName: () => 'ash-customize-add-menu',
-						}),
-					}, { ...viewOptions, iconOnly: false, buttonPresentation: 'primary', compactIndicator: true });
+					return createCatalogDropdown(action, () => this.addActions(), menus, {
+						...viewOptions, iconOnly: false, buttonPresentation: 'primary',
+					});
 				}
 				if (action !== this.filter) return undefined;
-				return new DropdownMenuActionViewItem(action,
+				return createCatalogDropdown(action,
 					() => Separator.join(this.verificationActions(), this.showSources ? this.sourceActions() : [], this.discover ? this.sortActions() : []), menus,
 					{ ...viewOptions, iconOnly: true, buttonPresentation: 'secondary' });
 			},

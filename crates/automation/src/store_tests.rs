@@ -16,6 +16,8 @@ fn request(directory: &Path) -> AutomationWrite {
             prompt: "Inspect the build".into(),
             directory: directory.to_string_lossy().into_owned(),
             session: AutomationSession::New,
+            model: None,
+            project_id: None,
             condition: None,
             schedule: AutomationSchedule::Interval {
                 anchor: time(60_000),
@@ -23,6 +25,20 @@ fn request(directory: &Path) -> AutomationWrite {
             },
         },
     }
+}
+
+#[test]
+fn only_new_chats_can_join_a_profile_project() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut definition = request(directory.path()).definition;
+    definition.project_id = Some(ash_protocol::ProjectId::new("brief").unwrap());
+    assert!(matches!(
+        validate_definition(&definition),
+        Err(AutomationError::Invalid(_))
+    ));
+    definition.session = AutomationSession::NewChat;
+    definition.directory.clear();
+    validate_definition(&definition).unwrap();
 }
 
 #[test]

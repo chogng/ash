@@ -4289,6 +4289,11 @@ impl AppServer {
             Some(ClientMethod::AutomationWrite) => {
                 let params: ash_app_server_protocol::protocol::automation::AutomationWriteParams =
                     decode(&request.params)?;
+                if params.definition.project_id.is_some()
+                    && !connection.allows_product_host_capabilities()
+                {
+                    return Err(RpcError::new(-32073, AppServerErrorName::PermissionRequired));
+                }
                 if params.status == ash_protocol::AutomationStatus::Enabled
                     && !self
                         .artifact_binding_is_current(&params.definition)

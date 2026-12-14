@@ -77,6 +77,14 @@ pub struct AutomationDefinition {
     /// Explicit local execution directory for Code, empty for a profile-host Chat.
     pub directory: String,
     pub session: AutomationSession,
+    /// Omission keeps the normal session model selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<crate::ModelRef>,
+    /// Each new Chat joins this profile project before its first turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<crate::ProjectId>,
     pub schedule: AutomationSchedule,
     /// Optional provider condition evaluated before creating an Agent Turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]

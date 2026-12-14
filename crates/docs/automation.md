@@ -185,7 +185,9 @@ Agents Window 从 Activity Bar 的 **Automations** 入口（`clockface` / `clock
 
 任务详情展示当前版本、执行目录、宿主、下次执行时间和该任务的历史。运行详情使用 `AutomationRun.definition` 和 `revision` 的不可变快照，并以 `turnId` 从现有 Thread transcript 和 Turn change ledger 读取本次输出与文件改动；继续对话中的其他 Turn 不归入本次结果。重跑使用当前任务配置，复制任务默认暂停。
 
-创建表单按指令、执行位置、时间组织，提供每天、工作日、每周、间隔和单次预设。`automation/preview` 复用后端 `next_occurrence` 规则返回未来最多三次执行时间，不创建计划或运行；预览明确标注时区，异步旧响应不能覆盖新草稿。
+创建表单提供每天、工作日、每周、间隔和单次预设。新建日历计划采用本机时区，编辑和复制沿用已保存的时区。新任务默认启用，暂停和恢复由管理页控制。独立的 `automation/preview` 接口仍可返回未来最多三次执行时间。
+
+本机任务可以在指令输入框中选择模型。调度器按任务保存的 `model` 启动首轮请求，未选择时沿用会话默认模型。Chat 任务还可保存本机项目 `projectId`。每次新建聊天后，宿主先关联项目，再提交指令。项目已归档或不可用时，本次运行失败。
 
 管理页聚合待输入和每项任务最近失败的运行。通知由 Automations contribution 统一处理，同一状态只提醒一次，首次历史加载不弹通知；默认提醒失败或待输入，成功通知由当前 UI 的应用级配置 `sessions.automations.notifyOnSuccess` 控制。通知直接打开独立运行详情。
 

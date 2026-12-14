@@ -14,71 +14,175 @@
 .ash-automation-dialog .ash-dialog-footer {
 	flex-shrink: 0;
 }
-.ash-sessions-window .ash-automation-form {
+
+.ash-automation-form {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--ash-spacing-size160);
 	min-height: 0;
 	overflow: auto;
+	container-type: inline-size;
+
+	& [hidden] {
+		display: none;
+	}
+
+	& label {
+		display: flex;
+		flex-direction: column;
+		gap: var(--ash-spacing-size40);
+		min-width: 0;
+	}
+
+	& .ash-sessions-text-field {
+		box-sizing: border-box;
+		min-width: 0;
+		padding-block: var(--ash-spacing-size60);
+		font: inherit;
+		color: var(--ash-input-foreground);
+		background: var(--ash-input-background);
+		border: var(--ash-strokeThickness) solid var(--ash-input-border);
+	}
+
+	& input.ash-sessions-text-field:focus-visible,
+	& .ash-automation-composer:has(textarea:focus) {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: -1px;
+	}
+
+	& .ash-select-box-button {
+		min-height: var(--ash-spacing-size320);
+		border-radius: var(--ash-cornerRadius-large);
+		border-color: var(--ash-contrastBorder, transparent);
+		gap: var(--ash-spacing-size40);
+
+		&:is(:hover, [aria-expanded="true"]) {
+			background: var(--ash-toolbar-hoverBackground);
+		}
+	}
+
+	& p {
+		margin: 0;
+		color: var(--ash-error-foreground);
+		&:empty {
+			display: none;
+		}
+	}
 }
-.ash-sessions-window .ash-automation-form label {
+
+.ash-automation-composer {
 	display: flex;
 	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
+	gap: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size40);
+
+	& textarea {
+		box-sizing: border-box;
+		padding: var(--ash-spacing-size40) var(--ash-spacing-size80);
+		border: none;
+		outline: none;
+		resize: none;
+		font: inherit;
+		color: inherit;
+		background: transparent;
+	}
+
+	& textarea::placeholder {
+		color: var(--ash-input-placeholderForeground);
+	}
 }
-.ash-sessions-window .ash-automation-form input,
-.ash-sessions-window .ash-automation-form textarea,
-.ash-sessions-window .ash-automation-form select {
-	box-sizing: border-box;
-	min-width: 0;
-	padding: 6px 8px;
-	font: inherit;
-	color: var(--ash-input-foreground);
-	background: var(--ash-input-background);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-}
-.ash-sessions-window .ash-automation-form select {
-	border-radius: var(--ash-cornerRadius-small);
-}
-.ash-sessions-window .ash-automation-form :focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-.ash-sessions-window .ash-automation-form input[type="checkbox"] {
-	align-self: flex-start;
-}
-.ash-sessions-window .ash-automation-form fieldset {
+
+.ash-automation-pickers,
+.ash-automation-destination,
+.ash-automation-timing {
 	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	min-width: 0;
+
+	& .ash-select-box {
+		min-width: 0;
+	}
+}
+
+.ash-automation-pickers .ash-select-box:last-child {
+	margin-inline-start: auto;
+}
+
+.ash-automation-destination {
+	align-items: end;
 	flex-wrap: wrap;
-	gap: 8px;
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
+
+	& label {
+		flex: 1 1 160px;
+	}
 }
-.ash-sessions-window .ash-automation-form [hidden] {
-	display: none;
+
+.ash-automation-timing {
+	& .ash-automation-timing-label {
+		margin-inline-end: auto;
+	}
+
+	& input[type="number"] {
+		width: 8em;
+	}
+
+	&:has(.ash-automation-days:not([hidden])) .ash-automation-timing-label {
+		display: none;
+	}
 }
-.ash-sessions-window .ash-automation-form h3 {
-	font-size: var(--ash-fontSize-heading3);
-	font-weight: var(--ash-fontWeight-semiBold);
-	margin: var(--ash-spacing-size80) 0 0;
+
+.ash-automation-days {
+	display: flex;
+	justify-content: space-between;
+	flex: 1;
+	gap: var(--ash-spacing-size20);
+
+	& label {
+		position: relative;
+	}
+
+	& input {
+		position: absolute;
+		inset: 0;
+		margin: 0;
+		opacity: 0;
+		cursor: pointer;
+	}
+
+	& span {
+		display: grid;
+		place-items: center;
+		inline-size: var(--ash-spacing-size280);
+		block-size: var(--ash-spacing-size280);
+		border-radius: 50%;
+		font-size: var(--ash-fontSize-label1);
+		background: var(--ash-list-hoverBackground);
+	}
+
+	& input:checked + span {
+		color: var(--ash-editor-background);
+		background: var(--ash-foreground);
+	}
+
+	& input:focus-visible + span {
+		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+		outline-offset: var(--ash-spacing-size20);
+	}
 }
-.ash-sessions-window .ash-automation-form summary {
-	cursor: pointer;
-	color: var(--ash-description-foreground);
-}
-.ash-sessions-window .ash-automation-schedule-preview {
-	padding: var(--ash-spacing-size120);
-	border-radius: var(--ash-cornerRadius-large);
-	background: var(--ash-list-hoverBackground);
-	border: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, transparent);
-}
-.ash-sessions-window .ash-automation-schedule-preview h3,
-.ash-sessions-window .ash-automation-schedule-preview p {
-	margin: 0;
-}
-.ash-sessions-window .ash-automation-schedule-preview ol {
-	padding-inline-start: var(--ash-spacing-size200);
-	margin: var(--ash-spacing-size80) 0 0;
-	font-size: var(--ash-fontSize-label1);
+
+@container (width < 500px) {
+	.ash-automation-timing {
+		flex-wrap: wrap;
+		justify-content: space-between;
+	}
+
+	.ash-automation-timing-label {
+		display: none;
+	}
+
+	.ash-automation-days {
+		order: 1;
+		flex-basis: 100%;
+	}
 }

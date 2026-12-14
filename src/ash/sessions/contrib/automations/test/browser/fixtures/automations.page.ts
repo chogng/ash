@@ -1,6 +1,12 @@
+import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
+import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
-import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
+import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
+import { createLabelKeybindingService } from '../../../../../../platform/keybinding/test/common/keybindingTestUtils.js';
+import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { createContributedSettingsSection, SettingsTree } from '../../../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { getSettingsSections, SettingsTreeModel, type SettingsSectionReference } from '../../../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
@@ -24,7 +30,6 @@ import { BrowserLayoutService } from '../../../../../../platform/layout/browser/
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { QuickInputService } from '../../../../../../platform/quickinput/browser/quickInputService.js';
-import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { AgentHostFileSystemProvider } from '../../../../../../platform/agentHost/common/agentHostFileSystemProvider.js';
 import { AgentHostFileSystemService, IAgentHostFileSystemService } from '../../../../../../workbench/services/agentHost/common/agentHostFileSystemService.js';
 import { FileService } from '../../../../../../platform/files/common/fileService.js';
@@ -102,8 +107,9 @@ services.registerInstance(ISessionProviderScopeService, { onDidChangeScopes: Eve
 const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 
+document.body.classList.add('ash-workbench');
 const root = document.createElement('main');
-root.className = 'ash-sessions-window ash-workbench';
+root.className = 'ash-sessions-window';
 root.dataset.pageTitleFont = 'ash-serif';
 
 root.style.cssText = 'position:absolute;inset:0;overflow:hidden;background:var(--ash-editor-background);color:var(--ash-foreground)';
@@ -113,7 +119,7 @@ setARIAContainer(root);
 
 const theme = resources.add(new TestThemeService(({ dark: darkColorTheme, hcDark: highContrastDarkColorTheme, hcLight: highContrastLightColorTheme } as const)[parameters.get('theme') as 'dark'] ?? lightColorTheme));
 
-resources.add(bindTestColorTheme(theme, root));
+resources.add(bindTestColorTheme(theme, document.body));
 services.registerInstance(IThemeService, theme);
 
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'automations', flushInterval: 0 })));
@@ -218,6 +224,7 @@ let deferNextRun = false;
 let stops = 0;
 
 const backend: IAutomationBackendService = {
+	supportsChatSchedules: true,
 	onDidChange: changed.event,
 	preview: async schedule => schedule.type === 'once' ? [schedule.at] : [Date.parse('2026-10-15T16:00:00Z'), Date.parse('2026-10-16T16:00:00Z'), Date.parse('2026-10-19T16:00:00Z')],
 	readResult: async () => ({ output: 'Reviewed the changes. Added regression coverage for the scheduler.', files: [{ path: 'src/scheduler.test.ts', kind: 'added', additions: 24, deletions: 0 }] }),
@@ -308,14 +315,21 @@ const renderer: IWorkbenchHost = parameters.has('hosts') ? {
 	},
 } : { ...disconnected, automation: parameters.get('available') === '0' ? undefined : backend };
 registerTestWorkbenchHostServices(services, renderer);
+services.registerInstance(ILanguageModelsService, {
+	listModels: async () => [{ model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null }],
+} as unknown as ILanguageModelsService);
+services.registerInstance(IProjectService, {
+	list: async () => [{ id: 'brief', name: 'Briefings', archived: false }, { id: 'old', name: 'Archived project', archived: true }],
+} as unknown as IProjectService);
 services.registerInstance(IAgentHostConnectionsService, resources.add(services.createInstance(AgentHostConnectionsService)));
 
 const registry = resources.add(new SessionsProvidersService());
 services.registerInstance(ISessionsProvidersService, registry);
 
 if (parameters.get('available') !== '0') {
-	const store = resources.add(services.createInstance(AgentHostAutomationStore, 'host', connection));
-	resources.add(registry.registerProvider({ id: 'host', label: 'Local host', order: 0, automations: store } as unknown as ISessionsProvider));
+	const id = parameters.has('chat') ? LOCAL_AGENT_HOST_PROVIDER_ID : 'host';
+	const store = resources.add(services.createInstance(AgentHostAutomationStore, id, connection));
+	resources.add(registry.registerProvider({ id, label: 'Local host', order: 0, automations: store } as unknown as ISessionsProvider));
 }
 
 for (const [id, descriptor] of getSingletonServiceDescriptors()) if ([IAutomationService, IAutomationRunner, IAutomationDialogService, ICustomViewService].includes(id as typeof IAutomationService)) {
@@ -365,8 +379,10 @@ services.registerInstance(ISessionsService, sessions);
 await sessions.initialize();
 
 const opened: string[][] = [];
+const prompts: string[] = [];
 
 services.registerInstance(IChatSessionNavigationService, {
+	appendToActiveDraft: (text: string) => prompts.push(text),
 	getConversations: () => [
 		{ providerId: 'host', sessionId: 'local-session', threadId: 'local-thread', title: 'Local conversation' },
 		{ sessionId: 'unowned-session', threadId: 'unowned-thread', title: 'Unknown host conversation' },
@@ -378,14 +394,15 @@ services.registerInstance(IChatSessionNavigationService, {
 	}
 } as unknown as IChatSessionNavigationService);
 
+services.registerInstance(IMenuService, new MenuService(commands, contexts));
+services.registerInstance(IKeybindingService, createLabelKeybindingService());
+services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root, undefined, 'leading-with-trailing-check')));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+
 if (parameters.has('hosts')) {
 	services.registerInstance(IFileService, resources.add(new FileService()));
 	const files = resources.add(new AgentHostFileSystemProvider({ api: renderer.fs, resourceApi: renderer.resource }));
 	services.registerInstance(IAgentHostFileSystemService, resources.add(services.createInstance(AgentHostFileSystemService, files, undefined)));
-	services.registerInstance(IContextMenuService, {
-		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
-		showContextMenu() { throw new Error('Unexpected Quick Input context menu'); }, hideContextMenu() { },
-	});
 	services.registerInstance(IQuickInputService, resources.add(services.createInstance(QuickInputService)));
 	services.registerInstance(IRemoteConnectionApi, {
 		available: true, list: async () => hostTargets,
@@ -398,7 +415,6 @@ if (parameters.has('hosts')) {
 	const { SSHAgentHostContribution } = await import('../../../../providers/remoteAgentHost/browser/sshAgentHost.contribution.js');
 	resources.add(services.createInstance(SSHAgentHostContribution));
 	await import('../../../../preferences/browser/sessionsPreferences.js');
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IDialogService, {} as IDialogService);
 	const connectionSettings = resources.add(new MutableDisposable<DisposableStore>());
@@ -429,9 +445,6 @@ if (parameters.has('hosts')) {
 
 }
 
-
-services.registerInstance(IMenuService, new MenuService(commands, contexts));
-
 const part = resources.add(services.createInstance(CustomViewGridPart, root));
 part.domNode.style.cssText = 'height:100%;width:100%';
 
@@ -459,8 +472,9 @@ if (registered) await commands.executeCommand('sessionsView.manageScheduledTasks
 declare global {
 	interface Window {
 		ashAutomations: {
+			newChatTask(): void; editChatTask(): void;
 			manageHosts(): Promise<unknown>; connectedHosts(): readonly string[]; hostChanges: readonly string[];
-			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; errors: string[];
+			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; prompts: string[]; errors: string[];
 			notifications(): { message: string; closed: boolean; }[]; openNotification(): Promise<void>; refresh(): Promise<void>; rename(): Promise<void>;
 			selectDirectory(value: string): void; help(): { help: string; view: string; }; rejectSave(): void;
 			remoteEdit(): Promise<void>; disconnect(): void; reopen(): Promise<unknown>; stops(): number; finish(): Promise<void>;
@@ -471,6 +485,11 @@ declare global {
 }
 
 window.ashAutomations = {
+	editChatTask: () => {
+		const existing = services.get(IAutomationService).automations.get().find(plan => plan.target.session.type === 'newChat')!;
+		void services.get(IAutomationDialogService).showAutomationDialog({ existing });
+	},
+	newChatTask: () => { void services.get(IAutomationDialogService).showAutomationDialog({ sessionKind: 'chat' }); },
 	manageHosts: () => commands.executeCommand('sessions.action.manageAgentHosts'),
 	connectedHosts: () => registry.getProviders().map(provider => provider.label),
 	hostChanges,
@@ -497,6 +516,7 @@ window.ashAutomations = {
 		await configuration.updateValue('sessions.automations.notifyOnFailure', failure);
 	},
 	async failRun() { run = { ...run, status: 'failed', message: 'Could not create session' }; await services.get(IAutomationService).refresh(); },
+	prompts,
 	back() { return sessions.openPreviousSession(); },
 	forward() { return sessions.openNextSession(); },
 	openDraft() { sessions.openNewSession('New draft'); },

@@ -1,4 +1,4 @@
-import { createCatalogPage } from '../ui/catalogPage.js';
+import { createCatalogDropdown, createCatalogPage } from '../ui/catalogPage.js';
 import { getActiveElement, h } from '../../../base/browser/dom.js';
 import { observeElementSize } from '../../../base/browser/observer.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -6,7 +6,8 @@ import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollable
 import { defaultGenerator } from '../../../base/common/idGenerator.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { autorun } from '../../../base/common/observable.js';
-import { IMenuService } from '../../../platform/actions/common/actions.js';
+import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
+import { IMenuService, SubmenuItemAction } from '../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
@@ -24,6 +25,7 @@ export class CustomViewNode extends Disposable {
 		descriptor: ICustomViewPageDescriptor,
 		@IInstantiationService instantiation: IInstantiationService,
 		@IMenuService menus: IMenuService,
+		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextKeyService contexts: IContextKeyService,
 		@INotificationService notifications: INotificationService,
 	) {
@@ -83,12 +85,24 @@ export class CustomViewNode extends Disposable {
 				actions.replaceChildren();
 				for (const [, group] of menu.getActions()) {
 					for (const action of group) {
+						const presentation = action.id === actionOptions.primaryActionId ? 'primary' : 'secondary';
+						if (action instanceof SubmenuItemAction) {
+							const slot = h(document, 'div');
+							slot.dataset.actionId = action.id;
+							actions.append(slot);
+							const trigger = { ...action, enabled: action.actions.some(child => child.enabled), run: () => action.run() };
+							const dropdown = lifetime.add(createCatalogDropdown(trigger, action.actions, contextMenus, {
+								buttonStyles: defaultButtonStyles, buttonPresentation: presentation, iconOnly,
+							}));
+							dropdown.render(slot);
+							continue;
+						}
 						const button = lifetime.add(new Button(actions, {
 							...defaultButtonStyles,
 							label: action.label,
 							icon: action.icon,
 							iconOnly,
-							presentation: action.id === actionOptions.primaryActionId ? 'primary' : 'secondary',
+							presentation,
 							enabled: action.enabled,
 							onClick: () => {
 								void Promise.resolve(action.run()).catch(error => notifications.error(String(error)));

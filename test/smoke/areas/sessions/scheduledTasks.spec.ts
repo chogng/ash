@@ -1,13 +1,44 @@
 import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/typescript/index.js';
+import { Editor } from '../../../automation/editor.js';
 import { expect, test } from '../../../automation/test.js';
+import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { openSidebarItem } from '../../../automation/sidebar.js';
 import { connectProfile } from './sessionProfileFixture.js';
+
+test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft', { tag: ['@electron-app-server'] }, async ({ workbench, target }, testInfo) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const composer = new Editor(page.locator(':is(.chat-composer, .native-chat-composer):visible'));
+	const original = 'Keep this Chat draft';
+	await composer.waitForEditorFocus();
+	await composer.waitForTypeInEditor(original);
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Scheduled', exact: true }).click();
+	const newTask = page.getByRole('button', { name: 'New task', exact: true });
+	await newTask.click();
+	const create = page.getByRole('menuitem', { name: 'Create with Ash', exact: true });
+	await expect(create).toBeVisible();
+	const button = (await newTask.boundingBox())!;
+	const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
+	expect(Math.abs(popup.x + popup.width - button.x - button.width)).toBeLessThanOrEqual(1);
+	expect(popup.y - button.y - button.height).toBeCloseTo(8, 0);
+	await page.screenshot({ path: testInfo.outputPath('new-task-menu.png'), clip: {
+		x: popup.x - 20, y: button.y - 16, width: popup.width + 40, height: popup.y + popup.height - button.y + 36,
+	} });
+	await create.click();
+	const modes = page.locator('.ash-window-mode-control');
+	await expect(modes.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await expect(composer.input).toBeFocused();
+	await composer.waitForEditorContents(text => text.includes('Help me create a scheduled task.'));
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await modes.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+	await composer.waitForEditorContents(text => text === original);
+});
 
 test('Scheduled dispatches Chat and Code at the same deadline and opens both results across modes', { tag: ['@electron-app-server'] }, async ({ workbench, target, application, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(180_000);
 	const model = { provider: 'custom-scheduled-fixture', model: 'scheduled-model' };
+	const defaultModel = { ...model, model: 'default-fixture' };
 	const tasks = [
 		{ kind: 'chat', title: 'Chat check', prompt: 'Check the morning agenda.', answer: 'Your agenda is clear.', action: 'Open chat', mode: 'Chat / Agents' },
 		{ kind: 'code', title: 'Code check', prompt: 'Check the workspace build.', answer: 'The build report is ready.', action: 'Open session', mode: 'Code' },
@@ -15,7 +46,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 	// Only the model is simulated. Each reply depends on the instructions the scheduler actually sent.
 	const server = createServer(async (request, response) => {
 		if (request.method === 'GET') {
-			response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: model.model }] }));
+			response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: model.model }, { id: defaultModel.model }] }));
 			return;
 		}
 		const chunks: Buffer[] = [];
@@ -41,17 +72,22 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			config: {
 				connection: model.provider, provider: model.provider, baseUrl: 'http://127.0.0.1:' + address.port + '/v1',
 				custom: { name: 'Scheduled fixture', protocol: 'chatCompletions', order: 0, contextWindow: 272_000 },
-				modelContext: { [model.model]: { contextWindow: 272_000 } },
+				modelContext: { [model.model]: { contextWindow: 272_000 }, [defaultModel.model]: { contextWindow: 272_000 } },
 			},
 		});
 		await client.request(methods['provider/apiKey/set'], { connection: model.provider, apiKey: 'fixture-key' });
-		await client.request(methods['config/update'], { commandId: 'scheduled-default', expectedRevision: await revision(), model });
+		const settings = await readUserSettings(workbench.page);
+		await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'models.hidden': [{ ...model, visible: true }] }), settings.revision);
+		await client.request(methods['config/update'], { commandId: 'scheduled-default', expectedRevision: await revision(), model: defaultModel });
 
+		await client.request(methods['project/create'], {
+			commandId: 'scheduled-project', projectId: 'briefings', name: 'Briefings', description: '', materials: [], scope: 'chat',
+		});
 		const page = await workbench.openAgentsWindow(target.kind, 'chat');
 		await page.setViewportSize({ width: 1280, height: 960 });
 		const chatScheduled = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Scheduled', exact: true });
 		await chatScheduled.click();
-		const newTask = page.getByRole('button', { name: 'New scheduled task', exact: true });
+		const newTask = page.getByRole('button', { name: 'New task', exact: true });
 		await expect(newTask).toBeVisible();
 		// The dialog accepts local times with minute precision. Leave time to save both plans.
 		const due = Math.ceil((Date.now() + 25_000) / 60_000) * 60_000;
@@ -62,14 +98,24 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 				await openSidebarItem(page, 'Scheduled');
 			}
 			await newTask.click();
+			await page.getByRole('menuitem', { name: 'Set up manually', exact: true }).click();
 			const form = page.locator('.ash-automation-form');
 			await expect(form).toHaveAttribute('data-automation-kind', task.kind);
 			await form.getByLabel('Name', { exact: true }).fill(task.title);
 			await form.getByLabel('Instructions').fill(task.prompt);
 			if (task.kind === 'code') await form.getByLabel('Directory').fill(testWorkspace.directory);
-			await form.getByLabel('Schedule', { exact: true }).selectOption('once');
+			if (task.kind === 'chat') {
+				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat.png') });
+				await form.getByRole('combobox', { name: 'Project' }).click();
+				await page.locator('.ash-select-box-list').getByText('Briefings', { exact: true }).click();
+				await form.getByRole('combobox', { name: 'Model' }).click();
+				await page.locator('.ash-select-box-option').filter({ hasText: model.model }).click();
+				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat-selected.png') });
+			}
+			await form.getByRole('combobox', { name: 'Schedule' }).click();
+			await page.locator('.ash-select-box-list').getByText('Once', { exact: true }).click();
 			await form.locator('input[type=datetime-local]').fill(localTime);
-			await page.getByRole('button', { name: 'Save scheduled task' }).click();
+			await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(form).toHaveCount(0);
 			await expect(page.getByRole('article', { name: task.title }).getByRole('img', { name: 'Enabled' }).locator('.ash-icon-clockface')).toBeVisible();
 		}
@@ -89,6 +135,11 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 		for (const task of tasks) {
 			const run = runs.find(item => item.definition.title === task.title);
 			if (!run?.sessionId || !run.threadId) throw new Error('Missing destination for ' + task.title);
+			if (task.kind === 'chat') {
+				expect(run.definition).toMatchObject({ projectId: 'briefings', model });
+				const { project } = await client.request(methods['project/read'], { projectId: 'briefings' });
+				expect(project.sessionIds).toContain(run.sessionId);
+			}
 			expect(run.scheduledAt).toBe(due);
 			expect(run.startedAt).toBeGreaterThanOrEqual(due);
 			expect(run.definition.session.type).toBe(task.kind === 'chat' ? 'newChat' : 'new');
@@ -99,6 +150,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			const { thread } = await client.request(methods['session/thread/read'], { sessionId, threadId });
 			const turn = thread.turns.find(turn => turn.turnId === run.turnId);
 			expect(turn?.status).toBe('completed');
+			expect(turn?.model).toEqual(task.kind === 'chat' ? model : defaultModel);
 			expect(turn?.items.filter(item => item.type === 'agentMessage').map(item => item.text).join('')).toBe(task.answer);
 			await expect(row(task.title)).toHaveAttribute('data-status', 'completed');
 			const status = row(task.title).locator('.ash-automation-run-status');

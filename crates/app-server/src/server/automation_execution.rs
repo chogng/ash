@@ -3,7 +3,11 @@ use super::RpcError;
 use super::automation_operations::error as automation_error;
 use super::core_error;
 use super::operations::{ThreadMutation, TurnModelSelection};
+use ash_app_server_protocol::protocol::projects::ProjectChanged;
 use ash_app_server_protocol::protocol::turn::InputItem;
+use ash_projects::ProjectCommand;
+use ash_projects::ProjectCommandDisposition;
+use ash_projects::ProjectCommandRequest;
 use ash_protocol::AutomationRun;
 use ash_protocol::AutomationRunStatus;
 use ash_protocol::AutomationSession;
@@ -109,6 +113,39 @@ impl AppServer {
         }
         if changed {
             self.updates.publish_automation_changed();
+        }
+        Ok(())
+    }
+
+    fn link_scheduled_chat(
+        &self,
+        project_id: &ash_protocol::ProjectId,
+        session_id: &SessionId,
+        run_id: &str,
+    ) -> Result<(), String> {
+        let projects = self.projects.as_ref().ok_or("Projects are unavailable")?;
+        let project = projects.read(project_id).map_err(|e| e.to_string())?;
+        if !project.is_active() {
+            return Err("The scheduled project is archived".into());
+        }
+        // A restart can replay session creation after the link was committed.
+        if project.session_ids.contains(session_id) {
+            return Ok(());
+        }
+        let result = projects
+            .apply(ProjectCommandRequest {
+                command_id: command_id("project", run_id)?,
+                project_id: project_id.clone(),
+                expected_revision: project.revision,
+                command: ProjectCommand::LinkSession {
+                    session_id: session_id.clone(),
+                },
+            })
+            .map_err(|e| e.to_string())?;
+        if result.disposition == ProjectCommandDisposition::Committed {
+            self.updates.publish_project_changed(ProjectChanged {
+                project: super::project_projection::project(&result.project),
+            });
         }
         Ok(())
     }
@@ -283,6 +320,10 @@ impl AppServer {
                         -32030, ash_app_server_protocol::protocol::error::AppServerErrorName::AccountAuthenticationRequired, message,
                     ))?;
                 }
+                if let Some(project_id) = &run.definition.project_id {
+                    self.link_scheduled_chat(project_id, &snapshot.session_id, &run.id)
+                        .map_err(|message| core_error(CoreError::Execution(message)))?;
+                }
                 let precondition = artifact_admission(&run.definition).map_err(core_error)?;
                 self.agent_processor()
                     .with_turn_precondition(precondition)
@@ -297,7 +338,10 @@ impl AppServer {
                         },
                         snapshot.thread_id.clone(),
                         (!chat).then(ash_protocol::ApprovalMode::default),
-                        TurnModelSelection::Current,
+                        run.definition
+                            .model
+                            .clone()
+                            .map_or(TurnModelSelection::Current, TurnModelSelection::Explicit),
                         None,
                         None,
                         ash_protocol::CommandInterpretation::Product,

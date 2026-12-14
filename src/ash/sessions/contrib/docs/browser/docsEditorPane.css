@@ -45,10 +45,6 @@
 	padding-inline: var(--ash-spacing-size40);
 }
 
-.ash-docs-selection-toolbar .ash-dropdown-menu-indicator .ash-icon {
-	font-size: var(--ash-lxiconFontSize-compact);
-}
-
 .ash-docs-selection-toolbar .ash-docs-list-selector.checked {
 	--ash-actionBar-toggledBackground: color-mix(
 		in srgb,

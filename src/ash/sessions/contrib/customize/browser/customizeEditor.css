@@ -178,19 +178,6 @@
 	--ash-actionBar-gap: var(--ash-spacing-size80);
 }
 
-.ash-menu.ash-customize-add-menu {
-	box-sizing: border-box;
-	min-width: 240px;
-	padding: var(--ash-spacing-size80);
-}
-
-.ash-customize-add-menu.ash-menu .ash-button {
-	height: var(--ash-spacing-size360);
-	min-height: var(--ash-spacing-size360);
-	gap: var(--ash-spacing-size120);
-	padding: 0 var(--ash-spacing-size80);
-}
-
 .ash-customize-panel {
 	min-width: 0;
 }
