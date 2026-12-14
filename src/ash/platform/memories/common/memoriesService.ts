@@ -42,8 +42,13 @@ export function parseMemoryReference(reference: string, namespace: MemoryNamespa
 	try {
 		const bytes = decodeBase64(reference.slice('memory:'.length)).buffer;
 		const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-		return value && typeof value === 'object' && 'namespace' in value
-			&& value.namespace === namespace ? value : undefined;
+		if (!value || typeof value !== 'object' || !('namespace' in value)) return undefined;
+		if (value.namespace === namespace) return value;
+		// A shared project may cite records from either mode. The server verifies the
+		// full citation and access before returning any content.
+		if (!('scope' in value) || !value.scope || typeof value.scope !== 'object' || !('type' in value.scope)) return undefined;
+		return (value.namespace === 'chat' && value.scope.type === 'chatProject')
+			|| (value.namespace === 'code' && value.scope.type === 'project') ? value : undefined;
 	} catch {
 		return undefined;
 	}

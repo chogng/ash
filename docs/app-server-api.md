@@ -123,9 +123,11 @@ App Server 收到确认后才切换原 Turn 的连接绑定和交互分配。它
 `agent/request/withdrawn`，并向目标端重新投递仍待处理的交互。交接沿用原 Turn 和执行目标，两端保留各自的输出订阅。
 `conversationOpened` 允许终端退出，`conversationOpenedKeepSource` 表示桌面已打开且源端仍有工作。
 
+Chat 和 Code 共用本地项目。模型按会话归属获取活跃项目的指令和文本资料，合计最多 16 KiB。文件和目录引用不触发文件读取。
+
 Project 是独立持久化领域，保存长期根目录表以及对 Session 的弱关联；它不复制 Thread 事件，也不改变 Session 只读聚合语义。一次多 Agent 工作只由同一 Session 的 Agent tree 表达。目标 Team 另存跨任务成员关系和任务引用，不建立跨 Session 的执行树；见 [Agent Team](../crates/teams/README.md)。
 
-Memory 是独立 profile 持久化领域。Code 与 Chat 项目记忆按命名空间隔离。它不属于 Thread transcript，也不因 Session 关闭而删除；Profile、Project 和 Dir 作用域使用各自稳定身份，Dir 作用域不保存路径。
+Memory 是独立 profile 持久化领域。同一项目的记忆保留来源命名空间和各自的读写授权。它不属于 Thread transcript，也不因 Session 关闭而删除；Profile、Project 和 Dir 作用域使用各自稳定身份，Dir 作用域不保存路径。
 
 ## 2. 一致性模型
 
@@ -348,7 +350,7 @@ Server → Client `app/request`，不增加 Main 中的业务分发。
 | `execPolicy/rule/upsert` / `execPolicy/rule/remove`                                     | config + local policy runtime             | revision-safe 持久化 User typed rule，并为未来 Tool safe point 重组 policy snapshot                                                                                                                                             |
 | `toolSearch/configure`                                                                  | config + semantic model runtime           | 选择词法模式，或探活 exact embedding 模型后启用混合 Tool Search                                                                                                                                                                 |
 | `session/dirs/list` / `add` / `remove` / `permissions/set`                              | Session directory access                  | 管理当前 Session 的目录与完整能力集合；权限替换使用目录访问 revision，不改变 `cwd`                                                                                                                                              |
-| `project/list` / `read`                                                                 | Project                                   | 读取项目和 Session 弱关联，可按 `chat` 或 `code` 归属查询                                                                                                                                                                       |
+| `project/list` / `read`                                                                 | Project                                   | 读取项目和 Session 弱关联，旧版客户端可按创建来源筛选                                                                                                                                                                           |
 | `project/create` / `project/details/update` / `project/archive` / `project/restore`     | Project                                   | 使用 Project revision 和命令回执修改元数据与生命周期                                                                                                                                                                            |
 | `project/appearance/update`                                                             | Project                                   | 按 Project ID 和 revision 修改图标或颜色，`null` 清除对应字段                                                                                                                                                                   |
 | `project/root/add` / `project/root/update` / `project/root/remove`                      | Project + Session directory access        | `add` 只接受 Session 已有的精确 `DirId`，Environment 和路径由 host 重建；操作不创建 Grant                                                                                                                                       |
@@ -476,7 +478,7 @@ Connector account 是 GitHub、Slack 等外部产品账号，不是第 11 节的
 
 ### Memory
 
-`initialize.capabilities.memories` 表示当前 App Server 安装了 Memory 后端。所有 `memory/*` 方法只接受服务端授予的产品 host 连接；协议对端不能通过 initialize 参数提升权限。Code 项目作用域为 `{type: "project", projectId}`，只接受 Code Project。Ash Chat 项目作用域为 `{type: "chatProject", projectId}`，管理接口和变更通知只开放给本地 Agent Window 的 profile 连接。同一个 Project 下，Code 和 Chat Session 分别只获得自己类型的项目作用域。
+`initialize.capabilities.memories` 表示当前 App Server 安装了 Memory 后端。所有 `memory/*` 方法只接受服务端授予的产品 host 连接；协议对端不能通过 initialize 参数提升权限。活跃项目可使用 `{type: "project", projectId}` 和 `{type: "chatProject", projectId}` 两种记忆作用域。后者的管理接口和变更通知只开放给本地 Agent Window 的 profile 连接。记忆引用保留原命名空间。
 
 `config/update.features.memories` 是 Code 模型记忆开关，默认关闭；`config/read.features` 返回其有效值与来源。关闭后 Code 模型的自动召回、搜索、引用读取和保存不可用；用户显式管理与各范围授权保留。每次准备上下文和执行 Code 模型记忆操作都重新检查当前配置。Ash Chat 只使用已授权的项目记忆，读取与模型保存策略独立，默认关闭。
 
@@ -498,7 +500,7 @@ list/search 默认每页 20 条，最大 50 条。cursor 绑定 catalog revision
 
 读取与模型保存授权由 Memory 领域独立持久化。每次成功修改增加该作用域 policy revision 与 catalog revision，并发布不含正文的 `memory/changed`；并发旧版本返回 `MemoryConflict`。重放返回原命令结果且不重复应用，关闭授权后重放旧开启命令不会重新启用；客户端重连后重新读取 policy。
 
-开启 `firstInvocation` 后，每个 Turn 的首次模型调用只在当前命名空间内检索。Chat 使用当前会话关联的活跃 Project，Code 使用关联的活跃 Code Project、当前 Team、已授权目录和个人记忆。每个作用域都必须单独开启。Project 关联本身不授予目录权限。最多处理 32 个作用域、输入前 2048 个字符中的 16 个查询词、64 条候选；最终最多 8 条、单条正文 4 KiB、正文合计 16 KiB，并继续接受 Core 的模型预算限制。
+开启 `firstInvocation` 后，每个 Turn 的首次模型调用检索当前会话关联的活跃项目。两个模式都启用模型记忆时，同一项目中两种来源的已授权记忆可供双方使用。每个作用域保留独立的读取和保存策略。个人、Team 和已授权目录的记忆仅供 Code 使用。Project 关联本身不授予目录权限。最多处理 32 个作用域、输入前 2048 个字符中的 16 个查询词、64 条候选；最终最多 8 条、单条正文 4 KiB、正文合计 16 KiB，并继续接受 Core 的模型预算限制。
 
 自动召回在当前查询未命中 Project 记忆时，从已获读取授权的关联 Project 取最近更新的最多 3 条作为索引，每条正文至多 320 字节，并计入同一预算。显式搜索仍按查询词返回命中。
 

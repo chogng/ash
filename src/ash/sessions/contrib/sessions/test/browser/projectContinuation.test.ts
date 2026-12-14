@@ -55,8 +55,8 @@ test('project continuation seeds a separate Code draft and preserves the source 
 		let current = { ...initial, revision: 2, primaryFolder: third };
 		services.registerInstance(INotificationService, { info: () => { unavailable++; } } as unknown as INotificationService);
 		services.registerInstance(IProjectService, {
-			read: async (id, scope) => {
-				assert.deepEqual([id, scope], ['project', 'code']);
+			read: async id => {
+				assert.equal(id, 'project');
 				return current;
 			}
 		} as IProjectService);

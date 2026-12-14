@@ -3,7 +3,6 @@ use super::session_execution_router::SessionExecutionRouter;
 use crate::dir_grants::DirGrants;
 use ash_file_access::Permission;
 use ash_projects::ProjectCoordinator;
-use ash_projects::ProjectScope;
 use ash_protocol::SessionId;
 use ash_protocol::SessionKind;
 use ash_protocol::ThreadId;
@@ -43,8 +42,7 @@ impl AppServer {
             .ok_or_else(invalid)?
             .read(project_id)
             .map_err(|_| invalid())?;
-        if (kind == SessionKind::Code && project.scope() != ProjectScope::Code)
-            || !project.is_active()
+        if !project.is_active()
             || !project.session_ids.contains(&origin.session_id)
             || self
                 .threads
@@ -153,20 +151,28 @@ impl AppServer {
             .collect()
     }
 
-    pub(super) fn with_memory_extension(mut self) -> Result<Self, String> {
-        let Some(memories) = self.memories.clone() else {
+    pub(super) fn with_context_extensions(mut self) -> Result<Self, String> {
+        if self.memories.is_none() && self.projects.is_none() {
             return Ok(self);
-        };
-        let scopes = Arc::new(MemoryScopes {
-            context_router: SessionExecutionRouter::new(&self.threads),
-            config: self.config.clone(),
-            projects: self.projects.clone(),
-            teams: self.teams.clone(),
-            dirs: Arc::clone(&self.environment_runtime_mut().dir_grants),
-        });
+        }
         let mut builder =
             ash_extension_api::ExtensionRegistryBuilder::from_registry(&self.agent_extensions);
-        memories_extension::install(&mut builder, memories, scopes, self.updates.clone());
+        if let Some(projects) = &self.projects {
+            builder.context_contributor(
+                "projects",
+                Arc::new(super::project_context::ProjectContext(projects.clone())),
+            );
+        }
+        if let Some(memories) = self.memories.clone() {
+            let scopes = Arc::new(MemoryScopes {
+                context_router: SessionExecutionRouter::new(&self.threads),
+                config: self.config.clone(),
+                projects: self.projects.clone(),
+                teams: self.teams.clone(),
+                dirs: Arc::clone(&self.environment_runtime_mut().dir_grants),
+            });
+            memories_extension::install(&mut builder, memories, scopes, self.updates.clone());
+        }
         let registry = Arc::new(builder.build());
         let tools = crate::extension_tools::compose_extension_tools(
             &registry,
@@ -200,7 +206,7 @@ impl MemoryScopeProvider for MemoryScopes {
         if !self.memory_enabled(kind)? {
             return Ok(Vec::new());
         }
-        self.available_scopes(kind, session_id, thread_id)
+        self.model_scopes(kind, session_id, thread_id)
     }
 
     fn automatic_scopes(
@@ -213,7 +219,7 @@ impl MemoryScopeProvider for MemoryScopes {
             return Ok(Vec::new());
         }
         if route.kind() == SessionKind::Chat || route.allows_workspace() {
-            self.available_scopes(route.kind(), session_id, thread_id)
+            self.model_scopes(route.kind(), session_id, thread_id)
         } else {
             Ok(vec![MemoryScope::Profile])
         }
@@ -247,6 +253,38 @@ impl MemoryScopes {
             .map_err(|error| MemoryError::Storage(error.to_string()))
     }
 
+    // Preserve the consent and citation namespace of existing records. Only linked
+    // project memories can cross modes, and both model memory switches must be on.
+    fn model_scopes(
+        &self,
+        kind: SessionKind,
+        session_id: &SessionId,
+        thread_id: &ThreadId,
+    ) -> Result<Vec<MemoryScope>, MemoryError> {
+        let mut scopes = self.available_scopes(kind, session_id, thread_id)?;
+        let other = match kind {
+            SessionKind::Chat => SessionKind::Code,
+            SessionKind::Code => SessionKind::Chat,
+        };
+        if self.memory_enabled(other)? {
+            for index in 0..scopes.len() {
+                let shared = match &scopes[index] {
+                    MemoryScope::Project { project_id } => MemoryScope::ChatProject {
+                        project_id: project_id.clone(),
+                    },
+                    MemoryScope::ChatProject { project_id } => MemoryScope::Project {
+                        project_id: project_id.clone(),
+                    },
+                    MemoryScope::Profile | MemoryScope::Dir { .. } | MemoryScope::Team { .. } => {
+                        continue;
+                    }
+                };
+                scopes.push(shared);
+            }
+        }
+        Ok(scopes)
+    }
+
     fn available_scopes(
         &self,
         kind: SessionKind,
@@ -269,12 +307,9 @@ impl MemoryScopes {
                     SessionKind::Chat => scopes.push(MemoryScope::ChatProject {
                         project_id: project.project_id,
                     }),
-                    SessionKind::Code if project.scope() == ProjectScope::Code => {
-                        scopes.push(MemoryScope::Project {
-                            project_id: project.project_id,
-                        });
-                    }
-                    SessionKind::Code => {}
+                    SessionKind::Code => scopes.push(MemoryScope::Project {
+                        project_id: project.project_id,
+                    }),
                 }
             }
         }

@@ -379,9 +379,8 @@ test('Ash Chat project selection preserves draft execution settings and locks du
 	};
 	using management = new SessionsManagementService(createProvider(fake), {
 		...createDisconnectedRendererApi().projects,
-		read: async (id, scope) => {
+		read: async id => {
 			assert.equal(id, project.id);
-			assert.equal(scope, 'chat');
 			return project;
 		},
 		addSession: async (_project, id) => project = { ...project, sessionIds: [id] },

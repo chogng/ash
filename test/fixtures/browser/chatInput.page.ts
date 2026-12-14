@@ -167,6 +167,7 @@ import { BrowserLayoutService, ILayoutService } from '../../../src/ash/platform/
 import '../../../src/ash/sessions/browser/media/style.css';
 import '../../../src/ash/sessions/contrib/chat/browser/media/chatInputCard.css';
 import { ChatDraftProjectPicker, type ChatDraftProjectPickerSource, type ChatDraftProjectPickerState } from '../../../src/ash/sessions/contrib/chat/browser/chatDraftProjectPicker.js';
+import { IProjectService } from '../../../src/ash/platform/projects/common/projectService.js';
 import { IProjectsViewService, type ProjectsState } from '../../../src/ash/sessions/contrib/projects/browser/projectsViewService.js';
 import type { ChatInputControlHosts } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import { IHostService } from '../../../src/ash/workbench/services/host/browser/host.js';
@@ -1013,6 +1014,7 @@ if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () 
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
 	layout: new URLSearchParams(location.search).has('compact') ? 'compact' : undefined,
 	renderCompactControls: new URLSearchParams(location.search).has('draftProject') ? (hosts: ChatInputControlHosts) => {
+		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
 		inputServices.registerInstance(IProjectsViewService, {
 			state: constObservable<ProjectsState>({
 				projects: [{ id: 'notes', name: 'Notes', revision: 1, archived: false, sessionCount: 0 }],

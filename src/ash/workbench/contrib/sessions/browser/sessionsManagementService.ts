@@ -305,9 +305,9 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	private async listProjectMembers(target: { readonly projectId?: string; readonly sessionId?: string; }): Promise<readonly ProjectMemberBot[]> {
 		if (!this.projects || (!target.projectId && !target.sessionId)) return [];
-		const candidates = await (target.projectId ? this.projects.read(target.projectId, 'code').then(project => [project])
-			: this.projects.list('code').then(projects => Promise.all(projects.filter(project => !project.archived && project.sessionCount)
-				.map(project => this.projects!.read(project.id, 'code'))))).catch(error => {
+		const candidates = await (target.projectId ? this.projects.read(target.projectId).then(project => [project])
+			: this.projects.list().then(projects => Promise.all(projects.filter(project => !project.archived && project.sessionCount)
+				.map(project => this.projects!.read(project.id))))).catch(error => {
 					// Some renderer connections can run Code tasks without access to the Project catalog.
 					if (error instanceof Error && error.cause instanceof AppServerRemoteError && error.cause.errorName === 'PermissionRequired') return [];
 					throw error;
@@ -419,7 +419,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			let project: Project | undefined;
 			if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && (draft?.kind ?? session?.kind ?? 'code') === 'code') {
 				if (draft?.projectId) {
-					project = await this.projects?.read(draft.projectId, 'code').catch(() => undefined);
+					project = await this.projects?.read(draft.projectId).catch(() => undefined);
 				} else if (session) {
 					project = await this.findSessionProject(session.sessionId);
 				}
@@ -458,10 +458,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 	private async findSessionProject(sessionId: SessionId): Promise<Project | undefined> {
 		if (!this.projects) return undefined;
 		try {
-			const projects = await this.projects.list('code');
+			const projects = await this.projects.list();
 			const members = await Promise.all(projects.filter(project => !project.archived && project.sessionCount > 0
 				&& (project.sessionIds?.includes(sessionId) ?? true))
-				.map(project => this.projects!.read(project.id, 'code')));
+				.map(project => this.projects!.read(project.id)));
 			return members.find(project => !project.archived && project.sessionIds.includes(sessionId));
 		} catch {
 			// The execution target can still seed the picker while Projects reconnects.
@@ -595,7 +595,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!current) throw new Error(`Untitled Chat Session is not available: ${untitledSessionId}`);
 		// Once creation starts, its command identity and execution directory are immutable.
-		if (this.materializations.has(untitledSessionId)) throw new Error(localize('sessions.workspace.preparing', 'Wait for session preparation to finish before changing its workspace.'));
+		if (this.materializations.has(untitledSessionId)) throw new Error(localize('sessions.workspace.preparing', 'Wait for the session to finish preparing before changing its project, working directory or environment.'));
 		const providerId = options?.providerId ?? current.providerId;
 		const changedHost = providerId !== current.providerId;
 		const selection = workspace ?? this.creationProvider(undefined, providerId).currentWorkspace();
@@ -640,8 +640,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			if (!session) return Promise.reject(new Error(`Untitled Chat Session is not available: ${untitledSessionId}`));
 			const cancellation = new CancellationTokenSource();
 			const creating = Promise.resolve().then(async () => {
-				const projectScope = session.kind === 'chat' ? 'chat' : undefined;
-				const project = session.projectId && await this.projects?.read(session.projectId, projectScope);
+				const project = session.projectId && await this.projects?.read(session.projectId);
 				if (session.projectId && (!project || project.archived)) {
 					throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 				}
@@ -704,7 +703,7 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 					try {
 						await this.projects!.addSession(project, active.session.sessionId);
 					} catch (error) {
-						const latest = await this.projects!.read(project.id, projectScope);
+						const latest = await this.projects!.read(project.id);
 						if (!latest.sessionIds.includes(active.session.sessionId)) {
 							if (cancellation.token.isCancellationRequested) throw canceled();
 							if (latest.archived || latest.revision === project.revision) throw error;

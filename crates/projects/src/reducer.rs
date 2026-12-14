@@ -140,9 +140,9 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
         ProjectCommand::SetIcon { icon } => project.icon.clone_from(icon),
         ProjectCommand::SetColor { color } => project.color.clone_from(color),
         ProjectCommand::SetDefaultTeam { team_id } => {
-            if project.scope() != crate::ProjectScope::Code || project.default_team_id.is_some() {
+            if project.default_team_id.is_some() {
                 return Err(ProjectError::InvalidTransition(
-                    "only a Code Project without a Team can assign its default Team".into(),
+                    "only a Project without a Team can assign its default Team".into(),
                 ));
             }
             project.default_team_id = Some(team_id.clone());
@@ -192,11 +192,6 @@ fn apply_existing(project: &mut Project, command: &ProjectCommand) -> Result<(),
             }
         }
         ProjectCommand::LinkExternalConversation { conversation_id } => {
-            if project.scope() != crate::ProjectScope::Chat {
-                return Err(ProjectError::InvalidTransition(
-                    "external conversations require a Chat Project".into(),
-                ));
-            }
             if !project
                 .external_conversation_ids
                 .insert(conversation_id.clone())

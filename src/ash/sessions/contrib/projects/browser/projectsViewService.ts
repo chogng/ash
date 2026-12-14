@@ -123,9 +123,9 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		const selectedId = this.state.get().selectedId;
 		this.patch({ loading: true, message: undefined });
 		try {
-			const projects = await this.projects.list('chat');
+			const projects = await this.projects.list();
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
-			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId, 'chat') : undefined;
+			const selected = selectedId && projects.some(project => project.id === selectedId && !project.archived) ? await this.projects.read(selectedId) : undefined;
 			if (this.isDisposed || sequence !== this.loadSequence) { return; }
 			this.patch({ projects, selected, selectedId: selected ? selectedId : undefined, hasLoaded: true, loading: false });
 		} catch (error) {
@@ -142,7 +142,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		return this.mutate(() => this.projects.update(project, name, description, materials));
 	}
 	public async readProject(id: string): Promise<Project | undefined> {
-		try { return await this.projects.read(id, 'chat'); }
+		try { return await this.projects.read(id); }
 		catch (error) {
 			if (!this.isDisposed) { this.patch({ message: error instanceof Error ? error.message : localize('projects.loadFailed', 'Could not load projects. Try again.') }); }
 			return undefined;

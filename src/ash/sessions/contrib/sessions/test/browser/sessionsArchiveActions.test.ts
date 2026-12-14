@@ -21,7 +21,9 @@ import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/ac
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IDialogService, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
+import { URI } from '../../../../../base/common/uri.js';
+import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
+import { IDialogService, IFileDialogService, type IConfirmationDialogResult } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IAgentSessionActionsService, IAgentSessionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -486,17 +488,69 @@ test('Session naming retains its captured Session across navigation and cancella
 });
 
 
+test('a folder project reuses the shared project and never switches an existing checkout', async () => {
+	using current = await fixture('archive');
+	const folder = URI.file('/selected');
+	const project: Project = {
+		id: 'existing', revision: 3, name: 'Existing', archived: false, sessionCount: 0, sessionIds: [],
+		description: '', materials: [{ kind: 'folder', name: 'selected', resource: folder }],
+	};
+	const linked: string[] = [];
+	const bound: [string, string | null][] = [];
+	current.services.registerInstance(IProjectService, {
+		...createDisconnectedRendererApi().projects,
+		list: async () => [project], read: async () => project,
+		addSession: async (destination, id) => { assert.equal(destination.id, project.id); linked.push(id); return destination; },
+	});
+	let picked: URI[] | undefined;
+	current.services.registerInstance(IFileDialogService, { showOpenDialog: async () => picked } as unknown as IFileDialogService);
+	current.sessions.canChangeDirectory = () => true;
+	current.sessions.changeDirectory = async (id, root) => { bound.push([id, root]); };
+	const add = (id: string) => current.commands.executeCommand('agentSession.addToProject', id, { choice: 'folder' });
+	await add('first');
+	assert.deepEqual(linked, []);
+	picked = [folder];
+	await add('first');
+	current.provider.items[1] = { ...current.provider.items[1]!, workspace: { authorityId: 'local', root: '/checkout' } };
+	await current.sessions.refresh();
+	await add('second');
+	assert.deepEqual(linked, ['first', 'second']);
+	assert.deepEqual(bound, [['first', folder.fsPath]]);
+});
+
+test('a conversation can create a folderless project with an empty catalog', async () => {
+	using current = await fixture('archive');
+	let created: Project | undefined;
+	const added: string[] = [];
+	current.services.registerInstance(IProjectService, {
+		...createDisconnectedRendererApi().projects, list: async () => [],
+		create: async (id, name, description, materials) => created = { id, name, description, materials, archived: false, revision: 1, sessionCount: 0, sessionIds: [] },
+		read: async () => created!,
+		addSession: async (value, id) => { added.push(id); return value; },
+	});
+	current.quickInput.input = async () => '  Research  ';
+	const action = current.commands.executeCommand('agentSession.addToProject', 'second');
+	const picker = await pickerFor(current.quickInput);
+	assert.equal((picker.items[0] as IQuickPickItem).label, 'New project');
+	picker.activeItems = [picker.items[0] as IQuickPickItem];
+	picker.accept();
+	await action;
+	assert.equal(created?.name, 'Research');
+	assert.deepEqual(created?.materials, []);
+	assert.deepEqual(added, ['second']);
+});
+
 test('sidebar destination commands act on the captured chat and reread the project revision', async () => {
 	using current = await fixture('archive');
 	AgentWindowModeContext.bindTo(current.services.get(IContextKeyService)).set('code');
 	const added: unknown[] = [];
 
-	const projectScopes: (string | undefined)[] = [];
+	const projectRequests: unknown[][] = [];
 	const project: Project = { id: 'project', name: 'Test project', revision: 9, archived: false, description: '', materials: [], sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 };
 	current.services.registerInstance(IProjectService, {
 		onDidChange: Event.None,
-		list: async scope => { projectScopes.push(scope); return [{ ...project, revision: 1 }]; },
-		read: async (_id, scope) => { projectScopes.push(scope); return project; },
+		list: async (...args) => { projectRequests.push(args); return [{ ...project, revision: 1 }]; },
+		read: async (...args) => { projectRequests.push(args); return project; },
 		addSession: async (value, id) => { added.push([value.revision, id]); return { ...value, sessionIds: [id] }; },
 		moveSession: async () => { throw new Error('Unexpected project membership transfer'); },
 		moveExternalConversation: async () => { throw new Error('Unexpected conversation membership transfer'); },
@@ -512,7 +566,7 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	projectPicker.accept();
 	await projectAction;
 	assert.deepEqual(added, [[9, 'second']]);
-	assert.deepEqual(projectScopes, ['chat', 'chat']);
+	assert.deepEqual(projectRequests, [[], ['project']]);
 	const groupAction = current.commands.executeCommand('agentSession.moveToGroup', 'second');
 	const groupPicker = await pickerFor(current.quickInput);
 	groupPicker.activeItems = [groupPicker.items[2] as IQuickPickItem];

@@ -614,7 +614,7 @@ export class HooksSettings extends Disposable implements SettingsCompositionMode
 		if (hooks.status === 'rejected') {
 			this.status = { text: this.label('failed', 'Could not load Hooks: {0}', [String(hooks.reason instanceof Error ? hooks.reason.message : hooks.reason)]), error: true };
 		} else if (projects.status === 'rejected') {
-			this.status = { text: this.label('projectsFailed', 'Could not load Code projects: {0}', [String(projects.reason instanceof Error ? projects.reason.message : projects.reason)]), error: true };
+			this.status = { text: this.label('projectsFailed', 'Could not load projects: {0}', [String(projects.reason instanceof Error ? projects.reason.message : projects.reason)]), error: true };
 		}
 		this.changed.fire();
 		// A file change notification may supersede the initial read. Reveal only
@@ -1204,7 +1204,7 @@ class NewHookForm extends Disposable implements ManagementFormModel {
 }
 
 function hooksSettingsHelp(): string {
-	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between the Global and Code project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Tab moves from the scope tabs to Refresh, search, Add Hook and event rows. Configured groups are expanded by default. Press Enter or Space on an event to collapse or expand it. Pause group and Resume group preserve individual settings. Press Space on a Hook switch to change its setting. Use the arrow beside a Hook to edit its configuration or view read-only built-in configuration. Add Hook opens a form for reviewing a disabled draft in hooks.toml before saving. Add saves a disabled copy in the current scope. Script Hooks use the project package manager. Show all reveals more templates. Expand All trigger events to add a custom Hook. Search also finds hidden events and templates. Hooks require execution permission.');
+	return localize({ bundle: 'ash.settings', key: 'hooks.settingsHelp' }, 'Agent Hooks\nUse Left and Right Arrow to move between Global and individual project tabs at the top of the editor. Global Hooks apply across projects in the current user configuration. Project Hooks apply only to their project. Built-in Hooks appear in Global and start disabled. Press Enter or Space to show Hooks for the focused tab. Tab moves from the scope tabs to Refresh, search, Add Hook and event rows. Configured groups are expanded by default. Press Enter or Space on an event to collapse or expand it. Pause group and Resume group preserve individual settings. Press Space on a Hook switch to change its setting. Use the arrow beside a Hook to edit its configuration or view read-only built-in configuration. Add Hook opens a form for reviewing a disabled draft in hooks.toml before saving. Add saves a disabled copy in the current scope. Script Hooks use the project package manager. Show all reveals more templates. Expand All trigger events to add a custom Hook. Search also finds hidden events and templates. Hooks require execution permission.');
 }
 
 function hookFields(source: HookSource, hook: HookDeclaration, label: HookLabel): readonly (readonly [string, string])[] {

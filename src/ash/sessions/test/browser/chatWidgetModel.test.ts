@@ -706,7 +706,7 @@ test('Chat keeps the original artifact and shows the current workspace after swi
 	assert.equal(f.model.items.at(-1)?.type, 'workspaceChange');
 	assert.equal(f.model.items.at(-1)?.text, '/workspace');
 	await f.model.selectThread({ session: { ...session, workspace: null }, threadId: 'A' });
-	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old', 'Workspace removed.']);
+	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old', 'Working directory removed.']);
 	assert.equal(f.model.items.find(item => item.files)?.files?.[0].resource, uri);
 	await f.model.selectThread({ session: { ...session, workspace: { authorityId: 'local', root: '/old' } }, threadId: 'A' });
 	assert.deepEqual(f.model.items.filter(item => item.type === 'workspaceChange').map(item => item.text), ['/old']);

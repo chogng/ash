@@ -117,13 +117,11 @@ the shared permission menu, keyboard interaction and popup lifetime.
 
 ### Projects and drafts
 
-In local Code, the Project is the unit of organization for conversations. A
-Project can contain several folders and needs at least one usable folder to
-start a conversation. **Choose project** lists saved Projects. Selecting a
-Project with one folder uses that folder directly. With several folders, choose
-the working folder from the Project's submenu. Selecting a Project that has no
-folders yet prompts for its first folder. **Open Folder** selects the Project
-that already contains the directory or creates a Project for it.
+A Project is the workspace shared by Chat and Code. **Add to project**
+offers existing projects, **New project** and **Create project from folder**.
+The folder action reuses a matching active project. A project can start without
+a folder. Code uses the primary folder by default and asks for a folder when
+a new task needs one. Each conversation keeps its own working directory.
 
 The draft keeps the Project ID for conversation membership and the selected
 workspace for execution. Sessions management links the durable conversation to

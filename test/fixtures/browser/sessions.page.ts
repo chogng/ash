@@ -28,7 +28,7 @@ import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { derived, observableValue } from '../../../src/ash/base/common/observable.js';
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
-import type { Project, ProjectScope } from '../../../src/ash/platform/projects/common/projectService.js';
+import type { Project } from '../../../src/ash/platform/projects/common/projectService.js';
 import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/sessions/contrib/chat/browser/chatListModel.js';
 import { IUpdateService, type UpdateCheckResult, type UpdateReadyResult, type UpdateState } from '../../../src/ash/platform/update/common/updateService.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
@@ -307,7 +307,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	});
 	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);
 	const projects = new Map<string, Project>();
-	const scopes = new Map<string, ProjectScope>();
 	if (projectPdfPreview || projectSidebarTree) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
 		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');
@@ -334,7 +333,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			id, name: 'PDF project', description: '', revision: 1, archived: false, sessionCount: 0, sessionIds: [],
 			materials: [{ kind: 'file', name: 'report.pdf', resource, sizeBytes: content.length }],
 		});
-		scopes.set(id, 'chat');
 		registerWorkbenchServiceContribution({
 			service: createServiceIdentifier('test.projectPdf'), dependencies: [IFileService],
 			install: ({ container, register, blockRestorationUntil }) => {
@@ -373,7 +371,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			? ['first', 'second'].map(name => ({ kind: 'folder' as const, name, resource: URI.file(`/workspace/${name}`) }))
 			: [];
 		projects.set(id, { id, name: 'Code project', description: '', materials, primaryFolder: materials[0]?.resource, revision: 1, archived: false, sessionCount: 0, sessionIds: [] });
-		scopes.set(id, 'code');
 	}
 	if (codeProjectCreation) {
 		const { FileDialogService } = await import('../../../src/ash/workbench/services/dialogs/browser/fileDialogService.js');
@@ -393,10 +390,10 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		projects: {
 			...disconnectedApi.projects,
 			onDidChange: projectChanges.event,
-			list: async scope => [...projects.values()].filter(project => !scope || scopes.get(project.id) === scope),
-			read: async (id, scope) => {
+			list: async () => [...projects.values()],
+			read: async id => {
 				const project = projects.get(id);
-				if (!project || scope && scopes.get(id) !== scope) throw new Error('Project not found');
+				if (!project) throw new Error('Project not found');
 				return project;
 			},
 			create: async (id, name, description, materials, scope = 'chat', appearance) => {
@@ -412,7 +409,6 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				const now = Date.now();
 				const project: Project = { id, name, description, materials, ...appearance, revision: 1, archived: false, createdAtMs: now, updatedAtMs: now, sessionCount: 0, sessionIds: [] };
 				projects.set(id, project);
-				scopes.set(id, scope);
 				projectChanges.fire();
 				return project;
 			},
@@ -450,8 +446,6 @@ if (new URL(location.href).searchParams.has('search') || new URL(location.href).
 		sessionIds: new URL(location.href).searchParams.has('sidebarGroups') ? [sessionIdentity('Host A', 'same', 'local-agent-host')] : [],
 		updatedAtMs: updatedAt, createdAtMs: createdAt,
 	};
-	const codeProject = new URL(location.href).searchParams.has('projectPicker')
-		? { ...project, id: 'code-project', name: 'Code project fixture' } : project;
 	const unexpectedAutomation = async (): Promise<never> => { throw new Error('Search must not mutate or run the fixture schedule'); };
 	globalThis.ashWebWorkbenchHost = {
 		api: {
@@ -459,11 +453,10 @@ if (new URL(location.href).searchParams.has('search') || new URL(location.href).
 			projects: {
 				...disconnectedApi.projects,
 				onDidChange: projectChanges.event,
-				list: async scope => scope === 'code' ? [codeProject] : [project],
-				read: async (id, scope) => {
-					const match = scope === 'code' || id === codeProject.id ? codeProject : project;
-					if (match.id !== id || (scope === 'chat' && match !== project)) throw new Error('Project not found');
-					return match;
+				list: async () => [project],
+				read: async id => {
+					if (project.id !== id) throw new Error('Project not found');
+					return project;
 				},
 			},
 			automation: {

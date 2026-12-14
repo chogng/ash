@@ -105,7 +105,7 @@ export class ContinueInPrimaryFolderAction extends Action2 {
 		const revision = sessions.navigationRevision;
 		const { session, threadId } = selection.active;
 		const snapshot = await chat.readThread(session.sessionId, threadId, { type: 'latest', turnLimit: 4, previewToolResults: true });
-		const project = await projects.read(argument.projectId, 'code');
+		const project = await projects.read(argument.projectId);
 		if (sessions.navigationRevision !== revision || context.getValue(AgentWindowModeContext.key) !== 'code') return;
 		const current = resolveSessionThreadSelection(management, argument)?.active;
 		const folder = current && continuationFolder(current, project);

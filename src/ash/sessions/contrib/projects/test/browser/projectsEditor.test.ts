@@ -875,9 +875,9 @@ suite('Projects loading states', () => {
 		const pending = new Promise<void>(resolve => {
 			finish = resolve;
 		});
-		projects.list = async scope => {
+		projects.list = async () => {
 			await pending;
-			return original.call(projects, scope);
+			return original.call(projects);
 		};
 		return {
 			release: () => {

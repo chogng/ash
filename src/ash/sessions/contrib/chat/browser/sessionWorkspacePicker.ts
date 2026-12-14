@@ -5,7 +5,7 @@ import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceFallback.js';
-import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
+import { newProjectLabel, projectForFolder, projectFromFolderLabel, promptForLocalProject, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
@@ -229,12 +229,12 @@ export class SessionWorkspacePicker extends Disposable {
 	}
 
 	private async readProjectChoices(): Promise<readonly IWorkspaceProjectChoice[]> {
-		const summaries = await this.projects.list('code');
+		const summaries = await this.projects.list();
 		const cached = new Map(this.projectChoices.get().map(choice => [choice.id, choice]));
 		return Promise.all(summaries.map(async summary => {
 			const previous = cached.get(summary.id);
 			if (previous?.revision === summary.revision) { return previous; }
-			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id, 'code');
+			const project = summary.archived || summary.folders ? summary : await this.projects.read(summary.id);
 			return {
 				id: project.id, revision: project.revision, name: project.name, folders: project.archived ? undefined : projectFolders(project),
 				primaryFolder: project.primaryFolder,
@@ -304,7 +304,7 @@ export class SessionWorkspacePicker extends Disposable {
 						if (!current || !this.enabled || !this.visible || !this.isCode) return;
 						const localProject = this.usesLocalProjects(current) && target.type === 'local';
 						if (button.getAttribute('aria-pressed') === 'true' && (!localProject || current.projectId)) return;
-						void this.selectWorkspace(current, 'folder', target, undefined, localProject ? () => readCodeProjects(this.projects) : undefined,
+						void this.selectWorkspace(current, 'folder', target, undefined, localProject ? () => readLocalProjects(this.projects) : undefined,
 							() => { if (this.isCode && !group.hidden) rows.get(key)?.button.focus(); });
 					}));
 					group.append(button);
@@ -601,7 +601,7 @@ export class SessionWorkspacePicker extends Disposable {
 		this.pickerDraft = draft;
 		const source = this.workspaceSource(draft);
 		const usesProjects = this.usesProjectPicker(draft, source);
-		const readProjectCatalog = usesProjects ? () => readCodeProjects(this.projects) : undefined;
+		const readProjectCatalog = usesProjects ? () => readLocalProjects(this.projects) : undefined;
 		let projectChoices = usesProjects ? this.projectChoices.get() : [];
 		const worktreeQuery = this.prepareWorktrees(draft, true);
 		const containerQuery = this.containerQuery;
@@ -644,7 +644,19 @@ export class SessionWorkspacePicker extends Disposable {
 				},
 			};
 		};
-		const openFolder = toAction({ label: localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
+		const openFolder = toAction({ label: usesProjects ? projectFromFolderLabel() : localize('sessions.workspace.changeFolder', 'Open Folder…'), mode: 'browse' });
+		const newProject: IWorkspacePickerAction = {
+			id: 'sessions.project.new', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
+			run: async () => {
+				if (!isCurrent()) return;
+				try {
+					const result = await promptForLocalProject('new', this.projects, this.quickInput, this.fileDialogs, isCurrent);
+					if (result && isCurrent()) this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'current' }, { projectId: result.project.id });
+				} catch (error) {
+					if (!isCancellationError(error)) this.notifications.error(getErrorMessage(error));
+				}
+			},
+		};
 		const actions: IWorkspacePickerAction[] = [];
 		if ((!draft.providerId || draft.providerId === LOCAL_AGENT_HOST_PROVIDER_ID) && (!source || source.type === 'local')) {
 			actions.push(toAction({ label: localize('sessions.workspace.cloneRepository', 'Clone Repository…'), mode: 'clone' }));
@@ -750,7 +762,7 @@ export class SessionWorkspacePicker extends Disposable {
 			];
 			return Separator.join(
 				[...projectChoices.flatMap(project => project.folders ? [toProjectAction(project, project.folders)] : []), ...folderActions, ...environmentItems.map(toAction)],
-				[...actions, openFolder],
+				[...actions, ...usesProjects ? [newProject, openFolder] : [openFolder]],
 				worktreeActions,
 			);
 		};
@@ -912,7 +924,7 @@ export class SessionWorkspacePicker extends Disposable {
 			}
 			let project: Project | undefined;
 			if (projectId) {
-				project = await this.projects.read(projectId, 'code');
+				project = await this.projects.read(projectId);
 				if (!isCurrent()) return;
 				const resource = URI.file(target.root);
 				const belongs = projectFolders(project).some(folder => extUriBiasedIgnorePathCase.isEqual(folder, resource));

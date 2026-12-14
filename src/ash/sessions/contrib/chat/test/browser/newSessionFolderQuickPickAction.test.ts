@@ -27,7 +27,7 @@ suite('New Session in Folder', () => {
 		await expect(composer.locator('.view-lines')).toHaveText('Keep this draft');
 		await showFolderPicker();
 		await quickInput.getByText('host-a', { exact: true }).click();
-		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toHaveText('Code project fixture');
+		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toHaveText('Search project fixture');
 		await expect(composer.locator('.view-lines')).toHaveText('');
 	});
 });

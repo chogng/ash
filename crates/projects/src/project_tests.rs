@@ -361,7 +361,17 @@ fn materials_are_versioned_references_and_invalid_updates_are_atomic() {
 }
 
 #[test]
-fn primary_folder_is_saved_and_must_belong_to_the_code_project() {
+fn primary_folder_is_saved_and_must_belong_to_the_project() {
+    for scope in [
+        Some(super::ProjectScope::Code),
+        Some(super::ProjectScope::Chat),
+        None,
+    ] {
+        check_primary_folder(scope);
+    }
+}
+
+fn check_primary_folder(scope: Option<super::ProjectScope>) {
     let coordinator = coordinator();
     let code = std::env::temp_dir().join("code");
     let docs = std::env::temp_dir().join("docs");
@@ -376,7 +386,7 @@ fn primary_folder_is_saved_and_must_belong_to_the_code_project() {
             ProjectCommand::Create {
                 icon: None,
                 color: None,
-                scope: Some(super::ProjectScope::Code),
+                scope,
                 name: "Code".into(),
                 description: String::new(),
                 materials: vec![folder(&code), folder(&docs)],

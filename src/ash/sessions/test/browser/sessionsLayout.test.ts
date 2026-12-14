@@ -2540,7 +2540,7 @@ suite('sessions browser component', () => {
 		await expect(chatActions).toHaveAttribute('aria-expanded', 'true');
 		await expect(rename).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(0);
-		await expect(page.getByRole('menuitem', { name: 'Set Workspace…', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Set Working Directory…', exact: true })).toHaveCount(0);
 		await expect(input).toBeHidden();
 		await page.keyboard.press('Escape');
 		await expect(chatActions).toBeFocused();
@@ -3419,8 +3419,9 @@ suite('sessions browser component', () => {
 		await edit();
 		await expect(second.getByText('主要', { exact: true })).toBeVisible();
 		await dialog.getByRole('button', { name: '取消', exact: true }).click();
-		await project.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: /新建.*会话/u }).click();
+		await project.hover();
+		await page.locator('.ash-sessions-list[data-mode="code"]:visible [data-project-id="code-project"]')
+			.getByRole('button', { name: '在此项目中新建会话', exact: true }).click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker'))
 			.toHaveAttribute('aria-label', /[\\/]workspace[\\/]second$/u);
 	});
@@ -3646,7 +3647,7 @@ suite('sessions browser component', () => {
 		const recentProject = recentProjects.getByRole('button', { name: 'host-a', exact: true });
 		await expect(project).toHaveText(chinese ? '选择项目' : 'Choose project');
 		await recentProject.press('Enter');
-		await expect(project).toHaveText('Code project fixture');
+		await expect(project).toHaveText('Search project fixture');
 		await expect(recentProject).toHaveAttribute('aria-pressed', 'true');
 		const changes = card.getByRole('button', { name: chinese ? '未提交的更改（1）' : 'Uncommitted Changes (1)', exact: true });
 		const changesIcon = changes.locator('[data-ash-icon-id="diff-changes"]');
@@ -3715,7 +3716,7 @@ suite('sessions browser component', () => {
 		await dialog.getByRole('button', { name: chinese ? '创建环境' : 'Create environment', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect(host).toHaveText('Fixture environment');
-		await expect(project).toHaveText('Code project fixture');
+		await expect(project).toHaveText('Search project fixture');
 		await expect(trigger).toBeFocused();
 		await page.locator('.ash-sessions-list').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await expect(trigger).toHaveCount(0);
@@ -3734,7 +3735,7 @@ suite('sessions browser component', () => {
 		await dialog.getByRole('button', { name: chinese ? '创建环境' : 'Create environment', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		await expect(host).toHaveText('Local folder environment');
-		await expect(project).toHaveText('Code project fixture');
+		await expect(project).toHaveText('Search project fixture');
 	});
 
 	test('Code image attachment removal uses the regular icon size and a 28px button', async () => {

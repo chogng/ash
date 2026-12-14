@@ -97,11 +97,8 @@ pub struct Project {
 }
 
 impl Project {
-    /// The Code Project's default for new Sessions. Catalog references grant no file access.
+    /// The Project's default for new Sessions. Catalog references grant no file access.
     pub fn primary_folder(&self) -> Option<&std::path::Path> {
-        if self.scope() != ProjectScope::Code {
-            return None;
-        }
         self.primary_folder
             .as_deref()
             .or_else(|| self.folder_paths().next())
@@ -117,6 +114,7 @@ impl Project {
             .chain(self.roots.values().map(|root| root.path.as_path()))
     }
 
+    /// Creation origin for clients that still request a filtered catalog.
     pub fn scope(&self) -> ProjectScope {
         self.scope.unwrap_or_else(|| {
             let id = self.project_id.as_str();
@@ -161,11 +159,10 @@ impl Project {
         }
         validate_text("Project name", &self.name)?;
         if let Some(primary) = &self.primary_folder
-            && (self.scope() != ProjectScope::Code
-                || !self.folder_paths().any(|folder| folder == primary))
+            && !self.folder_paths().any(|folder| folder == primary)
         {
             return Err(crate::ProjectError::InvalidInput(
-                "The primary folder must belong to the Code Project".into(),
+                "The primary folder must belong to the Project".into(),
             ));
         }
         for id in &self.external_conversation_ids {

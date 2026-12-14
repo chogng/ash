@@ -171,7 +171,7 @@
     "approvalEnvironment.historyDaysDetail": "留空表示所有日期，或输入 1 到 3650 天",
     "approvalEnvironment.historyInvalid": "输入 1 到 {0} 之间的整数。",
     "approvalEnvironment.remoteUnsupported": "暂不支持为远程项目准备审核环境。未扫描任何项目文件。",
-    "sessions.workspace.preparing": "请等待会话准备完成，再更改工作区。",
+    "sessions.workspace.preparing": "请等待会话准备完成，再更改项目、工作目录或运行环境。",
     "sessions.devContainer.sourceRequired": "请先选择此宿主上的来源工作区，再使用开发容器。",
     "sessions.workspace.browseTitle": "选择文件夹",
     "sessions.workspace.newWorktree": "新建工作树",
@@ -191,8 +191,8 @@
     "sessions.workspace.changeFolder": "打开文件夹…",
     "sessions.workspace.searchFolders": "搜索文件夹",
     "sessions.workspace.useContainer": "使用开发容器",
-    "sessions.workspace.createProjectHelp": "在桌面端创建 Code 项目时，信任对话框会列出所有仍需授权的源文件夹。确认后会保存项目，并在第一个文件夹中打开新草稿。选择“取消”可返回创建表单并保留已填写的内容。",
-    "sessions.workspace.removeProjectHelp": "在 Code 侧栏中，将焦点移到项目上，再按 Shift+F10 打开菜单。选择“移除项目”会永久移除项目，并归档其中的会话。",
+    "sessions.workspace.createProjectHelp": "在桌面端的 Code 模式中创建项目时，信任对话框会列出所有仍需授权的源文件夹。确认后会保存项目，并在第一个文件夹中打开新草稿。选择“取消”可返回创建表单并保留已填写的内容。",
+    "sessions.workspace.removeProjectHelp": "在本地项目上按 Shift+F10 打开菜单。归档项目时，其中的会话将一并归档。删除项目会保留会话和原始文件。",
     "sessions.workspace.trustQuestion": "是否信任此工作区？",
     "sessions.workspace.trustFoldersQuestion": "是否信任这些文件夹？",
     "sessions.workspace.trustFolders": "信任文件夹",
@@ -369,7 +369,7 @@
     "sessions.storage.cleaning": "正在清理选中的工作树…",
     "sessions.storage.cleanupResult": "选中的 {1} 个工作树中已清理 {0} 个。",
     "sessions.workspace.continueInCode": "在 Code 中继续",
-    "sessions.workspace.chatMenuHelp": "在侧栏聚焦已保存的聊天并按 Shift+F10。聊天空闲时，可选择“设置工作区”，或更改、移除已绑定的本地工作区。输入栏会显示当前文件夹。绑定后，可在同一个菜单选择“在 Code 中继续”，在 Code 中打开此聊天及其历史。",
-    "sessions.workspace.enabled": "工作区已设置为 {0}。"
+    "sessions.workspace.chatMenuHelp": "在侧栏聚焦已保存的聊天并按 Shift+F10。选择「添加到项目」，可选择或新建项目。聊天空闲时，可设置、更改或移除工作目录。输入栏会显示当前目录。选择「在 Code 中继续」，可在 Code 中打开此聊天及其历史。",
+    "sessions.workspace.enabled": "工作目录已设置为 {0}。"
   }
 }

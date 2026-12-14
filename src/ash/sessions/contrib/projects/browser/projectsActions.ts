@@ -7,10 +7,11 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService, type Project, type ProjectScope, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
 import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
+import { projectNameLabel, validateProjectName } from './projectName.js';
 import { IProjectsViewService, type CatalogProjectAppearance } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -57,17 +58,16 @@ const sidebarProjectActions = [
 	{ key: 'manageBots', group: '2_organize', order: 3, icon: Lxicon.bot, title: localize('sessions.projectBots.manage', 'Manage Bots') },
 	{ key: 'archive', group: '4_manage', order: 1, icon: Lxicon.archive, title: localize('projects.archive', 'Archive') },
 	{ key: 'remove', group: '4_manage', order: 2, icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
-	{ key: 'removeCode', group: '4_manage', order: 1, icon: Lxicon.close, title: localize('projects.removeProject', 'Remove project'), destructive: true },
 ] as const;
 
 type SidebarProjectAction = typeof sidebarProjectActions[number]['key'];
 
 const projectMenuKeys: Record<SidebarProjectAction, string> = {
-	pin: 'P', unpin: 'P', rename: 'R', edit: 'E', manageBots: 'B', archive: 'A', remove: menuDeleteKey, removeCode: menuDeleteKey,
+	pin: 'P', unpin: 'P', rename: 'R', edit: 'E', manageBots: 'B', archive: 'A', remove: menuDeleteKey,
 };
 
 export function getProjectMenuHelp(): string {
-	return localize('projects.menuShortcutHelp', 'Press Shift+F10 on a project to open its menu. While the menu is open, press P to pin or unpin, R to rename, E to edit, or {0} to open the confirmation dialog for Delete or Remove project. In Chat, press A to archive. In Code, press B to manage Bots.', menuDeleteKey);
+	return localize('projects.menuShortcutHelp', 'Press Shift+F10 on a project to open its menu. While the menu is open, press P to pin or unpin, R to rename, E to edit, A to archive, or {0} to open the delete confirmation. In Code, press B to manage Bots.', menuDeleteKey);
 }
 
 export interface SidebarProjectMenuTarget {
@@ -87,7 +87,7 @@ function registerSidebarProjectActions(menuId: MenuId): void {
 	const toolbar = menuId === Menus.ProjectItemToolbar;
 	const isChat = toolbar || menuId === Menus.SidebarChatProjectContext;
 	for (const { key, group, order, title, ...appearance } of sidebarProjectActions) {
-		if (isChat ? key === 'manageBots' || key === 'removeCode' : key === 'archive' || key === 'remove') continue;
+		if (isChat && key === 'manageBots') continue;
 		const primary = toolbar && (key === 'pin' || key === 'unpin');
 		const label = primary
 			? key === 'pin' ? localize('projects.pin', 'Pin project') : localize('projects.unpin', 'Unpin project')
@@ -142,7 +142,7 @@ export function showSidebarProjectMenu(contextMenus: IContextMenuService, contex
 }
 
 CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown, scope: unknown): Promise<boolean> => {
-	if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'catalog') {
+	if (typeof id !== 'string' || !id || scope !== 'chat' && scope !== 'local' && scope !== 'catalog') {
 		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
 	}
 	if (scope === 'catalog') {
@@ -152,36 +152,36 @@ CommandsRegistry.register(ARCHIVE_PROJECT_COMMAND, async (accessor, id: unknown,
 		if (!project?.archive || !await confirmProjectAction(dialogs, project.title, 'archive')) return false;
 		return finishProjectAction(project.title, 'archive', project.archive);
 	}
-	return changeLocalProjectLifecycle(accessor, id, scope);
+	return changeLocalProjectLifecycle(accessor, id, 'archive');
 });
 
+// Compatibility for existing Code keybindings. Both project menus use Archive and Delete.
 CommandsRegistry.register(REMOVE_CODE_PROJECT_COMMAND, async (accessor, id: unknown): Promise<boolean> => {
 	if (typeof id !== 'string' || !id) {
 		throw new TypeError(localize({ bundle: 'ash', key: 'projects.invalidId' }, 'Choose a valid project.'));
 	}
-	return changeLocalProjectLifecycle(accessor, id, 'code');
+	return changeLocalProjectLifecycle(accessor, id, 'remove');
 });
 
-async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, scope: 'chat' | 'code'): Promise<boolean> {
-	const codeContext = scope === 'code' ? accessor.get(IContextKeyService) : undefined;
+async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: string, action: 'archive' | 'remove'): Promise<boolean> {
+	const codeContext = action === 'remove' ? accessor.get(IContextKeyService) : undefined;
 	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
 	const dialogs = accessor.get(IDialogService);
 	const projects = accessor.get(IProjectService);
-	const view = scope === 'chat' ? accessor.get(IProjectsViewService) : undefined;
-	const catalog = scope === 'chat' ? accessor.get(IChatListCatalog) : undefined;
+	const view = action === 'archive' ? accessor.get(IProjectsViewService) : undefined;
+	const catalog = accessor.getOptional(IChatListCatalog);
 	const sessions = accessor.get(ISessionsManagementService);
-	const project = await projects.read(id, scope);
-	const action = scope === 'code' ? 'remove' : 'archive';
+	const project = await projects.read(id);
 	if (project.archived || !await confirmProjectAction(dialogs, project.name, action)) return false;
 	if (codeContext && codeContext.getValue(AgentWindowModeContext.key) !== 'code') return false;
 	return finishProjectAction(project.name, action, async () => {
-		const current = await projects.read(id, scope);
+		const current = await projects.read(id);
 		if (current.archived) return action === 'archive';
 		if (current.sessionIds.length) {
 			await sessions.refresh();
 			await sessions.resolveSessions?.(current.sessionIds);
 			// Membership can change while the catalog is loading.
-			const latest = await projects.read(id, scope);
+			const latest = await projects.read(id);
 			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			if (sessions.state !== 'ready' || !sessions.primaryCatalogReady) return false;
@@ -194,7 +194,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 			await Promise.all(Array.from({ length: Math.min(3, active.length) }, async () => {
 				for (const session of pending) {
 					try {
-						await sessions.archiveSession(session.sessionId, scope === 'code' ? 'projectRemoval' : undefined);
+						await sessions.archiveSession(session.sessionId, action === 'remove' ? 'projectRemoval' : undefined);
 					} catch (error) {
 						failures.push(error);
 					}
@@ -205,7 +205,7 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 		}
 		const external = new Set(current.externalConversationIds);
 		if (external.size) {
-			const latest = await projects.read(id, scope);
+			const latest = await projects.read(id);
 			if (latest.archived) return action === 'archive';
 			if (latest.revision !== current.revision) return false;
 			let failure: unknown;
@@ -233,12 +233,12 @@ async function changeLocalProjectLifecycle(accessor: ServicesAccessor, id: strin
 async function confirmProjectAction(dialogs: IDialogService, title: string, action: 'archive' | 'remove'): Promise<boolean> {
 	const result = await dialogs.confirm(action === 'remove' ? {
 		message: localize('projects.removeProjectConfirm', 'Remove project "{0}"?', title),
-		detail: localize('projects.removeProjectDetail', 'The project will be permanently removed. Its sessions will be archived.'),
+		detail: localize('projects.removeProjectDetail', 'The project will be permanently removed. Its chats and Code sessions will be archived.'),
 		primaryButton: localize('projects.removeProjectButton', 'Remove'),
 		destructive: true,
 	} : {
-		message: localize('projects.archiveConfirm', 'Archive project "{0}" and its chats?', title),
-		detail: localize('projects.archiveDetail', 'This archives every active chat in the project. Restoring the project leaves those chats archived.'),
+		message: localize('projects.archiveConfirm', 'Archive project "{0}"?', title),
+		detail: localize('projects.archiveDetail', 'Active chats and Code sessions in this project will be archived. Restoring the project leaves them archived.'),
 		primaryButton: localize('projects.archive', 'Archive'),
 	});
 	return result.confirmed;
@@ -258,17 +258,13 @@ async function finishProjectAction(title: string, action: 'archive' | 'remove', 
 
 type ProjectRenameTarget = ProjectSummary | ((signal: AbortSignal) => Promise<ConversationProjectEditor>);
 
-export function validateProjectName(name: string): string | undefined {
-	return name && name.length <= 200 ? undefined : localize('projects.invalidName', 'Enter a name with 1 to 200 characters.');
-}
-
 /** Read the current details at submission so a rename preserves unrelated changes. */
-export async function renameProject(projects: IProjectService, scope: ProjectScope, target: ProjectRenameTarget, name: string, signal: AbortSignal): Promise<void> {
+export async function renameProject(projects: IProjectService, target: ProjectRenameTarget, name: string, signal: AbortSignal): Promise<void> {
 	if (typeof target === 'function') {
 		const editor = await target(signal);
 		if (!signal.aborted && editor.details.name !== name) await editor.save({ ...editor.details, name });
 	} else {
-		const project = await projects.read(target.id, scope);
+		const project = await projects.read(target.id);
 		if (signal.aborted || project.name === name) return;
 		if (project.archived) throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
 		await projects.update(project, name, project.description, project.materials, project.primaryFolder);
@@ -310,11 +306,11 @@ export class ProjectsActions extends Disposable {
 		this.pendingEdit.value = toDisposable(() => controller.abort());
 		try {
 			const name = (await this.quickInput.input({
-				placeHolder: localize('projects.appearanceProject', 'Project name'), value: title,
+				placeHolder: projectNameLabel(), value: title,
 				validateInput: async value => validateProjectName(value.trim()),
 			}))?.trim();
 			if (name && name !== title && !controller.signal.aborted && this.options.isVisible()) {
-				await renameProject(this.projects, 'chat', target, name, controller.signal);
+				await renameProject(this.projects, target, name, controller.signal);
 			}
 		} catch (error) {
 			if (!controller.signal.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
@@ -344,7 +340,7 @@ export async function confirmProjectDelete(dialogs: IDialogService, title: strin
 		message: localize('projects.deleteConfirm', 'Delete project "{0}"?', title),
 		detail: removesContents
 			? localize('projects.deleteContentsDetail', 'This permanently deletes the project, its chats and instructions, and files stored only in the project.')
-			: localize('projects.deleteDetail', 'The project and its material references will be removed. Chats and source files will be kept.'),
+			: localize('projects.deleteDetail', 'The project and its material references will be removed. Chats, Code sessions and source files will be kept.'),
 		primaryButton: localize('projects.delete', 'Delete'),
 		destructive: true,
 	});

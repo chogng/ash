@@ -462,7 +462,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	];
 	services.registerInstance(IProjectService, {
 		onDidChange: Event.None,
-		list: async scope => scope === 'code' ? codeProjects : [],
+		list: async () => codeProjects,
 	} as IProjectService);
 	let hookReads = 0;
 	services.registerInstance(IAppServerHookApi, {

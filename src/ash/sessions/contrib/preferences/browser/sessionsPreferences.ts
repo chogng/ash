@@ -1044,9 +1044,9 @@ registerSettingsSection({
 			projects: {
 				onDidChange: projects.onDidChange,
 				list: async () => {
-					const summaries = await projects.list('code');
+					const summaries = await projects.list();
 					const resolved = await Promise.all(summaries.filter(project => !project.archived).map(project =>
-						project.folders ? project : projects.read(project.id, 'code')));
+						project.folders ? project : projects.read(project.id)));
 					return resolved.filter(project => !project.archived).map(project => ({
 						id: project.id, name: project.name, folders: projectFolders(project),
 					}));

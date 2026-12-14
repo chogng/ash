@@ -97,7 +97,7 @@ export class ProjectFileActions {
 		const id = projectMaterialId(material);
 		const key = `local:${projectId}`;
 		const read = async () => {
-			const project = await this.projectService.read(projectId, 'chat');
+			const project = await this.projectService.read(projectId);
 			const file = project.materials.find(item => item.kind === 'file' && projectMaterialId(item) === id);
 			if (project.archived || file?.kind !== 'file') throw new CancellationError();
 			return { project, file };
@@ -117,7 +117,7 @@ export class ProjectFileActions {
 				id: target.id, title: target.name,
 				move: async () => {
 					const { project, file } = await read();
-					const destination = await this.projectService.read(target.id, 'chat');
+					const destination = await this.projectService.read(target.id);
 					if (destination.archived) throw new CancellationError();
 					const existing = destination.materials.find(item => item.kind !== 'text' && item.resource.toString() === file.resource.toString());
 					if (existing && projectMaterialId(existing) !== id) {

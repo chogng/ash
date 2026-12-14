@@ -23,7 +23,7 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService } from '../../../../platform/memories/common/memoriesService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectScope } from '../../../../platform/projects/common/projectService.js';
+import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/chatListModel.js';
@@ -32,6 +32,7 @@ import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
 import type { ChatProjectEdit } from './projectsActions.js';
 import { IProjectsViewService } from './projectsViewService.js';
+import { maxProjectNameLength, projectNameLabel } from './projectName.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
 function projectMemoryOptions() {
@@ -118,11 +119,11 @@ export class ChatProjectDialog {
 		return button;
 	}
 
-	private async saveProjectAppearance(project: Project, appearance: ProjectAppearance, scope: ProjectScope): Promise<Project> {
+	private async saveProjectAppearance(project: Project, appearance: ProjectAppearance): Promise<Project> {
 		for (const field of ['icon', 'color'] as const) {
 			if (project[field] === appearance[field]) continue;
 			await this.projects.setAppearance(project, field, appearance[field]);
-			project = await this.projects.read(project.id, scope);
+			project = await this.projects.read(project.id);
 		}
 		return project;
 	}
@@ -138,7 +139,7 @@ export class ChatProjectDialog {
 		const form = h(document, 'form', { className: 'ash-projects-form' });
 		form.id = generateUuid();
 		const nameLabel = h(document, 'label', {}, appearanceEdit
-			? localize('projects.appearanceProject', 'Project name')
+			? projectNameLabel()
 			: localize('projects.nameLabel', 'What are you working on?'));
 		const name = h(document, 'input', {
 			properties: {
@@ -146,7 +147,7 @@ export class ChatProjectDialog {
 				value: project?.name ?? conversation?.details.name ?? appearanceEdit?.title ?? '',
 				readOnly: !!appearanceEdit,
 				required: true,
-				maxLength: 200,
+				maxLength: maxProjectNameLength,
 				placeholder: localize('projects.namePlaceholder', 'Name your project'),
 			},
 		});
@@ -635,8 +636,8 @@ export class ChatProjectDialog {
 						if ((details.name !== base.name || details.description !== base.description || chosenFolder)
 							&& !await this.chatProjects.update(base, details.name, details.description, materials)) return false;
 						if (appearance && appearanceChanged()) {
-							base = await this.projects.read(base.id, 'chat');
-							base = await this.saveProjectAppearance(base, appearance.appearance, 'chat');
+							base = await this.projects.read(base.id);
+							base = await this.saveProjectAppearance(base, appearance.appearance);
 						}
 						return true;
 					} catch (error) {

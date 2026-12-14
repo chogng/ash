@@ -1,3 +1,4 @@
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Menus } from '../../../browser/menus.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -31,6 +32,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 import { IAgentSessionActionsService } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
+import { sessionListProjectActions, sessionProjectOrganization } from './views/sessionsListActions.js';
 import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../browser/agentSessionsModel.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
@@ -232,15 +234,26 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			};
 			try {
 				let continuation: IAction | undefined;
-				if (surface === 'code' && active && canContinueProjectConversation(active)) {
+				let projectMenu: ConversationMenuOptions['projectMenu'];
+				const sessionId = desktopChat.get() ? activeChat.get()?.sessionId : active?.session.sessionId;
+				if (sessionId && !management.sessions.find(session => session.sessionId === sessionId)?.backendSessionId) {
 					const revision = sessions.navigationRevision;
-					// The remaining conversation actions work even when the Project catalog is unavailable.
-					const available = await raceCancellation(projects.list('code').catch(() => []), cancellation.token);
-					if (!available || cancellation.token.isCancellationRequested || revision !== sessions.navigationRevision) return close();
-					const project = projectContinuationTarget(active, available);
-					if (project) continuation = createProjectContinuationAction(active, project.id, commands);
+					const available = await raceCancellation(projects.list().catch(() => undefined), cancellation.token);
+					if (cancellation.token.isCancellationRequested || revision !== sessions.navigationRevision || activeKey() !== key) return close();
+					if (available) {
+						const local = available.filter(project => !project.archived);
+						const members = local.filter(project => project.sessionIds?.includes(sessionId));
+						const current = members.length === 1 ? members[0]!.id : undefined;
+						projectMenu = sessionListProjectActions(commands, sessionProjectOrganization(projects, sessionId, current, local), async run => {
+							try { await run(); } catch (error) { if (!isCancellationError(error)) notifications.error(toErrorMessage(error)); }
+						});
+						if (surface === 'code' && active && canContinueProjectConversation(active)) {
+							const project = projectContinuationTarget(active, local);
+							if (project) continuation = createProjectContinuationAction(active, project.id, commands);
+						}
+					}
 				}
-				const actions = getSessionActions(surface, key, continuation);
+				const actions = getSessionActions(surface, key, continuation, projectMenu);
 				if (!actions.length) return close();
 				setMenuOpen(true);
 				anchor.setAttribute('aria-expanded', 'true');
@@ -275,7 +288,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			if (target === undefined) return undefined;
 			return () => beginSessionEdit(target);
 		};
-		const getSessionActions = (surface: 'chat' | 'code', key: string, continuation?: IAction): IAction[] => {
+		const getSessionActions = (surface: 'chat' | 'code', key: string, continuation?: IAction, projectMenu?: ConversationMenuOptions['projectMenu']): IAction[] => {
 			const entry = activeChat.get();
 			const selection = sessions.activeSelection;
 			let options: ConversationMenuOptions;
@@ -296,7 +309,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			} else return [];
 			const rename = getRenameAction();
 			using context = contextKeys.createScoped(moreButton.element);
-			const actions = conversationMenuActions(surface, menus, commands, context, management, configuration, options);
+			const actions = conversationMenuActions(surface, menus, commands, context, management, configuration, { ...options, projectMenu });
 			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {
 					if (activeKey() !== key) return;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
+import { Separator } from '../../../../../../../base/common/actions.js';
 import { DisposableStore, toDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { isMacintosh } from '../../../../../../../base/common/platform.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
@@ -209,7 +210,11 @@ suite('ChatInputAttachMenu', () => {
 	test('simplified hosts keep their supported actions without implying control over Memory or Web search', async () => {
 		let selected = false;
 		using f = createFixture(undefined, {
-			getProjectActions: () => [{ id: 'alpha', label: 'Alpha Project', enabled: true, checked: true, tooltip: '', run: async () => { selected = true; } }],
+			getProjectActions: () => [
+				{ id: 'alpha', label: 'Alpha Project', enabled: true, checked: true, tooltip: '', run: async () => { selected = true; } },
+				new Separator(),
+				{ id: 'new', label: 'New project', enabled: true, tooltip: '', run: async () => { } },
+			],
 			additionalActions: [{ id: 'extra', label: 'Host attachment', enabled: true, tooltip: '', run: async () => { } }],
 		}, false);
 		f.menu.show();
@@ -219,7 +224,10 @@ suite('ChatInputAttachMenu', () => {
 		assert.deepEqual(f.storageOperations, []);
 		menuItem(f.popup()!, 'Add to project').click();
 		await new Promise<void>(resolve => setImmediate(resolve));
-		const project = menuItem(f.popup('Add to project')!, 'Alpha Project');
+		const submenu = f.popup('Add to project')!;
+		assert.equal(submenu.querySelectorAll('[role="separator"]').length, 1);
+		assert.deepEqual([...submenu.querySelectorAll('button')].map(row => row.getAttribute('aria-label')), ['Alpha Project', 'New project']);
+		const project = menuItem(submenu, 'Alpha Project');
 		assert.equal(project.getAttribute('role'), 'menuitemradio');
 		assert.equal(project.getAttribute('aria-checked'), 'true');
 		project.click();

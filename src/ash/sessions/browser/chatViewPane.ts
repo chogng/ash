@@ -165,7 +165,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				? createSessionWorkspaceActions(captured.active.session.sessionId, captured.active.threadId, sessionService, commandService)
 				: [];
 			return [...workspaceActions, ...createSessionItemActions(captured, commandService, this.listModel, notifications, {
-				projectScope: 'chat', openInNewWindow: () => this.openInNewWindow(captured),
+				openInNewWindow: () => this.openInNewWindow(captured),
 			})];
 		}, preserveFocus => {
 			const focusChat = !this.sessionsSideBySide || !preserveFocus;
@@ -577,7 +577,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 
 	private getSessionTabActions(selection: SessionsViewSelection): readonly IAction[] {
 		const actions = createSessionItemActions(selection, this.commandService, this.listModel, this.notifications, {
-			projectScope: 'chat', openInNewWindow: () => this.openInNewWindow(selection),
+			openInNewWindow: () => this.openInNewWindow(selection),
 		})
 			.filter(action => ['agentSession.rename', 'sessions.list.togglePin', 'sessions.openInNewWindow'].includes(action.id));
 		const rename = actions.find(action => action.id === 'agentSession.rename')!;

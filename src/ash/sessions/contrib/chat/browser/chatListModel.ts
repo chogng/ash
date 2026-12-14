@@ -625,7 +625,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		if (current?.revision === revision) return current;
 
 		// Keep the last known membership until the new project revision is read.
-		const request: ProjectMembership = { revision, project: current?.project, read: this.projectService.read(id, 'chat') };
+		const request: ProjectMembership = { revision, project: current?.project, read: this.projectService.read(id) };
 		this.membership.set(id, request);
 		const finish = (project?: Project): void => {
 			if (this.isDisposed || this.membership.get(id) !== request) return;

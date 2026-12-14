@@ -89,7 +89,7 @@ export class RemoteAgentHostContribution extends Disposable {
 				const result = await services.get(IDialogService).confirm({
 					message: localize('sessions.directory.onHost', 'Choose a folder on {0}', connection.name),
 					detail: folder.target.root,
-					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+					primaryButton: localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 				});
 				return result.confirmed ? folder.target : undefined;
 			},

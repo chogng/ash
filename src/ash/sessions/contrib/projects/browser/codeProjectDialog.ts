@@ -21,6 +21,7 @@ import { ISessionFolderAuthorizationService } from '../../../services/workspace/
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
+import { maxProjectNameLength } from './projectName.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
 export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
@@ -41,7 +42,7 @@ export class CodeProjectDialog {
 		let base: Project | undefined;
 		if (editing) {
 			try {
-				base = await this.projects.read(editProjectId, 'code');
+				base = await this.projects.read(editProjectId);
 			} catch (error) {
 				if (store.isDisposed) return;
 				throw error;
@@ -52,7 +53,7 @@ export class CodeProjectDialog {
 		const nameLabel = localize('projects.nameLabel', 'What are you working on?');
 		const name = h(document, 'input', {
 			attributes: { 'aria-label': nameLabel },
-			properties: { type: 'text', maxLength: 200, placeholder: nameLabel, value: base?.name ?? '' },
+			properties: { type: 'text', maxLength: maxProjectNameLength, placeholder: nameLabel, value: base?.name ?? '' },
 		});
 		const nameField = h(document, 'div', { className: 'ash-project-name ash-sessions-text-field' });
 		const appearance = store.add(new ProjectAppearancePicker(container, nameField, Lxicon.folder, base));

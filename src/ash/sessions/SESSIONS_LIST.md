@@ -47,7 +47,7 @@ When a source becomes unavailable, the sidebar removes its rows and the window r
 
 ### Project catalog scope
 
-Chat and Code projects retain separate membership scopes. Each sidebar reads the project catalog for its mode and displays conversations of the corresponding kind. The Projects page, Chat Search and the Chat sidebar read local Chat projects. The Projects page and sidebar also show projects supplied by Chat providers. The Code project picker reads Code projects. Each scope has its own memberships even when both projects include the same Ash conversation. App Server persists the scope for newly created projects and recognizes legacy workspace-derived project IDs as Code. Other legacy local projects remain in Chat.
+Chat, Code, Projects and Search read the same local project catalog. Membership belongs to the project ID. Switching modes filters the visible conversations by kind and leaves membership intact. Existing projects keep their IDs even if they share a name or folder. The creation scope remains available to older clients that request filtered lists. Provider projects stay in their source catalogs.
 
 Local project summaries carry membership identities and folder references. The sidebars use them to place conversations and label folders. Project details and materials load when a view or action needs them.
 
@@ -65,7 +65,7 @@ Ash stores project appearance, pins, the collapsed state and sort order in the p
 The Projects page creates local projects through App Server. Extension archives
 supply read-only project membership and conversation history.
 
-Chat project archiving and Code project removal archive the project’s active conversations before changing the project. Chat archives the project and the Archived view can restore it. Code removes the project and its memberships. The App Server excludes worktrees of conversations archived through project removal from automatic cleanup while they remain archived. A partial failure leaves the project active so the command can retry the remaining conversations.
+The local project menus in both modes offer Archive and Delete. Archive first archives active member conversations across both modes. A partial failure leaves the project available for retry. Restoring a project keeps its conversations archived. Delete removes the project and its references, preserving conversations and source files. The legacy Code removal command retains its archive-before-removal behavior for existing keybindings.
 
 List-owned state is local presentation state. It is not synchronized back to a provider and must not mutate provider timestamps or metadata.
 
@@ -120,7 +120,7 @@ Repository, management status, and environment grouping apply to otherwise ungro
 
 ### Legacy Code projects
 
-The Projects section shows projects with a Project record. When the Code sidebar first loads the saved Session catalog for a profile, it creates or reuses Code projects for legacy local workspace groups and links their active, unassigned conversations. Existing project and custom-group memberships take precedence. The migration runs once so that deleting a project or removing a conversation from it stays effective.
+The Projects section shows projects with a Project record. When the Code sidebar first loads the saved Session catalog for a profile, it creates or reuses local projects for legacy local workspace groups and links their active, unassigned conversations. Existing project and custom-group memberships take precedence. The migration runs once so that deleting a project or removing a conversation from it stays effective.
 
 ### Date grouping
 

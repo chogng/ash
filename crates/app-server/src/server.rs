@@ -229,6 +229,7 @@ mod plugin_operations;
 mod plugin_runtime;
 mod plugin_skill_sources;
 mod prepared_extension_sources;
+mod project_context;
 #[path = "server/request_processors/projects.rs"]
 mod project_operations;
 #[cfg(test)]
@@ -1805,7 +1806,7 @@ impl AppServer {
     ) -> Result<Self, String> {
         self.projects = Some(projects);
         self.bind_project_agents()?;
-        self.with_memory_extension()
+        self.with_context_extensions()
     }
 
     #[cfg(test)]
@@ -1857,7 +1858,7 @@ impl AppServer {
         memories: Option<Arc<memories::Memories>>,
     ) -> Result<Self, String> {
         self.memories = memories;
-        self.with_memory_extension()
+        self.with_context_extensions()
     }
 
     /// Publishes a configured backend and binds application tools without retaining a strong cycle.
@@ -2212,7 +2213,7 @@ impl AppServer {
                 )))
                 .expect("login event sink updated during composition");
         }
-        self.with_memory_extension()
+        self.with_context_extensions()
             .expect("configured memory extension")
     }
 

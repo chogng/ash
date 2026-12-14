@@ -10,7 +10,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionGroupsService } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { projectForFolder, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../chat/browser/sessionWorkspaceProjects.js';
 
 registerAction2(class RepairArchivedProjects extends Action2 {
 	constructor() {
@@ -75,7 +75,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 		const load = async () => {
 			await sessions.refresh();
 			while (sessions.hasMoreSessions?.(false)) await sessions.loadMoreSessions!(false);
-			const existing = await readCodeProjects(projects);
+			const existing = await readLocalProjects(projects);
 			const organized = new Set([...existing.flatMap(project => project.sessionIds), ...groups.getGroups().flatMap(group => group.sessionIds)]);
 			const byFolder = new Map<string, Project[]>();
 			for (const project of existing) {
@@ -113,7 +113,7 @@ registerAction2(class RepairCodeFolderProjects extends Action2 {
 
 async function createRepairFolderProject(projects: IProjectService, resource: URI): Promise<Project> {
 	const key = workspaceFolderKey(resource);
-	const existing = await readCodeProjects(projects);
+	const existing = await readLocalProjects(projects);
 	if (existing.some(project => projectFolders(project).some(folder => workspaceFolderKey(folder) === key))) throw repairCandidatesChanged();
 	const created = await projectForFolder(projects, existing, resource);
 	if (!created.archived && projectFolders(created).some(folder => workspaceFolderKey(folder) === key)) return created;

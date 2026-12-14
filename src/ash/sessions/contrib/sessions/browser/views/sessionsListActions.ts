@@ -9,7 +9,8 @@ import type { IProjectService } from '../../../../../platform/projects/common/pr
 import { menuDeleteKey } from '../../../../browser/menus.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../../browser/parts/titlebar/inlineRenameInput.js';
 import { getProjectMenuHelp } from '../../../projects/browser/projectsActions.js';
-import type { SessionsListMode } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import type { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { newProjectLabel, projectFromFolderLabel } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import type { CatalogProjectCreator } from './sessionsCatalogList.js';
 
 export function startRowRename(row: HTMLElement, store: DisposableStore, notifications: INotificationService, options: {
@@ -73,6 +74,7 @@ export function getSessionsListAttentionHelp(): string {
 }
 
 export interface SessionListProjectOrganization {
+	readonly localSessionId?: string;
 	readonly current?: string;
 	readonly destinations: readonly { readonly id: string; readonly title: string; }[];
 	readonly creator?: CatalogProjectCreator;
@@ -93,34 +95,46 @@ export function sessionProjectOrganization(
 	destinations: readonly { readonly id: string; readonly name: string; }[],
 ): SessionListProjectOrganization {
 	return {
-		current,
+		localSessionId: sessionId, current,
 		destinations: destinations.map(({ id, name }) => ({ id, title: name })),
 		move: destination => projects.moveSession(sessionId, current, destination),
 	};
 }
 
 export function sessionListProjectActions(
-	mode: SessionsListMode,
+	commands: ICommandService,
 	project: SessionListProjectOrganization,
 	run: (operation: () => Promise<void>) => Promise<void>,
 	createProject?: () => void,
-): readonly IAction[] {
-	const projectIcon = mode === 'code' ? Lxicon.folder : Lxicon.projects;
+): { current?: string; actions: readonly IAction[]; } {
+	const projectIcon = Lxicon.projects;
 	const targets = project.destinations.filter(({ id }) => id !== project.current).map(({ id, title }): IAction => ({
 		id: `sessions.list.moveToProject.${id}`, label: title, tooltip: title,
 		icon: projectIcon, enabled: true, run: () => run(() => project.move(id)),
 	}));
-	const newProject = localize('sessions.list.newProject', 'New project');
-	const create = createProject ? [{
-		id: 'sessions.list.createProjectAndMove', label: newProject, tooltip: newProject, icon: Lxicon.add, enabled: true,
-		run: createProject,
-	}] : [];
-	const destinations = Separator.join(create, targets);
+	const create: IAction[] = [];
+	if (project.localSessionId) {
+		for (const choice of ['new', 'folder'] as const) {
+			const label = choice === 'new' ? newProjectLabel() : projectFromFolderLabel();
+			create.push({
+				id: `sessions.list.createProject.${choice}`, label, tooltip: label, icon: choice === 'new' ? Lxicon.add : Lxicon.newFolder, enabled: true,
+				run: () => run(() => commands.executeCommand<void>('agentSession.addToProject', project.localSessionId, { choice, from: project.current })),
+			});
+		}
+	} else if (createProject) {
+		create.push({
+			id: 'sessions.list.createProjectAndMove', label: newProjectLabel(), tooltip: newProjectLabel(), icon: Lxicon.add, enabled: true,
+			run: createProject,
+		});
+	}
+	const destinations = Separator.join(targets, create);
 	const actions: IAction[] = [];
-	if (destinations.length) actions.push(new SubmenuAction('sessions.list.moveToProject', localize('sessions.list.moveToProject', 'Move to project'), destinations, projectIcon));
+	if (destinations.length) actions.push(project.current
+		? new SubmenuAction('sessions.list.moveToProject', localize('sessions.list.moveToOtherProject', 'Move to another project'), destinations, projectIcon)
+		: new SubmenuAction('agentSession.addToProject', localize('sessions.list.addToProject', 'Add to project'), destinations, projectIcon));
 	if (project.current) actions.push({
 		id: 'sessions.list.removeFromProject', label: localize('sessions.list.removeFromProject', 'Remove from project'),
 		tooltip: '', enabled: true, run: () => run(() => project.move(undefined)),
 	});
-	return actions;
+	return { current: project.current, actions };
 }

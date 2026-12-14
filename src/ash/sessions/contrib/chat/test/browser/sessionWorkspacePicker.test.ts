@@ -247,8 +247,8 @@ test('Choose project authorizes its folder and binds only the current Code draft
 	});
 	assert.match(f.button.textContent ?? '', /Choose project/);
 	await f.open();
-	assert.deepEqual(f.items.slice(0, 4).map(item => item.kind === ActionListItemKind.Separator ? null : item.label), [
-		'Saved Project', null, 'Clone Repository…', 'Open Folder…',
+	assert.deepEqual(f.items.slice(0, 5).map(item => item.kind === ActionListItemKind.Separator ? null : item.label), [
+		'Saved Project', null, 'Clone Repository…', 'New project', 'Create project from folder…',
 	]);
 	await f.choose('Saved Project');
 	assert.deepEqual(grants, [resource.fsPath]);
@@ -257,7 +257,7 @@ test('Choose project authorizes its folder and binds only the current Code draft
 	assert.equal(f.drafts[1]!.projectId, undefined);
 
 	await f.open();
-	const folder = f.choose('Open Folder…');
+	const folder = f.choose('Create project from folder…');
 	await f.dialog.complete([URI.file('/recent')]);
 	await folder;
 	const folderProject = f.projects.find(project => project.id === f.drafts[0]!.projectId);
@@ -265,7 +265,7 @@ test('Choose project authorizes its folder and binds only the current Code draft
 	await f.open();
 	assert.equal(f.labels.filter(label => label === 'recent').length, 1);
 	assert.equal(f.items.find(item => item.label === 'recent')?.checked, true);
-	await f.choose('Open Folder…');
+	await f.choose('Create project from folder…');
 	assert.equal(f.drafts[0]!.projectId, folderProject?.id);
 	assert.equal(f.projects.length, 2);
 });
@@ -584,7 +584,7 @@ test('Retrying trust reopens the declined folder and completes the original proj
 	});
 
 	await f.open();
-	const selection = f.choose('Open Folder…');
+	const selection = f.choose('Create project from folder…');
 	await f.dialog.complete([folder]);
 	await selection;
 	assert.equal(f.drafts[0]?.projectId, undefined);

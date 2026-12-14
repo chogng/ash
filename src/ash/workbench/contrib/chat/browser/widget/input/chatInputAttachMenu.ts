@@ -209,6 +209,7 @@ export class ChatInputAttachMenu extends Disposable {
 					getSubmenuItems: () => projects.length
 						? projects.map(project => ({
 							id: `project:${project.id}`, label: project.label, icon: project.icon,
+							isSeparator: project.id === Separator.ID,
 							iconColor: project.iconColor,
 							checked: project.checked, disabled: !project.enabled,
 							run: () => void project.run(),
@@ -272,7 +273,7 @@ export class ChatInputAttachMenu extends Disposable {
 		const items: SubmenuItemDef[] = [];
 		try {
 			if (this.projectService) {
-				const summaries = await this.projectService.list('chat').catch(() => []);
+				const summaries = await this.projectService.list().catch(() => []);
 				const active = summaries.filter(p => !p.archived);
 				for (const project of active) {
 					items.push({

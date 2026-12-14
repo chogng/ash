@@ -72,7 +72,7 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
             "create",
             0,
             ash_projects::ProjectCommand::Create {
-                scope: Some(ProjectScope::Code),
+                scope: Some(ash_projects::ProjectScope::Chat),
                 icon: None,
                 color: None,
                 name: "project".into(),
@@ -190,19 +190,27 @@ fn automatic_memories_follow_session_projects_and_current_directory_grants() {
         ids.sort();
         ids
     };
-    assert_eq!(read_ids(&request), ["dir", "profile", "project"]);
+    assert_eq!(
+        read_ids(&request),
+        ["chat-project", "dir", "profile", "project"]
+    );
     assert_eq!(
         scopes.scopes(&chat.session_id, &chat.thread_id).unwrap(),
-        [MemoryScope::ChatProject {
-            project_id: project.clone()
-        }]
+        [
+            MemoryScope::ChatProject {
+                project_id: project.clone()
+            },
+            MemoryScope::Project {
+                project_id: project.clone()
+            }
+        ]
     );
     let chat_request = ContextSourceRequest {
         session_id: &chat.session_id,
         thread_id: &chat.thread_id,
         ..request
     };
-    assert_eq!(read_ids(&chat_request), ["chat-project"]);
+    assert_eq!(read_ids(&chat_request), ["chat-project", "project"]);
     config
         .apply(ash_config::ConfigCommandRequest {
             command_id: CommandId::new("disable-chat-memory").unwrap(),

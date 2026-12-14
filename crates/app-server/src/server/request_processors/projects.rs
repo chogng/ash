@@ -86,9 +86,9 @@ impl<'a> ProjectRequestProcessor<'a> {
                 AppServerErrorName::PermissionRequired,
             ));
         }
-        if !project.is_active() || project.scope() != ProjectScope::Code {
+        if !project.is_active() {
             return Err(project_error(ProjectError::InvalidTransition(
-                "an active Code Project is required".into(),
+                "an active Project is required".into(),
             )));
         }
         if project.default_team_id.is_some() {
@@ -131,7 +131,7 @@ impl<'a> ProjectRequestProcessor<'a> {
                 AppServerErrorName::PermissionRequired,
             ));
         }
-        if !project.is_active() || project.scope() != ProjectScope::Code {
+        if !project.is_active() {
             return Err(invalid_project_reference());
         }
         let Some(team_id) = project.default_team_id else {

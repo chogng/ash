@@ -331,9 +331,7 @@ impl<'ctx, C: MemoriesRequestProcessorContext + ?Sized> MemoriesRequestProcessor
                 .ok_or_else(|| RpcError::new(-32130, AppServerErrorName::MemoryUnavailable))?
                 .read(project_id)
                 .map_err(|_| RpcError::new(-32602, AppServerErrorName::InvalidParams))?;
-            if (!chat && project.scope() != ash_projects::ProjectScope::Code)
-                || (chat && !project.is_active())
-            {
+            if !project.is_active() {
                 return Err(RpcError::new(
                     -32073,
                     AppServerErrorName::PermissionRequired,

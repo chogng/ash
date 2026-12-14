@@ -13,7 +13,6 @@ import type { IConfigurationService } from '../../platform/configuration/common/
 import { getChatSessionArchiveActionPresentation, getChatSessionArchiveActionWording } from '../../platform/chat/common/sessionArchiveActions.js';
 import { CanContinueInPrimaryFolderContext, SessionsMenuActiveConversationContext, SessionsMenuConversationPinnedContext, SessionsMenuDraftContext, SessionsMenuCanMoveConversationContext, SessionsMenuCanSetFolderContext, SessionsMenuCanClearFolderContext, SessionsMenuWorkspaceIdleContext } from '../common/contextkeys.js';
 import { ContextKeyExpr, RawContextKey } from '../../platform/contextkey/common/contextkey.js';
-import type { ProjectScope } from '../../platform/projects/common/projectService.js';
 import { chatExecutionWorkspace, type IActiveSessionThread } from '../../workbench/services/sessions/common/session.js';
 
 interface ConversationCopyOperations {
@@ -97,20 +96,23 @@ export interface ConversationMenuOptions {
 	readonly catalog?: ChatMenuEntry;
 	readonly copy?: ConversationCopyOperations;
 	readonly continuation?: IAction;
+	readonly projectMenu?: { readonly current?: string; readonly actions: readonly IAction[]; };
 	readonly groups?: readonly MenuActionGroup[];
 }
 
 /** Resolve the same command placements against the captured row or title, never the current selection. */
 export function conversationMenuActions(
-	mode: ProjectScope, menus: IMenuService, commands: ICommandService, context: IContextKeyService,
+	mode: 'chat' | 'code', menus: IMenuService, commands: ICommandService, context: IContextKeyService,
 	sessions: ISessionsManagementService, configuration: IConfigurationService, options: ConversationMenuOptions,
 ): IAction[] {
-	const { target, catalog, continuation } = options;
+	const { target, catalog, continuation, projectMenu } = options;
 	const saved = 'sessionId' in target;
 	const draft = 'untitledSessionId' in target;
 	const threadId = saved && (target.threadId ?? catalog?.rootThreadId);
 	const thread = threadId ? { sessionId: target.sessionId, threadId } : undefined;
 	const workspace = thread && getSessionWorkspaceMenuState(thread.sessionId, thread.threadId, sessions);
+	const local = saved && !sessions.sessions.find(session => session.sessionId === target.sessionId)?.backendSessionId;
+	const canSetDirectory = !!workspace && (workspace.bound || !local || !projectMenu || !!projectMenu.current);
 	context.bufferChangeEvents(() => {
 		SessionsMenuActiveConversationContext.bindTo(context).set(saved);
 		SessionsMenuDraftContext.bindTo(context).set(draft);
@@ -119,7 +121,7 @@ export function conversationMenuActions(
 		SessionMenuCanRename.bindTo(context).set(!catalog || !!catalog.rename);
 		SessionMenuCanArchive.bindTo(context).set(saved || draft || !!catalog?.archive);
 		SessionMenuCanDelete.bindTo(context).set(saved || !draft && !!catalog?.remove);
-		SessionsMenuCanSetFolderContext.bindTo(context).set(!!workspace);
+		SessionsMenuCanSetFolderContext.bindTo(context).set(canSetDirectory);
 		SessionsMenuCanClearFolderContext.bindTo(context).set(!!workspace?.clearLabel);
 		SessionsMenuWorkspaceIdleContext.bindTo(context).set(workspace?.enabled === true);
 		SessionsMenuCanMoveConversationContext.bindTo(context).set(mode === 'code' && !!thread && !!sessions.getChatMoveDestinations?.(thread.sessionId, thread.threadId).length);
@@ -128,7 +130,11 @@ export function conversationMenuActions(
 	const menu = mode === 'code' ? Menus.SidebarCodeSessionContext : Menus.SidebarChatSessionContext;
 	const copy = createConversationCopyMenu(catalog?.copy ?? options.copy);
 	return joinContextMenuGroups([
-		...menus.getMenuActions(menu, { arg: thread ?? target }, context),
+		...menus.getMenuActions(menu, { arg: thread ?? target }, context).map(([group, actions]): MenuActionGroup => [
+			group, actions.flatMap(action => action.id === 'agentSession.addToProject'
+				? projectMenu?.actions ?? (local || draft ? [action] : []) : [action]),
+		]),
+		['2_organize', !saved && !draft && projectMenu ? projectMenu.actions : []],
 		...(options.groups ?? []),
 		['3_copy', copy ? [copy] : []],
 	]).map(action => {
@@ -137,7 +143,7 @@ export function conversationMenuActions(
 			const label = action.id === 'agentSession.changeDirectory' ? workspace.label : workspace.clearLabel ?? action.label;
 			return { ...action, label, tooltip: label, badge: workspace.busyBadge, run: () => action.run() };
 		}
-		if (action.id === 'agentSession.addToProject') return { ...action, run: () => commands.executeCommand(action.id, target, mode) };
+		if (action.id === 'agentSession.addToProject' && !projectMenu) return { ...action, run: () => commands.executeCommand(action.id, target) };
 		if (action.id === 'agentSession.archive') {
 			const archive = getChatSessionArchiveActionPresentation(getChatSessionArchiveActionWording(configuration)).archive;
 			return { ...action, label: archive.title.value, tooltip: archive.title.value, icon: archive.icon, run: () => action.run() };
@@ -160,10 +166,10 @@ function getSessionWorkspaceMenuState(sessionId: string, threadId: string, sessi
 	const enabled = sessions.canChangeDirectory?.(sessionId) === true;
 	if (!enabled && !sessions.canChangeDirectory?.(sessionId, { ignoreActivity: true })) return undefined;
 	return {
-		enabled,
+		enabled, bound: !!session.workspace,
 		clearLabel: session.workspace && sessions.canClearDirectory?.(sessionId)
-			? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace') : undefined,
-		label: session.workspace ? localize('sessions.directory.change', 'Change Workspace…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+			? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory') : undefined,
+		label: session.workspace ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 		busyBadge: enabled ? undefined : localize({ bundle: 'ash.sessions', key: 'sessions.directory.wait' }, 'Available when idle'),
 	};
 }
@@ -190,10 +196,9 @@ export function createSessionWorkspaceActions(sessionId: string, threadId: strin
 
 /** The IDE's embedded Chat pane supplies its own window opener and uses IDE keybindings. */
 export function createSessionItemActions(selection: SessionsViewSelection, commands: ICommandService, listModel: ISessionsListModelService, notifications: INotificationService, options: {
-	readonly projectScope: ProjectScope;
 	readonly openInNewWindow?: () => Promise<unknown>;
 }): readonly IAction[] {
-	const { projectScope, openInNewWindow } = options;
+	const { openInNewWindow } = options;
 	const id = selection.kind === 'session' ? selection.active.session.sessionId : undefined;
 	const target = selection.kind === 'untitled' ? { untitledSessionId: selection.session.untitledSessionId } : id;
 	const pinned = selection.kind === 'session' && listModel.isSessionPinned(selection.active.session);
@@ -209,7 +214,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		action('sessions.list.togglePin', pinLabel, pinIcon),
 		conversationAction(rename()),
 		new Separator(),
-		conversationAction(addToProject(), projectScope),
+		conversationAction(addToProject()),
 		conversationAction(moveToGroup()),
 		...(copy ? [new Separator(), copy] : []),
 		...(openInNewWindow ? [new Separator(), {

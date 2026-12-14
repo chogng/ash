@@ -87,7 +87,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 			restoreFocus();
 			return dialog.show(owner, store, id, {
 				read: async projectId => {
-					const project = await this.projects.read(projectId, 'code');
+					const project = await this.projects.read(projectId);
 					const readOnlyReason = project.archived ? localize('sessions.projectBots.projectArchived', 'Restore the project to manage its Bots.') : undefined;
 					return { name: project.name, defaultTeamId: project.defaultTeamId, readOnlyReason };
 				},

@@ -18,7 +18,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 #[test]
-fn scoped_project_requests_keep_chat_and_code_catalogs_separate() {
+fn shared_catalog_includes_both_origins_and_preserves_legacy_filters() {
     let fixture = Fixture::new();
     let mut host = fixture.server.product_host_connection();
     initialize(&fixture.server, &mut host);
@@ -41,6 +41,30 @@ fn scoped_project_requests_keep_chat_and_code_catalogs_separate() {
         );
         assert_eq!(created["result"]["project"]["projectId"], id, "{created}");
         request_id += 1;
+    }
+    let shared = call(
+        &fixture.server,
+        &mut host,
+        request_id,
+        "project/list",
+        serde_json::json!({}),
+    );
+    request_id += 1;
+    let projects = shared["result"]["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 4);
+    for project in projects {
+        let details = call(
+            &fixture.server,
+            &mut host,
+            request_id,
+            "project/read",
+            serde_json::json!({ "projectId": project["projectId"] }),
+        );
+        request_id += 1;
+        assert_eq!(
+            details["result"]["project"]["projectId"],
+            project["projectId"]
+        );
     }
     for (scope, expected) in [
         ("chat", vec!["chat-project", "legacy-chat"]),
@@ -736,4 +760,91 @@ fn project_materials_round_trip_without_granting_file_access() {
         removed["result"]["project"]["materials"],
         serde_json::json!([])
     );
+}
+
+#[test]
+fn project_context_follows_membership_without_reading_referenced_files() {
+    let fixture = Fixture::new();
+    let mut host = fixture.server.product_host_connection();
+    initialize(&fixture.server, &mut host);
+    let code = fixture.start_root("writing");
+    let chat = fixture
+        .server
+        .start_thread(StartThreadRequest {
+            kind: ash_protocol::SessionKind::Chat,
+            execution_target: None,
+            branch_name: None,
+            worktree_start: None,
+            agent_id: None,
+            agent: None,
+            command_id: CommandId::new("planning").unwrap(),
+            title: "Planning".into(),
+        })
+        .unwrap();
+    let file = fixture.directory.path().join("private.txt");
+    std::fs::write(&file, "Only a reference").unwrap();
+    let path = PathUri::from_absolute_path(
+        &ash_utils_absolute_path::AbsolutePathBuf::from_absolute(file).unwrap(),
+    );
+    let mut id = 0;
+    let mut rpc = |method, params| {
+        id += 1;
+        let response = call(&fixture.server, &mut host, id + 1, method, params);
+        assert!(response["result"].is_object(), "{response}");
+    };
+    rpc(
+        "project/create",
+        serde_json::json!({
+            "commandId":"create-notes", "projectId":"notes", "name":"Notes", "description":"Use metric units",
+            "scope":"chat", "materials":[
+                {"kind":"text", "name":"Style", "id":"style", "content":"简明"},
+                {"kind":"file", "name":"private.txt", "path":path, "sizeBytes":16}
+            ]
+        }),
+    );
+    let context = |thread: &ash_core::ThreadSnapshot| {
+        fixture
+            .server
+            .agent_extension_registry()
+            .collect_context(
+                &ash_extension_api::ContextSourceRequest {
+                    session_id: &thread.session_id,
+                    thread_id: &thread.thread_id,
+                    turn_id: &ash_protocol::TurnId::new("turn").unwrap(),
+                    query: "Notes",
+                },
+                &ash_async_utils::CancellationSource::new().token(),
+            )
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.source == "projects")
+            .map(|entry| entry.body)
+            .collect::<Vec<_>>()
+    };
+    for (index, thread) in [&chat, &code].into_iter().enumerate() {
+        assert!(context(thread).is_empty());
+        rpc(
+            "project/session/link",
+            serde_json::json!({
+                "commandId":format!("link-{index}"), "projectId":"notes", "expectedRevision":index+1,
+                "sessionId":thread.session_id
+            }),
+        );
+        assert_eq!(context(thread), ["Use metric units\n\nStyle\n简明"]);
+    }
+    rpc(
+        "project/session/unlink",
+        serde_json::json!({
+            "commandId":"unlink", "projectId":"notes", "expectedRevision":3, "sessionId":chat.session_id
+        }),
+    );
+    assert!(context(&chat).is_empty());
+    assert_eq!(context(&code).len(), 1);
+    rpc(
+        "project/archive",
+        serde_json::json!({
+            "commandId":"archive", "projectId":"notes", "expectedRevision":4
+        }),
+    );
+    assert!(context(&code).is_empty());
 }

@@ -7,7 +7,13 @@ import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
+import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
+import { toErrorMessage } from '../../../../base/common/errorMessage.js';
+import { newProjectLabel, projectFromFolderLabel, promptForLocalProject } from './sessionWorkspaceProjects.js';
+import { IProjectService, type ProjectAppearance } from '../../../../platform/projects/common/projectService.js';
 import { ChatInputPickerActionViewItem } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ChatInputProjectPill } from '../../projects/browser/chatInputProjectPill.js';
 import { resolveProjectAppearance } from '../../projects/browser/projectAppearance.js';
@@ -46,6 +52,10 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 		private readonly source: ChatDraftProjectPickerSource,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IInstantiationService instantiation: IInstantiationService,
+		@IQuickInputService private readonly input: IQuickInputService,
+		@IFileDialogService private readonly files: IFileDialogService,
+		@IProjectService private readonly localProjects: IProjectService,
+		@INotificationService private readonly notifications: INotificationService,
 	) {
 		const label = source.folderActions
 			? localize('sessions.chat.projectPicker.projectOrFolder', 'Project or folder')
@@ -142,7 +152,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 			...local.map(project => ({ source: 'ash' as const, id: project.id, name: project.name, appearance: project })),
 			...(state.providerProjects ?? []).map(project => ({ source: 'provider' as const, ...project })),
 		];
-		return choices.map(project => {
+		const existing = choices.map(project => {
 			const appearance = resolveProjectAppearance(this.element.ownerDocument, project.appearance);
 			return {
 				id: `${project.source === 'ash' ? 'ash-project' : 'project'}.${project.id}`,
@@ -158,6 +168,22 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 				},
 			};
 		});
+		const create = (['new', 'folder'] as const).map((choice): IAction => {
+			const label = choice === 'new' ? newProjectLabel() : projectFromFolderLabel();
+			return {
+				id: `ash-project.create.${choice}`, label, tooltip: label, enabled: true, icon: choice === 'new' ? Lxicon.add : Lxicon.newFolder,
+				run: async () => {
+					if (!isCurrent()) return;
+					try {
+						const result = await promptForLocalProject(choice, this.localProjects, this.input, this.files, isCurrent);
+						if (result && isCurrent()) this.choose({ source: 'ash', id: result.project.id });
+					} catch (error) {
+						if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+					}
+				},
+			};
+		});
+		return Separator.join(existing, create);
 	}
 
 	private getActions(): readonly IAction[] {

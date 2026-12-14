@@ -114,12 +114,13 @@ suite('Sessions list toolbar', () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await expect(page.locator('.ash-sessions-list[data-mode="chat"]:visible').getByRole('button', { name: 'Search project fixture', exact: true })).toBeVisible();
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
 			const projects = list.locator('[data-section="projects"]');
 			const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 			const toolbar = projects.getByRole('toolbar');
-			const project = list.getByRole('button', { name: 'Code project fixture', exact: true });
+			const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
 			const conversation = list.getByRole('button', { name: 'Task from Host A', exact: true });
 			const collapse = toolbar.getByRole('button', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
 			const expand = toolbar.getByRole('button', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });

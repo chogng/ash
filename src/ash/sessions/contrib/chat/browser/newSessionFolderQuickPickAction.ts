@@ -21,7 +21,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 
 interface FolderPick extends IQuickPickItem {
 	readonly folder?: URI;
@@ -101,7 +101,7 @@ export class NewSessionFolderQuickPickAction extends Action2 {
 		}))?.[0];
 		if (!folder || !isLocalFolder(folder) || signal.signal.aborted) return;
 		if (!await authorization.authorize([folder.fsPath], signal.signal) || signal.signal.aborted) return;
-		const catalog = await readCodeProjects(projects);
+		const catalog = await readLocalProjects(projects);
 		if (signal.signal.aborted) return;
 		const project = await projectForFolder(projects, catalog, folder);
 		if (signal.signal.aborted) return;

@@ -1,3 +1,4 @@
+import { parseMemoryReference } from '../../../../../platform/memories/common/memoriesService.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { expect } from '@playwright/test';
@@ -681,6 +682,17 @@ test('renders finalized web sources with response actions and code matches in a 
 		assert.equal(document.activeElement, footer.closest('article'));
 	} finally {
 		resetNlsResolver();
+	}
+});
+
+test('project references can cross modes while personal and directory memories stay in Code', () => {
+	const citation = (namespace: string, type: string) => `memory:${Buffer.from(JSON.stringify({
+		namespace, scope: { type, projectId: 'shared' }, memoryId: 'note', revision: 1, startByte: 0, endByte: 1,
+	})).toString('base64url')}`;
+	assert.ok(parseMemoryReference(citation('code', 'project'), 'chat'));
+	assert.ok(parseMemoryReference(citation('chat', 'chatProject'), 'code'));
+	for (const type of ['profile', 'dir', 'team', 'chatProject']) {
+		assert.equal(parseMemoryReference(citation('code', type), 'chat'), undefined);
 	}
 });
 

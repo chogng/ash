@@ -2242,7 +2242,7 @@ function withWorkspaceChanges(items: readonly IChatListItem[], turns: readonly T
 		if (root === turn.directory?.root) continue;
 		changes.set(next?.turnId, {
 			type: 'workspaceChange', id: 'workspace:' + turn.turnId, transient: false,
-			text: root ?? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Workspace removed.'),
+			text: root ?? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Working directory removed.'),
 		});
 	}
 	if (!changes.size) return items;

@@ -284,10 +284,10 @@ export class ProjectsList extends Disposable {
 					pin: !pinned ? toggle : undefined, unpin: pinned ? toggle : undefined,
 					rename: rename && (() => this.actions.renameProject(title, rename, restore)),
 					edit: localProject || operations?.editDetails || project.appearance ? () => this.actions.editProject(
-						async signal => localProject ? { project: await this.service.read(key, 'chat') }
+						async signal => localProject ? { project: await this.service.read(key) }
 							: readCatalogProjectEdit(key, title, project.appearance, operations?.editDetails, signal), restore) : undefined,
 					archive: localProject || operations?.archive ? async () => {
-						if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'chat' : 'catalog')) this.focus();
+						if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'local' : 'catalog')) this.focus();
 					} : undefined,
 					remove: remove ? async () => {
 						if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents) || await remove.run() === false) return;

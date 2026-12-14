@@ -4,7 +4,7 @@ import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import { isSessionEnvironmentSelection } from '../../../services/sessions/browser/sessionGridState.js';
 import { NewEnvironmentDialog } from './newEnvironmentDialog.js';
-import { projectForFolder, readCodeProjects } from './sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IWorkspacesService } from '../../../../platform/workspaces/common/workspaces.js';
@@ -371,7 +371,7 @@ export class SessionEnvironmentPicker extends Disposable {
 		if (providerId === LOCAL_AGENT_HOST_PROVIDER_ID && projectFolder?.type === 'local'
 			&& this.contextKeys.getValue(AgentWindowModeContext.key) === 'code') {
 			const resource = URI.file(projectFolder.root);
-			const projects = await readCodeProjects(this.projects);
+			const projects = await readLocalProjects(this.projects);
 			if (!isCurrent()) return;
 			projectId = remembered?.projectId ?? options.projectId ?? (draft.workspace.type === 'local'
 				&& extUriBiasedIgnorePathCase.isEqual(URI.file(draft.workspace.root), resource) ? draft.projectId : undefined);
@@ -553,7 +553,7 @@ export class SessionEnvironmentPicker extends Disposable {
 	private async resolveWorkspace(draft: IUntitledChatSession, provider: ISessionsProvider, environmentId?: string) {
 		const remembered = await this.sessions.resolveUntitledSessionWorkspace(draft.untitledSessionId, provider, environmentId);
 		if (remembered?.projectId && this.contextKeys.getValue(AgentWindowModeContext.key) === 'code') {
-			const projects = await readCodeProjects(this.projects);
+			const projects = await readLocalProjects(this.projects);
 			if (!projects.some(project => project.id === remembered.projectId && !project.archived)) return undefined;
 		}
 		return remembered;

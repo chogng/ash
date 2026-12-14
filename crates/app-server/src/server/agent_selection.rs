@@ -147,10 +147,7 @@ impl agent::ProjectAgentResolver for ProjectAgents {
     ) -> Result<ash_teams::TeamMember, CoreError> {
         let unavailable = || CoreError::Policy("The Agent is unavailable in this Project".into());
         let project = self.projects.read(project).map_err(|_| unavailable())?;
-        if !project.is_active()
-            || project.scope() != ash_projects::ProjectScope::Code
-            || !project.session_ids.contains(session)
-        {
+        if !project.is_active() || !project.session_ids.contains(session) {
             return Err(unavailable());
         }
         let team = self

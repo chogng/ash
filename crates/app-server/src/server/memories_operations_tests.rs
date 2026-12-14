@@ -233,13 +233,15 @@ fn chat_project_memory_requires_the_agents_profile_connection() {
         )["error"]["message"],
         "PermissionRequired"
     );
-    assert_eq!(
+    // A Code session may also save project memories for a project created in Chat.
+    assert!(
         call(
             &mut agents,
             "memory/list",
             json!({"scope":{"type":"project","projectId":project_id}})
-        )["error"]["message"],
-        "PermissionRequired"
+        )
+        .get("result")
+        .is_some()
     );
 }
 

@@ -38,6 +38,7 @@ export interface Project extends ProjectSummary {
 	readonly sessionIds: readonly string[];
 }
 
+/** Creation origin retained for older clients. All local projects share one catalog. */
 export type ProjectScope = 'chat' | 'code';
 
 export function projectFolders(project: ProjectSummary | Project): URI[] {
@@ -50,8 +51,8 @@ export function projectFolders(project: ProjectSummary | Project): URI[] {
 /** The backend owns durable projects. Consumers retain only disposable UI projections. */
 export interface IProjectService {
 	readonly onDidChange: Event<void>;
-	list(scope?: ProjectScope): Promise<readonly ProjectSummary[]>;
-	read(id: string, scope?: ProjectScope): Promise<Project>;
+	list(): Promise<readonly ProjectSummary[]>;
+	read(id: string): Promise<Project>;
 	ensureDefaultTeam?(projectId: string, coordinatorResponsibility: string): Promise<Project>;
 	removeBot?(projectId: string, memberId: string, expectedTeamRevision: number, coordinatorResponsibility: string): Promise<void>;
 	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], scope?: ProjectScope, appearance?: ProjectAppearance): Promise<Project>;

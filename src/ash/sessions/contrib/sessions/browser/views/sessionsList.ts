@@ -5,7 +5,7 @@ import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
 import { ISessionsListModelService, type ISessionsListTreeNode, type SessionGrouping } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Action, Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { ISessionSectionOrderService } from '../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
-import { projectForFolder, readCodeProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
+import { projectForFolder, readLocalProjects, unassignedCodeFolder, workspaceFolderKey } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
@@ -51,7 +51,8 @@ import { CommandsRegistry, ICommandService } from '../../../../../platform/comma
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IContextMenuService, type IContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, REMOVE_CODE_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, showSidebarProjectMenu, validateProjectName, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
+import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
+import { validateProjectName } from '../../../projects/browser/projectName.js';
 import { IProjectsViewService, type CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
 import { WorkbenchList, WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
 import { sidebarListStyles, trackPointerFocus } from '../../../../browser/parts/sidebar/sidebarRenderers.js';
@@ -665,10 +666,10 @@ export class SessionsList extends DomWidget {
 		this.render();
 		try {
 			if (migrate) await this.migrateCodeFolderProjects();
-			const summaries = await this.projectService.list(this.mode);
+			const summaries = await this.projectService.list();
 			const projects = await Promise.all(summaries.filter(project => !project.archived).map(project => {
 				const { sessionIds, folders } = project;
-				return sessionIds && (this.mode !== 'code' || folders) ? { ...project, sessionIds } : this.projectService.read(project.id, this.mode);
+				return sessionIds && (this.mode !== 'code' || folders) ? { ...project, sessionIds } : this.projectService.read(project.id);
 			}));
 			if (this.isDisposed || generation !== this.projectLoad) return;
 			this.projects = projects.filter(project => !project.archived);
@@ -721,7 +722,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private async migrateCodeFolderProjects(): Promise<void> {
-		const projects = await readCodeProjects(this.projectService);
+		const projects = await readLocalProjects(this.projectService);
 		if (this.isDisposed || !this.shouldMigrateCodeFolderProjects()) return;
 		const organized = new Set([...projects.flatMap(project => project.sessionIds), ...this.groups.getGroups().flatMap(group => group.sessionIds)]);
 		const folders = new Map<string, { readonly resource: URI; readonly sessionIds: string[]; }>();
@@ -743,7 +744,7 @@ export class SessionsList extends DomWidget {
 				try {
 					project = await this.projectService.addSession(project, id);
 				} catch (error) {
-					const current = (await readCodeProjects(this.projectService)).find(candidate => candidate.id === project.id);
+					const current = (await readLocalProjects(this.projectService)).find(candidate => candidate.id === project.id);
 					// Another window may have removed this project, including one replayed by the creation command.
 					if (!current || current.archived) break;
 					if (current.sessionIds.includes(id)) {
@@ -789,23 +790,21 @@ export class SessionsList extends DomWidget {
 			this.showConversationMenu(item, anchor, {
 				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
 				catalog: row, pinned: row.pinned,
-				groups: [
-					['navigation', navigation ?? []],
-					['2_organize', project ? this.projectActions(item, project) : []],
-				],
+				projectMenu: project && this.projectMenu(item, project),
+				groups: [['navigation', navigation ?? []]],
 			});
 		} catch (error) {
 			if (!controller.signal.aborted) this.notifications.error(toErrorMessage(error));
 		}
 	}
 
-	private projectActions(item: SessionListItem, project: SessionListProjectOrganization): readonly IAction[] {
+	private projectMenu(item: SessionListItem, project: SessionListProjectOrganization): ConversationMenuOptions['projectMenu'] {
 		const restoreFocus = () => {
 			if (!this.isDisposed) this.tree.focusRow(item.domNode);
 		};
 		const creator = project.creator;
 		const createProject = this.createProjectForConversation;
-		return sessionListProjectActions(this.mode, project, async run => {
+		return sessionListProjectActions(this.commands, project, async run => {
 			try {
 				await run();
 			} catch (error) {
@@ -925,17 +924,12 @@ export class SessionsList extends DomWidget {
 		const manageBots = this.manageProjectBots;
 		const edit = editCode ? (restoreFocus: () => void) => editCode(project.id, restoreFocus)
 			: editChat && ((restoreFocus: () => void) => editChat(async () => ({
-				project: await this.projectService.read(project.id, 'chat'),
+				project: await this.projectService.read(project.id),
 			}), restoreFocus));
 		this.showProjectMenu(project.id, title, {
 			localProject: project,
-			archive: this.mode === 'chat' ? () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, 'chat') : undefined,
-			removeCode: this.mode === 'code' ? () => this.commands.executeCommand<boolean>(REMOVE_CODE_PROJECT_COMMAND, project.id) : undefined,
-			remove: this.mode === 'chat' ? {
-				removesContents: false, run: async () => {
-					await this.projectService.remove(project);
-				}
-			} : undefined,
+			archive: () => this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, project.id, 'local'),
+			remove: { removesContents: false, run: () => this.projectService.remove(project) },
 		}, row, anchor, edit, manageBots && (restoreFocus => manageBots(project.id, restoreFocus)));
 	}
 
@@ -946,11 +940,11 @@ export class SessionsList extends DomWidget {
 		restoreFocus();
 	}
 
-	private showProjectMenu(projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly localProject?: ProjectSummary; readonly removeCode?: () => Promise<boolean>; },
+	private showProjectMenu(projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly localProject?: ProjectSummary; },
 		row: SessionListSection, anchor: ContextMenuAnchor, edit?: (restoreFocus: () => void) => Promise<void>,
 		manageBots?: (restoreFocus: () => void) => Promise<void>): void {
 		if (!this.menuContext) return;
-		const { archive, remove, removeCode } = operations;
+		const { archive, remove } = operations;
 		const target = operations.localProject ?? operations.editDetails;
 		const trigger = row.getMenuTrigger(anchor);
 		const restoreFocus = (preventScroll = true) => {
@@ -972,11 +966,10 @@ export class SessionsList extends DomWidget {
 			actions: {
 				pin: pinned ? undefined : () => setPinned(true),
 				unpin: pinned ? () => setPinned(false) : undefined,
-				rename: target ? () => this.renameRow(row, title, (name, signal) => renameProject(this.projectService, this.mode, target, name, signal), validateProjectName) : undefined,
+				rename: target ? () => this.renameRow(row, title, (name, signal) => renameProject(this.projectService, target, name, signal), validateProjectName) : undefined,
 				edit: edit ? () => edit(restoreFocus) : undefined,
 				manageBots: manageBots && (() => manageBots(restoreFocus)),
 				archive: archive ? () => runRemoval(archive) : undefined,
-				removeCode: removeCode ? () => runRemoval(removeCode, true) : undefined,
 				remove: remove ? async () => {
 					if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents)) return;
 					await runRemoval(() => remove.run(), true);
@@ -1074,9 +1067,9 @@ export class SessionsList extends DomWidget {
 			pinned: this.listModel.isSessionPinned(session),
 			copy: sessionCopyOperations(selection.active, this.commands),
 			continuation: destination && createProjectContinuationAction(selection.active, destination.id, this.commands),
+			projectMenu: project && this.projectMenu(item, project),
 			groups: [
 				['1_state', this.automationVisibilityActions(selection)],
-				['2_organize', project ? this.projectActions(item, project) : []],
 				['2_organize', order],
 			],
 		});
@@ -1690,7 +1683,7 @@ export class SessionsList extends DomWidget {
 							description: project.description, conversationCount: project.sessionCount, updatedAt: project.updatedAtMs,
 							descriptionSource: project.description === undefined ? {
 								key: JSON.stringify([project.id, project.revision]),
-								load: async token => (await raceCancellationError(this.projectService.read(project.id, 'chat'), token)).description,
+								load: async token => (await raceCancellationError(this.projectService.read(project.id), token)).description,
 							} : undefined,
 						},
 					},

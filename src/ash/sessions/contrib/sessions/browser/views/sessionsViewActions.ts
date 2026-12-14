@@ -1,3 +1,6 @@
+import { isRecord } from '../../../../../base/common/types.js';
+import { getAgentSessionId } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { newProjectLabel, projectFromFolderLabel, promptForLocalProject } from '../../../chat/browser/sessionWorkspaceProjects.js';
 import { captureSessionActionTarget, resolveSessionThreadSelection } from '../../../../browser/sessionActionsService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ICustomViewService } from '../../../../../workbench/contrib/sessions/browser/customView.js';
@@ -12,7 +15,7 @@ import type { ServicesAccessor } from '../../../../../platform/instantiation/com
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { pointerNavigation, type AgentWindowMode } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { pointerNavigation } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { IsSessionsWindowContext } from '../../../../../workbench/common/contextkeys.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -107,7 +110,7 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 		});
 		const stillCurrent = () => !pageChanged && revision === sessions.navigationRevision;
 		try {
-			const project = await projects.read(projectId, 'code');
+			const project = await projects.read(projectId);
 			if (!stillCurrent()) return;
 			if (project.archived) {
 				throw new Error(localize({ bundle: 'ash.sessions', key: 'sessions.project.unavailable' }, 'This project is unavailable. Choose another project.'));
@@ -129,20 +132,47 @@ registerAction2(class NewSessionForWorkspaceAction extends Action2 {
 registerAction2(class AddSessionToProjectAction extends Action2 {
 	constructor() { super({ id: 'agentSession.addToProject', title: localize2('sessions.list.addToProject', 'Add to project') }); }
 
-	override async run(accessor: ServicesAccessor, argument?: unknown, projectScope?: unknown): Promise<void> {
+	override async run(accessor: ServicesAccessor, argument?: unknown, creation?: unknown): Promise<void> {
 		const target = sessionActionTarget(accessor, argument);
+		const sessions = accessor.get(ISessionsManagementService);
 		const projects = accessor.get(IProjectService);
 		const input = accessor.get(IQuickInputService);
-		const scope = projectScope === 'code' || projectScope === 'chat' ? projectScope
-			: accessor.get(IContextKeyService).getValue<AgentWindowMode>(AgentWindowModeContext.key) ?? 'chat';
-		const available = (await projects.list(scope)).filter(project => !project.archived);
-		if (!available.length) throw new Error(localize('sessions.list.noProjects', 'Create a project before adding this chat.'));
-		const selected = await pickSessionDestination(input, localize('sessions.list.addToProject', 'Add to project'), available.map(project => ({ label: project.name, id: project.id })));
-		if (!selected) return;
+		const files = accessor.getOptional(IFileDialogService);
+		const id = isRecord(argument) && 'untitledSessionId' in argument ? undefined : getAgentSessionId(argument);
+		const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
+		if (!current()) return;
+		const from = isRecord(creation) && typeof creation.from === 'string' ? creation.from : undefined;
+		let choice = isRecord(creation) ? creation.choice : undefined;
+		let destination: string | undefined;
+		if (choice !== 'new' && choice !== 'folder') {
+			const available = (await projects.list()).filter(project => !project.archived && !project.sessionIds?.includes(id ?? ''));
+			const selected = await pickSessionDestination(input, localize('sessions.list.addToProject', 'Add to project'), [
+				...available.map(project => ({ label: project.name, id: project.id })),
+				{ label: newProjectLabel(), id: 'new', create: true },
+				...files ? [{ label: projectFromFolderLabel(), id: 'folder', create: true }] : [],
+			]);
+			if (!selected || !current()) return;
+			if (selected.create) choice = selected.id;
+			else destination = selected.id;
+		}
+		const created = choice === 'new' || choice === 'folder'
+			? await promptForLocalProject(choice, projects, input, files, current) : undefined;
+		destination ??= created?.project.id;
+		if (!destination || !current()) return;
 		const session = await target.resolve();
-		// Project identities belong to this host's backend.
 		if (session.backendSessionId) throw new Error(localize('sessions.list.projectHost', 'Projects can only include chats from this host.'));
-		await projects.addSession(await projects.read(selected.id, scope), session.sessionId);
+		if (from) {
+			await projects.moveSession(session.sessionId, from, destination);
+		} else {
+			const project = await projects.read(destination);
+			if (project.archived || !current()) return;
+			if (!project.sessionIds.includes(session.sessionId)) await projects.addSession(project, session.sessionId);
+		}
+		// Only an explicit folder selection can bind a previously unbound conversation.
+		const saved = sessions.sessions.find(item => item.sessionId === session.sessionId);
+		if (created?.folder && saved && !saved.workspace && !saved.backendSessionId && sessions.canChangeDirectory?.(saved.sessionId)) {
+			await sessions.changeDirectory?.(saved.sessionId, created.folder.fsPath);
+		}
 	}
 });
 
@@ -194,14 +224,14 @@ async function workspaceImpact(session: ISession, { copies, terminals }: ReturnT
 	const roots = [session.workspace, ...session.chats.map(chat => chat.workspace)]
 		.flatMap(folder => folder ? [sessionWorkspaceUri(folder)] : []);
 	const dirty = copies.dirtyWorkingCopies.some(copy => roots.some(root => extUriBiasedIgnorePathCase.isEqualOrParent(copy.resource, root)));
-	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current workspace has unsaved changes.');
+	if (dirty) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unsaved' }, 'The current working directory has unsaved changes.');
 	// A background command can outlive the turn that started a preview.
 	if (!terminals?.backgroundShells || session.providerId && session.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID) return undefined;
 	const signal = AbortSignal.timeout(2000);
 	for (const chat of session.chats) {
 		try {
 			const snapshot = await terminals.backgroundShells({ sessionId: session.sessionId, threadId: chat.threadId }, undefined, signal);
-			if (snapshot.commands.length) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.running' }, 'Background commands are still running in this workspace.');
+			if (snapshot.commands.length) return localize({ bundle: 'ash.sessions', key: 'sessions.directory.running' }, 'Background commands are still running in this working directory.');
 		} catch {
 			return localize({ bundle: 'ash.sessions', key: 'sessions.directory.unknown' }, 'Ash could not check for running background commands.');
 		}
@@ -226,16 +256,16 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 			const { confirmed } = await services.dialogs.confirm({
 				message,
 				detail: localize({ bundle: 'ash.sessions', key: 'sessions.directory.artifactsDetail' }, 'Files will stay in {0}. Switching does not save edits or restart previews. Chat history and artifact links will be kept.', saved.workspace.root),
-				primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace')
-					: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Workspace'),
+				primaryButton: path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory')
+					: localize({ bundle: 'ash.sessions', key: 'sessions.directory.switch' }, 'Change Working Directory'),
 			});
 			if (!confirmed || !current()) return;
 		}
 	}
 	try {
 		await sessions.changeDirectory(id, path);
-		status(path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Workspace removed.')
-			: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Workspace set to {0}.', path));
+		status(path === null ? localize({ bundle: 'ash.sessions', key: 'sessions.directory.removed' }, 'Working directory removed.')
+			: localize({ bundle: 'ash.sessions', key: 'sessions.workspace.enabled' }, 'Working directory set to {0}.', path));
 	} catch (error) {
 		if (!isCancellationError(error)) throw error;
 	}
@@ -244,7 +274,7 @@ async function updateWorkspace(sessions: ISessionsManagementService, services: R
 registerAction2(class ClearSessionDirectoryAction extends Action2 {
 	constructor() {
 		super({
-			id: 'agentSession.clearDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Workspace'),
+			id: 'agentSession.clearDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.remove' }, 'Remove Working Directory'),
 			icon: Lxicon.remove, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
 			menu: [Menus.SidebarChatSessionContext, Menus.SidebarCodeSessionContext].map(id => ({
 				id, group: '2_organize', order: 7, when: SessionsMenuCanClearFolderContext.isEqualTo(true),
@@ -263,7 +293,7 @@ registerAction2(class ClearSessionDirectoryAction extends Action2 {
 registerAction2(class SetSessionDirectoryAction extends Action2 {
 	constructor() {
 		super({
-			id: 'agentSession.changeDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+			id: 'agentSession.changeDirectory', title: localize2({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 			icon: Lxicon.folder, precondition: SessionsMenuWorkspaceIdleContext.isEqualTo(true),
 			menu: [Menus.SidebarChatSessionContext, Menus.SidebarCodeSessionContext].map(id => ({
 				id, group: '2_organize', order: 6, when: SessionsMenuCanSetFolderContext.isEqualTo(true),
@@ -284,7 +314,7 @@ registerAction2(class SetSessionDirectoryAction extends Action2 {
 			path = await pick();
 		} else {
 			const [folder] = await accessor.get(IFileDialogService).showOpenDialog({
-				title: session.workspace ? localize('sessions.directory.change', 'Change Workspace…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Workspace…'),
+				title: session.workspace ? localize('sessions.directory.change', 'Change Working Directory…') : localize({ bundle: 'ash.sessions', key: 'sessions.directory.set' }, 'Set Working Directory…'),
 				canSelectFolders: true, canSelectFiles: false, canSelectMany: false, availableFileSystems: ['file'],
 			}) ?? [];
 			if (folder?.scheme === 'file' && !folder.authority) path = folder.fsPath;

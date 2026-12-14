@@ -23,8 +23,18 @@ export type ProjectMemoryTarget =
 	| { readonly localProjectId: string; }
 	| { readonly editMemory: CatalogProjectDetails['editMemory']; };
 
+type LocalProjectScope = Extract<MemoryScope, { type: 'chatProject' | 'project'; }>;
+interface ProjectMemoryPage {
+	readonly scope: LocalProjectScope;
+	readonly cursor?: string;
+}
+
+function memoryKey(memory: MemorySummary): string {
+	return `${memory.scope.type}:${memory.id}`;
+}
+
 type ProjectMemorySource =
-	| { readonly scope: MemoryScope; readonly memories: IMemoriesService; }
+	| { readonly scope: LocalProjectScope; readonly memories: IMemoriesService; }
 	| { readonly open: (signal: AbortSignal) => Promise<CatalogProjectMemoryEditor>; };
 
 /** Edits local memory records or a project memory document supplied by the catalog. */
@@ -47,7 +57,7 @@ export class ProjectMemoryDialog extends Disposable {
 	private readonly save: Button;
 	private readonly cancel: Button;
 	private entries: readonly MemorySummary[] = [];
-	private cursor: string | undefined;
+	private pendingPages: ProjectMemoryPage[] = [];
 	private selected: Memory | undefined;
 	private catalogMemory: CatalogProjectMemoryEditor | undefined;
 	private loaded = false;
@@ -102,7 +112,7 @@ export class ProjectMemoryDialog extends Disposable {
 			presentation: 'secondary',
 			label: localize('projects.moreMemories', 'Load more memories'),
 			size: 'small',
-			onClick: () => void this.loadPage(this.cursor),
+			onClick: () => void this.loadPage(),
 		}));
 		this._register(new Button(retryRow, {
 			label: localize('projects.retry', 'Try again'),
@@ -165,7 +175,7 @@ export class ProjectMemoryDialog extends Disposable {
 			void this.saveMemory();
 		}));
 		this._register(this.picker.onDidSelect(({ value }) => {
-			const entry = this.entries.find(memory => memory.id === value);
+			const entry = this.entries.find(memory => memoryKey(memory) === value);
 			if (entry) void this.loadMemory(entry);
 		}));
 		const edited = () => {
@@ -237,7 +247,7 @@ export class ProjectMemoryDialog extends Disposable {
 			&& (!local || (!!this.title.value.trim() && Array.from(this.title.value).length <= 256 && !!body.trim()));
 		this.pickerRow.hidden = !this.entries.length;
 		this.picker.enabled = !this.busy && !dirty;
-		this.more.hidden = !this.cursor;
+		this.more.hidden = !this.pendingPages.length;
 		this.more.enabled = !this.busy && !dirty;
 		this.retryRow.hidden = !this.retryLoad;
 		const readOnly = this.busy || !this.canEdit;
@@ -257,18 +267,25 @@ export class ProjectMemoryDialog extends Disposable {
 		if (this.validation.textContent !== validation) this.validation.textContent = validation;
 	}
 
-	private async loadPage(cursor?: string): Promise<void> {
+	private async loadPage(): Promise<void> {
 		if (!this.source || !('memories' in this.source)) return;
 		const { memories, scope } = this.source;
 		await this.load(async () => {
-			const page = await memories.list(scope, undefined, cursor);
+			// Each legacy namespace has its own cursor and retains its original write policy.
+			const requests: ProjectMemoryPage[] = this.loaded ? this.pendingPages : [
+				{ scope }, { scope: { type: 'project', projectId: scope.projectId } },
+			];
+			const pages = await Promise.all(requests.map(async ({ scope, cursor }) => ({
+				scope, ...await memories.list(scope, undefined, cursor),
+			})));
 			if (this.isDisposed) return;
-			this.entries = [...new Map([...this.entries, ...page.memories].map(memory => [memory.id, memory])).values()];
-			this.cursor = page.cursor;
-			this.picker.setOptions(this.entries.map(memory => ({ value: memory.id, label: memory.title })));
+			const entries = [...this.entries, ...pages.flatMap(page => page.memories)];
+			this.entries = [...new Map(entries.map(memory => [memoryKey(memory), memory])).values()];
+			this.pendingPages = pages.flatMap(({ scope, cursor }) => cursor ? [{ scope, cursor }] : []);
+			this.picker.setOptions(this.entries.map(memory => ({ value: memoryKey(memory), label: memory.title })));
 			if (!this.selected && this.entries[0]) await this.read(this.entries[0]);
 			this.loaded = true;
-		}, () => this.loadPage(cursor));
+		}, () => this.loadPage());
 	}
 
 	private async loadMemory(entry: MemorySummary): Promise<void> {
@@ -282,7 +299,7 @@ export class ProjectMemoryDialog extends Disposable {
 		const memory = await this.source.memories.read(entry);
 		if (this.isDisposed) return;
 		this.selected = memory;
-		this.picker.value = memory.id;
+		this.picker.value = memoryKey(memory);
 		this.title.value = memory.title;
 		this.bodyModel.setValue(memory.body);
 		this.loaded = true;
@@ -298,7 +315,7 @@ export class ProjectMemoryDialog extends Disposable {
 			await operation();
 		} catch (error) {
 			if (this.isDisposed) return;
-			this.picker.value = this.selected?.id;
+			this.picker.value = this.selected && memoryKey(this.selected);
 			this.feedback.textContent = toErrorMessage(error);
 			this.retryLoad = retry;
 		} finally {

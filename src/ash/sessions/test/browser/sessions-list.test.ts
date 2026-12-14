@@ -1,6 +1,7 @@
 import { TestSessionsList } from './testSessionsList.js';
 import type { IProjectsViewService } from '../../contrib/projects/browser/projectsViewService.js';
-import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, renameProject, validateProjectName } from '../../contrib/projects/browser/projectsActions.js';
+import { NEW_CODE_SESSION_IN_PROJECT_COMMAND, renameProject } from '../../contrib/projects/browser/projectsActions.js';
+import { validateProjectName } from '../../contrib/projects/browser/projectName.js';
 import { sessionIdentity, type ISession, type SessionGitBranch } from '../../../workbench/services/sessions/common/session.js';
 import { SessionSectionOrderService } from '../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -45,7 +46,7 @@ import { ISessionsManagementService } from '../../../workbench/contrib/sessions/
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { projectFileMenuActions } from '../../contrib/projects/browser/projectFileActions.js';
-import { getSessionsListGroupingHelp } from '../../contrib/sessions/browser/views/sessionsListActions.js';
+import { getSessionsListGroupingHelp, sessionListProjectActions, sessionProjectOrganization } from '../../contrib/sessions/browser/views/sessionsListActions.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { menuDeleteKey, Menus } from '../../browser/menus.js';
 import { AgentWindowModeContext } from '../../common/contextkeys.js';
@@ -110,6 +111,28 @@ test('catalog menus expose only supported shortcuts and retain the clicked profi
 	}), []);
 });
 
+test('Chat and Code use the same project actions for an unbound local conversation', async () => {
+	using context = new ContextKeyService();
+	using configuration = new InMemoryConfigurationService();
+	const calls: unknown[][] = [];
+	const projects = { ...emptyProjects, moveSession: async (...args: Parameters<IProjectService['moveSession']>) => { calls.push(args); } };
+	const menus = new MenuService(listCommands, context);
+	const sessions = { sessions: [{ sessionId: 'root' }], canChangeDirectory: () => true } as unknown as ISessionsManagementService;
+	for (const mode of ['chat', 'code'] as const) {
+		const target = { sessionId: 'root', threadId: 'root' };
+		const organization = sessionProjectOrganization(projects, 'root', undefined, [{ id: 'shared', name: 'Shared' }]);
+		const projectMenu = sessionListProjectActions(listCommands, organization, run => run());
+		const actions = conversationMenuActions(mode, menus, listCommands, context, sessions, configuration, { target, projectMenu });
+		const project = actions.filter(action => action.id === 'agentSession.addToProject');
+		assert.equal(project.length, 1);
+		assert.equal(actions.some(action => action.id === 'agentSession.changeDirectory' || action.id === 'sessions.list.moveToProject'), false);
+		assert.ok(project[0] instanceof SubmenuAction);
+		assert.deepEqual(project[0].actions.filter(item => item.label).map(item => item.label), ['Shared', 'New project', 'Create project from folder…']);
+		await project[0].actions[0]!.run();
+	}
+	assert.deepEqual(calls, [['root', undefined, 'shared'], ['root', undefined, 'shared']]);
+});
+
 test('Chat and Code resolve workspace actions from the same placement for the captured root', async () => {
 	using context = new ContextKeyService();
 	using configuration = new InMemoryConfigurationService();
@@ -155,21 +178,21 @@ test('project rename changes only the name and respects cancellation while readi
 	};
 	const writes: Parameters<IProjectService['update']>[] = [];
 	const projects = {
-		read: async (id, scope) => {
-			assert.deepEqual([id, scope], [project.id, 'code']);
+		read: async id => {
+			assert.equal(id, project.id);
 			return project;
 		},
 		update: async (...args) => { writes.push(args); return project; },
 	} as IProjectService;
 	const controller = new AbortController();
-	await renameProject(projects, 'code', { ...project, revision: 2 }, 'New', controller.signal);
+	await renameProject(projects, { ...project, revision: 2 }, 'New', controller.signal);
 	assert.deepEqual(writes, [[project, 'New', project.description, project.materials, folder]]);
 	const details = { name: 'Original', description: 'Keep instructions', memoryMode: 'projectOnly' as const };
 	const providerWrites: unknown[] = [];
 	const read = async () => ({ details, save: async (value: unknown) => { providerWrites.push(value); } });
-	await renameProject(projects, 'chat', read, 'New', controller.signal);
+	await renameProject(projects, read, 'New', controller.signal);
 	assert.deepEqual(providerWrites[0], { ...details, name: 'New' });
-	const pending = renameProject(projects, 'chat', read, 'Canceled', controller.signal);
+	const pending = renameProject(projects, read, 'Canceled', controller.signal);
 	controller.abort();
 	await pending;
 	assert.equal(providerWrites.length, 1);
@@ -201,8 +224,8 @@ test('Code project actions use the saved workspace and yield to later navigation
 	services.registerInstance(IContextKeyService, context);
 	services.registerInstance(INotificationService, listNotifications);
 	services.registerInstance(IProjectService, {
-		read: async (id, scope) => {
-			assert.deepEqual([id, scope], [project.id, 'code']);
+		read: async id => {
+			assert.equal(id, project.id);
 			return projectRead;
 		},
 	} as IProjectService);
@@ -382,12 +405,12 @@ test('Code sidebar groups and counts project conversations without reading proje
 	const management = { pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
 	const view = { onDidChange: Event.None, activeSelection: undefined } as unknown as ISessionsService;
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
-	const listScopes: (string | undefined)[] = [];
+	const listRequests: unknown[][] = [];
 	let detailReads = 0;
 	const projects = {
 		...emptyProjects,
-		list: async scope => {
-			listScopes.push(scope);
+		list: async (...args) => {
+			listRequests.push(args);
 			return [{ id: 'release', name: 'Release', revision: 1, archived: false, sessionCount: 1, sessionIds: ['member'], folders: [] }];
 		},
 		read: async () => { detailReads++; throw new Error('Unexpected project details request'); },
@@ -436,7 +459,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	sessionsChanged.fire();
 	assertProjectConversations(1, '1 session');
 	assert.equal(emptyRow(), null);
-	assert.deepEqual(listScopes, ['code']);
+	assert.deepEqual(listRequests, [[]]);
 	assert.equal(detailReads, 0);
 });
 
@@ -818,7 +841,7 @@ test('SessionsList retains explicit fork rows and focus while refreshing', async
 	assert.deepEqual(executed, [
 		['sessions.list.togglePin', target],
 		['agentSession.rename', target],
-		['agentSession.addToProject', target, 'chat'],
+		['agentSession.addToProject', target],
 		['agentSession.moveToGroup', target],
 	]);
 	menu!.onHide?.(false);
@@ -1032,10 +1055,13 @@ test('SessionsList updates passive status without changing row identity or selec
 		'sessions.copyConversation', 'agentSession.archive', 'agentSession.delete',
 	]);
 	assert.deepEqual(actions.filter(action => action.destructive).map(action => action.id), ['agentSession.delete']);
-	await actions.find(action => action.id === 'agentSession.addToProject')!.run();
+	const projectMenu = actions.find(action => action.id === 'agentSession.addToProject');
+	assert.ok(projectMenu instanceof SubmenuAction);
+	assert.deepEqual(projectMenu.actions.map(action => action.label), ['New project', 'Create project from folder…']);
+	await projectMenu.actions[0]!.run();
 	await actions.find(action => action.id === 'agentSession.rename')!.run();
 	assert.deepEqual(executed, [
-		['agentSession.addToProject', { sessionId: 'background', threadId: 'root' }, 'chat'],
+		['agentSession.addToProject', 'background', { choice: 'new', from: undefined }],
 		['agentSession.rename', { sessionId: 'background', threadId: 'root' }],
 	]);
 	menu!.onHide?.(true);
@@ -1145,8 +1171,13 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	} as ICommandService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view,
 		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
-		emptyGroups, storage, emptyProjects, commands,
+		emptyGroups, storage, {
+		...emptyProjects, list: async () => [
+			{ id: 'shared', name: 'Shared', revision: 1, archived: false, sessionCount: 1, sessionIds: ['target'], folders: [] },
+		]
+	}, commands,
 		{ showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService, listCustomViews, new MenuService(commands, menuContexts), listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
+	await new Promise<void>(resolve => setImmediate(resolve));
 	const row = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => button.textContent === 'Move me')!;
 	row.focus();
 	row.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
@@ -1165,12 +1196,12 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	const target = [...list.domNode.querySelectorAll<HTMLButtonElement>('.ash-sessions-list-item')].find(button => button.textContent === 'target')!;
 	target.focus();
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
-	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.changeDirectory')?.label, '更改工作区…');
-	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.clearDirectory')?.label, '移除工作区');
+	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.changeDirectory')?.label, '更改工作目录…');
+	assert.equal(menu?.getActions().find(action => action.id === 'agentSession.clearDirectory')?.label, '移除工作目录');
 	const artifact = { id: 'file', type: SessionArtifactType.File, label: 'Plan', isArtifact: true, uri: URI.file('/workspace-other/plan.md').toString() };
 	menu?.onHide?.(true);
 	destination = { ...destination, artifacts: constObservable([artifact]) };
-	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['更改工作区…', '移除工作区']);
+	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['更改工作目录…', '移除工作目录']);
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.changeDirectory')!, 'target');
 	assert.deepEqual(workspaceChanges.splice(0), [['target', URI.file('/new-workspace').fsPath]]);
 	assert.deepEqual(warnings, []);
@@ -1194,8 +1225,11 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	await services.invokeFunction(CommandsRegistry.getCommand('agentSession.clearDirectory')!, 'target');
 	assert.equal(warnings.length, 3);
 	destination = { ...destination, workspace: null };
-	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['设置工作区…']);
+	assert.deepEqual(createSessionWorkspaceActions('target', 'target', management, commands).map(action => action.label), ['设置工作目录…']);
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
+	assert.equal(menu?.getActions().some(action => action.id === 'agentSession.addToProject'), false);
+	assert.equal(menu?.getActions().find(action => action.id === 'sessions.list.moveToProject')?.label, '移至其他项目');
+	assert.equal(menu?.getActions().find(action => action.id === 'sessions.list.removeFromProject')?.label, '从项目中移除');
 	const disabled = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');
 	assert.equal(disabled?.enabled, false, disabled?.label);
 	assert.equal(disabled?.badge, '空闲时可用');
@@ -1204,7 +1238,7 @@ test('The keyboard menu changes a bound workspace, binds an empty Session and ta
 	target.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	const setWorkspace = menu?.getActions().find(action => action.id === 'agentSession.changeDirectory');
 	assert.ok(setWorkspace);
-	assert.equal(setWorkspace.label, '设置工作区…');
+	assert.equal(setWorkspace.label, '设置工作目录…');
 	assert.equal(setWorkspace.enabled, true);
 	await setWorkspace.run();
 	assert.deepEqual(workspaceChanges, [['target', URI.file('/new-workspace').fsPath]]);
