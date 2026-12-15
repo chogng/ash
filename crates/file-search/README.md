@@ -1,148 +1,68 @@
 # `ash-file-search`
 
-> 本 README 是路径枚举、glob 与 fuzzy search 的实现契约。TUI 的 `@` 路径补全由
-> [Ash Code README](../tui/README.md#命令与补全) 维护。Agent 与编辑器的文件内容搜索见
-> [`crates/grep/README.md`](../grep/README.md)；可执行文件的
-> discovery 与冻结边界见 [`crates/shell-command/README.md`](../shell-command/README.md)。
+`ash-file-search` 在调用方已授权的目录中查找相对路径，不读取候选文件的内容。工作区如何选择磁盘扫描或 tgrep 文件清单，见[文件路径搜索](../../docs/search.md#文件路径搜索)。
 
-- `Service` 提供已授权目录内的 glob 查询，以及路径模糊搜索的创建入口。
-- glob 读取当前磁盘路径；模糊查询用 Nucleo 匹配已发现的路径或请求持有的后台路径索引。
-- Agent、CLI、TUI 和桌面消费公共能力；TS 工作区文件选择器通过 App Server 的 `file/search/fuzzy` 与 `file/search/glob` 接入。调用方负责授权、取消、交互与输出。
-- 不读取候选文件内容、不注册模型 Tool、不拥有 TUI popup/token 状态。
+## 选择查询方式
 
-公共路径搜索能力的职责和实现状态统一见[搜索架构](../../docs/search.md#目标依赖关系)
-和[实现状态](../../docs/search.md#实现状态)。
+| 需求                       | 入口                      | 结果                                         |
+| -------------------------- | ------------------------- | -------------------------------------------- |
+| 列出文件或匹配 glob        | `Service::glob`           | 按修改时间从新到旧排列，时间相同时按路径升序 |
+| 按输入文字查找最相关的路径 | `Service::fuzzy`          | 扫描当前磁盘，返回评分最高的文件             |
+| 只在指定路径范围内评分     | `Service::fuzzy_filtered` | 先应用 `PathFilters`，再评分和截断           |
+| 随输入变化持续更新候选     | `Service::start`          | 后台遍历一次目录，按查询版本发送结果快照     |
 
-## 文件与职责
+一次性查询的 `max_results` 可设为 1–5,000 项，遍历期间检查取消信号和 30 秒期限。结果截断时，`glob` 的 `total_matches` 和模糊查询的 `total_match_count` 仍表示截断前的匹配总数。
 
-```text
-src/
-├── lib.rs                    # Service、PathSearchHandle、worker 与 snapshot
-├── discovery.rs              # 磁盘 walker 与引擎清单共用的目录准入
-├── ranking.rs                # 无 I/O 的有界排序，磁盘服务和 tgrep 共用
-├── ranking_tests.rs          # 排序、截断、Unicode、高亮与输入迭代失败
-├── glob.rs                   # 有界 glob 枚举、排序、范围校验与取消
-├── glob_tests.rs             # ignore/override、排序、越界与取消
-├── file_search_tests.rs      # 增量 query、ignore、排序和高亮索引
-├── main.rs                   # ash-file-search 的薄进程入口与 exit status
-├── cli.rs                    # 参数、snapshot wait 与 stdout/stderr 输出
-└── cli_tests.rs              # CLI 参数、JSON 与 plain-text output
+## 哪些路径会参与搜索
+
+遍历时不跟随符号链接，跳过无法表示为 UTF-8 的相对路径。遇到单个条目的遍历错误时，`glob` 返回错误，模糊查询跳过该条目并继续。
+
+| 规则                                     | glob 枚举                            | 模糊查询                                         |
+| ---------------------------------------- | ------------------------------------ | ------------------------------------------------ |
+| 隐藏文件                                 | 默认跳过                             | 可以匹配                                         |
+| `.gitignore`                             | 在 Git 仓库中生效                    | 在普通目录中也生效                               |
+| `.git`、`.ash`、`node_modules`、`target` | 按隐藏和忽略规则处理，可另设排除条件 | 遍历时跳过这些子目录，搜索根目录本身不受名称限制 |
+
+### 组合路径过滤条件
+
+[`GlobQuery`](src/glob.rs) 的 `scope` 可以留空，也可以指定搜索根目录下的子目录。例如，`scope` 为 `src` 时，结果仍是 `src/lib.rs`，保留相对于根目录的完整路径。
+
+- `include_patterns` 为空时枚举符合默认规则的文件。显式包含模式可以重新纳入被忽略的文件。
+- `exclude_patterns` 优先于包含模式。排除项直接填写相对模式，带 `!` 前缀会返回输入错误。
+- `required_pattern` 进一步收窄结果。例如，包含 `**/*.rs` 和 `**/*.md`，同时要求 `src/**`，只会返回 `src` 下的 Rust 和 Markdown 文件。
+
+### 读取模糊匹配结果
+
+`fuzzy` 和 `fuzzy_filtered` 接受最多 1 KiB 的查询文本。模糊匹配忽略大小写，按完整相对路径评分。结果按分数降序排列，同分时按路径升序排列。空查询下所有路径得分相同。`PathMatch.indices` 给出从 0 开始的字符位置，用于高亮。
+
+例如，查询 `src` 时，`docs/src-notes.md` 的高亮位置为 `[5, 6, 7]`。连续匹配的得分高于 `tests/s_r_c.rs` 中分散的匹配。
+
+## 增量查询
+
+[`Service::start`](src/lib.rs) 返回 `PathSearchHandle` 和快照接收端。一个句柄只遍历一个根目录。输入变化时，调用方复用句柄并调用 `update_query`。切换根目录或需要重新扫描磁盘时，调用方创建新句柄。
+
+1. **记录查询版本。** `update_query` 返回 `query_revision`。例如输入从 `src` 变为 `sr` 再回到 `src`，第一次和第三次的文字相同，版本不同。
+2. **只接收当前结果。** 调用方核对快照的 `query_revision` 和 `query`，丢弃旧快照。每份快照都包含当时排名最高的结果，界面用它替换上一份预览。
+3. **等待匹配完成。** `scan_complete` 只表示目录遍历结束。当前版本的 `search_complete` 为真时，遍历和评分才都已完成。
+
+启用 `PathSearchOptions::with_directories()` 后，空目录也可以命中。文件和目录分别进入 `matches` 和 `directory_matches`，各自应用结果上限。`scanned_file_count` 只统计文件。
+
+丢弃句柄会通知后台任务停止，调用线程无需等待。实际用法见 [TUI 文件补全](../tui/src/thread/composer/file_search.rs)。
+
+## 命令行
+
+在仓库根目录运行以下命令，查看 `crates/file-search` 下与 `ranking` 最匹配的路径及高亮位置。
+
+```sh
+cargo run --quiet --profile ci-test -p ash-file-search -- -C crates/file-search --json --compute-indices --limit 1 ranking
 ```
 
-## 公共契约
-
-`Service::fuzzy(root, query, max_results, cancellation)` 在调用线程内发现当前磁盘路径，
-用公共评分模块保留最高分的前 N 项，平分时按路径排序，并返回截断前的匹配总数。
-查询最多 1 KiB，结果上限为 1–5,000；发现和评分期间检查取消与 30 秒期限。
-发现、评分与高亮在返回前结束，目录授权覆盖整个操作；高亮只计算保留的结果。
-
-TS 文件查询由 App Server 通过公共 grep 的同一目录注册，请求 tgrep 在自己的路径清单上评分并返回前 N 项。
-[`ranking.rs`](src/ranking.rs) 是纯计算模块，只依赖固定版本的 Nucleo matcher；构建时按
-[`runtime-lock.json`](../../third_party/tgrep/runtime-lock.json) 的哈希编译进引擎，避免复制另一套评分与高亮规则。
-[`discovery.rs`](src/discovery.rs) 的目录排除规则同样按哈希编译进引擎；候选准入属于路径发现，评分不排除目录。
-目录元数据、ignore、变更确认和索引租约由引擎管理，文件名查询不等待内容建索引；
-Ash 只接收有界结果，不缓存完整目录路径。
-配置关闭索引时，`Service::fuzzy` 使用当前磁盘路径搜索并等待本次查询完成；
-引擎故障显式返回错误。TUI 与 CLI 的流式 handle 仍按下述方式持有自己的路径扫描。
-
-`Service::start(root, options)` 验证 root 是目录，返回后台搜索 handle 和
-`Receiver<PathSearchSnapshot>`：
-
-```text
-ignore::WalkBuilder worker
-  └─ directory-relative candidate path → Nucleo injector
-
-Nucleo matcher worker
-  ├─ QueryChanged → incremental pattern reparse
-  ├─ coalesced notification → tick
-  └─ PathSearchSnapshot → caller-owned receiver
-```
-
-`PathSearchHandle::update_query` 只更新 matcher pattern，不重启目录遍历。丢弃 handle 会设置
-shutdown 并唤醒 matcher；walker 在遍历 callback 中观察 shutdown。交互式调用方丢弃 handle
-时不等待 join，worker 结束后释放共享状态。一次性 `Service::fuzzy` 不创建后台 handle。
-
-`PathSearchSnapshot` 携带单调递增的 `query_revision`、query、按 score 降序且按 path 升序打破
-平局的前 N 项、匹配字符索引、扫描文件数以及 scan/search completion 状态。调用方必须同时检查
-revision 和 query，避免输入从 A 变成 B 再回到 A 时接受第一次 A 的过期结果。
-扫描期间合并路径通知，发现文件后以 10 毫秒为间隔更新预览。输入变化、扫描结束和关闭直接唤醒
-matcher，空闲时阻塞等待。可无损读取的 ASCII 路径只保存在匹配列中，其他路径保留 UTF-8 原文，
-避免丢失组合字符。Nucleo 只负责增量匹配，跳过全量分数排序。增量查询、磁盘查询和 tgrep
-共用前 N 项选择和高亮逻辑，同分结果不依赖扫描顺序。
-`PathSearchOptions::with_directories()` 为增量搜索启用子目录候选。匹配分别进入 `matches` 和
-`directory_matches`，两类各自应用结果上限。`scanned_file_count` 只统计文件。
-
-路径 walker：
-
-- 尊重 `.gitignore`/ignore，普通非 Git 目录也应用 `.gitignore`；
-- 不跟随 symlink；
-- 按共同准入规则跳过根目录下的 `.git`、`.ash`、`node_modules` 与 `target` 子目录；根本身不按名称排除；
-- 跳过非 UTF-8 relative path；
-- 默认注入普通文件。启用目录候选后，同时注入符合准入规则的子目录，包括空目录。
-
-## Glob 与文件枚举
-
-- `Service::glob(dir, query, cancellation)` 接收已授权 `Dir`、相对 scope、include/exclude 和结果上限。
-- include 为空时枚举符合规则的文件；正向 glob 使用 rg 的 override 语义，可以重新包含被忽略的文件，exclude 最后应用。
-- 保留 Git 作用域内的 ignore 规则与默认隐藏文件过滤；调用方通过 exclude 声明额外排除目录。
-- scope 必须规范化在授权 root 内；不跟随 symlink，不返回目录或非 UTF-8 路径。
-- 返回 root-relative 路径，按修改时间从新到旧排序，同时间按路径排序；同时返回匹配总数。
-- 单次最多保留 5,000 个结果，遍历期间检查取消与 30 秒期限；不启动 rg 子进程。
-- Agent glob 在工具适配中选择 100 条结果与工具的排除规则；引擎和遍历细节留在本 crate 内。
-
-## `ash-file-search` CLI
-
-独立 binary 是 `PathSearchHandle` 的开发者/脚本入口，不是 TUI 启动的子进程：
-
-```bash
-cargo run --manifest-path Cargo.toml -p ash-file-search -- src -C .
-cargo run --manifest-path Cargo.toml -p ash-file-search -- \
-  --json --compute-indices --limit 20 mention -C crates
-```
-
-| 参数                | 语义                                               |
-| ------------------- | -------------------------------------------------- |
-| `[PATTERN]`         | fuzzy pattern；省略时列出 directory 文件           |
-| `-C, --cwd <DIR>`   | 搜索 root；默认当前目录                            |
-| `-l, --limit <N>`   | 输出上限；默认 64                                  |
-| `--threads <N>`     | walker 和 Nucleo worker 数；默认 2                 |
-| `--json`            | 每个 match 输出一行 JSON                           |
-| `--compute-indices` | JSON 包含 indices；TTY plain output 对命中字符加粗 |
-
-CLI 等待当前 `query_revision` 的 `search_complete` snapshot 后输出，因此不会显示中间结果。结果被
-limit 截断时，warning 写入 stderr；JSON match 仍写入 stdout，方便逐行消费。省略 pattern 时仍
-通过 `PathSearchHandle` 列出文件，不回退执行 `ls` 或其他 shell 命令。
-
-## 内部接口地图
-
-| Symbol           | 职责                                                | 不承担                 |
-| ---------------- | --------------------------------------------------- | ---------------------- |
-| `SearchInner`    | 搜索 root、worker 配置、shutdown 与进度共享状态     | popup/query 生命周期   |
-| `walker_worker`  | 遍历并向 Nucleo 注入 relative file path             | 读取文件内容、排序结果 |
-| `matcher_worker` | 合并 query/walker/notify signal，驱动增量 tick      | UI stale-result policy |
-| `build_snapshot` | 生成有界、稳定排序且带高亮索引的 immutable snapshot | 发送 UI event          |
-| `cli::execute`   | 等待 final snapshot 并选择 stdout/stderr 编码       | 扫描或 fuzzy matching  |
-
-如果该 crate 开始读取候选文件内容、实现模型 Tool binding，或保存 TUI popup state，说明 ownership
-已经漂移；这些职责分别属于公共 grep、Tool registry 和 `ash-tui`。
-
-## 失败与取消
-
-- root 不存在或不是目录：`Service::start` 返回 `std::io::Error`，不启动 worker；
-- CLI 参数非法、root 不可用或 worker 在 completion 前退出：binary 输出带
-  `ash-file-search:` 前缀的错误并返回非零状态；
-- 单个 walker entry 错误或非 UTF-8 path：跳过该 entry，搜索继续；
-- snapshot receiver 被丢弃：matcher 停止发送并退出；
-- handle 被丢弃：matcher 立即收到 shutdown，walker 在下一次 entry callback 停止。
+CLI 等待最终快照后再输出。省略查询词时列出文件，默认最多 64 项。`--json` 将每条匹配单独写到标准输出，截断提示写到标准错误。`--compute-indices` 在 JSON 中加入 `indices` 字段。
 
 ## 验证
 
-```bash
+```sh
 just verify ash-file-search --profile ci-test
-just run ash-file-search -- --help
-bazel test //crates/file-search:file-search-unit-tests
-bazel build //crates/file-search:ash-file-search
 ```
 
-修改 Nucleo 配置、ignore 规则、排序或 snapshot completion 语义时，必须同步检查
-`file_search_tests.rs`、TUI file-search manager、mention renderer 和两层文档。
+磁盘搜索与 tgrep 共享[目录排除规则](src/discovery.rs)和[评分与高亮逻辑](src/ranking.rs)。修改这两个文件中的任意一个时，需要同步更新 [tgrep 版本锁](../../third_party/tgrep/runtime-lock.json) 中对应的 SHA-256，并运行 `just test ash-tgrep` 验证两种查询的一致性。

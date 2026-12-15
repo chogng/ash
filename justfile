@@ -154,16 +154,15 @@ check-search *args:
 
 # Run the Rust search capability and host integration tests.
 test-search-rust:
-    just test ash-grep -p ash-tgrep -p ash-file-search -p ash-codebase
-    just test ash-app-server --lib codebase_
-    just test ash-app-server --lib local_tools
-    just test ash-app-server --lib server::environment_runtime::tests
-    just test ash-app-server --lib server::search_operations::tests
+    just test ash-grep -p ash-grep-contract -p ash-tgrep -p ash-file-search -p ash-codebase
+    just test ash-app-server-runtime --lib codebase_
+    just test ash-app-server-runtime --lib local_tools
+    just test ash-app-server-runtime --lib server::environment_runtime::tests
+    just test ash-app-server-runtime --lib server::search_operations::tests
 
 # Validate search consumers, backend behavior, renderer lifecycle, and compiler warnings.
 test-search: check-search test-search-rust
-    pnpm test:unit --run src/ash/platform/search/test/browser/searchService.test.ts --run src/ash/platform/search/test/browser/browserFileSearchService.test.ts --run src/ash/platform/app-server/test/browser/webRendererApi.test.ts --run src/ash/sessions/test/browser/sessionFileService.test.ts --run src/ash/workbench/contrib/search/test/browser/searchViewPane.test.ts
-    pnpm run test:browser:integration:prepared chatContextActions.integration.spec.ts --project=chromium
+    pnpm test:unit --runGlob 'src/ash/{**/search/test/**/*,workbench/test/browser/webRendererApi,sessions/test/browser/sessionFileService,workbench/contrib/chat/test/browser/actions/chatContextActions}.test.js'
     ./node_modules/.bin/bun check -p tsconfig.renderer.json --all
     just check-search --deny-warnings
 
