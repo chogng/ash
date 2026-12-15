@@ -295,9 +295,9 @@ export class ChatModelSliderWidget extends Disposable {
 					tooltip: '', enabled: true, run: () => select(entry),
 				};
 			});
-			if (delegate.menuOnly || (canSelectAutomatic && !catalogControls)) {
+			if (canSelectAutomatic && !catalogControls) {
 				actions.unshift({
-					id: 'chat.modelPicker.auto', label: delegate.menuOnly ? delegate.defaultModelLabel : localize('chat.modelPicker.auto', 'Auto'),
+					id: 'chat.modelPicker.auto', label: localize('chat.modelPicker.auto', 'Auto'),
 					checked: automatic, tooltip: '', enabled: true, run: () => select(undefined),
 				});
 			}

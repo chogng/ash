@@ -1,6 +1,7 @@
 import { isRecord } from '../../base/common/types.js';
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../platform/configuration/common/configurationRegistry.js';
 import { isModelReasoningEffort, modelReasoningEfforts, type ModelReasoningEffort, type ModelRef } from '../../platform/models/common/agentModels.js';
+import { StorageScope, type IStorageService } from '../../platform/storage/common/storage.js';
 import { Registry } from '../../platform/registry/common/platform.js';
 import { agentHostSessionWorkspaceKey, buildAgentHostSessionWorkspace } from '../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import type { SessionWorkspaceSelection } from '../../workbench/services/sessions/common/workspaceSelection.js';
@@ -20,7 +21,23 @@ export function codeConversationWorkspaceKey(selection: SessionWorkspaceSelectio
 	return selection.type === 'current' || selection.type === 'multiple' ? undefined : agentHostSessionWorkspaceKey(buildAgentHostSessionWorkspace(selection));
 }
 
-export function parseCodeConversationModel(value: unknown): CodeConversationModel {
+export function lastCodeConversationModelKey(host: string): string {
+	return `sessions.code.lastConversationModel.${host}`;
+}
+
+export function readLastCodeConversationModel(storage: IStorageService, host: string): CodeConversationModel | undefined {
+	const raw = storage.get(lastCodeConversationModelKey(host), StorageScope.PROFILE);
+	if (raw === undefined) return undefined;
+	try {
+		return parseCodeConversationModel(JSON.parse(raw));
+	} catch { return undefined; }
+}
+
+export function resolveCodeConversationModel(settings: CodeConversationDefaults | undefined, workspace: string | null, last: CodeConversationModel): CodeConversationModel {
+	return (workspace ? settings?.workspaces[workspace] : undefined) ?? settings?.profile ?? last;
+}
+
+function parseCodeConversationModel(value: unknown): CodeConversationModel {
 	if (!isRecord(value) || (value.effort !== undefined && !isModelReasoningEffort(value.effort))) {
 		throw new TypeError('Invalid Code conversation model selection');
 	}

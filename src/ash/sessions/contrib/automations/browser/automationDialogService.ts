@@ -43,17 +43,8 @@ export class AutomationDialogService extends Disposable implements IAutomationDi
 				if (updated.kind === 'conflict') throw new Error(localize('automations.editConflict', 'This task changed. Refresh it before saving.'));
 			}
 		});
-		const captured: IShowAutomationDialogOptions = options.existing ? { existing: options.existing, commit } : {
-			initialValues: {
-				...options.initialValues,
-				target: chat
-					? { ...options.initialValues?.target, providerId: providers[0]!.id, directory: '', session: { type: 'newChat' } }
-					: options.initialValues?.target ?? { providerId: requested ?? providers[0]!.id, directory, session: { type: 'new' } },
-			},
-			commit,
-		};
 		const conversations = chat ? [] : this.navigation.getConversations().filter(conversation => conversation.kind !== 'chat');
-		const dialog = this.instantiation.createInstance(AutomationDialog, this.layout.activeContainer, captured, providers, conversations);
+		const dialog = this.instantiation.createInstance(AutomationDialog, this.layout.activeContainer, { ...options, commit }, providers, conversations, directory);
 		this.active.value = dialog;
 		try { return await dialog.show(); }
 		finally { this.active.clear(); }

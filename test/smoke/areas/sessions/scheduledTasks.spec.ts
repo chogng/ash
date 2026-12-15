@@ -4,6 +4,7 @@ import { APP_SERVER_METHODS as methods } from '../../../../.build/protocol/types
 import { Editor } from '../../../automation/editor.js';
 import { expect, test } from '../../../automation/test.js';
 import { openSidebarItem } from '../../../automation/sidebar.js';
+import { expandChatModelList } from './chatModelPicker.js';
 import { connectProfile } from './sessionProfileFixture.js';
 
 test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft', { tag: ['@electron-app-server'] }, async ({ workbench, target }, testInfo) => {
@@ -84,6 +85,13 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 		});
 		const page = await workbench.openAgentsWindow(target.kind, 'chat');
 		await page.setViewportSize({ width: 1280, height: 960 });
+		const chatModel = page.locator('.ash-chat-input-model-action:visible');
+		await chatModel.press('ArrowDown');
+		const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
+		await expandChatModelList(picker);
+		await picker.getByRole('menuitemradio', { name: model.model, exact: true }).click();
+		if (await picker.isVisible()) await page.keyboard.press('Escape');
+		await expect(chatModel).toHaveText(model.model);
 		const chatScheduled = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Scheduled', exact: true });
 		await chatScheduled.click();
 		const newTask = page.getByRole('button', { name: 'New task', exact: true });
@@ -103,12 +111,11 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			await form.getByLabel('Title', { exact: true }).fill(task.title);
 			await form.getByLabel('Instructions').fill(task.prompt);
 			if (task.kind === 'code') await form.getByLabel('Directory').fill(testWorkspace.directory);
+			await expect(form.locator('.ash-chat-input-model-action')).toHaveText(task.kind === 'chat' ? model.model : defaultModel.model);
 			if (task.kind === 'chat') {
 				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat.png') });
 				await form.getByRole('combobox', { name: 'Project' }).click();
 				await page.locator('.ash-select-box-list').getByText('Briefings', { exact: true }).click();
-				await form.getByRole('button', { name: 'Default model' }).click();
-				await page.getByRole('menuitemradio').filter({ hasText: model.model }).click();
 				await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('scheduled-chat-selected.png') });
 			}
 			await form.getByRole('combobox', { name: 'Schedule' }).click();
@@ -135,10 +142,11 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			const run = runs.find(item => item.definition.title === task.title);
 			if (!run?.sessionId || !run.threadId) throw new Error('Missing destination for ' + task.title);
 			if (task.kind === 'chat') {
-				expect(run.definition).toMatchObject({ projectId: 'briefings', model });
+				expect(run.definition).toMatchObject({ projectId: 'briefings' });
 				const { project } = await client.request(methods['project/read'], { projectId: 'briefings' });
 				expect(project.sessionIds).toContain(run.sessionId);
 			}
+			expect(run.definition.model).toEqual(task.kind === 'chat' ? model : defaultModel);
 			expect(run.scheduledAt).toBe(due);
 			expect(run.startedAt).toBeGreaterThanOrEqual(due);
 			expect(run.definition.session.type).toBe(task.kind === 'chat' ? 'newChat' : 'new');

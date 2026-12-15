@@ -45,7 +45,7 @@ import type { IBackgroundShellSource } from '../../platform/terminal/common/term
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
 import type { ThreadHistoryBoundary, ThreadRead, ThreadSnapshotHistory } from '../../workbench/services/chat/common/chatService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../platform/storage/common/storage.js';
-import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, parseCodeConversationModel, type CodeConversationDefaults, type CodeConversationModel } from '../common/codeConversationDefaults.js';
+import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, lastCodeConversationModelKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults, type CodeConversationModel } from '../common/codeConversationDefaults.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { agentHostTurnDirectory } from '../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
@@ -1525,8 +1525,7 @@ export class ChatWidgetModel extends Disposable {
 		const workspace = codeConversationWorkspaceKey(draft.workspace) ?? null;
 		if (draft.modelDefaults?.workspace === workspace) return;
 		const settings = this.configuration.getValue<CodeConversationDefaults>(codeConversationDefaultsSetting);
-		const last = this.lastConversationModel();
-		const defaults = (workspace ? settings?.workspaces[workspace] : undefined) ?? settings?.profile ?? last;
+		const defaults = resolveCodeConversationModel(settings, workspace, this.lastConversationModel());
 		const model = defaults.model ?? undefined;
 		this.sessionService.setUntitledSessionDefaultModel(draft.untitledSessionId, model, { workspace, effort: defaults.effort });
 		this.refreshUntitledSelection();
@@ -1554,22 +1553,15 @@ export class ChatWidgetModel extends Disposable {
 		else this.storage.store(this.effortKey(model), effort, StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
-	private get lastConversationModelKey(): string {
-		return `sessions.code.lastConversationModel.${this.modelHost}`;
-	}
-
 	private lastConversationModel(): CodeConversationModel {
-		const raw = this.storage.get(this.lastConversationModelKey, StorageScope.PROFILE);
-		if (raw !== undefined) {
-			try {
-				const { model, effort } = parseCodeConversationModel(JSON.parse(raw));
-				// Older profiles stored the last Code model and effort as a single pair.
-				if (model && effort) {
-					this.rememberEffort(model, effort);
-					this.rememberConversationModel(model);
-				}
-				return { model, effort: this.rememberedEffort(model) };
-			} catch { /* Recover an invalid saved selection from backend defaults. */ }
+		const last = readLastCodeConversationModel(this.storage, this.modelHost);
+		if (last) {
+			// Older profiles stored the last Code model and effort as a single pair.
+			if (last.model && last.effort) {
+				this.rememberEffort(last.model, last.effort);
+				this.rememberConversationModel(last.model);
+			}
+			return { model: last.model, effort: this.rememberedEffort(last.model) };
 		}
 		const model = this.languageModels.getDefaultNewChatModel(this._models) ?? null;
 		if (this.defaults) this.rememberConversationModel(model ?? undefined);
@@ -1577,7 +1569,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private rememberConversationModel(model: ModelRef | undefined): void {
-		if (this.useCodeModelDefaults) this.storage.store(this.lastConversationModelKey, JSON.stringify({ model: model ?? null }), StorageScope.PROFILE, StorageTarget.MACHINE);
+		if (this.useCodeModelDefaults) this.storage.store(lastCodeConversationModelKey(this.modelHost), JSON.stringify({ model: model ?? null }), StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
 	private refreshUntitledSelection(): void {

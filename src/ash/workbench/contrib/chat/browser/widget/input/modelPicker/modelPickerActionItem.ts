@@ -35,8 +35,6 @@ export interface IModelPickerDelegate {
 export interface IModelMenuDelegate extends Omit<IModelPickerDelegate, 'menuOnly' | 'chatModelSlider' | 'getSelectedReasoningEffort' | 'getModelsError' | 'selectReasoningEffort' | 'openSettings'> {
 	readonly menuOnly: true;
 	readonly chatModelSlider?: false;
-	readonly defaultModelLabel: string;
-	selectAutomaticModel(): Promise<void>;
 }
 
 /** Adapts the combined picker to the input toolbar's focus contract. */

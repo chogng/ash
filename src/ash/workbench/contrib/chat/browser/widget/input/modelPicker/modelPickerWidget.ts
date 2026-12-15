@@ -127,7 +127,7 @@ export class ModelPickerWidget extends Disposable {
 		const selectedPresetId = this.delegate.getSelectedPreset?.();
 		const selectedPreset = model?.presets?.find(p => p.id === selectedPresetId);
 		const label = sliderOpen ? localize('chat.modelPicker.selectModel', 'Select model')
-			: this.delegate.menuOnly && automatic ? this.delegate.defaultModelLabel : getModelPickerLabel(automatic, model, selected);
+			: getModelPickerLabel(automatic, model, selected);
 		const showPreset = this.delegate.chatModelSlider && selectedPreset && (model?.presets?.length ?? 0) > 1;
 		const displayedEffort = this.delegate.chatModelSlider && this.delegate.useWorkbenchModelManagement !== false
 			? model?.reasoningEffortOverride ?? selectedEffort

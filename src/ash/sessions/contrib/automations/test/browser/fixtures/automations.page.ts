@@ -58,7 +58,7 @@ import { getSingletonServiceDescriptors } from '../../../../../../platform/insta
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleViewType, IAccessibleViewService } from '../../../../../../platform/accessibility/browser/accessibleView.js';
 import { ILogService, NullLoggerService } from '../../../../../../platform/log/common/log.js';
-import { IStorageService } from '../../../../../../platform/storage/common/storage.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../../../platform/storage/common/storage.js';
 import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
 import { INotificationService, Severity, type INotificationHandle, type INotification } from '../../../../../../platform/notification/common/notification.js';
 import { IThemeService } from '../../../../../../platform/theme/common/themeService.js';
@@ -83,6 +83,8 @@ import type { IActiveSessionThread, ISession, IUntitledChatSession } from '../..
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import type { ISessionsProvider } from '../../../../../../workbench/contrib/sessions/common/sessionsProvider.js';
 import { ICustomViewService } from '../../../../../../workbench/contrib/sessions/browser/customView.js';
+import { INativeChatModelPreferencesService, NativeChatModelPreferences, NativeChatModelPreferencesService } from '../../../../chat/browser/nativeChatModelPreferencesService.js';
+import { codeConversationDefaultsSetting, lastCodeConversationModelKey, type CodeConversationDefaults } from '../../../../../common/codeConversationDefaults.js';
 import { IAgentWindowService } from '../../../../../services/agentWindow/common/agentWindowService.js';
 import { CustomViewGridPart } from '../../../../../browser/parts/customViewGridPart.js';
 import { AgentHostAutomationStore } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/agentHostAutomationStore.js';
@@ -321,7 +323,8 @@ let localModels: readonly ModelCatalogEntry[] | undefined = [{ model: { provider
 services.registerInstance(ISessionPrimaryProviderServices, {
 	models: {
 		onDidChangeModels: localModelsChanged.event,
-		listModels: async () => [],
+		getDefaultNewChatModel: () => localModels?.[0]?.model,
+		listModels: async () => parameters.has('hiddenModels') ? [] : localModels ?? [],
 		listModelCatalog: async () => {
 			if (!localModels) throw new Error('Local catalog unavailable');
 			return localModels;
@@ -335,6 +338,7 @@ services.registerInstance(ILanguageModelsService, {
 	listModels: async () => remoteModels,
 	listModelCatalog: async () => remoteModels,
 } as unknown as ILanguageModelsService);
+services.registerInstance(INativeChatModelPreferencesService, resources.add(services.createInstance(NativeChatModelPreferencesService)));
 services.registerInstance(IProjectService, {
 	list: async () => [{ id: 'brief', name: 'Briefings', archived: false }, { id: 'old', name: 'Archived project', archived: true }],
 } as unknown as IProjectService);
@@ -490,6 +494,10 @@ declare global {
 	interface Window {
 		ashAutomations: {
 			newChatTask(): void; editChatTask(): void;
+			rememberChatModel(model: ModelCatalogEntry['model']): void;
+			setChatDefault(value: string): Promise<void>;
+			rememberCodeModel(model: ModelCatalogEntry['model'] | null): void;
+			setCodeDefaults(value: CodeConversationDefaults): Promise<void>;
 			setLocalModels(models: readonly ModelCatalogEntry[] | undefined): void;
 			manageHosts(): Promise<unknown>; connectedHosts(): readonly string[]; hostChanges: readonly string[];
 			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; prompts: string[]; errors: string[];
@@ -503,6 +511,10 @@ declare global {
 }
 
 window.ashAutomations = {
+	rememberChatModel: model => services.get(INativeChatModelPreferencesService).rememberSelectedModel(model),
+	setChatDefault: value => services.get(IConfigurationService).updateValue(NativeChatModelPreferences.defaultModelSetting, value),
+	rememberCodeModel: model => services.get(IStorageService).store(lastCodeConversationModelKey(LOCAL_AGENT_HOST_PROVIDER_ID), JSON.stringify({ model }), StorageScope.PROFILE, StorageTarget.MACHINE),
+	setCodeDefaults: value => services.get(IConfigurationService).updateValue(codeConversationDefaultsSetting, value),
 	setLocalModels: models => { localModels = models; localModelsChanged.fire(); },
 	editChatTask: () => {
 		const existing = services.get(IAutomationService).automations.get().find(plan => plan.target.session.type === 'newChat')!;

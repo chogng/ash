@@ -1,3 +1,4 @@
+import { codeConversationWorkspaceKey } from '../../../../common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -1341,6 +1342,59 @@ suite('automations browser component', () => {
 		expect(await page.evaluate(() => window.ashAutomations.saved[2]?.schedule)).toEqual({ type: 'manual' });
 	});
 
+	test('New Chat tasks prefer the configured model over the last choice and save independently', async () => {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const first = { model: { provider: 'fixture', model: 'one' }, displayName: 'First model', longContext: null };
+		const second = { model: { provider: 'fixture', model: 'two' }, displayName: 'Second model', longContext: null };
+		await page.evaluate(async ({ first, second }) => {
+			window.ashAutomations.setLocalModels([first, second]);
+			window.ashAutomations.rememberChatModel(first.model);
+			await window.ashAutomations.setChatDefault('fixture/two');
+			window.ashAutomations.newChatTask();
+		}, { first, second });
+		const dialog = page.getByRole('dialog');
+		const model = dialog.locator('.ash-chat-input-model-action');
+		await expect(model).toHaveText(second.displayName);
+		await model.click();
+		await expect(page.getByRole('menuitemradio', { name: second.displayName })).toBeChecked();
+		await page.keyboard.press('Escape');
+		await page.evaluate(async ({ first, second }) => {
+			await window.ashAutomations.setChatDefault('');
+			window.ashAutomations.setLocalModels([second, first]);
+		}, { first, second });
+		await expect(model).toHaveText(second.displayName);
+		await dialog.getByLabel('Title', { exact: true }).fill('Report');
+		await dialog.getByLabel('Instructions').fill('Prepare report');
+		await dialog.getByRole('button', { name: 'Create' }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toEqual(second.model);
+
+		await page.evaluate(() => window.ashAutomations.editChatTask());
+		await expect(model).toHaveText(second.displayName);
+		await dialog.getByRole('button', { name: 'Clear model selection' }).click();
+		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(dialog).toHaveCount(0);
+		await page.evaluate(() => window.ashAutomations.editChatTask());
+		await expect(model).toHaveText('Select model');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		await expect(model).toHaveText(first.displayName);
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+
+		await page.evaluate(async () => {
+			await window.ashAutomations.setChatDefault('auto');
+			window.ashAutomations.newChatTask();
+		});
+		await expect(model).toHaveText('Select model');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+	});
+
 	test('Scheduled Chat places project and model below the prompt and keeps the schedule on one line', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');
@@ -1390,15 +1444,18 @@ suite('automations browser component', () => {
 		expect(bounds.y - trigger.y - trigger.height).toBeCloseTo(2, 0);
 		expect((await selected.boundingBox())!.y - bounds.y).toBe(7);
 		await list.getByText('Briefings', { exact: true }).click();
+		await expect(model).toHaveText('Select model');
+		const clear = dialog.getByRole('button', { name: 'Clear model selection' });
+		await expect(clear).toBeHidden();
 		await model.press('Enter');
 		const search = page.getByRole('searchbox', { name: 'Search models' });
 		await expect(search).toBeFocused();
-		const defaultModel = page.getByRole('menuitemradio', { name: 'Default model' });
-		await expect(defaultModel).toBeChecked();
+		const review = page.getByRole('menuitemradio', { name: 'Review model' });
+		await expect(page.getByRole('menuitemradio')).toHaveCount(1);
+		await expect(review).not.toBeChecked();
 		await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-picker.png') });
-		expect(await rowMetrics(defaultModel)).toEqual(selectRow);
 		await search.fill('review');
-		await page.getByRole('menuitemradio', { name: /Review model/ }).click();
+		await review.click();
 		await expect(model).toContainText('Review model');
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
@@ -1411,13 +1468,17 @@ suite('automations browser component', () => {
 		await expect(project).toContainText('Briefings');
 		await expect(model).toContainText('Review model');
 		await model.click();
-		await expect(page.getByRole('menuitemradio', { name: /Review model/ })).toBeChecked();
+		await expect(review).toBeChecked();
+		expect(await rowMetrics(review)).toEqual(selectRow);
 		await expect(page.getByRole('slider')).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(model).toBeFocused();
-		await model.click();
-		await defaultModel.click();
-		await expect(model).toHaveText('Default model');
+		await model.press('Tab');
+		await expect(clear).toBeFocused();
+		await clear.press('Enter');
+		await expect(clear).toBeHidden();
+		await expect(model).toBeFocused();
+		await expect(model).toHaveText('Select model');
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
@@ -1426,7 +1487,7 @@ suite('automations browser component', () => {
 	for (const theme of ['light', 'hcDark'] as const) {
 		test(`Scheduled model picker fits long local catalogs and searches hidden models (${theme})`, async () => {
 			const { page } = browserTests;
-			await page.goto(`/automations.html?chat=1&locale=zh-CN&theme=${theme}`);
+			await page.goto(`/automations.html?chat=1&hiddenModels=1&locale=zh-CN&theme=${theme}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.evaluate(() => {
 				const entry = (provider: string, model: string, displayName: string) => ({ model: { provider, model }, displayName, longContext: null });
@@ -1441,6 +1502,7 @@ suite('automations browser component', () => {
 					{ ...entry('openai', 'retired', 'Retiring'), retirement: {} },
 					{ ...entry('other', 'audio', 'Audio only'), inputModalities: ['audio'] },
 				]);
+				window.ashAutomations.rememberChatModel({ provider: 'kimi-desktop', model: 'k2.8' });
 				window.ashAutomations.newChatTask();
 			});
 			const trigger = page.locator('.ash-chat-input-model-action');
@@ -1461,14 +1523,18 @@ suite('automations browser component', () => {
 				});
 				expect(dimensions).toEqual({ overflow: 0, scrolls: true, checkFits: true });
 			};
+			await expect(rows).toHaveCount(10);
+			await expect(rows.nth(0)).toHaveAccessibleName('K2.8 Preview');
+			await expect(rows.nth(0)).toHaveAccessibleDescription(/kimi-desktop/);
+			await expect(rows.nth(3)).toHaveAccessibleName('GPT-5.6-Luna');
+			await expect(rows.nth(3).locator('[data-ash-icon-id="openai"]')).toBeVisible();
+			await expect(rows.nth(7)).toHaveAccessibleName('Shared team-a');
+			await expect(rows.nth(8)).toHaveAccessibleName('Shared team-b');
+			await search.press('Enter');
+			await expect(trigger).toHaveText('K2.8 Preview');
+			await trigger.click();
+			await expect(rows.first()).toBeChecked();
 			await checkLayout();
-			await expect(rows).toHaveCount(11);
-			await expect(rows.nth(1)).toHaveAccessibleName('K2.8 Preview');
-			await expect(rows.nth(1)).toHaveAccessibleDescription(/kimi-desktop/);
-			await expect(rows.nth(4)).toHaveAccessibleName('GPT-5.6-Luna');
-			await expect(rows.nth(4).locator('[data-ash-icon-id="openai"]')).toBeVisible();
-			await expect(rows.nth(8)).toHaveAccessibleName('Shared team-a');
-			await expect(rows.nth(9)).toHaveAccessibleName('Shared team-b');
 			await page.setViewportSize({ width: 320, height: 600 });
 			await checkLayout();
 			await search.fill('custom long');
@@ -1490,7 +1556,7 @@ suite('automations browser component', () => {
 			await expect(trigger).toHaveText('K2.8 Preview');
 			await expect(trigger).toBeFocused();
 			await trigger.press('Enter');
-			await expect(rows.nth(1)).toBeChecked();
+			await expect(rows.nth(0)).toBeChecked();
 			await search.fill('team-b');
 			await expect(rows).toHaveCount(1);
 			await page.evaluate(() => window.ashAutomations.setLocalModels([{ model: { provider: 'team-a', model: 'one' }, displayName: 'Shared', longContext: null }]));
@@ -1502,15 +1568,59 @@ suite('automations browser component', () => {
 		});
 	}
 
+	test('New Code tasks follow workspace, profile and last model preferences until manually changed', async () => {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const workspace = codeConversationWorkspaceKey({ type: 'local', root: '/project' })!;
+		await page.evaluate(async workspace => {
+			const [backend, last, profile, project] = ['Backend', 'Last', 'Profile', 'Project'].map(model => ({ provider: 'fixture', model }));
+			window.ashAutomations.setLocalModels([backend, last, profile, project].map(model => ({ model, displayName: model.model, longContext: null })));
+			window.ashAutomations.rememberCodeModel(last);
+			await window.ashAutomations.setCodeDefaults({ profile: { model: profile }, workspaces: { [workspace]: { model: project } } });
+		}, workspace);
+		const open = async () => {
+			await page.getByRole('button', { name: 'New task', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Set up manually' }).click();
+		};
+		await open();
+		const dialog = page.getByRole('dialog', { name: 'New task' });
+		const trigger = dialog.locator('.ash-chat-input-model-action');
+		const directory = dialog.getByLabel('Directory');
+		await expect(trigger).toHaveText('Profile');
+		await directory.fill('/project');
+		await expect(trigger).toHaveText('Project');
+		await trigger.click();
+		await page.getByRole('menuitemradio', { name: 'Backend' }).click();
+		await directory.fill('/other');
+		await expect(trigger).toHaveText('Backend');
+		await dialog.getByRole('button', { name: 'Clear model selection' }).click();
+		await directory.fill('/project');
+		await expect(trigger).toHaveText('Select model');
+		await dialog.getByLabel('Title', { exact: true }).fill('Review');
+		await dialog.getByLabel('Instructions').fill('Review changes');
+		await dialog.getByRole('button', { name: 'Create' }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
+		await page.evaluate(() => window.ashAutomations.setCodeDefaults({ workspaces: {} }));
+		await open();
+		await expect(trigger).toHaveText('Last');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toHaveCount(0);
+	});
+
 	test('Scheduled Code retains its selected model when the local catalog fails or retires the model', async () => {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1&theme=dark');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.rememberCodeModel(null));
 		await page.getByRole('button', { name: 'New task', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Set up manually' }).click();
 		const dialog = page.getByRole('dialog', { name: 'New task' });
 		await dialog.getByLabel('Title', { exact: true }).fill('Scheduled review');
 		await dialog.getByLabel('Instructions').fill('Review changes');
 		const trigger = dialog.locator('.ash-chat-input-model-action');
+		await expect(trigger).toHaveText('Select model');
 		await trigger.click();
 		await page.getByRole('menuitemradio', { name: 'Review model' }).click();
 		await page.evaluate(() => window.ashAutomations.setLocalModels(undefined));
@@ -1522,9 +1632,8 @@ suite('automations browser component', () => {
 		}]));
 		await expect(status).toBeHidden();
 		await expect(trigger).toHaveText('Review model');
-		await trigger.click();
-		await expect(page.getByRole('menuitemradio')).toHaveText(['Default model']);
-		await page.keyboard.press('Escape');
+		await expect(trigger).toBeDisabled();
+		await expect(dialog.getByRole('button', { name: 'Clear model selection' })).toBeEnabled();
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
 		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1))).toMatchObject({
@@ -1557,12 +1666,14 @@ suite('automations browser component', () => {
 
 	test('Duplicates retain the saved time zone and start paused without extra form controls', async function () {
 		const { page } = browserTests;
-		await page.goto('/automations.html?catalogue=1');
+		await page.goto('/automations.html?catalogue=1&chat=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.rememberCodeModel({ provider: 'fixture', model: 'review' }));
 		await page.getByRole('button', { name: 'Daily briefing', exact: true }).click();
 		await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
 		const dialog = page.getByRole('dialog');
 		await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Daily briefing copy');
+		await expect(dialog.locator('.ash-chat-input-model-action')).toHaveText('Select model');
 		await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue('09:00');
 		await expect(dialog.getByLabel('Enabled', { exact: true })).toHaveCount(0);
 		await expect(dialog.locator('.ash-automation-schedule-preview')).toHaveCount(0);
