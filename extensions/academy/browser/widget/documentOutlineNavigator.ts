@@ -1,6 +1,7 @@
 import { Disposable, toDisposable } from 'ash:editor/base/common/lifecycle.js';
 import type { DocumentNodeId } from '../../common/model/document.js';
 import type { DocumentOutline } from '../../common/model/documentOutline.js';
+import { localize, onDidChangeLanguage } from 'ash:editor/nls.js';
 import { h, fragment as createFragment } from 'ash:editor/base/browser/dom.js';
 
 export interface DocumentOutlineNavigatorOptions {
@@ -18,15 +19,22 @@ export class DocumentOutlineNavigator extends Disposable {
 		const element = h(ownerDocument, 'nav');
 		element.className = 'stanza-document-outline';
 		element.hidden = true;
-		element.setAttribute('aria-label', 'Document outline');
 		const title = h(ownerDocument, 'div');
 		title.className = 'stanza-document-outline-title';
-		title.textContent = 'Outline';
 		const list = h(ownerDocument, 'ol');
 		list.className = 'stanza-document-outline-list';
 		element.append(title, list);
 		this.element = element;
 		this.list = list;
+		const refreshLabels = () => {
+			element.setAttribute('aria-label', localize('document.outline.label', 'Document outline'));
+			title.textContent = localize('document.outline.title', 'Outline');
+			for (const button of list.querySelectorAll<HTMLButtonElement>('[data-untitled]')) {
+				button.title = button.textContent = localize('document.outline.untitled', 'Untitled heading');
+			}
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 		container.append(element);
 		this._register(toDisposable(() => element.remove()));
 	}
@@ -45,8 +53,8 @@ export class DocumentOutlineNavigator extends Disposable {
 			button.dataset.nodeId = entry.nodeId;
 			button.dataset.depth = String(entry.depth);
 			button.style.paddingInlineStart = `${8 + entry.depth * 14}px`;
-			button.textContent = entry.title || 'Untitled heading';
-			button.title = entry.title || 'Untitled heading';
+			if (!entry.title) button.dataset.untitled = '';
+			button.title = button.textContent = entry.title || localize('document.outline.untitled', 'Untitled heading');
 			button.addEventListener('mousedown', event => event.preventDefault());
 			button.addEventListener('click', () => this.options.onSelect(entry.nodeId));
 			item.append(button);

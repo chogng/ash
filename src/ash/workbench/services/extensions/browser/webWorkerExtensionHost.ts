@@ -558,7 +558,7 @@ function assertRemoteResolverOwnership(runtime: ExtensionHostRuntime, builtInSsh
 }
 
 function browserPackageIdentity(extension: ExtensionDescriptor): string {
-	return JSON.stringify([extension.id, extension.version, extension.packageSha256, extension.manifestSha256, extension.sourceKind, extension.extensionLocation, extension.targetPlatform, getNLSLanguage()]);
+	return JSON.stringify([extension.id, extension.version, extension.packageSha256, extension.manifestSha256, extension.sourceKind, extension.extensionLocation, extension.targetPlatform]);
 }
 
 function runtimeIdentity(extension: ExtensionDescriptor, generation: number): Omit<ExtensionHostRuntime, 'lifecycle' | 'failure' | 'registrations'> {

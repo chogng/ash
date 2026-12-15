@@ -70,12 +70,19 @@ export interface ExtensionImageEditorCommand {
 	readonly group?: string;
 }
 
+export interface ExtensionCommandLabel {
+	readonly command: string;
+	readonly title: string;
+	readonly category?: string;
+}
+
 export interface ExtensionManifest {
 	readonly name: string;
 	readonly publisher: string;
 	readonly version: string;
 	readonly displayName: string;
 	readonly contributes: {
+		readonly commands: readonly ExtensionCommandLabel[];
 		readonly chatSessions: readonly { readonly id: string; readonly displayName: string; readonly icon: string; readonly connector?: string; }[];
 		readonly chatContext: readonly { readonly id: string; readonly displayName: string; readonly icon: string; }[];
 		readonly canvases: readonly { readonly id: string; readonly displayName: string; readonly description: string; readonly requiresInput: boolean; }[];
@@ -159,6 +166,11 @@ export function parseExtensionManifestValue(value: unknown, descriptor: Extensio
 		version,
 		displayName,
 		contributes: Object.freeze({
+			// Only display metadata belongs here. Commands still require runtime registration.
+			commands: Array.isArray(contributes.commands) ? contributes.commands.flatMap(entry => {
+				if (typeof entry?.command !== 'string' || typeof entry.title !== 'string' || !entry.title || /^%.*%$/u.test(entry.title)) return [];
+				return [{ command: entry.command, title: entry.title, category: typeof entry.category === 'string' ? entry.category : undefined }];
+			}) : [],
 			chatContext: parseChatDeclarations(contributes.chatContext, 'chatContext'),
 			chatSessions: parseChatDeclarations(contributes.chatSessions, 'chatSessions'),
 			canvases: parseCanvases(contributes.canvases),

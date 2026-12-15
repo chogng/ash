@@ -1745,6 +1745,23 @@ suite('sessions browser component', () => {
 		await expect(notifyOnFailure).not.toBeChecked();
 	});
 
+	test('language changes in place keep the Chat draft and update sidebar actions', async () => {
+		const { page } = browserTests;
+		const input = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+		await input.getByRole('textbox').focus();
+		await page.keyboard.insertText('Keep this unsent draft');
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+		await page.getByRole('combobox', { name: 'Interface language', exact: true }).click();
+		await page.getByRole('option', { name: '简体中文', exact: true }).click();
+		await page.getByRole('button', { name: '返回应用', exact: true }).click();
+		await expect(input).toContainText('Keep this unsent draft');
+		await expect(page.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('新聊天');
+		await expect(page.locator('.ash-window-mode-control')).toHaveAccessibleName('聊天与代码');
+		await expect(page.locator('[data-action-id="sessions.newSession"] button')).toHaveAccessibleName('新建聊天');
+		await expect(page.locator('.ash-sessions-native-chat-welcome-heading:visible')).toHaveText('今天想做些什么？');
+	});
+
 	suite('Sessions settings components', () => {
 		setup(async function () {
 			const { page } = browserTests;
@@ -2060,6 +2077,33 @@ suite('sessions browser component', () => {
 			await expect(connect).toBeFocused();
 			await expect(connect).toHaveCSS('height', '28px');
 			await settings.screenshot({ path: info.outputPath('settings-control-height.png') });
+		});
+
+		test('language changes in place preserve the focused control, settings scroll position and navigation', async function () {
+			const { page } = browserTests;
+			const settings = page.locator('.ash-sessions-settings');
+			const navigation = sessionsSettingsNavigation(settings);
+			const language = settings.locator('[data-settings-item-id="workbench.locale"]').getByRole('combobox');
+			const control = (await language.elementHandle())!;
+			await page.setViewportSize({ width: 1060, height: 440 });
+			const viewport = settings.locator('.ash-sessions-settings-page-scrollable > .ash-scrollbar-viewport');
+			const top = await viewport.evaluate(node => { node.scrollTop = 12; return node.scrollTop; });
+			expect(top).toBeGreaterThan(0);
+			for (const [option, label, general, tips, lang] of [
+				['简体中文', '界面语言', '通用', '显示聊天提示', 'zh-CN'],
+				['English', 'Interface language', 'General', 'Show Chat tips', 'en'],
+			]) {
+				await language.press('Enter');
+				await page.getByRole('option', { name: option, exact: true }).click();
+				await expect(language).toHaveAccessibleName(label);
+				await expect(language).toHaveText(option);
+				await expect(language).toBeFocused();
+				await expect(page.locator('html')).toHaveAttribute('lang', lang);
+				await expect(settings.getByRole('switch', { name: tips, exact: true })).toBeVisible();
+				await expect(navigation.getByRole('button', { name: general, exact: true })).toHaveAttribute('aria-current', 'page');
+				expect(await control.evaluate(element => element === document.activeElement)).toBe(true);
+				expect(await viewport.evaluate(node => node.scrollTop)).toBe(top);
+			}
 		});
 
 		test('settings dropdowns highlight on hover and while open without moving the selected value', async function () {

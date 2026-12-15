@@ -1,4 +1,4 @@
-import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
+import { setDisplayLanguage } from './editorDisplayLanguage.js';
 import { IExtensionService } from '../../../src/ash/workbench/services/extensions/common/extensionService.js';
 import { ChatAttachmentsContentPart } from '../../../src/ash/workbench/contrib/chat/browser/widget/chatContentParts/chatAttachmentsContentPart.js';
 import { ChatResponseResourceFileSystemProvider, ChatResponseResourceWorkbenchContribution, IChatResponseResourceFileSystemProvider } from '../../../src/ash/workbench/contrib/chat/common/widget/chatResponseResourceFileSystemProvider.js';
@@ -24,7 +24,6 @@ import { ExtensionResourceLoaderService } from '../../../src/ash/platform/extens
 import { IExtensionHostApi, type ExtensionHostFleetSnapshot } from '../../../src/ash/platform/extensions/common/extensionHostApi.js';
 import { EditorPanes } from '../../../src/ash/workbench/browser/editor.js';
 import type { EditorPane } from '../../../src/ash/workbench/browser/parts/editor/editorPane.js';
-import { setNlsMessages } from '../../../src/ash/nls.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import '../../../src/ash/base/browser/ui/button/button.css';
 import '../../../src/ash/base/browser/ui/toolbar/toolbar.css';
@@ -33,7 +32,7 @@ import { TestThemeService } from '../../../src/ash/platform/theme/test/common/te
 import { darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../src/ash/platform/theme/common/colorTheme.js';
 
 const locale = new URLSearchParams(location.search).get('locale') ?? 'en';
-setNlsMessages(locale, locale === 'zh-CN' ? chineseCatalog.bundles : {});
+setDisplayLanguage(locale);
 const services = new InstantiationService();
 services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 const memory = new InMemoryFileSystemProvider();
@@ -79,6 +78,7 @@ let chat: ChatAttachmentsContentPart | undefined;
 let pane: EditorPane | undefined;
 const container = document.getElementById('viewer')!;
 window.pdfExtensionTest = {
+	setDisplayLanguage,
 	available: () => EditorPanes.getEditorPanesForInput({ resource: uri }).some(pane => pane.id === 'ash.workbench.pdfViewer'),
 	async enable(value: boolean) {
 		enabled = value;
@@ -114,5 +114,5 @@ window.pdfExtensionTest = {
 };
 
 declare global {
-	interface Window { pdfExtensionTest: { setTheme(theme: 'dark' | 'hcDark' | 'hcLight'): void; accessible(help?: boolean): string; verbosity(enabled: boolean): Promise<void>; previewChat(): void; available(): boolean; enable(value: boolean): Promise<void>; open(readOnly?: boolean): Promise<void>; saved(): Promise<{ annotations: unknown[]; } | undefined>; unchanged(): Promise<boolean>; createSidecar(): Promise<void>; errors(): string[]; close(): void; dispose(): void; }; }
+	interface Window { pdfExtensionTest: { setDisplayLanguage: typeof setDisplayLanguage; setTheme(theme: 'dark' | 'hcDark' | 'hcLight'): void; accessible(help?: boolean): string; verbosity(enabled: boolean): Promise<void>; previewChat(): void; available(): boolean; enable(value: boolean): Promise<void>; open(readOnly?: boolean): Promise<void>; saved(): Promise<{ annotations: unknown[]; } | undefined>; unchanged(): Promise<boolean>; createSidecar(): Promise<void>; errors(): string[]; close(): void; dispose(): void; }; }
 }

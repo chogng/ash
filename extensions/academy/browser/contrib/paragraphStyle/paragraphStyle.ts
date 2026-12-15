@@ -19,19 +19,19 @@ export class ParagraphStyleContribution extends DocumentFormattingControls imple
 	private definitions = '';
 
 	constructor(context: DocumentEditorContributionContext) {
-		super(context.container, localize('document.paragraphStyle.group', 'Paragraph styles'));
+		super(context.container, () => localize('document.paragraphStyle.group', 'Paragraph styles'));
 		this.element.classList.add('stanza-document-paragraph-style');
-		this.style = this.addSelect(localize('document.paragraphStyle.label', 'Paragraph style'), [
-			{ value: '', label: localize('document.paragraph.mixed', 'Mixed') },
-			{ value: '0', label: localize('document.paragraphStyle.normal', 'Normal') },
-			...[1, 2, 3, 4, 5, 6].map(level => ({ value: String(level), label: localize('document.paragraphStyle.heading', 'Heading {0}', level) })),
+		this.style = this.addSelect(() => localize('document.paragraphStyle.label', 'Paragraph style'), [
+			{ value: '', get label() { return localize('document.paragraph.mixed', 'Mixed'); } },
+			{ value: '0', get label() { return localize('document.paragraphStyle.normal', 'Normal'); } },
+			...[1, 2, 3, 4, 5, 6].map(level => ({ value: String(level), get label() { return localize('document.paragraphStyle.heading', 'Heading {0}', level); } })),
 		], value => context.runDocumentCommand((schema, document, blockId, selection) => value.startsWith('style:')
 			? createApplyParagraphStyleCommand(schema, document, blockId, selection, value.slice(6))
 			: createSetParagraphStyleCommand(schema, document, blockId, selection, Number(value))));
-		this.name = this.addInput(localize('document.style.name', 'Style name'));
+		this.name = this.addInput(() => localize('document.style.name', 'Style name'));
 		this.name.inputElement.maxLength = 80;
-		this.createStyle = this.addButton(localize('document.style.create', 'Create style'), () => context.runDocumentCommand((_schema, document, blockId) => createDefineParagraphStyleCommand(document, blockId, this.name.value)));
-		this.updateStyle = this.addButton(localize('document.style.update', 'Update style from paragraph'), () => {
+		this.createStyle = this.addButton(() => localize('document.style.create', 'Create style'), () => context.runDocumentCommand((_schema, document, blockId) => createDefineParagraphStyleCommand(document, blockId, this.name.value)));
+		this.updateStyle = this.addButton(() => localize('document.style.update', 'Update style from paragraph'), () => {
 			const id = this.currentStyleId;
 			if (!id) return;
 			context.runDocumentCommand((_schema, document, blockId) => {
@@ -39,12 +39,12 @@ export class ParagraphStyleContribution extends DocumentFormattingControls imple
 				return createDefineParagraphStyleCommand(document, blockId, name, id);
 			});
 		});
-		this.deleteStyle = this.addButton(localize('document.style.delete', 'Delete style'), () => {
+		this.deleteStyle = this.addButton(() => localize('document.style.delete', 'Delete style'), () => {
 			const id = this.currentStyleId;
 			if (id) context.runDocumentCommand((_schema, document, blockId) => createDeleteParagraphStyleCommand(document, blockId, id));
 		});
 		this._register(this.name.onDidChange(() => { this.createStyle.enabled = this.name.enabled && this.name.value.trim().length > 0; }));
-		this.clearOverrides = this.addButton(localize('document.style.clearOverrides', 'Reset paragraph overrides'), () => context.runDocumentCommand((_schema, document, blockId, selection) => createClearParagraphOverridesCommand(document, blockId, selection)));
+		this.clearOverrides = this.addButton(() => localize('document.style.clearOverrides', 'Reset paragraph overrides'), () => context.runDocumentCommand((_schema, document, blockId, selection) => createClearParagraphOverridesCommand(document, blockId, selection)));
 	}
 
 	saveViewState(): string { return this.name.value; }

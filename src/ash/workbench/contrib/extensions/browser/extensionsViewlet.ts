@@ -1,5 +1,5 @@
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -65,14 +65,16 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 		this.searchRegion = h(container.ownerDocument, 'div');
 		this.searchRegion.className = 'extensions-global-search';
 		this.element.prepend(this.searchRegion);
+		const searchLabel = () => localize({ bundle: 'ash.extensions', key: 'searchPackages' }, 'Search extensions');
+		const actionsLabel = () => localize({ bundle: 'ash.extensions', key: 'searchActions' }, 'Extension search actions');
 		this.search = this._register(new InputBox(this.searchRegion, {
 			inputBoxStyles: defaultInputBoxStyles, type: 'search', presentation: 'compact',
-			placeholder: localize({ bundle: 'ash.extensions', key: 'searchPackages' }, 'Search extensions'),
-			ariaLabel: localize({ bundle: 'ash.extensions', key: 'searchPackages' }, 'Search extensions'),
+			placeholder: searchLabel(),
+			ariaLabel: searchLabel(),
 		}));
 		this.search.element.classList.add('extensions-search-input');
 		this.searchActions = this._register(new ActionBar(this.search.element, {
-			ariaLabel: localize({ bundle: 'ash.extensions', key: 'searchActions' }, 'Extension search actions'),
+			ariaLabel: actionsLabel(),
 			actionViewItemOptions: { buttonStyles: defaultButtonStyles },
 			actions: this.createSearchActions(),
 			actionViewItemProvider: (action, options) => action.id === 'ash.extensions.filterSearch'
@@ -84,8 +86,15 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 				: undefined,
 		}));
 		this.searchActions.domNode.classList.add('ash-toolbar', 'extensions-search-actions');
-		const help = localize({ bundle: 'ash.extensions', key: 'globalSearchHelp' }, 'Type to search the Marketplace and installed Plugins, including built-in language servers. Use @installed to filter installed Skills, Plugins and Connections. Use the Filter extensions menu for installed categories, built-in plugins and recommendations. Clear Search removes the query and filters. Clear the search to return to installed categories. Enter searches immediately; Down moves to results; Escape clears the search. Refresh reloads all categories and preserves the search and pane expansion. The title bar More Actions menu provides marketplace, installed, update checks, source management, recommendation notification recovery and installation commands. Check for updates reads signed registries and shows the results; when automatic updates are enabled it also installs updates. Pane actions appear on hover or keyboard focus.');
-		this.search.inputElement.setAttribute('aria-description', help);
+		const help = () => localize({ bundle: 'ash.extensions', key: 'globalSearchHelp' }, 'Type to search the Marketplace and installed Plugins, including built-in language servers. Use @installed to filter installed Skills, Plugins and Connections. Use the Filter extensions menu for installed categories, built-in plugins and recommendations. Clear Search removes the query and filters. Clear the search to return to installed categories. Enter searches immediately; Down moves to results; Escape clears the search. Refresh reloads all categories and preserves the search and pane expansion. The title bar More Actions menu provides marketplace, installed, update checks, source management, recommendation notification recovery and installation commands. Check for updates reads signed registries and shows the results; when automatic updates are enabled it also installs updates. Pane actions appear on hover or keyboard focus.');
+		this.search.inputElement.setAttribute('aria-description', help());
+		this._register(onDidChangeLanguage(() => {
+			this.search.placeholder = searchLabel();
+			this.search.inputElement.setAttribute('aria-label', searchLabel());
+			if (this.search.inputElement.hasAttribute('aria-description')) this.search.inputElement.setAttribute('aria-description', help());
+			this.searchActions.setAriaLabel(actionsLabel());
+			this.searchActions.updateActions(this.createSearchActions());
+		}));
 
 		this._register(this.search.onDidChange(() => {
 			this.searchActions.updateActions(this.createSearchActions());
@@ -120,11 +129,11 @@ export class ExtensionsViewPaneContainer extends FilterViewPaneContainer {
 			getProvider: () => {
 				const focused = this.element.ownerDocument.activeElement;
 				if (!this.isVisible() || !(focused instanceof HTMLElement) || !this.searchRegion.contains(focused)) { return undefined; }
-				return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type: AccessibleViewType.Help }, () => help, () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
+				return new AccessibleContentProvider(AccessibleViewProviderId.Extensions, { type: AccessibleViewType.Help }, help, () => focused.focus(), AccessibilityVerbositySettingId.Extensions);
 			},
 		}));
 		this._register(this.search.onDidFocus(() => {
-			if (configuration.getValue<boolean>(AccessibilityVerbositySettingId.Extensions)) { this.search.inputElement.setAttribute('aria-description', help); }
+			if (configuration.getValue<boolean>(AccessibilityVerbositySettingId.Extensions)) { this.search.inputElement.setAttribute('aria-description', help()); }
 			else { this.search.inputElement.removeAttribute('aria-description'); }
 		}));
 	}

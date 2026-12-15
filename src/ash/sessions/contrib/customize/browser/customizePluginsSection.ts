@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -67,6 +67,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		super();
 		this._register(extensions.onDidChangeInstalled(host.refresh));
 		this._register(plugins.onDidChange(host.refresh));
+		this._register(onDidChangeLanguage(host.refresh));
 	}
 
 	public readonly importer: CustomizeImporter = {

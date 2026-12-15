@@ -32,29 +32,30 @@ export class DocumentFindContribution extends DocumentFormattingControls impleme
 	private state: DocumentFormattingState | undefined;
 
 	constructor(private readonly context: DocumentEditorContributionContext) {
-		super(context.container, localize('document.find.group', 'Find and replace'));
-		const open = this.addButton(localize('document.find.open', 'Find and replace'), () => this.open());
-		this.query = this.addInput(localize('document.find.query', 'Find text'), 'search');
+		super(context.container, () => localize('document.find.group', 'Find and replace'));
+		const open = this.addButton(() => localize('document.find.open', 'Find and replace'), () => this.open());
+		this.query = this.addInput(() => localize('document.find.query', 'Find text'), 'search');
 		this.query.inputElement.maxLength = 10_000;
-		this.replacement = this.addInput(localize('document.find.replacement', 'Replace with'));
-		this.matchCase = this.addButton(localize('document.find.matchCase', 'Match case'), () => {
+		this.replacement = this.addInput(() => localize('document.find.replacement', 'Replace with'));
+		this.matchCase = this.addButton(() => localize('document.find.matchCase', 'Match case'), () => {
 			this.matchCase.checked = !this.matchCase.checked;
 			this.context.invalidateView();
 		});
-		this.wholeWord = this.addButton(localize('document.find.wholeWord', 'Whole word'), () => {
+		this.wholeWord = this.addButton(() => localize('document.find.wholeWord', 'Whole word'), () => {
 			this.wholeWord.checked = !this.wholeWord.checked;
 			this.context.invalidateView();
 		});
 		this.matchCase.checked = this.wholeWord.checked = false;
-		this.previous = this.addButton(localize('document.find.previous', 'Previous match'), () => this.navigate(-1));
-		this.next = this.addButton(localize('document.find.next', 'Next match'), () => this.navigate(1));
-		this.replace = this.addButton(localize('document.find.replace', 'Replace'), () => this.runReplace(false));
-		this.replaceAll = this.addButton(localize('document.find.replaceAll', 'Replace all'), () => this.runReplace(true));
-		this.addButton(localize('document.find.close', 'Close find'), () => this.close());
+		this.previous = this.addButton(() => localize('document.find.previous', 'Previous match'), () => this.navigate(-1));
+		this.next = this.addButton(() => localize('document.find.next', 'Next match'), () => this.navigate(1));
+		this.replace = this.addButton(() => localize('document.find.replace', 'Replace'), () => this.runReplace(false));
+		this.replaceAll = this.addButton(() => localize('document.find.replaceAll', 'Replace all'), () => this.runReplace(true));
+		this.addButton(() => localize('document.find.close', 'Close find'), () => this.close());
 		this.count = h(this.element.ownerDocument, 'span');
 		this.count.setAttribute('role', 'status');
 		this.count.setAttribute('aria-live', 'polite');
 		this.element.append(this.count);
+		this.bindLabels(() => this.refresh());
 		this.panel = h(this.element.ownerDocument, 'div');
 		this.panel.className = 'stanza-document-find-fields';
 		this.panel.append(...Array.from(this.element.children).filter(child => child !== open.element));

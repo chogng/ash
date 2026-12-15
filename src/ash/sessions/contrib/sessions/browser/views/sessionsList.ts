@@ -18,7 +18,7 @@ import { ContextViewHideReason } from '../../../../../base/browser/ui/contextvie
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { localize } from '../../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -144,7 +144,7 @@ export class SessionsList extends DomWidget {
 	private readonly list: HTMLDivElement;
 	private readonly listToolbar: WorkbenchToolBar;
 	private readonly foldProjectsAction: Action;
-	private readonly filterAction: IAction;
+	private readonly filterAction: Action;
 	private readonly createProjectAction: Action | undefined;
 	private readonly items = this._register(new DisposableMap<string, SessionListItem>());
 	private readonly sections = this._register(new DisposableMap<string, SessionListSection>());
@@ -312,12 +312,15 @@ export class SessionsList extends DomWidget {
 			this.createProjectAction.icon = Lxicon.add;
 		}
 		this.foldProjectsAction = this._register(new Action('sessions.list.toggleProjectExpansion', '', '', true, () => this.toggleProjectExpansion()));
-		const filterLabel = mode === 'chat' ? localize('sessions.list.moreChatActions', 'More Chat Actions')
+		const filterLabel = () => mode === 'chat' ? localize('sessions.list.moreChatActions', 'More Chat Actions')
 			: localize('sessions.list.moreActions', 'More Sessions Actions');
-		this.filterAction = { id: 'sessions.list.filters', label: filterLabel, tooltip: filterLabel, icon: Lxicon.listFilter, enabled: true, run() { } };
+		this.filterAction = this._register(new Action('sessions.list.filters', filterLabel(), '', true));
+		this.filterAction.tooltip = this.filterAction.label;
+		this.filterAction.icon = Lxicon.listFilter;
+		const toolbarLabel = () => mode === 'chat' ? localize('sessions.list.chatHeaderActions', 'Chat List Actions')
+			: localize('sessions.list.headerActions', 'Sessions List Actions');
 		this.listToolbar = this._register(new WorkbenchToolBar(h(ownerDocument, 'div'), contextMenus, {
-			ariaLabel: mode === 'chat' ? localize('sessions.list.chatHeaderActions', 'Chat List Actions')
-				: localize('sessions.list.headerActions', 'Sessions List Actions'),
+			ariaLabel: toolbarLabel(),
 			actionViewItemProvider: (action, options) => {
 				const iconOptions = { ...options, iconOnly: true };
 				if (action === this.createProjectAction) return new CreateProjectActionViewItem(action, iconOptions);
@@ -416,6 +419,14 @@ export class SessionsList extends DomWidget {
 			}));
 		}
 		this._register(toDisposable(() => this.resetRepositoryGroups()));
+		this._register(onDidChangeLanguage(() => {
+			if (this.createProjectAction) {
+				this.createProjectAction.label = this.createProjectAction.tooltip = localize('sessions.activity.createProject', 'Create project');
+			}
+			this.filterAction.label = this.filterAction.tooltip = filterLabel();
+			this.listToolbar.setAriaLabel(toolbarLabel());
+			this.render();
+		}));
 		this._register(sectionOrder.onDidChange(() => this.render()));
 		if (!this.catalog) { this._register(viewService.onDidChange(() => this.updateNativeSelection())); }
 		this._register(github.onDidChange(() => this.render()));

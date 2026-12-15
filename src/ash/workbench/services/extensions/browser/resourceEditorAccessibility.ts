@@ -1,7 +1,7 @@
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { createUuid } from '../../../../base/common/uuid.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -43,6 +43,7 @@ export function registerResourceEditorAccessibility(container: HTMLElement, conf
 		} else container.removeAttribute('aria-description');
 	};
 	updateHint();
+	lifetime.add(onDidChangeLanguage(updateHint));
 	lifetime.add(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(AccessibilityVerbositySettingId.ResourceEditor)) updateHint(); }));
 	return lifetime;
 }

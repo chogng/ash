@@ -495,6 +495,45 @@ for (const [locale, labels] of [['en', ['Paragraph style', 'Alignment', 'Line sp
 	});
 }
 
+test('Academy display language changes preserve formatting, selection, drafts and undo', async ({ page }) => {
+	await page.goto('/academy.html?generalDocument');
+	const root = page.locator('#document-editor');
+	await root.locator('textarea.stanza-document-text-input').first().evaluate(element => {
+		const input = element as HTMLTextAreaElement;
+		input.focus();
+		input.setSelectionRange(1, 4);
+		input.dispatchEvent(new Event('select', { bubbles: true }));
+	});
+	await chooseParagraphOption(page, root.getByRole('combobox', { name: 'Paragraph style', exact: true }), 'Heading 2');
+	const heading = root.locator('.stanza-document-heading').getByRole('textbox');
+	const version = await page.evaluate(() => window.ashAcademyIntegration.getStructuredVersion());
+	await root.getByRole('textbox', { name: 'Comment text' }).fill('Unsubmitted');
+	await heading.focus();
+	await heading.press('Control+f');
+	const search = root.getByRole('searchbox');
+	await search.fill('Title');
+	const selection = await page.evaluate(() => window.ashAcademyIntegration.getStructuredSelection());
+	await page.evaluate(() => window.ashAcademyIntegration.setDisplayLanguage('zh-CN'));
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue('Title');
+	await expect(search).toHaveAccessibleName('查找文本');
+	await expect(root.locator('.stanza-document-find-fields [role=status]')).toContainText('个匹配');
+	await expect(root.getByRole('combobox', { name: '段落样式', exact: true })).toHaveText('标题 2');
+	await expect(root.getByRole('textbox', { name: '批注内容' })).toHaveValue('Unsubmitted');
+	await expect(root.getByRole('textbox', { name: '审阅作者' })).toHaveValue('作者');
+	await expect(heading).toHaveAccessibleName('2 级标题');
+	await expect(root.locator('[data-action-id="insertTableRow"]')).toContainText('添加行');
+	await root.getByRole('textbox', { name: '审阅作者' }).fill('Pat');
+	await page.evaluate(() => window.ashAcademyIntegration.setDisplayLanguage('en'));
+	await expect(root.getByRole('textbox', { name: 'Review author' })).toHaveValue('Pat');
+	await expect(root.getByRole('textbox', { name: 'Comment text' })).toHaveValue('Unsubmitted');
+	expect(await page.evaluate(() => window.ashAcademyIntegration.getStructuredVersion())).toBe(version);
+	expect(await page.evaluate(() => window.ashAcademyIntegration.getStructuredSelection())).toEqual(selection);
+	await heading.focus();
+	await page.keyboard.press('Control+z');
+	await expect(heading).toHaveCount(0);
+});
+
 test('Academy paragraph contributions respect read-only input and release retained controls', async ({ page }) => {
 	await page.goto('/academy.html?generalDocument&readOnly');
 	const root = page.locator('#document-editor');
@@ -617,7 +656,16 @@ test('Academy TextModel editor exposes room-owner invitations', async ({ page })
 	await expect(toolbar.locator('.stanza-document-collaboration-invitation-token')).toHaveText('Room ID: editor-browser-room\nAccess token: editor-browser-member-token');
 	await toolbar.locator("[data-action-id='manageCollaborators'] button").click();
 	await expect(toolbar.locator("[data-principal-id='browser-member']")).toContainText('Writereditor · browser-member');
-	await toolbar.locator("[data-principal-id='browser-member'] button").first().click();
+	const rotate = toolbar.locator("[data-principal-id='browser-member'] button").first();
+	await rotate.focus();
+	await page.evaluate(() => window.ashAcademyIntegration.setDisplayLanguage('zh-CN'));
+	await expect(rotate).toBeFocused();
+	await expect(rotate).toHaveText('更新令牌');
+	await expect(toolbar.locator('.stanza-document-collaboration-status')).toContainText('已为 Writer 创建邀请');
+	await expect(toolbar.locator('.stanza-document-collaboration-invitation-token')).toHaveText('房间 ID：editor-browser-room\n访问令牌：editor-browser-member-token');
+	await page.evaluate(() => window.ashAcademyIntegration.setDisplayLanguage('en'));
+	await expect(rotate).toHaveText('Rotate token');
+	await rotate.click();
 	await expect(toolbar.locator('.stanza-document-collaboration-invitation-token')).toHaveText('Room ID: editor-browser-room\nAccess token: editor-browser-rotated-token');
 });
 
@@ -647,7 +695,7 @@ for (const [locale, link] of [['en', 'Link current document'], ['zh-CN', '关联
 		await page.waitForFunction(() => !!window.ashAcademyIntegration);
 		const toolbar = page.locator('#document-editor .stanza-document-collaboration-toolbar');
 		await toolbar.locator('[data-action-id="startCollaboration"] button').click();
-		const join = page.getByRole('dialog', { name: 'Collaborate', exact: true });
+		const join = page.getByRole('dialog', { name: locale === 'en' ? 'Collaborate' : '协作', exact: true });
 		await join.getByRole('textbox').fill('editor-browser-room');
 		await join.getByRole('button', { name: locale === 'en' ? 'OK' : '确定', exact: true }).click();
 		await expect(toolbar.locator('.stanza-document-collaboration-status')).toContainText('editor-browser-room');

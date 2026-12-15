@@ -1,52 +1,76 @@
+import { productLanguagePackSources } from '../../../../../../.build/desktop/localization/localizationCatalogLoader.js';
+import { getWindows } from '../../../../base/browser/window.js';
+import { TaskQueue } from '../../../../base/common/async.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { getNLSLanguage, localize } from '../../../../nls.js';
+import { getNLSLanguage, setNlsMessages } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
+import { resolveLanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackCatalog.js';
+import type { LanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackContract.js';
 import { ILanguagePackStore } from '../../../../platform/languagePacks/common/languagePackStore.js';
 import { ILanguagePackService, type ILanguagePackItem } from '../../../../platform/languagePacks/common/languagePacks.js';
 import { IHostService } from '../../host/browser/host.js';
 import { LocalizationConfiguration, type ILocaleService } from '../common/locale.js';
 
-/** Saves the next startup's language without changing the running UI. */
+/** Serialize selections from Settings and the Command Palette, including resets. */
 export class WorkbenchLocaleService extends Disposable implements ILocaleService {
+	private readonly changes = new TaskQueue();
 	public readonly whenReady: Promise<void>;
 
 	constructor(
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ILanguagePackService private readonly languagePacks: ILanguagePackService,
 		@ILanguagePackStore private readonly store: ILanguagePackStore,
-		@IDialogService private readonly dialogs: IDialogService,
 		@IHostService private readonly host: IHostService,
 	) {
 		super();
 		this.whenReady = languagePacks.whenReady;
+		// The profile settings watcher covers other windows and edits to settings.json.
+		// Read the latest committed value when the queue drains, including after our own writes.
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(LocalizationConfiguration.locale)) {
+				void this.changes.schedule(() => this.syncPreference()).catch(onUnexpectedError);
+			}
+		}));
 	}
 
 	public get locale(): string { return getNLSLanguage(); }
 
-	public async setLocale(item: ILanguagePackItem): Promise<void> {
+	public setLocale(item: ILanguagePackItem): Promise<void> {
+		return this.changes.schedule(() => this.applyLocale(item.id));
+	}
+
+	public clearLocalePreference(): Promise<void> {
+		return this.changes.schedule(() => this.applyLocale(undefined));
+	}
+
+	private async syncPreference(): Promise<void> {
+		if (this.isDisposed) return;
+		const preference = this.configuration.getValue<string>(LocalizationConfiguration.locale) ?? 'en';
+		if (preference === this.locale) return;
+		const catalog = await resolveLanguagePackCatalog(preference, productLanguagePackSources, this.store);
+		if (!this.isDisposed && preference === (this.configuration.getValue<string>(LocalizationConfiguration.locale) ?? 'en')) {
+			await this.activate(catalog);
+		}
+	}
+
+	private async applyLocale(preference: string | undefined): Promise<void> {
 		await this.whenReady;
-		const catalog = await this.languagePacks.getCatalog(item.id);
-		if (!catalog) { throw new RangeError(`Locale '${item.id}' is not installed`); }
-		// The resource must be durable before settings can select it at the next startup.
-		await this.store.write(catalog);
-		await this.configuration.updateValue(LocalizationConfiguration.locale, catalog.locale);
-		if (catalog.locale !== this.locale) { await this.promptRestart(catalog.localizedLanguageName); }
+		const id = preference ?? 'en';
+		const catalog = await this.languagePacks.getCatalog(id);
+		if (!catalog) { throw new RangeError(`Locale '${id}' is not installed`); }
+		this.assertNotDisposed();
+		// Startup must be able to recover the saved selection before it becomes visible.
+		if (preference !== undefined) await this.store.write(catalog);
+		await this.configuration.updateValue(LocalizationConfiguration.locale, preference === undefined ? undefined : catalog.locale);
+		await this.activate(catalog);
 	}
 
-	public async clearLocalePreference(): Promise<void> {
-		await this.configuration.updateValue(LocalizationConfiguration.locale, undefined);
-		if (this.locale !== 'en') { await this.promptRestart('English'); }
-	}
-
-	private async promptRestart(languageName: string): Promise<void> {
-		const { confirmed } = await this.dialogs.confirm({
-			title: localize({ bundle: 'ash.settings', key: 'displayLanguage.title' }, 'Display Language'),
-			message: localize({ bundle: 'ash.settings', key: 'displayLanguage.restartMessage' }, 'Restart Ash to use {0}?', languageName),
-			detail: localize({ bundle: 'ash.settings', key: 'displayLanguage.restartDetail' }, 'Your display language preference is saved. It will take effect after restarting the app or refreshing the page.'),
-			primaryButton: localize({ bundle: 'ash.settings', key: 'displayLanguage.restartNow' }, 'Restart now'),
-			cancelButton: localize({ bundle: 'ash.settings', key: 'displayLanguage.restartLater' }, 'Later'),
-		});
-		if (confirmed) { await this.host.restart(); }
+	private async activate(catalog: LanguagePackCatalog): Promise<void> {
+		if (this.isDisposed || catalog.locale === this.locale) return;
+		this.languagePacks.activateCatalog?.(catalog);
+		for (const { window } of getWindows()) window.document.documentElement.lang = catalog.locale;
+		setNlsMessages(catalog.locale, catalog.bundles);
+		await this.host.setDisplayLanguage?.(catalog);
 	}
 }

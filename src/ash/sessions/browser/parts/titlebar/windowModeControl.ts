@@ -3,7 +3,7 @@ import { SegmentedControl } from '../../../../base/browser/ui/segmentedControl/s
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
@@ -18,13 +18,14 @@ export class WindowModeControl extends Disposable {
 		@IHoverService hovers: IHoverService,
 	) {
 		super();
-		const modes = [
+		const modes = () => [
 			{ id: 'chat', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Chat / Agents'), icon: Lxicon.chat },
 			{ id: 'code', label: localize({ bundle: 'ash', key: 'windowMode.code' }, 'Code'), icon: Lxicon.code },
 		] as const;
+		const label = () => localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code');
 		const control = this._register(new SegmentedControl(container, {
-			ariaLabel: localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code'),
-			items: modes,
+			ariaLabel: label(),
+			items: modes(),
 			selectedId: active.get(),
 			presentation: 'icon',
 			hoverDelegate: hovers,
@@ -34,6 +35,7 @@ export class WindowModeControl extends Disposable {
 			},
 		}));
 		control.domNode.classList.add('ash-window-mode-control', 'ash-titlebar-interactive-region');
+		this._register(onDidChangeLanguage(() => control.setLabels(label(), modes())));
 		this._register(autorun(reader => control.setSelection(active.read(reader))));
 	}
 }

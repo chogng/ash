@@ -164,15 +164,9 @@ async function expectBranchTitle(workbench: import('../../../automation/workbenc
 	await workbench.quickaccess.close();
 }
 
-test('display language startup recovers from missing and damaged Ash packs and restores the saved base language', async ({ target, application, workbench, restartWorkbench, restartMessage }) => {
+test('display language startup recovers from missing and damaged Ash packs and restores the saved base language', async ({ workbench, reloadWorkbench }) => {
 	const catalog = JSON.parse(await readFile(resolve('localization/examples/fr/localization/package.json'), 'utf8'));
 	for (const state of ['missing', 'damaged', 'restored'] as const) {
-		// Request a real host restart, then inject the selected resource's persistence failure.
-		await workbench.quickaccess.runCommand('workbench.action.configureLocale');
-		const picker = workbench.page.getByRole('dialog', { name: 'Select Display Language' });
-		await picker.getByRole('combobox').fill('简体中文');
-		await picker.getByRole('combobox').press('Enter');
-		await expect.poll(restartMessage).toBe('Restart Ash to use 简体中文?');
 		const currentSettings = await readUserSettings(workbench.page);
 		const unsupportedLocaleSettings = { ...JSON.parse(currentSettings.content), 'workbench.locale': 'fr-CA' };
 		await writeUserSettings(workbench.page, JSON.stringify(unsupportedLocaleSettings), currentSettings.revision);
@@ -194,7 +188,7 @@ test('display language startup recovers from missing and damaged Ash packs and r
 				});
 			} finally { resources.close(); }
 		}, { catalog, state });
-		({ application, workbench } = await restartWorkbench());
+		({ workbench } = await reloadWorkbench('quit'));
 		const searchLabel = state === 'restored' ? 'Rechercher des commandes' : 'Search commands';
 		await expect(workbench.page.getByRole('button', { name: searchLabel, exact: true })).toBeVisible();
 		await expect(workbench.page.getByRole('button', { name: 'Manage', exact: true })).toBeVisible();
@@ -207,7 +201,25 @@ test('display language startup recovers from missing and damaged Ash packs and r
 	}
 });
 
-test('Agents settings use the window confirmation layout for display language changes', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, workbench }) => {
+test('browser tabs follow profile language changes without reloading', { tag: '@browser-ui' }, async ({ workbench }) => {
+	const peer = await workbench.page.context().newPage();
+	try {
+		await peer.goto(workbench.page.url());
+		const english = peer.getByRole('button', { name: 'Search commands', exact: true });
+		await expect(english).toBeVisible();
+		const document = await peer.locator('html').elementHandle();
+		await workbench.quickaccess.runCommand('workbench.action.configureLocale');
+		const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+		await language.fill('简体中文');
+		await language.press('Enter');
+		await expect(peer.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
+		await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
+		await expect(english).toBeVisible();
+		expect(await document!.evaluate(node => node.isConnected)).toBe(true);
+	} finally { await peer.close(); }
+});
+
+test('Agents settings switch languages in both directions without replacing the window', { tag: ['@electron-ui', '@electron-app-server', '@browser-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.openSettings');
 	const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -216,18 +228,23 @@ test('Agents settings use the window confirmation layout for display language ch
 	await language.press('Enter');
 	await settings.getByRole('option', { name: '简体中文', exact: true }).click();
 
-	const confirmation = page.getByRole('dialog', { name: 'Display Language', exact: true });
-	await expect(confirmation).toHaveAttribute('aria-modal', 'true');
-	await expect(confirmation).toHaveClass(/\bash-dialog-form-confirmation\b/u);
-	await expect(confirmation).toContainText('Restart Ash to use 简体中文?');
-	await expect(confirmation.getByRole('button', { name: 'Later', exact: true })).toBeFocused();
-	await page.keyboard.press('Escape');
-	await expect(confirmation).toHaveCount(0);
+	const chinese = page.getByRole('combobox', { name: '界面语言', exact: true });
+	await expect(chinese).toBeFocused();
+	await expect(chinese).toHaveText('简体中文');
+	await expect(page.getByRole('dialog', { name: 'Display Language', exact: true })).toHaveCount(0);
+	if (target.kind === 'electron') {
+		await expect(workbench.page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
+	}
+	await chinese.press('Enter');
+	await page.getByRole('option', { name: 'English', exact: true }).click();
 	await expect(language).toBeFocused();
-	await expect(language).toHaveText('简体中文');
+	await expect(language).toHaveText('English');
+	if (target.kind === 'electron') {
+		await expect(workbench.page.getByRole('button', { name: 'Search commands', exact: true })).toBeVisible();
+	}
 });
 
-test('display language stays unchanged until restart and initializes Chinese command titles', async ({ target, workbench, restartWorkbench, deferRestart, restartMessage }) => {
+test('display language updates settings immediately and persists Chinese command titles on startup', async ({ target, workbench, restartWorkbench }) => {
 	let page = workbench.page;
 	await page.keyboard.press('ControlOrMeta+,');
 	let settings = page.locator('.ash-settings-editor');
@@ -238,33 +255,27 @@ test('display language stays unchanged until restart and initializes Chinese com
 	await expect(page.getByRole('option')).toHaveText(['English', '简体中文']);
 	await page.keyboard.press('ArrowDown');
 	await page.keyboard.press('Enter');
-	await expect.poll(restartMessage).toBe('Restart Ash to use 简体中文?');
-	await expect(settings.getByRole('heading', { name: 'Display Language', exact: true })).toBeVisible();
-	await expect(language).toHaveText('简体中文');
-	await deferRestart();
-	await expect(language).toBeFocused();
-	await expect(language).toBeEnabled();
-	await expect(settings).toContainText('Choose the language used by the Ash interface.');
-	await page.locator('.ash-modal-editor-close').click();
-	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
-	const picker = page.getByRole('dialog', { name: 'Select Display Language' });
-	await picker.getByRole('combobox').fill('简体中文');
-	await picker.getByRole('combobox').press('Enter');
+	await expect(settings.getByRole('heading', { name: '显示语言', exact: true })).toBeVisible();
+	const selected = settings.getByRole('combobox', { name: '界面语言', exact: true });
+	await expect(selected).toHaveText('简体中文');
+	await expect(selected).toBeFocused();
+	await expect(settings).toContainText('选择 Ash 界面使用的语言。');
 	({ workbench } = await restartWorkbench());
 	page = workbench.page;
 	await expect(page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: '管理', exact: true })).toBeVisible();
 	await page.getByRole('tab', { name: /^源代码管理(?:,|$)/u }).click();
 	const scmWelcome = page.locator('[data-view-id="ash.gitView"]').getByRole('region', { name: '欢迎', exact: true });
-	// A connected Web session opens the backend workspace; desktop and UI-only hosts can start empty.
-	if (target.kind === 'browser' && target.appServerMode === 'required') {
+	if (target.appServerMode === 'disabled') {
+		await expect(scmWelcome).toContainText('未注册源代码管理提供程序。');
+	} else if (target.kind === 'browser') {
 		await expect(scmWelcome).toContainText('打开的文件夹中没有 Git 仓库。初始化仓库以开始跟踪更改。');
 		await expect(scmWelcome.getByRole('button', { name: '初始化仓库', exact: true })).toBeVisible();
 	} else {
 		await expect(scmWelcome).toContainText('打开包含 Git 仓库的文件夹');
 		await expect(scmWelcome.getByRole('button', { name: '打开文件夹', exact: true })).toBeVisible();
+		await expect(scmWelcome.getByRole('button', { name: '克隆仓库', exact: true })).toBeVisible();
 	}
-	if (target.kind === 'electron') await expect(scmWelcome.getByRole('button', { name: '克隆仓库', exact: true })).toBeVisible();
 	if (target.appServerMode === 'required') {
 		await workbench.quickaccess.runCommand('ash.call.open');
 		const call = page.locator('.ash-call').getByRole('combobox', { name: '通话', exact: true });
@@ -277,8 +288,10 @@ test('display language stays unchanged until restart and initializes Chinese com
 	}
 	await page.keyboard.press('F1');
 	const commands = page.locator('.ash-quick-pick');
-	await workbench.quickaccess.search('>创建分支');
-	await expect(commands.getByRole('option').filter({ hasText: 'git.branch' }).locator('.ash-quick-pick-row-label')).toHaveText('Git: 创建分支…');
+	if (target.appServerMode === 'required') {
+		await workbench.quickaccess.search('>创建分支');
+		await expect(commands.getByRole('option').filter({ hasText: 'git.branch' }).locator('.ash-quick-pick-row-label')).toHaveText('Git: 创建分支…');
+	}
 	await workbench.quickaccess.search('>Preferences: Change Keyboard Layout');
 	await expect(commands.locator('.ash-quick-pick-row-label', { hasText: '首选项：更改键盘布局' })).toBeVisible();
 	await commands.getByRole('combobox').press('Enter');
@@ -298,8 +311,7 @@ test('display language stays unchanged until restart and initializes Chinese com
 	}
 	await page.locator('.ash-modal-editor-close').click();
 	await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
-	await expect.poll(restartMessage).toBe('重启 Ash 以使用English？');
-	({ workbench } = await restartWorkbench());
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 	await workbench.page.keyboard.press('ControlOrMeta+,');
 	await expect(workbench.page.getByRole('dialog', { name: 'Ash Settings' })).toBeVisible();
 });
@@ -312,6 +324,7 @@ test('cached updated language pack translates startup and retired providers rest
 	const picker = workbench.page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
 	await picker.getByRole('combobox').press('Enter');
+	await expect(workbench.page.locator('html')).toHaveAttribute('lang', 'zh-CN');
 	await workbench.page.evaluate(async catalog => {
 		const database = await new Promise<IDBDatabase>((resolve, reject) => {
 			const request = indexedDB.open('ash-language-packs', 1);
@@ -353,14 +366,19 @@ test('cached updated language pack translates startup and retired providers rest
 	await expect(workbench.page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
 });
 
-test('command palette saves and clears a pending display language without changing current commands', async ({ workbench, deferRestart }) => {
+test('command palette changes and resets display language in the current window', async ({ target, workbench }) => {
 	const page = workbench.page;
+	if (target.appServerMode === 'required') await expectBranchTitle(workbench, 'Create Branch…');
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const picker = page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
 	await picker.getByRole('combobox').press('Enter');
-	await deferRestart();
+	await expect(page.getByRole('button', { name: '搜索命令', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: '管理', exact: true })).toBeVisible();
+	if (target.appServerMode === 'required') await expectBranchTitle(workbench, '创建分支…');
 	await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
+	if (target.appServerMode === 'required') await expectBranchTitle(workbench, 'Create Branch…');
+	await expect(page.getByRole('button', { name: 'Search commands', exact: true })).toBeVisible();
 	await page.keyboard.press('ControlOrMeta+,');
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await settings.locator('[data-settings-category-id="display-language"]').click();
@@ -387,13 +405,13 @@ test('display language picker opens Extensions with language packs selected', as
 });
 
 
-test('Chinese sidebar context menu localizes registered layout commands', async ({ workbench, application, restartWorkbench }) => {
+test('Chinese sidebar context menu localizes registered layout commands immediately', async ({ workbench, application }) => {
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const picker = workbench.page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
 	await picker.getByRole('combobox').press('Enter');
-	({ workbench, application } = await restartWorkbench());
 	const page = workbench.page;
+	await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
 	await page.getByRole('tab', { name: /^源代码管理(?:,|$)/u }).click();
 	const sidebar = page.locator('[data-part="sidebar"]');
 	const openSidebarMenu = () => sidebar.locator('.ash-workbench-part-title').click({ button: 'right' });

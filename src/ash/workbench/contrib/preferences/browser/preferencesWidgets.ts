@@ -5,7 +5,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { onDidChangeLanguage, localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import './media/preferencesWidgets.css';
@@ -42,11 +42,11 @@ export class SearchWidget extends Disposable {
 			ariaControls: options.ariaControls,
 		}));
 		this.inputBox.element.classList.add('ash-settings-search-input');
-		const clearSearchLabel = localize({ bundle: 'ash.settings', key: 'search.clearSearch' }, 'Clear Search');
+		const clearSearchLabel = () => localize({ bundle: 'ash.settings', key: 'search.clearSearch' }, 'Clear Search');
 		const clearSearchButton = this._register(new Button(this.inputBox.element, {
 			...defaultButtonStyles,
-			label: clearSearchLabel,
-			title: clearSearchLabel,
+			label: clearSearchLabel(),
+			title: clearSearchLabel(),
 			icon: Lxicon.clearAll,
 			iconOnly: true,
 			size: 'small',
@@ -57,6 +57,11 @@ export class SearchWidget extends Disposable {
 			},
 		}));
 		clearSearchButton.toggleClassName('ash-settings-search-clear', true);
+		this._register(onDidChangeLanguage(() => {
+			this.updateLocalizedChrome();
+			clearSearchButton.label = clearSearchLabel();
+			clearSearchButton.setTitle(clearSearchButton.label);
+		}));
 		this._register(this.inputBox.onDidChange(value => { clearSearchButton.enabled = !!value; }));
 		this.searchMenu = this._register(new SettingsSearchMenu(this.inputBox.element, {
 			getValue: () => this.inputBox.value,

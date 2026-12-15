@@ -10,7 +10,7 @@ import type { IComposite } from '../../common/composite.js';
 import { Disposable, DisposableMap, type IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 
 import { localize, type ILocalizationService } from '../../services/localization/common/localizationService.js';
-import { localize as resolveNls } from '../../../nls.js';
+import { onDidChangeLanguage, localize as resolveNls } from '../../../nls.js';
 import { ViewContainerLocation, type IViewContainerDescriptor } from '../../common/views.js';
 import type { IViewDescriptorService } from '../../common/views.js';
 import { CompositeBarAction, CompositeActionViewItem, CompositeOverflowActivityAction, CompositeOverflowActivityActionViewItem, type IActivityHoverOptions } from './compositeBarActions.js';
@@ -170,6 +170,7 @@ export class CompositeBar extends Disposable {
 		this._register(activityService.onDidChangeActivity(container => {
 			if (typeof container === 'string' || container.location === this.location) this.render();
 		}));
+		this._register(onDidChangeLanguage(() => this.render()));
 		this.render();
 	}
 

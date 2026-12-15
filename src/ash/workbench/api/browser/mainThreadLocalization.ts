@@ -1,6 +1,6 @@
 import { URI } from '../../../base/common/uri.js';
 import { getNLSLanguage } from '../../../nls.js';
-import { IExtensionApi } from '../../../platform/extensions/common/extensionApi.js';
+import { type ExtensionCatalog, IExtensionApi } from '../../../platform/extensions/common/extensionApi.js';
 import { toExtensionResourceURI } from '../../../platform/extensionResourceLoader/common/extensionResourceLoader.js';
 import { ILanguagePackService } from '../../../platform/languagePacks/common/languagePacks.js';
 import { parseTranslationMessages } from '../../../platform/languagePacks/common/languagePackCatalog.js';
@@ -26,8 +26,18 @@ export class MainThreadLocalization {
 		return this.extensions.resources.readExtensionResource(uri);
 	}
 
-	public async getLocalization(id: string): Promise<ExtensionHostInitialization['localization']> {
+	/** Share one lazy catalog read across all extension fallbacks for a single switch. */
+	public createBundleResolver() {
 		const language = getNLSLanguage();
+		let catalog: Promise<ExtensionCatalog> | undefined;
+		return (id: string) => this.resolveLocalization(id, language, () => catalog ??= this.extensions.list('cached'));
+	}
+
+	public getLocalization(id: string): Promise<ExtensionHostInitialization['localization']> {
+		return this.resolveLocalization(id, getNLSLanguage(), () => this.extensions.list('cached'));
+	}
+
+	private async resolveLocalization(id: string, language: string, readCatalog: () => Promise<ExtensionCatalog>): Promise<ExtensionHostInitialization['localization']> {
 		if (language === 'en') { return undefined; }
 		try {
 			const uri = await this.$fetchBuiltInBundleUri(id, language);
@@ -41,7 +51,7 @@ export class MainThreadLocalization {
 			// A damaged language-pack resource can fall back to the extension’s own bundle.
 		}
 		try {
-			const catalog = await this.extensions.list('cached');
+			const catalog = await readCatalog();
 			const extension = catalog.extensions.find(extension => extension.id.toLowerCase() === id.toLowerCase());
 			if (!extension) { return undefined; }
 			const manifest = JSON.parse(extension.manifestJson);

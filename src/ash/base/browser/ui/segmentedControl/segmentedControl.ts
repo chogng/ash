@@ -71,7 +71,7 @@ export class SegmentedControl<T extends string> extends Disposable {
 				label.textContent = item.label;
 				button.append(label);
 			}
-			this._register(hovers.setupDelayedHover(button, { content: item.label }));
+			this._register(hovers.setupDelayedHover(button, () => ({ content: button.getAttribute('aria-label') ?? item.label })));
 			this._register(addDisposableListener(button, 'click', () => {
 				if (!button.disabled) options.onActivate(item.id);
 			}));
@@ -81,6 +81,18 @@ export class SegmentedControl<T extends string> extends Disposable {
 		this.applySelection(selectedIndex);
 		this._register(addDisposableListener(group, 'keydown', event => this.onKeyDown(event)));
 		container.append(group);
+	}
+
+	/** Relabel existing segments without moving focus or changing the selected item. */
+	setLabels(ariaLabel: string, items: readonly Pick<SegmentedControlItem<T>, 'id' | 'label'>[]): void {
+		this.domNode.setAttribute('aria-label', ariaLabel);
+		for (const { id, label } of items) {
+			const button = this.buttons[this.items.findIndex(item => item.id === id)];
+			if (!button) continue;
+			button.setAttribute('aria-label', label);
+			const text = button.querySelector('.ash-segmented-control-label');
+			if (text) text.textContent = label;
+		}
 	}
 
 	/** Projects the owner's selection without requesting activation or moving focus. */

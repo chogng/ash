@@ -1,3 +1,5 @@
+import type { LanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackContract.js';
+import { NLS_ACTIVATE_CHANNEL } from '../../../../platform/languagePacks/common/languagePackStore.js';
 import type { IWorkbenchWindowInfo } from '../../../../platform/window/common/window.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { localize } from '../../../../nls.js';
@@ -38,6 +40,8 @@ export class NativeHostService extends BrowserHostService {
 	public override focus(targetWindow: Window): Promise<void> {
 		return this.host.focusWindow(targetWindow === mainWindow ? undefined : targetWindow.name);
 	}
+
+	public setDisplayLanguage(catalog: LanguagePackCatalog): Promise<void> { return invoke<void>(NLS_ACTIVATE_CHANNEL, catalog); }
 
 	public override restart(): Promise<void> { return invoke<void>(HOST_RESTART_CHANNEL); }
 

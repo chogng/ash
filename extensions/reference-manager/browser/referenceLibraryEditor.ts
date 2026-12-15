@@ -11,7 +11,7 @@ import { IConfigurationService } from '../../../src/ash/platform/configuration/c
 import { addDisposableListener, h, type IDimension } from '../../../src/ash/base/browser/dom.js';
 import { DisposableStore, MutableDisposable, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
-import { localize } from '../../../src/ash/nls.js';
+import { localize, onDidChangeLanguage } from '../../../src/ash/nls.js';
 import type { EditorClientInstantiation } from '../../../src/ash/workbench/services/extensions/browser/extensionEditor.js';
 import { registerResourceEditorAccessibility } from '../../../src/ash/workbench/services/extensions/browser/resourceEditorAccessibility.js';
 import { createLibraryEntry, emptyLibrary, formatReference, importRecords, LIBRARY_EDITOR_ID, replaceEntry, serializeLibrary, type LibraryEntry } from '../common/library.js';
@@ -30,6 +30,7 @@ export class ReferenceLibraryEditor extends EditorPane {
 	private list: HTMLElement | undefined;
 	private detail: HTMLElement | undefined;
 	private status: HTMLElement | undefined;
+	private statusText: (() => string) | undefined;
 	private search: HTMLInputElement | undefined;
 	private targets: HTMLSelectElement | undefined;
 	private selected: string | undefined;
@@ -44,44 +45,65 @@ export class ReferenceLibraryEditor extends EditorPane {
 		@IWorkingCopyService private readonly copies: IWorkingCopyService, @IConfigurationService private readonly configuration: IConfigurationService,
 		@IThemeService theme: IThemeService, @IStorageService storage: IStorageService) {
 		super(LIBRARY_EDITOR_ID, theme, storage);
-		this._register(addDisposableListener(provider, 'abort', () => { this.controller.abort(); this.render(); this.message(localize('references.retired', 'Reference Manager is unavailable. This library and unsaved changes are preserved; re-enable the extension and reopen it.')); }, { once: true }));
+		this._register(addDisposableListener(provider, 'abort', () => { this.controller.abort(); this.render(); this.message(() => localize('references.retired', 'Reference Manager is unavailable. This library and unsaved changes are preserved; re-enable the extension and reopen it.')); }, { once: true }));
 		this._register(editors.onDidVisibleEditorsChange(() => this.refreshTargets()));
 		this._register(editors.onDidActiveEditorChange(() => this.refreshTargets()));
 		this._register(toDisposable(() => { this.controller.abort(); this.root?.remove(); }));
 	}
 	override create(parent: HTMLElement): void {
-		const root = h(parent.ownerDocument, 'section'); root.className = 'stanza-reference-library'; root.setAttribute('aria-label', localize('references.title', 'Reference library')); root.tabIndex = -1;
-		const toolbar = h(parent.ownerDocument, 'div'); toolbar.className = 'reference-library-toolbar'; toolbar.setAttribute('role', 'group'); toolbar.setAttribute('aria-label', localize('references.actions', 'Library actions'));
-		const actions: readonly [string, string, () => Promise<unknown>][] = [
-			['new', localize('references.new', 'New library'), () => this.newLibrary()],
-			['import', localize('references.import', 'Import RIS'), () => this.importRis()],
-			['add', localize('references.add', 'Add reference'), () => this.edit(true)],
-			['edit', localize('references.edit', 'Edit reference'), () => this.edit(false)],
-			['delete', localize('references.delete', 'Delete reference'), () => this.remove()],
-			['save', localize('references.save', 'Save library'), () => this.save()],
-			['saveAs', localize('references.saveAs', 'Save library as'), () => this.chooseSaveAs()],
-			['reload', localize('references.reload', 'Reload library'), () => this.reload()],
-			['attach', localize('references.attach', 'Attach PDF'), () => this.attachPdf()],
-			['pdf', localize('references.pdf', 'Open PDF'), () => this.openPdf()],
-		];
-		for (const [id, label, run] of actions) this.button(toolbar, id, label, run);
+		const root = h(parent.ownerDocument, 'section'); root.className = 'stanza-reference-library'; root.tabIndex = -1;
+		const toolbar = h(parent.ownerDocument, 'div'); toolbar.className = 'reference-library-toolbar'; toolbar.setAttribute('role', 'group');
 		const citationBar = h(parent.ownerDocument, 'div'); citationBar.className = 'reference-library-toolbar';
-		const targetLabel = h(parent.ownerDocument, 'label'); targetLabel.textContent = localize('references.target', 'Academy document');
-		this.targets = h(parent.ownerDocument, 'select'); this.targets.setAttribute('aria-label', localize('references.target', 'Academy document')); targetLabel.append(this.targets); citationBar.append(targetLabel);
-		this.button(citationBar, 'openDocument', localize('references.openDocument', 'Open Academy document'), () => this.openDocument());
-		this.button(citationBar, 'insert', localize('references.insert', 'Insert citation'), () => this.citations('insert'));
-		this.button(citationBar, 'update', localize('references.update', 'Update citations'), () => this.citations('update'));
+		const targetLabel = h(parent.ownerDocument, 'label'); const targetText = parent.ownerDocument.createTextNode('');
+		const targets = this.targets = h(parent.ownerDocument, 'select'); targetLabel.append(targetText, targets); citationBar.append(targetLabel);
+		const actions: readonly [HTMLElement, string, () => string, () => Promise<unknown>][] = [
+			[toolbar, 'new', () => localize('references.new', 'New library'), () => this.newLibrary()],
+			[toolbar, 'import', () => localize('references.import', 'Import RIS'), () => this.importRis()],
+			[toolbar, 'add', () => localize('references.add', 'Add reference'), () => this.edit(true)],
+			[toolbar, 'edit', () => localize('references.edit', 'Edit reference'), () => this.edit(false)],
+			[toolbar, 'delete', () => localize('references.delete', 'Delete reference'), () => this.remove()],
+			[toolbar, 'save', () => localize('references.save', 'Save library'), () => this.save()],
+			[toolbar, 'saveAs', () => localize('references.saveAs', 'Save library as'), () => this.chooseSaveAs()],
+			[toolbar, 'reload', () => localize('references.reload', 'Reload library'), () => this.reload()],
+			[toolbar, 'attach', () => localize('references.attach', 'Attach PDF'), () => this.attachPdf()],
+			[toolbar, 'pdf', () => localize('references.pdf', 'Open PDF'), () => this.openPdf()],
+			[citationBar, 'openDocument', () => localize('references.openDocument', 'Open Academy document'), () => this.openDocument()],
+			[citationBar, 'insert', () => localize('references.insert', 'Insert citation'), () => this.citations('insert')],
+			[citationBar, 'update', () => localize('references.update', 'Update citations'), () => this.citations('update')],
+		];
+		const actionLabels = actions.map(([bar, id, label, run]) => {
+			const button = h(parent.ownerDocument, 'button');
+			button.type = 'button';
+			button.dataset.action = id;
+			bar.append(button);
+			this.buttons.set(id, button);
+			this._register(addDisposableListener(button, 'click', () => { void this.run(run); }));
+			return () => { button.textContent = label(); };
+		});
 		this._register(addDisposableListener(this.targets, 'change', () => this.updateButtons()));
-		this.search = h(parent.ownerDocument, 'input'); this.search.type = 'search'; this.search.placeholder = localize('references.search', 'Search references'); this.search.setAttribute('aria-label', this.search.placeholder);
+		const search = this.search = h(parent.ownerDocument, 'input'); search.type = 'search';
 		this._register(addDisposableListener(this.search, 'input', () => { this.renderEntries(); this.updateButtons(); }));
 		const content = h(parent.ownerDocument, 'div'); content.className = 'reference-library-content';
-		this.list = h(parent.ownerDocument, 'div'); this.list.className = 'reference-library-list'; this.list.setAttribute('role', 'listbox'); this.list.setAttribute('aria-label', localize('references.list', 'References'));
+		const list = this.list = h(parent.ownerDocument, 'div'); this.list.className = 'reference-library-list'; this.list.setAttribute('role', 'listbox');
 		this.detail = h(parent.ownerDocument, 'article'); this.detail.className = 'reference-library-detail';
 		this.status = h(parent.ownerDocument, 'div'); this.status.className = 'reference-library-status'; this.status.setAttribute('role', 'status');
 		content.append(this.list, this.detail); root.append(toolbar, citationBar, this.search, content, this.status); parent.append(root); super.create(root); this.root = root;
 		this._register(registerResourceEditorAccessibility(root, this.configuration,
 			() => this.copy ? this.copy.library.entries.map(entry => `${entry.key}\n${formatReference(entry)}\n${entry.abstract}`).join('\n\n') : '',
 			() => localize('references.help', 'Reference Manager imports RIS into an independent library. Open a .ris file to start, then save as .ash-library. Tab reaches actions, the Academy target, search, references and details. Use arrow keys, Home and End in the list, and Enter to select an entry. Add or Edit opens a metadata dialog. Save persists the library; conflicts retain unsaved changes for Save as or Reload. Save the library before inserting citations. Open an Academy document beside the library, place its caret, and select the target. Insert citation adds the entry and citation in one undo step; Update citations updates linked bibliography text and keys in one undo step. Deleting a library entry keeps document content. Attach PDF selects a local resource; Open PDF uses the separately installed PDF Viewer. Disabling freezes the library. Accessible View reads the library as text.')));
+		const refreshLabels = () => {
+			root.setAttribute('aria-label', localize('references.title', 'Reference library'));
+			toolbar.setAttribute('aria-label', localize('references.actions', 'Library actions'));
+			for (const update of actionLabels) update();
+			targetText.data = localize('references.target', 'Academy document');
+			targets.setAttribute('aria-label', targetText.data);
+			search.placeholder = localize('references.search', 'Search references');
+			search.setAttribute('aria-label', search.placeholder);
+			list.setAttribute('aria-label', localize('references.list', 'References'));
+			this.updateStatus();
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 		this.refreshTargets(); this.render();
 	}
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
@@ -106,24 +128,28 @@ export class ReferenceLibraryEditor extends EditorPane {
 	private signal(): AbortSignal { return AbortSignal.any([this.controller.signal, this.provider]); }
 	private writable(): boolean { return !!this.copy && !this.copy.readOnly && !this.input?.readOnly && !this.busy; }
 	private entry(): LibraryEntry | undefined { return this.copy?.library.entries.find(entry => entry.id === this.selected); }
-	private button(parent: HTMLElement, id: string, label: string, run: () => Promise<unknown>): void {
-		const button = h(parent.ownerDocument, 'button'); button.type = 'button'; button.textContent = label; button.dataset.action = id; parent.append(button); this.buttons.set(id, button);
-		this._register(addDisposableListener(button, 'click', () => { void this.run(run); }));
-	}
 	private async run(action: () => Promise<unknown>): Promise<void> {
 		if (this.busy || this.provider.aborted) return;
 		const lifetime = this.controller.signal; this.busy = true; this.updateButtons();
 		try { await action(); }
-		catch (error) { if (!lifetime.aborted) this.message(error instanceof RisParseError ? localize('references.risError', 'RIS import failed at line {0}: {1}', error.line, risErrorText(error.code)) : localize('references.failed', 'The action failed. Your library changes are retained: {0}', error instanceof Error ? error.message : String(error))); }
+		catch (error) { if (!lifetime.aborted) this.message(() => error instanceof RisParseError ? localize('references.risError', 'RIS import failed at line {0}: {1}', error.line, risErrorText(error.code)) : localize('references.failed', 'The action failed. Your library changes are retained: {0}', error instanceof Error ? error.message : String(error))); }
 		finally { if (!lifetime.aborted) { this.busy = false; this.updateButtons(); } }
 	}
-	private message(text: string): void { if (this.status) this.status.textContent = text; }
+	private message(text: (() => string) | undefined): void {
+		this.statusText = text;
+		this.updateStatus();
+	}
+	private updateStatus(): void {
+		if (this.status) this.status.textContent = this.statusText?.() ?? '';
+	}
 	private render(): void {
 		this.renderEntries(); this.updateButtons();
-		if (this.copy) this.message(this.copy.isDirty ? localize('references.unsaved', 'Unsaved library changes') : localize('references.count', '{0} references saved', this.copy.library.entries.length));
+		const copy = this.copy;
+		this.message(copy ? () => copy.isDirty ? localize('references.unsaved', 'Unsaved library changes') : localize('references.count', '{0} references saved', copy.library.entries.length) : undefined);
 	}
 	private renderEntries(): void {
 		if (!this.list || !this.detail) return;
+		const untitled: [HTMLElement, string][] = [];
 		const focused = this.list.contains(this.list.ownerDocument.activeElement);
 		this.interactions.clear(); this.list.replaceChildren(); this.detail.replaceChildren();
 		const query = this.search?.value.normalize('NFKC').toLowerCase().trim() ?? '';
@@ -131,7 +157,8 @@ export class ReferenceLibraryEditor extends EditorPane {
 		if (!entries.some(entry => entry.id === this.selected)) this.selected = entries[0]?.id;
 		for (const [index, entry] of entries.entries()) {
 			const item = h(this.list.ownerDocument, 'button'); item.type = 'button'; item.className = 'reference-library-entry'; item.dataset.entryId = entry.id; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(entry.id === this.selected)); item.tabIndex = entry.id === this.selected || !entries.some(entry => entry.id === this.selected) && index === 0 ? 0 : -1;
-			item.textContent = `${entry.key} — ${entry.title || localize('references.untitled', 'Untitled reference')}`;
+			if (entry.title) item.textContent = `${entry.key} — ${entry.title}`;
+			else untitled.push([item, `${entry.key} — `]);
 			const select = () => { this.selected = entry.id; this.renderEntries(); this.updateButtons(); this.list?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(); };
 			this.interactions.add(addDisposableListener(item, 'click', select));
 			this.interactions.add(addDisposableListener(item, 'keydown', event => {
@@ -141,11 +168,22 @@ export class ReferenceLibraryEditor extends EditorPane {
 		}
 		const entry = this.entry();
 		if (entry) {
-			const heading = h(this.detail.ownerDocument, 'h2'); heading.textContent = entry.title || localize('references.untitled', 'Untitled reference');
+			const heading = h(this.detail.ownerDocument, 'h2'); if (entry.title) heading.textContent = entry.title;
+			else untitled.push([heading, '']);
 			const summary = h(this.detail.ownerDocument, 'p'); summary.textContent = formatReference(entry);
 			const abstract = h(this.detail.ownerDocument, 'p'); abstract.textContent = entry.abstract;
 			const attachments = h(this.detail.ownerDocument, 'p'); attachments.textContent = entry.attachments.join('\n'); this.detail.append(heading, summary, abstract, attachments);
-		} else this.detail.textContent = localize('references.empty', 'Import RIS or add a reference to begin.');
+		}
+		if (!entry || untitled.length) {
+			const detail = this.detail;
+			const refreshLabels = () => {
+				if (!entry) detail.textContent = localize('references.empty', 'Import RIS or add a reference to begin.');
+				const fallback = localize('references.untitled', 'Untitled reference');
+				for (const [element, prefix] of untitled) element.textContent = prefix + fallback;
+			};
+			refreshLabels();
+			this.interactions.add(onDidChangeLanguage(refreshLabels));
+		}
 		if (focused) this.list.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
 	}
 	private refreshTargets(): void {
@@ -190,7 +228,10 @@ export class ReferenceLibraryEditor extends EditorPane {
 		if (!source?.[0]) return; const signal = this.signal(); const copy = this.copy!;
 		const content = await this.files.readFile(source[0]); signal.throwIfAborted();
 		const imported = importRecords(copy.library, parseRis(content.content)); copy.replace(imported.library); await this.persist();
-		this.selected ??= imported.library.entries[0]?.id; this.render(); this.message(localize('references.imported', 'Imported {0} references; skipped {1} duplicates.', imported.added, imported.duplicates));
+		this.selected ??= imported.library.entries[0]?.id;
+		this.render();
+		const { added, duplicates } = imported;
+		this.message(() => localize('references.imported', 'Imported {0} references; skipped {1} duplicates.', added, duplicates));
 	}
 	private async edit(add: boolean): Promise<void> {
 		const copy = this.copy!; const signal = this.signal(); const current = add ? createLibraryEntry() : this.entry();
@@ -237,7 +278,8 @@ export class ReferenceLibraryEditor extends EditorPane {
 		const entries = operation === 'insert' ? [this.entry()!] : this.copy.library.entries;
 		const result = await api.invoke({ version: 1, operation, libraryId: this.copy.library.id, references: entries.map(entry => ({ id: entry.id, key: entry.key, text: formatReference(entry) })) }, this.signal());
 		if (typeof result !== 'object' || result === null || !('version' in result) || result.version !== 1 || !('changed' in result) || !Number.isSafeInteger(result.changed) || !('missing' in result) || !Array.isArray(result.missing) || result.missing.some(value => typeof value !== 'string')) throw new Error(localize('references.invalidResponse', 'Academy returned an incompatible citation response.'));
-		this.message(localize('references.citationsUpdated', 'Updated {0} bibliography entries. Missing library entries: {1}.', result.changed as number, result.missing.length));
+		const missing = result.missing.length;
+		this.message(() => localize('references.citationsUpdated', 'Updated {0} bibliography entries. Missing library entries: {1}.', result.changed as number, missing));
 	}
 }
 

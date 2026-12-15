@@ -95,7 +95,7 @@ export class SharedChatInputComposer extends Disposable {
 			create: options => {
 				const editor = instantiationService.createInstance(ChatInputEditor, {
 					...options,
-					placeholder: inputLabel ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'),
+					get placeholder() { return inputLabel ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'); },
 					tabFocusMode: true,
 					height: options.height ?? SESSIONS_CHAT_INPUT_HEIGHT,
 					expandedMinLines: hasFooter ? SESSIONS_CHAT_INPUT_EXPANDED_LINES : undefined,

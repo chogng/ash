@@ -70,6 +70,9 @@ class EditorPane extends DocumentEditorPane {
 	readonly models: DocumentEditorTextModelService;
 	readonly copies: BrowserWorkingCopyService;
 	constructor(document: Document, files: ITextFileService, options: Partial<EditorPaneOptions> & RichTextEditorOptions & { schema?: DocumentSchema; plugins?: readonly DocumentPlugin<unknown>[]; } = {}) {
+		// JSDOM has no layout. A collapsed selection has no rectangles to reveal.
+		const range = document.defaultView!.Range.prototype;
+		if (!('getClientRects' in range)) Object.defineProperty(range, 'getClientRects', { value: () => [] });
 		const copies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 		const models = new DocumentEditorTextModelService(files, copies);
 		const services = createTestComponentServices(undefined, undefined, document);
@@ -1296,7 +1299,6 @@ test('Stanza inserts a pasted image at a rich-text selection', async () => {
 
 test('empty rich paragraph input synchronizes selection, backup and saved content', async () => {
 	const environment = new JSDOM('<!doctype html><body></body>');
-	Object.defineProperty(environment.window.Range.prototype, 'getClientRects', { value: () => [] });
 	try {
 		const schema = createDefaultDocumentSchema();
 		const empty = serializeDocument(schema.createDocument([schema.createNode('paragraph')]), schema);
@@ -1360,7 +1362,6 @@ test('empty rich paragraph input synchronizes selection, backup and saved conten
 
 test('clearing a rich paragraph allows native input again with a valid caret', async () => {
 	const environment = new JSDOM('<!doctype html><body></body>');
-	Object.defineProperty(environment.window.Range.prototype, 'getClientRects', { value: () => [] });
 	try {
 		const parent = h(environment.window.document, 'main');
 		environment.window.document.body.append(parent);
@@ -1394,7 +1395,6 @@ test('clearing a rich paragraph allows native input again with a valid caret', a
 
 test('empty rich paragraph composition commits once and supports cancellation and undo', async () => {
 	const environment = new JSDOM('<!doctype html><body></body>');
-	Object.defineProperty(environment.window.Range.prototype, 'getClientRects', { value: () => [] });
 	try {
 		const schema = createDefaultDocumentSchema();
 		const empty = serializeDocument(schema.createDocument([schema.createNode('paragraph')]), schema);
@@ -2271,7 +2271,6 @@ suite('Document retained view resources', () => {
 
 	test('hiding during composition retains preedit until commit, then releases the view', async () => {
 		const environment = new JSDOM('<!doctype html><body></body>');
-		Object.defineProperty(environment.window.Range.prototype, 'getClientRects', { value: () => [] });
 		try {
 			const schema = createDefaultDocumentSchema();
 			const document = schema.createDocument([schema.createNode('paragraph')]);

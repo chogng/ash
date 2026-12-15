@@ -1,3 +1,9 @@
+import { Emitter } from './base/common/event.js';
+
+const languageChanged = new Emitter<string>();
+/** Fired after the complete catalog for this realm is available to all NLS callers. */
+export const onDidChangeLanguage = languageChanged.event;
+
 export type LocalizationParameters = Readonly<Record<string, string | number>>;
 
 /** Stable bundle/key metadata that can be consumed without Workbench services. */
@@ -38,9 +44,11 @@ export function getNLSLanguage(): string { return language; }
 
 /** Bootstrap must finish before importing modules that register translated metadata. */
 export function setNlsMessages(locale: string, bundles: Readonly<Record<string, Readonly<Record<string, string>>>>): void {
+	const changed = language !== locale || messages !== bundles;
 	language = locale;
 	messages = bundles;
 	resolver = (bundle, key, original, parameters) => formatNlsMessage(bundles[bundle]?.[key] ?? original, parameters);
+	if (changed) languageChanged.fire(locale);
 }
 
 export function localize(info: ILocalizeInfo, message: string, ...args: LocalizeArgument[]): string;
@@ -60,7 +68,8 @@ export function localize2(info: ILocalizeInfo | LocalizationKey | string, messag
 	const original = formatNlsMessage(message, Object.fromEntries(args.map((value, index) => [String(index), String(value)])));
 	return {
 		original,
-		value: localize(info as string, message, ...args),
+		// Command metadata outlives the language in which it was registered.
+		get value() { return localize(info as string, message, ...args); },
 	};
 }
 

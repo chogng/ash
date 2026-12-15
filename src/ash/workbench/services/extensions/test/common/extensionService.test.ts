@@ -1148,7 +1148,11 @@ test('extension configuration activates in the canonical owner and rolls back ot
 	await service.start();
 	assert.deepEqual({ value: configuration.getValue('extensionConfiguration.value'), count: configuration.getValue('extensionConfiguration.count') }, { value: 'user value', count: 1 });
 	using locale = toDisposable(resetNlsResolver);
+	const localized = deferred<WorkbenchExtensionCatalog>();
+	using listener = service.onDidChange(catalog => localized.resolve(catalog));
 	initializeTestLocalization('zh-CN');
+	assert.equal((await localized.promise).generation, 1, 'Switching languages refreshes declarations without a package change');
+	await service.start(); // Let the active refresh settle before testing the next, invalid generation.
 	invalid = true; generation++;
 	await assert.rejects(service.reload(), { message: '设置“extensionConfiguration.count”不符合其声明的架构。' });
 	assert.throws(() => registry.updateConfigurations({ add: [{ properties: { 'extensionConfiguration.count': { type: 'integer', default: 1 } } }], remove: [] }), { message: '扩展贡献的设置“extensionConfiguration.count”无效或重复。' });

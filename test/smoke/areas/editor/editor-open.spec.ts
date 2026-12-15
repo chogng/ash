@@ -5,7 +5,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import type { Workbench } from '../../../automation/workbench.js';
 
-test('Explorer title actions create files and folders, refresh and collapse from the keyboard', { tag: ['@browser-ui'] }, async ({ target, workbench, application, restartWorkbench, restartMessage }, testInfo) => {
+test('Explorer title actions create files and folders, refresh and collapse from the keyboard', { tag: ['@browser-ui'] }, async ({ target, workbench, application, restartWorkbench }, testInfo) => {
 	const page = workbench.page;
 	const folderName = await page.evaluate(async () => {
 		const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(`explorer-actions-${crypto.randomUUID()}`, { create: true });
@@ -65,7 +65,6 @@ test('Explorer title actions create files and folders, refresh and collapse from
 	const picker = page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
 	await picker.getByRole('combobox').press('Enter');
-	await expect.poll(restartMessage).toBe('Restart Ash to use 简体中文?');
 	const restarted = await restartWorkbench();
 	const localizedSidebar = restarted.workbench.page.locator('[data-part="sidebar"]');
 	for (const label of ['新建文件...', '新建文件夹...', '刷新资源管理器', '折叠资源管理器中的文件夹']) {

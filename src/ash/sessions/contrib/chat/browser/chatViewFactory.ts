@@ -154,8 +154,8 @@ class CompactChatWidgetFactory {
 					this.opener, this.editors, undefined,
 					(container: HTMLElement, delegate: ChatInputDelegate) => {
 						const input = inputFactory.create(container, delegate, model, {
-							inputLabel: options.inputLabel(),
-							placeholder: options.textOnly ? options.inputLabel() : undefined,
+							get inputLabel() { return options.inputLabel(); },
+							get placeholder() { return options.textOnly ? options.inputLabel() : undefined; },
 							explicitModelSelection: options.explicitModelSelection,
 							useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 							persistentDraftScope: options.persistentDraftScope,

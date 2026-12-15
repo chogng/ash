@@ -8,8 +8,12 @@ const dependenciesDescription = 'A map of property names to either an array of p
 const snapshot = (document: ash.TextDocument): JsonDocumentSnapshot => ({ uri: document.uri.toString(), languageId: document.languageId, version: document.version, text: document.getText() });
 const range = (value: { start: { line: number; character: number; }; end: { line: number; character: number; }; }): ash.Range => new ash.Range(value.start.line, value.start.character, value.end.line, value.end.character);
 
-export async function activate(context: ash.ExtensionContext): Promise<void> {
+function updateLocalization(): void {
 	configureLocalization({ contents: { ...ash.l10n.bundle, [dependenciesDescription]: ash.l10n.bundle?.['json.schema.dependenciesDescription'] ?? dependenciesDescription } });
+}
+
+export async function activate(context: ash.ExtensionContext): Promise<void> {
+	updateLocalization();
 	const features = new JsonLanguageFeatures(() => ash.languages.getJsonSchemaContributions());
 	const diagnostics = ash.languages.createDiagnosticCollection('json');
 	const pending = new Map<string, number>();
@@ -28,15 +32,22 @@ export async function activate(context: ash.ExtensionContext): Promise<void> {
 			return diagnostic;
 		}));
 	};
+	const validateOpenDocuments = async () => {
+		await Promise.all(ash.workspace.textDocuments.map(validate));
+	};
 	context.subscriptions.push(
 		new ash.Disposable(() => { disposed = true; pending.clear(); }),
 		diagnostics,
 		ash.workspace.onDidOpenTextDocument(validate),
 		ash.workspace.onDidChangeTextDocument(event => validate(event.document)),
 		ash.workspace.onDidCloseTextDocument(document => { pending.delete(document.uri.toString()); diagnostics.delete(document.uri); }),
-		ash.languages.onDidChangeJsonSchemas(async () => {
+		ash.env.onDidChangeLanguage(() => {
+			updateLocalization();
+			return validateOpenDocuments();
+		}),
+		ash.languages.onDidChangeJsonSchemas(() => {
 			features.invalidateSchemas();
-			await Promise.all(ash.workspace.textDocuments.map(validate));
+			return validateOpenDocuments();
 		}),
 		ash.languages.registerCompletionItemProvider(selector, {
 			async provideCompletionItems(document, position, token) {
@@ -68,5 +79,5 @@ export async function activate(context: ash.ExtensionContext): Promise<void> {
 			provideDocumentFormattingEdits: (document, options, token) => token.isCancellationRequested ? [] : features.format(snapshot(document), options).map(edit => new ash.TextEdit(range(edit.range), edit.newText)),
 		}),
 	);
-	await Promise.all(ash.workspace.textDocuments.map(validate));
+	await validateOpenDocuments();
 }

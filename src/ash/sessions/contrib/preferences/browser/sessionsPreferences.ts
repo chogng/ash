@@ -62,7 +62,7 @@ import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -229,15 +229,15 @@ class SessionsSettingsNavigationView extends ViewPane {
 }
 
 SessionsViewRegistry.registerViewContainer({
-	id: settingsNavigationContainer, title: settingsCategories(), location: ViewContainerLocation.Sidebar, order: 9, hideIfEmpty: true,
+	id: settingsNavigationContainer, get title() { return settingsCategories(); }, location: ViewContainerLocation.Sidebar, order: 9, hideIfEmpty: true,
 });
 SessionsViewRegistry.registerViews(settingsNavigationContainer, [{
-	id: settingsNavigationContainer + '.view', title: settingsCategories(),
+	id: settingsNavigationContainer + '.view', get title() { return settingsCategories(); },
 	ctorDescriptor: new SyncDescriptor(SessionsSettingsNavigationView), canToggleVisibility: false,
 	when: ContextKeyExpr.has(settingsVisibleContext),
 }]);
 registerEditorPane({
-	id: settingsEditorId, name: settingsTitle(),
+	id: settingsEditorId, get name() { return settingsTitle(); },
 	canOpen: input => input.resource.toString() === settingsResource.toString() ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(SessionsSettingsEditor),
 });
@@ -306,7 +306,7 @@ export class SessionsPreferences extends Disposable {
 		super();
 		this._register(this.customViews.registerCustomView({
 			id: settingsViewId,
-			editorInput: { resource: settingsResource, label: settingsTitle(), showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
+			editorInput: { resource: settingsResource, get label() { return settingsTitle(); }, showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose },
 			sidebarContainerId: settingsNavigationContainer,
 			hideWindowModeControl: true,
 			preserveCoveredWorkspace: true,
@@ -615,10 +615,11 @@ export class SessionsPreferences extends Disposable {
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
-		const sections = this.sections().map(section => ({
+		const readSections = () => this.sections().map(section => ({
 			...section,
 			categories: section.categories.filter(category => category.settings.length || category.settingGroups?.length || categoryContents(category).length),
 		})).filter(section => section.categories.length);
+		const sections = readSections();
 		const categories = sections.flatMap(section => section.categories);
 		resources.add(renderer.registerPages(categories.flatMap(categoryContents)));
 		const categoryIndex = (id: string | undefined): number => {
@@ -646,6 +647,7 @@ export class SessionsPreferences extends Disposable {
 			groupDescriptionClassName: 'ash-sessions-settings-group-description',
 			itemsClassName: 'ash-configuration-settings-list ash-sessions-settings-list',
 		}));
+		const groupTitles = new Map<string, HTMLElement>();
 		const buttons: Button[] = [];
 		for (const section of sections) {
 			const group = h(ownerDocument, 'div');
@@ -655,6 +657,7 @@ export class SessionsPreferences extends Disposable {
 				group.setAttribute('aria-label', section.title);
 				const title = h(ownerDocument, 'div', { className: 'ash-sessions-settings-navigation-group-title' }, section.title);
 				title.setAttribute('aria-hidden', 'true');
+				groupTitles.set(section.categories[0].id, title);
 				group.append(title);
 			}
 			navigationContent.append(group);
@@ -728,6 +731,30 @@ export class SessionsPreferences extends Disposable {
 				}));
 			}
 		}
+		resources.add(onDidChangeLanguage(() => {
+			content.setAttribute('aria-label', settingsTitle());
+			navigation.setAttribute('aria-label', settingsCategories());
+			back.label = localize('sessions.settings.returnToApp', 'Return to App');
+			searchInput.placeholder = localize('sessions.settings.searchPlaceholder', 'Search');
+			searchInput.inputElement.setAttribute('aria-label', localize('sessions.settings.search', 'Search settings'));
+			empty.textContent = localize('sessions.settings.noResults', 'No settings found.');
+			// Keep the mounted pages, draft bindings, navigation and focused control.
+			for (const section of readSections()) {
+				const heading = groupTitles.get(section.categories[0].id);
+				if (heading && section.title) {
+					heading.textContent = section.title;
+					heading.parentElement!.setAttribute('aria-label', section.title);
+				}
+				for (const category of section.categories) {
+					const index = categories.findIndex(current => current.id === category.id);
+					if (index < 0) continue;
+					categories[index] = category;
+					buttons[index].label = category.title;
+				}
+			}
+			render();
+			navigationScrollable.layout();
+		}));
 		resources.add(this.languagePackService.onDidChange(render));
 		resources.add(this.configurationService.onDidChangeConfiguration(() => {
 			if (new SettingsSearchQuery(searchInput.value).hasModifiedFilter) render();

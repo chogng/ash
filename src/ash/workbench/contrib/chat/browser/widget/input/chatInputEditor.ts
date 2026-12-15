@@ -1,3 +1,4 @@
+import { onDidChangeLanguage } from '../../../../../../nls.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
 import type { ChatInputEditorSelection } from './chatInputEditorRegistry.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -54,7 +55,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	private readonly maximumHeight: number;
 	private readonly expandedMinLines: number;
 	private compactLayout = true;
-	private readonly defaultPlaceholder: string;
+	private defaultPlaceholder: string;
 	private readonly tabFocusMode: boolean;
 	private readonly inlineAttachments: ChatInlineAttachments;
 
@@ -115,6 +116,12 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		this.inlineAttachments = this._register(instantiationService.createInstance(ChatInlineAttachments, this.editor, options.imageAnnotationTarget));
 		if (options.slashCommands) { this._register(new InputEditorCommandArgumentHint(this.editor, options.slashCommands)); }
 		const layout = this._register(new RunOnceScheduler(() => this.layout(), 0));
+		this._register(onDidChangeLanguage(() => {
+			// Re-read localized defaults without displacing a preview or a dictation prompt.
+			const usingDefault = this.editor.getOption(EditorOption.placeholder) === this.defaultPlaceholder;
+			this.defaultPlaceholder = options.placeholder;
+			this.editor.updateOptions({ ariaLabel: options.ariaLabel, ...(usingDefault ? { placeholder: this.defaultPlaceholder } : {}) });
+		}));
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
 			if (!Object.values(ChatInputConfiguration).some(key => event.affectsConfiguration(key))) return;
 			this.editor.updateOptions(this.getFontOptions());

@@ -81,7 +81,9 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		button.element.setAttribute('aria-haspopup', 'menu');
 		button.element.setAttribute('aria-expanded', 'false');
 		if (this.action.onDidChange) {
-			this._register(this.action.onDidChange(() => {
+			this._register(this.action.onDidChange(event => {
+				if (!event || 'label' in event) this.setLabel(this.action.label);
+				if (!event || 'tooltip' in event) button.setTitle(this.action.tooltip);
 				button.enabled = this.action.enabled;
 				button.checked = this.action.checked;
 				if (!button.enabled) this.hide();

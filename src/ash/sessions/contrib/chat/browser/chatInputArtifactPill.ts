@@ -5,7 +5,7 @@ import { chatPillButtonClassName } from '../../../../workbench/browser/chatPills
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
@@ -49,6 +49,7 @@ export class ChatInputArtifactPill extends Disposable {
 		else input.composerForm.after(this.element);
 		this._register(toDisposable(() => this.element.remove()));
 		this._register(model.onDidChange(() => this.render()));
+		this._register(onDidChangeLanguage(() => this.render(true)));
 		this.render();
 	}
 
@@ -59,9 +60,9 @@ export class ChatInputArtifactPill extends Disposable {
 		status(localize('sessions.artifacts.draftRemoved', 'Removed {0} from this draft.', chatCreationTitle(kind)));
 	}
 
-	private render(): void {
+	private render(languageChanged = false): void {
 		const kind = this.model.creationKind;
-		if (this.element.dataset.artifactKind === kind) return;
+		if (!languageChanged && this.element.dataset.artifactKind === kind) return;
 		this.element.hidden = kind === undefined;
 		this.kindIcon?.remove();
 		if (kind === undefined) {
@@ -80,7 +81,7 @@ export class ChatInputArtifactPill extends Disposable {
 		this.remove.element.setAttribute('aria-label', removeLabel);
 		this.remove.setTitle(removeLabel);
 		this.input.setDraftPlaceholder(getChatCreationPlaceholder(kind));
-		status(localize('sessions.artifacts.draftSelected', '{0} selected for this draft.', title));
+		if (!languageChanged) status(localize('sessions.artifacts.draftSelected', '{0} selected for this draft.', title));
 	}
 }
 

@@ -37,7 +37,7 @@ import type { IServerEventApi } from '../../../../platform/agentHost/common/appS
 import { parseJsonc } from '../common/jsonc.js';
 import { parseExtensionManifest, parseExtensionManifestValue, verifyExtensionManifestDigest } from '../common/extensionManifest.js';
 import type { BuiltinExtensionDeclaration } from './builtinExtensionDeclarations.js';
-import { getNLSLanguage } from '../../../../nls.js';
+import { getNLSLanguage, onDidChangeLanguage } from '../../../../nls.js';
 import { match } from '../../../../base/common/glob.js';
 import { basename } from '../../../../base/common/resources.js';
 import { EditorPanes, getBuiltinEditorPaneFactory, type IEditorPaneDescriptor } from '../../../browser/editor.js';
@@ -139,6 +139,11 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 		@IAdapterManager adapters: IAdapterManager,
 	) {
 		super();
+		this._register(onDidChangeLanguage(() => {
+			if (this.loading || this.activeCatalogSignature !== undefined) {
+				void this.requestReload('cached').catch(error => console.error('Extension translation refresh failed', error));
+			}
+		}));
 		if (options.api.onDidChange) {
 			this._register(options.api.onDidChange(() => { void this.requestReload('cached').catch(error => console.error('Extension enablement refresh failed', error)); }));
 		}
@@ -333,7 +338,8 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 			const snippetOwnerRevision = this.snippetOwnerRevision;
 			// Frozen package digests identify every resource in this snapshot. An
 			// unchanged scan must preserve factory identities and pending Debug launches.
-			const signature = getNLSLanguage() + '\0' + JSON.stringify(transportCatalog);
+			const language = getNLSLanguage();
+			const signature = language + '\0' + JSON.stringify(transportCatalog);
 			if (signature === this.activeCatalogSignature && snippetOwnerRevision === this.activeSnippetOwnerRevision) return;
 			const indexedDeclarations = await declarationIndex;
 			if (this.isDisposed) return;
@@ -355,7 +361,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 						if (this.isDisposed) return;
 						const declaration = extension.sourceKind === 'builtIn' ? indexedDeclarations?.[extension.id] : undefined;
 						const indexed = declaration?.packageSha256 === extension.packageSha256 && declaration.manifestSha256 === extension.manifestSha256 ? declaration : undefined;
-						const manifest = await this.loadManifest(extension, catalog.generation, resources, indexed);
+						const manifest = await this.loadManifest(extension, catalog.generation, resources, indexed, language);
 						if (this.isDisposed) return;
 						if (indexed) indexedManifests.set(extension.id, indexed);
 						preparedManifests.set(extension.id, manifest);
@@ -406,7 +412,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 						let name = editor.displayName;
 						const key = /^%(.+)%$/.exec(name)?.[1];
 						if (key) {
-							const locale = getNLSLanguage() === 'en' ? '' : '.' + getNLSLanguage();
+							const locale = language === 'en' ? '' : '.' + language;
 							const path = `package.nls${locale}.json`;
 							const indexed = indexedManifests.get(extension.id);
 							const source = indexed ? indexed.messages[path] : new TextDecoder().decode(await this.loadResource(resources, catalog.generation, extension.id, path));
@@ -580,7 +586,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 				problemPatterns.push(...manifest.contributes.problemPatterns);
 				for (const debuggerContribution of manifest.contributes.debuggers) debugAdapters.push(Object.freeze({ extensionId: extension.id, ...debuggerContribution }));
 			}
-			if (snippetOwnerRevision !== this.snippetOwnerRevision) {
+			if (language !== getNLSLanguage() || snippetOwnerRevision !== this.snippetOwnerRevision) {
 				this.reloadQueued ??= 'cached';
 				return;
 			}
@@ -605,7 +611,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 			});
 			// A synchronous contribution owner can replace itself or dispose this service.
 			if (this.isDisposed) return;
-			if (snippetOwnerRevision !== this.snippetOwnerRevision) {
+			if (language !== getNLSLanguage() || snippetOwnerRevision !== this.snippetOwnerRevision) {
 				this.reloadQueued ??= 'cached';
 				return;
 			}
@@ -675,12 +681,11 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 		this.activeConfigurationDefaults = defaults;
 	}
 
-	private async loadManifest(extension: TransportExtensionDescriptor, generation: number, resources: Map<string, Promise<Uint8Array>>, indexed: BuiltinExtensionDeclaration | undefined): Promise<ExtensionManifest> {
+	private async loadManifest(extension: TransportExtensionDescriptor, generation: number, resources: Map<string, Promise<Uint8Array>>, indexed: BuiltinExtensionDeclaration | undefined, language: string): Promise<ExtensionManifest> {
 		if (!extension.manifestJson.includes('%')) {
 			return indexed ? parseExtensionManifestValue(indexed.manifest, extension) : parseExtensionManifest(extension.manifestJson, extension);
 		}
 		const messages: Record<string, unknown> = {};
-		const language = getNLSLanguage();
 		for (const suffix of ['', ...(language !== 'en' ? ['.' + language.split('-')[0], '.' + language] : [])]) {
 			const path = `package.nls${suffix}.json`;
 			let source: string | undefined;

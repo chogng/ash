@@ -1,4 +1,4 @@
-import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
+import { setDisplayLanguage } from './editorDisplayLanguage.js';
 import { IExtensionService } from '../../../src/ash/workbench/services/extensions/common/extensionService.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { exportDocumentArtifact } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
@@ -64,7 +64,6 @@ import { IOpenerService } from '../../../src/ash/platform/opener/common/opener.j
 import { OpenerService } from '../../../src/ash/editor/browser/services/openerService.js';
 import { ICodeEditorService } from '../../../src/ash/editor/browser/services/codeEditorService.js';
 import { StandaloneCodeEditorService } from '../../../src/ash/editor/standalone/browser/standaloneCodeEditorService.js';
-import { setNlsMessages } from '../../../src/ash/nls.js';
 import { withEnabledBuiltInExtensions } from '../../../src/ash/platform/extensions/browser/extensionApi.js';
 import { GlobalExtensionEnablementService } from '../../../src/ash/platform/extensionManagement/common/extensionEnablementService.js';
 import { AppServerExtensionService } from '../../../src/ash/workbench/services/extensions/browser/appServerExtensionService.js';
@@ -85,6 +84,7 @@ import { InMemoryConfigurationService } from '../../../src/ash/platform/configur
 import { DOCUMENT_EDITOR_ID } from '../../../src/ash/workbench/contrib/documentEditor/browser/documentEditorInput.js';
 
 interface AcademyIntegrationHarness {
+	setDisplayLanguage: typeof setDisplayLanguage;
 	getCallDocumentState(): { documents: readonly CallDocument[]; originalDirty: boolean; joinedResource: string | undefined; joinedTexts: readonly string[]; };
 	readonly apiDocumentType: string;
 	getBundleIds(): readonly string[];
@@ -195,7 +195,7 @@ class BrowserCollabConnection extends Disposable implements Room {
 	}
 }
 
-if (new URLSearchParams(location.search).get('locale') === 'zh-CN') { setNlsMessages('zh-CN', chineseCatalog.bundles); }
+setDisplayLanguage(new URLSearchParams(location.search).get('locale') ?? 'en');
 const schema = createDefaultDocumentSchema();
 const generalDocument = new URLSearchParams(location.search).has('generalDocument');
 if (generalDocument) {
@@ -424,6 +424,7 @@ if (new URLSearchParams(location.search).has('callDocuments')) {
 }
 
 window.ashAcademyIntegration = {
+	setDisplayLanguage,
 	getCallDocumentState: () => ({ documents: callDocuments, originalDirty: structuredPane.isDirty, joinedResource: joinedDocumentPane?.workingCopy?.resource.scheme, joinedTexts: joinedDocumentPane?.getDocument().content.map(block => block.content.find(child => child.text !== undefined)?.text ?? '') ?? [] }),
 	apiDocumentType: apiModel.document.type,
 	getBundleIds: () => EditorExtensionsRegistry.getEditorContributions().map(contribution => contribution.id),

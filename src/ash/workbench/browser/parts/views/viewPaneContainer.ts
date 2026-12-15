@@ -6,6 +6,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
+import { onDidChangeLanguage } from '../../../../nls.js';
 import { localize, type ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import type { IViewContainerDescriptor, IViewContainerModel, IViewDescriptor } from '../../../common/views.js';
 import { WorkbenchConfiguration } from '../../../common/configuration.js';
@@ -133,6 +134,7 @@ export class ViewPaneContainer extends Composite {
 			this.mountedPanes.length = 0;
 		}));
 		this._register(Event.any(this.paneView.onDidSashChange, this.paneView.onDidSashReset)(() => this.saveState()));
+		this._register(onDidChangeLanguage(() => this.updateLocalizedTitles()));
 		this._register(this.model.onDidChangeAllViewDescriptors(() => this.syncPanes()));
 		this._register(this.model.onDidChangeVisibleViewDescriptors(() => {
 			this.syncPanes();

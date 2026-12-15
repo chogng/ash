@@ -1,4 +1,4 @@
-import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
+import { setDisplayLanguage } from './editorDisplayLanguage.js';
 import { IExtensionService } from '../../../src/ash/workbench/services/extensions/common/extensionService.js';
 import { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
 import { createTestEditorServices, createTestFileService, createTestTextFileService } from '../../../src/ash/workbench/test/common/testEditorServices.js';
@@ -31,7 +31,6 @@ import { IExtensionHostApi } from '../../../src/ash/platform/extensions/common/e
 import { EditorPanes } from '../../../src/ash/workbench/browser/editor.js';
 import type { EditorPane } from '../../../src/ash/workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput, IEditorExtensionApi } from '../../../src/ash/workbench/common/editor.js';
-import { setNlsMessages } from '../../../src/ash/nls.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
 import { AccessibleViewRegistry } from '../../../src/ash/platform/accessibility/browser/accessibleViewRegistry.js';
 import { bindTestColorTheme } from '../../fixtures/browser/themeFixture.js';
@@ -39,7 +38,7 @@ import '../../../src/ash/base/browser/ui/button/button.css';
 import '../../../src/ash/base/browser/ui/toolbar/toolbar.css';
 
 const locale = new URLSearchParams(location.search).get('locale') ?? 'en';
-setNlsMessages(locale, locale === 'zh-CN' ? chineseCatalog.bundles : {});
+setDisplayLanguage(locale);
 const parent = new InstantiationService();
 parent.registerSingleton(INotificationService, () => new TestNotificationService());
 const memory = new InMemoryFileSystemProvider(); const files = createTestFileService(memory); parent.registerInstance(IFileService, files);
@@ -78,6 +77,7 @@ const library = () => panes.get('library') as ReferenceLibraryEditor;
 const model = () => (panes.get('document')!.workingCopy as TextModelWorkingCopyReference).model as AcademyTextModel;
 let savedApi: IEditorExtensionApi | undefined;
 window.referenceManagerTest = {
+	setDisplayLanguage,
 	async enable(name: string, enabled: boolean) { await bridge.update(await (await fetch(`/__references_enable?locale=${locale}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, enabled }) })).json()); changed.fire(); },
 	async open(path = '/fixture/source.ris', readOnly = false) { await open({ resource: URI.file(path), readOnly }); },
 	dialogs(paths: string[], values?: string[]) { dialogPaths = paths; metadata = values; },
@@ -94,4 +94,4 @@ window.referenceManagerTest = {
 	accessible: () => AccessibleViewRegistry.getImplementations().filter(item => item.name.startsWith('resource-editor-')).map(item => item.getProvider(services)?.provideContent() ?? '').join('\n'),
 	dispose() { for (const pane of panes.values()) pane.dispose(); bridge.dispose(); fileEditors.dispose(); changed.dispose(); models.dispose(); textFiles.dispose(); opener.dispose(); codeEditors.dispose(); theme.dispose(); services.dispose(); parent.dispose(); files.dispose(); memory.dispose(); },
 };
-declare global { interface Window { referenceManagerTest: { enable(name: string, enabled: boolean): Promise<void>; open(path?: string, readOnly?: boolean): Promise<void>; dialogs(paths: string[], values?: string[]): void; library(): any; document(): any; persisted(path?: string): Promise<string>; write(path: string, content: string): Promise<void>; dirty(): boolean; undo(): boolean; redo(): boolean; captureApi(): void; invokeSaved(payload: unknown): Promise<string>; saveDocument(): Promise<void>; saveLibrary(): Promise<void>; accessible(): string; dispose(): void; }; } }
+declare global { interface Window { referenceManagerTest: { setDisplayLanguage: typeof setDisplayLanguage; enable(name: string, enabled: boolean): Promise<void>; open(path?: string, readOnly?: boolean): Promise<void>; dialogs(paths: string[], values?: string[]): void; library(): any; document(): any; persisted(path?: string): Promise<string>; write(path: string, content: string): Promise<void>; dirty(): boolean; undo(): boolean; redo(): boolean; captureApi(): void; invokeSaved(payload: unknown): Promise<string>; saveDocument(): Promise<void>; saveLibrary(): Promise<void>; accessible(): string; dispose(): void; }; } }

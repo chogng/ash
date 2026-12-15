@@ -89,6 +89,29 @@ for (const locale of ['en', 'zh-CN']) test(`Reference Manager imports, manages, 
 	expect(errors).toEqual([]);
 });
 
+test('Reference Manager display language changes preserve the search and selected record', async ({ page }) => {
+	await page.goto('/referenceManager.html');
+	await page.waitForFunction(() => !!window.referenceManagerTest);
+	await page.evaluate(async () => { await window.referenceManagerTest.enable('reference-manager', true); await window.referenceManagerTest.open(); });
+	const library = page.locator('.stanza-reference-library');
+	const search = library.getByRole('searchbox');
+	await search.fill('second book');
+	const selected = library.getByRole('option', { selected: true });
+	await expect(selected).toContainText('A second book');
+	const record = await selected.elementHandle();
+	await page.evaluate(() => window.referenceManagerTest.setDisplayLanguage('zh-CN'));
+	await expect(library).toHaveAccessibleName('文献库');
+	await expect(search).toHaveAccessibleName('搜索文献');
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue('second book');
+	await expect(library.locator('[data-action="add"]')).toHaveText('添加文献');
+	await expect(library.getByRole('status')).toContainText(/文献/);
+	await expect(selected).toContainText('A second book');
+	await page.evaluate(() => window.referenceManagerTest.setDisplayLanguage('en'));
+	await expect(search).toHaveAccessibleName('Search references');
+	expect(await record!.evaluate(element => element.isConnected)).toBe(true);
+});
+
 test('Reference Manager retains conflicted drafts across provider retirement and rejects read-only edits', async ({ page }) => {
 	await page.goto('/referenceManager.html'); await page.waitForFunction(() => !!window.referenceManagerTest);
 	await page.evaluate(async () => { await window.referenceManagerTest.enable('reference-manager', true); await window.referenceManagerTest.open(); window.referenceManagerTest.dialogs(['/fixture/library.ash-library']); });

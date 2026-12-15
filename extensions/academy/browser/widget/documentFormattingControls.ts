@@ -1,6 +1,7 @@
 import './documentFormattingControls.css';
 import 'ash:editor/base/browser/ui/selectbox/selectbox.css';
 import 'ash:editor/base/browser/ui/dropdown/dropdown.css';
+import { onDidChangeLanguage } from 'ash:editor/nls.js';
 import { addDisposableListener, h } from 'ash:editor/base/browser/dom.js';
 import { Disposable, toDisposable } from 'ash:editor/base/common/lifecycle.js';
 import { SelectBox, type SelectOption } from 'ash:editor/base/browser/ui/selectbox/selectbox.js';
@@ -11,29 +12,44 @@ import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } fr
 /** Shared control mechanics only; each contribution owns its choices, commands and derived state. */
 export class DocumentFormattingControls extends Disposable {
 	readonly element: HTMLDivElement;
+	private readonly labels: (() => void)[] = [];
 	private readonly displayedValues = new WeakMap<SelectBox, string>();
 
-	constructor(container: HTMLElement, label: string) {
+	constructor(container: HTMLElement, label: () => string) {
 		super();
 		this.element = h(container.ownerDocument, 'div');
 		this.element.className = 'stanza-document-format-controls';
 		this.element.hidden = true;
 		this.element.setAttribute('role', 'group');
-		this.element.setAttribute('aria-label', label);
+		this.bindLabels(() => this.element.setAttribute('aria-label', label()));
+		this._register(onDidChangeLanguage(() => {
+			for (const update of this.labels) update();
+		}));
 		container.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
 	}
 
-	addSelect(label: string, options: readonly SelectOption[], run: (value: string) => void): SelectBox {
+	protected bindLabels(update: () => void): void {
+		update();
+		this.labels.push(update);
+	}
+
+	addSelect(label: () => string, options: readonly SelectOption[], run: (value: string) => void): SelectBox {
 		const wrapper = h(this.element.ownerDocument, 'div');
 		wrapper.className = 'stanza-document-format-control';
 		const text = h(this.element.ownerDocument, 'span');
-		text.textContent = label;
 		wrapper.append(text);
 		this.element.append(wrapper);
 		// Use the shared SelectBox for keyboard navigation, Escape/focus restoration
 		// and theme/HC styling, rather than maintaining a second dropdown behavior.
-		const select = this._register(new SelectBox(wrapper, { options, ariaLabel: label }, defaultSelectBoxStyles));
+		text.textContent = label();
+		const select = this._register(new SelectBox(wrapper, { options, ariaLabel: text.textContent }, defaultSelectBoxStyles));
+		this.labels.push(() => {
+			text.textContent = label();
+			select.setAriaLabel(text.textContent);
+			// Keep custom styles and nonstandard values added after construction.
+			select.setOptions(select.options);
+		});
 		this._register(select.onDidSelect(({ value }) => {
 			if (!select.enabled) return;
 			if (value !== '') run(value);
@@ -43,20 +59,25 @@ export class DocumentFormattingControls extends Disposable {
 		return select;
 	}
 
-	protected addButton(label: string, run: () => void): Button {
-		const button = this._register(new Button(this.element, { ...defaultButtonStyles, label, size: 'small' }));
+	protected addButton(label: () => string, run: () => void): Button {
+		const button = this._register(new Button(this.element, { ...defaultButtonStyles, label: '', size: 'small' }));
+		this.bindLabels(() => { button.label = label(); });
 		this._register(button.onDidClick(() => { if (button.enabled) run(); }));
 		return button;
 	}
 
-	protected addInput(label: string, type: 'text' | 'number' | 'search' = 'text'): InputBox {
+	protected addInput(label: () => string, type: 'text' | 'number' | 'search' = 'text'): InputBox {
 		const wrapper = h(this.element.ownerDocument, 'label');
 		wrapper.className = 'stanza-document-format-control';
 		const text = h(this.element.ownerDocument, 'span');
-		text.textContent = label;
 		wrapper.append(text);
 		this.element.append(wrapper);
-		return this._register(new InputBox(wrapper, { ariaLabel: label, type, inputBoxStyles: defaultInputBoxStyles }));
+		const input = this._register(new InputBox(wrapper, { type, inputBoxStyles: defaultInputBoxStyles }));
+		this.bindLabels(() => {
+			text.textContent = label();
+			input.inputElement.setAttribute('aria-label', text.textContent);
+		});
+		return input;
 	}
 
 	protected onInputCommit(input: InputBox, run: (value: string) => void): void {

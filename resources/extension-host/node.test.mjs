@@ -315,6 +315,67 @@ exports.activate = context => context.subscriptions.push(v.commands.register('te
 	});
 });
 
+test('display language events refresh cached labels after the bundle changes without losing command state', { timeout: 10000 }, async t => {
+	const h = await host(t, `const v = require('@ash/sdk');
+let count = 0;
+const state = { label: v.l10n.t('Target'), changes: [] };
+exports.activate = context => {
+    const subscription = v.env.onDidChangeLanguage(function(language) {
+        this.label = v.l10n.t('Target');
+        this.changes.push([language, v.env.language, v.l10n.bundle?.Target ?? null, v.l10n.uri?.path ?? null]);
+    }, state, context.subscriptions);
+    if (!context.subscriptions.includes(subscription)) throw new Error('Missing subscription');
+    context.subscriptions.push(v.commands.register('test.node', dispose => {
+        if (dispose) subscription.dispose();
+        return [++count, v.env.language, v.l10n.t('Target'), state.label, state.changes.splice(0)];
+    }));
+};`);
+	const read = async (dispose = false) => (await h.invoke('test.node', [dispose]).result).body.body.payload;
+	const update = async (revision, language, bundle) => {
+		const payload = { type: 'localization', emit: true, revision, language, bundle, uri: bundle ? 'file:///translations.json' : null };
+		const response = await h.request('invoke', { extensionId: 'test.node', registrationId: 'ash.workspace.events', operation: 'workspaceEvent', payload, deadlineUnixMillis: Date.now() + 5000 }).result;
+		assert.equal(response.status, 'success');
+	};
+	await update(1, 'en', null);
+	assert.deepEqual(await read(), [1, 'en', 'Target', 'Target', []]);
+	await update(2, 'zh-CN', { Target: '目标' });
+	await update(1, 'en', null);
+	await update(3, 'zh-CN', { Target: '目标' });
+	assert.deepEqual(await read(), [2, 'zh-CN', '目标', '目标', [['zh-CN', 'zh-CN', '目标', '/translations.json']]]);
+	await update(4, 'en', null);
+	assert.deepEqual(await read(), [3, 'en', 'Target', 'Target', [['en', 'en', null, null]]]);
+	await update(5, 'fr', null);
+	assert.deepEqual(await read(true), [4, 'fr', 'Target', 'Target', [['fr', 'fr', null, null]]]);
+	await update(6, 'zh-CN', { Target: '目标' });
+	assert.deepEqual(await read(), [5, 'zh-CN', '目标', 'Target', []]);
+});
+
+test('a running Node extension uses its own bundle when the window has no translation', { timeout: 10000 }, async t => {
+	const h = await host(t, `const ash = require('@ash/sdk');
+exports.activate = context => {
+    let label = ash.l10n.t('Ready');
+    context.subscriptions.push(ash.env.onDidChangeLanguage(() => { label = ash.l10n.t('Ready'); }));
+    context.subscriptions.push(ash.commands.register('test.node', () => [label, ash.l10n.uri?.path.split('/').pop() ?? null]));
+};`, 'extension.cjs', ['command'], undefined, {
+		manifest: { l10n: './l10n' },
+		files: {
+			'l10n/bundle.l10n.zh-cn.json': JSON.stringify({ Ready: '已就绪' }),
+			'l10n/bundle.l10n.fr.json': JSON.stringify({ Ready: 'Prêt' }),
+		},
+	});
+	let revision = 0;
+	const switchTo = async (language, bundle = null) => {
+		const payload = { type: 'localization', emit: true, revision: ++revision, language, bundle, uri: bundle ? 'file:///pack.json' : null };
+		const response = await h.request('invoke', { extensionId: 'test.node', registrationId: 'ash.workspace.events', operation: 'workspaceEvent', payload, deadlineUnixMillis: Date.now() + 5000 }).result;
+		assert.equal(response.status, 'success');
+		return (await h.invoke('test.node', []).result).body.body.payload;
+	};
+	assert.deepEqual(await switchTo('zh-CN'), ['已就绪', 'bundle.l10n.zh-cn.json']);
+	assert.deepEqual(await switchTo('fr-CA'), ['Prêt', 'bundle.l10n.fr.json']);
+	assert.deepEqual(await switchTo('zh-CN', { Ready: '就绪' }), ['就绪', 'pack.json']);
+	assert.deepEqual(await switchTo('en'), ['Ready', null]);
+});
+
 test('window language selects the package translation bundle before CommonJS evaluation', { timeout: 10000 }, async t => {
 	const h = await host(t, `const v = require('@ash/sdk');
 const evaluation = v.l10n.t('Target {0}', 'worker');

@@ -14,7 +14,7 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { applyAgentHostCompletionAction } from '../agentHostCompletionAction.js';
 import { OPEN_SESSION_LINK_SCHEME } from '../../../../../platform/agentHost/common/openSessionLink.js';
 import { isArtifactLink } from '../../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { localize } from '../../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { getWindowId } from '../../../../../base/browser/window.js';
 import './media/chat.css';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
@@ -515,6 +515,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			if (this.model.inputState.aiDisabled && voiceClient?.hasRequest) void this.runVoice(() => voiceClient.disconnect());
 			if (!update || !this.listWidget.tryQueueStreamingResponse(update)) this.render();
 		}));
+		this._register(onDidChangeLanguage(() => this.render()));
 		if (voiceClient) this._register(voiceClient.onDidChange(() => { if (!this.isDisposed) this.render(); }));
 		this._register(toDisposable(() => this.element.remove()));
 		this.render();

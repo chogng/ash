@@ -19,8 +19,8 @@ export function createEditorProfileConfiguration(schema: DocumentSchema, options
 	return {
 		accessibilityHelp: () => getDocumentAccessibilityHelp(schema.documentType),
 		artifactFormats: [
-			{ id: 'docx', extension: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', canImport: true, label: localize('document.output.docx', 'Word document (DOCX)') },
-			{ id: 'pdf', extension: 'pdf', mimeType: 'application/pdf', canImport: false, label: localize('document.output.pdf', 'PDF (page images)') },
+			{ id: 'docx', extension: 'docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', canImport: true, get label() { return localize('document.output.docx', 'Word document (DOCX)'); } },
+			{ id: 'pdf', extension: 'pdf', mimeType: 'application/pdf', canImport: false, get label() { return localize('document.output.pdf', 'PDF (page images)'); } },
 		],
 		importBinary: async (bytes, format, ownerDocument, signal) => {
 			if (format !== 'docx') throw new TypeError('Unsupported document input');

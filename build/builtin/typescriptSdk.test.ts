@@ -42,6 +42,10 @@ test('a TypeScript author installs the packed Ash SDK and builds outside the che
 		assert(!packed[0].files.some(file => /(?:^|\/)(?:Cargo\.(?:toml|lock)|crates|resources\/extension-host)(?:\/|$)/u.test(file.path)), 'Rust and host implementations stay in the Ash product');
 		await writeFile(join(project, 'extension.ts'), `import * as ash from '@ash/sdk';
 export function activate(context: ash.ExtensionContext): void {
+  context.subscriptions.push(ash.env.onDidChangeLanguage(language => {
+    const current: string = language;
+    if (current !== ash.env.language) throw new Error('Unexpected display language');
+  }));
   context.subscriptions.push(ash.commands.register('example.state', async () => {
     await context.storage.update('count', 1);
     await context.storage.update('deleted', undefined);

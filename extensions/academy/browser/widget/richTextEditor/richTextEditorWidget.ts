@@ -32,7 +32,8 @@ import { IDialogService } from 'ash:editor/platform/dialogs/common/dialogs.js';
 import { IOpenerService } from 'ash:editor/platform/opener/common/opener.js';
 import { onUnexpectedError } from 'ash:editor/base/common/errors.js';
 import { isMacintosh } from 'ash:editor/base/common/platform.js';
-import { localize } from 'ash:editor/nls.js';
+import { localize, onDidChangeLanguage } from 'ash:editor/nls.js';
+import { bindDocumentLabel, refreshDocumentLabels } from '../documentLabels.js';
 import { getSelectedDocumentParagraphs } from '../../../common/commands/documentParagraphCommands.js';
 import type { DocumentEditorContributionContext } from '../../documentContributions.js';
 import { resolveDocumentParagraphAttributes } from '../../../common/model/documentParagraph.js';
@@ -99,19 +100,19 @@ export interface EditorToolbarAction {
 }
 
 const DEFAULT_DOCUMENT_ACTIONS: readonly { readonly id: string; readonly label: string; }[] = [
-	{ id: 'paragraph', label: 'Paragraph' },
-	{ id: 'heading', label: 'Heading' },
-	{ id: 'blockquote', label: 'Blockquote' },
-	{ id: 'bulletList', label: 'Bullet list' },
-	{ id: 'orderedList', label: 'Ordered list' },
-	{ id: 'horizontalRule', label: 'Rule' },
-	{ id: 'link', label: 'Link' },
-	{ id: 'unlink', label: 'Unlink' },
-	{ id: 'table', label: 'Table' },
-	{ id: 'insertTableRow', label: 'Add row' },
-	{ id: 'insertTableColumn', label: 'Add column' },
-	{ id: 'deleteTableRow', label: 'Delete row' },
-	{ id: 'deleteTableColumn', label: 'Delete column' },
+	{ id: 'paragraph', get label() { return localize('document.action.paragraph', 'Paragraph'); } },
+	{ id: 'heading', get label() { return localize('document.action.heading', 'Heading'); } },
+	{ id: 'blockquote', get label() { return localize('document.action.blockquote', 'Blockquote'); } },
+	{ id: 'bulletList', get label() { return localize('document.action.bulletList', 'Bullet list'); } },
+	{ id: 'orderedList', get label() { return localize('document.action.orderedList', 'Ordered list'); } },
+	{ id: 'horizontalRule', get label() { return localize('document.action.horizontalRule', 'Rule'); } },
+	{ id: 'link', get label() { return localize('document.action.link', 'Link'); } },
+	{ id: 'unlink', get label() { return localize('document.action.unlink', 'Unlink'); } },
+	{ id: 'table', get label() { return localize('document.action.table', 'Table'); } },
+	{ id: 'insertTableRow', get label() { return localize('document.action.insertTableRow', 'Add row'); } },
+	{ id: 'insertTableColumn', get label() { return localize('document.action.insertTableColumn', 'Add column'); } },
+	{ id: 'deleteTableRow', get label() { return localize('document.action.deleteTableRow', 'Delete row'); } },
+	{ id: 'deleteTableColumn', get label() { return localize('document.action.deleteTableColumn', 'Delete column'); } },
 ];
 
 type CommandFocusBehavior = 'focus-editor' | 'preserve-focus';
@@ -197,7 +198,7 @@ export class RichTextEditorWidget extends Disposable {
 				kind: 'document',
 				container: controlsParent,
 				revealControls: controls && (() => controls.reveal()),
-				documentActions: [...DEFAULT_DOCUMENT_ACTIONS, ...(this.options.toolbarActions?.map(action => ({ id: action.id, label: action.label })) ?? [])],
+				documentActions: [...DEFAULT_DOCUMENT_ACTIONS, ...(this.options.toolbarActions ?? [])],
 				onToggleMark: markType => this.handleTextMarkAction(markType),
 				onSetTextStyle: attrs => this.handleTextStyleAction(attrs),
 				onClearTextStyle: () => this.handleClearTextStyleAction(),
@@ -236,6 +237,7 @@ export class RichTextEditorWidget extends Disposable {
 		controlsParent.append(...this.formattingContributions.map(contribution => contribution.element));
 		editorDom.attach(parent);
 		const container = editorDom.contentDomNode;
+		lifetime.add(onDidChangeLanguage(() => refreshDocumentLabels(container)));
 		const layoutContainer = editorDom.domNode;
 		const outlineParent = controls?.container ?? layoutContainer;
 		const outlineNavigator = this.options.outlineNavigator ? new DocumentOutlineNavigator(outlineParent, { onSelect: nodeId => this.revealOutlineNode(nodeId) }) : undefined;
@@ -555,7 +557,7 @@ export class RichTextEditorWidget extends Disposable {
 				if (typeof node.attrs.checked === 'boolean') {
 					const checkbox = existing ?? h(document, 'input', { className: 'stanza-document-checklist-checkbox' });
 					checkbox.type = 'checkbox';
-					checkbox.setAttribute('aria-label', localize('document.checklist.item', 'Checklist item'));
+					bindDocumentLabel(checkbox, () => checkbox.setAttribute('aria-label', localize('document.checklist.item', 'Checklist item')));
 					checkbox.checked = node.attrs.checked;
 					checkbox.disabled = this.isReadOnly();
 					checkbox.onchange = () => {
@@ -630,7 +632,7 @@ export class RichTextEditorWidget extends Disposable {
 		textarea.className = 'stanza-document-text-input';
 		textarea.dataset.blockId = node.id;
 		textarea.readOnly = this.isReadOnly();
-		textarea.setAttribute('aria-label', editableBlockAriaLabel(node));
+		bindDocumentLabel(textarea, () => textarea.setAttribute('aria-label', editableBlockAriaLabel(node)));
 		textarea.setAttribute('aria-readonly', String(textarea.readOnly));
 		const nextValue = textNode?.text ?? '';
 		if (textarea.value !== nextValue) textarea.value = nextValue;
@@ -703,7 +705,6 @@ export class RichTextEditorWidget extends Disposable {
 			if (this.options.flowingText) createdEditor.tabIndex = 0;
 			createdEditor.dataset.blockId = node.id;
 			createdEditor.contentEditable = this.isReadOnly() ? 'false' : 'true';
-			createdEditor.setAttribute('aria-label', editableBlockAriaLabel(node));
 			createdEditor.setAttribute('aria-multiline', 'true');
 			createdEditor.setAttribute('aria-readonly', String(this.isReadOnly()));
 			createdEditor.setAttribute('role', 'textbox');
@@ -724,7 +725,7 @@ export class RichTextEditorWidget extends Disposable {
 		editor.dataset.blockId = node.id;
 		editor.contentEditable = this.isReadOnly() ? 'false' : 'true';
 		editor.setAttribute('aria-readonly', String(this.isReadOnly()));
-		editor.setAttribute('aria-label', editableBlockAriaLabel(node));
+		bindDocumentLabel(editor, () => editor.setAttribute('aria-label', editableBlockAriaLabel(node)));
 		this.renderInlineContent(editor, node, model, decorations);
 	}
 
@@ -757,7 +758,7 @@ export class RichTextEditorWidget extends Disposable {
 						const anchor = run as HTMLAnchorElement;
 						run.setAttribute('href', typeof linkMark.attrs.href === 'string' ? linkMark.attrs.href : '');
 						run.tabIndex = 0;
-						run.title = localize('document.link.openHint', '{0}+click or {0}+Enter opens this link. You can also focus the link and press Enter.', isMacintosh ? '⌘' : 'Ctrl');
+						bindDocumentLabel(run, () => { run.title = localize('document.link.openHint', '{0}+click or {0}+Enter opens this link. You can also focus the link and press Enter.', isMacintosh ? '⌘' : 'Ctrl'); });
 						anchor.addEventListener('click', event => {
 							event.preventDefault();
 							if (event.metaKey || event.ctrlKey) { this.openLink(run.getAttribute('href')!); }
@@ -1701,14 +1702,14 @@ function editableBlockAriaLabel(node: DocumentNode): string {
 	switch (node.type) {
 		case 'heading': {
 			const level = node.attrs.level;
-			return typeof level === 'number' && Number.isInteger(level) && level > 0 ? `Heading level ${level}` : 'Heading';
+			return typeof level === 'number' && Number.isInteger(level) && level > 0 ? localize('document.block.headingLevel', 'Heading level {0}', level) : localize('document.action.heading', 'Heading');
 		}
 		case 'codeBlock': {
 			const language = node.attrs.language;
-			return typeof language === 'string' && language.length > 0 ? `${language} code block` : 'Code block';
+			return typeof language === 'string' && language.length > 0 ? localize('document.block.languageCode', '{0} code block', language) : localize('document.block.code', 'Code block');
 		}
-		case 'paragraph': return 'Paragraph';
-		default: return `${node.type} text`;
+		case 'paragraph': return localize('document.action.paragraph', 'Paragraph');
+		default: return localize('document.block.text', '{0} text', node.type);
 	}
 }
 

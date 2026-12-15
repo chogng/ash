@@ -975,6 +975,30 @@ test('SCM snapshots preserve pending commands until their extension authority is
 	assert.equal(api.invocationSignals[0]!.aborted, true);
 });
 
+test('translated command labels do not cancel an invocation or replace its extension', async () => {
+	const api = new FakeExtensionHostApi(snapshot(1, 'acme.run'));
+	const commands = new CommandRegistry();
+	using languages = new LanguageFeaturesService();
+	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
+	using service = services.createInstance(AppServerExtensionHostService, commands, 1_000);
+	await service.start();
+	const result = deferred<JsonValue>();
+	api.invocationResult = result.promise;
+	const pending = Promise.resolve(commands.getCommand('acme.run')!({} as ServicesAccessor));
+	await waitFor(() => api.invocationSignals.length === 1);
+	services.get(IExtensionService).getExtensionPointContributions = <T>(name: string) => name === 'commands' ? [{
+		description: { id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'builtIn', manifestSha256: DIGEST, packageSha256: DIGEST },
+		value: [{ command: 'acme.run', title: '运行' }] as unknown as T,
+	}] : [];
+	api.current = { ...api.current, generation: 2 };
+	api.emitChanged(2);
+	await waitFor(() => service.currentSnapshot.fleetGeneration === 2);
+	assert.equal(commands.getCommands().get('acme.run')?.metadata?.description, '运行');
+	assert.equal(api.invocationSignals[0]!.aborted, false);
+	result.resolve({ completed: true });
+	assert.deepEqual(await pending, { completed: true });
+});
+
 test('registration replacement retires only that registration within a live extension', async () => {
 	const api = new FakeExtensionHostApi(snapshot(1, 'acme.run'));
 	const command = api.current.extensions[0]!.registrations.find(registration => registration.kind === 'command')!;
@@ -1716,6 +1740,56 @@ test('wildcard startup binds actual window facts before restoration', async () =
 	assert.deepEqual(api.activations[0]!.event, { type: 'startupFinished' });
 	assert.deepEqual(api.activations[0]!.initialization!.configurationValues, services.get(IConfigurationService).getValue());
 	assert.deepEqual(api.activations[0]!.initialization!.workspaceFolders, services.get(IWorkspaceContextService).getWorkspace().folders.map(folder => ({ uri: folder.uri.toString(), name: folder.name, index: folder.index })));
+});
+
+test('activation keeps its language paired with its bundle and catches a switch during loading', async () => {
+	using restoreLocale = toDisposable(resetNlsResolver);
+	setNlsMessages('zh-CN', {});
+	const api = new FakeExtensionHostApi(dormantSnapshot(['*']));
+	api.activationResult = Promise.resolve(snapshot(2, 'acme.lazy', [{ kind: 'workspaceEvents', registrationId: 'window' }], '', [], 11));
+	using languages = new LanguageFeaturesService();
+	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
+	const loading = deferred<void>();
+	const translation = deferred<URI>();
+	services.get(ILanguagePackService).getBuiltInExtensionTranslationsUri = async () => {
+		loading.resolve();
+		return translation.promise;
+	};
+	using host = services.createInstance(AppServerExtensionHostService, new CommandRegistry(), 1_000);
+	const starting = host.start();
+	await loading.promise;
+	setNlsMessages('en', {});
+	translation.resolve(URI.from({ scheme: 'data', path: 'application/json,' + JSON.stringify({ contents: { bundle: { Run: '运行' }, package: {} } }) }));
+	await starting;
+	const updates = () => api.invocations.filter(request => request.operation === 'workspaceEvent' && (request.payload as Record<string, JsonValue>).type === 'localization');
+	await waitFor(() => updates().length > 0);
+	const initial = api.activations[0]!.initialization!;
+	assert.equal(initial.language, 'zh-CN');
+	assert.equal(initial.localization?.bundle.Run, '运行');
+	assert.deepEqual(updates().map(request => request.payload), [normalizeExtensionHostPayload({
+		type: 'localization', revision: 1, emit: true, language: 'en', bundle: null, uri: null,
+	})]);
+});
+
+test('the running extension receives only its language bundle and clears it on reset', async () => {
+	using restoreLocale = toDisposable(resetNlsResolver);
+	const api = new FakeExtensionHostApi(snapshot(1, 'acme.run', [{ kind: 'workspaceEvents', registrationId: 'window' }]));
+	using languages = new LanguageFeaturesService();
+	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
+	const uri = URI.from({ scheme: 'data', path: 'application/json,' + JSON.stringify({ contents: { bundle: { Run: '运行' }, package: {} } }) });
+	services.get(ILanguagePackService).getBuiltInExtensionTranslationsUri = async id => id === 'acme.demo' ? uri : undefined;
+	using bridge = services.createInstance(MainThreadConfiguration, 1_000, assert.fail);
+	bridge.update(api.current);
+	setNlsMessages('zh-CN', {});
+	await waitFor(() => api.invocations.length === 2);
+	const payload = api.invocations[1]!.payload as Record<string, JsonValue>;
+	assert.equal(payload.type, 'localization');
+	assert.equal(payload.emit, true);
+	assert.equal(payload.language, 'zh-CN');
+	assert.deepEqual(payload.bundle, normalizeExtensionHostPayload({ Run: '运行' }));
+	setNlsMessages('en', {});
+	await waitFor(() => api.invocations.length === 3);
+	assert.equal((api.invocations[2]!.payload as Record<string, JsonValue>).bundle, null);
 });
 
 test('configuration bridge preserves owner commit order, falsy values, language changes and retirement', async () => {

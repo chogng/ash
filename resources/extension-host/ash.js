@@ -3,8 +3,8 @@ import { languages as ashLanguages, workspace as ashWorkspace, window as ashWind
 
 // This is the public editor contract inside the supervised process. Editor models and UI
 // remain with the initiating client; this module owns only extension callback lifetimes.
-export function createApi(configuration, initialization) {
-	const localization = initialization?.localization ?? configuration.localization;
+export function createApi(configuration, initialization, loadPackageLocalization) {
+	let localization = initialization?.localization ?? configuration.localization;
 	if (localization?.package) {
 		const visit = value => {
 			if (typeof value === 'string') return value.replace(/^%(.+)%$/, (text, key) => localization.package[key] ?? text);
@@ -1028,8 +1028,8 @@ export function createApi(configuration, initialization) {
 	function unsupported(name) { throw new Error(`Unsupported Ash API: ${name}`); }
 	let workspaceFolders;
 	const workspaceFolderStates = new WeakMap();
-	const workspaceListeners = { configuration: new Set(), workspace: new Set(), jsonSchemas: new Set() };
-	const workspaceRevisions = { configuration: 0, workspace: 0, jsonSchemas: 0 };
+	const workspaceListeners = { configuration: new Set(), workspace: new Set(), jsonSchemas: new Set(), localization: new Set() };
+	const workspaceRevisions = { configuration: 0, workspace: 0, jsonSchemas: 0, localization: 0 };
 	let workspaceRegistration;
 	function folderKey(uri) {
 		const path = uri.scheme === 'file' && configuration.pathSeparator === '\\' ? uri.path.toLowerCase() : uri.path;
@@ -1071,8 +1071,19 @@ export function createApi(configuration, initialization) {
 			if (!Object.hasOwn(workspaceRevisions, event.type) || !Number.isSafeInteger(event.revision) || event.revision < 1 || typeof event.emit !== 'boolean') throw new TypeError('Invalid workspace event');
 			if (event.revision <= workspaceRevisions[event.type]) return;
 			const before = windowFacts();
+			let emit = event.emit;
 			let content;
-			if (event.type === 'configuration') {
+			if (event.type === 'localization') {
+				const { language, bundle, uri } = event;
+				if (typeof language !== 'string' || !language || (bundle === null ? uri !== null : (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)
+					|| Object.values(bundle).some(value => typeof value !== 'string') || typeof uri !== 'string'))) throw new TypeError('Invalid localization snapshot');
+				// Local Node packages can supply translations outside the window's catalog.
+				localization = bundle === null ? loadPackageLocalization?.(language) : { bundle: Object.freeze(bundle), uri };
+				initialization = Object.freeze({ ...before, language, localization });
+				// An activation that already used this language can receive a catch-up snapshot.
+				emit &&= language !== (before.language ?? 'en');
+				content = language;
+			} else if (event.type === 'configuration') {
 				if (!event.configurationValues || typeof event.configurationValues !== 'object' || Array.isArray(event.configurationValues) || !event.configurationData || typeof event.configurationData !== 'object' || Array.isArray(event.configurationData)
 					|| !Array.isArray(event.change?.keys) || event.change.keys.some(key => typeof key !== 'string') || !Array.isArray(event.change.overrides)
 					|| event.change.overrides.some(entry => !Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || !Array.isArray(entry[1]) || entry[1].some(key => typeof key !== 'string'))) throw new TypeError('Invalid configuration snapshot');
@@ -1096,7 +1107,7 @@ export function createApi(configuration, initialization) {
 				content = Object.freeze({ added: Object.freeze(next.filter(folder => !previous.includes(folder))), removed: Object.freeze(previous.filter(folder => !next.includes(folder))) });
 			}
 			workspaceRevisions[event.type] = event.revision;
-			if (event.emit) await Promise.all([...workspaceListeners[event.type]].map(async entry => entry.listener.call(entry.thisArg, content)));
+			if (emit) await Promise.all([...workspaceListeners[event.type]].map(async entry => entry.listener.call(entry.thisArg, content)));
 		}));
 		return workspaceRegistration;
 	}
@@ -1990,11 +2001,14 @@ export function createApi(configuration, initialization) {
 				});
 			},
 		}),
-		env: contract('env', { get language() { return windowFacts().language ?? 'en'; } }),
+		env: contract('env', {
+			get language() { return windowFacts().language ?? 'en'; },
+			onDidChangeLanguage: (listener, thisArg, disposables) => listenWorkspace('localization', listener, thisArg, disposables),
+		}),
 		l10n: contract('l10n', {
 			t: localizeMessage,
-			bundle: localization?.bundle,
-			uri: localization?.uri ? Uri.parse(localization.uri) : undefined,
+			get bundle() { return localization?.bundle; },
+			get uri() { return localization?.uri ? Uri.parse(localization.uri) : undefined; },
 		}),
 		TreeItem, TreeItemCollapsibleState: Object.freeze({ None: 0, Collapsed: 1, Expanded: 2 }), TreeItemCheckboxState: Object.freeze({ Unchecked: 0, Checked: 1 }),
 		Task, TaskGroup, ProcessExecution, ShellExecution, CustomExecution, EventEmitter, CancellationTokenSource, DebugConsoleMode: Object.freeze({ Separate: 0, MergeWithParent: 1 }), DebugAdapterExecutable, DebugAdapterServer, DebugAdapterNamedPipeServer, DebugAdapterInlineImplementation,

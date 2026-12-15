@@ -3,7 +3,7 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import type { DisposableStore, IDisposable } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
@@ -63,14 +63,14 @@ export class ReplyChatInputFactory {
 			openChanges: undefined,
 			readWorkspaceChanges: undefined,
 			selectApprovalMode: undefined,
-		}, options.placeholder ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'), {
+		}, () => options.placeholder ?? localize('sessions.chat.inputPlaceholder', 'Describe a task or ask a question'), {
 			replyOnly: true,
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			chatModelSlider: true,
 			renderCompactControls: createDraftPicker && (hosts => draftPicker = createDraftPicker(hosts)),
 			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },
-			inputLabel: options.inputLabel,
+			get inputLabel() { return options.inputLabel; },
 			accessibilityHelp: options.accessibilityHelp,
 		});
 		const draftScope = options.persistentDraftScope;
@@ -97,7 +97,7 @@ export class ReplyChatInputFactory {
 					throw error;
 				}
 			},
-		}, '', {
+		}, () => '', {
 			replyOnly: true,
 			replySideChat: true,
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,
@@ -108,7 +108,9 @@ export class ReplyChatInputFactory {
 		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
 		owner.add(new ChatInputArtifactPill(input, model));
 		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-page-title ash-sessions-native-chat-welcome-heading' });
-		heading.textContent = localize('sessions.chat.welcome', 'What can we work on?');
+		const updateHeading = () => { heading.textContent = localize('sessions.chat.welcome', 'What can we work on?'); };
+		updateHeading();
+		owner.add(onDidChangeLanguage(updateHeading));
 		parent.prepend(heading);
 		const tipContainer = h(parent.ownerDocument, 'div', { className: 'ash-sessions-native-chat-tip-slot' });
 		parent.append(tipContainer);
@@ -143,12 +145,13 @@ export class ReplyChatInputFactory {
 		return input;
 	}
 
-	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: string,
+	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: () => string,
 		options: Omit<ChatInputPartOptions, 'layout' | 'alwaysExpanded' | 'agentPicker' | 'modelPickerPosition' | 'renderSecondaryToolbar' | 'draftStorage'>): ChatInputPart {
 		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
 			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, {
 				...editorOptions,
-				placeholder,
+				get placeholder() { return placeholder(); },
+				get ariaLabel() { return options.inputLabel ?? editorOptions.ariaLabel; },
 				height: SESSIONS_CHAT_INPUT_HEIGHT,
 				expandedMinLines: SESSIONS_CHAT_INPUT_EXPANDED_LINES,
 				tabFocusMode: true,

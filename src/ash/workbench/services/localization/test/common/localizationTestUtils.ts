@@ -5,7 +5,6 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ILanguagePackService } from '../../../../../platform/languagePacks/common/languagePacks.js';
 import { ILanguagePackStore } from '../../../../../platform/languagePacks/common/languagePackStore.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IHostService } from '../../../host/browser/host.js';
 import { WorkbenchLocaleService } from '../../browser/localeService.js';
 import type { LanguagePackCatalog } from '../../../../../platform/languagePacks/common/languagePackContract.js';
@@ -46,16 +45,15 @@ export function initializeTestLocalization(locale: string): void {
 	setNlsMessages(catalog.locale, catalog.bundles);
 }
 
-export function createTestLocaleService(configuration: IConfigurationService, languagePacks: ILanguagePackService, onRestart: () => Promise<void> = async () => { }, onConfirm: () => Promise<{ confirmed: boolean; }> = async () => ({ confirmed: false }), store?: Partial<ILanguagePackStore>): WorkbenchLocaleService {
+export function createTestLocaleService(configuration: IConfigurationService, languagePacks: ILanguagePackService, store?: Partial<ILanguagePackStore>, setDisplayLanguage?: IHostService['setDisplayLanguage']): WorkbenchLocaleService {
 	using services = new InstantiationService();
-	const catalogs = new Map<string, LanguagePackCatalog>();
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(ILanguagePackService, languagePacks);
-	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore(store ?? { read: async locale => catalogs.get(locale), write: async catalog => { catalogs.set(catalog.locale, catalog); } }));
-	services.registerInstance(IDialogService, { confirm: onConfirm } as unknown as IDialogService);
+	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore(store));
 	services.registerInstance(IHostService, {
-		focus: async () => { },
-		getWindows: async () => [], reload: async () => { throw new Error('Unexpected reload in this fixture'); }, hasFocus: true, onDidChangeFocus: Event.None, restart: onRestart, openWindow: async () => { }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined
+		focus: async () => { }, getWindows: async () => [], hasFocus: true, onDidChangeFocus: Event.None,
+		reload: async () => { throw new Error('Unexpected reload'); }, restart: async () => { throw new Error('Unexpected restart'); },
+		setDisplayLanguage, openWindow: async () => { }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined
 	});
 	return services.createInstance(WorkbenchLocaleService);
 }

@@ -73,18 +73,20 @@ if (development) {
 function loadLocalization(language) {
 	if (language === 'en' || typeof manifest.l10n !== 'string' || !manifest.l10n) return undefined;
 	if (typeof language !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(language)) throw new Error('Invalid window language');
-	try {
-		const path = realpathSync(resolve(root, manifest.l10n, `bundle.l10n.${language.toLowerCase()}.json`));
-		const packagePath = relative(root, path);
-		if (packagePath === '..' || packagePath.startsWith(`..${sep}`) || isAbsolute(packagePath)) throw new Error('Localization bundle escapes its admitted package');
-		if (!statSync(path).isFile() || statSync(path).size > maximumPayload) throw new Error('Localization bundle quota exceeded');
-		const bundle = JSON.parse(readFileSync(path, 'utf8'));
-		if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle) || Object.values(bundle).some(value => typeof value !== 'string')) throw new Error('Invalid localization bundle');
-		return { bundle: Object.freeze(bundle), uri: pathToFileURL(path).href };
-	} catch (error) {
-		if (error.code !== 'ENOENT') process.stderr.write(`Extension localization: ${error.message}\n`);
-		return undefined;
+	for (const locale of new Set([language.toLowerCase(), language, language.split('-')[0]])) {
+		try {
+			const path = realpathSync(resolve(root, manifest.l10n, `bundle.l10n.${locale}.json`));
+			const packagePath = relative(root, path);
+			if (packagePath === '..' || packagePath.startsWith(`..${sep}`) || isAbsolute(packagePath)) throw new Error('Localization bundle escapes its admitted package');
+			if (!statSync(path).isFile() || statSync(path).size > maximumPayload) throw new Error('Localization bundle quota exceeded');
+			const bundle = JSON.parse(readFileSync(path, 'utf8'));
+			if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle) || Object.values(bundle).some(value => typeof value !== 'string')) throw new Error('Invalid localization bundle');
+			return { bundle: Object.freeze(bundle), uri: pathToFileURL(path).href };
+		} catch (error) {
+			if (error.code !== 'ENOENT') process.stderr.write(`Extension localization: ${error.message}\n`);
+		}
 	}
+	return undefined;
 }
 
 function loadPackageMessages(language) {
@@ -265,7 +267,7 @@ async function dispatch(frame) {
 						...loadLocalization(frame.params.initialization.language ?? 'en'),
 						package: loadPackageMessages(frame.params.initialization.language ?? 'en'),
 					},
-				}, frame.params.initialization);
+				}, frame.params.initialization, loadLocalization);
 				Object.defineProperty(globalThis, '__ashExtensionApi', { value: bridge.api });
 				apiSource = `const api = globalThis.__ashExtensionApi; export default api; export {api as 'module.exports'};\n`
 					+ Object.keys(bridge.api).map(key => `export const ${key} = api[${JSON.stringify(key)}];`).join('\n');

@@ -1,3 +1,4 @@
+import type { LanguagePackCatalog } from '../../../../platform/languagePacks/common/languagePackContract.js';
 import type { IWorkbenchWindowInfo } from '../../../../platform/window/common/window.js';
 import type { Event } from '../../../../base/common/event.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -18,6 +19,8 @@ export interface IHostService {
 	focus(targetWindow: Window): Promise<void>;
 	openWindow(options?: IOpenEmptyWindowOptions): Promise<void>;
 	openWindow(toOpen: readonly IWindowOpenable[], options?: IOpenWindowOptions): Promise<void>;
+	/** Publish the active UI catalog to the host's native menus. */
+	setDisplayLanguage?(catalog: LanguagePackCatalog): Promise<void>;
 	restart(): Promise<void>;
 	reload(options?: { disableExtensions?: boolean; }): Promise<void>;
 	/** Raw PNG capture without workbench editing; browser hosts ask the user to choose a display surface. */

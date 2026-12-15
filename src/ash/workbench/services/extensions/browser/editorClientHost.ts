@@ -31,7 +31,7 @@ import { createUuid, generateUuid } from '../../../../base/common/uuid.js';
 import { EditorDom } from '../../../../editor/browser/editorDom.js';
 import { createLineDocumentSnapshot, linePoint } from '../../../../editor/common/model/lineDocument.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -76,7 +76,7 @@ export const editorClientHost = Object.freeze({
 	'editor/browser/editorDom.js': Object.freeze({ EditorDom }),
 	'editor/common/model/lineDocument.js': Object.freeze({ createLineDocumentSnapshot, linePoint }),
 	'editor/common/model/textModel.js': Object.freeze({ TextModel }),
-	'nls.js': Object.freeze({ localize }),
+	'nls.js': Object.freeze({ localize, onDidChangeLanguage }),
 	'platform/dialogs/common/dialogs.js': Object.freeze({ IDialogService, IFileDialogService }),
 	'platform/opener/common/opener.js': Object.freeze({ IOpenerService }),
 	'platform/theme/browser/defaultStyles.js': Object.freeze({ defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles }),

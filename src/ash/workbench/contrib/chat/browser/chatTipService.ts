@@ -1,3 +1,4 @@
+import { onDidChangeLanguage } from '../../../../nls.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { MarkdownString } from '../../../../base/common/htmlContent.js';
 import { Disposable, DisposableStore, type IDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -44,6 +45,7 @@ export class ChatTipService extends Disposable implements IChatTipService {
 			}
 			storage.remove(LegacyDismissedTipKey, StorageScope.PROFILE);
 		}
+		this._register(onDidChangeLanguage(() => this.changed.fire()));
 		this._register(storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.PROFILE && event.key.startsWith(DismissedTipStoragePrefix)) this.changed.fire();
 		}));

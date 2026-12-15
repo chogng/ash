@@ -99,6 +99,37 @@ for (const locale of ['en', 'zh-CN']) test(`optional PDF package opens, saves, r
 	expect(errors).toEqual([]);
 });
 
+test('PDF display language changes preserve the draft, search position and rendered pages', async ({ page }) => {
+	await page.route('**/__pdf_bytes', route => route.fulfill({ body: Buffer.from(readingPdf()), contentType: 'application/pdf' }));
+	await page.goto('/pdfExtension.html');
+	await page.waitForFunction(() => !!window.pdfExtensionTest);
+	await page.evaluate(async () => { await window.pdfExtensionTest.enable(true); await window.pdfExtensionTest.open(); });
+	const reader = page.locator('.ash-pdf-editor');
+	const draft = reader.locator('.ash-pdf-annotation-text');
+	await draft.fill('New note');
+	await reader.getByRole('button', { name: 'Find in PDF' }).click();
+	const search = reader.getByRole('searchbox');
+	await search.fill('Ash');
+	await search.press('Enter');
+	const status = reader.locator('.ash-pdf-find-status');
+	const position = await status.innerText();
+	const canvas = await reader.locator('canvas').first().elementHandle();
+	const scrollTop = await reader.locator('.ash-pdf-pages').evaluate(element => element.scrollTop);
+	await page.evaluate(() => window.pdfExtensionTest.setDisplayLanguage('zh-CN'));
+	await expect(reader).toHaveAccessibleName('PDF 阅读器');
+	await expect(reader).toHaveAttribute('aria-description', /打开无障碍帮助/);
+	await expect(search).toHaveAccessibleName('在 PDF 中查找');
+	await expect(search).toBeFocused();
+	await expect(search).toHaveValue('Ash');
+	await expect(status).toContainText('页');
+	await expect(draft).toHaveValue('New note');
+	await expect(reader.locator('.ash-pdf-annotation-heading')).toHaveText('批注');
+	await page.evaluate(() => window.pdfExtensionTest.setDisplayLanguage('en'));
+	await expect(status).toHaveText(position);
+	expect(await canvas!.evaluate(element => element.isConnected)).toBe(true);
+	expect(await reader.locator('.ash-pdf-pages').evaluate(element => element.scrollTop)).toBe(scrollTop);
+});
+
 test('optional PDF reports a sidecar conflict through the owning window', async ({ page }) => {
 	await page.goto('/pdfExtension.html?locale=zh-CN');
 	await page.waitForFunction(() => !!window.pdfExtensionTest);

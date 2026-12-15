@@ -88,16 +88,15 @@ Remote SSH, Media Preview and Markdown. Each extension target uses
 The generated Ash catalog embeds these targets in `extensionTranslations`; the distributable
 package also includes the declared JSON resources.
 
-Extension translation lookup waits only for the validated local startup index, not the installed-package
-synchronization. English needs neither. Installed synchronization still runs once at startup and on
-installation or connection-policy changes; it prepares future startup resources without blocking the
-current window's pinned translation snapshot.
+Extension translation lookup waits only for the validated local startup index. English can load
+immediately. Background synchronization runs at startup and after installation or connection-policy
+changes. It prepares future startup resources while the window continues to use the selected catalog.
 
-`MainThreadLocalization` resolves these resources from the pinned startup catalog. Manifest
+`MainThreadLocalization` resolves these resources from the active catalog. Manifest
 `%key%` labels use the pack's `package` dictionary after the extension's own English and locale
-resources. The public `vscode.l10n` API receives the `bundle` dictionary before module evaluation;
-missing messages retain their English source and formatting arguments. Absent or damaged pack
-resources fall back to the extension's own regional/base `l10n` bundles. The shared
+resources. The SDK receives its `ash.l10n` bundle before module evaluation. Missing messages retain
+their English source and formatting arguments. Absent or damaged pack resources fall back to the
+extension's own regional/base `l10n` bundles. The shared
 `extensionNls.localizeManifest` helper owns recursive manifest substitution.
 
 ## Catalog shape
@@ -142,19 +141,37 @@ management owns installed packages. Electron publishes the resolved catalog to M
 menus. Language-pack caching and loading add no Node service or Extension Host dependency. Resolution normalizes the requested locale, tries an exact
 match, then successively less specific locales, and finally built-in English. Missing, damaged or
 incompatible language resources do not block startup. The preference remains saved so reinstalling a
-valid pack can restore it on a later startup. `WorkbenchLocalizationService` uses the same startup NLS
-snapshot as direct `nls.ts` calls. Missing messages use the caller's English source message.
+valid pack can restore it on a later startup. `WorkbenchLocalizationService` and direct `nls.ts` calls
+share the active catalog. Missing messages use the caller's English source message.
 
 The Command Palette provides **Configure Display Language** and **Clear Display Language Preference**.
 The picker obtains installed locales through `ILanguagePackService.getInstalledLanguages()` and searches localization packages directly through `IExtensionManagementService` as the user types.
 Selecting a package installs it through Extension Management, refreshes the language catalogs, and selects its new locale; the Extensions entry opens the package
-browser when the user wants to browse. Clearing the preference removes `workbench.locale` from the
-local profile and selects English for the next startup. Changing the preference leaves the current
-interface unchanged and offers to restart now or later. After a successful installed-package refresh, the index is replaced atomically; uninstalled,
-conflicting or damaged providers are removed. Uninstalling an update restores the bundled version
-for a preinstalled locale, otherwise the next startup falls back to English. An unavailable backend
-preserves the last validated startup index. The running window keeps its original UI and extension
-translation snapshot until restart.
+browser when the user wants to browse.
+
+Settings and the Command Palette apply selections in order. All windows sharing a profile follow
+changes to `workbench.locale` through the existing user settings watcher. Each window resolves the
+latest saved catalog without rewriting the preference or reloading the window. Clearing the
+preference restores English. Electron also updates native menus.
+
+The extension service refreshes translated declarations using the cached package catalog. Changing a
+command's title or category preserves in-flight calls. Running SDK extensions receive a versioned
+language and bundle update over the existing workspace event channel. Subsequent reads of
+`ash.env.language`, `ash.l10n.bundle`, `ash.l10n.uri` and `ash.l10n.t()` use that update. Extensions
+can [subscribe to `ash.env.onDidChangeLanguage`](../sdk/typescript/README.md#display-language-changes)
+to rebuild cached strings and refresh their views once the new translations are available.
+When the window supplies no translation bundle, the Node host checks the extension’s own
+`l10n` directory at activation and on each language change. It tries the requested locale
+and its base language before falling back to the source message.
+
+Command titles registered with `localize2` resolve their value against the active catalog. Views that
+keep rendered strings subscribe to `onDidChangeLanguage` and refresh their labels in place so that
+focus, scroll position and unsent drafts survive the switch.
+
+A successful installed-package refresh replaces the startup index atomically and removes uninstalled,
+conflicting or damaged providers. Uninstalling an update restores the bundled version for a
+preinstalled locale. Otherwise the next startup falls back to English. An unavailable backend
+preserves the last validated startup index. Refreshing the index alone leaves the active catalog unchanged.
 
 The [French example package](../localization/examples/fr/manifest.json) uses the Ash `ash-1` catalog
 contract and translates a small part of the shell and display-language settings. Its static resource
@@ -181,14 +198,12 @@ profile names, diagnostics, and arbitrary server/user data remain English or sou
 their owners add stable bundle/key metadata. This is an explicit migration boundary, not a fallback
 from Extensions.
 
-The interaction follows the same product shape as VS Code: English is always available, additional
-display languages are installed as Extensions language packs, and the selected display language is
-persisted by the product. The App Server remains locale-neutral because it serves multiple clients;
-Desktop and browser profiles store their own display-language preference. Worker and Rust/V8 Extension Hosts receive language and translation bundles in the existing
-per-window initialization snapshot; no global App Server language is set. The POSIX `locale` environment variable mentioned in the
-App Server terminal boundary is process environment inheritance, not the UI `workbench.locale`
-selection. See [VS Code Display Language](https://code.visualstudio.com/docs/configure/locales) for
-the reference user experience.
+Ash follows the [VS Code language pack model](https://code.visualstudio.com/docs/configure/locales).
+English is always available and additional languages are installed as extensions. Desktop and
+browser profiles store their own display-language preference. The App Server remains locale-neutral
+because it serves multiple clients. Extension hosts receive the initial language in the per-window
+initialization snapshot. Terminal processes inherit the POSIX `locale` environment independently
+of `workbench.locale`.
 
 ## Chromium display-language resources
 

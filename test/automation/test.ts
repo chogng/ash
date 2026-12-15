@@ -10,15 +10,11 @@ import { playwrightTargetForProject, supportsTestTarget, type PlaywrightTarget }
 import { createTestWorkspace, disposeTestWorkspace, type TestWorkspace } from './testWorkspace.js';
 import type { Workbench } from './workbench.js';
 import type { ElectronWindowMode } from './electron.js';
-import { isProcessRunning } from '../../build/processes.ts';
 
 interface RunningApplication {
 	driver: PlaywrightDriver;
 	diagnostics: Pick<WorkbenchDiagnostics, 'pageErrors' | 'consoleErrors' | 'resourceErrors' | 'errors'>;
-	deferRestart(): Promise<void>;
-	restartMessage(): Promise<string>;
 	reload(reason?: 'windowClose' | 'quit'): Promise<{ application: PlaywrightApplication; workbench: Workbench; }>;
-	restart(): Promise<{ application: PlaywrightApplication; workbench: Workbench; }>;
 	/** Ends clients before a scenario tears down additional test-owned backends. */
 	close(): Promise<void>;
 }
@@ -35,10 +31,8 @@ interface PlaywrightFixtures {
 	readonly useDefaultLanguageServer: boolean;
 	readonly webAppServer: WebLaunchResult | undefined;
 	readonly runningApplication: RunningApplication;
-	readonly restartWorkbench: RunningApplication['restart'];
+	readonly restartWorkbench: () => ReturnType<RunningApplication['reload']>;
 	readonly reloadWorkbench: RunningApplication['reload'];
-	readonly deferRestart: () => Promise<void>;
-	readonly restartMessage: () => Promise<string>;
 	readonly includeLargeTestFile: boolean;
 	readonly gitRepository: boolean;
 	readonly gitMergeConflict: boolean;
@@ -157,17 +151,6 @@ export const test = base.extend<PlaywrightFixtures>({
 					await driver.workbench.page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
 					return { application, workbench: driver.workbench };
 				},
-				deferRestart: async () => { await driver.workbench.page.getByRole('button', { name: /^(Later|稍后)$/u }).click(); },
-				restartMessage: async () => driver.workbench.page.locator('.ash-dialog-message').textContent().then(text => text ?? ''),
-				restart: async () => {
-					await driver.workbench.page.context().tracing.stop();
-					const loaded = driver.workbench.page.waitForEvent('domcontentloaded');
-					await driver.workbench.page.getByRole('button', { name: /^(Restart now|立即重启)$/u }).click();
-					await loaded;
-					await driver.workbench.waitForReady();
-					await driver.workbench.page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
-					return { application, workbench: driver.workbench };
-				}
 			};
 			try { await useApplication(running); } finally { await application.close(); }
 			return;
@@ -207,8 +190,6 @@ export const test = base.extend<PlaywrightFixtures>({
 			let current = await launchElectron(options);
 			try {
 				generations.push(current.driver.diagnostics);
-				await captureRestartDialogs(current.application);
-				let generation = 0;
 				const running: RunningApplication = {
 					driver: current.driver, diagnostics,
 					close: () => current.close(),
@@ -225,45 +206,10 @@ export const test = base.extend<PlaywrightFixtures>({
 						}
 						current = await launchElectron(options);
 						generations.push(current.driver.diagnostics);
-						await captureRestartDialogs(current.application);
 						running.driver = current.driver;
 						await current.driver.workbench.page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
 						return { application: current.application, workbench: current.driver.workbench };
 					},
-					deferRestart: async () => {
-						await expect.poll(async () => current.application.evaluate(() => Boolean((globalThis as RestartDialogGlobal).ashTestRestartDialog))).toBe(true);
-						await current.application.evaluate(() => (globalThis as RestartDialogGlobal).ashTestRestartDialog!.respond('later'));
-					},
-					restartMessage: async () => current.application.evaluate(() => (globalThis as RestartDialogGlobal).ashTestRestartDialog?.message ?? ''),
-					restart: async () => {
-						const marker = join(userDataDirectory, `restart-${++generation}`);
-						// Playwright owns process launch so it can attach to the replacement. Verify the
-						// production shutdown reaches app.relaunch, then launch with the same profile.
-						await current.application.evaluate(({ app }, marker) => {
-							const fs = process.getBuiltinModule('fs');
-							app.relaunch = () => { fs.writeFileSync(marker, 'relaunch'); };
-						}, marker);
-						await current.driver.workbench.page.context().tracing.stop();
-						const childProcess = current.application.process();
-						const mainPid = await current.application.evaluate(() => process.pid);
-						let processOutput = '';
-						childProcess.stderr?.on('data', data => { processOutput += data.toString(); });
-						await expect.poll(async () => current.application.evaluate(() => Boolean((globalThis as RestartDialogGlobal).ashTestRestartDialog))).toBe(true);
-						await current.application.evaluate(() => (globalThis as RestartDialogGlobal).ashTestRestartDialog!.respond('restart'));
-						// A Windows launcher can retain inherited pipes after Main exits.
-						// Observe the real process before releasing the old fixture; waiting
-						// for its wrapper or Playwright channel first can deadlock cleanup.
-						await expect.poll(() => isProcessRunning(mainPid), { timeout: 10_000, message: 'Electron Main completes restart shutdown' }).toBe(false);
-						await current.close();
-						const relaunched = await readFile(marker, 'utf8').catch(() => 'missing');
-						if (relaunched !== 'relaunch') throw new Error(`Desktop shutdown did not request relaunch. Exit ${childProcess.exitCode}; ${processOutput}`);
-						current = await launchElectron(options);
-						generations.push(current.driver.diagnostics);
-						await captureRestartDialogs(current.application);
-						running.driver = current.driver;
-						await current.driver.workbench.page.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
-						return { application: current.application, workbench: current.driver.workbench };
-					}
 				};
 				await useApplication(running);
 			} finally {
@@ -285,39 +231,23 @@ export const test = base.extend<PlaywrightFixtures>({
 	}, { timeout: 75_000 }],
 	driver: async ({ runningApplication }, use) => { await use(runningApplication.driver); },
 	reloadWorkbench: async ({ runningApplication }, use) => { await use(reason => runningApplication.reload(reason)); },
-	restartWorkbench: async ({ runningApplication }, use) => { await use(() => runningApplication.restart()); },
-	deferRestart: async ({ runningApplication }, use) => { await use(() => runningApplication.deferRestart()); },
-	restartMessage: async ({ runningApplication }, use) => { await use(() => runningApplication.restartMessage()); },
+	// Startup localization scenarios explicitly reopen the profile after the live
+	// selection has committed. A language change no longer creates a restart dialog.
+	restartWorkbench: async ({ runningApplication }, use) => {
+		const language = () => runningApplication.driver.workbench.page.locator('html').getAttribute('lang');
+		let previous = await language();
+		await use(async () => {
+			await expect.poll(language).not.toBe(previous);
+			const result = await runningApplication.reload('quit');
+			previous = await language();
+			return result;
+		});
+	},
 	application: async ({ driver }, use) => {
 		await use(driver.application);
 	},
 	workbench: async ({ driver }, use) => { await use(driver.workbench); },
 });
-
-interface RestartDialogGlobal {
-	ashTestRestartDialog?: { message: string; respond(action: 'restart' | 'later'): void; };
-}
-
-async function captureRestartDialogs(application: import('@playwright/test').ElectronApplication): Promise<void> {
-	await application.evaluate(({ dialog }) => {
-		const original = dialog.showMessageBox.bind(dialog);
-		dialog.showMessageBox = ((windowOrOptions: Electron.BrowserWindow | Electron.MessageBoxOptions, suppliedOptions?: Electron.MessageBoxOptions) => {
-			const options = suppliedOptions ?? windowOrOptions as Electron.MessageBoxOptions;
-			if (!/^(Restart Ash|重启 Ash)/u.test(options.message)) return suppliedOptions
-				? original(windowOrOptions as Electron.BrowserWindow, suppliedOptions) : original(options);
-			return new Promise<Electron.MessageBoxReturnValue>(resolve => {
-				(globalThis as RestartDialogGlobal).ashTestRestartDialog = {
-					message: options.message, respond(action) {
-						delete (globalThis as RestartDialogGlobal).ashTestRestartDialog;
-						// Main has already reordered native buttons for the host platform.
-						const response = action === 'restart' ? options.defaultId ?? 0 : options.cancelId ?? 1;
-						resolve({ response, checkboxChecked: false });
-					}
-				};
-			});
-		}) as typeof dialog.showMessageBox;
-	});
-}
 
 export { expect } from '@playwright/test';
 

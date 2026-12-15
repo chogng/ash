@@ -1,5 +1,5 @@
 import { defaultButtonStyles } from 'ash:editor/platform/theme/browser/defaultStyles.js';
-import { localize } from 'ash:editor/nls.js';
+import { localize, onDidChangeLanguage } from 'ash:editor/nls.js';
 import type { IContextMenuProvider } from 'ash:editor/base/browser/contextmenu.js';
 import { ToolBar } from 'ash:editor/base/browser/ui/toolbar/toolbar.js';
 import type { IAction } from 'ash:editor/base/common/actions.js';
@@ -20,6 +20,7 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 	private readonly codeContext: HTMLDivElement;
 	private readonly fontFamily: HTMLSelectElement;
 	private readonly fontSize: HTMLSelectElement;
+	private state: DocumentFormattingState;
 
 	constructor(container: HTMLElement, private readonly options: FormattingContributionOptions) {
 		super();
@@ -28,7 +29,6 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 		element.className = 'stanza-structured-format-toolbar';
 		element.hidden = true;
 		element.setAttribute('role', 'group');
-		element.setAttribute('aria-label', 'Document formatting');
 		this.element = element;
 		container.append(element);
 		this._register(toDisposable(() => element.remove()));
@@ -36,7 +36,6 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 		const inlineActions = this._register(new ToolBar(element, {
 			buttonStyles: defaultButtonStyles,
 			contextMenuProvider: emptyFormattingContextMenuProvider,
-			ariaLabel: 'Text formatting',
 			highlightToggledItems: true,
 		}));
 		inlineActions.element.classList.add('stanza-structured-format-inline-actions');
@@ -46,13 +45,12 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 		const typographyControls = h(ownerDocument, 'div');
 		typographyControls.className = 'stanza-structured-format-typography-controls';
 		typographyControls.setAttribute('role', 'group');
-		typographyControls.setAttribute('aria-label', 'Font and size');
 		this.typographyControls = typographyControls;
-		const fontFamily = createSelectControl(ownerDocument, 'Font', 'Font family', [
-			{ value: '', label: 'Default' },
-			{ value: 'sans', label: 'Sans serif' },
-			{ value: 'serif', label: 'Serif' },
-			{ value: 'monospace', label: 'Monospace' },
+		const fontFamily = createSelectControl(ownerDocument, () => localize('document.format.font', 'Font'), () => localize('document.format.family', 'Font family'), [
+			{ value: '', get label() { return localize('document.format.default', 'Default'); } },
+			{ value: 'sans', get label() { return localize('document.style.fontSans', 'Sans serif'); } },
+			{ value: 'serif', get label() { return localize('document.style.fontSerif', 'Serif'); } },
+			{ value: 'monospace', get label() { return localize('document.style.fontMono', 'Monospace'); } },
 		]);
 		fontFamily.element.classList.add('stanza-structured-format-font-family');
 		this._register(addDisposableListener(fontFamily.select, 'change', () => {
@@ -64,8 +62,8 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 			options.onSetTextStyle({ fontFamily: value as DocumentTextStyleFontFamily });
 		}));
 		this.fontFamily = fontFamily.select;
-		const fontSize = createSelectControl(ownerDocument, 'Size', 'Font size', [
-			{ value: '', label: 'Default' },
+		const fontSize = createSelectControl(ownerDocument, () => localize('document.format.size', 'Size'), () => localize('document.format.fontSize', 'Font size'), [
+			{ value: '', get label() { return localize('document.format.default', 'Default'); } },
 			...[10, 11, 12, 14, 16, 18, 20, 24, 28, 32].map(value => ({ value: String(value), label: `${value}` })),
 		]);
 		fontSize.element.classList.add('stanza-structured-format-font-size');
@@ -83,7 +81,6 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 		const documentActions = this._register(new ToolBar(element, {
 			buttonStyles: defaultButtonStyles,
 			contextMenuProvider: emptyFormattingContextMenuProvider,
-			ariaLabel: 'Document structure',
 			highlightToggledItems: true,
 		}));
 		documentActions.element.classList.add('stanza-structured-format-document-actions');
@@ -92,12 +89,11 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 
 		const codeContext = h(ownerDocument, 'div');
 		codeContext.className = 'stanza-structured-format-code-context';
-		codeContext.textContent = localize('academy.formatting.codeContext', 'Code block · Academy');
 		codeContext.setAttribute('role', 'status');
 		this.codeContext = codeContext;
 
 		element.append(inlineActions.element, typographyControls, documentActions.element, codeContext);
-		this.setState({
+		this.state = {
 			context: 'none',
 			readOnly: false,
 			bold: false,
@@ -105,10 +101,23 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 			fontFamily: undefined,
 			fontSize: undefined,
 			checkedDocumentActionIds: new Set(),
-		});
+		};
+		const refreshLabels = () => {
+			element.setAttribute('aria-label', localize('document.format.group', 'Document formatting'));
+			inlineActions.setAriaLabel(localize('document.format.text', 'Text formatting'));
+			typographyControls.setAttribute('aria-label', localize('document.format.typography', 'Font and size'));
+			documentActions.setAriaLabel(localize('document.format.structure', 'Document structure'));
+			codeContext.textContent = localize('academy.formatting.codeContext', 'Code block · Academy');
+			fontFamily.refreshLabels();
+			fontSize.refreshLabels();
+			this.setState(this.state);
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 	}
 
 	setState(state: DocumentFormattingState): void {
+		this.state = state;
 		const hasTextContext = state.context === 'text';
 		this.element.dataset.context = state.context;
 		this.inlineActions.element.hidden = !hasTextContext;
@@ -120,8 +129,8 @@ export class FormattingContribution extends Disposable implements DocumentFormat
 		setSelectValue(this.fontFamily, state.fontFamily ?? '');
 		setSelectValue(this.fontSize, state.fontSize === undefined ? '' : String(state.fontSize));
 		this.inlineActions.setActions([
-			createAction('bold', 'Bold', 'Toggle bold', Lxicon.bold, hasTextContext && !state.readOnly, state.bold, () => this.options.onToggleMark('strong')),
-			createAction('italic', 'Italic', 'Toggle italic', Lxicon.italics, hasTextContext && !state.readOnly, state.italic, () => this.options.onToggleMark('em')),
+			createAction('bold', localize('document.format.bold', 'Bold'), localize('document.format.toggleBold', 'Toggle bold'), Lxicon.bold, hasTextContext && !state.readOnly, state.bold, () => this.options.onToggleMark('strong')),
+			createAction('italic', localize('document.format.italic', 'Italic'), localize('document.format.toggleItalic', 'Toggle italic'), Lxicon.italics, hasTextContext && !state.readOnly, state.italic, () => this.options.onToggleMark('em')),
 		]);
 		this.documentActions.setActions(this.options.documentActions.map(action => createAction(
 			action.id,
@@ -139,23 +148,25 @@ function createAction(id: string, label: string, tooltip: string, icon: IAction[
 	return { id, label, tooltip, icon, enabled, checked, run };
 }
 
-function createSelectControl(ownerDocument: Document, label: string, ariaLabel: string, options: readonly { readonly value: string; readonly label: string; }[]): { readonly element: HTMLLabelElement; readonly select: HTMLSelectElement; } {
+function createSelectControl(ownerDocument: Document, label: () => string, ariaLabel: () => string, options: readonly { readonly value: string; readonly label: string; }[]) {
 	const element = h(ownerDocument, 'label');
 	element.className = 'stanza-structured-format-select-control';
 	const text = h(ownerDocument, 'span');
 	text.className = 'stanza-structured-format-select-label';
-	text.textContent = label;
 	const select = h(ownerDocument, 'select');
 	select.className = 'stanza-structured-format-select';
-	select.setAttribute('aria-label', ariaLabel);
 	for (const option of options) {
 		const optionElement = h(ownerDocument, 'option');
 		optionElement.value = option.value;
-		optionElement.textContent = option.label;
 		select.append(optionElement);
 	}
 	element.append(text, select);
-	return { element, select };
+	const refreshLabels = () => {
+		text.textContent = label();
+		select.setAttribute('aria-label', ariaLabel());
+		options.forEach((option, index) => { select.options[index]!.textContent = option.label; });
+	};
+	return { element, select, refreshLabels };
 }
 
 function setSelectValue(select: HTMLSelectElement, value: string): void {

@@ -26,7 +26,7 @@ import type { IRegisteredConfiguration } from '../../../../platform/configuratio
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { DESKTOP_UPDATE_POLICY_SETTING, type DesktopUpdatePolicy } from '../../../../platform/update/common/updateService.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import { CLOSE_EDITOR_COMMAND_ID } from '../../../browser/parts/editor/editorCommands.js';
 import { createContributedSettingsSections, SettingsRenderer, type SettingsPageRenderer, type SettingsTree } from './settingsTree.js';
@@ -293,6 +293,13 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 			this.rebuildContent();
 		};
 		this._register(this.languagePackService.onDidChange(updateLanguageSetting));
+		this._register(onDidChangeLanguage(() => {
+			this.settingsModel.setSettings(this.registeredSettings());
+			this.rebuildContent();
+			navigation.setAttribute('aria-label', this.localized('chrome.categories', 'Settings categories'));
+			this.createTargetSegments();
+			this.updateLocalizedChrome();
+		}));
 		this._register(this.settingsModel.onDidChangeStatus(status => {
 			this.contentStatus.textContent = status.message;
 			this.contentStatus.classList.toggle('is-error', status.isError);

@@ -13,6 +13,7 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly builtinLocales: ReadonlySet<string>;
 	private readonly startupCatalogs = new Map<string, LanguagePackCatalog | LanguagePackCatalogSource>();
+	private activeCatalog: LanguagePackCatalog | undefined;
 	private cacheInitialization: Promise<void> | undefined;
 	private automaticRefreshNeeded = true;
 	private refreshQueued = false;
@@ -73,14 +74,17 @@ export class WebLanguagePacksService extends Disposable implements ILanguagePack
 		}).sort((left, right) => left.id.localeCompare(right.id));
 	}
 
+	public activateCatalog(catalog: LanguagePackCatalog): void {
+		this.activeCatalog = catalog;
+	}
+
 	public async getBuiltInExtensionTranslationsUri(id: string, language: string): Promise<URI | undefined> {
 		let locale = normalizeLocale(language);
 		if (!locale || locale === 'en') return undefined;
-		// Extension labels use the pinned startup snapshot. Synchronizing installed
-		// packs updates the next startup, so it must not block these local lookups.
+		// Automatic package updates leave the selected snapshot intact until the next explicit switch.
 		await this.initializeCache();
 		while (locale && locale !== 'en') {
-			const catalog = await readCatalog(this.startupCatalogs.get(locale));
+			const catalog = this.activeCatalog?.locale === locale ? this.activeCatalog : await readCatalog(this.startupCatalogs.get(locale));
 			const translations = catalog?.extensionTranslations?.[id.toLowerCase()];
 			if (translations) {
 				return URI.from({ scheme: 'data', path: 'application/json,' + JSON.stringify({ contents: translations }) });

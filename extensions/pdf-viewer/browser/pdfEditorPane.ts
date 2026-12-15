@@ -1,4 +1,4 @@
-import { localize } from '../../../src/ash/nls.js';
+import { localize, onDidChangeLanguage } from '../../../src/ash/nls.js';
 import { defaultButtonStyles } from '../../../src/ash/platform/theme/browser/defaultStyles.js';
 import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
 import { IThemeService } from '../../../src/ash/platform/theme/common/themeService.js';
@@ -81,13 +81,13 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 	private input: IResourceEditorInput | undefined;
 	private mode: PdfAnnotationMode = 'select';
 	private color = defaultAnnotationColor;
-	private noteDraft = defaultNoteText();
+	private noteDraft: string | undefined;
 	private selectedAnnotationId: string | undefined;
 	private activeAnnotation: ActiveAnnotation | undefined;
 	private inputController: AbortController | undefined;
 	private providerSignal: AbortSignal | undefined;
 	private saveOperation: Promise<void> | undefined;
-	private statusMessage: string | undefined;
+	private statusMessage: (() => string) | undefined;
 
 	constructor(
 		private readonly documentLoader: IPdfDocumentLoader,
@@ -123,30 +123,27 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 		const container = h(ownerDocument, 'div');
 		container.className = 'ash-pdf-editor';
 		container.setAttribute('role', 'region');
-		container.setAttribute('aria-label', localize('pdf.viewer.reader', 'PDF reader'));
 
 		const readingTools = h(ownerDocument, 'div');
 		readingTools.className = 'ash-pdf-reading-tools';
 		readingTools.setAttribute('role', 'group');
-		readingTools.setAttribute('aria-label', localize('pdf.viewer.readingTools', 'PDF reading tools'));
-		this.zoomOut = this._register(new Button(readingTools, {
-			...defaultButtonStyles, label: localize('pdf.viewer.zoomOut', 'Zoom out'), icon: Lxicon.remove,
+		const zoomOut = this.zoomOut = this._register(new Button(readingTools, {
+			...defaultButtonStyles, label: '', icon: Lxicon.remove,
 			iconOnly: true, size: 'small', onClick: () => this.changeZoom(-0.25),
 		}));
 		const zoomSelect = this.zoomSelect = h(ownerDocument, 'select');
 		zoomSelect.className = 'ash-pdf-zoom';
-		zoomSelect.setAttribute('aria-label', localize('pdf.viewer.zoom', 'PDF zoom'));
 		readingTools.append(zoomSelect);
-		this.zoomIn = this._register(new Button(readingTools, {
-			...defaultButtonStyles, label: localize('pdf.viewer.zoomIn', 'Zoom in'), icon: Lxicon.add,
+		const zoomIn = this.zoomIn = this._register(new Button(readingTools, {
+			...defaultButtonStyles, label: '', icon: Lxicon.add,
 			iconOnly: true, size: 'small', onClick: () => this.changeZoom(0.25),
 		}));
-		this.fitWidthButton = this._register(new Button(readingTools, {
-			...defaultButtonStyles, label: localize('pdf.viewer.fitWidth', 'Fit width'), size: 'small',
+		const fitWidthButton = this.fitWidthButton = this._register(new Button(readingTools, {
+			...defaultButtonStyles, label: '', size: 'small',
 			onClick: () => this.fitWidth(),
 		}));
-		this.findButton = this._register(new Button(readingTools, {
-			...defaultButtonStyles, label: localize('pdf.viewer.find', 'Find in PDF'), icon: Lxicon.search,
+		const findButton = this.findButton = this._register(new Button(readingTools, {
+			...defaultButtonStyles, label: '', icon: Lxicon.search,
 			size: 'small', onClick: () => this.findWidget?.open(),
 		}));
 		container.append(readingTools);
@@ -160,7 +157,6 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 
 		const toolbar = this._register(new ToolBar(container, {
 			buttonStyles: defaultButtonStyles,
-			ariaLabel: localize('pdf.viewer.actions', 'PDF annotation actions'),
 			contextMenuProvider: noSecondaryContextMenuProvider,
 			highlightToggledItems: true,
 		}));
@@ -171,39 +167,33 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 		const pages = h(ownerDocument, 'div');
 		pages.className = 'ash-pdf-pages';
 		pages.tabIndex = 0;
-		pages.setAttribute('aria-label', localize('pdf.viewer.pages', 'PDF pages'));
 		const sidebar = h(ownerDocument, 'aside');
 		sidebar.className = 'ash-pdf-annotation-sidebar';
-		sidebar.setAttribute('aria-label', localize('pdf.viewer.annotationsAria', 'PDF annotations'));
 
 		const heading = h(ownerDocument, 'h2');
 		heading.className = 'ash-pdf-annotation-heading';
-		heading.textContent = localize('pdf.viewer.annotations', 'Annotations');
 		const colorLabel = h(ownerDocument, 'label');
 		colorLabel.className = 'ash-pdf-annotation-field';
-		colorLabel.textContent = localize('pdf.viewer.color', 'Color');
+		const colorText = ownerDocument.createTextNode('');
 		const colorInput = h(ownerDocument, 'input');
 		colorInput.className = 'ash-pdf-annotation-color';
 		colorInput.type = 'color';
 		colorInput.value = this.color;
-		colorInput.setAttribute('aria-label', localize('pdf.viewer.annotationColor', 'Annotation color'));
-		colorLabel.append(colorInput);
+		colorLabel.append(colorText, colorInput);
 
 		const annotationTextLabel = h(ownerDocument, 'label');
 		annotationTextLabel.className = 'ash-pdf-annotation-field';
-		annotationTextLabel.textContent = localize('pdf.viewer.newNote', 'New note');
+		annotationTextLabel.append(ownerDocument.createTextNode(''));
 		const annotationText = h(ownerDocument, 'textarea');
 		annotationText.className = 'ash-pdf-annotation-text';
 		annotationText.rows = 4;
 		annotationText.maxLength = 10_000;
-		annotationText.value = this.noteDraft;
-		annotationText.setAttribute('aria-label', localize('pdf.viewer.annotationNote', 'Annotation note'));
+		annotationText.value = this.noteDraft ?? defaultNoteText();
 		annotationTextLabel.append(annotationText);
 
 		const annotationList = h(ownerDocument, 'div');
 		annotationList.className = 'ash-pdf-annotation-list';
 		annotationList.setAttribute('role', 'listbox');
-		annotationList.setAttribute('aria-label', localize('pdf.viewer.savedList', 'Saved annotations'));
 		const status = h(ownerDocument, 'div');
 		status.className = 'ash-pdf-annotation-status';
 		status.setAttribute('role', 'status');
@@ -229,7 +219,26 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			this.noteDraft = annotationText.value;
 		}));
 		this._register(addDisposableListener(annotationText, 'change', () => this.commitSelectedNote()));
-		this.renderToolbar();
+		const refreshLabels = () => {
+			container.setAttribute('aria-label', localize('pdf.viewer.reader', 'PDF reader'));
+			readingTools.setAttribute('aria-label', localize('pdf.viewer.readingTools', 'PDF reading tools'));
+			zoomSelect.setAttribute('aria-label', localize('pdf.viewer.zoom', 'PDF zoom'));
+			pages.setAttribute('aria-label', localize('pdf.viewer.pages', 'PDF pages'));
+			sidebar.setAttribute('aria-label', localize('pdf.viewer.annotationsAria', 'PDF annotations'));
+			colorInput.setAttribute('aria-label', localize('pdf.viewer.annotationColor', 'Annotation color'));
+			annotationText.setAttribute('aria-label', localize('pdf.viewer.annotationNote', 'Annotation note'));
+			annotationList.setAttribute('aria-label', localize('pdf.viewer.savedList', 'Saved annotations'));
+			zoomOut.label = localize('pdf.viewer.zoomOut', 'Zoom out');
+			zoomIn.label = localize('pdf.viewer.zoomIn', 'Zoom in');
+			fitWidthButton.label = localize('pdf.viewer.fitWidth', 'Fit width');
+			findButton.label = localize('pdf.viewer.find', 'Find in PDF');
+			toolbar.setAriaLabel(localize('pdf.viewer.actions', 'PDF annotation actions'));
+			heading.textContent = localize('pdf.viewer.annotations', 'Annotations');
+			colorText.data = localize('pdf.viewer.color', 'Color');
+			this.renderToolbar();
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 		this.renderSidebar();
 		this.updateStyles();
 	}
@@ -270,7 +279,7 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 		signal = AbortSignal.any([signal, controller.signal, ...(this.providerSignal ? [this.providerSignal] : [])]);
 		throwIfCancelled(signal, 'PDF document loading was cancelled');
 		this.input = input;
-		this.statusMessage = localize('pdf.viewer.loading', 'Loading PDF and annotations…');
+		this.statusMessage = () => localize('pdf.viewer.loading', 'Loading PDF and annotations…');
 		this.renderToolbar();
 		this.renderSidebar();
 		try {
@@ -333,7 +342,7 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 		if (this.saveOperation) return this.saveOperation;
 		const input = this.input;
 		const signal = AbortSignal.any([this.inputController!.signal, ...(this.providerSignal ? [this.providerSignal] : [])]);
-		this.statusMessage = localize('pdf.viewer.saving', 'Saving annotations…');
+		this.statusMessage = () => localize('pdf.viewer.saving', 'Saving annotations…');
 		const operation = this.persistAnnotations(input, signal).finally(() => {
 			// A cancelled input's completion must not clear a newer input's save.
 			if (this.saveOperation !== operation) return;
@@ -354,7 +363,7 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			throwIfCancelled(signal, 'PDF document loading was cancelled');
 			if (this.input !== input) return;
 			this.annotationModel.markSaved(snapshot);
-			this.statusMessage = this.annotationModel.isDirty ? undefined : localize('pdf.viewer.saved', 'Annotations saved');
+			this.statusMessage = this.annotationModel.isDirty ? undefined : () => localize('pdf.viewer.saved', 'Annotations saved');
 		} catch (error) {
 			if (this.input === input && !signal.aborted) this.statusMessage = undefined;
 			throw error;
@@ -400,11 +409,10 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 		const status = this.statusElement;
 		if (!annotationList || !annotationText || !annotationTextLabel || !status) return;
 		const selectedNote = this.selectedAnnotation();
-		annotationTextLabel.firstChild!.textContent = selectedNote ? localize('pdf.viewer.selectedNote', 'Selected note') : localize('pdf.viewer.newNote', 'New note');
 		annotationText.disabled = !this.canAnnotate();
 		if (this.colorInput) this.colorInput.disabled = !this.canAnnotate();
 		if (annotationText.ownerDocument.activeElement !== annotationText) {
-			annotationText.value = selectedNote?.text ?? this.noteDraft;
+			annotationText.value = selectedNote?.text ?? this.noteDraft ?? defaultNoteText();
 		}
 		this.sidebarInteractions.clear();
 		annotationList.replaceChildren(...this.annotationModel.annotations.map((annotation, index) => {
@@ -414,7 +422,7 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			item.setAttribute('role', 'option');
 			item.classList.toggle('selected', annotation.id === this.selectedAnnotationId);
 			item.setAttribute('aria-selected', String(annotation.id === this.selectedAnnotationId));
-			item.textContent = annotation.kind === 'note' ? localize('pdf.viewer.noteItem', 'Note {0}: {1}', index + 1, annotation.text || localize('pdf.viewer.empty', '(empty)')) : localize('pdf.viewer.markItem', '{0} {1} · page {2}', annotation.kind === 'highlight' ? localize('pdf.viewer.highlight', 'Highlight') : localize('pdf.viewer.ink', 'Ink'), index + 1, annotation.page);
+
 			this.sidebarInteractions.add(addDisposableListener(item, 'click', () => this.selectAnnotation(annotation.id)));
 			this.sidebarInteractions.add(addDisposableListener(item, 'keydown', event => {
 				const target = event.key === 'ArrowDown' ? index + 1 : event.key === 'ArrowUp' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? this.annotationModel.annotations.length - 1 : -1;
@@ -425,13 +433,24 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			}));
 			return item;
 		}));
-		status.textContent = this.statusMessage ?? this.annotationStatus();
+		const refreshLabels = () => {
+			annotationTextLabel.firstChild!.textContent = selectedNote ? localize('pdf.viewer.selectedNote', 'Selected note') : defaultNoteText();
+			if (!selectedNote && this.noteDraft === undefined) annotationText.value = defaultNoteText();
+			this.annotationModel.annotations.forEach((annotation, index) => {
+				const item = annotationList.children[index]!;
+				item.textContent = annotation.kind === 'note' ? localize('pdf.viewer.noteItem', 'Note {0}: {1}', index + 1, annotation.text || localize('pdf.viewer.empty', '(empty)')) : localize('pdf.viewer.markItem', '{0} {1} · page {2}', annotation.kind === 'highlight' ? localize('pdf.viewer.highlight', 'Highlight') : localize('pdf.viewer.ink', 'Ink'), index + 1, annotation.page);
+			});
+			status.textContent = this.statusMessage?.() ?? this.annotationStatus();
+		};
+		refreshLabels();
+		this.sidebarInteractions.add(onDidChangeLanguage(refreshLabels));
 	}
 
 	private renderAnnotations(): void {
 		this.annotationInteractions.clear();
 		const renderResult = this.renderResult;
 		if (!renderResult) return;
+		const labels: (() => void)[] = [];
 		for (const page of renderResult.pages) {
 			page.element.querySelector('.ash-pdf-annotation-layer')?.remove();
 			const layer = h(page.element.ownerDocument, 'div');
@@ -439,7 +458,7 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			layer.dataset.annotationMode = this.canAnnotate() ? this.mode : 'select';
 			layer.tabIndex = 0;
 			layer.setAttribute('role', 'group');
-			layer.setAttribute('aria-label', localize('pdf.viewer.page', 'Page {0} annotations', page.pageNumber));
+			labels.push(() => layer.setAttribute('aria-label', localize('pdf.viewer.page', 'Page {0} annotations', page.pageNumber)));
 			const cursorElement = h(layer.ownerDocument, 'span');
 			cursorElement.className = 'ash-pdf-annotation-cursor';
 			cursorElement.setAttribute('aria-hidden', 'true');
@@ -479,8 +498,10 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 					const marker = h(page.element.ownerDocument, 'button');
 					marker.className = 'ash-pdf-annotation-note';
 					marker.type = 'button';
-					marker.title = annotation.text || localize('pdf.viewer.note', 'Note');
-					marker.setAttribute('aria-label', localize('pdf.viewer.noteAccessible', 'Note: {0}', annotation.text || localize('pdf.viewer.empty', '(empty)')));
+					labels.push(() => {
+						marker.title = annotation.text || localize('pdf.viewer.note', 'Note');
+						marker.setAttribute('aria-label', localize('pdf.viewer.noteAccessible', 'Note: {0}', annotation.text || localize('pdf.viewer.empty', '(empty)')));
+					});
 					marker.classList.toggle('selected', annotation.id === this.selectedAnnotationId);
 					marker.style.left = `${annotation.point.x * 100}%`;
 					marker.style.top = `${annotation.point.y * 100}%`;
@@ -498,6 +519,9 @@ export class PdfEditorPane extends EditorPane implements IEditorPane {
 			this.annotationInteractions.add(addDisposableListener(layer, 'pointercancel', (event: PointerEvent) => this.finishAnnotation(event, false)));
 			page.element.append(layer);
 		}
+		const refreshLabels = () => { for (const update of labels) update(); };
+		refreshLabels();
+		this.annotationInteractions.add(onDidChangeLanguage(refreshLabels));
 	}
 
 	private beginAnnotation(page: PdfRenderedPage, layer: HTMLDivElement, event: PointerEvent): void {

@@ -5,7 +5,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -57,7 +57,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 		@IProjectService private readonly localProjects: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
-		const label = source.folderActions
+		const label = () => source.folderActions
 			? localize('sessions.chat.projectPicker.projectOrFolder', 'Project or folder')
 			: localize('sessions.chat.projectPicker.project', 'Project');
 		const selectedLabel = (name: string) => source.folderActions
@@ -83,9 +83,9 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 				const name = folder && (basename(folder) || folder.fsPath);
 				return project && name
 					? localize('sessions.chat.projectPicker.projectAndFolder', '{0} · {1}', project, name)
-					: project ?? name ?? label;
+					: project ?? name ?? label();
 			},
-			get tooltip() { return this.label === label ? label : selectedLabel(this.label); },
+			get tooltip() { return this.label === label() ? label() : selectedLabel(this.label); },
 			get enabled() { return visible.get() && source.state.get()?.enabled === true; },
 			run: () => this.show(),
 		}, {
@@ -93,12 +93,12 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 			buttonOptions: { size: 'small' },
 			tabLeavesPopup: true,
 			listOptions: {
-				ariaLabel: label,
+				get ariaLabel() { return label(); },
 				anchorPosition: AnchorPosition.Below,
 				menuIconPlacement: 'leading-with-trailing-check',
 				showFilter: true,
 				focusFilterOnOpen: true,
-				filterPlaceholder: localize('sessions.chat.projectPicker.search', 'Search'),
+				get filterPlaceholder() { return localize('sessions.chat.projectPicker.search', 'Search'); },
 			},
 		}, instantiation);
 		const clearProject = localize('sessions.chat.projectPicker.clear', 'Clear project');
@@ -106,6 +106,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 			if (this.action.enabled) this.choose(undefined);
 		}));
 		this.render(pill.element);
+		this._register(onDidChangeLanguage(() => this.refreshActionLabel()));
 		this.element.classList.add('ash-chat-input-workspace-picker');
 		// The composer can mount before the project sidebar loads its catalog.
 		const catalog = projects.state.get();

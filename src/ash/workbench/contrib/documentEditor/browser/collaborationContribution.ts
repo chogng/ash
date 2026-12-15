@@ -1,3 +1,4 @@
+import { localize, localize2, onDidChangeLanguage, type ILocalizedString } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './media/collaborationContribution.css';
 import { ToolBar } from '../../../../base/browser/ui/toolbar/toolbar.js';
@@ -41,7 +42,8 @@ export class CollaborationContribution extends Disposable {
 	private readonly memberList: HTMLDivElement;
 	private _state: CollaborationToolbarState = 'unavailable';
 	private roomId: string | undefined;
-	private message: string | undefined;
+	private message: string | ILocalizedString | undefined;
+	private invitationText: ILocalizedString | undefined;
 	private principalId: string | undefined;
 	private canManageMembers = false;
 	private startGeneration = 0;
@@ -54,14 +56,12 @@ export class CollaborationContribution extends Disposable {
 		element.className = 'stanza-document-collaboration-toolbar';
 		element.hidden = true;
 		element.setAttribute('role', 'group');
-		element.setAttribute('aria-label', 'Document collaboration');
 		this.element = element;
 		container.append(element);
 		this._register(toDisposable(() => element.remove()));
 		this.toolbar = this._register(new ToolBar(element, {
 			buttonStyles: defaultButtonStyles,
 			contextMenuProvider: emptyCollaborationContextMenuProvider,
-			ariaLabel: 'Document collaboration',
 			highlightToggledItems: true,
 		}));
 		this.toolbar.element.classList.add('stanza-document-collaboration-actions');
@@ -74,24 +74,20 @@ export class CollaborationContribution extends Disposable {
 		invitation.className = 'stanza-document-collaboration-invitation';
 		invitation.hidden = true;
 		invitation.setAttribute('role', 'group');
-		invitation.setAttribute('aria-label', 'Collaboration invitation');
 		this.invitation = invitation;
 		const invitationToken = h(ownerDocument, 'pre');
 		invitationToken.className = 'stanza-document-collaboration-invitation-token';
 		invitationToken.tabIndex = 0;
-		invitationToken.setAttribute('aria-label', 'Invitation credentials');
 		this.invitationToken = invitationToken;
 		const dismissInvitation = h(ownerDocument, 'button');
 		dismissInvitation.className = 'stanza-document-collaboration-invitation-dismiss';
 		dismissInvitation.type = 'button';
-		dismissInvitation.textContent = 'Dismiss';
 		this._register(addDisposableListener(dismissInvitation, 'click', () => this.clearInvitation()));
 		invitation.append(invitationToken, dismissInvitation);
 		const members = h(ownerDocument, 'div');
 		members.className = 'stanza-document-collaboration-members';
 		members.hidden = true;
 		members.setAttribute('role', 'group');
-		members.setAttribute('aria-label', 'Collaboration members');
 		this.members = members;
 		const memberList = h(ownerDocument, 'div');
 		memberList.className = 'stanza-document-collaboration-member-list';
@@ -99,10 +95,22 @@ export class CollaborationContribution extends Disposable {
 		this.memberList = memberList;
 		members.append(memberList);
 		element.append(this.toolbar.element, status, invitation, members);
-		this.render();
+		const refreshLabels = () => {
+			const label = localize('document.collab.group', 'Document collaboration');
+			element.setAttribute('aria-label', label);
+			this.toolbar.setAriaLabel(label);
+			invitation.setAttribute('aria-label', localize('document.collab.invitation', 'Collaboration invitation'));
+			invitationToken.setAttribute('aria-label', localize('document.collab.credentials', 'Invitation credentials'));
+			if (this.invitationText) invitationToken.textContent = this.invitationText.value;
+			dismissInvitation.textContent = localize('document.collab.dismiss', 'Dismiss');
+			members.setAttribute('aria-label', localize('document.collab.members', 'Collaboration members'));
+			this.render();
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 	}
 
-	setState(state: CollaborationToolbarState, options: { readonly roomId?: string; readonly message?: string; readonly principalId?: string; readonly canManageMembers?: boolean; } = {}): void {
+	setState(state: CollaborationToolbarState, options: { readonly roomId?: string; readonly message?: string | ILocalizedString; readonly principalId?: string; readonly canManageMembers?: boolean; } = {}): void {
 		this.startGeneration += 1;
 		this._state = state;
 		this.roomId = options.roomId;
@@ -125,31 +133,36 @@ export class CollaborationContribution extends Disposable {
 		this.element.dataset.state = this._state;
 		const actions = [createAction(
 			connected ? 'stopCollaboration' : 'startCollaboration',
-			connected ? 'Stop collaborating' : 'Collaborate',
-			connected ? 'Leave this collaboration room' : 'Create or join a collaboration room',
+			connected ? localize('document.collab.stop', 'Stop collaborating') : localize('document.collab.start', 'Collaborate'),
+			connected ? localize('document.collab.leave', 'Leave this collaboration room') : localize('document.collab.join', 'Create or join a collaboration room'),
 			enabled,
 			connected,
 			() => this.toggle(),
 		)];
 		if (connected && this.canManageMembers) {
-			actions.push(createAction('inviteCollaborator', 'Invite collaborator', 'Create a room invitation', true, false, () => this.createInvite()));
-			actions.push(createAction('manageCollaborators', 'Manage collaborators', 'View, rotate, or revoke active room members', true, false, () => this.manageCollaborators()));
+			actions.push(createAction('inviteCollaborator', localize('document.collab.invite', 'Invite collaborator'), localize('document.collab.createInvite', 'Create a room invitation'), true, false, () => this.createInvite()));
+			actions.push(createAction('manageCollaborators', localize('document.collab.manage', 'Manage collaborators'), localize('document.collab.manageHint', 'View, rotate, or revoke active room members'), true, false, () => this.manageCollaborators()));
 		}
 		this.toolbar.setActions(actions);
 		this.status.textContent = this.statusText();
 	}
 
 	private statusText(): string {
+		const message = typeof this.message === 'string' ? this.message : this.message?.value;
 		switch (this._state) {
-			case 'unavailable': return 'Collaboration unavailable';
-			case 'inactive': return 'Share a room ID to collaborate';
-			case 'connecting': return 'Connecting…';
+			case 'unavailable': return localize('document.collab.unavailable', 'Collaboration unavailable');
+			case 'inactive': return localize('document.collab.inactive', 'Share a room ID to collaborate');
+			case 'connecting': return localize('document.collab.connecting', 'Connecting…');
 			case 'connected': {
-				const connected = this.roomId ? `Room: ${this.roomId}` : 'Connected';
-				return this.message ? `${connected} — ${this.message}` : connected;
+				const connected = this.roomId ? localize('document.collab.room', 'Room: {0}', this.roomId) : localize('document.collab.connected', 'Connected');
+				return message ? `${connected} — ${message}` : connected;
 			}
-			case 'resyncRequired': return this.roomId ? `Room ${this.roomId}: ${this.message ?? 'rejoin required'}` : this.message ?? 'Collaboration requires a resync';
-			case 'error': return this.roomId ? `Room ${this.roomId}: ${this.message ?? 'collaboration failed'}` : this.message ?? 'Collaboration failed';
+			case 'resyncRequired': return this.roomId
+				? localize('document.collab.roomStatus', 'Room {0}: {1}', this.roomId, message ?? localize('document.collab.rejoin', 'rejoin required'))
+				: message ?? localize('document.collab.resync', 'Collaboration requires a resync');
+			case 'error': return this.roomId
+				? localize('document.collab.roomStatus', 'Room {0}: {1}', this.roomId, message ?? localize('document.collab.failed', 'collaboration failed'))
+				: message ?? localize('document.collab.error', 'Collaboration failed');
 		}
 	}
 
@@ -165,8 +178,8 @@ export class CollaborationContribution extends Disposable {
 		const generationBeforeInput = this.startGeneration;
 		const fixedRoom = this.options.fixedRoom?.();
 		const response = fixedRoom ? { confirmed: true, values: [fixedRoom] } : await this.dialogs.input({
-			title: 'Collaborate',
-			message: 'Enter a collaboration room ID to join, or leave it blank to create one.',
+			title: localize('document.collab.start', 'Collaborate'),
+			message: localize('document.collab.joinPrompt', 'Enter a collaboration room ID to join, or leave it blank to create one.'),
 			inputs: [{ value: '' }],
 		});
 		if (!response.confirmed || this.isDisposed || generationBeforeInput !== this.startGeneration) return;
@@ -185,7 +198,7 @@ export class CollaborationContribution extends Disposable {
 					return;
 				}
 				if (isCancellationError(error)) this.setState('inactive');
-				else this.setState('error', { message: error instanceof Error ? error.message : 'Collaboration could not be started' });
+				else this.setState('error', { message: error instanceof Error ? error.message : localize2('document.collab.startError', 'Collaboration could not be started') });
 			},
 		);
 	}
@@ -195,9 +208,9 @@ export class CollaborationContribution extends Disposable {
 		const roomId = this.roomId;
 		const principalId = this.principalId;
 		const response = await this.dialogs.input({
-			title: 'Invite collaborator',
-			message: 'Enter a collaborator name and role: owner, editor, or viewer.',
-			inputs: [{ placeholder: 'Name' }, { value: 'editor', placeholder: 'Role' }],
+			title: localize('document.collab.invite', 'Invite collaborator'),
+			message: localize('document.collab.invitePrompt', 'Enter a collaborator name and role: owner, editor, or viewer.'),
+			inputs: [{ placeholder: localize('document.collab.name', 'Name') }, { value: 'editor', placeholder: localize('document.collab.role', 'Role') }],
 		});
 		if (!response.confirmed || !this.isCurrentRoom(roomId, principalId)) return;
 		const displayName = response.values?.[0]?.trim() ?? '';
@@ -208,7 +221,7 @@ export class CollaborationContribution extends Disposable {
 				if (!this.isCurrentRoom(roomId, principalId)) {
 					return;
 				}
-				this.setState('connected', { roomId, principalId, canManageMembers: true, message: `Invitation created for ${invite.displayName}` });
+				this.setState('connected', { roomId, principalId, canManageMembers: true, message: localize2('document.collab.created', 'Invitation created for {0}', invite.displayName) });
 				this.showInvitation(invite);
 			},
 			error => {
@@ -219,7 +232,7 @@ export class CollaborationContribution extends Disposable {
 					roomId,
 					principalId,
 					canManageMembers: true,
-					message: error instanceof Error ? error.message : 'Collaboration invitation could not be created',
+					message: error instanceof Error ? error.message : localize2('document.collab.inviteError', 'Collaboration invitation could not be created'),
 				});
 			},
 		);
@@ -235,8 +248,11 @@ export class CollaborationContribution extends Disposable {
 		const roomId = this.roomId;
 		const principalId = this.principalId;
 		this.members.hidden = false;
-		this.memberActionListeners.clear();
-		this.memberList.replaceChildren('Loading collaborators…');
+		const listeners = new DisposableStore();
+		this.memberActionListeners.value = listeners;
+		const loading = () => this.memberList.replaceChildren(localize('document.collab.loading', 'Loading collaborators…'));
+		loading();
+		listeners.add(onDidChangeLanguage(loading));
 		void this.options.onListMembers().then(
 			members => {
 				if (!this.isCurrentRoom(roomId, principalId)) {
@@ -252,7 +268,7 @@ export class CollaborationContribution extends Disposable {
 					roomId,
 					principalId,
 					canManageMembers: true,
-					message: error instanceof Error ? error.message : 'Collaboration members could not be read',
+					message: error instanceof Error ? error.message : localize2('document.collab.membersError', 'Collaboration members could not be read'),
 				});
 			},
 		);
@@ -263,11 +279,12 @@ export class CollaborationContribution extends Disposable {
 		const fragment = createFragment(document);
 		const listeners = new DisposableStore();
 		this.memberActionListeners.value = listeners;
+		const labels: (() => void)[] = [];
 		if (members.length === 0) {
 			const empty = h(document, 'div');
 			empty.className = 'stanza-document-collaboration-members-empty';
 			empty.setAttribute('role', 'listitem');
-			empty.textContent = 'No active collaborators';
+			labels.push(() => { empty.textContent = localize('document.collab.noMembers', 'No active collaborators'); });
 			fragment.append(empty);
 		}
 		for (const member of members) {
@@ -280,26 +297,33 @@ export class CollaborationContribution extends Disposable {
 			identity.textContent = member.displayName;
 			const details = h(document, 'span');
 			details.className = 'stanza-document-collaboration-member-details';
-			details.textContent = `${member.role} · ${member.principalId}`;
 			const actions = h(document, 'span');
 			actions.className = 'stanza-document-collaboration-member-actions';
 			const rotate = h(document, 'button');
 			rotate.type = 'button';
-			rotate.textContent = 'Rotate token';
 			listeners.add(addDisposableListener(rotate, 'click', () => this.rotateMemberAccessToken(member)));
 			actions.append(rotate);
 			const revoke = h(document, 'button');
 			revoke.type = 'button';
-			revoke.textContent = 'Revoke';
 			if (member.principalId === this.principalId) {
 				revoke.disabled = true;
-				revoke.title = 'You cannot revoke your own active owner credential';
 			}
+			labels.push(() => {
+				const role = member.role === 'owner' ? localize('document.collab.owner', 'owner')
+					: member.role === 'editor' ? localize('document.collab.editor', 'editor') : localize('document.collab.viewer', 'viewer');
+				details.textContent = `${role} · ${member.principalId}`;
+				rotate.textContent = localize('document.collab.rotate', 'Rotate token');
+				revoke.textContent = localize('document.collab.revoke', 'Revoke');
+				if (revoke.disabled) revoke.title = localize('document.collab.self', 'You cannot revoke your own active owner credential');
+			});
 			listeners.add(addDisposableListener(revoke, 'click', () => this.revokeMember(member)));
 			actions.append(revoke);
 			item.append(identity, details, actions);
 			fragment.append(item);
 		}
+		const refreshLabels = () => { for (const update of labels) update(); };
+		refreshLabels();
+		listeners.add(onDidChangeLanguage(refreshLabels));
 		this.memberList.replaceChildren(fragment);
 	}
 
@@ -312,7 +336,7 @@ export class CollaborationContribution extends Disposable {
 				if (!this.isCurrentRoom(roomId, principalId)) {
 					return;
 				}
-				this.setState('connected', { roomId, principalId, canManageMembers: true, message: `Access token rotated for ${invite.displayName}` });
+				this.setState('connected', { roomId, principalId, canManageMembers: true, message: localize2('document.collab.rotated', 'Access token rotated for {0}', invite.displayName) });
 				this.showInvitation(invite);
 				this.refreshMembers();
 			},
@@ -324,7 +348,7 @@ export class CollaborationContribution extends Disposable {
 					roomId,
 					principalId,
 					canManageMembers: true,
-					message: error instanceof Error ? error.message : 'Collaboration credential could not be rotated',
+					message: error instanceof Error ? error.message : localize2('document.collab.rotateError', 'Collaboration credential could not be rotated'),
 				});
 			},
 		);
@@ -334,14 +358,14 @@ export class CollaborationContribution extends Disposable {
 		if (this._state !== 'connected' || !this.roomId || !this.canManageMembers || member.principalId === this.principalId) return;
 		const roomId = this.roomId;
 		const principalId = this.principalId;
-		const decision = await this.dialogs.confirm({ message: `Revoke ${member.displayName}'s room access?` });
+		const decision = await this.dialogs.confirm({ message: localize('document.collab.confirmRevoke', "Revoke {0}'s room access?", member.displayName) });
 		if (!decision.confirmed || !this.isCurrentRoom(roomId, principalId)) return;
 		void this.options.onRevokeMember(member.principalId).then(
 			() => {
 				if (!this.isCurrentRoom(roomId, principalId)) {
 					return;
 				}
-				this.setState('connected', { roomId, principalId, canManageMembers: true, message: `Access revoked for ${member.displayName}` });
+				this.setState('connected', { roomId, principalId, canManageMembers: true, message: localize2('document.collab.revoked', 'Access revoked for {0}', member.displayName) });
 				this.refreshMembers();
 			},
 			error => {
@@ -352,7 +376,7 @@ export class CollaborationContribution extends Disposable {
 					roomId,
 					principalId,
 					canManageMembers: true,
-					message: error instanceof Error ? error.message : 'Collaboration member could not be revoked',
+					message: error instanceof Error ? error.message : localize2('document.collab.revokeError', 'Collaboration member could not be revoked'),
 				});
 			},
 		);
@@ -361,16 +385,18 @@ export class CollaborationContribution extends Disposable {
 	private parseInviteRole(entered: string): RoomRole | undefined {
 		const role = entered.trim().toLowerCase();
 		if (role === 'owner' || role === 'editor' || role === 'viewer') return role;
-		if (this.roomId) this.setState('connected', { roomId: this.roomId, principalId: this.principalId, canManageMembers: true, message: 'Collaboration role must be owner, editor, or viewer' });
+		if (this.roomId) this.setState('connected', { roomId: this.roomId, principalId: this.principalId, canManageMembers: true, message: localize2('document.collab.invalidRole', 'Collaboration role must be owner, editor, or viewer') });
 		return undefined;
 	}
 
 	private showInvitation(invite: RoomInvite): void {
-		this.invitationToken.textContent = `Room ID: ${invite.roomId}\nAccess token: ${invite.accessToken}`;
+		this.invitationText = localize2('document.collab.token', 'Room ID: {0}\nAccess token: {1}', invite.roomId, invite.accessToken);
+		this.invitationToken.textContent = this.invitationText.value;
 		this.invitation.hidden = false;
 	}
 
 	private clearInvitation(): void {
+		this.invitationText = undefined;
 		this.invitationToken.textContent = '';
 		this.invitation.hidden = true;
 	}

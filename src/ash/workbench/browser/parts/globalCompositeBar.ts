@@ -24,6 +24,7 @@ import { ISecretStorageStatusService, secretStorageStateMessage } from '../../..
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
 import { ILifecycleService, LifecyclePhase } from '../../services/lifecycle/common/lifecycle.js';
 import { IGitHubConnectionService } from '../../services/accounts/common/gitHubConnectionService.js';
+import { onDidChangeLanguage } from '../../../nls.js';
 import { ILocalizationService } from '../../services/localization/common/localizationService.js';
 import { ActivityBarPosition, WorkbenchConfiguration, type SideBarLocation } from '../../common/configuration.js';
 import { IAppServerApi } from '../../../platform/agentHost/common/appServerApi.js';
@@ -73,6 +74,7 @@ export class GlobalCompositeBar extends Disposable {
 				position: () => getActivityHoverPosition(ActivityBarPosition.DEFAULT, this.configurationService.getValue<SideBarLocation>(WorkbenchConfiguration.sideBarLocation)),
 			}),
 		}));
+		this._register(onDidChangeLanguage(() => this.renderActions()));
 		this.renderActions();
 		this._register(this.storageService.onDidChangeValue(event => {
 			if (event.key !== GlobalCompositeBar.accountsVisibilityKey || event.scope !== StorageScope.PROFILE || !event.external) return;

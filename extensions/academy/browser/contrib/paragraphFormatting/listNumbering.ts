@@ -11,21 +11,25 @@ export class ListNumberingContribution extends DocumentFormattingControls implem
 	private readonly numbering: SelectBox;
 
 	constructor(context: DocumentEditorContributionContext) {
-		super(context.container, localize('document.list.group', 'List numbering'));
-		this.order = this.addInput(localize('document.list.start', 'Start numbering at'), 'number');
+		super(context.container, () => localize('document.list.group', 'List numbering'));
+		this.order = this.addInput(() => localize('document.list.start', 'Start numbering at'), 'number');
 		this.order.inputElement.min = '1';
 		this.order.inputElement.max = '2147483647';
 		this.order.inputElement.step = '1';
+		const invalidStart = () => localize('document.list.invalidStart', 'Enter a whole number from 1 to 2147483647.');
+		this.bindLabels(() => {
+			if (this.order.inputElement.getAttribute('aria-invalid') === 'true') this.order.showValidation(invalidStart());
+		});
 		this.onInputCommit(this.order, value => {
 			const order = Number(value);
 			if (!Number.isSafeInteger(order) || order < 1 || order > 2_147_483_647) {
-				this.order.showValidation(localize('document.list.invalidStart', 'Enter a whole number from 1 to 2147483647.'));
+				this.order.showValidation(invalidStart());
 				return;
 			}
 			this.order.showValidation('');
 			context.runDocumentCommand((_schema, document, blockId) => createSetListNumberingCommand(document, blockId, { order }));
 		});
-		this.numbering = this.addSelect(localize('document.list.format', 'Number format'), [
+		this.numbering = this.addSelect(() => localize('document.list.format', 'Number format'), [
 			{ value: 'decimal', label: '1, 2, 3' },
 			{ value: 'lower-alpha', label: 'a, b, c' },
 			{ value: 'upper-alpha', label: 'A, B, C' },

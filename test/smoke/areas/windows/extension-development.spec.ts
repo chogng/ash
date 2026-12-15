@@ -35,6 +35,35 @@ chinese('IDE extension details show available authoring tools and the bundled sk
 	await expect(details).toContainText('Create and inspect');
 });
 
+test('a running extension updates its own template picker when the language changes', { tag: '@electron-app-server' }, async ({ workbench }) => {
+	const checkTemplate = async (label: string) => {
+		await workbench.quickaccess.runCommand('ash.extensionDevelopment.create');
+		await expect(workbench.quickaccess.items.first()).toContainText(label);
+		await workbench.quickaccess.close();
+	};
+	await checkTemplate('Rust Agent tool (recommended)');
+	await workbench.quickaccess.runCommand('ash.extensions.manageLocal');
+	const search = workbench.page.locator('.ash-extensions-view-container').getByRole('searchbox');
+	await search.fill('@installed ash.extension-development');
+	await search.press('Enter');
+	const row = workbench.page.locator('[data-package-id="ash.extension-development"]');
+	await expect(row).toContainText('Ash Extension Development');
+	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
+	const language = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+	await language.fill('简体中文');
+	await language.press('Enter');
+	await expect(workbench.page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+	await expect(search).toHaveAccessibleName('搜索扩展');
+	await expect(search).toHaveValue('@installed ash.extension-development');
+	await expect(row).toContainText('Ash 扩展开发');
+	await checkTemplate('Rust 智能体工具（推荐）');
+	await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
+	await expect(workbench.page.locator('html')).toHaveAttribute('lang', 'en');
+	await expect(search).toHaveAccessibleName('Search extensions');
+	await expect(row).toContainText('Ash Extension Development');
+	await checkTemplate('Rust Agent tool (recommended)');
+});
+
 chinese('Create an MCP template with localized prompts and a scoped host permission', { tag: '@electron-app-server' }, async ({ application, testWorkspace, workbench }) => {
 	if (!('windows' in application)) return;
 	await workbench.quickaccess.runCommand('ash.extensionDevelopment.create');
@@ -193,7 +222,7 @@ for (const [template, target, compiled] of [
 					await expect(frame).not.toHaveText(before);
 					await ide.quickaccess.runCommand('workbench.action.debug.continue');
 				}
-				await expect(preview.locator('.ash-notification-message').filter({ hasText: new RegExp('^' + name + '$') }).first()).toBeVisible();
+				await expect(preview.locator('.ash-notification-message').filter({ hasText: new RegExp('^Hello from ' + name + '$') }).first()).toBeVisible();
 				if (typescript) {
 					// Stop while the real extension thread is paused on its next invocation.
 					await development.quickaccess.runCommand(command);
@@ -207,7 +236,21 @@ for (const [template, target, compiled] of [
 					await preview.getByRole('button', { name: 'Grant permissions', exact: true }).click({ timeout: 10000 });
 					await expect.poll(async () => (await output.innerText()).split(loaded).length).toBe(4);
 					await development.quickaccess.runCommand(command);
-					await expect(preview.getByText('updated-example', { exact: true }).first()).toBeVisible();
+					const english = preview.locator('.ash-notification-message').filter({ hasText: /^Hello from updated-example$/ });
+					await expect(english.first()).toBeVisible();
+					await development.quickaccess.runCommand('notifications.clearAll');
+					await expect(english).toHaveCount(0);
+					await development.quickaccess.runCommand('workbench.action.configureLocale');
+					const language = preview.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+					await language.fill('简体中文');
+					await language.press('Enter');
+					await expect(preview.locator('html')).toHaveAttribute('lang', 'zh-CN');
+					await development.quickaccess.runCommand(command);
+					await expect(preview.locator('.ash-notification-message').filter({ hasText: '来自 updated-example 的问候' }).first()).toBeVisible();
+					await development.quickaccess.runCommand('workbench.action.clearLocalePreference');
+					await expect(preview.locator('html')).toHaveAttribute('lang', 'en');
+					await development.quickaccess.runCommand(command);
+					await expect(english.first()).toBeVisible();
 				}
 				await ide.quickaccess.open('>' + command);
 				await expect(ide.quickaccess.items.filter({ hasText: command })).toHaveCount(0);

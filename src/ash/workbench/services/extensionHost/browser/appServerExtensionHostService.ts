@@ -1,5 +1,6 @@
 import { MainThreadClientEditors } from '../../../api/browser/mainThreadClientEditors.js';
 import { loadExtensionEditorModule } from '../../extensions/browser/extensionEditorModules.js';
+import type { ExtensionCommandLabel } from '../../extensions/common/extensionManifest.js';
 import { MainThreadLocalization } from '../../../api/browser/mainThreadLocalization.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -228,9 +229,25 @@ export class AppServerExtensionHostService extends Disposable implements IExtens
 			&& runtime.activation?.events.some(event => event.startsWith('onCapability:customEditor:')))) {
 			await this.extensions.whenEditorContributionsReady();
 		}
-		// Dormant declarations must be discoverable before executing their provider.
-		// Resolve only display titles through this window's existing package NLS owner.
+		// Localize display metadata only. Built-in executables use their own source
+		// fingerprint, while plugins must match the catalog's attested runtime binding.
+		const labels = new Map(this.extensions.getExtensionPointContributions<readonly ExtensionCommandLabel[]>('commands')
+			.filter(entry => entry.value.length)
+			.map(entry => [entry.description.runtimeBinding?.runtimeId ?? entry.description.id, entry]));
 		const extensions = await Promise.all(snapshot.extensions.map(async runtime => {
+			const declaration = labels.get(runtime.id);
+			const owner = declaration?.description;
+			if (runtime.lifecycle === 'ready' && declaration && owner
+				&& (owner.sourceKind === 'builtIn' || (owner.runtimeBinding?.packageDigest ?? owner.packageSha256) === runtime.packageDigest)) {
+				const commands = new Map(declaration.value.map(label => [label.command, label]));
+				return {
+					...runtime, registrations: runtime.registrations.map(registration => {
+						if (registration.kind !== 'command') return registration;
+						const label = commands.get(registration.command);
+						return label ? { ...registration, title: label.title, category: label.category ?? registration.category } : registration;
+					})
+				};
+			}
 			const activation = runtime.activation;
 			if (runtime.lifecycle !== 'dormant' || !activation?.commands.some(command => command.title.includes('%'))) return runtime;
 			const titles: string[] = JSON.parse(await this.instantiationService.createInstance(MainThreadLocalization).localizeManifest(
@@ -313,10 +330,12 @@ export class AppServerExtensionHostService extends Disposable implements IExtens
 		const existing = this.pendingActivations.get(key);
 		if (existing) { return existing; }
 		const revision = this.authorityRevision;
+		// Keep the initial language paired with its bundle if the display language changes during I/O.
+		const initialization = createExtensionHostInitialization(this.workspace, this.configuration);
 		const pending = this.instantiationService.createInstance(MainThreadLocalization).getLocalization(runtime.id).then(localization => {
 			if (this.isDisposed || !this.started || !this.connectionReady || revision !== this.authorityRevision) throw new CancellationError();
 			return this.api.activateByEvent({
-				extensionId: runtime.id, activationGeneration: runtime.activationGeneration, event, initialization: { ...createExtensionHostInitialization(this.workspace, this.configuration), localization }
+				extensionId: runtime.id, activationGeneration: runtime.activationGeneration, event, initialization: { ...initialization, localization }
 			});
 		}).then(async snapshot => {
 			if (!this.isDisposed && this.started && this.connectionReady && revision === this.authorityRevision && snapshot.generation >= this.snapshot.fleetGeneration) { await this.acceptSnapshot(snapshot); }

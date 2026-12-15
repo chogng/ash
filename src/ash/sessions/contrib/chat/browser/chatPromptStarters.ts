@@ -2,7 +2,7 @@ import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import './media/chatPromptStarters.css';
@@ -62,13 +62,25 @@ export class ChatPromptStarters extends Disposable {
 		this.element.append(this.categories);
 		container.append(this.element);
 		this._register(toDisposable(() => this.element.remove()));
-		for (const category of getCategories()) {
+		let categories = getCategories();
+		const buttons = categories.map((category, index) => {
 			const button = this._register(new Button(this.categories, {
 				...defaultButtonStyles, label: category.label, icon: category.icon, presentation: 'secondary', size: 'small',
-				onClick: () => this.openCategory(category, button),
+				onClick: () => this.openCategory(categories[index], button),
 			}));
 			button.element.setAttribute('aria-expanded', 'false');
-		}
+			return button;
+		});
+		this._register(onDidChangeLanguage(() => {
+			categories = getCategories();
+			this.categories.setAttribute('aria-label', localize('sessions.chat.starters.label', 'Chat starters'));
+			buttons.forEach((button, index) => { button.label = categories[index].label; });
+			const active = this.activeCategory;
+			if (active) {
+				this.closeCategory();
+				this.openCategory(categories[buttons.indexOf(active)], active, false);
+			}
+		}));
 		const editor = input.inputEditor;
 		if (editor) this._register(editor.onDidChangeModelContent(() => this.updateVisibility()));
 	}
@@ -84,7 +96,7 @@ export class ChatPromptStarters extends Disposable {
 		if (this.element.hidden) this.closeCategory();
 	}
 
-	private openCategory(category: ReturnType<typeof getCategories>[number], trigger: Button): void {
+	private openCategory(category: ReturnType<typeof getCategories>[number], trigger: Button, focus = true): void {
 		this.activeCategory = trigger;
 		trigger.element.setAttribute('aria-expanded', 'true');
 		this.categories.hidden = true;
@@ -129,7 +141,7 @@ export class ChatPromptStarters extends Disposable {
 			this.panel.add(addDisposableListener(button.element, 'blur', () => preview()));
 			firstPrompt ??= button;
 		}
-		firstPrompt?.element.focus();
+		if (focus) firstPrompt?.element.focus();
 	}
 
 	private closeCategory(restoreFocus = false): void {

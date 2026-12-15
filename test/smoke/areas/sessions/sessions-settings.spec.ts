@@ -665,7 +665,7 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	});
 });
 
-test('Sessions General settings switch the interface language after restart', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
+test('Sessions General settings switch the interface language in place and persist it', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
@@ -678,9 +678,15 @@ test('Sessions General settings switch the interface language after restart', { 
 	await expect(language).toHaveText('English');
 	await language.press('Enter');
 	await page.getByRole('option', { name: '简体中文', exact: true }).click();
-	await expect(page.getByText('Restart Ash to use 简体中文?', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Later', exact: true }).click();
-	await expect(language).toHaveText('简体中文');
+	const liveSettings = page.getByRole('region', { name: '设置', exact: true });
+	await expect(liveSettings.getByRole('combobox', { name: '界面语言', exact: true })).toBeFocused();
+	await expect(liveSettings.getByRole('combobox', { name: '启动时打开', exact: true })).toBeVisible();
+	await expect(liveSettings.getByRole('switch', { name: '显示聊天提示', exact: true })).toBeVisible();
+	await sessionsSettingsNavigation(liveSettings).getByRole('button', { name: '返回应用', exact: true }).click();
+	await expect(page.locator('[data-action-id="sessions.newSession"] button')).toHaveAccessibleName(/新建(聊天|会话)/u);
+	await page.locator('.ash-sessions-activity-bottom button').last().click();
+	await expect(page.getByRole('menuitem', { name: '设置', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	({ workbench } = await reloadWorkbench('quit'));
 	page = await workbench.openAgentsWindow(target.kind);

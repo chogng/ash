@@ -688,11 +688,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
 	const languagePacks = createEmptyTestLanguagePacks();
 	services.registerInstance(ILanguagePackService, languagePacks);
-	let restartPrompted = false;
-	using locale = createTestLocaleService(configuration, languagePacks, undefined, async () => {
-		restartPrompted = true;
-		return { confirmed: false };
-	});
+	using locale = createTestLocaleService(configuration, languagePacks);
 	services.registerInstance(ILocaleService, locale);
 	const { IPreferencesService } = await import('../../../workbench/services/preferences/common/preferences.js');
 	const preferenceOpens: unknown[] = [];
@@ -832,8 +828,15 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
 	assert.equal(languageControl.textContent, '简体中文');
-	assert.equal(restartPrompted, true);
+	assert.equal(languageControl.getAttribute('aria-label'), '界面语言');
+	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, '通用');
+	assert.equal(settingsPage()!.getAttribute('aria-label'), '设置');
+	assert.equal(settingsPage()!.querySelector('.ash-sessions-settings-page-title')?.textContent, '通用');
+	assert.equal(window.document.querySelector('.ash-sessions-settings-back')?.textContent, '返回应用');
+	assert.equal(window.document.querySelector('.ash-sessions-settings-search input')?.getAttribute('placeholder'), '搜索');
 	await locale.clearLocalePreference();
+	assert.equal(languageControl.getAttribute('aria-label'), 'Interface language');
+	assert.equal(window.document.querySelector('[data-settings-category-id="general"]')?.textContent, 'General');
 	assert.equal(window.document.querySelector('[data-settings-tree-group-id="dictation.models"]'), null, 'General keeps voice settings on their own page');
 	for (const key of ['accessibility.verbosity.sessionsActivityBar', 'accessibility.verbosity.sessionsSettings', 'accessibility.verbosity.executionSettings', 'accessibility.verbosity.resourceEditor']) {
 		assert.equal(window.document.querySelector(`[data-configuration-key="${key}"]`), null, 'General omits per-surface accessibility hint switches');

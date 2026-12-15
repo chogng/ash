@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { autorun, observableFromEvent, observableValue, type IObservable, type IReader } from '../../../../base/common/observable.js';
-import { localize } from '../../../../nls.js';
+import { getNLSLanguage, localize, onDidChangeLanguage } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { observableConfigValue } from '../../../../platform/observable/common/platformObservableUtils.js';
@@ -21,6 +21,7 @@ export class ChatWelcomeTitle extends Disposable {
 		@IAccessibilityService accessibility: IAccessibilityService,
 	) {
 		super();
+		const language = observableFromEvent(this, onDidChangeLanguage, getNLSLanguage);
 		const enabled = observableConfigValue(NEW_SESSION_WELCOME_PHRASES_SETTING, true, configuration);
 		const name = observableConfigValue(NEW_SESSION_WELCOME_NAME_SETTING, '', configuration);
 		const messages = observableConfigValue<INewSessionWelcomeMessagesConfiguration | undefined>(NEW_SESSION_WELCOME_MESSAGES_SETTING, undefined, configuration);
@@ -43,6 +44,7 @@ export class ChatWelcomeTitle extends Disposable {
 				index = advancePhrase ? next : Math.max(0, next - 1);
 				if (advancePhrase) storage.store(key, next < Number.MAX_SAFE_INTEGER - 1 ? next + 1 : 0, StorageScope.PROFILE, StorageTarget.MACHINE);
 			}
+			language.read(reader);
 			const phrases = getNewSessionWelcomePhrases(messages.read(reader), name.read(reader).trim() || undefined);
 			const phrase = draft && enabled.read(reader) && phrases.length ? phrases[index % phrases.length] : undefined;
 			this.title.set(phrase ?? null, undefined);

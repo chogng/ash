@@ -4,6 +4,30 @@ import { expect, test } from '../../../automation/test.js';
 
 test.use({ useDefaultLanguageServer: false });
 
+test('the running JSON extension refreshes diagnostics when the display language changes', { tag: '@electron-app-server' }, async ({ workbench, testWorkspace }) => {
+	const page = workbench.page;
+	await writeFile(join(testWorkspace.directory, 'strict.json'), '{// comment\n"enabled": true\n}');
+	await workbench.openExplorer();
+	await page.locator('.ash-explorer').getByRole('treeitem', { name: 'strict.json', exact: true }).dblclick();
+	await expect(workbench.editors.groupAt(0).editor.element.locator('.squiggly-error')).not.toHaveCount(0);
+	await page.locator('[data-statusbar-item-id="ash.status.problems"]').click();
+	const diagnostic = page.locator('.ash-problems-message');
+	await expect(diagnostic).toHaveText('Comments are not permitted in JSON.');
+	const workers = page.workers().filter(worker => worker.url().includes('extensionHostWorker'));
+	const names = await Promise.all(workers.map(worker => worker.evaluate(() => self.name)));
+	const jsonWorker = workers[names.indexOf('Ash Web Extension Host: ash.json-language-features')];
+	expect(jsonWorker).toBeDefined();
+
+	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
+	const language = page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+	await language.fill('简体中文');
+	await language.press('Enter');
+	await expect(diagnostic).toHaveText('JSON 中不允许注释。');
+	await workbench.quickaccess.runCommand('workbench.action.clearLocalePreference');
+	await expect(diagnostic).toHaveText('Comments are not permitted in JSON.');
+	expect(page.workers()).toContain(jsonWorker);
+});
+
 test('built-in Lua indents open function bodies on Enter', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }) => {
 	const cases = [
 		{ name: 'comment.lua', line: 'local function greet() -- end goes on a later line', next: '    probe' },

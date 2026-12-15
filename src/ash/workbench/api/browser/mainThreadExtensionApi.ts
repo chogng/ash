@@ -344,8 +344,9 @@ export class MainThreadExtensionApi extends Disposable {
 				return { result: 'applied', applied: result.isApplied };
 			}
 			case 'readInitialization': {
+				const initialization = createExtensionHostInitialization(this.workspace, this.configuration);
 				const localization = await this.instantiation.createInstance(MainThreadLocalization).getLocalization(source.extensionId);
-				return { result: 'initialization', initialization: { ...createExtensionHostInitialization(this.workspace, this.configuration), ...(localization ? { localization } : {}) } };
+				return { result: 'initialization', initialization: localization ? { ...initialization, localization } : initialization };
 			}
 			case 'readConfiguration': {
 				const value = this.configuration.getValue(operation.section, operation.resource === null ? {} : { resource: URI.parse(operation.resource) });
@@ -669,7 +670,9 @@ export class MainThreadExtensionApi extends Disposable {
 			for (const registration of runtime.registrations) {
 				if (!ownsExecutableContribution(registration) || registration.kind === 'remoteConnectionResolver') continue;
 				const runtimeId = runtime.id;
-				const identity = JSON.stringify(registration);
+				// Relabeling a command must not cancel an invocation that is already running.
+				const identity = JSON.stringify(registration.kind === 'command'
+					? { ...registration, title: undefined, category: undefined } : registration);
 				const oldLifetime = previous?.registrations.get(registration.registrationId);
 				const lifetime = oldLifetime?.identity === identity ? oldLifetime : { identity, controller: new AbortController() };
 				registrations.set(registration.registrationId, lifetime);

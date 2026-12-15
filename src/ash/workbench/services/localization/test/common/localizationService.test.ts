@@ -5,7 +5,7 @@ import {
 	createTestLocaleService,
 	initializeTestLocalization,
 } from './localizationTestUtils.js';
-import { localize2, localize, resetNlsResolver } from '../../../../../nls.js';
+import { onDidChangeLanguage, localize2, localize, resetNlsResolver } from '../../../../../nls.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -172,121 +172,76 @@ suite('Workbench localization', () => {
 		}
 	});
 
-	test('language preference changes leave the active startup language unchanged', async () => {
+	test('language changes update registered command titles and reset to English in place', async () => {
 		using configuration = new InMemoryConfigurationService();
 		using languagePacks = createTestLanguagePacks(createExtensions());
-		let restarted = false;
-		using localeService = createTestLocaleService(configuration, languagePacks, async () => {
-			restarted = true;
-		});
-		await localeService.setLocale({ id: 'zh_cn', label: 'Chinese' });
-		assert.deepEqual(
-			[localeService.locale, configuration.getValue(LocalizationConfiguration.locale), restarted],
-			['en', 'zh-CN', false],
-		);
-		await localeService.clearLocalePreference();
-		assert.deepEqual(
-			[
-				localeService.locale,
-				configuration.getValue(LocalizationConfiguration.locale),
-				configuration.inspect(LocalizationConfiguration.locale).memoryValue,
-			],
-			['en', 'en', undefined],
-		);
-		await assert.rejects(localeService.setLocale({ id: 'fr', label: 'French' }), /not installed/);
-		assert.equal(normalizeLocale('ZH_cn'), 'zh-CN');
+		using locale = createTestLocaleService(configuration, languagePacks);
+		const title = localize2({ bundle: 'ash.settings', key: 'displayLanguage.configure' }, 'Configure Display Language');
+		const labels: string[] = [];
+		using listener = onDidChangeLanguage(() => labels.push(commandActionLabel(title)));
+		await locale.setLocale({ id: 'zh_cn', label: 'Chinese' });
+		assert.equal(locale.locale, 'zh-CN');
+		assert.equal(configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
+		assert.equal(title.original, 'Configure Display Language');
+		await locale.setLocale({ id: 'ZH_cn', label: 'Chinese' });
+		assert.deepEqual(labels, ['配置显示语言']);
+		await assert.rejects(locale.setLocale({ id: 'fr', label: 'French' }), /not installed/);
+		assert.equal(locale.locale, 'zh-CN');
+		await locale.clearLocalePreference();
+		assert.deepEqual(labels, ['配置显示语言', 'Configure Display Language']);
+		assert.equal(configuration.inspect(LocalizationConfiguration.locale).memoryValue, undefined);
+		assert.equal(locale.locale, 'en');
 	});
 
-	test('confirmed language changes request the host restart after saving the preference', async () => {
+	test('profile changes apply without writing back and ignore a superseded catalog read', async () => {
+		using configuration = new InMemoryConfigurationService();
+		using packs = createTestLanguagePacks(createExtensions());
+		const pending = new DeferredPromise<void>();
+		const reading = new DeferredPromise<void>();
+		const changes: string[] = [];
+		const synced = new DeferredPromise<void>();
+		using service = createTestLocaleService(configuration, packs, {
+			read: async () => { await reading.complete(); await pending.p; return undefined; },
+			write: async () => assert.fail('external changes must not rewrite the catalog'),
+		}, async catalog => { changes.push(catalog.locale); await synced.complete(); });
+		await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
+		await reading.p;
+		await configuration.updateValue(LocalizationConfiguration.locale, 'en');
+		await pending.complete();
+		await service.clearLocalePreference();
+		assert.deepEqual(changes, []);
+		await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
+		await synced.p;
+		assert.deepEqual(changes, ['zh-CN']);
+		assert.equal(service.locale, 'zh-CN');
+	});
+
+	test('rapid selection and reset persist and activate each catalog in order', async () => {
 		using configuration = new InMemoryConfigurationService();
 		using languagePacks = createTestLanguagePacks(createExtensions());
 		const writing = new DeferredPromise<void>();
 		const saved = new DeferredPromise<void>();
 		const events: string[] = [];
 		using listener = configuration.onDidChangeConfiguration(() => events.push('preference'));
-		using localeService = createTestLocaleService(
-			configuration,
-			languagePacks,
-			async () => {
-				events.push('restart');
+		using changed = onDidChangeLanguage(language => events.push(language));
+		using locale = createTestLocaleService(configuration, languagePacks, {
+			write: async catalog => {
+				await writing.complete();
+				await saved.p;
+				assert.equal(catalog.locale, 'zh-CN');
+				events.push('resource');
 			},
-			async () => {
-				events.push('confirm');
-				return { confirmed: true };
-			},
-			{
-				read: async () => undefined,
-				write: async catalog => {
-					await writing.complete();
-					await saved.p;
-					assert.equal(catalog.locale, 'zh-CN');
-					events.push('resource');
-				},
-			},
-		);
-		const changing = localeService.setLocale({ id: 'zh-CN', label: 'Chinese' });
+		}, async catalog => { events.push('native ' + catalog.locale); });
+		const changing = locale.setLocale({ id: 'zh-CN', label: 'Chinese' });
+		const clearing = locale.clearLocalePreference();
 		await writing.p;
-		try {
-			assert.deepEqual(
-				[configuration.inspect(LocalizationConfiguration.locale).memoryValue, events],
-				[undefined, []],
-			);
-		} finally {
-			await saved.complete();
-			await changing;
-		}
-		assert.deepEqual(
-			[localeService.locale, configuration.getValue(LocalizationConfiguration.locale), events],
-			['en', 'zh-CN', ['resource', 'preference', 'confirm', 'restart']],
-		);
-	});
-
-	for (const confirmed of [false, true]) {
-		test(`clearing the Chinese preference saves English before ${confirmed ? 'restarting' : 'deferring restart'}`, async () => {
-			initializeTestLocalization('zh-CN');
-			using configuration = new InMemoryConfigurationService();
-			await configuration.updateValue(LocalizationConfiguration.locale, 'zh-CN');
-			using packs = createTestLanguagePacks(createExtensions());
-			const events: string[] = [];
-			using listener = configuration.onDidChangeConfiguration(() => events.push('preference'));
-			using locale = createTestLocaleService(
-				configuration,
-				packs,
-				async () => {
-					events.push('restart');
-				},
-				async () => {
-					events.push('confirm');
-					return { confirmed };
-				},
-			);
-			await locale.clearLocalePreference();
-			assert.deepEqual(
-				[configuration.inspect(LocalizationConfiguration.locale).memoryValue, locale.locale, events],
-				[undefined, 'zh-CN', confirmed ? ['preference', 'confirm', 'restart'] : ['preference', 'confirm']],
-			);
-		});
-	}
-
-	test('selecting the running language saves the preference without prompting or restarting', async () => {
-		initializeTestLocalization('zh-CN');
-		using configuration = new InMemoryConfigurationService();
-		using packs = createTestLanguagePacks(createExtensions());
-		using locale = createTestLocaleService(
-			configuration,
-			packs,
-			async () => {
-				assert.fail('No restart is needed');
-			},
-			async () => {
-				assert.fail('No restart prompt is needed');
-			},
-		);
-		await locale.setLocale({ id: 'ZH_cn', label: 'Chinese' });
-		assert.deepEqual(
-			[configuration.inspect(LocalizationConfiguration.locale).memoryValue, locale.locale],
-			['zh-CN', 'zh-CN'],
-		);
+		assert.equal(locale.locale, 'en');
+		assert.deepEqual(events, []);
+		await saved.complete();
+		await Promise.all([changing, clearing]);
+		assert.deepEqual(events, ['resource', 'preference', 'zh-CN', 'native zh-CN', 'preference', 'en', 'native en']);
+		assert.equal(locale.locale, 'en');
+		assert.equal(configuration.inspect(LocalizationConfiguration.locale).memoryValue, undefined);
 	});
 
 	test('localization lookup falls back to English and formats parameters', async () => {
@@ -1071,27 +1026,12 @@ suite('Workbench localization', () => {
 	test('a failed language-resource write leaves the preference and running language unchanged', async () => {
 		using configuration = new InMemoryConfigurationService();
 		using packs = createTestLanguagePacks(createExtensions());
-		let prompted = false;
-		using locale = createTestLocaleService(
-			configuration,
-			packs,
-			async () => { },
-			async () => {
-				prompted = true;
-				return { confirmed: true };
-			},
-			{
-				read: async () => undefined,
-				write: async () => {
-					throw new Error('disk full');
-				},
-			},
-		);
+		using locale = createTestLocaleService(configuration, packs, {
+			write: async () => { throw new Error('disk full'); },
+		});
 		await assert.rejects(locale.setLocale({ id: 'zh-CN', label: 'Chinese' }), /disk full/);
-		assert.deepEqual(
-			[configuration.inspect(LocalizationConfiguration.locale).memoryValue, locale.locale, prompted],
-			[undefined, 'en', false],
-		);
+		assert.equal(configuration.inspect(LocalizationConfiguration.locale).memoryValue, undefined);
+		assert.equal(locale.locale, 'en');
 	});
 
 	test('browser bootstrap reads the selected local pack before command titles are constructed', async () => {
@@ -1130,14 +1070,6 @@ suite('Workbench localization', () => {
 			'Configure Display Language',
 		);
 		assert.deepEqual(title, { original: 'Configure Display Language', value: 'Configurer la langue d’affichage' });
-		assert.equal(
-			localize(
-				{ bundle: 'ash.settings', key: 'displayLanguage.restartMessage' },
-				'Restart Ash to use {0}?',
-				'Français',
-			),
-			'Redémarrer Ash pour utiliser Français ?',
-		);
 		assert.equal(localize('untranslated', 'Untranslated {0}', 'message'), 'Untranslated message');
 	});
 

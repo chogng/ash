@@ -140,6 +140,7 @@
     "models.provider.modelName": "模型名称",
     "models.provider.status": "状态",
     "models.provider.actions": "操作",
+    "models.provider.enabled": "开启",
     "models.provider.disabled": "关闭",
     "models.provider.contextWindow": "上下文长度（tokens）",
     "models.discovery.authentication": "端点拒绝了 API key。",

@@ -15,7 +15,7 @@ import { DisposableStore, MutableDisposable, toDisposable } from '../../../../ba
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { environment } from '../../../../base/common/platform.js';
-import { localize } from '../../../../nls.js';
+import { getNLSLanguage, localize, onDidChangeLanguage } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -354,14 +354,17 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		this._register(addDisposableListener(conversationTitle, 'contextmenu', stopEvent));
 		this._register(addDisposableListener(conversationTitle, 'dblclick', () => getRenameAction()?.()));
 
+		const language = observableFromEvent(this, onDidChangeLanguage, getNLSLanguage);
 		const folders = observableFromEvent(this, workspace.onDidChangeWorkspaceFolders, () => workspace.getWorkspace().folders);
 		this._register(autorun(reader => {
+			language.read(reader);
 			const surface = mode.read(reader);
 			titleToolbar.setAriaLabel(surface === 'code' ? localize('sessions.list.sessionActions', 'Session actions') : localize('sessions.list.actions', 'Chat actions'));
 			moreButton.setTitle(more(surface));
 			picker.clear();
 		}));
 		this._register(autorun(reader => {
+			language.read(reader);
 			const selection = sessions.getSelection(reader).activeSelection;
 			const surface = mode.read(reader);
 			const codeMode = surface === 'code';
@@ -436,7 +439,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			const workspaceLabel = label || localize('sessions.titlebar.noWorkspace', 'No project folder');
 			const contextLabel = branch ? localize('sessions.titlebar.branch', '{0} · {1}', workspaceLabel, branch) : workspaceLabel;
 			button.icon = undefined;
-			const title = (selection?.kind === 'session' ? selection.active.session.title : selection?.session.title) ?? contextLabel;
+			const title = selection?.kind === 'session' ? selection.active.session.title
+				: selection?.session.automaticTitle ? localize('chat.title.new', 'New Chat') : selection?.session.title ?? contextLabel;
 			button.label = contextLabel;
 			button.element.setAttribute('aria-label', localize('sessions.titlebar.showHistory', 'Show Session History ({0})', contextLabel));
 			conversationTitle.textContent = title;

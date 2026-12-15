@@ -33,7 +33,7 @@ test.describe('Explorer empty views', () => {
 		}
 	});
 
-	test('Explorer initializes Outline and Timeline in Chinese after restart', async ({ workbench, restartWorkbench, restartMessage }) => {
+	test('Explorer initializes Outline and Timeline in Chinese after restart', async ({ workbench, restartWorkbench }) => {
 		let page = workbench.page;
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.locator('.ash-settings-editor');
@@ -43,7 +43,6 @@ test.describe('Explorer empty views', () => {
 		await language.press('Enter');
 		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('Enter');
-		await expect.poll(restartMessage).toBe('Restart Ash to use 简体中文?');
 		({ workbench } = await restartWorkbench());
 		page = workbench.page;
 		const explorer = page.getByRole('tab', { name: '资源管理器', exact: true });

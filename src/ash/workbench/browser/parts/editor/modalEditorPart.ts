@@ -21,7 +21,7 @@ import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/act
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
 import type { ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { getHoverDelegate, type IManagedHover } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 
 export interface ModalEditorPartOptions {
@@ -118,6 +118,9 @@ export class ModalEditorPart extends Disposable {
 			}]);
 		}
 		this.closeToolbar.element.classList.add('ash-modal-editor-close');
+		this._register(onDidChangeLanguage(() => {
+			if (this.activeInput) this.updateTitle(this.activeInput);
+		}));
 
 		this.contentDomNode = h(ownerDocument, 'div');
 		this.contentDomNode.className = 'ash-modal-editor-content';

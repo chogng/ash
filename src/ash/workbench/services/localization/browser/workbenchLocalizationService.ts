@@ -2,7 +2,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { formatNlsMessage, localize } from '../../../../nls.js';
 import type { ILocalizationService, LocalizationParameters } from '../common/localizationService.js';
 
-/** The startup NLS snapshot is shared by service consumers and direct NLS calls. */
+/** The active NLS catalog is shared by service consumers and direct NLS calls. */
 export class WorkbenchLocalizationService extends Disposable implements ILocalizationService {
 	public readonly whenReady = Promise.resolve();
 

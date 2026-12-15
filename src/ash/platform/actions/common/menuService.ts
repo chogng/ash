@@ -2,6 +2,7 @@ import {
 	Separator,
 	type IAction,
 } from '../../../base/common/actions.js';
+import { onDidChangeLanguage } from '../../../nls.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { isCommandActionToggleInfo } from '../../action/common/action.js';
@@ -76,6 +77,9 @@ class Menu extends Disposable implements IMenu {
 		this.commandService = commandService;
 		this.contextKeyService = contextKeyService;
 		this.snapshot = new MenuInfoSnapshot(this.id);
+		this._register(onDidChangeLanguage(() => this._onDidChange.fire({
+			isStructuralChange: true, isEnablementChange: false, isToggleChange: false,
+		})));
 		this._register(MenusRegistry.onDidChangeMenu(
 			(event: IMenuRegistryChangeEvent) => {
 				let affected = false;

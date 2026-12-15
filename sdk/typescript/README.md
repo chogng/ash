@@ -408,6 +408,34 @@ When both tools set `_meta["ash/toolNamespace"]` to `word`, Ash exposes
 `mcp_ash_word_read_file` alongside the live tool
 `mcp_ash_word_read_document`. The full service identity still controls dispatch.
 
+## Display language changes
+
+Use `ash.l10n.t()` when rendering a label. For text kept in memory or already on
+screen, render once at activation and subscribe to `ash.env.onDidChangeLanguage`.
+The event passes the new language string after `ash.env.language`, `ash.l10n.t()`,
+`ash.l10n.bundle` and `ash.l10n.uri` have switched together. It does not fire for
+the initial language or when that language is selected again.
+
+An extension with the status bar capability can update the same item in place.
+
+```ts
+import * as ash from '@ash/sdk';
+
+export function activate(context: ash.ExtensionContext): void {
+  const item = ash.window.createStatusBarItem('example.ready');
+  const refresh = () => { item.text = ash.l10n.t('Ready'); };
+  context.subscriptions.push(item, ash.env.onDidChangeLanguage(refresh));
+  refresh();
+  item.show();
+}
+```
+
+If no bundle is available, `t()` returns the source message and both `bundle` and
+`uri` are undefined. Clear any previously cached translations in that case.
+For a library that keeps its own translations, see how the
+[JSON extension](../../extensions/json-language-features/extension.ts) updates the
+library and revalidates open documents. Disposing the subscription stops callbacks.
+
 ## Using the API
 
 ```ts

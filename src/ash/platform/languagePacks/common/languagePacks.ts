@@ -21,6 +21,8 @@ export interface ILanguagePackService {
 	readonly onDidChange: Event<void>;
 	readonly whenReady: Promise<void>;
 	readonly catalogs: readonly LanguagePackMetadata[];
+	/** Pin extension translations to the same snapshot as a live UI selection. */
+	activateCatalog?(catalog: LanguagePackCatalog): void;
 	getCatalog(locale: string): Promise<LanguagePackCatalog | undefined>;
 	getInstalledLanguages(): Promise<ILanguagePackItem[]>;
 	getBuiltInExtensionTranslationsUri(id: string, language: string): Promise<URI | undefined>;

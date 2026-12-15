@@ -323,7 +323,12 @@ export namespace window {
 	function registerTerminalCompletionProvider(provider: TerminalCompletionProvider, ...triggerCharacters: string[]): Disposable;
 	function registerTerminalQuickFixProvider(id: string, provider: TerminalQuickFixProvider): Disposable;
 }
-export namespace env { const language: string; }
+export namespace env {
+	/** The current display language of the window. */
+	const language: string;
+	/** Fires with the new display language after l10n has switched bundles or fallen back to source messages. */
+	const onDidChangeLanguage: Event<string>;
+}
 export namespace l10n { const bundle: Readonly<Record<string, string>> | undefined; const uri: Uri | undefined; function t(message: string, ...args: (string | number | boolean)[]): string; function t(options: { message: string; args?: Record<string, string | number | boolean>; comment?: string | string[] }): string; }
 export enum TreeItemCollapsibleState { None = 0, Collapsed = 1, Expanded = 2 }
 export enum TreeItemCheckboxState { Unchecked = 0, Checked = 1 }

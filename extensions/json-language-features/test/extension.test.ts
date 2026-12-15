@@ -27,7 +27,8 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 globalThis.__ashConfiguration = { extensionId: 'ash.json-language-features', extensionPath: '/', commands: [], manifest: {} };
-globalThis.__ashInitialization = { workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: { defaults: {contents: {}, keys: [], overrides: []}, folders: [] }, localization: { bundle: JSON.parse(readFileSync(process.argv[2], 'utf8')) } };
+const bundle = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+globalThis.__ashInitialization = { language: 'zh-CN', workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: { defaults: {contents: {}, keys: [], overrides: []}, folders: [] }, localization: { bundle } };
 globalThis.__ashInvocation = () => 1;
 globalThis.__ashRegistrationsChanged = () => {};
 let schema = { type: 'object', properties: { enabled: { type: 'boolean', default: true, description: 'Enable the editor' }, spacing: { type: 'number', default: 2 } } };
@@ -51,6 +52,14 @@ const source = { resource: 'file:///settings.json', languageId: 'jsonc', version
 const invoke = (operation, payload) => runtime.invoke(providers.find(value => value.operations.includes(operation)).registrationId, payload, 1, operation);
 const documentEvent = (type, source) => runtime.invoke('ash.documents', { type, document: { uri: source.resource, ...source, isDirty: true }, contentChanges: [] }, 1, 'documentEvent');
 await documentEvent('open', source);
+assert.equal(entries[0].version, 1);
+assert.equal(entries[0].diagnostics[0].message, '类型不正确。应为“boolean”。');
+const switchLanguage = (revision, language, bundle) => runtime.invoke('ash.workspace.events', {
+ type: 'localization', revision, emit: true, language, bundle, uri: bundle ? 'file:///l10n/bundle.l10n.zh-CN.json' : null
+}, 1, 'workspaceEvent');
+await switchLanguage(1, 'en', null);
+assert.equal(entries[0].diagnostics[0].message, 'Incorrect type. Expected "boolean".');
+await switchLanguage(2, 'zh-CN', bundle);
 assert.equal(entries[0].version, 1);
 assert.equal(entries[0].diagnostics[0].message, '类型不正确。应为“boolean”。');
 const completions = await invoke('completion', { ...source, text: '{"en"}', position: { lineIndex: 0, columnIndex: 4 }, context: { kind: 'invoke' } });

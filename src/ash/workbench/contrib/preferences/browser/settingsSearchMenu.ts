@@ -4,7 +4,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../nls.js';
 
 export interface SettingsSearchMenuOptions {
 	readonly getValue: () => string;
@@ -20,17 +20,22 @@ export class SettingsSearchMenu extends Disposable {
 
 	constructor(container: HTMLElement, private readonly options: SettingsSearchMenuOptions) {
 		super();
+		const filterLabel = () => localize({ bundle: 'ash.settings', key: 'search.filter' }, 'Filter Settings');
 		this.button = this._register(new Button(container, {
 			...defaultButtonStyles,
 			label: '',
 			icon: Lxicon.filter,
 			iconOnly: true,
 			size: 'small',
-			ariaLabel: localize({ bundle: 'ash.settings', key: 'search.filter' }, 'Filter Settings'),
-			title: localize({ bundle: 'ash.settings', key: 'search.filter' }, 'Filter Settings'),
+			ariaLabel: filterLabel(),
+			title: filterLabel(),
 			onClick: () => this.show(),
 		}));
 		this.domNode = this.button.element;
+		this._register(onDidChangeLanguage(() => {
+			this.domNode.setAttribute('aria-label', filterLabel());
+			this.button.setTitle(filterLabel());
+		}));
 		this.button.toggleClassName('ash-settings-search-filter', true);
 		this.domNode.setAttribute('aria-haspopup', 'menu');
 		this.domNode.setAttribute('aria-expanded', 'false');

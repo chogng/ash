@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
-import { resetNlsResolver } from '../../../../../nls.js';
+import { onDidChangeLanguage, resetNlsResolver } from '../../../../../nls.js';
 import { commandActionLabel } from '../../../../../platform/action/common/action.js';
 import { registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -36,12 +36,12 @@ test('display language commands select an installed catalog and clear the prefer
 		await environment.commands.executeCommand(ConfigureDisplayLanguageAction.ID);
 		const picker = environment.quickInput.picker!;
 		assert.equal(picker.ariaLabel, 'Select Display Language');
-		const changed = nextPreferenceChange(environment.configuration);
+		const changed = new Promise<string>(resolve => Event.once(onDidChangeLanguage)(resolve));
 		picker.chooseItem(picker.items.find(item => item.label === '简体中文')!);
 		await changed;
 		assert.equal(environment.configuration.getValue(LocalizationConfiguration.locale), 'zh-CN');
-		assert.equal(environment.localization.translate('ash.settings', 'displayLanguage.title', 'Display Language'), 'Display Language');
-		assert.equal(commandActionLabel(new ConfigureDisplayLanguageAction().desc.title), 'Configure Display Language');
+		assert.equal(environment.localization.translate('ash.settings', 'displayLanguage.title', 'Display Language'), '显示语言');
+		assert.equal(commandActionLabel(new ConfigureDisplayLanguageAction().desc.title), '配置显示语言');
 
 		await environment.commands.executeCommand(ClearDisplayLanguageAction.ID);
 		assert.equal(environment.locale.locale, 'en');
@@ -70,14 +70,14 @@ test('display language command installs a Extensions catalog before selecting it
 		const picker = environment.quickInput.picker!;
 		picker.setQuery('French');
 		const packageItem = await picker.waitForItem('French pack');
-		const changed = nextPreferenceChange(environment.configuration);
+		const changed = new Promise<string>(resolve => Event.once(onDidChangeLanguage)(resolve));
 		picker.chooseItem(packageItem);
 		await changed;
 		assert.deepEqual(environment.installs, [['fr-pack', '1']]);
 		assert.deepEqual(environment.searches, [['French', { packageType: 'localization', limit: 30 }]]);
 		assert.equal(environment.configuration.getValue(LocalizationConfiguration.locale), 'fr');
-		assert.equal(environment.locale.locale, 'en');
-		assert.equal(environment.localization.translate('ash.settings', 'displayLanguage.title', 'Display Language'), 'Display Language');
+		assert.equal(environment.locale.locale, 'fr');
+		assert.equal(environment.localization.translate('ash.settings', 'displayLanguage.title', 'Display Language'), 'Langue d’affichage');
 		assert.deepEqual(environment.errors, []);
 	} finally {
 		resetNlsResolver();
@@ -296,13 +296,4 @@ class TestQuickPick<TItem extends IQuickPickItem> extends Disposable implements 
 
 	public show(): void { }
 	public hide(): void { this.hidden.fire({ reason: QuickInputHideReason.Other }); }
-}
-
-function nextPreferenceChange(configuration: InMemoryConfigurationService): Promise<void> {
-	return new Promise(resolve => {
-		const listener = configuration.onDidChangeConfiguration(() => {
-			listener.dispose();
-			resolve();
-		});
-	});
 }

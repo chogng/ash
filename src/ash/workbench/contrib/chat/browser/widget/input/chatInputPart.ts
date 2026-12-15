@@ -72,7 +72,7 @@ import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDispos
 import { URI } from '../../../../../../base/common/uri.js';
 import { Emitter, PauseableEmitter } from '../../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { localize } from '../../../../../../nls.js';
+import { onDidChangeLanguage, localize } from '../../../../../../nls.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
 import { IMenuService, MenuId } from '../../../../../../platform/actions/common/actions.js';
 import { createUuid } from '../../../../../../base/common/uuid.js';
@@ -447,8 +447,12 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		const ownerDocument = container.ownerDocument;
 		this.delegate = delegate;
-		this.attachAction.label = delegate.draft ? localize('chat.input.attachFiles', 'Attach files') : localize('chat.context.add', 'Add context');
-		this.attachAction.tooltip = this.attachAction.label;
+		const updateAttachmentLabel = () => {
+			this.attachAction.label = delegate.draft ? localize('chat.input.attachFiles', 'Attach files') : localize('chat.context.add', 'Add context');
+			this.attachAction.tooltip = this.attachAction.label;
+		};
+		updateAttachmentLabel();
+		this._register(onDidChangeLanguage(updateAttachmentLabel));
 		this.attachAction.icon = Lxicon.add;
 		if (!this.replyOnly || options.replySideChat) {
 			const updateClientCommands = () => {

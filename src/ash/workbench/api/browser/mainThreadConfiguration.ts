@@ -1,6 +1,8 @@
 import { throwIfCancelled } from '../../../base/common/cancellation.js';
 import { Disposable, DisposableMap } from '../../../base/common/lifecycle.js';
-import { localize } from '../../../nls.js';
+import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
+import { MainThreadLocalization } from './mainThreadLocalization.js';
+import { getNLSLanguage, localize, onDidChangeLanguage } from '../../../nls.js';
 import { IConfigurationService, type IConfigurationChange } from '../../../platform/configuration/common/configuration.js';
 import { IExtensionHostApi, type ExtensionHostFleetSnapshot, type JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
 import { normalizeExtensionHostPayload } from '../../../platform/extensions/browser/extensionHostProtocol.js';
@@ -10,6 +12,7 @@ import { Extensions, type IJSONContributionRegistry } from '../../../platform/js
 /** ConfigurationService owns values; this bridge retains only ordered, fenced deliveries. */
 export class MainThreadConfiguration extends Disposable {
 	private readonly observers = this._register(new DisposableMap<string, ConfigurationObserver>());
+	private languageRevision = 0;
 	private revision = 0;
 	private schemaRevision = 0;
 	private readonly schemas = Registry.as<IJSONContributionRegistry>(Extensions.JSONContribution);
@@ -19,11 +22,18 @@ export class MainThreadConfiguration extends Disposable {
 		private readonly reportError: (error: unknown) => void,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IExtensionHostApi private readonly api: IExtensionHostApi,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 		this._register(configuration.onDidChangeConfiguration(event => {
 			const payload = this.snapshot(event.change);
 			for (const [, observer] of this.observers) observer.send(payload);
+		}));
+		this._register(onDidChangeLanguage(() => {
+			this.languageRevision++;
+			if (!this.observers.size) return;
+			const resolve = this.instantiation.createInstance(MainThreadLocalization).createBundleResolver();
+			for (const [, observer] of this.observers) this.sendLanguage(observer, resolve);
 		}));
 		const schemasChanged = (): void => {
 			const event = { type: 'jsonSchemas', revision: ++this.schemaRevision, emit: true };
@@ -52,15 +62,29 @@ export class MainThreadConfiguration extends Disposable {
 				const key = JSON.stringify(identity);
 				retained.add(key);
 				if (this.observers.has(key)) continue;
-				const observer = new ConfigurationObserver((event, signal) => this.api.invoke({ ...identity, operation: 'workspaceEvent', payload: event, deadlineUnixMillis: Date.now() + this.timeoutMillis }, signal), this.reportError);
+				const observer = new ConfigurationObserver(runtime.id, (event, signal) => this.api.invoke({ ...identity, operation: 'workspaceEvent', payload: event, deadlineUnixMillis: Date.now() + this.timeoutMillis }, signal), this.reportError);
 				this.observers.set(key, observer);
 				observer.send(this.snapshot());
+				// Activation may have started before a language switch completed.
+				if (this.languageRevision) this.sendLanguage(observer);
 			}
 		}
 		for (const key of this.observers.keys()) if (!retained.has(key)) this.observers.deleteAndDispose(key);
 	}
 
 	public clear(): void { this.observers.clearAndDisposeAll(); }
+
+	private sendLanguage(observer: ConfigurationObserver, resolve = this.instantiation.createInstance(MainThreadLocalization).createBundleResolver()): void {
+		const revision = this.languageRevision;
+		const language = getNLSLanguage();
+		void resolve(observer.extensionId).then(translation => {
+			if (this.isDisposed || observer.isDisposed || revision !== this.languageRevision) return;
+			observer.send(normalizeExtensionHostPayload({
+				type: 'localization', revision, emit: true, language,
+				uri: translation?.uri ?? null, bundle: translation?.bundle ?? null,
+			}));
+		}).catch(this.reportError);
+	}
 
 	private snapshot(change?: IConfigurationChange): JsonValue {
 		return normalizeExtensionHostPayload({
@@ -76,7 +100,7 @@ class ConfigurationObserver extends Disposable {
 	private queue: Promise<void> = Promise.resolve();
 	private pending = 0;
 
-	constructor(private readonly invoke: (event: JsonValue, signal: AbortSignal) => Promise<JsonValue>, private readonly reportError: (error: unknown) => void) { super(); }
+	constructor(readonly extensionId: string, private readonly invoke: (event: JsonValue, signal: AbortSignal) => Promise<JsonValue>, private readonly reportError: (error: unknown) => void) { super(); }
 
 	public send(snapshot: JsonValue): void {
 		if (this.controller.signal.aborted) return;

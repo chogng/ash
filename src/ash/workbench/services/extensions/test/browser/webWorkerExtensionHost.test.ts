@@ -1,6 +1,7 @@
 import { TestWorkspaceTrustManagementService } from '../../../../test/common/workbenchTestServices.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
-import { createEmptyTestLanguagePacks } from '../../../localization/test/common/localizationTestUtils.js';
+import { resetNlsResolver } from '../../../../../nls.js';
+import { createEmptyTestLanguagePacks, initializeTestLocalization } from '../../../localization/test/common/localizationTestUtils.js';
 import { ILanguagePackService } from '../../../../../platform/languagePacks/common/languagePacks.js';
 import { IExtensionApi } from '../../../../../platform/extensions/common/extensionApi.js';
 import { ExtensionResourceLoaderService } from '../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
@@ -143,6 +144,12 @@ test('workspace trust gates built-in browser activation and retires old command 
 		using handler = toDisposable(() => registration.dispose());
 		assert.deepEqual((await api.reconcile('refresh')).extensions.map(runtime => runtime.id), ['builtin.2', 'builtin.3']);
 		assert.deepEqual(activated, ['builtin.2', 'builtin.3']);
+		using localization = toDisposable(resetNlsResolver);
+		initializeTestLocalization('zh-CN');
+		await api.reconcile('refresh');
+		assert.deepEqual(activated, ['builtin.2', 'builtin.3'], 'Language changes keep the original Workers');
+		assert.deepEqual(terminated, []);
+		initializeTestLocalization('en');
 		await remote.trust.setWorkspaceTrust(true);
 		const trusted = await api.list();
 		assert.equal(trusted.extensions.length, 5);

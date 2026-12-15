@@ -62,7 +62,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 		}];
 		files['extension/package.json'] = json({
 			name: '__extension_name__', publisher: 'local', version: '0.1.0', type: 'module', main: './extension.js',
-			engines: { ash: '*' }, ...(hybrid ? { l10n: 'l10n' } : {}), activationEvents: ['onCommand:' + command],
+			engines: { ash: '*' }, l10n: 'l10n', activationEvents: ['onCommand:' + command],
 			contributes: {
 				commands: [{ command, title: '%title%' }],
 				...(hybrid ? { menus: { 'editor/title': [{ command, when: 'resourceScheme == file' }] } } : {}),
@@ -76,6 +76,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 		} else {
 			// The manifest always points at JavaScript. The managed Node host can
 			// load erasable TypeScript directly without an installation or build.
+			files['extension/l10n/bundle.l10n.zh-cn.json'] = json({ 'Hello from {0}': '来自 {0} 的问候' });
 			if (typescript) files['extension/extension.js'] = "export { activate } from './main.ts';\n";
 			files[typescript ? 'extension/main.ts' : 'extension/extension.js'] = [
 				"import * as ash from '@ash/sdk';",
@@ -83,7 +84,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 				...(typescript ? ['export function activate(context: ash.ExtensionContext): void {']
 					: ['/** @param {ash.ExtensionContext} context */', 'export function activate(context) {']),
 				"  context.subscriptions.push(ash.commands.register('local.__extension_name__.hello', async () => {",
-				"    const message = '__extension_name__';",
+				"    const message = ash.l10n.t('Hello from {0}', '__extension_name__');",
 				"    console.log(message);",
 				"    await ash.window.showInformationMessage(message);",
 				'  }));',

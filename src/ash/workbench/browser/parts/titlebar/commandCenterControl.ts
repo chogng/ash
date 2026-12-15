@@ -9,6 +9,7 @@ import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolb
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { onDidChangeLanguage } from '../../../../nls.js';
 import { localize, type ILocalizationService } from '../../../services/localization/common/localizationService.js';
 import type { WindowTitle } from './windowTitle.js';
 import { getButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -66,6 +67,11 @@ export class CommandCenterControl extends Disposable {
 			this.button.setTitle(windowTitle.value);
 			this.button.element.setAttribute('aria-description', windowTitle.value);
 		};
+		this._register(onDidChangeLanguage(() => {
+			if (!options?.showTitle) this.button.label = label();
+			this.button.element.setAttribute('aria-label', options?.ariaLabel ?? label());
+			updateTitle();
+		}));
 		this._register(windowTitle.onDidChange(updateTitle));
 		updateTitle();
 		setAriaAttribute(this.button.element, 'haspopup', 'dialog');

@@ -9,7 +9,6 @@ import { resolveElectronConfiguration } from '../../../automation/electron.js';
 import { Workbench } from '../../../automation/workbench.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
-import { editJsonObjectProperty } from '../../../../src/ash/base/common/json.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 
 interface RecentProjectsProbe {
@@ -28,9 +27,9 @@ interface TaskbarProbe {
 
 test.use({ openWorkspace: false });
 
-test('taskbar shortcuts use Ash identity, follow display language after restart and launch real windows', { tag: ['@electron-ui', '@win32'] }, async ({ application, workbench, restartWorkbench }) => {
+test('taskbar shortcuts use Ash identity, follow live display language changes and launch real windows', { tag: ['@electron-ui', '@win32'] }, async ({ application, workbench }) => {
 	test.setTimeout(90_000);
-	let electron = application as ElectronApplication;
+	const electron = application as ElectronApplication;
 	const installProbe = (): Promise<void> => electron.evaluate(({ app, BrowserWindow }) => {
 		const originalTasks = app.setJumpList;
 		const originalDetails = BrowserWindow.prototype.setAppDetails;
@@ -52,34 +51,11 @@ test('taskbar shortcuts use Ash identity, follow display language after restart 
 		BrowserWindow.prototype.setAppDetails = function (details) { probe.details.push(details); originalDetails.call(this, details); };
 	});
 	const readTasks = (): Promise<Task[]> => electron.evaluate(() => (globalThis as typeof globalThis & { ashTaskbarProbe: TaskbarProbe; }).ashTaskbarProbe.tasks);
-	let refreshSequence = 0;
-	const refreshTasks = async (): Promise<void> => {
-		const snapshot = await workbench.page.evaluate(async () => {
-			const home = await globalThis.ashTestMainProcess.call('localFilesystem', 'userDataHome') as string;
-			const resource = home.replace(/\/$/u, '') + '/settings.json';
-			const file = await globalThis.ashTestMainProcess.call('localFilesystem', 'readFile', { resource }) as { bytes: string; revision: string; };
-			return { ...file, resource };
-		});
-		const source = Buffer.from(snapshot.bytes, 'base64').toString('utf8');
-		const bytes = Buffer.from(editJsonObjectProperty(source, 'test.taskbarRefresh', ++refreshSequence)).toString('base64');
-		await workbench.page.evaluate(async ({ snapshot, bytes }) => {
-			await globalThis.ashTestMainProcess.call('localFilesystem', 'writeFile', {
-				resource: snapshot.resource, bytes,
-				options: { create: false, overwrite: true, expectedRevision: snapshot.revision },
-			});
-		}, { snapshot, bytes });
-	};
 	const selectLanguage = async (name: string): Promise<void> => {
 		await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 		const input = workbench.page.getByRole('dialog').getByRole('combobox');
 		await input.fill(name);
 		await input.press('Enter');
-	};
-	const restart = async (): Promise<void> => {
-		({ application, workbench } = await restartWorkbench());
-		electron = application as ElectronApplication;
-		await installProbe();
-		await refreshTasks();
 	};
 	const runTask = async (task: Task): Promise<void> => {
 		const home = await electron.evaluate(() => process.env.ASH_HOME);
@@ -94,13 +70,9 @@ test('taskbar shortcuts use Ash identity, follow display language after restart 
 	await installProbe();
 	try {
 		await selectLanguage('简体中文');
-		await expect.poll(async () => (await readTasks()).map(task => task.title)).toEqual(['New Window', 'Open Agents Window']);
-		await restart();
 		await expect.poll(async () => (await readTasks()).map(task => task.title)).toEqual(['新建窗口', '打开 Agents 窗口']);
 		expect((await readTasks()).map(task => task.description)).toEqual(['打开新的 Ash 窗口', '打开 Ash Agents 窗口']);
 		await selectLanguage('English');
-		await expect.poll(async () => (await readTasks()).map(task => task.title)).toEqual(['新建窗口', '打开 Agents 窗口']);
-		await restart();
 		await expect.poll(async () => (await readTasks()).map(task => task.title)).toEqual(['New Window', 'Open Agents Window']);
 		expect(await electron.evaluate(() => (globalThis as typeof globalThis & { ashTaskbarProbe: TaskbarProbe; }).ashTaskbarProbe.accepted)).toBe(true);
 		const tasks = await readTasks();

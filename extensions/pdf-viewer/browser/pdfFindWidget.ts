@@ -1,4 +1,4 @@
-import { localize } from '../../../src/ash/nls.js';
+import { localize, onDidChangeLanguage } from '../../../src/ash/nls.js';
 import { addDisposableListener, h } from '../../../src/ash/base/browser/dom.js';
 import { Button } from '../../../src/ash/base/browser/ui/button/button.js';
 import { Disposable, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
@@ -33,12 +33,9 @@ export class PdfFindWidget extends Disposable {
 		this.element.className = 'ash-pdf-find';
 		this.element.hidden = true;
 		this.element.setAttribute('role', 'search');
-		this.element.setAttribute('aria-label', localize('pdf.viewer.find', 'Find in PDF'));
 		this.input = h(document, 'input');
 		this.input.type = 'search';
 		this.input.className = 'ash-pdf-find-input';
-		this.input.placeholder = localize('pdf.viewer.find', 'Find in PDF');
-		this.input.setAttribute('aria-label', this.input.placeholder);
 		this.input.maxLength = 1000;
 		this.status = h(document, 'span');
 		this.status.className = 'ash-pdf-find-status';
@@ -46,15 +43,15 @@ export class PdfFindWidget extends Disposable {
 		this.status.setAttribute('aria-atomic', 'true');
 		this.element.append(this.input, this.status);
 		this.previous = this._register(new Button(this.element, {
-			...defaultButtonStyles, label: localize('pdf.viewer.previousMatch', 'Previous match'), icon: Lxicon.chevronUp,
+			...defaultButtonStyles, label: '', icon: Lxicon.chevronUp,
 			iconOnly: true, size: 'small', onClick: () => this.move(-1),
 		}));
 		this.next = this._register(new Button(this.element, {
-			...defaultButtonStyles, label: localize('pdf.viewer.nextMatch', 'Next match'), icon: Lxicon.chevronDown,
+			...defaultButtonStyles, label: '', icon: Lxicon.chevronDown,
 			iconOnly: true, size: 'small', onClick: () => this.move(1),
 		}));
-		this._register(new Button(this.element, {
-			...defaultButtonStyles, label: localize('pdf.viewer.closeFind', 'Close search'), icon: Lxicon.close,
+		const close = this._register(new Button(this.element, {
+			...defaultButtonStyles, label: '', icon: Lxicon.close,
 			iconOnly: true, size: 'small', onClick: () => this.close(),
 		}));
 		parent.append(this.element);
@@ -76,7 +73,17 @@ export class PdfFindWidget extends Disposable {
 			this.pages = [];
 			this.element.remove();
 		}));
-		this.updateStatus();
+		const refreshLabels = () => {
+			this.input.placeholder = localize('pdf.viewer.find', 'Find in PDF');
+			this.element.setAttribute('aria-label', this.input.placeholder);
+			this.input.setAttribute('aria-label', this.input.placeholder);
+			this.previous.label = localize('pdf.viewer.previousMatch', 'Previous match');
+			this.next.label = localize('pdf.viewer.nextMatch', 'Next match');
+			close.label = localize('pdf.viewer.closeFind', 'Close search');
+			this.updateStatus();
+		};
+		refreshLabels();
+		this._register(onDidChangeLanguage(refreshLabels));
 	}
 
 	open(): void {

@@ -55,14 +55,13 @@ test('Command Palette opens the merge editor only for the active conflicted file
 	await expect(command).toHaveCount(0);
 });
 
-test('Command Palette localizes the merge editor command in Chinese', { tag: ['@electron-app-server'] }, async ({ workbench, restartWorkbench, restartMessage }) => {
+test('Command Palette localizes the merge editor command in Chinese', { tag: ['@electron-app-server'] }, async ({ workbench, restartWorkbench }) => {
 	const settings = await readUserSettings(workbench.page);
 	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'git.mergeEditor': false }), settings.revision);
 	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
 	const picker = workbench.page.getByRole('dialog', { name: 'Select Display Language' });
 	await picker.getByRole('combobox').fill('简体中文');
 	await picker.getByRole('combobox').press('Enter');
-	await expect.poll(restartMessage).toBe('Restart Ash to use 简体中文?');
 	({ workbench } = await restartWorkbench());
 	await workbench.git.open();
 	await workbench.page.getByRole('button', { name: '打开 合并更改 的main.ts', exact: true }).click();
