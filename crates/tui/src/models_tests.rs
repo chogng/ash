@@ -237,6 +237,9 @@ fn effort_steps_use_supported_values_and_stop_at_boundaries() {
     );
     assert_eq!(transport.state.lock().unwrap().1.len(), 4);
     transport.state.lock().unwrap().0.model_reasoning_effort = Some(ReasoningEffort::Medium);
+    let config = client.read_config().unwrap();
+    let (_, displayed) = super::reasoning_effort::selected_efforts(&config, &catalog).unwrap();
+    assert_eq!(displayed, Some(ReasoningEffort::High));
     for command in [
         super::Command::DecreaseEffort,
         super::Command::IncreaseEffort,

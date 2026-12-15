@@ -753,7 +753,7 @@ fn other_provider_controls_follow_capabilities_and_saved_preferences() {
 }
 
 #[test]
-fn model_tab_cycles_only_editable_settings_resets_on_movement_and_removes_none() {
+fn model_tab_cycles_only_editable_settings_and_preserves_none_until_edited() {
     use crate::keymap::KeyEvent;
     use crate::widgets::list_selection::ListSelection;
     use crate::widgets::list_selection::ListSelectionItemFocus;
@@ -774,7 +774,7 @@ fn model_tab_cycles_only_editable_settings_resets_on_movement_and_removes_none()
         } else {
             vec![ReasoningEffort::None.into()]
         };
-        entry.default_reasoning_effort = Some(ReasoningEffort::None);
+        entry.default_reasoning_effort = (bits & 1 != 0).then_some(ReasoningEffort::Low);
         if bits & 2 != 0 {
             entry.capabilities.fast_mode = ash_protocol::CapabilitySupport::Supported;
             entry.acceleration_options = vec![ash_protocol::ModelAccelerationOption {
@@ -823,15 +823,21 @@ fn model_tab_cycles_only_editable_settings_resets_on_movement_and_removes_none()
         let ModelSelectionAction::Select {
             supported_efforts,
             default_effort,
+            effort,
             ..
         } = picker.action(&id).unwrap()
         else {
             panic!()
         };
         assert!(!supported_efforts.contains(&ReasoningEffort::None));
+        assert_eq!(*effort, None);
         assert_eq!(
             *default_effort,
-            (bits & 1 != 0).then_some(ReasoningEffort::Low)
+            if bits == 7 {
+                Some(ReasoningEffort::None)
+            } else {
+                (bits & 1 != 0).then_some(ReasoningEffort::Low)
+            }
         );
         for index in 1..=order.len().max(1) {
             assert_eq!(
@@ -1349,5 +1355,46 @@ fn denied_saved_acceleration_can_be_cleared_without_any_available_options() {
     crate::tui_assert_snapshot!(
         "denied_acceleration_can_be_cleared",
         terminal.backend().to_string()
+    );
+}
+
+#[test]
+fn inactive_model_shows_its_stored_effort_without_staging_a_new_choice() {
+    use ash_protocol::ReasoningEffort;
+    let mut entry = catalog_entry("kimi", "kimi-k3", "Kimi K3");
+    entry.supported_reasoning_efforts =
+        vec![ReasoningEffort::Low.into(), ReasoningEffort::Max.into()];
+    entry.default_reasoning_effort = Some(ReasoningEffort::Max);
+    entry.effective_reasoning_effort = Some(ReasoningEffort::Low);
+    let catalog = ModelListResult {
+        models: vec![entry],
+        catalog_statuses: vec![],
+        catalog_scopes: None,
+    };
+    let mut picker = ModelPickerData::new(catalog, crate::test_support::empty_config_snapshot());
+    let choices = picker.choices().unwrap();
+    assert!(choices.actions.values().any(|action| matches!(
+        action, ModelSelectionAction::Select {
+            preference, effort: None, default_effort: Some(ReasoningEffort::Low), ..
+        } if preference == "kimi/kimi-k3"
+    )));
+    let mut config = crate::test_support::empty_config_snapshot();
+    config.model = Some(ModelRefDto {
+        provider: "kimi".into(),
+        model: "kimi-k3".into(),
+    });
+    picker.update_config(config);
+    picker.update_config(crate::test_support::empty_config_snapshot());
+    assert!(
+        picker
+            .choices()
+            .unwrap()
+            .actions
+            .values()
+            .any(|action| matches!(
+                action, ModelSelectionAction::Select {
+                    preference, effort: None, default_effort: Some(ReasoningEffort::Max), ..
+                } if preference == "kimi/kimi-k3"
+            ))
     );
 }

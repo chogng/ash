@@ -15,6 +15,30 @@ use tokenizers::models::wordlevel::WordLevel;
 use tokenizers::pre_tokenizers::whitespace::WhitespaceSplit;
 
 #[test]
+fn template_uses_request_effort_spelling_and_respects_explicit_none() {
+    let mut request = ModelRequest::text("hello");
+    let globals = serde_json::Map::new();
+    let render = |request: &ModelRequest| {
+        crate::request::render_input(request, &globals)
+            .unwrap()
+            .extra
+    };
+    assert!(render(&request).is_empty());
+    for (effort, wire, enabled) in [
+        (ash_protocol::ReasoningEffort::None, "none", false),
+        (ash_protocol::ReasoningEffort::ExtraHigh, "xhigh", true),
+    ] {
+        request.reasoning = Some(ash_protocol::ReasoningConfig {
+            effort,
+            summary: false,
+        });
+        let extra = render(&request);
+        assert_eq!(extra["reasoning_effort"], wire);
+        assert_eq!(extra["enable_thinking"], enabled);
+    }
+}
+
+#[test]
 fn registered_assets_render_the_template_and_count_the_result() {
     let fixture = Fixture::new();
     let mut registry = LocalTokenizerRegistry::new();

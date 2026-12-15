@@ -3850,6 +3850,18 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         entry.effective_reasoning_effort,
         Some(ReasoningEffort::High)
     );
+    // A compatible level from the configured model must not leak into another selection.
+    let other = ModelRef::new(provider.clone(), ModelId::new("gpt-6-sol").unwrap());
+    let frozen_other = service
+        .snapshot(ModelSelection::Session(&other))
+        .unwrap()
+        .unwrap();
+    for resolved in [
+        service.reasoning_config(ModelSelection::Session(&other), None),
+        frozen_other.reasoning_config(ModelSelection::ConfiguredDefault, None),
+    ] {
+        assert_eq!(resolved.unwrap().unwrap().effort, ReasoningEffort::Medium);
+    }
     let cleared = service
         .config
         .apply(ConfigCommandRequest {
@@ -3873,13 +3885,13 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
 
     let luna = ModelRef::new(provider.clone(), ModelId::new("gpt-6-luna").unwrap());
     let sol = ModelRef::new(provider, ModelId::new("gpt-6.1-sol").unwrap());
-    service
+    let luna_selected = service
         .config
         .apply(ConfigCommandRequest {
             command_id: CommandId::new("select-luna-with-no-reasoning").unwrap(),
             expected_revision: cleared.revision,
             command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
-                model: Patch::Value(luna),
+                model: Patch::Value(luna.clone()),
                 model_reasoning_effort: Patch::Value(ReasoningEffort::None),
                 ..Default::default()
             }),
@@ -3910,6 +3922,38 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
         ReasoningEffort::None
     );
 
+    service
+        .config
+        .apply(ConfigCommandRequest {
+            command_id: CommandId::new("switch-to-sol-without-effort").unwrap(),
+            expected_revision: luna_selected.revision,
+            command: UserConfigCommand::UpdatePreferences(PreferencesUpdate {
+                model: Patch::Value(sol.clone()),
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+    let frozen_luna = service
+        .snapshot(ModelSelection::Session(&luna))
+        .unwrap()
+        .unwrap();
+    for resolved in [
+        service.reasoning_config(ModelSelection::Session(&luna), None),
+        frozen_luna.reasoning_config(ModelSelection::ConfiguredDefault, None),
+    ] {
+        assert_eq!(resolved.unwrap().unwrap().effort, ReasoningEffort::None);
+    }
+    let saved = service
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.model == luna)
+        .unwrap();
+    assert_eq!(
+        saved.effective_reasoning_effort,
+        Some(ReasoningEffort::None)
+    );
+
     let claude = ModelRef::new(
         ProviderId::new("anthropic").unwrap(),
         ModelId::new("claude-sonnet-5-5").unwrap(),
@@ -3932,7 +3976,7 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     let gpt_6_sol = ModelRef::new(sol.provider.clone(), ModelId::new("gpt-6-sol").unwrap());
     for (model, ordinary_effort) in [
         (&sol, ReasoningEffort::Medium),
-        (&gpt_6_sol, ReasoningEffort::None),
+        (&gpt_6_sol, ReasoningEffort::Medium),
     ] {
         for (enabled, expected) in [(true, Some(ReasoningEffort::ExtraHigh)), (false, None)] {
             update_ultra(model, enabled);
@@ -7174,6 +7218,38 @@ fn native_web_directory_consent_does_not_load_directory_configuration() {
         },
     );
     assert!(tracker.read_authorized(&snapshot).unwrap().is_none());
+}
+
+#[test]
+fn routed_catalog_uses_the_selected_identity_and_the_routes_supported_levels() {
+    let registry = ProviderConfigRegistry::builtin();
+    let runtime = ModelProviderRuntime::new(registry.clone());
+    let manager = ModelsManager::new(registry.clone());
+    let route = ModelRef::new(
+        ProviderId::new("kimi").unwrap(),
+        ModelId::new("kimi-k3").unwrap(),
+    );
+    let selected = ModelRef::new(
+        ProviderId::new("kimi-desktop").unwrap(),
+        route.model.clone(),
+    );
+    let entry = manager
+        .resolve_static(&route, &ModelRequirements::agent())
+        .unwrap();
+    let mut config = ResolvedConfig::default();
+    config.select_model(selected.clone());
+    for (saved, expected) in [
+        (ReasoningEffort::Low, ReasoningEffort::Low),
+        (ReasoningEffort::Medium, ReasoningEffort::Max),
+    ] {
+        config.model_reasoning_effort = Some(saved);
+        let row =
+            runtime_catalog_entry_for_model(&selected, entry.entry(), &config, &registry, &runtime)
+                .unwrap();
+        assert_eq!(row.model, selected);
+        assert_eq!(row.source.unwrap().provider_id, route.provider);
+        assert_eq!(row.effective_reasoning_effort, Some(expected));
+    }
 }
 
 #[test]

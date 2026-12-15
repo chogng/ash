@@ -42,10 +42,11 @@ pub(crate) fn apply_command(
             if document.agent.model.is_none()
                 && matches!(command, UserConfigCommand::ConfigureConnection { .. })
             {
-                document.agent.model = STATIC_MODEL_CATALOG
+                let model = STATIC_MODEL_CATALOG
                     .iter()
                     .find(|model| model.provider_id == config.provider.as_str())
                     .map(|model| model.model_ref());
+                document.agent.select_model(model);
             }
             document.connections.insert(connection.clone(), config);
         }
@@ -243,8 +244,8 @@ fn apply_preferences(document: &mut UserConfigDocument, update: &PreferencesUpda
     }
     match &update.model {
         Patch::Missing => {}
-        Patch::Null => document.agent.model = None,
-        Patch::Value(model) => document.agent.model = Some(model.clone()),
+        Patch::Null => document.agent.select_model(None),
+        Patch::Value(model) => document.agent.select_model(Some(model.clone())),
     }
     match &update.model_reasoning_effort {
         Patch::Missing => {}

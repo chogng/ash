@@ -14,6 +14,7 @@ use crate::SkillsConfig;
 use crate::ToolSearchConfig;
 use crate::UserExecPolicyConfig;
 use ash_protocol::ModelConnectionId;
+use ash_protocol::ModelId;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use ash_protocol::ReasoningEffort;
@@ -218,6 +219,9 @@ pub struct AgentConfig {
     pub auto_model_candidates: Vec<ModelRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_reasoning_effort: Option<ReasoningEffort>,
+    /// Saved choices for inactive models. The active choice stays in modelReasoningEffort.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     #[serde(default)]
     pub approval_review_model: ApprovalReviewModelSelection,
     /// Optional dedicated model for automatic thread titles. None uses a catalog recommendation.
@@ -576,6 +580,7 @@ pub struct ResolvedConfig {
     pub model: Option<ModelRef>,
     pub auto_model_candidates: Vec<ModelRef>,
     pub model_reasoning_effort: Option<ReasoningEffort>,
+    pub other_model_reasoning_efforts: BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
     pub approval_review_model: ApprovalReviewModelSelection,
     pub thread_title_model: Option<TaskModelSelection>,
     pub thread_recap_model: Option<TaskModelSelection>,
@@ -610,7 +615,71 @@ pub struct ResolvedConfig {
     pub dir_config: Option<DirConfigIntent>,
 }
 
+// Swap the active slot rather than persisting two copies of an explicit choice.
+// Keep unsupported preferences across transient connection changes. The invocation
+// and picker validate against the current connection's observed effort list.
+fn switch_model(
+    current: &mut Option<ModelRef>,
+    effort: &mut Option<ReasoningEffort>,
+    others: &mut BTreeMap<ProviderId, BTreeMap<ModelId, ReasoningEffort>>,
+    next: Option<ModelRef>,
+) {
+    if *current == next {
+        return;
+    }
+    if let Some(previous) = current.take() {
+        if let Some(level) = effort.take() {
+            others
+                .entry(previous.provider)
+                .or_default()
+                .insert(previous.model, level);
+        } else if let Some(saved) = others.get_mut(&previous.provider) {
+            saved.remove(&previous.model);
+        }
+    }
+    if let Some(model) = &next
+        && let Some(saved) = others.get_mut(&model.provider)
+        && let Some(level) = saved.remove(&model.model)
+    {
+        *effort = Some(level);
+    }
+    others.retain(|_, saved| !saved.is_empty());
+    *current = next;
+}
+
+impl AgentConfig {
+    pub(crate) fn select_model(&mut self, model: Option<ModelRef>) {
+        switch_model(
+            &mut self.model,
+            &mut self.model_reasoning_effort,
+            &mut self.other_model_reasoning_efforts,
+            model,
+        );
+    }
+}
+
 impl ResolvedConfig {
+    /// Selects a model within a snapshot without changing the saved profile.
+    pub fn select_model(&mut self, model: ModelRef) {
+        switch_model(
+            &mut self.model,
+            &mut self.model_reasoning_effort,
+            &mut self.other_model_reasoning_efforts,
+            Some(model),
+        );
+    }
+
+    pub fn reasoning_effort_for(&self, model: &ModelRef) -> Option<ReasoningEffort> {
+        if self.model.as_ref() == Some(model) {
+            self.model_reasoning_effort
+        } else {
+            self.other_model_reasoning_efforts
+                .get(&model.provider)?
+                .get(&model.model)
+                .copied()
+        }
+    }
+
     pub fn selected_provider(&self) -> Option<&ModelProviderConfig> {
         self.model
             .as_ref()
@@ -721,7 +790,8 @@ fn approval_review_effort(
     let spec = model_provider_info::find_static_model(model);
     if let (Some(effort), Some(spec)) = (selected_effort, spec)
         && !spec
-            .supported_reasoning_efforts
+            .reasoning
+            .efforts
             .iter()
             .any(|option| option.effort == effort)
     {
@@ -736,13 +806,14 @@ fn approval_review_effort(
         } else {
             spec.and_then(|spec| {
                 if spec
-                    .supported_reasoning_efforts
+                    .reasoning
+                    .efforts
                     .iter()
                     .any(|option| option.effort == ReasoningEffort::Low)
                 {
                     Some(ReasoningEffort::Low)
                 } else {
-                    spec.default_reasoning_effort
+                    spec.reasoning.default_effort
                 }
             })
         }
@@ -781,6 +852,7 @@ impl From<&UserConfigDocument> for ResolvedConfig {
             model: document.agent.model.clone(),
             auto_model_candidates: document.agent.auto_model_candidates.clone(),
             model_reasoning_effort: document.agent.model_reasoning_effort,
+            other_model_reasoning_efforts: document.agent.other_model_reasoning_efforts.clone(),
             approval_review_model: document.agent.approval_review_model.clone(),
             thread_title_model: document.agent.thread_title_model.clone(),
             thread_recap_model: document.agent.thread_recap_model.clone(),

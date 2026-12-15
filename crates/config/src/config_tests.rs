@@ -1710,6 +1710,50 @@ fn directory_grant_commands_persist_user_owned_decisions() {
 }
 
 #[test]
+fn model_effort_round_trips_per_identity_and_clearing_one_preserves_the_others() {
+    use ash_protocol::ReasoningEffort;
+    let path = config_path("model-efforts");
+    let first = model_ref("openai", "gpt-6-sol");
+    let second = model_ref("openai", "gpt-6.1-sol");
+    let third = model_ref("kimi", "kimi-k3");
+    let select = |revision, model: &ModelRef, effort, expected| {
+        let store = ConfigStore::open(&path).unwrap();
+        let mut request = update_preferences(
+            &format!("select-{revision}"),
+            revision,
+            Patch::Value(model.clone()),
+        );
+        let UserConfigCommand::UpdatePreferences(update) = &mut request.command else {
+            unreachable!()
+        };
+        update.model_reasoning_effort = effort;
+        store.apply(request).unwrap();
+        let snapshot = store.read_snapshot().unwrap();
+        assert_eq!(snapshot.values.model.as_ref(), Some(model));
+        assert_eq!(snapshot.values.model_reasoning_effort, expected);
+    };
+    select(
+        0,
+        &first,
+        Patch::Value(ReasoningEffort::None),
+        Some(ReasoningEffort::None),
+    );
+    select(1, &second, Patch::Missing, None);
+    select(
+        2,
+        &second,
+        Patch::Value(ReasoningEffort::ExtraHigh),
+        Some(ReasoningEffort::ExtraHigh),
+    );
+    select(3, &third, Patch::Missing, None);
+    select(4, &first, Patch::Missing, Some(ReasoningEffort::None));
+    select(5, &first, Patch::Null, None);
+    select(6, &second, Patch::Missing, Some(ReasoningEffort::ExtraHigh));
+    select(7, &first, Patch::Missing, None);
+    remove_config_files(&path);
+}
+
+#[test]
 fn built_in_model_can_be_selected_before_any_connection_is_configured() {
     let path = config_path("selected-provider");
     let store = ConfigStore::open(&path).unwrap();

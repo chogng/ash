@@ -129,7 +129,11 @@ directory = "/absolute/path/to/recordings"
 
 ## 供应商默认模型
 
-主 Agent 使用 `[agent.model]` 中的 `provider`、`model` 选择模型；可选的 `[agent] modelReasoningEffort` 指定推理强度，缺失时使用模型目录默认值。会话标题、会话回顾和代码审查分别使用可选的 `[agent.threadTitleModel]`、`[agent.threadRecapModel]` 和 `[agent.codeReviewModel]`。每项包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定档位时，标题和回顾优先使用低成本档，代码审查按所选模型解析默认档。未指定任务模型时，标题和回顾使用对话提供商的推荐模型，代码审查跟随当前 Thread 的模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
+主 Agent 使用 `[agent.model]` 中的 `provider`、`model` 选择模型；可选的 `[agent] modelReasoningEffort` 指定当前型号的推理强度。切换默认模型时，配置服务将原型号的显式选择保存在 `[agent.otherModelReasoningEfforts.<provider>]` 下，以完整型号 ID 为键，并恢复目标型号的选择。没有保存记录或当前接入不支持该档位时，使用目标型号的目录默认值。目录也没有默认值时，省略该请求参数。清除某个型号的偏好不会清除其他型号的选择。
+
+桌面端 Code 和 Chat 分别按主机、厂商和型号记住在输入框选择的档位。新建 Code 对话时，显式工作区和个人默认设置仍然优先。输入框的选择随本次请求发送，不修改后端的默认模型配置。
+
+会话标题、会话回顾和代码审查分别使用可选的 `[agent.threadTitleModel]`、`[agent.threadRecapModel]` 和 `[agent.codeReviewModel]`。每项包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定档位时，标题和回顾优先使用低成本档，代码审查按所选模型解析默认档。未指定任务模型时，标题和回顾使用对话提供商的推荐模型，代码审查跟随当前 Thread 的模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
 
 在 Code 和原生 Chat 的会话视图选择「自动」时，可以在用户配置中按优先顺序填写候选模型。
 

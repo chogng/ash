@@ -529,11 +529,11 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		this._onDidChange.fire();
 	}
 
-	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined): void {
+	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: IUntitledChatSession['reasoningEffortSelection']): void {
 		const current = this._untitledSessions.find(session => session.untitledSessionId === untitledSessionId);
 		if (!current) throw new Error(`Untitled Chat Session is not available: ${untitledSessionId}`);
-		if (current.modelSelectionKind === 'manual' && sameModel(current.model, model)) return;
-		this._untitledSessions = this._untitledSessions.map(session => session.untitledSessionId === untitledSessionId ? { ...session, model, modelSelectionKind: 'manual' as const } : session);
+		if (current.modelSelectionKind === 'manual' && sameModel(current.model, model) && current.reasoningEffortSelection === effort) return;
+		this._untitledSessions = this._untitledSessions.map(session => session.untitledSessionId === untitledSessionId ? { ...session, model, modelSelectionKind: 'manual' as const, reasoningEffortSelection: effort } : session);
 		this._onDidChange.fire();
 	}
 
@@ -543,8 +543,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 		if (unavailableModel) {
 			if (current.modelSelectionKind === 'manual' || !sameModel(current.model, unavailableModel) || current.modelDefaults?.workspace !== defaults.workspace) return;
 		} else if (current.modelDefaults?.workspace === defaults.workspace) return;
+		const selected = current.modelSelectionKind === 'manual' ? current.model : model;
+		const reasoningEffortSelection = sameModel(current.model, selected) ? current.reasoningEffortSelection : undefined;
 		this._untitledSessions = this._untitledSessions.map(session => session === current
-			? { ...session, model: session.modelSelectionKind === 'manual' ? session.model : model, modelDefaults: defaults }
+			? { ...session, model: selected, modelDefaults: defaults, reasoningEffortSelection }
 			: session);
 		this._onDidChange.fire();
 	}
@@ -615,7 +617,10 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 				projectId: options?.projectId ?? (!changedHost && selection === current.workspace ? current.projectId : undefined),
 				environment,
 				devContainer: options?.devContainer === true, branchName: options?.branchName,
-				...(changedHost ? { model: undefined, modelSelectionKind: undefined, modelDefaults: undefined, agent: current.agent?.builtIn ? current.agent : undefined } : {}),
+				...(changedHost ? {
+					model: undefined, modelSelectionKind: undefined, modelDefaults: undefined, reasoningEffortSelection: undefined,
+					agent: current.agent?.builtIn ? current.agent : undefined,
+				} : {}),
 			} : session);
 		this._onDidChange.fire();
 	}

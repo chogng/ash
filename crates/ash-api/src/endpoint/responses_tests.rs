@@ -1,5 +1,40 @@
 use super::*;
 use crate::Message;
+use crate::ReasoningEffort;
+
+#[test]
+fn compatible_apis_encode_the_same_levels_in_protocol_specific_fields() {
+    let mut request = ModelRequest::text("hello");
+    let chat = super::super::chat_completions::build_request;
+    assert!(
+        chat("test", &request)
+            .unwrap()
+            .get("reasoning_effort")
+            .is_none()
+    );
+    for (effort, wire) in [
+        (ReasoningEffort::None, "none"),
+        (ReasoningEffort::Minimal, "minimal"),
+        (ReasoningEffort::Low, "low"),
+        (ReasoningEffort::Medium, "medium"),
+        (ReasoningEffort::High, "high"),
+        (ReasoningEffort::ExtraHigh, "xhigh"),
+        (ReasoningEffort::Max, "max"),
+    ] {
+        request.reasoning = Some(crate::ReasoningConfig {
+            effort,
+            summary: false,
+        });
+        let body = chat("test", &request).unwrap();
+        assert_eq!(body["reasoning_effort"], wire);
+        assert!(body.get("reasoning").is_none());
+        for endpoint in [ApiEndpoint::OpenAiResponses, ApiEndpoint::ChatGptResponses] {
+            let body = build_request(endpoint, "test", &request).unwrap();
+            assert_eq!(body["reasoning"], json!({"effort":wire}));
+            assert!(body.get("reasoning_effort").is_none());
+        }
+    }
+}
 
 #[test]
 fn completed_response_preserves_safe_web_citations_from_all_text_parts() {

@@ -3265,7 +3265,7 @@ impl ModelService for ConfigBackedModelService {
     ) -> Result<Option<Arc<dyn ModelService>>, CoreError> {
         let mut config = self.resolved_config_for_turn(directory)?;
         if let ModelSelection::Session(model) = selection {
-            config.model = Some(model.clone());
+            config.select_model(model.clone());
         }
         let contexts = self.context_catalog(&config)?;
         let source = Arc::new(FrozenModelSource {
@@ -3819,14 +3819,13 @@ impl ConfigBackedModelService {
             .as_ref()
             .map(|model| contexts.entry(model))
             .transpose()?;
-        let mut result = runtime_catalog_entry(
+        runtime_catalog_entry_for_model(
+            entry.model(),
             routed.as_ref().unwrap_or(entry),
             config,
             contexts.registry(),
             &self.catalog_provider,
-        )?;
-        result.model = entry.model().clone();
-        Ok(result)
+        )
     }
 
     fn execution_config(
@@ -3854,7 +3853,7 @@ impl ConfigBackedModelService {
     ) -> Result<ResolvedConfig, CoreError> {
         let mut config = self.resolved_config()?;
         if let ModelSelection::Session(model) = selection {
-            config.model = Some(model.clone());
+            config.select_model(model.clone());
         }
         Ok(config)
     }
@@ -3984,6 +3983,17 @@ fn runtime_catalog_entry(
     registry: &ProviderConfigRegistry,
     runtime: &ModelProviderRuntime,
 ) -> Result<ash_app_server_protocol::protocol::model::ModelCatalogEntry, CoreError> {
+    runtime_catalog_entry_for_model(entry.model(), entry, config, registry, runtime)
+}
+
+// A subscription route supplies the capabilities. Preferences follow the model the user picked.
+fn runtime_catalog_entry_for_model(
+    selected: &ash_protocol::ModelRef,
+    entry: &ash_models_manager::ModelCatalogEntry,
+    config: &ResolvedConfig,
+    registry: &ProviderConfigRegistry,
+    runtime: &ModelProviderRuntime,
+) -> Result<ash_app_server_protocol::protocol::model::ModelCatalogEntry, CoreError> {
     let default_config = ModelProviderConfig::new(entry.model().provider.clone());
     let provider_config = config
         .providers
@@ -3991,11 +4001,11 @@ fn runtime_catalog_entry(
         .unwrap_or(&default_config);
     let context = ModelContext::resolve(entry, provider_config, registry)?;
     let mut result = ash_app_server_protocol::protocol::model::ModelCatalogEntry::from_info(
-        entry.model().clone(),
+        selected.clone(),
         &context.info,
     );
     result.effective_reasoning_effort =
-        model_reasoning_config(&context.info, config.model_reasoning_effort, None)
+        model_reasoning_config(&context.info, config.reasoning_effort_for(selected), None)
             .map(|reasoning| reasoning.effort);
     result.source = Some(
         ash_app_server_protocol::protocol::model::ModelCatalogSource {
@@ -4454,7 +4464,7 @@ impl FrozenModelSource {
     ) -> Result<Arc<dyn ModelService>, CoreError> {
         let mut config = self.config.clone();
         if let ModelSelection::Session(model) = selection {
-            config.model = Some(model.clone());
+            config.select_model(model.clone());
         }
         self.contexts.route_selected_subscription(&mut config);
         Ok(self.bind(config))
@@ -4484,7 +4494,7 @@ impl FrozenModelSource {
             budget,
             billing_scope: billing_scope_for_config(&config),
             reasoning_model: info.ok(),
-            ultra_default_effort,
+            preferred_effort: ultra_default_effort.or(config.model_reasoning_effort),
         })
     }
 }
@@ -4534,7 +4544,7 @@ struct FrozenModelService {
     budget: Result<ContextBudget, CoreError>,
     billing_scope: ModelBillingScope,
     reasoning_model: Option<ash_protocol::ModelInfo>,
-    ultra_default_effort: Option<ash_protocol::ReasoningEffort>,
+    preferred_effort: Option<ash_protocol::ReasoningEffort>,
 }
 impl ModelService for FrozenModelService {
     fn output_transport(
@@ -4600,14 +4610,10 @@ impl ModelService for FrozenModelService {
         _: ModelSelection<'_>,
         requested: Option<ash_protocol::ReasoningEffort>,
     ) -> Result<Option<ash_protocol::ReasoningConfig>, CoreError> {
-        Ok(self.reasoning_model.as_ref().and_then(|info| {
-            model_reasoning_config(
-                info,
-                self.ultra_default_effort
-                    .or(self.source.config.model_reasoning_effort),
-                requested,
-            )
-        }))
+        Ok(self
+            .reasoning_model
+            .as_ref()
+            .and_then(|info| model_reasoning_config(info, self.preferred_effort, requested)))
     }
     fn input_token_measurement_capability(
         &self,

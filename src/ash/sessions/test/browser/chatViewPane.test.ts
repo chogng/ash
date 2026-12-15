@@ -104,7 +104,7 @@ import { IFileTextModelService } from '../../../workbench/services/textmodelReso
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { constObservable } from '../../../base/common/observable.js';
+import { constObservable, observableValue } from '../../../base/common/observable.js';
 import { test, teardown, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import type { ModelRef, QueueEnqueueParams, ServerNotification, Session as SessionDto, SessionCreateParams, TaskExecution, Thread, ThreadTranscriptSnapshot, TurnInstructions } from '../../../../../.build/protocol/typescript/index.js';
@@ -115,7 +115,9 @@ import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js'
 import { Emitter, Event } from '../../../base/common/event.js';
 import { isCancellationError } from '../../../base/common/errors.js';
 import { DeferredPromise } from '../../../base/common/async.js';
-import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsService, type SessionsChatModelPreference, type StoredChatSelection } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { IChatViewFactory, IChatViewSource } from '../../contrib/chat/browser/chatViewFactory.js';
+import type { IAgentWindowService } from '../../services/agentWindow/common/agentWindowService.js';
 import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -187,7 +189,7 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
-import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, SessionProviderServices } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { ISCMService } from '../../../workbench/contrib/scm/common/scm.js';
 import { SCMService } from '../../../workbench/contrib/scm/common/scmService.js';
 import { QuickChatService } from '../../../workbench/contrib/chat/browser/widgetHosts/chatQuick.js';
@@ -3607,7 +3609,17 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	assert.deepEqual([code.selectedModel, cowork.selectedModel], [coworkModel.model, codeModel.model]);
 	await code.selectModel(codeModel.model);
 	await cowork.selectModel(coworkModel.model);
+	assert.deepEqual([code.selectedReasoningEffort, cowork.selectedReasoningEffort], [undefined, undefined]);
+	await cowork.selectModel(codeModel.model);
 	assert.deepEqual([code.selectedReasoningEffort, cowork.selectedReasoningEffort], [undefined, 'high']);
+	await cowork.selectModel(coworkModel.model);
+	const compactDraft = sessions.createUntitledSession('', { type: 'current' }, undefined, false, undefined, { kind: 'chat' });
+	using compact = services.createInstance(AshChatModel, { kind: 'untitled', session: compactDraft }, 'compact');
+	await compact.initialize();
+	await compact.selectModel(codeModel.model);
+	assert.equal(compact.selectedReasoningEffort, 'high');
+	await compact.selectModel(coworkModel.model);
+	assert.equal(compact.selectedReasoningEffort, undefined);
 	await configuration.updateValue(NativeChatModelPreferences.defaultModelSetting, '');
 	assert.deepEqual([code.selectedModel, cowork.selectedModel], [codeModel.model, coworkModel.model]);
 	using restoredCoworkPreferences = services.createInstance(NativeChatModelPreferencesService);
@@ -3754,6 +3766,54 @@ test('New Code conversations resolve workspace and profile pairs before the last
 	using inherited = start(target);
 	await inherited.initialize();
 	assert.deepEqual(pair(inherited), [sol, 'low']);
+});
+
+test('Code drafts drop the previous model effort when the workspace selects another model', async () => {
+	const first = { provider: 'openai', model: 'gpt-6-luna' };
+	const second = { provider: 'openai', model: 'gpt-6.1-sol' };
+	const folder = { type: 'local', root: '/workspace/first' } as const;
+	const fake = fakeApi({
+		models: [first, second].map(model => ({ model, displayName: model.model, supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'medium' }] })),
+		createSession: session('created', 'created-thread'), thread: () => ({ ...thread(), threadId: 'created-thread' }),
+	});
+	using configuration = new WorkbenchConfigurationService();
+	await configuration.updateValue(codeConversationDefaultsSetting, {
+		profile: { model: second, effort: 'medium' }, workspaces: { [codeConversationWorkspaceKey(folder)!]: { model: first } },
+	});
+	using chat = createChatService(fake.api, configuration);
+	using sessions = new SessionsManagementService(fake.api);
+	const draft = sessions.createUntitledSession(undefined, folder);
+	using widget = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
+	await widget.initialize();
+	assert.deepEqual(widget.selectedModel, first);
+	await widget.selectReasoningEffort('low');
+	sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'local', root: '/workspace/second' });
+	widget.selectUntitledSession(sessions.activeUntitledSession!);
+	await widget.send('Continue in the second workspace');
+	assert.deepEqual(fake.turnStartRequests[0]?.model, second);
+	assert.equal(fake.turnStartRequests[0]?.reasoningEffort, 'medium');
+});
+
+test('Code drafts keep manual choices within a host and restore defaults when the host changes', async () => {
+	const model = { provider: 'openai', model: 'gpt-6.1-sol' };
+	const fake = fakeApi({ models: [{ model, displayName: 'Sol', supportedReasoningEfforts: [{ effort: 'medium' }] }] });
+	using configuration = new WorkbenchConfigurationService();
+	await configuration.updateValue(codeConversationDefaultsSetting, { profile: { model, effort: 'medium' }, workspaces: {} });
+	using chat = createChatService(fake.api, configuration);
+	using sessions = new SessionsManagementService(fake.api);
+	const draft = sessions.createUntitledSession();
+	using widget = createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions);
+	await widget.initialize();
+	await widget.selectAutomaticModel();
+	await widget.selectModel(model);
+	const folder = { type: 'local', root: '/workspace/project' } as const;
+	sessions.setUntitledSessionWorkspace(draft.untitledSessionId, folder);
+	widget.selectUntitledSession(sessions.activeUntitledSession!);
+	assert.equal(widget.selectedReasoningEffort, undefined);
+	sessions.setUntitledSessionWorkspace(draft.untitledSessionId, folder, { providerId: 'ssh:other' });
+	widget.selectUntitledSession(sessions.activeUntitledSession!);
+	await waitFor(() => widget.selectedModel?.model === model.model);
+	assert.equal(widget.selectedReasoningEffort, 'medium');
 });
 
 test('New Code defaults save staged model and effort changes for the captured workspace', async () => {
@@ -4119,7 +4179,101 @@ test('ChatWidgetModel keeps per-chat choices and records the last selection with
 	assert.deepEqual(draft.selectedModel, secondModel);
 });
 
-test('ChatWidgetModel carries the selected thinking effort across compatible models and sends it with the Turn', async () => {
+test('Model efforts survive reopening, clear independently and follow the current connection capabilities', async () => {
+	const first = { provider: 'openai', model: 'gpt-6.1-sol' };
+	const second = { provider: 'custom', model: first.model };
+	const efforts = [{ effort: 'high' }, { effort: 'low' }] as const;
+	using storage = createTestStorage();
+	const open = async (levels: readonly { effort: 'low' | 'high'; }[]) => {
+		const fake = fakeApi({
+			models: [
+				{ model: first, displayName: 'First', supportedReasoningEfforts: levels },
+				{ model: second, displayName: 'Second', supportedReasoningEfforts: efforts },
+			]
+		});
+		const chat = inputResources.add(createChatService(fake.api, undefined, storage));
+		await modelsFor(chat).setModelVisible(second, true);
+		const sessions = inputResources.add(new SessionsManagementService(fake.api));
+		const model = inputResources.add(createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions));
+		await model.initialize();
+		return { model, refresh: () => modelsFor(chat).refreshModels() };
+	};
+	// A pre-migration profile stores the last pair together, even when both models support it.
+	storage.store('sessions.code.lastConversationModel.local-agent-host', JSON.stringify({ model: first, effort: 'high' }), StorageScope.PROFILE, StorageTarget.MACHINE);
+	const { model: original } = await open(efforts);
+	assert.deepEqual([original.selectedModel, original.selectedReasoningEffort], [first, 'high']);
+	await original.selectModel(second);
+	assert.equal(original.selectedReasoningEffort, undefined);
+	await original.selectReasoningEffort('low');
+	const available: { effort: 'low' | 'high'; }[] = [{ effort: 'low' }];
+	const { model: limited, refresh } = await open(available);
+	assert.deepEqual([limited.selectedModel, limited.selectedReasoningEffort], [second, 'low']);
+	await limited.selectModel(first);
+	assert.equal(limited.selectedReasoningEffort, undefined);
+	available.push({ effort: 'high' });
+	await refresh();
+	await waitFor(() => limited.selectedReasoningEffort === 'high');
+	const { model: restored } = await open(efforts);
+	assert.equal(restored.selectedReasoningEffort, 'high');
+	await restored.selectReasoningEffort(undefined);
+	await restored.selectModel(second);
+	assert.equal(restored.selectedReasoningEffort, 'low');
+	await restored.selectModel(first);
+	assert.equal(restored.selectedReasoningEffort, undefined);
+});
+
+test('Compact Chat restores the preferred effort when the connection supports it again', async () => {
+	const { ChatWorkspaceContribution } = await import('../../contrib/chat/electron-browser/chatWorkspace.contribution.js');
+	const first = { provider: 'openai', model: 'gpt-6.1-sol' };
+	const second = { provider: 'openai', model: 'gpt-6-astra' };
+	const levels: { effort: 'low' | 'high'; }[] = [{ effort: 'low' }, { effort: 'high' }];
+	const active = { session: { ...session('session-1', 'thread-1'), kind: 'chat' as const }, threadId: 'thread-1' };
+	const fake = fakeApi({
+		sessions: [active.session], models: [
+			{ model: first, displayName: 'First', supportedReasoningEfforts: levels },
+			{ model: second, displayName: 'Second' },
+		]
+	});
+	using chat = createChatService(fake.api);
+	using sessions = new SessionsManagementService(fake.api);
+	using contextView = new BrowserContextViewService(document.body);
+	using services = createInputServices(contextView, chat).createChild();
+	const reference = { kind: 'thread' as const, sessionId: active.session.sessionId, threadId: active.threadId };
+	const selection = observableValue<StoredChatSelection>('selection', reference);
+	const view = {
+		chatSelection: selection, getChatSelection: () => ({ kind: 'session', active }),
+		setChatModelPreference: (preference: SessionsChatModelPreference) => selection.set({ ...reference, ...preference }),
+	} as unknown as ISessionsService;
+	services.registerInstance(ISessionsService, view);
+	services.registerInstance(ISessionsManagementService, sessions);
+	services.registerInstance(IAgentConnection, fake.api);
+	services.registerSingleton(ISessionPrimaryProviderServices, () => services.createInstance(SessionProviderServices));
+	services.registerSingleton(INativeChatModelPreferences, () => services.createInstance(NativeChatModelPreferencesService));
+	let source: IChatViewSource | undefined;
+	using contribution = new ChatWorkspaceContribution(
+		{} as IAgentWindowService, services.get(IStorageService), view, sessions,
+		{ registerOpener: () => Disposable.None } as unknown as IOpenerService,
+		{ registerSource: (_id: string, value: IChatViewSource) => { source = value; return Disposable.None; } } as unknown as IChatViewFactory,
+	);
+	assert.ok(source);
+	using widget = services.createInstance(source.model);
+	assert.ok(widget instanceof AshChatModel);
+	await widget.initialize();
+	await widget.selectModel(first);
+	await widget.selectReasoningEffort('high');
+	await widget.selectModel(second);
+	levels.pop();
+	await modelsFor(chat).refreshModels();
+	await waitFor(() => widget.models.find(entry => entry.model.model === first.model)?.supportedReasoningEfforts?.length === 1);
+	await widget.selectModel(first);
+	assert.equal(widget.selectedReasoningEffort, undefined);
+	assert.equal(selection.get().effort, 'high');
+	levels.push({ effort: 'high' });
+	await modelsFor(chat).refreshModels();
+	await waitFor(() => widget.selectedReasoningEffort === 'high');
+});
+
+test('ChatWidgetModel restores independent efforts across compatible models and sends the selected level', async () => {
 	const first = { model: { provider: 'openai', model: 'gpt-6.1-sol' }, displayName: 'First', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high' }] as const };
 	const second = { model: { provider: 'openai', model: 'gpt-6-astra' }, displayName: 'Second', supportedReasoningEfforts: [{ effort: 'medium' }, { effort: 'high' }] as const };
 	const limited = { model: { provider: 'example', model: 'limited' }, displayName: 'Limited', supportedReasoningEfforts: [{ effort: 'medium' }] as const };
@@ -4141,10 +4295,15 @@ test('ChatWidgetModel carries the selected thinking effort across compatible mod
 	await model.selectModel(first.model);
 	await model.selectReasoningEffort('high');
 	await model.selectModel(second.model);
+	assert.equal(model.inputState.selectedReasoningEffort, undefined);
+	await model.selectReasoningEffort('medium');
+	await model.selectModel(first.model);
 	assert.equal(model.inputState.selectedReasoningEffort, 'high');
-	await model.send('Use high effort');
+	await model.selectModel(second.model);
+	assert.equal(model.inputState.selectedReasoningEffort, 'medium');
+	await model.send('Use medium effort');
 	assert.deepEqual(fake.turnStartRequests[0]?.model, second.model);
-	assert.equal(fake.turnStartRequests[0]?.reasoningEffort, 'high');
+	assert.equal(fake.turnStartRequests[0]?.reasoningEffort, 'medium');
 
 	await model.selectModel(limited.model);
 	assert.equal(model.inputState.selectedReasoningEffort, undefined);

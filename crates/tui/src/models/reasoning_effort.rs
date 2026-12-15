@@ -44,9 +44,7 @@ pub(super) fn selected_efforts<'a>(
     }
     Ok((
         &entry.supported_reasoning_efforts,
-        config
-            .model_reasoning_effort
-            .or(entry.default_reasoning_effort),
+        super::current_effort(entry, config.model_reasoning_effort),
     ))
 }
 
@@ -95,7 +93,9 @@ pub(super) fn update<T: JsonRpcTransport>(
             ));
         }
         Change::Step(direction) => {
-            let next = match current {
+            // A fallback is safe to display, but stepping from it would overwrite
+            // an unavailable saved level. Require an explicit choice in that case.
+            let next = match config.model_reasoning_effort.or(current) {
                 Some(effort) => {
                     let index = supported
                         .iter()

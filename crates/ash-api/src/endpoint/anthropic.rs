@@ -266,11 +266,11 @@ fn build_request_with_prelude(
     }
     if let Some(reasoning) = &request.reasoning {
         let effort = match reasoning.effort {
-            ReasoningEffort::Low => "low",
-            ReasoningEffort::Medium => "medium",
-            ReasoningEffort::High => "high",
-            ReasoningEffort::ExtraHigh => "xhigh",
-            ReasoningEffort::Max => "max",
+            ReasoningEffort::Low
+            | ReasoningEffort::Medium
+            | ReasoningEffort::High
+            | ReasoningEffort::ExtraHigh
+            | ReasoningEffort::Max => reasoning.effort.as_str(),
             ReasoningEffort::None | ReasoningEffort::Minimal => {
                 return Err(ApiError::InvalidRequest(
                     "Anthropic does not support this reasoning effort".into(),

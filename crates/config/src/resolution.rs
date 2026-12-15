@@ -280,7 +280,10 @@ fn apply_dir_model_preference(
     model: &ModelRef,
 ) {
     if values.providers.contains_key(&model.provider) {
-        values.model = Some(model.clone());
+        values.select_model(model.clone());
+        provenance.model_reasoning_effort = values
+            .model_reasoning_effort
+            .map(|_| ConfigValueSource::User);
         provenance.model = Some(ConfigValueSource::Dir(dir_id.clone()));
         return;
     }

@@ -72,7 +72,7 @@ export interface ISessionsManagementService {
 	/** Automatic release leaves a foreground draft or pending first materialization alone. */
 	discardUntitledSession(untitledSessionId: string, options?: { readonly onlyIfParked: true; }): void;
 	setUntitledSessionCreationKind(untitledSessionId: string, kind: ChatCreationKind | undefined): void;
-	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined): void;
+	setUntitledSessionModel(untitledSessionId: string, model: ModelRef | undefined, effort?: IUntitledChatSession['reasoningEffortSelection']): void;
 	setUntitledSessionDefaultModel(untitledSessionId: string, model: ModelRef | undefined, defaults: NonNullable<IUntitledChatSession['modelDefaults']>, unavailableModel?: ModelRef): void;
 	setUntitledSessionReasoningEffort(untitledSessionId: string, effort: NonNullable<IUntitledChatSession['reasoningEffortSelection']> | null): void;
 	setUntitledSessionAgent(untitledSessionId: string, agent: ChatAgent | undefined, taskCommand?: TaskSlashCommandName): void;

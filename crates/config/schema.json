@@ -137,6 +137,16 @@
             }
           ]
         },
+        "otherModelReasoningEfforts": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            "type": "object"
+          },
+          "description": "Saved choices for inactive models. The active choice stays in modelReasoningEffort.",
+          "type": "object"
+        },
         "threadRecapEnabled": {
           "default": false,
           "description": "Opts in to automatic conversation recaps.",

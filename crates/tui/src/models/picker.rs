@@ -213,6 +213,17 @@ impl ModelPickerData {
     }
 
     pub(crate) fn update_config(&mut self, config: ConfigReadResult) {
+        // /effort and /model return a fresh config without reloading the catalog.
+        // Keep this row accurate when it becomes inactive on the next switch.
+        if let Some(model) = &config.model
+            && let Some(entry) = self.catalog.models.iter_mut().find(|entry| {
+                entry.model.provider.as_str() == model.provider
+                    && entry.model.model.as_str() == model.model
+            })
+        {
+            entry.effective_reasoning_effort =
+                super::current_effort(entry, config.model_reasoning_effort);
+        }
         self.config = config;
     }
 
@@ -437,19 +448,15 @@ pub(crate) fn model_choices(
             .map(|option| option.effort)
             .filter(|effort| *effort != ReasoningEffort::None)
             .collect::<Vec<_>>();
-        let effort = (config.model.as_ref() == Some(&model))
-            .then_some(config.model_reasoning_effort)
-            .flatten()
-            .and_then(|effort| {
-                if effort == ReasoningEffort::None {
-                    supported_efforts.first().copied()
-                } else {
-                    supported_efforts.contains(&effort).then_some(effort)
-                }
-            });
-        let default_effort = entry
-            .default_reasoning_effort
-            .filter(|effort| supported_efforts.contains(effort))
+        // Display the saved value, including explicit "none". Only an edit in this
+        // picker should add an effort argument to the model selection command.
+        let saved = if config.model.as_ref() == Some(&model) {
+            config.model_reasoning_effort
+        } else {
+            entry.effective_reasoning_effort
+        };
+        let default_effort = super::current_effort(entry, saved)
+            .filter(|_| !supported_efforts.is_empty())
             .or_else(|| supported_efforts.first().copied());
         let acceleration_options = entry.acceleration_options.clone();
         let selected_acceleration = entry.selected_acceleration.clone();
@@ -459,7 +466,7 @@ pub(crate) fn model_choices(
             ModelSelectionAction::Select {
                 preference,
                 pinned,
-                effort,
+                effort: None,
                 default_effort,
                 supported_efforts: supported_efforts.clone(),
                 revision: config.revision,
@@ -470,7 +477,7 @@ pub(crate) fn model_choices(
         );
         let mut item = ListSelectionItem::new(entry.display_name.clone()).with_id(id);
         if !supported_efforts.is_empty() {
-            let value = effort_display(&supported_efforts, effort.or(default_effort));
+            let value = effort_display(&supported_efforts, default_effort);
             item = item.with_segmented_value(value);
         }
         if !acceleration_options.is_empty() || selected_acceleration.is_some() {

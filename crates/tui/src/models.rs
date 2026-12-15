@@ -34,6 +34,7 @@ pub(crate) enum Command {
 
 use ash_app_server_client::ClientError;
 use ash_app_server_protocol::protocol::config::ModelRefDto;
+use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
 use ash_app_server_protocol::protocol::model::ModelListResult;
 use ash_protocol::ReasoningEffort;
 use std::fmt;
@@ -61,6 +62,22 @@ pub(crate) struct ModelSummary {
     context_capacity: Option<u64>,
 }
 
+// The saved choice may predate a change to the current connection's capabilities.
+fn current_effort(
+    entry: &ModelCatalogEntry,
+    saved: Option<ReasoningEffort>,
+) -> Option<ReasoningEffort> {
+    saved
+        .filter(|effort| {
+            entry.supported_reasoning_efforts.is_empty()
+                || entry
+                    .supported_reasoning_efforts
+                    .iter()
+                    .any(|option| option.effort == *effort)
+        })
+        .or(entry.default_reasoning_effort)
+}
+
 impl ModelSummary {
     pub(crate) fn from_catalog(
         model: Option<ModelRefDto>,
@@ -78,7 +95,7 @@ impl ModelSummary {
         let (display_name, model_reasoning_effort, context_capacity) = match entry {
             Some(entry) => (
                 Some(entry.display_name.clone()),
-                model_reasoning_effort.or(entry.default_reasoning_effort),
+                current_effort(entry, model_reasoning_effort),
                 entry.available_context_window.map(u64::from),
             ),
             None => (None, model_reasoning_effort, None),

@@ -119,16 +119,10 @@ where
                 "model must use non-empty <provider>/<model> without whitespace".into(),
             ));
         }
-        let effort_opt = match tokens.next() {
-            Some(raw) => {
-                let effort = raw.parse::<ReasoningEffort>().map_err(|_| {
-                    ModelCommandError(format!(
-                        "invalid reasoning effort '{raw}'; supported values: low, medium, high, max"
-                    ))
-                })?;
-                Some(effort)
-            }
-            None => None,
+        let effort_patch = match tokens.next() {
+            Some("default") => Patch::Null,
+            Some(raw) => Patch::Value(raw.parse::<ReasoningEffort>().map_err(ModelCommandError)?),
+            None => Patch::Missing,
         };
 
         if tokens.next().is_some() {
@@ -137,7 +131,7 @@ where
             ));
         }
 
-        if let Some(effort) = effort_opt {
+        if let Patch::Value(effort) = effort_patch {
             let entry = catalog.models.iter().find(|entry| {
                 entry.model.provider.as_str() == provider && entry.model.model.as_str() == model
             });
@@ -170,10 +164,7 @@ where
                 provider: provider.into(),
                 model: model.into(),
             }),
-            match effort_opt {
-                Some(effort) => Patch::Value(effort),
-                None => Patch::Null,
-            },
+            effort_patch,
         )
     };
 

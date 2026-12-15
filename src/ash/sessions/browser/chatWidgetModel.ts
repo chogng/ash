@@ -36,7 +36,7 @@ import { ChatHistoryRedoModel } from '../../workbench/contrib/chat/common/model/
 import type { ChatInputState } from '../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { modelRefIdentity, type ModelReasoningEffort } from '../../workbench/services/chat/common/modelCatalog.js';
 import type { ApprovalMode } from '../../workbench/services/chat/common/chatService.js';
-import type { AgentModelDefaults, ModelExecutionAvailability, ModelSelectionAvailability } from '../../platform/models/common/agentModels.js';
+import { isModelReasoningEffort, type AgentModelDefaults, type ModelExecutionAvailability, type ModelSelectionAvailability } from '../../platform/models/common/agentModels.js';
 import { observableValue } from '../../base/common/observable.js';
 import type { IChatSessionHistoryStatus } from '../../platform/chat/common/chatSessionHistory.js';
 import { configuredChatToolScope } from '../../workbench/services/chat/common/chatToolScope.js';
@@ -538,7 +538,8 @@ export class ChatWidgetModel extends Disposable {
 		return effort && this.selectedModelEntry?.supportedReasoningEfforts?.some(option => option.effort === effort) ? effort : undefined;
 	}
 
-	private preferredReasoningEffort(): ModelReasoningEffort | undefined {
+	/** Keep the preference across reconnects. Only the selected effort is safe to send. */
+	protected preferredReasoningEffort(): ModelReasoningEffort | undefined {
 		if (this.selection.kind === 'untitled') return this.readDraftModel(this.selection.session).effort;
 		const selection = this.selectedReasoningEfforts.get(this.composerIdentity);
 		if (selection) return selection.effort;
@@ -836,8 +837,8 @@ export class ChatWidgetModel extends Disposable {
 		return { model: draft.model ?? null, effort: draftReasoningEffort(draft) };
 	}
 
-	protected selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined): void {
-		this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model);
+	protected selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
+		this.sessionService.setUntitledSessionModel(draft.untitledSessionId, model, effort ?? null);
 		this.refreshUntitledSelection();
 	}
 
@@ -859,10 +860,12 @@ export class ChatWidgetModel extends Disposable {
 
 	private setConversationModel(model: ModelRef | undefined): void {
 		if (this.isDisposed || this.requestHandler) return;
-		this.rememberConversationModel({ model: model ?? null, effort: model ? this.preferredReasoningEffort() : undefined });
+		const effort = model && sameModel(model, this.selectedModel) ? this.preferredReasoningEffort() : this.rememberedEffort(model);
+		this.rememberConversationModel(model);
 		if (this.selection.kind === 'untitled') {
-			this.selectDraftModel(this.selection.session, model);
+			this.selectDraftModel(this.selection.session, model, effort);
 		} else {
+			this.selectedReasoningEfforts.set(this.composerIdentity, { effort });
 			this.threadModelSelection.select(this.selection.active.threadId, model);
 		}
 		this.refreshModelAvailability();
@@ -877,7 +880,8 @@ export class ChatWidgetModel extends Disposable {
 			throw new Error('The selected model does not support this thinking effort');
 		}
 		if (this.isDisposed) return;
-		this.rememberConversationModel({ model, effort });
+		this.rememberEffort(model, effort);
+		this.rememberConversationModel(model);
 		if (this.selection.kind === 'untitled') {
 			this.selectDraftEffort(this.selection.session, effort);
 		} else {
@@ -1528,24 +1532,52 @@ export class ChatWidgetModel extends Disposable {
 		this.refreshUntitledSelection();
 	}
 
-	private get lastConversationModelKey(): string {
+	private get modelHost(): string {
 		const provider = this.selection.kind === 'untitled' ? this.selection.session.providerId : this.selection.active.session.providerId;
-		return `sessions.code.lastConversationModel.${provider ?? LOCAL_AGENT_HOST_PROVIDER_ID}`;
+		return provider ?? LOCAL_AGENT_HOST_PROVIDER_ID;
+	}
+
+	private effortKey(model: ModelRef): string {
+		const surface = this.useCodeModelDefaults ? 'code' : 'chat';
+		return `sessions.${surface}.reasoningEffort.${JSON.stringify([this.modelHost, model.provider, model.model])}`;
+	}
+
+	protected rememberedEffort(model: ModelRef | null | undefined): ModelReasoningEffort | undefined {
+		if (!model) return undefined;
+		const value = this.storage.get(this.effortKey(model), StorageScope.PROFILE);
+		// selectedReasoningEffort checks the current catalog on every read, including after reconnects.
+		return isModelReasoningEffort(value) ? value : undefined;
+	}
+
+	private rememberEffort(model: ModelRef, effort: ModelReasoningEffort | undefined): void {
+		if (effort === undefined) this.storage.remove(this.effortKey(model), StorageScope.PROFILE);
+		else this.storage.store(this.effortKey(model), effort, StorageScope.PROFILE, StorageTarget.MACHINE);
+	}
+
+	private get lastConversationModelKey(): string {
+		return `sessions.code.lastConversationModel.${this.modelHost}`;
 	}
 
 	private lastConversationModel(): CodeConversationModel {
 		const raw = this.storage.get(this.lastConversationModelKey, StorageScope.PROFILE);
 		if (raw !== undefined) {
-			try { return parseCodeConversationModel(JSON.parse(raw)); } catch { /* Recover an invalid saved selection from backend defaults. */ }
+			try {
+				const { model, effort } = parseCodeConversationModel(JSON.parse(raw));
+				// Older profiles stored the last Code model and effort as a single pair.
+				if (model && effort) {
+					this.rememberEffort(model, effort);
+					this.rememberConversationModel(model);
+				}
+				return { model, effort: this.rememberedEffort(model) };
+			} catch { /* Recover an invalid saved selection from backend defaults. */ }
 		}
 		const model = this.languageModels.getDefaultNewChatModel(this._models) ?? null;
-		const selection = { model };
-		if (this.defaults) this.rememberConversationModel(selection);
-		return selection;
+		if (this.defaults) this.rememberConversationModel(model ?? undefined);
+		return { model, effort: this.rememberedEffort(model) };
 	}
 
-	private rememberConversationModel(selection: CodeConversationModel): void {
-		if (this.useCodeModelDefaults) this.storage.store(this.lastConversationModelKey, JSON.stringify(selection), StorageScope.PROFILE, StorageTarget.MACHINE);
+	private rememberConversationModel(model: ModelRef | undefined): void {
+		if (this.useCodeModelDefaults) this.storage.store(this.lastConversationModelKey, JSON.stringify({ model: model ?? null }), StorageScope.PROFILE, StorageTarget.MACHINE);
 	}
 
 	private refreshUntitledSelection(): void {

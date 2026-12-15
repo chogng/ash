@@ -10,7 +10,6 @@ use crate::ModelRequest;
 use crate::ModelResponse;
 use crate::ModelUsage;
 use crate::OutputItem;
-use crate::ReasoningEffort;
 use crate::StopReason;
 use crate::ToolCall;
 use crate::ToolCallId;
@@ -216,10 +215,7 @@ pub(crate) fn build_request(model: &str, request: &ModelRequest) -> Result<Value
         );
     }
     if let Some(reasoning) = &request.reasoning {
-        body.insert(
-            "reasoning_effort".into(),
-            json!(reasoning_effort(reasoning.effort)),
-        );
+        body.insert("reasoning_effort".into(), json!(reasoning.effort.as_str()));
     }
     if let Some(max_output_tokens) = request.max_output_tokens {
         body.insert("max_tokens".into(), json!(max_output_tokens));
@@ -513,18 +509,6 @@ fn image_detail(detail: ImageDetail) -> &'static str {
         ImageDetail::Low => "low",
         ImageDetail::High => "high",
         ImageDetail::Original => "auto",
-    }
-}
-
-fn reasoning_effort(effort: ReasoningEffort) -> &'static str {
-    match effort {
-        ReasoningEffort::None => "none",
-        ReasoningEffort::Minimal => "minimal",
-        ReasoningEffort::Low => "low",
-        ReasoningEffort::Medium => "medium",
-        ReasoningEffort::High => "high",
-        ReasoningEffort::ExtraHigh => "xhigh",
-        ReasoningEffort::Max => "max",
     }
 }
 

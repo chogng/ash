@@ -74,24 +74,29 @@ export class AshChatModel extends ChatWidgetModel {
 
 	protected override readDraftModel(draft: IUntitledChatSession) {
 		if (this.presentation === 'session') {
-			const model = this.sessionDraftModel === undefined ? this.preferredDraftModel ?? null : this.sessionDraftModel;
-			return { model, effort: this.sessionDraftEffort };
+			if (this.sessionDraftModel !== undefined) return { model: this.sessionDraftModel, effort: this.sessionDraftEffort };
+			return { model: this.preferredDraftModel ?? null, effort: this.rememberedEffort(this.preferredDraftModel) };
 		}
 		const selected = super.readDraftModel(draft);
-		return selected.model || draft.modelSelectionKind === 'manual' ? selected : { ...selected, model: this.preferredDraftModel ?? null };
+		const model = selected.model ?? (draft.modelSelectionKind === 'manual' ? null : this.preferredDraftModel ?? null);
+		const effort = draft.reasoningEffortSelection === undefined ? selected.effort ?? this.rememberedEffort(model) : selected.effort;
+		return { model, effort };
 	}
 
 	protected override applyDefaultNewChatModel(): void {
 		this.preferredDraftModel = this.preferences?.getDefaultNewChatModel(this.models);
 	}
 
-	protected override selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined): void {
-		if (this.presentation === 'session') this.sessionDraftModel = model ?? null;
-		else super.selectDraftModel(draft, model);
+	protected override selectDraftModel(draft: IUntitledChatSession, model: ModelRef | undefined, effort: ModelReasoningEffort | undefined): void {
+		if (this.presentation === 'session') {
+			this.sessionDraftModel = model ?? null;
+			this.sessionDraftEffort = effort;
+		} else super.selectDraftModel(draft, model, effort);
 	}
 
 	protected override selectDraftEffort(draft: IUntitledChatSession, effort: ModelReasoningEffort | undefined): void {
 		if (this.presentation === 'session') {
+			this.sessionDraftModel = this.selectedModel ?? null;
 			this.sessionDraftEffort = effort;
 			this.notifyModelChoicesChanged();
 		} else super.selectDraftEffort(draft, effort);
@@ -101,8 +106,7 @@ export class AshChatModel extends ChatWidgetModel {
 		const generation = this.composerGeneration;
 		await super.selectModel(model);
 		if (this.isDisposed || generation !== this.composerGeneration) return;
-		if (this.presentation === 'compact') await super.selectReasoningEffort(undefined);
-		if (!this.isDisposed && generation === this.composerGeneration && (this.presentation === 'session' || this.untitledSessionId)) this.preferences?.rememberSelectedModel(model);
+		if (this.presentation === 'session' || this.untitledSessionId) this.preferences?.rememberSelectedModel(model);
 	}
 
 	override async selectAutomaticModel(): Promise<void> {

@@ -105,7 +105,7 @@ class NativeChatWorkspaceModel extends AshChatModel implements ICompactChatModel
 	override async selectModel(model: ModelRef): Promise<void> {
 		const generation = this.composerGeneration;
 		await super.selectModel(model);
-		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model });
+		if (generation === this.composerGeneration) this.view.setChatModelPreference({ model, effort: this.preferredReasoningEffort() });
 	}
 
 	override async selectReasoningEffort(effort: ModelReasoningEffort | undefined): Promise<void> {

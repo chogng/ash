@@ -1785,10 +1785,16 @@ fn set_model_sets_and_clears_model_reasoning_effort() {
     // Invalid effort fails
     let err =
         crate::models::set_model(&mut *client, "openai/gpt-6-astra super", &catalog).unwrap_err();
-    assert!(err.to_string().contains("invalid reasoning effort"));
+    assert!(err.to_string().contains("unknown reasoning effort"));
 
-    // Omitting effort clears the override and displays the selected model's catalog default.
+    // Omitting effort restores the previous choice. An explicit reset follows the catalog again.
     let update = crate::models::set_model(&mut *client, "openai/gpt-6-astra", &catalog).unwrap();
+    assert_eq!(
+        update.summary.model_reasoning_effort(),
+        Some(ReasoningEffort::High)
+    );
+    let update =
+        crate::models::set_model(&mut *client, "openai/gpt-6-astra default", &catalog).unwrap();
     let crate::models::ModelNotice::Command(notice) = update.notice else {
         panic!("model selection must produce a command notice");
     };

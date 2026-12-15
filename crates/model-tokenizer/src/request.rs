@@ -27,8 +27,11 @@ pub(crate) fn render_input(
 
     let mut extra = globals.clone();
     if let Some(reasoning) = &request.reasoning {
-        extra.insert("enable_thinking".into(), serde_json::Value::Bool(true));
-        extra.insert("reasoning_effort".into(), json!(reasoning.effort));
+        extra.insert(
+            "enable_thinking".into(),
+            serde_json::Value::Bool(reasoning.effort != ash_protocol::ReasoningEffort::None),
+        );
+        extra.insert("reasoning_effort".into(), json!(reasoning.effort.as_str()));
     }
     Some(RenderInput {
         messages,
