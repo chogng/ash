@@ -1,7 +1,7 @@
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isMacintosh, isWeb, isWindows } from '../../../../base/common/platform.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { joinContextMenuGroups, MenusRegistry, type IMenuService } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -38,13 +38,13 @@ export async function confirmProjectFileRemoval(dialogs: IDialogService, names: 
 }
 
 const actions = [
-	{ key: 'rename', group: '2_organize', menuShortcut: 'R', icon: Lxicon.edit, title: localize('sessions.list.rename', 'Rename') },
-	{ key: 'remove', group: '4_manage', menuShortcut: menuDeleteKey, icon: Lxicon.trash, title: localize('projects.delete', 'Delete'), destructive: true },
+	{ key: 'rename', group: '2_organize', menuShortcut: 'R', icon: Lxicon.edit, title: localize2('sessions.list.rename', 'Rename') },
+	{ key: 'remove', group: '4_manage', menuShortcut: menuDeleteKey, icon: Lxicon.trash, title: localize2('projects.delete', 'Delete'), destructive: true },
 	{
 		key: 'reveal', group: 'navigation', menuShortcut: undefined, icon: Lxicon.folder, title: isMacintosh
-			? localize({ bundle: 'ash', key: 'files.revealInMac' }, 'Reveal in Finder')
-			: isWindows ? localize({ bundle: 'ash', key: 'files.revealInWindows' }, 'Reveal in File Explorer')
-				: localize({ bundle: 'ash', key: 'files.revealInLinux' }, 'Open Containing Folder')
+			? localize2({ bundle: 'ash', key: 'files.revealInMac' }, 'Reveal in Finder')
+			: isWindows ? localize2({ bundle: 'ash', key: 'files.revealInWindows' }, 'Reveal in File Explorer')
+				: localize2({ bundle: 'ash', key: 'files.revealInLinux' }, 'Open Containing Folder')
 	},
 ] as const;
 type FileAction = typeof actions[number]['key'];

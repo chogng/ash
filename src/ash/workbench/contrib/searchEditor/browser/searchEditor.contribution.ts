@@ -2,7 +2,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { IWorkspaceContextService, workspaceRelativePath } from '../../../../platform/workspace/common/workspace.js';
 import { FileKind, IFileService } from '../../../../platform/files/common/files.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -37,7 +37,7 @@ registerEditorPane({
 });
 
 registerAction2(class extends Action2 {
-	constructor() { super({ id: OpenNewEditorCommandId, title: localize('searchEditor.new', 'Search: New Search Editor'), f1: true, precondition: WorkbenchEditorToolsAvailable }); }
+	constructor() { super({ id: OpenNewEditorCommandId, title: localize2('searchEditor.new', 'Search: New Search Editor'), f1: true, precondition: WorkbenchEditorToolsAvailable }); }
 	async run(accessor: ServicesAccessor, argument?: unknown): Promise<void> {
 		if (!accessor.get(IContextKeyService).contextMatchesRules(WorkbenchEditorToolsAvailable)) return;
 		const editors = accessor.get(IEditorService);

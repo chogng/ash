@@ -40,7 +40,7 @@ export const CutAction = registerCommand(new MultiCommand({
 		weight: KeybindingWeight.EditorContrib,
 		kbExpr: EditorContextKeys.textInputFocus.isEqualTo(true),
 	} : undefined,
-	menuOpts: clipboardMenuOptions(nls.localize('actions.clipboard.cutLabel', 'Cut'), 1, true),
+	menuOpts: clipboardMenuOptions(nls.localize2('actions.clipboard.cutLabel', 'Cut'), 1, true),
 }));
 
 export const CopyAction = registerCommand(new MultiCommand({
@@ -52,7 +52,7 @@ export const CopyAction = registerCommand(new MultiCommand({
 		weight: KeybindingWeight.EditorContrib,
 		kbExpr: EditorContextKeys.textInputFocus.isEqualTo(true),
 	} : undefined,
-	menuOpts: clipboardMenuOptions(nls.localize('actions.clipboard.copyLabel', 'Copy'), 2, false),
+	menuOpts: clipboardMenuOptions(nls.localize2('actions.clipboard.copyLabel', 'Copy'), 2, false),
 }));
 
 export const PasteAction = registerCommand(new MultiCommand({
@@ -65,7 +65,7 @@ export const PasteAction = registerCommand(new MultiCommand({
 		weight: KeybindingWeight.EditorContrib,
 		kbExpr: EditorContextKeys.textInputFocus.isEqualTo(true),
 	} : undefined,
-	menuOpts: clipboardMenuOptions(nls.localize('actions.clipboard.pasteLabel', 'Paste'), 4, true),
+	menuOpts: clipboardMenuOptions(nls.localize2('actions.clipboard.pasteLabel', 'Paste'), 4, true),
 }));
 
 onActivate(() => MenusRegistry.appendMenuItem(MenuId.MenubarEditMenu, {
@@ -141,7 +141,7 @@ class ExecCommandCopyWithSyntaxHighlightingAction extends EditorAction {
 				menuId,
 				group: '1_copy',
 				order: 1,
-				title: nls.localize('actions.clipboard.copyWithSyntaxHighlightingLabel', 'Copy with Syntax Highlighting'),
+				title: nls.localize2('actions.clipboard.copyWithSyntaxHighlightingLabel', 'Copy with Syntax Highlighting'),
 			})),
 			precondition: undefined,
 			kbOpts: {
@@ -169,7 +169,7 @@ class ExecCommandCopyWithSyntaxHighlightingAction extends EditorAction {
 
 registerEditorAction(ExecCommandCopyWithSyntaxHighlightingAction);
 
-function clipboardMenuOptions(title: string, order: number, writable: boolean) {
+function clipboardMenuOptions(title: nls.ILocalizedString, order: number, writable: boolean) {
 	const when = writable ? EditorContextKeys.writable : undefined;
 	return [{
 		menuId: MenuId.MenubarEditMenu,

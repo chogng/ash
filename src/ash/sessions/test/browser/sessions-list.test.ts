@@ -24,10 +24,11 @@ import { LogService } from '../../../platform/log/common/logServiceImpl.js';
 import { INotificationService, Severity } from '../../../platform/notification/common/notification.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
 import type { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
+import type { MenuId } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
-import { formatNlsMessage, setNlsResolver, resetNlsResolver } from '../../../nls.js';
+import { formatNlsMessage, setNlsMessages, setNlsResolver, resetNlsResolver } from '../../../nls.js';
 import { sessionManagementLabel } from '../../browser/sessionManagementLabels.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
@@ -84,6 +85,35 @@ const chatCatalogAccessibility: SessionsCatalogAccessibility = {
 	verbositySetting: AccessibilityVerbositySettingId.Chat,
 	hint: () => '',
 };
+
+test('project menus and toolbar follow language changes without registering actions again', () => {
+	using context = new ContextKeyService();
+	const menus = new MenuService(listCommands, context);
+	for (const key of ['pin', 'rename', 'edit', 'manageBots', 'archive', 'remove']) {
+		context.setContext('sidebarProject.' + key, true);
+	}
+	context.setContext('projectFile.rename', true);
+	context.setContext('projectFile.remove', true);
+	using toolbar = menus.createMenu(Menus.ProjectItemToolbar);
+	const labels = (id: MenuId) => menus.getMenuActions(id).flatMap(([, actions]) => actions.map(action => action.label));
+	try {
+		setNlsMessages('zh-CN', productLanguagePackCatalogs.find(pack => pack.locale === 'zh-CN')!.bundles);
+		assert.deepEqual(labels(Menus.SidebarChatProjectContext), ['置顶', '重命名', '编辑', '归档', '删除']);
+		assert.deepEqual(labels(Menus.SidebarCodeProjectContext), ['置顶', '重命名', '编辑', '机器人管理', '归档', '删除']);
+		assert.deepEqual(labels(Menus.ProjectFileContext), ['重命名', '删除']);
+		assert.equal(toolbar.getActions()[0][1][0].label, '置顶项目');
+		context.setContext('sidebarProject.pin', false);
+		context.setContext('sidebarProject.unpin', true);
+		assert.equal(toolbar.getActions()[0][1][0].label, '取消置顶项目');
+		setNlsMessages('en', {});
+		assert.deepEqual(labels(Menus.SidebarChatProjectContext), ['Unpin', 'Rename', 'Edit', 'Archive', 'Delete']);
+		assert.deepEqual(labels(Menus.SidebarCodeProjectContext), ['Unpin', 'Rename', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
+		assert.deepEqual(labels(Menus.ProjectFileContext), ['Rename', 'Delete']);
+		assert.equal(toolbar.getActions()[0][1][0].label, 'Unpin project');
+	} finally {
+		resetNlsResolver();
+	}
+});
 
 test('catalog menus expose only supported shortcuts and retain the clicked profile for deletion', async () => {
 	using context = new ContextKeyService();

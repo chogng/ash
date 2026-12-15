@@ -115,7 +115,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			},
 			{
 				kind: 'action', id: 'archived-chats', nodeId: 'deviceStorage.archivedChats', presentation: 'setting', enabled: true,
-				label: archivedChatsSettingsTitle(),
+				label: archivedChatsSettingsTitle.value,
 				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.archivedChatsDescription' }, 'Manage archived sessions and projects.'),
 				actionLabel: localize('sessions.settings.manage', 'Manage'),
 				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.manageArchivedChats' }, 'Manage archived content'),

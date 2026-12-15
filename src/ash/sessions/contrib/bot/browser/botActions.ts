@@ -1,7 +1,7 @@
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize2, type ILocalizedString } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
@@ -26,7 +26,7 @@ export interface IBotItemActionContext {
 /** A Bot item command targets the row that opened its menu. */
 export interface IBotItemAction {
 	readonly id: string;
-	readonly label: string;
+	readonly label: ILocalizedString;
 	readonly icon: Icon;
 	readonly group: string;
 	readonly order: number;
@@ -81,7 +81,7 @@ export function showBotItemMenu(services: ServicesAccessor, contextKeys: IContex
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.openItem', label: localize('sessions.bots.openItem', 'Open Bot'), icon: Lxicon.bot,
+	id: 'sessions.bots.openItem', label: localize2('sessions.bots.openItem', 'Open Bot'), icon: Lxicon.bot,
 	group: 'navigation', order: 0, requiresAI: false, appliesTo: () => true,
 	run: (_services, context) => context.openBot(),
 });

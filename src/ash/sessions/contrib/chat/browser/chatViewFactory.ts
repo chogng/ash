@@ -148,12 +148,13 @@ class CompactChatWidgetFactory {
 						status(hint());
 					}
 				}));
-				return instantiation.createInstance(ChatWidget<ICompactChatModel>,
+				let input!: ReturnType<ReplyChatInputFactory['create']>;
+				const widget = instantiation.createInstance(ChatWidget<ICompactChatModel>,
 					root, options.id, model, () => model.newChat(),
 					this.menus, this.contextViews, this.commands, this.accessibleViews, this.notifications,
 					this.opener, this.editors, undefined,
 					(container: HTMLElement, delegate: ChatInputDelegate) => {
-						const input = inputFactory.create(container, delegate, model, {
+						input = inputFactory.create(container, delegate, model, {
 							get inputLabel() { return options.inputLabel(); },
 							get placeholder() { return options.textOnly ? options.inputLabel() : undefined; },
 							explicitModelSelection: options.explicitModelSelection,
@@ -164,15 +165,6 @@ class CompactChatWidgetFactory {
 						});
 						if (!options.textOnly) owner.add(new ChatInputArtifactPill(input, model));
 						input.element.classList.add('chat-composer');
-						const starters = owner.add(new ChatPromptStarters(input.element, input));
-						const canShowStarters = observableFromEvent(owner, model.onDidChange, () => {
-							const { aiDisabled, interaction, phase } = model.inputState;
-							return !aiDisabled && !interaction && phase !== 'submitting' && model.items.length === 0;
-						});
-						owner.add(autorun(reader => {
-							const draft = model.readWelcomeDraft(reader);
-							starters.setDraft(shown.read(reader) && canShowStarters.read(reader) ? draft?.id : undefined);
-						}));
 						return input;
 					}, {
 						showPromptTimeline: true,
@@ -185,6 +177,16 @@ class CompactChatWidgetFactory {
 						})),
 						virtualizeHistoryFrom: constObservable(CHAT_HISTORY_VIRTUALIZE_FROM),
 					} satisfies IChatWidgetViewOptions);
+				const starters = owner.add(new ChatPromptStarters(widget.element, input));
+				const canShowStarters = observableFromEvent(owner, model.onDidChange, () => {
+					const { aiDisabled, interaction, phase } = model.inputState;
+					return !aiDisabled && !interaction && phase !== 'submitting' && model.items.length === 0;
+				});
+				owner.add(autorun(reader => {
+					const draft = model.readWelcomeDraft(reader);
+					starters.setDraft(shown.read(reader) && canShowStarters.read(reader) ? draft?.id : undefined);
+				}));
+				return widget;
 			} catch (error) {
 				model.dispose();
 				throw error;

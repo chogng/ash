@@ -95,7 +95,7 @@ registerWorkbenchContribution('sessions.projects.titleBar', WorkbenchPhase.Block
 const openProjectsCommand = 'sessions.open.projects';
 
 MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
-	command: { id: CREATE_PROJECT_COMMAND, title: localize('projects.newProject', 'New project'), icon: Lxicon.add },
+	command: { id: CREATE_PROJECT_COMMAND, title: localize2('projects.newProject', 'New project'), icon: Lxicon.add },
 	group: 'navigation',
 	when: ActivityBarItemContext.isEqualTo(openProjectsCommand),
 });

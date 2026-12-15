@@ -8,6 +8,7 @@ import { JSDOM } from 'jsdom';
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../browser/contextmenu.js';
 import { setHoverDelegate, type IManagedHover } from '../../browser/ui/hover/hoverDelegate.js';
 import { ToolBar } from '../../browser/ui/toolbar/toolbar.js';
+import { resetNlsResolver, setNlsMessages } from '../../../nls.js';
 import type { IAction } from '../../common/actions.js';
 import { ActionRunner, Separator } from '../../common/actions.js';
 import { AnchorPosition } from '../../common/layout.js';
@@ -133,6 +134,15 @@ test('ToolBar renders primary actions and trails More Actions', () => {
 	assert.equal(buttons[0]?.textContent, 'primary');
 	assert.equal(buttons[0]?.getAttribute('aria-label'), 'primary');
 	assert.equal(buttons[1]?.title, 'More Actions');
+	try {
+		setNlsMessages('zh-CN', { ash: { 'toolbar.moreActions': '更多操作' } });
+		assert.equal(buttons[1]?.getAttribute('aria-label'), '更多操作');
+		assert.equal(buttons[1]?.title, '更多操作');
+		setNlsMessages('en', {});
+		assert.equal(buttons[1]?.title, 'More Actions');
+	} finally {
+		resetNlsResolver();
+	}
 	assert.equal(buttons[1]?.getAttribute('aria-haspopup'), 'menu');
 	assert.equal(toolbar.element.textContent?.includes('secondary'), false);
 

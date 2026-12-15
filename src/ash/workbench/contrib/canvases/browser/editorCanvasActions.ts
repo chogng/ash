@@ -1,6 +1,6 @@
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { canvasOwnerKey, isCanvasOwner } from '../../../common/canvasReference.js';
 import {
 	ICanvasContextService, ICanvasService, OPEN_CANVAS_COMMAND_ID, REOPEN_CANVAS_COMMAND_ID,
@@ -31,7 +31,7 @@ export function registerEditorCanvasActions(accessor: ServicesAccessor): IDispos
 		return { owner: context.owner, listCanvases: () => context.definitionProvider!.listCanvases() };
 	}, 'Canvas New Chat menu'));
 	resources.add(MenusRegistry.appendMenuItem(MenuId.ChatNewMenu, {
-		submenu: ChatNewCanvasMenuId, title: localize('canvas.menu', 'Canvas'), group: 'z_canvas', when: ChatContextKeys.enabled.isEqualTo(true),
+		submenu: ChatNewCanvasMenuId, title: localize2('canvas.menu', 'Canvas'), group: 'z_canvas', when: ChatContextKeys.enabled.isEqualTo(true),
 	}));
 	const commands = resources.add(CommandsRegistry.registerMany([]));
 	const menuItems = resources.add(new DisposableStore());

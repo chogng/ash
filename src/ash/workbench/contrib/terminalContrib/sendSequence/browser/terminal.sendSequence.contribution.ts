@@ -21,7 +21,7 @@ registerEditorToolAction(class SendSequenceAction extends Action2 {
 			f1: true,
 			precondition: TerminalHasActiveInstanceContext.isEqualTo(true),
 			metadata: {
-				description: localize('terminal.sendSequence.description', 'Send text or control characters to the active terminal without adding Enter.'),
+				description: localize2('terminal.sendSequence.description', 'Send text or control characters to the active terminal without adding Enter.'),
 				args: [{
 					name: 'args', isOptional: true,
 					schema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } },

@@ -1,3 +1,4 @@
+import { localize2 } from '../../../nls.js';
 import * as types from '../../../base/common/types.js';
 import { type ICommandMetadata } from '../../../platform/commands/common/commands.js';
 import { CursorState, type ICursorSimpleModel, type PartialCursorState, SelectionStartKind, SingleCursorState } from '../cursorCommon.js';
@@ -294,7 +295,7 @@ export namespace CursorMove {
 	}
 
 	export const metadata: ICommandMetadata = {
-		description: 'Move the cursor to a logical editor position',
+		description: localize2('cursorMove.description', 'Move the cursor to a logical editor position'),
 		args: [{
 			name: 'Cursor move arguments', constraint: isCursorMoveArgs, schema: {
 				type: 'object', required: ['to'], properties: {

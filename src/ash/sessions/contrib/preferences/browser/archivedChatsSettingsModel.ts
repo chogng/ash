@@ -5,7 +5,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import type { SessionKind } from '../../../../platform/agentHost/common/agent.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -18,7 +18,7 @@ import { IAppServerRemoteAgentService } from '../../../../workbench/services/rem
 import { IChatListCatalog, type ArchivedCatalogConversation, type ChatListSource } from '../../chat/browser/chatListModel.js';
 import { ISymphonyService } from '../../symphony/browser/symphonyService.js';
 
-export const archivedChatsSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
+export const archivedChatsSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.archive.title' }, 'Archived');
 
 class ArchiveProjects extends ManagementSnapshot<readonly ProjectSummary[]> {
 	constructor(projects: IProjectService, remote: IAppServerRemoteAgentService) {
@@ -38,7 +38,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	readonly categoryId = 'archived-chats';
 	readonly loadForSearch = true;
 	readonly groupId = null;
-	readonly title = archivedChatsSettingsTitle();
+	readonly title = archivedChatsSettingsTitle.value;
 	readonly hideInnerTitle = true;
 	readonly description = '';
 	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Choose Chat or Code, then select Chats, Sessions or Projects. Use the Left and Right Arrow keys to move between tabs and Enter or Space to activate. In Chats or Sessions, use Tab to reach Unarchive or Delete. More actions can delete all archived chats or sessions in the current view after confirmation. In Chat, choose Load more when available to show more archived chats. In Projects, use Restore to return a project to its sidebar.');

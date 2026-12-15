@@ -3,7 +3,10 @@ import { suite, test } from 'mocha';
 import './testEditorDom.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
-import { EditorContributionInstantiation, EditorExtensionsRegistry } from '../../browser/editorExtensions.js';
+import { EditorAction, EditorContributionInstantiation, EditorExtensionsRegistry } from '../../browser/editorExtensions.js';
+import { localize2, resetNlsResolver, setNlsMessages } from '../../../nls.js';
+import { isMenuItem, MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { commandActionLabel } from '../../../platform/action/common/action.js';
 import { TriggerInlineEditCommandsRegistry } from '../../browser/triggerInlineEditCommandsRegistry.js';
 
 await import('../../editor.all.js');
@@ -12,6 +15,34 @@ const { getEditorFeatures } = await import('../../browser/editorFeatures.js');
 
 suite('Admitted editor contribution batches', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('editor action and context menu follow the current language and retain the English alias', () => {
+		const menuId = new MenuId('test.editor.action.language');
+		const action = new class extends EditorAction {
+			constructor() {
+				super({
+					id: 'test.editor.localized', label: localize2('test.editor.open', 'Open'), precondition: undefined,
+					contextMenuOpts: { menuId, group: 'navigation', order: 1 },
+				});
+			}
+			override run(): void { }
+		}();
+		const registration = action.register();
+		try {
+			const item = MenusRegistry.getMenuItems(menuId)[0];
+			assert.ok(isMenuItem(item));
+			setNlsMessages('zh-CN', { ash: { 'test.editor.open': '打开' } });
+			assert.equal(action.label, '打开');
+			assert.equal(action.alias, 'Open');
+			assert.equal(commandActionLabel(item.command.title), '打开');
+			assert.equal(commandActionLabel(action.metadata!.title!), '打开');
+			setNlsMessages('en', {});
+			assert.equal(action.label, 'Open');
+			assert.equal(commandActionLabel(item.command.title), 'Open');
+		} finally {
+			registration.dispose();
+			resetNlsResolver();
+		}
+	});
 	test('plain entry and importing package declarations do not activate optional features', async () => {
 		const baseline = unadmittedBaseline;
 		assert.deepEqual(EditorExtensionsRegistry.getEditorContributions(), baseline);

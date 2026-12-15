@@ -1,6 +1,7 @@
 import type { IButtonStyles } from '../button/button.js';
 import './toolbar.css';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
+import { Event } from '../../../common/event.js';
 import type { IContextMenuProvider } from '../../contextmenu.js';
 import type { IAction, IActionRunner } from '../../../common/actions.js';
 import { Separator } from '../../../common/actions.js';
@@ -82,7 +83,7 @@ export class ToolBar extends Disposable {
 						action,
 						() => this.secondaryActions,
 						options.contextMenuProvider,
-						actionOptions,
+						{ ...actionOptions, iconOnly: true },
 					);
 				}
 				return options.actionViewItemProvider?.(action, actionOptions);
@@ -245,8 +246,9 @@ export class ToolBar extends Disposable {
 
 class MoreActionsAction implements IAction {
 	readonly id = 'ash.toolbar.moreActions';
-	readonly label = localize('toolbar.moreActions', 'More Actions');
-	readonly tooltip = this.label;
+	get label(): string { return localize('toolbar.moreActions', 'More Actions'); }
+	get tooltip(): string { return this.label; }
+	readonly onDidChange = Event.map(onDidChangeLanguage, () => ({ label: this.label, tooltip: this.tooltip }));
 	readonly icon = Lxicon.ellipsis;
 	readonly enabled = true;
 	readonly checked = undefined;

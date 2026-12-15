@@ -9,7 +9,7 @@ import { KeybindingRuleKind, KeybindingsRegistry, KeybindingSource, type Keybind
 import { EditorModel } from '../../../common/editor/editorModel.js';
 import type { IUserFriendlyKeybinding } from '../../../../platform/keybinding/common/keybinding.js';
 import { ResolvedKeybindingItem } from '../../../../platform/keybinding/common/resolvedKeybindingItem.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 
 export type KeyboardShortcutItemSource = 'builtin' | 'unassigned' | 'user' | 'workbench' | 'extension';
 
@@ -51,6 +51,7 @@ export class KeybindingsEditorModel extends EditorModel {
 	) {
 		super();
 		this.refresh();
+		this._register(onDidChangeLanguage(() => this.refresh()));
 		this._register(this.commandRegistry.onDidChangeCommands(() => this.refresh()));
 		this._register(MenusRegistry.onDidChangeMenu(event => { if (event.has(MenuId.CommandPalette)) this.refresh(); }));
 		this._register(this.keybindingRegistry.onDidChangeKeybindings(() => this.refresh()));

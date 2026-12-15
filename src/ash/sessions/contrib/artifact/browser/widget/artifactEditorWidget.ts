@@ -11,7 +11,7 @@ import { addDisposableListener, h, type IDimension } from '../../../../../base/b
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
-import { localize } from '../../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../../nls.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ArtifactCanvasMode, ArtifactCanvasTool } from '../../common/config/artifactCanvasEditorConfiguration.js';
 import type { ArtifactCanvasShape } from '../../common/model/artifactCanvasDocument.js';
@@ -165,6 +165,13 @@ export class ArtifactEditorWidget extends Disposable {
 			editText: id => this.text.edit(id),
 			finishText: () => this.text.finish(),
 		}, documentController, this.commands, this.selection, this.camera, this.drawing));
+
+		this._register(onDidChangeLanguage(() => {
+			this.toolActions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
+			this.modeActions.setAriaLabel(localize('sessions.artifacts.canvasEditorModes', 'Editor modes'));
+			this.editorActions.invalidateLabels();
+			this.render();
+		}));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => this.handleKeyDown(event)));
 		this._register(addDisposableListener(this.canvas.domNode, 'contextmenu', event => this.handleContextMenu(event)));
 	}

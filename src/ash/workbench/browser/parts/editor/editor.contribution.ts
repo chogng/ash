@@ -2,7 +2,7 @@ import '../partGrid/partGridActions.js';
 import { EditorPanes } from '../../editor.js';
 import { binaryDiffEditorDescriptor } from './binaryDiffEditor.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { localize } from '../../../../nls.js';
+import { localize2 } from '../../../../nls.js';
 import { registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { CopyEditorToNewWindowCommandId, MoveEditorToNewWindowCommandId, ToggleEditorGroupLockCommandId } from './editorActions.js';
 import { CLOSE_EDITORS_IN_GROUP_COMMAND_ID, CLOSE_SAVED_EDITORS_COMMAND_ID } from './editorCommands.js';
@@ -27,32 +27,32 @@ void registerEditorFontConfigurations(getFontSnippets);
 const outsideModalEditor = EditorPartModalVisibleContext.isEqualTo(false);
 
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.showEditorsInGroup', title: localize('workbench.showOpenedEditors', 'Show Opened Editors') },
+	command: { id: 'workbench.action.showEditorsInGroup', title: localize2('workbench.showOpenedEditors', 'Show Opened Editors') },
 	group: '3_open', order: 10, when: outsideModalEditor,
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: CLOSE_EDITORS_IN_GROUP_COMMAND_ID, title: localize('workbench.editorCloseAll', 'Close All') },
+	command: { id: CLOSE_EDITORS_IN_GROUP_COMMAND_ID, title: localize2('workbench.editorCloseAll', 'Close All') },
 	group: '5_close', order: 10, when: outsideModalEditor,
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: CLOSE_SAVED_EDITORS_COMMAND_ID, title: localize('workbench.closeSavedEditors', 'Close Saved') },
+	command: { id: CLOSE_SAVED_EDITORS_COMMAND_ID, title: localize2('workbench.closeSavedEditors', 'Close Saved') },
 	group: '5_close', order: 20, when: outsideModalEditor,
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.toggleKeepEditors', title: localize('workbench.enablePreviewEditors', 'Enable Preview Editors'), toggled: ContextKeyExpr.equals('config.workbench.editor.enablePreview', true) },
+	command: { id: 'workbench.action.toggleKeepEditors', title: localize2('workbench.enablePreviewEditors', 'Enable Preview Editors'), toggled: ContextKeyExpr.equals('config.workbench.editor.enablePreview', true) },
 	group: '7_settings', order: 10, when: outsideModalEditor,
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize('workbench.maximizeEditorGroup', 'Maximize Group') },
+	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize2('workbench.maximizeEditorGroup', 'Maximize Group') },
 	group: '8_group_operations', order: 5,
 	when: ContextKeyExpr.and(EditorPartMultipleEditorGroupsContext.isEqualTo(true), EditorPartMaximizedEditorGroupContext.isEqualTo(false)),
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize('workbench.unmaximizeEditorGroup', 'Unmaximize Group') },
+	command: { id: 'workbench.action.toggleMaximizeEditorGroup', title: localize2('workbench.unmaximizeEditorGroup', 'Unmaximize Group') },
 	group: '8_group_operations', order: 5, when: EditorPartMaximizedEditorGroupContext.isEqualTo(true),
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: ToggleEditorGroupLockCommandId, title: localize('workbench.lockEditorGroup', 'Lock Group'), toggled: ActiveEditorGroupLockedContext.isEqualTo(true) },
+	command: { id: ToggleEditorGroupLockCommandId, title: localize2('workbench.lockEditorGroup', 'Lock Group'), toggled: ActiveEditorGroupLockedContext.isEqualTo(true) },
 	group: '8_group_operations', order: 10, when: ContextKeyExpr.and(outsideModalEditor, IsAuxiliaryWindowContext.isEqualTo(false)),
 });
 
@@ -65,25 +65,25 @@ EditorPanes.registerEditorPane(binaryDiffEditorDescriptor());
 registerDiffEditorCommands();
 
 MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-	command: { id: ConfigureEditorAction.ID, title: localize('workbench.configureEditors', 'Configure Editors') },
+	command: { id: ConfigureEditorAction.ID, title: localize2('workbench.configureEditors', 'Configure Editors') },
 	group: '9_configure', order: 10,
 	when: EditorPartModalVisibleContext.isEqualTo(false),
 });
 
 MenusRegistry.appendMenuItem(MenuId.EditorTitleContext, {
 	submenu: MenuId.EditorSplitMoveSubmenu,
-	title: localize('workbench.splitMenu', 'Split'),
+	title: localize2('workbench.splitMenu', 'Split'),
 	group: '5_split', order: 15,
 	when: EditorsVisibleContext.isEqualTo(true),
 });
 
 MenusRegistry.appendMenuItem(MenuId.EditorTitleContext, {
-	command: { id: MoveEditorToNewWindowCommandId, title: localize({ bundle: 'ash.workbench', key: 'editor.moveIntoNewWindow' }, 'Move into New Window') },
+	command: { id: MoveEditorToNewWindowCommandId, title: localize2({ bundle: 'ash.workbench', key: 'editor.moveIntoNewWindow' }, 'Move into New Window') },
 	group: '7_new_window', order: 10,
 	when: EditorsVisibleContext.isEqualTo(true),
 });
 MenusRegistry.appendMenuItem(MenuId.EditorTitleContext, {
-	command: { id: CopyEditorToNewWindowCommandId, title: localize({ bundle: 'ash.workbench', key: 'editor.copyIntoNewWindow' }, 'Copy into New Window') },
+	command: { id: CopyEditorToNewWindowCommandId, title: localize2({ bundle: 'ash.workbench', key: 'editor.copyIntoNewWindow' }, 'Copy into New Window') },
 	group: '7_new_window', order: 20,
 	when: EditorsVisibleContext.isEqualTo(true),
 });
@@ -99,7 +99,7 @@ for (const [id, key, title, icon, order] of [
 	[GOTO_NEXT_CHANGE, 'command.NextChangeAction', 'Go to Next Change', Lxicon.arrowDown, 11],
 ] as const) {
 	MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
-		command: { id, title: localize({ bundle: 'ash.workbench', key }, title), icon },
+		command: { id, title: localize2({ bundle: 'ash.workbench', key }, title), icon },
 		when: diffEditorActive,
 		group: 'navigation', order,
 	});

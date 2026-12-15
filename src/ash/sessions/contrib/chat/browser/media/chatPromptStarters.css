@@ -1,5 +1,6 @@
 .ash-chat-prompt-starters {
-	margin-block-start: var(--ash-spacing-size160);
+	padding: var(--ash-spacing-size160) var(--ash-chat-content-inset)
+		var(--ash-sessions-chat-content-bottom);
 }
 
 .ash-chat-prompt-starters[hidden],

@@ -5,7 +5,7 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableSignalFromEvent, type IReader } from '../../../../base/common/observable.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IChatService, type ChatAgent } from '../../../../workbench/services/chat/common/chatService.js';
@@ -133,7 +133,7 @@ export class RoleConversation extends Disposable {
 }
 
 registerBotItemAction({
-	id: 'sessions.bots.newConversation', label: localize('sessions.bots.newUserBotConversation', 'New Session'), icon: Lxicon.add, group: 'navigation', order: 1,
+	id: 'sessions.bots.newConversation', label: localize2('sessions.bots.newUserBotConversation', 'New Session'), icon: Lxicon.add, group: 'navigation', order: 1,
 	appliesTo: () => true,
 	run: (services, context) => {
 		services.get(IStorageService).store(roleConversationKey(context.bot), '', StorageScope.PROFILE, StorageTarget.MACHINE);

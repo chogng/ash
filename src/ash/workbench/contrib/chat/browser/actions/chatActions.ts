@@ -81,7 +81,7 @@ export function registerChatActions(): void {
 				id: SHOW_CHAT_HISTORY_COMMAND_ID,
 				precondition: ChatContextKeys.enabled.isEqualTo(true),
 				title: localize2({ bundle: 'ash.sessions', key: 'command.ShowChatHistoryAction' }, 'Show Chat History'),
-				tooltip: localize({ bundle: 'ash.sessions', key: 'command.ShowChatHistoryAction' }, 'Show Chat History'),
+				tooltip: localize2({ bundle: 'ash.sessions', key: 'command.ShowChatHistoryAction' }, 'Show Chat History'),
 				icon: Lxicon.history,
 				f1: true,
 				menu: { id: MenuId.ChatTitle, group: 'navigation', order: 2 },

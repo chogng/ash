@@ -42,14 +42,14 @@ function artifactCanvasLayoutHelp(): string {
 
 for (const [tool, title, icon] of artifactToolActions) {
 	registerAction2(class SelectArtifactCanvasTool extends Action2 {
-		constructor() { super({ id: `sessions.design.tool.${tool}`, title: title(), icon }); }
+		constructor() { super({ id: `sessions.design.tool.${tool}`, title, icon }); }
 		public override run(_accessor: ServicesAccessor, editor: ArtifactEditorWidget): void { editor.setTool(tool); }
 	});
 }
 
 for (const [id, title] of artifactDocumentActions) {
 	registerAction2(class EditArtifactCanvasMedia extends Action2 {
-		constructor() { super({ id: `sessions.design.${id}`, title: title() }); }
+		constructor() { super({ id: `sessions.design.${id}`, title }); }
 		public override async run(_accessor: ServicesAccessor, editor: ArtifactEditorWidget): Promise<void> {
 			if (id === 'addFrame') { editor.addFrame(); }
 			else { await editor.importImage(); }
@@ -59,7 +59,7 @@ for (const [id, title] of artifactDocumentActions) {
 
 for (const [mode, title, icon] of artifactModeActions) {
 	registerAction2(class SwitchArtifactCanvasMode extends Action2 {
-		constructor() { super({ id: `sessions.design.mode.${mode}`, title: title(), icon }); }
+		constructor() { super({ id: `sessions.design.mode.${mode}`, title, icon }); }
 		public override run(_accessor: ServicesAccessor, editor: ArtifactEditorWidget): void { editor.setMode(mode); }
 	});
 }

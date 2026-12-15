@@ -36,7 +36,7 @@ export const memorySettingsSection: SettingsSectionContribution = {
 	createModel: (instantiation, { mode, closeSettings, showEditor }) => {
 		const memories = instantiation.invokeFunction(accessor => accessor.getOptional(IMemoriesService));
 		const manager: SettingsCompositionItem = {
-			kind: 'widget', id: 'memory.manage', title: memorySettingsTitle(),
+			kind: 'widget', id: 'memory.manage', title: memorySettingsTitle.value,
 			description: localize({ bundle: 'ash.settings', key: 'memory.description' }, 'Manage Instructions, AGENTS.md, Chats and Code memory switches, and saved memories.'),
 			mount: (instantiation, element) => {
 				if (!memories) {

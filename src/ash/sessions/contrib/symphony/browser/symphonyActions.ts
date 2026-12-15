@@ -1,5 +1,5 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize2 } from '../../../../nls.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -110,8 +110,8 @@ for (const [order, label, index] of [
 }
 
 for (const [id, title] of [
-	[Menus.SymphonyProjectRowToolbar, localize('symphony.moreProjectActions', 'More project actions')],
-	[Menus.SymphonyProjectHeaderToolbar, localize('symphony.projectActions', 'Project actions')],
+	[Menus.SymphonyProjectRowToolbar, localize2('symphony.moreProjectActions', 'More project actions')],
+	[Menus.SymphonyProjectHeaderToolbar, localize2('symphony.projectActions', 'Project actions')],
 ] as const) {
 	MenusRegistry.appendMenuItem(id, {
 		submenu: Menus.SymphonyProjectContext, title, icon: Lxicon.ellipsis,

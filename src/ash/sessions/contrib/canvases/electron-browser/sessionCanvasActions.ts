@@ -169,7 +169,7 @@ export function registerSessionCanvasActions(canvases: ICanvasService, registry:
 			if (!commands.has(id)) {
 				commands.set(id, CommandsRegistry.register(id, () => canvases.isOwnerPresentable(reference) ? canvases.revealCanvas(reference) : undefined));
 			}
-			menu.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: localize('canvas.reopenNamed', 'Reopen {0}', liveLabels[index]!) }, group: 'live', order: index }));
+			menu.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: localize2('canvas.reopenNamed', 'Reopen {0}', liveLabels[index]!) }, group: 'live', order: index }));
 		}
 		if (definitions.length || live.length) {
 			menu.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {

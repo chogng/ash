@@ -12,7 +12,7 @@ class ShowOrFocusHoverAction extends EditorAction {
 		const label = localize2('hover.show', 'Show or focus hover');
 		super({
 			id: 'editor.action.showHover', label, precondition: EditorContextKeys.focus.isEqualTo(true),
-			menuOpts: { menuId: MenuId.CommandPalette, group: 'editor', order: 0, title: label.value },
+			menuOpts: { menuId: MenuId.CommandPalette, group: 'editor', order: 0, title: label },
 			kbOpts: { primary: KeyChord(KeyMod.CtrlCmd | KeyCode.KeyK, KeyMod.CtrlCmd | KeyCode.KeyI), weight: KeybindingWeight.EditorContrib }
 		});
 	}

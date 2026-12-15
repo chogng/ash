@@ -76,7 +76,7 @@ function issueProperties(display: SymphonyDisplayOptions, item: SymphonyConversa
 		if (!display.properties.includes(key)) return [];
 		const value = propertyValue(key, item, project, requestsFor);
 		if (!value) return [];
-		const label = localize('symphony.display.value', '{0}: {1}', displayPropertyLabels[key], value);
+		const label = localize('symphony.display.value', '{0}: {1}', displayPropertyLabels[key].value, value);
 		const lines = key === 'pullRequests' ? value.split('\n') : [];
 		const text = lines.length > 1 ? localize('symphony.morePullRequests', '{0} (+{1})', lines[0], lines.length - 1) : value;
 		return [{ key, label, text: key === 'created' || key === 'updated' ? label : text }];

@@ -8,7 +8,7 @@ import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action } from '../../../../base/common/actions.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import type { SymphonyDisplayOptions, SymphonyDisplayProperty, SymphonyGrouping, SymphonyOrdering } from '../../../../platform/symphony/common/symphonyService.js';
@@ -16,7 +16,7 @@ import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platfor
 import { defaultDisplay, displayPropertyLabels, groupingLabels, orderingLabels } from './symphonyDisplay.js';
 import './symphonyDisplayMenu.css';
 
-const displayLabel = localize('symphony.display.options', 'Display options');
+const displayLabel = localize2('symphony.display.options', 'Display options');
 const propertyKeys = Object.keys(displayPropertyLabels) as SymphonyDisplayProperty[];
 const groupingKeys = Object.keys(groupingLabels) as SymphonyGrouping[];
 const orderingKeys = Object.keys(orderingLabels) as SymphonyOrdering[];
@@ -44,7 +44,7 @@ export class SymphonyDisplayMenu extends Disposable {
 		super();
 		this.trigger = this._register(new Button(parent, {
 			...defaultButtonStyles, icon: Lxicon.settings, iconOnly: true, presentation: 'secondary',
-			label: displayLabel, title: displayLabel, onClick: () => this.render ? this.hide() : this.show(),
+			label: displayLabel.value, title: displayLabel.value, onClick: () => this.render ? this.hide() : this.show(),
 		}));
 		this.element.classList.add('ash-symphony-display-trigger');
 		this.element.setAttribute('aria-haspopup', 'dialog');
@@ -101,7 +101,7 @@ export class SymphonyDisplayMenu extends Disposable {
 		const document = this.element.ownerDocument;
 		const panel = h(document, 'div', {
 			className: 'ash-symphony-display',
-			attributes: { role: 'dialog', 'aria-label': displayLabel },
+			attributes: { role: 'dialog', 'aria-label': displayLabel.value },
 		});
 		store.add(this.contextKeys.createScoped(panel)).createKey('sessionsSymphonyFocused', true);
 		const body = h(document, 'div', { className: 'ash-symphony-display-body' });
@@ -144,7 +144,7 @@ export class SymphonyDisplayMenu extends Disposable {
 			}
 			const select = store.add(new SelectBox(fields, {
 				ariaLabel: label, presentation: 'field', compactIndicator: true, contextViewProvider: options,
-				options: name === 'ordering' ? orderingKeys.map(value => ({ value, label: orderingLabels[value] })) : [],
+				options: name === 'ordering' ? orderingKeys.map(value => ({ value, label: orderingLabels[value].value })) : [],
 			}, defaultSelectBoxStyles));
 			store.add(select.onDidSelect(({ value }) => this.actions.change({ ...this.display, [name]: value })));
 			let excluded: SymphonyGrouping | undefined;
@@ -161,7 +161,7 @@ export class SymphonyDisplayMenu extends Disposable {
 					const other = name === 'columns' ? this.display.rows : this.display.columns;
 					if (excluded !== other) {
 						excluded = other;
-						select.setOptions(groupingKeys.map(value => ({ value, label: groupingLabels[value], disabled: value !== 'none' && value === other })));
+						select.setOptions(groupingKeys.map(value => ({ value, label: groupingLabels[value].value, disabled: value !== 'none' && value === other })));
 					}
 				}
 				if (select.value !== this.display[name]) {
@@ -193,7 +193,7 @@ export class SymphonyDisplayMenu extends Disposable {
 		});
 		details.append(board, h(document, 'span', {}, propertiesLabel), properties);
 		const chips = propertyKeys.map(key => store.add(new Button(properties, {
-			...defaultButtonStyles, presentation: 'secondary', label: displayPropertyLabels[key],
+			...defaultButtonStyles, presentation: 'secondary', label: displayPropertyLabels[key].value,
 			onClick: () => {
 				const current = this.display.properties;
 				const properties = current.includes(key) ? current.filter(value => value !== key) : [...current, key];

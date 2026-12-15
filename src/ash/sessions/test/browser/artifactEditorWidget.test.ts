@@ -2964,6 +2964,21 @@ test('Design failed restoration keeps the original pointer and blocks replacemen
 	assert.deepEqual(restored.model.value, parseArtifactCanvasDocument(original.content));
 });
 
+test('Design tool menus switch language without changing the selected tool', async () => {
+	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
+	const { setNlsMessages, resetNlsResolver } = await import('../../../nls.js');
+	using view = createView();
+	try {
+		assert.ok(view.domNode.querySelector('button[aria-label="Selection tools"]'));
+		setNlsMessages('zh-CN', productLanguagePackCatalogs.find(pack => pack.locale === 'zh-CN')!.bundles);
+		assert.ok(view.domNode.querySelector('button[aria-label="选择工具"]'));
+		setNlsMessages('en', {});
+		assert.ok(view.domNode.querySelector('button[aria-label="Selection tools"]'));
+	} finally {
+		resetNlsResolver();
+	}
+});
+
 test('Design autosave status and Slides artifact export use Chinese localization', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { setNlsMessages, resetNlsResolver } = await import('../../../nls.js');

@@ -58,7 +58,6 @@ try {
 			super({
 				id: codeSessionsProfile.titlebarActionId,
 				title: localize2({ bundle: 'ash.workbench', key: 'command.OpenCodeSessionsAction' }, 'Open Code Sessions'),
-				tooltip: 'Open Code Sessions',
 				icon: ashTitlebarMark,
 				menu: { id: MenuId.TitleBarAdjacentCenter, group: 'navigation', order: 1 },
 				f1: true,

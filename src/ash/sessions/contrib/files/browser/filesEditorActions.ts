@@ -2,7 +2,7 @@ import { IsNewChatSessionContext } from '../../../../workbench/contrib/sessions/
 import { DisposableStore, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize2, type ILocalizedString } from '../../../../nls.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -141,12 +141,12 @@ export function registerFilesEditorActions(
 		if (event.affectsConfiguration(SessionsConfiguration.detailsPosition)) detailsPosition.set(configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition));
 	}));
 	disposables.add(toDisposable(() => detailsPosition.reset()));
-	const positions: readonly [SessionsDetailsPosition, string][] = [
-		['top', localize('sessions.layout.detailsAbove', 'Above Editor')],
-		['bottom', localize('sessions.layout.detailsBelow', 'Below Editor')],
-		['left', localize('workbench.sideBar.location.left', 'Left')],
-		['right', localize('workbench.sideBar.location.right', 'Right')],
-		['floating', localize('sessions.layout.detailsFloating', 'Floating')],
+	const positions: readonly [SessionsDetailsPosition, ILocalizedString][] = [
+		['top', localize2('sessions.layout.detailsAbove', 'Above Editor')],
+		['bottom', localize2('sessions.layout.detailsBelow', 'Below Editor')],
+		['left', localize2('workbench.sideBar.location.left', 'Left')],
+		['right', localize2('workbench.sideBar.location.right', 'Right')],
+		['floating', localize2('sessions.layout.detailsFloating', 'Floating')],
 	];
 	for (const [order, [position, title]] of positions.entries()) {
 		const id = `ash.sessions.detailsPosition.${position}`;
@@ -176,7 +176,7 @@ export function registerFilesEditorActions(
 				id: Menus.SessionsEditorTitle,
 				item: {
 					submenu: Menus.DetailsToggle,
-					title: localize('sessions.layout.detailsPosition', 'Details Position'),
+					title: localize2('sessions.layout.detailsPosition', 'Details Position'),
 					icon: Lxicon.listUnordered,
 					isSplitButton: { excludePrimaryActionFromDropdown: true, highlightChecked: true },
 					when: detailsWhen,

@@ -62,7 +62,7 @@ import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSe
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { onDidChangeLanguage, localize } from '../../../../nls.js';
+import { onDidChangeLanguage, localize, localize2 } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -163,13 +163,13 @@ const settingsNavigationContainer = 'sessions.settings.navigation';
 const settingsEditorId = 'sessions.editor.settings';
 const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/page' });
 const settingsVisibleContext = 'sessionsSettingsVisible';
-const storageSettingsTitle = () => localize({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
+const storageSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
-const apiKeysTitle = () => localize('sessions.settings.apiKeys', 'API Keys');
+const apiKeysTitle = localize2('sessions.settings.apiKeys', 'API Keys');
 const modelsTitle = () => localize({ bundle: 'ash.settings', key: 'categories.models.label' }, 'Models');
-const toolCatalogTitle = () => localize({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
-const computerUseTitle = () => localize('sessions.settings.computerUse', 'Computer Use');
+const toolCatalogTitle = localize2({ bundle: 'ash.settings', key: 'toolCatalog.category' }, 'Tool catalog');
+const computerUseTitle = localize2('sessions.settings.computerUse', 'Computer Use');
 const supportsComputerUse = isWindows && environment.arch === 'x64';
 export const ISessionsPreferences = createServiceIdentifier<SessionsPreferences>('sessionsPreferences');
 
@@ -246,23 +246,23 @@ const sessionSettingsActions = [
 	['api-keys', apiKeysTitle],
 	['keyboard-shortcuts', keyboardShortcutsSettingsTitle],
 	['archived-chats', archivedChatsSettingsTitle],
-	['dictation', () => localize('sessions.settings.voice', 'Voice')],
-	['agents', () => localize('sessions.settings.agents', 'Agents')],
-	['symphony', () => localize('symphony.openSettings', 'Symphony settings')],
+	['dictation', localize2('sessions.settings.voice', 'Voice')],
+	['agents', localize2('sessions.settings.agents', 'Agents')],
+	['symphony', localize2('symphony.openSettings', 'Symphony settings')],
 	['chat-tools', toolCatalogTitle],
 	[MEMORY_SETTINGS_CATEGORY, memorySettingsTitle],
-	['execution-trace', () => localize('sessions.settings.executionTrace', 'Execution trace')],
-	['github', () => localize('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
-	['hooks', () => localize('sessions.settings.hooks', 'Hooks')],
-	['code-review', () => localize('sessions.settings.codeReview', 'Code Review')],
-	['git', () => 'Git'],
-	['code-intelligence', () => localize('sessions.settings.codeIntelligence', 'Code Intelligence')],
-	['environment', () => localize('sessions.settings.environment', 'Environment')],
+	['execution-trace', localize2('sessions.settings.executionTrace', 'Execution trace')],
+	['github', localize2('sessions.settings.codexCloudReview', 'Codex PR cloud review')],
+	['hooks', localize2('sessions.settings.hooks', 'Hooks')],
+	['code-review', localize2('sessions.settings.codeReview', 'Code Review')],
+	['git', 'Git'],
+	['code-intelligence', localize2('sessions.settings.codeIntelligence', 'Code Intelligence')],
+	['environment', localize2('sessions.settings.environment', 'Environment')],
 	...isNative ? [
 		['computer-use', computerUseTitle],
 		['storage', storageSettingsTitle],
-		['worktrees', () => localize('sessions.settings.worktrees', 'Worktrees')],
-		['browser', () => localize('sessions.settings.browser', 'Browser')],
+		['worktrees', localize2('sessions.settings.worktrees', 'Worktrees')],
+		['browser', localize2('sessions.settings.browser', 'Browser')],
 	] as const : [],
 ] as const;
 
@@ -270,7 +270,7 @@ for (const [section, title] of sessionSettingsActions) {
 	registerAction2(class OpenSessionSettingsSection extends Action2 {
 		constructor() {
 			super({
-				id: 'sessions.manage.' + section, title: title(), f1: true,
+				id: 'sessions.manage.' + section, title, f1: true,
 				precondition: section === 'computer-use' ? ChatContextKeys.enabled.isEqualTo(true) : undefined,
 			});
 		}
@@ -333,7 +333,7 @@ export class SessionsPreferences extends Disposable {
 					{ type: AccessibleViewType.Help },
 					() => localize('sessions.settings.help', 'Search or browse categories to find settings and actions. Use Tab to move through controls. In a setting, Shift+F10 opens its action menu. Use Return to App or Escape to return to your workspace.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.modifiedHelp' }, 'Type @modified or choose Modified in Filter Settings to show settings saved in local user settings, including explicit default values. Combine it with text or @id: filters. Language-only overrides and service status are excluded. Reset removes a saved override; failed saves keep the previous results. Clear Filters keeps your search text.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.maturityHelp' }, 'Settings can be marked Experimental or Preview; these labels describe maturity and do not change enablement. Use @tag:experimental or @tag:preview to filter them, or @stable to exclude both. Combine these filters with text, @id: and @modified.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.openQueryHelp' }, 'Search accepts setting IDs or words. Opening Settings with a query focuses the search field and updates the existing page. An empty query clears the filter. Press Escape in a non-empty search field to clear it.') + ' ' + localize({ bundle: 'ash.settings', key: 'search.languageHelp' }, 'Language queries such as @lang:plaintext open language-specific settings in the shared Workbench editor. Workspace and folder settings use that editor too.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.automaticHelp' }, 'Enter a number, or clear the field to use Automatic.') + ' ' + localize({ bundle: 'ash.settings', key: 'number.modeHelp' }, 'Enter a number directly, or use the value mode list for other choices.') + ' ' + localize({ bundle: 'ash.settings', key: 'editor.switchHelp' }, 'Switch between Settings UI and JSON without changing the default settings editor. Unsaved JSON edits remain in the editor.')
 						+ (isNative ? ' ' + localize('sessions.settings.desktopSettingsHelp', 'In General, Open on startup chooses the window that opens when Ash starts. In Device Storage, Project file copies sets the folder for files Ash downloads from project sources.') : '')
-						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle(), subscriptionsTitle()) + '\n\n'
+						+ '\n\n' + localize('sessions.settings.modelsNavigationHelp', 'Choose {0} in the sidebar to manage models. Choose {1} to manage providers and keys. Choose {2} to sign in and view usage. Models lists models from all connected providers. Use Settings search to find a model.', modelsTitle(), apiKeysTitle.value, subscriptionsTitle()) + '\n\n'
 						+ localize('sessions.backgroundColor.help', 'In Appearance, Background color switches the light session and editor area between Warm and Cool. Cool uses pure white.') + ' '
 						+ localize('sessions.settings.notificationsHelp', 'In Notifications, choose whether to receive alerts when scheduled tasks succeed or fail. On desktop, choose when to receive session alerts and whether to show an application icon badge.'),
 					() => focused.focus(),
@@ -973,7 +973,7 @@ export class SessionsPreferences extends Disposable {
 			categories: [
 				{ id: 'general', title: localize('sessions.settings.general', 'General'), icon: Lxicon.gear, settings: generalSettings, settingGroups: generalGroups },
 				{ id: 'appearance', title: localize('sessions.settings.appearance', 'Appearance'), icon: Lxicon.appearance, settings: [], settingGroups: appearanceGroups },
-				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle(), icon: Lxicon.recordKeys, settings: [] },
+				{ id: 'keyboard-shortcuts', title: keyboardShortcutsSettingsTitle.value, icon: Lxicon.recordKeys, settings: [] },
 				{ id: 'notifications', title: localize('sessions.settings.notifications', 'Notifications'), icon: Lxicon.bell, settings: notificationSettings, settingGroups: notificationGroups },
 				{ id: 'dictation', title: localize('sessions.settings.voice', 'Voice'), icon: Lxicon.voiceMode, settings: defaults.all.filter(setting => setting.id.startsWith('dictation.') || setting.id.startsWith('agents.voice.')) },
 			],
@@ -981,23 +981,23 @@ export class SessionsPreferences extends Disposable {
 			title: localize('sessions.settings.section.assistant', 'Assistant'),
 			categories: [
 				{ id: MODELS_SETTINGS_SECTION, title: modelsTitle(), icon: Lxicon.sparkle, settings: [], hidePageTitle: true },
-				{ id: 'api-keys', title: apiKeysTitle(), icon: Lxicon.key, settings: [] },
+				{ id: 'api-keys', title: apiKeysTitle.value, icon: Lxicon.key, settings: [] },
 				{ id: 'chat-usage', title: subscriptionsTitle(), icon: Lxicon.chart, settings: [] },
 				{ id: 'agents', title: localize('sessions.settings.agents', 'Agents'), icon: Lxicon.bot, settings: [] },
 				{ id: 'symphony', title: localize('symphony.title', 'Symphony'), icon: Lxicon.kanban, settings: [] },
-				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle(), icon: Lxicon.personalization, settings: [] },
+				{ id: MEMORY_SETTINGS_CATEGORY, title: memorySettingsTitle.value, icon: Lxicon.personalization, settings: [] },
 				{ id: 'execution-trace', title: localize('sessions.settings.executionTrace', 'Execution trace'), icon: Lxicon.history, settings: [] },
 			],
 		}, {
 			title: localize('sessions.settings.section.tools', 'Tools'),
 			categories: [
 				{
-					id: 'chat-tools', title: toolCatalogTitle(), icon: Lxicon.listUnordered,
+					id: 'chat-tools', title: toolCatalogTitle.value, icon: Lxicon.listUnordered,
 					settings: registeredSettings.filter(setting => setting.id.startsWith('chat.tools.') || setting.id.startsWith('chat.extensionTools.')
 						|| setting.id === COMPARE_AGENTS_TOOLS_ENABLED_SETTING || isNative && setting.id === BrowserChatToolsSettingId),
 				},
 				...isNative && !this.configurationService.getValue<boolean>(ChatAIDisabledSettingId) ? [{
-					id: 'computer-use', title: computerUseTitle(), icon: Lxicon.desktop,
+					id: 'computer-use', title: computerUseTitle.value, icon: Lxicon.desktop,
 					settings: supportsComputerUse ? [defaults.get(computerUseAccess)] : [],
 				}] : [],
 				{ id: 'design', title: localize('sessions.settings.design', 'Design'), icon: Lxicon.symbolColor, settings: designSettings },
@@ -1043,8 +1043,8 @@ export class SessionsPreferences extends Disposable {
 		}, {
 			title: localize('sessions.settings.section.data', 'Data'),
 			categories: [
-				{ id: 'archived-chats', title: archivedChatsSettingsTitle(), icon: Lxicon.archive, settings: [] },
-				...isNative ? [{ id: 'storage', title: storageSettingsTitle(), icon: Lxicon.database, settings: [] }] : [],
+				{ id: 'archived-chats', title: archivedChatsSettingsTitle.value, icon: Lxicon.archive, settings: [] },
+				...isNative ? [{ id: 'storage', title: storageSettingsTitle.value, icon: Lxicon.database, settings: [] }] : [],
 			],
 		}];
 	}
@@ -1434,7 +1434,7 @@ if (isNative) {
 				: localize('sessions.computerUse.unsupported', 'Computer Use requires Windows x64. Use Snapshot to share a window image.');
 			return {
 				categoryId: 'computer-use', itemId: 'computer-use.snapshots', hideInnerTitle: true,
-				title: computerUseTitle(), description: '', help: description,
+				title: computerUseTitle.value, description: '', help: description,
 				fields: [{
 					id: 'snapshots', kind: 'action', presentation: 'setting', enabled: true,
 					label: supportsComputerUse
@@ -2591,7 +2591,7 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 		return [{
 			kind: 'form', editorToolbar: true,
 			model: {
-				categoryId: 'api-keys', itemId: 'api-keys.providers', groupId: null, title: apiKeysTitle(),
+				categoryId: 'api-keys', itemId: 'api-keys.providers', groupId: null, title: apiKeysTitle.value,
 				description: help, help, hideInnerTitle: true, showDescription: true, fields: [{
 					id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'),
 					enabled: true, hasPopup: 'dialog', run: () => this.providerDialog(),
@@ -2600,7 +2600,7 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 			children: [...Array.from(this.fields, ([id, field]) => ({
 				kind: 'form' as const, transient: true, model: {
 					categoryId: 'api-keys', itemId: 'api-keys.' + id, groupId: null, hideInnerTitle: true,
-					title: field.kind === 'secret' ? field.label : apiKeysTitle(), description: '', help,
+					title: field.kind === 'secret' ? field.label : apiKeysTitle.value, description: '', help,
 					get fields() { return settings.rowFields(id); },
 				},
 			})), ...[...this.declarations].map(([, model]) => ({ kind: 'form' as const, transient: true, model }))],

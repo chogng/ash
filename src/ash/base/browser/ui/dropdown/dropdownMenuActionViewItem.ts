@@ -64,7 +64,6 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			label: this.action.label,
 			icon: this.action.icon,
 			ariaLabel: this.action.label,
-			title: this.action.tooltip,
 			enabled: this.action.enabled,
 			checked: this.action.checked,
 			onClick: event => {
@@ -76,6 +75,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			},
 		});
 		this.button = button;
+		button.setTitle(this.action.tooltip, this.action.id);
 		container.classList.add('ash-dropdown-menu-action-view-item');
 		container.classList.toggle('ash-dropdown-menu-indicator-visible', this.indicator === 'visible');
 		button.element.setAttribute('aria-haspopup', 'menu');
@@ -83,7 +83,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(event => {
 				if (!event || 'label' in event) this.setLabel(this.action.label);
-				if (!event || 'tooltip' in event) button.setTitle(this.action.tooltip);
+				if (!event || 'tooltip' in event) button.setTitle(this.action.tooltip, this.action.id);
 				button.enabled = this.action.enabled;
 				button.checked = this.action.checked;
 				if (!button.enabled) this.hide();

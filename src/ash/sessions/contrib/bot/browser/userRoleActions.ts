@@ -1,7 +1,7 @@
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { menuDeleteKey } from '../../../browser/menus.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import type { AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -116,7 +116,7 @@ registerBotItemAction({
 	},
 });
 registerBotItemAction({
-	id: 'sessions.bots.delete', label: localize('sessions.bots.deleteUserBot', 'Delete Bot'), icon: Lxicon.trash, group: '4_manage', order: 3, menuShortcut: menuDeleteKey, destructive: true,
+	id: 'sessions.bots.delete', label: localize2('sessions.bots.deleteUserBot', 'Delete Bot'), icon: Lxicon.trash, group: '4_manage', order: 3, menuShortcut: menuDeleteKey, destructive: true,
 	appliesTo: bot => !!bot.agent?.userDefined,
 	run: (services, context) => {
 		const management = services.get(IInstantiationService).createInstance(UserBotManagement);

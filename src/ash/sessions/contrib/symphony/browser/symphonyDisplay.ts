@@ -1,41 +1,41 @@
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { localize } from '../../../../nls.js';
+import { localize2, type ILocalizedString } from '../../../../nls.js';
 import type { SymphonyDisplayOptions, SymphonyDisplayProperty, SymphonyGrouping, SymphonyOrdering } from '../../../../platform/symphony/common/symphonyService.js';
 
-export const displayPropertyLabels: Record<SymphonyDisplayProperty, string> = {
-	id: localize('symphony.display.id', 'ID'),
-	status: localize('symphony.display.status', 'Status'),
-	assignee: localize('symphony.display.assignee', 'Assignee'),
-	creator: localize('symphony.display.creator', 'Creator'),
-	priority: localize('symphony.display.priority', 'Priority'),
-	project: localize('symphony.display.project', 'Project'),
-	dueDate: localize('symphony.display.dueDate', 'Due date'),
-	milestone: localize('symphony.display.milestone', 'Milestone'),
-	labels: localize('symphony.display.labels', 'Labels'),
-	links: localize('symphony.display.links', 'Links'),
-	timeInStatus: localize('symphony.display.timeInStatus', 'Time in status'),
-	created: localize('symphony.display.created', 'Created'),
-	updated: localize('symphony.display.updated', 'Updated'),
-	pullRequests: localize('symphony.pullRequests', 'Pull requests'),
+export const displayPropertyLabels: Record<SymphonyDisplayProperty, ILocalizedString> = {
+	id: localize2('symphony.display.id', 'ID'),
+	status: localize2('symphony.display.status', 'Status'),
+	assignee: localize2('symphony.display.assignee', 'Assignee'),
+	creator: localize2('symphony.display.creator', 'Creator'),
+	priority: localize2('symphony.display.priority', 'Priority'),
+	project: localize2('symphony.display.project', 'Project'),
+	dueDate: localize2('symphony.display.dueDate', 'Due date'),
+	milestone: localize2('symphony.display.milestone', 'Milestone'),
+	labels: localize2('symphony.display.labels', 'Labels'),
+	links: localize2('symphony.display.links', 'Links'),
+	timeInStatus: localize2('symphony.display.timeInStatus', 'Time in status'),
+	created: localize2('symphony.display.created', 'Created'),
+	updated: localize2('symphony.display.updated', 'Updated'),
+	pullRequests: localize2('symphony.pullRequests', 'Pull requests'),
 };
 
-export const groupingLabels: Record<SymphonyGrouping, string> = {
-	none: localize('symphony.display.none', 'No grouping'),
+export const groupingLabels: Record<SymphonyGrouping, ILocalizedString> = {
+	none: localize2('symphony.display.none', 'No grouping'),
 	status: displayPropertyLabels.status,
 	priority: displayPropertyLabels.priority,
 	assignee: displayPropertyLabels.assignee,
 	creator: displayPropertyLabels.creator,
 	project: displayPropertyLabels.project,
 	milestone: displayPropertyLabels.milestone,
-	label: localize('symphony.display.label', 'Label'),
-	workflow: localize('symphony.workflow', 'Workflow'),
+	label: localize2('symphony.display.label', 'Label'),
+	workflow: localize2('symphony.workflow', 'Workflow'),
 };
 
-export const orderingLabels: Record<SymphonyOrdering, string> = {
+export const orderingLabels: Record<SymphonyOrdering, ILocalizedString> = {
 	priority: displayPropertyLabels.priority,
 	status: displayPropertyLabels.status,
-	title: localize('symphony.display.title', 'Title'),
+	title: localize2('symphony.display.title', 'Title'),
 	assignee: displayPropertyLabels.assignee,
 	created: displayPropertyLabels.created,
 	updated: displayPropertyLabels.updated,
@@ -55,7 +55,7 @@ export function sameDisplay(a: SymphonyDisplayOptions, b: SymphonyDisplayOptions
 	return a === b || structuralEquals({ ...a, properties: [...a.properties].sort() }, { ...b, properties: [...b.properties].sort() });
 }
 
-function hasLabel<T extends string>(labels: Record<T, string>, key: unknown): key is T {
+function hasLabel<T extends string>(labels: Record<T, ILocalizedString>, key: unknown): key is T {
 	return typeof key === 'string' && Object.hasOwn(labels, key);
 }
 

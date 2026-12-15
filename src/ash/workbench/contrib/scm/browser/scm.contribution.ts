@@ -321,7 +321,7 @@ registerAction2(class SCMHistoryRefreshAction extends Action2 {
 		super({
 			id: 'workbench.scm.action.graph.refresh',
 			title: localize2({ bundle: 'ash', key: 'library.refresh' }, 'Refresh'),
-			tooltip: localize('scm.history.refresh', 'Refresh source control history'),
+			tooltip: localize2('scm.history.refresh', 'Refresh source control history'),
 			icon: Lxicon.refresh,
 			precondition: SCMHistoryBusyContext.isEqualTo(false),
 			menu: { id: MenuId.SCMHistoryTitle, group: 'navigation', order: 1000 },

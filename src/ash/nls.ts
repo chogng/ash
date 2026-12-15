@@ -61,15 +61,21 @@ export function localize(info: ILocalizeInfo | LocalizationKey | string, message
 	return resolver(bundle, key, message, parameters);
 }
 
-export function localize2(info: ILocalizeInfo, message: string, ...args: LocalizeArgument[]): ILocalizedString;
-export function localize2(info: LocalizationKey, message: string, ...args: LocalizeArgument[]): ILocalizedString;
-export function localize2(key: string, message: string, ...args: LocalizeArgument[]): ILocalizedString;
-export function localize2(info: ILocalizeInfo | LocalizationKey | string, message: string, ...args: LocalizeArgument[]): ILocalizedString {
-	const original = formatNlsMessage(message, Object.fromEntries(args.map((value, index) => [String(index), String(value)])));
+type LocalizedArgument = LocalizeArgument | ILocalizedString;
+
+export function localize2(info: ILocalizeInfo, message: string, ...args: LocalizedArgument[]): ILocalizedString;
+export function localize2(info: LocalizationKey, message: string, ...args: LocalizedArgument[]): ILocalizedString;
+export function localize2(key: string, message: string, ...args: LocalizedArgument[]): ILocalizedString;
+export function localize2(info: ILocalizeInfo | LocalizationKey | string, message: string, ...args: LocalizedArgument[]): ILocalizedString {
+	const original = formatNlsMessage(message, Object.fromEntries(args.map((value, index) =>
+		[String(index), String(typeof value === 'object' && value ? value.original : value)])));
 	return {
 		original,
 		// Command metadata outlives the language in which it was registered.
-		get value() { return localize(info as string, message, ...args); },
+		get value() {
+			if (!args.length) return localize(info as string, message);
+			return localize(info as string, message, ...args.map(value => typeof value === 'object' && value ? value.value : value));
+		},
 	};
 }
 

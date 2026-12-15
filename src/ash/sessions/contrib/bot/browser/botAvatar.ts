@@ -5,7 +5,7 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 
@@ -16,7 +16,7 @@ const portraits = [
 	['🌙', localize('sessions.bots.moon', 'Moon')], ['🪴', localize('sessions.bots.plant', 'Plant')],
 ] as const;
 
-export const changeAvatarLabel = localize('sessions.bots.changeAvatar', 'Change avatar');
+export const changeAvatarLabel = localize2('sessions.bots.changeAvatar', 'Change avatar');
 
 /** Only presets and bounded, locally encoded thumbnails are accepted from profile storage. */
 export function readBotAvatar(value: string | undefined): string | undefined {
@@ -42,7 +42,7 @@ export async function pickBotAvatar(parent: HTMLElement, token: CancellationToke
 	const file = h(document, 'input', { properties: { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true } });
 	const error = h(document, 'p', { attributes: { role: 'alert' } });
 	let result: string | null | undefined;
-	const dialog = lifetime.add(new Dialog(parent, changeAvatarLabel, [], createWorkbenchDialogOptions({
+	const dialog = lifetime.add(new Dialog(parent, changeAvatarLabel.value, [], createWorkbenchDialogOptions({
 		layout: 'form', disableDefaultAction: true,
 		renderBody: body => body.append(grid, file, error),
 		renderFooter: footer => {

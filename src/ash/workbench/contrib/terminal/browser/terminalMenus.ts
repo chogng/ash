@@ -1,4 +1,4 @@
-import { localize, localize2 } from '../../../../nls.js';
+import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { newTerminalIcon, killTerminalIcon } from './terminalIcons.js';
 import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -68,7 +68,7 @@ export function setupTerminalMenus(): void {
 		command: {
 			id: TerminalCommandId.Focus,
 			title: localize2('terminal.title.focusActive', 'Focus Active Terminal'),
-			tooltip: localize('terminal.title.focusActive', 'Focus Active Terminal'),
+			tooltip: localize2('terminal.title.focusActive', 'Focus Active Terminal'),
 		},
 		alt: { id: TerminalCommandId.Split, title: localize2('terminal.group.splitMenu', 'Split Terminal'), icon: Lxicon.splitHorizontal },
 		when: TerminalActiveInstanceInTitleContext.isEqualTo(true),
@@ -79,7 +79,7 @@ export function setupTerminalMenus(): void {
 		command: {
 			id: TerminalCommandId.New,
 			title: localize2('terminal.title.new', 'New Terminal'),
-			tooltip: localize('terminal.title.new', 'New Terminal'),
+			tooltip: localize2('terminal.title.new', 'New Terminal'),
 			icon: newTerminalIcon,
 			precondition: ContextKeyExpr.and(AppServerAvailableContext.isEqualTo(true), TerminalCreatingContext.isEqualTo(false)),
 		},
@@ -101,7 +101,7 @@ export function setupTerminalMenus(): void {
 		command: {
 			id: TerminalCommandId.Relaunch,
 			title: localize2('terminal.title.relaunch', 'Relaunch Terminal'),
-			tooltip: localize('terminal.title.relaunch', 'Relaunch Terminal'),
+			tooltip: localize2('terminal.title.relaunch', 'Relaunch Terminal'),
 			icon: Lxicon.history,
 		},
 		when: ContextKeyExpr.and(
@@ -115,7 +115,7 @@ export function setupTerminalMenus(): void {
 		command: {
 			id: TerminalCommandId.Kill,
 			title: localize2('terminal.title.kill', 'Kill Terminal'),
-			tooltip: localize('terminal.title.kill', 'Kill Terminal'),
+			tooltip: localize2('terminal.title.kill', 'Kill Terminal'),
 			icon: killTerminalIcon,
 		},
 		when: TerminalViewInlineActionsContext.isEqualTo(true),
@@ -126,7 +126,7 @@ export function setupTerminalMenus(): void {
 		command: {
 			id: TerminalCommandId.Clear,
 			title: localize2('terminal.title.clear', 'Clear Terminal'),
-			tooltip: localize('terminal.title.clear', 'Clear Terminal'),
+			tooltip: localize2('terminal.title.clear', 'Clear Terminal'),
 		},
 		group: '1_terminal',
 		order: 10,

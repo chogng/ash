@@ -20,7 +20,7 @@ registerEditorToolAction(class SendSignalAction extends Action2 {
 			f1: true,
 			precondition: TerminalHasActiveInstanceContext.isEqualTo(true),
 			metadata: {
-				description: localize('terminal.sendSignal.description', 'Send a process signal to the active terminal’s foreground command.'),
+				description: localize2('terminal.sendSignal.description', 'Send a process signal to the active terminal’s foreground command.'),
 				args: [{
 					name: 'args', isOptional: true,
 					schema: { type: 'object', required: ['signal'], properties: { signal: { type: 'string' } } },

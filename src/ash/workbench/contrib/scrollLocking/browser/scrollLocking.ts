@@ -1,5 +1,5 @@
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -29,7 +29,7 @@ export class SyncScroll extends Disposable implements IWorkbenchContribution {
 	static {
 		registerAction2(class extends Action2 {
 			constructor() {
-				super({ id: toggleCommand, title: localize('scrollLocking.toggle', 'Toggle Locked Scrolling Across Editors'), f1: true });
+				super({ id: toggleCommand, title: localize2('scrollLocking.toggle', 'Toggle Locked Scrolling Across Editors'), f1: true });
 			}
 			run(accessor: ServicesAccessor): void {
 				SyncScroll.instances.get(accessor.get(IEditorService))?.toggle();
@@ -37,7 +37,7 @@ export class SyncScroll extends Disposable implements IWorkbenchContribution {
 		});
 		registerAction2(class extends Action2 {
 			constructor() {
-				super({ id: holdCommand, title: localize('scrollLocking.hold', 'Hold Locked Scrolling Across Editors') });
+				super({ id: holdCommand, title: localize2('scrollLocking.hold', 'Hold Locked Scrolling Across Editors') });
 			}
 			run(accessor: ServicesAccessor): void {
 				SyncScroll.instances.get(accessor.get(IEditorService))?.hold(accessor.get(IKeybindingService));

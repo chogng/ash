@@ -1,3 +1,4 @@
+import { onDidChangeLanguage } from '../../../../nls.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
@@ -35,11 +36,11 @@ export class BotView extends ViewPane {
 		bindBotAccessibility(root, this._store, contexts, accessibleViews, configuration);
 		// The sidebar projects title actions outside the view body.
 		this._register(contexts.createScoped(this.headerActionsElement)).createKey(botsFocusContext, true);
-		const createToolbar = this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: createUserBotAction.label }));
+		const createToolbar = this.toolbar = this._register(new WorkbenchToolBar(this.headerActionsElement, contextMenus, { ariaLabel: createUserBotAction.label.value }));
 		const updateCreate = () => createToolbar.setActions([{
 			id: createUserBotAction.id,
-			label: createUserBotAction.label,
-			tooltip: createUserBotAction.label,
+			label: createUserBotAction.label.value,
+			tooltip: createUserBotAction.label.value,
 			icon: createUserBotAction.icon,
 			enabled: !configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			run: async () => {
@@ -48,6 +49,11 @@ export class BotView extends ViewPane {
 			},
 		}]);
 		updateCreate();
+		this._register(onDidChangeLanguage(() => {
+			root.setAttribute('aria-label', botsTitle.value);
+			createToolbar.setAriaLabel(createUserBotAction.label.value);
+			updateCreate();
+		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateCreate();
 		}));

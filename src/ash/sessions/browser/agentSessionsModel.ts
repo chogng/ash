@@ -5,7 +5,7 @@ import type { ICommandService } from '../../platform/commands/common/commands.js
 import type { INotificationService } from '../../platform/notification/common/notification.js';
 import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 import type { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { localize } from '../../nls.js';
+import { localize, localize2 } from '../../nls.js';
 import { joinContextMenuGroups, MenusRegistry, type IMenuService, type MenuActionGroup, type MenuId } from '../../platform/actions/common/actions.js';
 import { menuDeleteKey, Menus } from './menus.js';
 import type { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
@@ -40,13 +40,13 @@ export function sessionCopyOperations({ session, threadId }: IActiveSessionThrea
 	};
 }
 
-const rename = () => ({ id: 'agentSession.rename', title: localize('sessions.list.rename', 'Rename'), icon: Lxicon.edit });
-const moveToGroup = () => ({ id: 'agentSession.moveToGroup', title: localize('sessions.list.moveToGroup', 'Move to group'), icon: Lxicon.folders });
-const addToProject = () => ({ id: 'agentSession.addToProject', title: localize('sessions.list.addToProject', 'Add to project'), icon: Lxicon.newFolder });
-const archive = () => ({ id: 'agentSession.archive', title: localize('chatSession.archive', 'Archive'), icon: Lxicon.archive });
-const remove = () => ({ id: 'agentSession.delete', title: localize('sessions.list.delete', 'Delete'), icon: Lxicon.trash, destructive: true });
-const pin = () => ({ id: 'sessions.list.togglePin', title: localize('sessions.list.pin', 'Pin'), icon: Lxicon.pin });
-const unpin = () => ({ title: localize('sessions.list.unpin', 'Unpin'), icon: Lxicon.unpin });
+const rename = () => ({ id: 'agentSession.rename', title: localize2('sessions.list.rename', 'Rename'), icon: Lxicon.edit });
+const moveToGroup = () => ({ id: 'agentSession.moveToGroup', title: localize2('sessions.list.moveToGroup', 'Move to group'), icon: Lxicon.folders });
+const addToProject = () => ({ id: 'agentSession.addToProject', title: localize2('sessions.list.addToProject', 'Add to project'), icon: Lxicon.newFolder });
+const archive = () => ({ id: 'agentSession.archive', title: localize2('chatSession.archive', 'Archive'), icon: Lxicon.archive });
+const remove = () => ({ id: 'agentSession.delete', title: localize2('sessions.list.delete', 'Delete'), icon: Lxicon.trash, destructive: true });
+const pin = () => ({ id: 'sessions.list.togglePin', title: localize2('sessions.list.pin', 'Pin'), icon: Lxicon.pin });
+const unpin = () => ({ title: localize2('sessions.list.unpin', 'Unpin'), icon: Lxicon.unpin });
 
 const SessionMenuCanPin = new RawContextKey<boolean>('sessions.menu.canPin', false);
 const SessionMenuCanRename = new RawContextKey<boolean>('sessions.menu.canRename', false);
@@ -206,12 +206,12 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		id: commandId, label, icon, enabled: true, tooltip: '',
 		run: () => commands.executeCommand(commandId, target, ...args).catch(error => notifications.error(String(error))),
 	});
-	const conversationAction = ({ id: commandId, title, icon }: ReturnType<typeof rename>, ...args: unknown[]): IAction => action(commandId, title, icon, ...args);
+	const conversationAction = ({ id: commandId, title, icon }: ReturnType<typeof rename>, ...args: unknown[]): IAction => action(commandId, title.value, icon, ...args);
 	const { title: deleteLabel, ...deleteCommand } = remove();
 	const { title: pinLabel, icon: pinIcon } = pinned ? unpin() : pin();
 	const copy = selection.kind === 'session' ? createConversationCopyMenu(sessionCopyOperations(selection.active, commands)) : undefined;
 	return [
-		action('sessions.list.togglePin', pinLabel, pinIcon),
+		action('sessions.list.togglePin', pinLabel.value, pinIcon),
 		conversationAction(rename()),
 		new Separator(),
 		conversationAction(addToProject()),
@@ -224,7 +224,7 @@ export function createSessionItemActions(selection: SessionsViewSelection, comma
 		new Separator(),
 		conversationAction(archive()),
 		{
-			...deleteCommand, label: deleteLabel, enabled: true, tooltip: '',
+			...deleteCommand, label: deleteLabel.value, enabled: true, tooltip: '',
 			run: () => commands.executeCommand(deleteCommand.id, id ?? selection).catch(error => notifications.error(String(error))),
 		},
 	];

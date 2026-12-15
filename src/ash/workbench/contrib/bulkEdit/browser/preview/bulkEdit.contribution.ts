@@ -9,7 +9,7 @@ import { IViewDescriptorService, ViewContainerLocation, type WorkbenchViewRegist
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { BulkEditPane } from './bulkEditPane.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { localize } from '../../../../../nls.js';
+import { localize, localize2 } from '../../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
@@ -19,12 +19,12 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import type { IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 
 const previewActions = [
-	{ id: 'refactorPreview.apply', title: localize('bulkEdit.applySelected', 'Apply selected'), run: (pane: BulkEditPane) => pane.accept() },
-	{ id: 'refactorPreview.discard', title: localize('bulkEdit.cancel', 'Cancel'), run: (pane: BulkEditPane) => pane.discard() },
-	{ id: 'refactorPreview.toggleCheckedState', title: localize('bulkEdit.toggleChecked', 'Toggle selected change'), run: (pane: BulkEditPane) => pane.toggleChecked() },
-	{ id: 'refactorPreview.groupByFile', title: localize('bulkEdit.groupByFile', 'Group by file'), run: (pane: BulkEditPane) => pane.groupByFile() },
-	{ id: 'refactorPreview.groupByType', title: localize('bulkEdit.groupByType', 'Group by type'), run: (pane: BulkEditPane) => pane.groupByType() },
-	{ id: 'refactorPreview.toggleGrouping', title: localize('bulkEdit.toggleGrouping', 'Toggle grouping'), run: (pane: BulkEditPane) => pane.toggleGrouping() },
+	{ id: 'refactorPreview.apply', title: localize2('bulkEdit.applySelected', 'Apply selected'), run: (pane: BulkEditPane) => pane.accept() },
+	{ id: 'refactorPreview.discard', title: localize2('bulkEdit.cancel', 'Cancel'), run: (pane: BulkEditPane) => pane.discard() },
+	{ id: 'refactorPreview.toggleCheckedState', title: localize2('bulkEdit.toggleChecked', 'Toggle selected change'), run: (pane: BulkEditPane) => pane.toggleChecked() },
+	{ id: 'refactorPreview.groupByFile', title: localize2('bulkEdit.groupByFile', 'Group by file'), run: (pane: BulkEditPane) => pane.groupByFile() },
+	{ id: 'refactorPreview.groupByType', title: localize2('bulkEdit.groupByType', 'Group by type'), run: (pane: BulkEditPane) => pane.groupByType() },
+	{ id: 'refactorPreview.toggleGrouping', title: localize2('bulkEdit.toggleGrouping', 'Toggle grouping'), run: (pane: BulkEditPane) => pane.toggleGrouping() },
 ];
 
 for (const action of previewActions) {

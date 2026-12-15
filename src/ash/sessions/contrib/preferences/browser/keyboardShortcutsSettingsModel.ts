@@ -10,7 +10,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -26,7 +26,7 @@ import { IKeybindingEditingService } from '../../../../workbench/services/keybin
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
 
-export const keyboardShortcutsSettingsTitle = () => localize('sessions.shortcuts.settings', 'Keyboard Shortcuts');
+export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Keyboard Shortcuts');
 const categoryId = 'keyboard-shortcuts';
 const windowKeys = new Set([IsSessionsWindowContext.key]);
 
@@ -39,7 +39,7 @@ function keyLabel(binding: ResolvedKeybinding): string {
 
 class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = categoryId;
-	readonly title = keyboardShortcutsSettingsTitle();
+	readonly title = keyboardShortcutsSettingsTitle.value;
 	readonly groupId = null;
 	readonly hideInnerTitle = true;
 	readonly description = '';

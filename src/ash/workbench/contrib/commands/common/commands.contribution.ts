@@ -19,7 +19,7 @@ registerAction2(class RunCommands extends Action2 {
 			title: localize2('runCommands', 'Run Commands'),
 			f1: false,
 			metadata: {
-				description: localize('runCommands.description', 'Run several commands'),
+				description: localize2('runCommands.description', 'Run several commands'),
 				args: [{
 					name: 'args',
 					schema: {

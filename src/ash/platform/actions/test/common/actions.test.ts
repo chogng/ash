@@ -1,4 +1,4 @@
-import { localize2, resetNlsResolver, setNlsResolver } from '../../../../nls.js';
+import { localize2, resetNlsResolver, setNlsMessages } from '../../../../nls.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import {
@@ -523,30 +523,24 @@ test('menu service does not read titles of actions hidden by context', () => {
 	assert.ok(hiddenTitleReads > 0);
 });
 
-test('registered menu actions retain their startup labels without language-change events', () => {
+test('registered submenus and commands refresh when the language changes', () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.localization');
 	const childMenuId = new MenuId('test.actions.localization.child');
 	const commandId = 'test.actions.localization.command';
-	registrations.add(CommandsRegistry.register(commandId, () => undefined));
+	const title = localize2('palette', 'Chat: {0}', localize2('open', 'Open'));
 	registrations.add(MenusRegistry.appendMenuItem(menuId, {
 		title: localize2({ bundle: 'ash.menu', key: 'file' }, 'File'),
 		submenu: childMenuId,
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(childMenuId, {
-		command: {
-			id: commandId,
-			title: localize2({ bundle: 'ash.test', key: 'command' }, 'Open'),
-		},
+	registrations.add(registerAction2(class extends Action2 {
+		constructor() {
+			super({ id: commandId, title, tooltip: localize2('openTip', 'Open chat'), menu: { id: childMenuId } });
+		}
+		override run(): void { }
 	}));
-	let locale = 'en';
-	const resolve = (bundle: string, key: string, fallback: string) => {
-		if (locale !== 'zh-CN') return fallback;
-		if (bundle === 'ash.menu' && key === 'file') return '文件';
-		if (bundle === 'ash.test' && key === 'command') return '打开';
-		return fallback;
-	};
-	setNlsResolver(resolve);
+	assert.equal(CommandsRegistry.getCommands().get(commandId)?.metadata?.title, title);
+	setNlsMessages('en', {});
 	try {
 		const commands = new CommandService(new InstantiationService());
 		const contexts = registrations.add(new ContextKeyService());
@@ -556,15 +550,16 @@ test('registered menu actions retain their startup labels without language-chang
 		const labels = () => {
 			const submenu = menu.getActions()[0][1][0];
 			assert.ok(submenu instanceof SubmenuItemAction);
-			return [submenu.label, submenu.actions[0].label];
+			return [submenu.label, submenu.actions[0].label, submenu.actions[0].tooltip];
 		};
 
-		assert.deepEqual(labels(), ['File', 'Open']);
-		locale = 'zh-CN';
-		setNlsResolver(resolve);
-		assert.deepEqual(changes, []);
-		assert.deepEqual(labels(), ['File', 'Open']);
-		assert.deepEqual(localize2({ bundle: 'ash.test', key: 'command' }, 'Open'), { value: '打开', original: 'Open' });
+		assert.deepEqual(labels(), ['File', 'Chat: Open', 'Open chat']);
+		setNlsMessages('zh-CN', { 'ash.menu': { file: '文件' }, ash: { palette: '聊天：{0}', open: '打开', openTip: '打开聊天' } });
+		assert.deepEqual(labels(), ['文件', '聊天：打开', '打开聊天']);
+		assert.equal(title.original, 'Chat: Open');
+		setNlsMessages('en', {});
+		assert.deepEqual(changes, [true, true]);
+		assert.deepEqual(labels(), ['File', 'Chat: Open', 'Open chat']);
 	} finally {
 		resetNlsResolver();
 	}

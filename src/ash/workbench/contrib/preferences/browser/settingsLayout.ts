@@ -780,7 +780,7 @@ export const SettingsNavigation = [
 			},
 			{
 				id: MEMORY_SETTINGS_CATEGORY,
-				label: memorySettingsTitle(),
+				label: memorySettingsTitle.value,
 				description: '',
 				presentation: 'general',
 				groups: [],

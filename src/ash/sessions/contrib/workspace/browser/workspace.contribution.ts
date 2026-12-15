@@ -8,7 +8,7 @@ import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { h, isHTMLElement } from '../../../../base/browser/dom.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import {
 	IAppServerApi,
 	type IAppServerConnectionRecovery,
@@ -148,7 +148,7 @@ class WorkspaceStatusContribution extends Disposable {
 				retryScope.reset();
 				return;
 			}
-			const title = localize('sessions.workspaceStatus.retryFolderTrust', 'Retry trust for {0}', retry.path);
+			const title = localize2('sessions.workspaceStatus.retryFolderTrust', 'Retry trust for {0}', retry.path);
 			this.folderTrustEntry.value = MenusRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 				group: 'navigation',
 				order: 0,
@@ -156,7 +156,7 @@ class WorkspaceStatusContribution extends Disposable {
 				command: { id: retryFolderTrustCommandId, title, tooltip: title, icon: Lxicon.lock },
 			});
 			retryScope.set(scope);
-			status(title);
+			status(title.value);
 		}));
 		const available = AppServerRecoveryAvailableContext.bindTo(contextKeys);
 		const connectionState = connectionRecoveryState.bindTo(contextKeys);
@@ -168,11 +168,11 @@ class WorkspaceStatusContribution extends Disposable {
 		);
 		const recovery = api.recovery;
 		if (!recovery) return;
-		const reloadLabel = localize('sessions.workspaceStatus.reload', 'Reload Agent Window');
+		const reloadLabel = localize2('sessions.workspaceStatus.reload', 'Reload Agent Window');
 		const reload: IAction = {
 			id: 'workbench.action.reloadWindow',
-			label: reloadLabel,
-			tooltip: reloadLabel,
+			get label() { return reloadLabel.value; },
+			get tooltip() { return reloadLabel.value; },
 			enabled: true,
 			run: () => commands.executeCommand('workbench.action.reloadWindow'),
 		};
@@ -180,39 +180,39 @@ class WorkspaceStatusContribution extends Disposable {
 			[
 				'recovering',
 				ReconnectAppServerCommandId,
-				localize('appServer.recovering', 'Reconnecting to the Agent Host…'),
-				localize('appServer.recovering', 'Reconnecting to the Agent Host…'),
+				localize2('appServer.recovering', 'Reconnecting to the Agent Host…'),
+				localize2('appServer.recovering', 'Reconnecting to the Agent Host…'),
 				Lxicon.refresh,
 			],
 			[
 				'failed',
 				ReconnectAppServerCommandId,
-				localize('sessions.workspaceStatus.reconnect', 'Reconnect Agent Host'),
-				localize('sessions.workspaceStatus.connectionFailed', 'Could not reconnect to the Agent Host. Try again.'),
+				localize2('sessions.workspaceStatus.reconnect', 'Reconnect Agent Host'),
+				localize2('sessions.workspaceStatus.connectionFailed', 'Could not reconnect to the Agent Host. Try again.'),
 				Lxicon.warning,
 			],
 			[
 				'workspaceTrust',
 				ReconnectAppServerCommandId,
-				localize('sessions.workspaceStatus.trust', 'Trust this workspace'),
-				localize('sessions.workspaceStatus.trust', 'Trust this workspace'),
+				localize2('sessions.workspaceStatus.trust', 'Trust this workspace'),
+				localize2('sessions.workspaceStatus.trust', 'Trust this workspace'),
 				Lxicon.lock,
 			],
 			[
 				'workspacePreparing',
 				ReconnectAppServerCommandId,
-				localize('appServer.preparingWorkspace', 'Preparing the workspace…'),
-				localize('appServer.preparingWorkspace', 'Preparing the workspace…'),
+				localize2('appServer.preparingWorkspace', 'Preparing the workspace…'),
+				localize2('appServer.preparingWorkspace', 'Preparing the workspace…'),
 				Lxicon.refresh,
 			],
 			[
 				'workspaceFailed',
 				ReconnectAppServerCommandId,
-				localize('sessions.workspaceStatus.retryWorkspace', 'Retry workspace restore'),
-				localize('sessions.workspaceStatus.workspaceFailed', 'Could not restore the workspace. Try again.'),
+				localize2('sessions.workspaceStatus.retryWorkspace', 'Retry workspace restore'),
+				localize2('sessions.workspaceStatus.workspaceFailed', 'Could not restore the workspace. Try again.'),
 				Lxicon.warning,
 			],
-			['unavailable', 'workbench.action.reloadWindow', reload.label, reload.label, Lxicon.warning],
+			['unavailable', 'workbench.action.reloadWindow', reloadLabel, reloadLabel, Lxicon.warning],
 		] as const;
 		for (const [state, command, title, tooltip, icon] of recoveryActions) {
 			this._register(
@@ -269,7 +269,7 @@ class WorkspaceStatusContribution extends Disposable {
 				this.recoveryNotification.value = toDisposable(() => notification.close());
 			} else {
 				const action = recoveryActions.find(([state]) => state === next);
-				if (action) status(action[3]);
+				if (action) status(action[3].value);
 				this.recoveryNotification.clear();
 			}
 		};

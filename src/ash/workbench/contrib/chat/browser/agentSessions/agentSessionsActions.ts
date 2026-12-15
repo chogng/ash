@@ -65,12 +65,12 @@ export function registerAgentSessionsLayoutActions(): void {
 			super({
 				id: TOGGLE_AGENT_SESSIONS_SIDEBAR_COMMAND_ID,
 				title: localize2('chat.sessions.showSidebar', 'Show Agent Sessions'),
-				tooltip: localize('chat.sessions.showSidebar', 'Show Agent Sessions'),
+				tooltip: localize2('chat.sessions.showSidebar', 'Show Agent Sessions'),
 				icon: Lxicon.layoutSidebarRightOff,
 				toggled: {
 					condition: ChatContextKeys.agentSessionsViewerOrientation.isEqualTo(AgentSessionsViewerOrientation.SideBySide),
-					title: localize('chat.sessions.hideSidebar', 'Hide Agent Sessions'),
-					tooltip: localize('chat.sessions.hideSidebar', 'Hide Agent Sessions'),
+					title: localize2('chat.sessions.hideSidebar', 'Hide Agent Sessions'),
+					tooltip: localize2('chat.sessions.hideSidebar', 'Hide Agent Sessions'),
 					icon: Lxicon.layoutSidebarRight,
 				},
 				menu: [
@@ -384,7 +384,7 @@ export function registerAgentSessionActions(): void {
 		const done = ContextKeyExpr.equals(`config.${ChatSessionArchiveActionWordingSettingId}`, 'done');
 		const when = wording === ChatSessionArchiveActionWording.MarkAsDone ? done : ContextKeyExpr.notEquals(`config.${ChatSessionArchiveActionWordingSettingId}`, 'done');
 		for (const [id, action] of [[archiveId, presentation.archive], [RestoreAgentSessionActionId, presentation.unarchive], [archiveAllId, presentation.archiveAll]] as const) {
-			MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id, title: localize2('chatSession.paletteAction', 'Chat: {0}', action.title.value), icon: action.icon }, when });
+			MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id, title: localize2('chatSession.paletteAction', 'Chat: {0}', action.title), icon: action.icon }, when });
 		}
 	}
 

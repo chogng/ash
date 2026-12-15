@@ -10,7 +10,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr, RawContextKey, type ContextKeyExpression, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { localize2, type ILocalizedString } from '../../../../nls.js';
+import { localize2, onDidChangeLanguage, type ILocalizedString } from '../../../../nls.js';
 import { Menus } from '../../../browser/menus.js';
 import { ArtifactKindContext } from '../../../common/contextkeys.js';
 import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
@@ -158,12 +158,16 @@ export class ArtifactWorkspace extends Disposable implements IArtifactWorkspace 
 		this.editorHost = this._register(scopedInstantiation.createInstance(ArtifactCanvasEditorHost, this.mode));
 		this.editorHost.create(this.contentDomNode, document);
 		ArtifactKindContext.bindTo(scope).set(this.document.artifactKind ?? (isChatCreationKind(this.mode) ? this.mode : undefined));
-		const exportSvg = this._register(new Action('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG').value,
-			'', true, () => this.document.exportDocument()));
+		const exportAction = (id: string, title: ILocalizedString, run: () => Promise<void>) => {
+			const action = this._register(new Action(id, title.value, '', true, run));
+			this._register(onDidChangeLanguage(() => { action.label = title.value; }));
+			return action;
+		};
+		const exportSvg = exportAction('sessions.artifacts.canvas.exportSvg', localize2('sessions.design.export', 'Export SVG'), () => this.document.exportDocument());
 		this.exportActions = this.mode === ArtifactWorkspaceId.Design || this.document.artifactKind !== undefined
-			? [this._register(new Action('sessions.artifacts.canvas.exportCopy', this.document.artifactKind === 'slides'
-				? localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy').value
-				: localize2('sessions.design.saveCopy', 'Save a copy').value, '', true, () => this.document.saveCopy())), exportSvg]
+			? [exportAction('sessions.artifacts.canvas.exportCopy', this.document.artifactKind === 'slides'
+				? localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy')
+				: localize2('sessions.design.saveCopy', 'Save a copy'), () => this.document.saveCopy()), exportSvg]
 			: [exportSvg];
 		ArtifactWorkspaceHasManagedDocument.bindTo(scope).set(this.document.artifactKind !== undefined);
 		this.editor.setWorkspaceToolbarContext(this);

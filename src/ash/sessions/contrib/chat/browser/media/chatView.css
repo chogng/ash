@@ -22,21 +22,33 @@
 	background: var(--ash-chat-transcript-surface);
 }
 
-/* Anchor the welcome and composer while suggestions open. In a short window,
- * the spacer gives up room before the page needs to scroll. */
-.ash-compact-chat-view > .ash-chat-show-welcome::before {
-	content: "";
-	flex: 0 1 26%;
+/* Equal space above and below the input, down to each side's content height. */
+.ash-compact-chat-view
+	> .ash-chat-show-welcome
+	> :is(.ash-chat-welcome, .ash-chat-prompt-starters),
+.ash-compact-chat-view
+	> .ash-chat-show-welcome:has(> .ash-chat-prompt-starters[hidden])::after {
+	box-sizing: border-box;
+	flex: 1 1 calc(var(--ash-spacing-size120) + var(--ash-spacing-size320));
+	min-height: min-content;
 }
 
-.ash-compact-chat-view > .ash-chat > .ash-chat-welcome:not([hidden]) {
-	flex: 0 0 auto;
+.ash-compact-chat-view
+	> .ash-chat-show-welcome:has(> .ash-chat-prompt-starters[hidden])::after {
+	content: "";
+}
+
+.ash-compact-chat-view > .ash-chat-show-welcome > .ash-chat-welcome {
+	align-content: end;
 	overflow: visible;
 	padding-block-end: var(--ash-spacing-size320);
 }
 
-.ash-compact-chat-view > .ash-chat-show-welcome > .ash-chat-input-part {
+.ash-compact-chat-view
+	> .ash-chat-show-welcome
+	> .ash-chat-input-part.chat-composer {
 	margin-block-start: 0;
+	padding-block: 0;
 }
 
 .ash-session-side-chat-editor {

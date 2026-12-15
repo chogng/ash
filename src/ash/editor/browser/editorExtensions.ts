@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as nls from '../../nls.js';
+import { commandActionLabel, type CommandActionTitle } from '../../platform/action/common/action.js';
 import { URI } from '../../base/common/uri.js';
 import { ICodeEditor, IDiffEditor } from './editorBrowser.js';
 import { ICodeEditorService } from './services/codeEditorService.js';
@@ -110,7 +111,7 @@ export interface ICommandMenuOptions {
 	group: string;
 	order: number;
 	when?: ContextKeyExpression;
-	title: string;
+	title: CommandActionTitle;
 	icon?: ThemeIcon;
 }
 export interface ICommandOptions {
@@ -396,7 +397,7 @@ export abstract class EditorAction extends EditorCommand {
 				item.menuId = MenuId.for('EditorContext');
 			}
 			if (!item.title) {
-				item.title = typeof opts.label === 'string' ? opts.label : opts.label.value;
+				item.title = opts.label;
 			}
 			item.when = ContextKeyExpr.and(opts.precondition, item.when);
 			return <ICommandMenuOptions>item;
@@ -409,21 +410,18 @@ export abstract class EditorAction extends EditorCommand {
 		}
 
 		opts.menuOpts = menuOpts;
+		opts.metadata = { description: opts.label, ...opts.metadata, title: opts.metadata?.title ?? opts.label };
 		return <ICommandOptions>opts;
 	}
 
-	public readonly label: string;
+	private readonly actionLabel: CommandActionTitle;
+	public get label(): string { return commandActionLabel(this.actionLabel); }
 	public readonly alias: string;
 
 	constructor(opts: IActionOptions) {
 		super(EditorAction.convertOptions(opts));
-		if (typeof opts.label === 'string') {
-			this.label = opts.label;
-			this.alias = opts.alias ?? opts.label;
-		} else {
-			this.label = opts.label.value;
-			this.alias = opts.alias ?? opts.label.original;
-		}
+		this.actionLabel = opts.label;
+		this.alias = opts.alias ?? (typeof opts.label === 'string' ? opts.label : opts.label.original);
 	}
 
 	public runEditorCommand(accessor: ServicesAccessor, editor: ICodeEditor, args: unknown): void | Promise<void> {
@@ -889,17 +887,17 @@ export const UndoCommand = registerCommand(new MultiCommand({
 	menuOpts: [{
 		menuId: MenuId.MenubarEditMenu,
 		group: '1_do',
-		title: nls.localize('miUndo', 'Undo'),
+		title: nls.localize2('miUndo', 'Undo'),
 		order: 1
 	}, {
 		menuId: MenuId.CommandPalette,
 		group: '',
-		title: nls.localize('undo', 'Undo'),
+		title: nls.localize2('undo', 'Undo'),
 		order: 1
 	}, {
 		menuId: MenuId.for('SimpleEditorContext'),
 		group: '1_do',
-		title: nls.localize('undo', 'Undo'),
+		title: nls.localize2('undo', 'Undo'),
 		order: 1
 	}]
 }));
@@ -918,17 +916,17 @@ export const RedoCommand = registerCommand(new MultiCommand({
 	menuOpts: [{
 		menuId: MenuId.MenubarEditMenu,
 		group: '1_do',
-		title: nls.localize('miRedo', 'Redo'),
+		title: nls.localize2('miRedo', 'Redo'),
 		order: 2
 	}, {
 		menuId: MenuId.CommandPalette,
 		group: '',
-		title: nls.localize('redo', 'Redo'),
+		title: nls.localize2('redo', 'Redo'),
 		order: 1
 	}, {
 		menuId: MenuId.for('SimpleEditorContext'),
 		group: '1_do',
-		title: nls.localize('redo', 'Redo'),
+		title: nls.localize2('redo', 'Redo'),
 		order: 2
 	}]
 }));
@@ -946,17 +944,17 @@ export const SelectAllCommand = registerCommand(new MultiCommand({
 	menuOpts: [{
 		menuId: MenuId.MenubarSelectionMenu,
 		group: '1_basic',
-		title: nls.localize('miSelectAll', 'Select All'),
+		title: nls.localize2('miSelectAll', 'Select All'),
 		order: 1
 	}, {
 		menuId: MenuId.CommandPalette,
 		group: '',
-		title: nls.localize('selectAll', 'Select All'),
+		title: nls.localize2('selectAll', 'Select All'),
 		order: 1
 	}, {
 		menuId: MenuId.for('SimpleEditorContext'),
 		group: '9_select',
-		title: nls.localize('selectAll', 'Select All'),
+		title: nls.localize2('selectAll', 'Select All'),
 		order: 1
 	}]
 }));

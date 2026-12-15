@@ -14,7 +14,7 @@ export class ShowOrFocusStandaloneColorPicker extends EditorAction {
 			id: 'editor.action.showOrFocusStandaloneColorPicker',
 			label,
 			precondition: undefined,
-			menuOpts: { menuId: MenuId.CommandPalette, group: 'editor', order: 0, title: label.value },
+			menuOpts: { menuId: MenuId.CommandPalette, group: 'editor', order: 0, title: label },
 		});
 	}
 

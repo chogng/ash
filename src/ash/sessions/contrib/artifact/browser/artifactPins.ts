@@ -1,7 +1,7 @@
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -60,7 +60,7 @@ export class ArtifactPins extends Disposable implements IArtifactPins {
 				const unpin = `${id}.unpin`;
 				items.add(CommandsRegistry.register(unpin, () => this.setPinned(identity, false)));
 				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
-					command: { id: unpin, title: localize('sessions.artifacts.unpin', 'Unpin from sidebar'), icon: Lxicon.unpin },
+					command: { id: unpin, title: localize2('sessions.artifacts.unpin', 'Unpin from sidebar'), icon: Lxicon.unpin },
 					group: 'artifact', when: ActivityBarItemContext.isEqualTo(id),
 				}));
 			}

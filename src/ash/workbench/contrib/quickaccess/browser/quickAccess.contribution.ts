@@ -5,7 +5,7 @@ import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.j
 import { ShowAllCommandsCommandId } from '../../../browser/quickaccess.js';
 import { HelpQuickAccessProvider } from '../../../../platform/quickinput/browser/helpQuickAccess.js';
 import { QuickAccessRegistry } from '../../../../platform/quickinput/common/quickAccess.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { ClearCommandHistoryAction, CommandsQuickAccessProvider, ShowAllCommandsAction } from './commandsQuickAccess.js';
 import { AnythingQuickAccessProvider } from '../../search/browser/anythingQuickAccess.js';
 import { CommandsHistory } from '../../../../platform/quickinput/browser/commandsQuickAccess.js';
@@ -60,7 +60,7 @@ MenusRegistry.appendMenuItem(MenuId.EditorContext, {
 	when: ContextKeyExpr.not(EditorContextKeys.editorSimpleInput.key),
 	command: {
 		id: ShowAllCommandsCommandId,
-		title: localize('workbench.commandPalette', 'Command Palette...'),
+		title: localize2('workbench.commandPalette', 'Command Palette...'),
 	},
 	order: 1,
 });

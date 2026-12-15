@@ -36,7 +36,7 @@ const { h } = await import('../../../../../base/browser/dom.js');
 const { DisposableStore, toDisposable } = await import('../../../../../base/common/lifecycle.js');
 const { DeferredPromise } = await import('../../../../../base/common/async.js');
 const { CancellationError } = await import('../../../../../base/common/errors.js');
-const { resetNlsResolver, setNlsMessages } = await import('../../../../../nls.js');
+const { localize2, resetNlsResolver, setNlsMessages } = await import('../../../../../nls.js');
 const { productLanguagePackCatalogs } = await import('../../../../services/localization/common/localizationCatalogs.js');
 const { OperatingSystem } = await import('../../../../../base/common/platform.js');
 const { CommandsRegistry, ICommandService } = await import('../../../../../platform/commands/common/commands.js');
@@ -805,6 +805,22 @@ for (const retirement of ['clear', 'hide', 'dispose', 'focus another editor'] as
 	}
 }
 
+test('an open shortcuts editor refreshes command titles when the language changes', async () => {
+	using disposables = new DisposableStore();
+	disposables.add(toDisposable(resetNlsResolver));
+	const command = 'test.shortcuts.localized';
+	const title = localize2('test.action', 'Open file');
+	disposables.add(CommandsRegistry.registerMany([{ id: command, handler: () => undefined, metadata: { title, description: title } }]));
+	const { document, editor } = await createRecorderFixture(disposables);
+	editor.search(`@command:${command}`);
+	const label = () => shortcutRow(document, command)?.querySelector('.ash-keybindings-command-label')?.textContent;
+	assert.equal(label(), 'Open file');
+	setNlsMessages('zh-CN', { ash: { 'test.action': '打开文件' } });
+	assert.equal(label(), '打开文件');
+	setNlsMessages('en', {});
+	assert.equal(label(), 'Open file');
+});
+
 test('recorder help and restart announcements use the Chinese catalog', async () => {
 	using disposables = new DisposableStore();
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
@@ -813,6 +829,7 @@ test('recorder help and restart announcements use the Chinese catalog', async ()
 	const command = 'workbench.action.openAgentsWindow';
 	disposables.add(CommandsRegistry.register(command, () => undefined));
 	const { document, input, root, open, editor } = await createRecorderFixture(disposables);
+	editor.search('@command:test.shortcuts.alpha');
 	open();
 	assert.equal(root.getAttribute('aria-label'), '键盘快捷方式');
 	const alpha = shortcutRow(document, 'test.shortcuts.alpha')!;
