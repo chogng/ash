@@ -1,6 +1,7 @@
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -74,15 +75,13 @@ export class AutomationDialog extends Disposable {
 		this.name.maxLength = 200;
 		const composer = h(document, 'div', { className: 'ash-automation-composer' });
 		this.form.append(composer);
-		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field', attributes: { 'aria-label': localize('automations.instructions', 'Instructions') } });
+		this.prompt = h(document, 'textarea', { className: 'ash-sessions-text-field' });
 		this.prompt.placeholder = localize('automations.promptPlaceholder', 'Describe what the task should do');
-		this.prompt.required = true;
+		this.prompt.setAttribute('aria-required', 'true');
 		this.prompt.maxLength = 100_000;
 		this.prompt.rows = 4;
 		const toolbar = h(document, 'div', { className: 'ash-automation-pickers' });
-		const instructions = h(document, 'label');
-		instructions.append(localize('automations.instructions', 'Instructions'), this.prompt);
-		composer.append(instructions, toolbar);
+		composer.append(this.textField(localize('automations.instructions', 'Instructions'), this.prompt), toolbar);
 		this.providerId = initial?.target?.providerId ?? providers[0]!.id;
 		if (chat) {
 			const projectId = initial?.target?.projectId;
@@ -193,7 +192,6 @@ export class AutomationDialog extends Disposable {
 			field.append(label);
 			this.rangeRow.append(field);
 			const input = this.input(field, label, 'date');
-			input.required = false;
 			input.max = '9999-12-31';
 			input.value = value ?? '';
 			return input;
@@ -252,7 +250,14 @@ export class AutomationDialog extends Disposable {
 	}
 
 	private async commit(): Promise<void> {
-		if (this.dialog.formBusy || !this.form.reportValidity()) return;
+		if (this.dialog.formBusy) return;
+		for (const field of this.form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[aria-required="true"]')) {
+			if (!field.disabled && !field.value.trim()) {
+				field.focus();
+				return;
+			}
+		}
+		if (!this.form.reportValidity()) return;
 		this.dialog.formBusy = true;
 		try {
 			const result = this.read();
@@ -346,14 +351,19 @@ export class AutomationDialog extends Disposable {
 		this.days.hidden = type !== 'weekly';
 	}
 
+	private textField(title: string, control: HTMLInputElement | HTMLTextAreaElement): HTMLElement {
+		const document = control.ownerDocument;
+		const label = h(document, 'label', {}, title);
+		label.htmlFor = control.id = generateUuid();
+		return h(document, 'div', { className: 'ash-automation-text-field' }, label, control);
+	}
+
 	private input(parent: HTMLElement, label: string, type = 'text'): HTMLInputElement {
 		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label } });
 		input.type = type;
-		input.required = true;
+		if (type !== 'date') input.setAttribute('aria-required', 'true');
 		if (type === 'text') {
-			const field = h(parent.ownerDocument, 'label');
-			field.append(label, input);
-			parent.append(field);
+			parent.append(this.textField(label, input));
 		} else if (type === 'date' || type === 'time' || type === 'datetime-local') {
 			const field = h(parent.ownerDocument, 'span', { className: 'ash-automation-date-time' }, input);
 			appendIcon(type === 'time' ? Lxicon.clockface : Lxicon.calendar, field);

@@ -1243,6 +1243,43 @@ suite('automations browser component', () => {
 		await checkPicker(dialog.getByLabel('Date and time'), 'calendar');
 	});
 
+	test('Only the text label and its control focus a task field', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const dialog = page.getByRole('dialog');
+		for (const title of ['Title', 'Instructions']) {
+			const label = dialog.getByText(title, { exact: true });
+			const field = dialog.getByRole('textbox', { name: title, exact: true });
+			const row = (await label.boundingBox())!;
+			const box = (await field.boundingBox())!;
+			await dialog.getByRole('button', { name: 'Cancel' }).focus();
+			await page.mouse.click(box.x + box.width / 2, row.y + row.height / 2);
+			await expect(field).not.toBeFocused();
+			await label.click();
+			await expect(field).toBeFocused();
+		}
+	});
+
+	test('Empty task fields receive focus without native required tooltips', async function () {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const dialog = page.getByRole('dialog');
+		const create = dialog.getByRole('button', { name: 'Create', exact: true });
+		for (const label of ['Title', 'Instructions']) {
+			const field = dialog.getByLabel(label, { exact: true });
+			await create.click();
+			await expect(field).toBeFocused();
+			await expect(field).toHaveAttribute('aria-required', 'true');
+			await expect(field).toHaveJSProperty('validationMessage', '');
+			await field.fill('Daily check');
+		}
+		expect(await page.evaluate(() => window.ashAutomations.saved)).toHaveLength(0);
+	});
+
 	test('Recurring schedules show empty dates by default and preserve either date on its own', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');

@@ -12,11 +12,16 @@
 		display: none;
 	}
 
-	& label {
+	& label,
+	& .ash-automation-text-field {
 		display: flex;
 		flex-direction: column;
 		gap: var(--ash-spacing-size40);
 		min-width: 0;
+	}
+
+	& .ash-automation-text-field > label {
+		align-self: flex-start;
 	}
 
 	& .ash-sessions-text-field {
@@ -92,7 +97,7 @@
 	align-items: end;
 	flex-wrap: wrap;
 
-	& label {
+	& .ash-automation-text-field {
 		flex: 1 1 160px;
 	}
 }
