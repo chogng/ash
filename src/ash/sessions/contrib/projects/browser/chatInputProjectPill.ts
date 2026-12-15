@@ -24,7 +24,7 @@ export class ChatInputProjectPill extends Disposable {
 		this._register(toDisposable(() => this.element.remove()));
 		this.remove = this._register(new Button(this.element, {
 			presentation: 'secondary',
-			label: '', ariaLabel: clearLabel, title: clearLabel, size: 'small',
+			label: '', iconOnly: true, ariaLabel: clearLabel, title: clearLabel, size: 'small',
 			onClick: clearProject,
 		}));
 		this.remove.element.classList.add(chatPillButtonClassName, 'ash-chat-input-project-pill-remove');

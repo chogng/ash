@@ -66,6 +66,71 @@ suite('Sessions input stack browser layout', () => {
 		await expect(page.getByRole('button', { name: 'Clear project' })).toBeVisible();
 	});
 
+	test('the project picker keeps its spacing and shares one hover background with the clear action', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
+		const transparent = 'rgba(0, 0, 0, 0)';
+		const pill = page.locator('.ash-chat-input-project-pill');
+		const picker = page.locator('.ash-chat-input-workspace-picker');
+		const label = picker.locator('.ash-button-label');
+		const spacing = async () => ({
+			padding: await picker.evaluate(element => getComputedStyle(element).padding),
+			x: (await picker.boundingBox())!.x,
+			labelX: (await label.boundingBox())!.x,
+		});
+		await expect(picker).toBeEnabled();
+		await expect(picker).toHaveCSS('background-color', transparent);
+		const before = await spacing();
+		expect(before.padding).toBe('2px 8px');
+		const icon = (await picker.locator('.ash-icon-projects').boundingBox())!;
+		expect(before.labelX - icon.x - icon.width).toBe(6);
+		const centered = (size: number) => ({
+			x: icon.x + (icon.width - size) / 2, y: icon.y + (icon.height - size) / 2,
+			width: size, height: size,
+		});
+		await picker.hover();
+		await expect(picker).not.toHaveCSS('background-color', transparent);
+		const hoverBackground = await picker.evaluate(element => getComputedStyle(element).backgroundColor);
+		await picker.click();
+		await page.getByText('Notes', { exact: true }).click();
+		const clear = page.getByRole('button', { name: 'Clear project' });
+		const projectIcon = clear.locator('.ash-chat-input-project-pill-icon');
+		const closeIcon = clear.locator('.ash-icon-close');
+		await page.mouse.move(0, 0);
+		await expect(projectIcon).toBeVisible();
+		await expect(pill).toHaveCSS('background-color', transparent);
+		await expect(picker).toHaveCSS('background-color', transparent);
+		await expect(clear).toHaveCSS('background-color', transparent);
+		await label.hover();
+		await expect(projectIcon).toBeVisible();
+		await expect(closeIcon).toBeHidden();
+		await expect(picker).toHaveCSS('background-color', hoverBackground);
+		await expect(clear).toHaveCSS('background-color', transparent);
+		expect(await spacing()).toEqual(before);
+		expect(await projectIcon.boundingBox()).toEqual(icon);
+		expect(await clear.boundingBox()).toEqual(centered(28));
+		await clear.hover();
+		await expect(projectIcon).toBeHidden();
+		await expect(closeIcon).toBeVisible();
+		await expect(pill).toHaveCSS('background-color', transparent);
+		await expect(picker).toHaveCSS('background-color', hoverBackground);
+		await expect(clear).toHaveCSS('background-color', transparent);
+		await expect(closeIcon).toHaveCSS('background-color', transparent);
+		expect(await closeIcon.boundingBox()).toEqual(icon);
+		expect(await spacing()).toEqual(before);
+		await page.mouse.move(0, 0);
+		await expect(projectIcon).toBeVisible();
+		await expect(picker).toHaveCSS('background-color', transparent);
+		await picker.press('Shift+Tab');
+		await expect(clear).toBeFocused();
+		await expect(closeIcon).toBeVisible();
+		expect(await closeIcon.boundingBox()).toEqual(icon);
+		await page.keyboard.press('Enter');
+		await expect(clear).toBeHidden();
+		await expect(picker).toBeFocused();
+		expect(await spacing()).toEqual(before);
+	});
+
 	test('Agent Window dictation hover lifts the microphone and opens its cradle without moving the stem', async () => {
 		const { page } = browserTests;
 		const mic = page.locator('.ash-chat-input-mic-action');
