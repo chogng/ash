@@ -1,5 +1,4 @@
-import type { ModelRef, ModelPurpose, ModelCatalogEntry } from '../../../../platform/models/common/agentModels.js';
-export { ModelPurpose } from '../../../../platform/models/common/agentModels.js';
+import type { ModelRef, ModelCatalogEntry } from '../../../../platform/models/common/agentModels.js';
 export type {
 	ModelReasoningEffort,
 	ModelReasoningEffortOption,
@@ -13,7 +12,7 @@ export function modelRefIdentity(model: ModelRef): string {
 	return `${model.provider}\0${model.model}`;
 }
 
-/** Picks only explicit catalog recommendations; callers retain saved selections separately. */
-export function modelsRecommendedFor(models: readonly ModelCatalogEntry[], purpose: ModelPurpose): readonly ModelCatalogEntry[] {
-	return models.filter(model => model.recommendedFor?.includes(purpose));
+/** Manual selections include explicitly configured IDs even without endpoint discovery. */
+export function isTaskModel(entry: ModelCatalogEntry): boolean {
+	return !entry.retirement && (entry.inputModalities == null || entry.inputModalities.includes('text'));
 }

@@ -1,10 +1,10 @@
 import type { ModelRef, TaskModelSelection } from '../../../../platform/models/common/agentModels.js';
-import { modelPickerEffortLabel } from './widget/input/modelPicker/modelPickerModelConfig.js';
+import { modelPickerEffortDescription, modelPickerEffortLabel } from './widget/input/modelPicker/modelPickerModelConfig.js';
 import { modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../services/chat/common/modelCatalog.js';
 import type { ManagementMenuOption } from '../../../services/management/common/managementForms.js';
 
 // Keep saved references readable without registering unavailable or hidden choices.
-export function modelMenu(entries: readonly ModelCatalogEntry[], saved: ModelRef | null | undefined, automatic: { value: string; label: string }) {
+export function modelMenu(entries: readonly ModelCatalogEntry[], saved: ModelRef | null | undefined, automatic: { value: string; label: string; }) {
 	const value = saved ? modelRefIdentity(saved) : automatic.value;
 	const options = entries.map(entry => ({
 		value: modelRefIdentity(entry.model), label: entry.displayName, labelDescription: entry.model.provider,
@@ -27,8 +27,9 @@ export function taskModelMenuRows(entries: readonly ModelCatalogEntry[], saved: 
 		const label = entry.displayName;
 		const labelDescription = effort === undefined ? undefined : modelPickerEffortLabel(effort);
 		const value = choiceValue(entry.model, effort);
-		const levels = (entry.supportedReasoningEfforts ?? []).map(({ effort }) => ({
+		const levels = (entry.supportedReasoningEfforts ?? []).map(({ effort, description }) => ({
 			value: choiceValue(entry.model, effort), label: modelPickerEffortLabel(effort), effort,
+			labelDescription: modelPickerEffortDescription(description),
 		}));
 		const summary = { value, label, labelDescription };
 		const option: ManagementMenuOption = levels.length ? { id, label, labelDescription, selectedValue: value, options: levels } : summary;

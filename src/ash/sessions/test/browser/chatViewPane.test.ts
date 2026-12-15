@@ -82,7 +82,7 @@ import type { ServicesAccessor } from '../../../platform/instantiation/common/in
 import { IAccountService } from '../../../platform/accounts/common/accountService.js';
 import { AppServerAccountService } from '../../../workbench/services/accounts/browser/appServerAccountService.js';
 import { IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
-import { IAgentModelsService, ModelPurpose, type ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
+import { IAgentModelsService, type ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
 import { ITurnChangesApi } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import { createAppServerTurnChangesApi } from '../../../platform/agentHost/browser/appServerAgentService.js';
 import { IAppServerHookApi, IAppServerSkillApi } from '../../../platform/agentHost/common/appServerApi.js';
@@ -746,7 +746,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 		model: { provider: 'openai', model: 'gpt-6.1-sol' },
 		displayName: 'GPT-6.1-Sol',
 		contextWindow: 128000,
-		supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }] as const,
+		supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'medium', description: 'Everyday tasks' }, { effort: 'high', description: 'Complex tasks' }] as const,
 		defaultReasoningEffort: 'medium' as const,
 		effectiveReasoningEffort: 'high' as const,
 	};
@@ -1109,9 +1109,12 @@ test('Chat title and history switching retain conversations and drafts', async (
 
 	const effort = modelPicker.querySelector<HTMLElement>('[role="slider"]')!;
 	assert.equal(effort.getAttribute('aria-valuetext'), 'High');
+	assert.equal(effort.getAttribute('aria-description'), 'Complex tasks');
+	assert.equal(effort.querySelector('[aria-label="Medium"]')?.getAttribute('aria-description'), 'Everyday tasks');
 	effort.focus();
 	effort.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
 	await waitFor(() => effort.getAttribute('aria-valuetext') === 'Medium');
+	assert.equal(effort.title, 'Everyday tasks');
 	assert.equal((await api.model.readDefaults()).reasoningEffort, null);
 	effort.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 	assert.equal(modelPicker.isConnected, false);
@@ -3084,7 +3087,6 @@ interface FakeOptions {
 	readonly models?: readonly {
 		readonly model: ModelRef;
 		readonly displayName: string;
-		readonly recommendedFor?: readonly ModelPurpose[];
 		readonly contextWindow?: number | null;
 		readonly supportedReasoningEfforts?: readonly { readonly effort: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max'; readonly description?: string | null; }[];
 		readonly defaultReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max';
@@ -3847,7 +3849,7 @@ test('Model discovery refreshes the picker after an older catalog request comple
 	assert.deepEqual(await oldCatalog, []);
 	const pickerEntry = {
 		model: discovered.model, displayName: discovered.display_name, description: discovered.description, discovered: true,
-		capabilities: { toolCalling: 'supported', agentMode: 'unknown' }, source: { providerId: 'custom-gateway', connectionId: 'custom-gateway', metadata: 'providerLive' }, pricing: [], recommendedFor: [],
+		capabilities: { toolCalling: 'supported', agentMode: 'unknown' }, source: { providerId: 'custom-gateway', connectionId: 'custom-gateway', metadata: 'providerLive' }, pricing: [],
 		inputModalities: null, retirement: undefined,
 		contextWindow: null, usableContextWindow: null, defaultContextWindow: null, maximumContextWindow: null, longContext: null,
 		selectedAcceleration: null, accelerationOptions: [{ id: 'priority', name: 'Priority lane', description: 'Faster processing' }],
@@ -4714,7 +4716,6 @@ function fakeApi(options: FakeOptions = {}): {
 				modelListRequests.push(undefined);
 				return agentModelCatalog((options.models ?? []).map(entry => createTestModel({
 					model: entry.model, display_name: entry.displayName,
-					recommended_for: [...entry.recommendedFor ?? []],
 					context_window: entry.contextWindow ?? null,
 					default_reasoning_effort: entry.defaultReasoningEffort ?? null,
 					effective_reasoning_effort: entry.effectiveReasoningEffort,
@@ -5335,9 +5336,10 @@ test('Selecting a custom Agent in a new Chat creates the Session with its exact 
 test('Advisor command selects a model and the off switch preserves its settings', async () => {
 	const fake = fakeApi({
 		configuredProviders: ['openai'],
-		models: [{ model: { provider: 'openai', model: 'reviewer' }, displayName: 'Reviewer', recommendedFor: [ModelPurpose.Advisor] }],
+		models: [{ model: { provider: 'openai', model: 'reviewer' }, displayName: 'Reviewer' }],
 	});
 	using chat = createChatService(fake.api);
+	await modelsFor(chat).setModelVisible({ provider: 'google', model: 'flash' }, false);
 	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, true);
 	using sessions = new SessionsManagementService(fake.api);
 	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createUntitledSession() }, sessions);
@@ -5381,15 +5383,16 @@ test('Advisor picker toggles Advisor while keeping its selected model', async ()
 	}
 });
 
-test('Advisor choices come from visible recommended models', async () => {
+test('Advisor choices follow model visibility', async () => {
 	const fake = fakeApi({
 		configuredProviders: ['openai'],
 		models: [
-			{ model: { provider: 'openai', model: 'reviewer' }, displayName: 'Reviewer', recommendedFor: [ModelPurpose.Advisor] },
+			{ model: { provider: 'openai', model: 'reviewer' }, displayName: 'Reviewer' },
 			{ model: { provider: 'google', model: 'flash' }, displayName: 'Flash', },
 		],
 	});
 	using chat = createChatService(fake.api);
+	await modelsFor(chat).setModelVisible({ provider: 'google', model: 'flash' }, false);
 	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, true);
 	assert.deepEqual((await modelsFor(chat).listAdvisorModels()).map(entry => entry.displayName), ['Reviewer']);
 	await modelsFor(chat).setModelVisible({ provider: 'openai', model: 'reviewer' }, false);
@@ -5761,9 +5764,11 @@ test('Chat footer permission changes use the current model and confirm full acce
 function agentModelCatalog(models: ModelListResult['models']) {
 	return createAppServerAgentModelsService({
 		async request(): Promise<ModelListResult> {
-			return { models: models.map(entry => ({
-				...entry, source: { provider_id: entry.model.provider, connection_id: entry.model.provider, metadata: 'providerLive', ...entry.source },
-			})) };
+			return {
+				models: models.map(entry => ({
+					...entry, source: { provider_id: entry.model.provider, connection_id: entry.model.provider, metadata: 'providerLive', ...entry.source },
+				}))
+			};
 		},
 	} as unknown as AppServerProtocolClient).listModels();
 }

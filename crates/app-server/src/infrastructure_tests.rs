@@ -866,7 +866,7 @@ fn picker_catalog_loads_on_key_change_and_ignores_inference_diagnostics() {
         json!({"connection":"openai","apiKey":"test-key"}),
     );
     let first = request(4, "model/list", auto());
-    assert_eq!(first["models"][0]["display_name"], "gpt-6-luna");
+    assert_eq!(first["models"][0]["display_name"], "GPT-6-Luna");
     assert_eq!(first["models"][0]["description"], "Provider description");
     assert_eq!(ids(first), ["gpt-6-luna"]);
     assert_eq!(ids(request(5, "model/list", auto())), ["gpt-6-luna"]);

@@ -134,7 +134,7 @@ fn gpt_6_1_sol_is_selectable_and_resolves_its_declared_metadata() {
         .resolve_static(&model, &ModelRequirements::agent())
         .unwrap();
     let info = resolved.entry().info();
-    assert_eq!(info.display_name, "gpt-6.1-sol");
+    assert_eq!(info.display_name, "GPT-6.1-Sol");
     assert_eq!(info.context_window, ContextWindow::Known(872_000));
     assert_eq!(info.capabilities.tools, CapabilitySupport::Supported);
     assert_eq!(info.default_reasoning_effort, Some(ReasoningEffort::Medium));
@@ -374,10 +374,7 @@ async fn unknown_live_fields_do_not_erase_known_seed_metadata() {
         alpha.info().capabilities.tools,
         CapabilitySupport::Supported
     );
-    assert_eq!(
-        alpha.info().recommended_for,
-        vec![ash_protocol::ModelPurpose::Advisor]
-    );
+    assert_eq!(alpha.info().display_name, "Alpha");
 }
 
 #[tokio::test]
@@ -618,7 +615,6 @@ fn registry() -> ProviderConfigRegistry {
     let mut alpha = ModelInfo::new(model_id("alpha"), "Alpha");
     alpha.context_window = ContextWindow::Known(128_000);
     alpha.capabilities.tools = CapabilitySupport::Supported;
-    alpha.recommended_for = vec![ash_protocol::ModelPurpose::Advisor];
     let ash = ModelInfo::new(model_id("ash"), "Ash");
     ProviderConfigRegistry::from_definitions([
         definition("strict", ModelCatalogPolicy::ListedOnly).with_models([ash, alpha]),
@@ -776,7 +772,7 @@ async fn provider_names_override_bundled_metadata_and_survive_cache_restore() {
         for (id, name) in [
             ("gpt-6.1-sol", "GPT-6.1 Sol"),
             ("remote-only", "Provider model"),
-            ("gpt-6-luna", "gpt-6-luna"),
+            ("gpt-6-luna", "GPT-6-Luna"),
             ("id-only", "id-only"),
         ] {
             let entry = snapshot
@@ -804,7 +800,7 @@ async fn provider_names_override_bundled_metadata_and_survive_cache_restore() {
             .iter()
             .find(|entry| entry.model().model == model_id("gpt-6.1-sol"))
             .unwrap();
-        assert_eq!(row.info().display_name, "gpt-6.1-sol");
+        assert_eq!(row.info().display_name, "GPT-6.1-Sol");
         assert_eq!(row.info().capabilities.tools, CapabilitySupport::Supported);
     }
 }

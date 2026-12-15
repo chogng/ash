@@ -151,44 +151,47 @@ Meta 使用 `meta` API Key 连接和 `https://api.meta.ai/v1`，按[官方 API �
 
 JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.rs) 的解析类型定义，字段注释进入生成 Schema。目录、共享模型声明、模型列表结果和模型偏好请求的字段统一使用 `snake_case`，包括嵌套字段和加速机制标签 `service_tier`；目录与模型设置拒绝旧的驼峰字段。前端适配器转换为 TypeScript 业务类型的 `camelCase` 字段。请求参数值和推理档位值保留各自约定，例如等级 ID `priority` 和档位 `extraHigh`。共享协议按数据职责组织，阅读关系见 [protocol 目录说明](../protocol/README.md#模型目录从哪里定义)。这两个入口一起维护：修改文件名不会自动改变 JSON，修改解析声明必须重新生成 Schema。
 
-[模型目录](models/) 按厂商维护能力、上下文、用途推荐和请求默认值。API 和订阅共用同一份补充资料，按准确的 `provider_id` 和 `model_id` 匹配。供应商提供的模型可以直接进入动态目录，无需在本地登记。展示名取自供应商，缺失时显示原始 ID。完整离线目录和不支持模型发现的内置连接仍使用静态条目。
+[模型目录](models/) 按厂商维护展示名、能力、上下文和请求默认值。加载器从 `BUNDLED_CATALOGS` 取得厂商身份，条目只声明 `model_id`。API 和订阅按厂商与型号共用静态资料。动态目录可以包含未登记的型号。[模型管理器](../models-manager/README.md#合并缓存与失败)负责合并展示名与能力。完整离线目录和不支持模型发现的内置连接仍使用静态条目。
 
 `model_messages` 可以引用 [共享提示词](model-messages.json) 的 `profiles` 键，也可以内联单个模型的完整指导。修改共享正文会影响所有引用该键的模型。每个模型仍按自己的身份冻结指令，revision 取自正文的 SHA-256 摘要。`STATIC_MODEL_CATALOG` 按 `src/model_catalog.rs` 中登记的文件顺序聚合，保留各文件中的模型顺序。
 
 ```json
 {
-  "provider_id": "provider-id",
   "model_id": "model-id",
   "description": "A short description of the model",
-  "recommended_for": ["advisor", "review", "commit"],
+  "display_name": "Example Model",
   "context_window": 200000,
   "max_context_window": 1000000,
   "capabilities": {
     "tools": true,
     "reasoning": true
   },
-  "supported_reasoning_efforts": [
-    { "effort": "low", "description": "Fast responses with lighter reasoning" },
-    { "effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks" },
-    { "effort": "high", "description": "Greater reasoning depth for complex problems" }
-  ],
-  "default_reasoning_effort": "medium",
+  "reasoning": {
+    "efforts": [
+      { "effort": "low", "description": "Fast responses with lighter reasoning" },
+      { "effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks" },
+      { "effort": "high", "description": "Greater reasoning depth for complex problems" }
+    ],
+    "default_effort": "medium"
+  },
   "model_messages": "default"
 }
 ```
 
-条目放在顶层 `models` 数组中。顶层 `$schema` 引用 `../models.schema.json`，编辑器可以检查字段名、类型和枚举并提供补全。Schema 从实际 JSON 解析声明生成，运行时还检查条目的厂商与所属文件一致、文件内及聚合目录中的身份唯一，并校验默认值引用和上下文预算。错误包含来源文件；条目语义校验错误还包含准确厂商与模型 ID。修改解析契约后运行：
+条目放在顶层 `models` 数组中。顶层 `$schema` 引用 `../models.schema.json`，编辑器可以检查字段名、类型和枚举并提供补全。Schema 从实际 JSON 解析声明生成，运行时还检查厂商与型号组合的唯一性，并校验默认值引用和上下文预算。错误包含来源文件；条目语义校验错误还包含准确厂商与模型 ID。修改解析契约后，运行以下命令更新并检查 Schema。
 
 ```sh
 just generate-model-catalog-schema
 just generate-model-catalog-schema --check
 ```
 
-`description` 是可选的模型简介；每个推理选项包含请求值 `effort` 和可选的 `description`。缺少说明表示未知，不生成型号能力或固定 token 预算；已填写说明不能空白，同一档位不能重复。App Server revision 16／capability version 19 使用 `snake_case` 模型字段，并以 `default_reasoning_effort` 表示目录默认档位，旧客户端会在初始化时拒绝不兼容的版本，服务端与客户端需一起更新。目录、App Server、桌面和 TUI 保留这些信息，模型选择器显示简介，推理菜单向读屏提供档位说明，TUI 推理面板显示档位说明。已与 Codex 准确匹配的型号保留原始简介和说明，其他型号使用 Ash 的通用档位说明；同名档位不保证跨供应商有相同推理投入。
+`description` 是可选的模型简介。`reasoning.efforts` 按显示顺序列出当前型号支持的档位。每档必须声明 `effort` 和 `description`。同一档位不能重复，说明不能空白。`default_effort` 和 `ultra_effort` 必须属于该型号的档位列表。`ultra_description` 可选，保存厂商对独立 Ultra 模式的说明。没有 Ultra 开关时省略这两个 Ultra 字段。
 
-条目只要求模型身份和提示词引用或正文。省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `supported_reasoning_efforts`、`default_reasoning_effort` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
+目录加载时展开为已有的 `supported_reasoning_efforts[{effort,description}]`、`default_reasoning_effort` 和 `ultra_reasoning_effort`。App Server、桌面端和 TUI 继续使用展开后的结构。动态目录保留供应商说明，未提供说明时沿用同型号同档位的已有文案。同名档位不保证跨供应商有相同推理投入。
 
-`default_reasoning_effort` 声明该模型在 Ash 中的默认档位，省略后没有目录默认值，不会自动设为 `medium`。用户配置中的 `model_reasoning_effort` 保存用户选择，单次请求中的 `reasoning_effort` 保存本次选择；优先级为单次请求、用户配置、模型目录默认值。目录解析器只接受 `default_reasoning_effort`；Codex 返回的 `default_reasoning_level` 和 `supported_reasoning_levels` 由供应商接入层转换。
+条目必须包含 `model_id`、非空的 `display_name` 和 `model_messages`。省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `reasoning`、`reasoning.default_effort` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
+
+`reasoning.default_effort` 省略时没有目录默认值。普通请求依次使用当前型号支持的单次选择、[该型号的用户偏好](../../docs/config.md#供应商默认模型)和目录默认值。全部缺失时省略请求参数。Codex 返回的 `default_reasoning_level` 和 `supported_reasoning_levels` 由供应商接入层转换。
 
 `settings` 保存会影响真实调用的模型声明：输入模态、verbosity 和推理摘要参数的支持情况及默认值、服务等级选项及默认值、加速机制、工具输出限额。`verbosity` 和 `reasoning_summary` 同样使用 `true / false / null`，省略表示未知。目录解析后转换为 Rust 的三态枚举；运行时、插件与传输契约仍使用 `CapabilitySupport`。类型与校验由 [`ModelSettings`](../protocol/src/model/parameters.rs) 定义；省略的字段表示没有证据。默认值必须有相应支持声明，列表必须非空且不重复，工具输出限额必须大于零。静态 JSON、插件定义与动态目录在各自入口校验这些约定。
 

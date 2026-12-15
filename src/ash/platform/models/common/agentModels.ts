@@ -21,15 +21,6 @@ export interface ModelSelectionAvailability {
 	readonly defaultAvailability: ModelExecutionAvailability;
 }
 
-/** Curated picker uses, independent of model capabilities and connection access. */
-export enum ModelPurpose {
-	Advisor = 'advisor',
-	Review = 'review',
-	Commit = 'commit',
-	ThreadTitle = 'threadTitle',
-	ThreadRecap = 'threadRecap',
-}
-
 export type ModelReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max';
 
 export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'extraHigh', 'max'] as const satisfies readonly ModelReasoningEffort[];
@@ -81,7 +72,6 @@ export interface ModelTokenPricing {
 }
 
 export interface ModelCatalogEntry {
-	readonly recommendedFor?: readonly ModelPurpose[];
 	readonly capabilities?: { readonly toolCalling: ModelCapabilitySupport; readonly agentMode: ModelCapabilitySupport; };
 	readonly source?: ModelCatalogSource;
 	readonly pricing?: readonly ModelTokenPricing[];
@@ -102,6 +92,7 @@ export interface ModelCatalogEntry {
 	readonly selectedAcceleration?: string | null;
 	/** Undefined when Ultra is unavailable for the model connection. */
 	readonly ultra?: boolean;
+	readonly ultraDescription?: string;
 	readonly supportedReasoningEfforts?: readonly ModelReasoningEffortOption[];
 	readonly defaultReasoningEffort?: ModelReasoningEffort;
 	readonly effectiveReasoningEffort?: ModelReasoningEffort;
@@ -218,7 +209,7 @@ export interface AgentModelDefaults {
 	readonly commitMessageInstructions?: string;
 	/** Null follows the reviewing Thread's current model. */
 	readonly codeReviewModel: TaskModelSelection | null;
-	/** Null selects a recommended model on the conversation provider. */
+	/** Null selects an available low-cost model on the conversation provider. */
 	readonly threadTitleModel?: TaskModelSelection | null;
 	readonly threadRecapModel?: TaskModelSelection | null;
 	readonly threadRecapEnabled?: boolean;

@@ -64,13 +64,13 @@ export class ChatModelSliderWidget extends Disposable {
 			const selected = this.delegate.getSelectedPreset?.();
 			return model.presets.map(preset => ({
 				id: preset.id,
-				label: preset.label, selected: preset.id === selected,
+				label: preset.label, description: undefined, selected: preset.id === selected,
 				select: () => this.delegate.selectPreset?.(preset.id),
 			}));
 		}
 		return modelPickerEffortOptions(model, override ?? delegate.getSelectedReasoningEffort()).map(option => ({
 			id: option.effort,
-			label: option.label, selected: option.checked,
+			label: option.label, description: option.description, selected: option.checked,
 			select: () => delegate.selectReasoningEffort(option.effort),
 		}));
 	}
@@ -246,7 +246,7 @@ export class ChatModelSliderWidget extends Disposable {
 			const activeSelectedRef = this.delegate.getSelectedModel();
 			const automatic = this.delegate.isAutomaticModel();
 			const activeModel = automatic ? undefined : this.delegate.getSelectedModelEntry();
-			let effortOverride = this.getPreferenceModel()?.reasoningEffortOverride;
+			const effortOverride = this.getPreferenceModel()?.reasoningEffortOverride;
 			const presets = this.effortChoices(activeModel, effortOverride);
 			let activeIndex = Math.max(0, presets.findIndex(p => p.selected));
 
@@ -468,18 +468,25 @@ export class ChatModelSliderWidget extends Disposable {
 					slider.setAttribute('aria-valuenow', String(index));
 					slider.setAttribute('aria-valuetext', presets[index].label);
 				};
-				const describeUltra = () => {
-					if (effortOverride === undefined) {
+				const describeEffort = (description: string | undefined, override: ModelReasoningEffort | undefined) => {
+					let text = description;
+					if (override !== undefined) {
+						text = localize('chat.modelPicker.ultraSliderDescription', 'Ultra uses {0}. Changing the effort turns off Ultra.', presets[activeIndex].label);
+						const providerCopy = this.getPreferenceModel()?.ultraDescription;
+						if (providerCopy) {
+							text = localize('chat.modelPicker.ultraProviderDescription', '{0} The provider describes Ultra as “{1}”. Ash controls task delegation separately.', text, providerCopy);
+						}
+					}
+					if (text) {
+						slider.setAttribute('aria-description', text);
+						slider.title = text;
+					} else {
 						slider.removeAttribute('aria-description');
 						slider.removeAttribute('title');
-						return;
 					}
-					const description = localize('chat.modelPicker.ultraSliderDescription', 'Ultra uses {0}. Changing the effort turns off Ultra.', presets[activeIndex].label);
-					slider.setAttribute('aria-description', description);
-					slider.title = description;
 				};
 				showEffort(activeIndex);
-				describeUltra();
+				describeEffort(presets[activeIndex].description, effortOverride);
 
 				const refreshEffort = () => {
 					const model = this.delegate.getSelectedModelEntry();
@@ -490,10 +497,7 @@ export class ChatModelSliderWidget extends Disposable {
 					if (index !== activeIndex) {
 						showEffort(index);
 					}
-					if (override !== effortOverride) {
-						effortOverride = override;
-						describeUltra();
-					}
+					describeEffort(selected?.description ?? presets[index].description, override);
 				};
 				rendered.add(this.delegate.onDidChangePresentation(refreshEffort));
 
@@ -524,7 +528,8 @@ export class ChatModelSliderWidget extends Disposable {
 						attributes: {
 							type: 'button',
 							'aria-label': p.label,
-							title: p.label,
+							title: p.description ? `${p.label} — ${p.description}` : p.label,
+							...(p.description ? { 'aria-description': p.description } : {}),
 						},
 					});
 					tick.style.left = offsetAt(position(idx));

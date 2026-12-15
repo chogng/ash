@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CatalogRecord {
     info: ModelInfo,
+    seed_display_name: Option<String>,
     catalog_order: Option<usize>,
     availability: ModelAvailability,
     lifecycle: ModelLifecycle,
@@ -70,6 +71,7 @@ impl CatalogRecord {
                 .map(|_| MetadataSource::ProviderSeed),
         };
         Self {
+            seed_display_name: Some(info.display_name.clone()),
             info,
             catalog_order: None,
             availability: ModelAvailability::Unverified,
@@ -82,6 +84,7 @@ impl CatalogRecord {
     fn discovered(id: ModelId) -> Self {
         Self {
             info: ModelInfo::new(id.clone(), id.as_str()),
+            seed_display_name: None,
             catalog_order: None,
             availability: ModelAvailability::Available,
             lifecycle: ModelLifecycle::Unknown,
@@ -232,6 +235,9 @@ fn apply_patch(record: &mut CatalogRecord, patch: &ModelMetadataPatch, source: M
     {
         record.info.display_name = display_name.clone();
         record.provenance.display_name = Some(source);
+    } else if let Some(name) = &record.seed_display_name {
+        record.info.display_name.clone_from(name);
+        record.provenance.display_name = Some(MetadataSource::ProviderSeed);
     } else {
         // An ID-only listing must look the same before and after a cache restore.
         record.info.display_name = record.info.id.to_string();
@@ -311,6 +317,11 @@ fn apply_patch(record: &mut CatalogRecord, patch: &ModelMetadataPatch, source: M
             ash_protocol::Patch::Value(effort) => Some(effort),
         }
         .filter(|effort| record.supports_effort(*effort));
+        if record.info.ultra_reasoning_effort.is_none() {
+            record.info.ultra_description = None;
+        } else if let Some(description) = &patch.ultra_description {
+            record.info.ultra_description = Some(description.clone());
+        }
         record.provenance.supported_reasoning_efforts = Some(source);
     }
     if let Some(effort) = patch

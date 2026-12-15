@@ -236,7 +236,7 @@ export class TabbedModelPicker extends Disposable {
 						? modelPickerEffortOptions(entry, this.delegate.getSelectedReasoningEffort()) : [];
 					const acceleration = useWorkbenchModelManagement && entry ? getFastModelVariant(entry) : undefined;
 					const speeds = useWorkbenchModelManagement && entry && !acceleration ? modelPickerAccelerationOptions(entry) : [];
-					const key = JSON.stringify([entry?.model, efforts.map(option => option.effort), acceleration?.id, speeds.map(option => [option.value, option.label])]);
+					const key = JSON.stringify([entry?.model, efforts.map(option => [option.effort, option.description]), acceleration?.id, speeds.map(option => [option.value, option.label])]);
 					if (key !== configurationKey) {
 						const active = document.activeElement;
 						const hadFocus = active && (effortSection.contains(active) || fastSection.contains(active) || sidePanel?.contains(active));
@@ -260,6 +260,7 @@ export class TabbedModelPicker extends Disposable {
 							}),
 						)));
 						if (effortActions.length) {
+							const descriptions = new Map(effortActions.map((action, index) => [action.id, efforts[index].description]));
 							configurationResources.add(new Menu(effortSection, [new SubmenuAction(
 								'chat.modelPicker.effort', localize('chat.modelPicker.thinkingEffort', 'Effort'), effortActions, Lxicon.brain,
 							)], {
@@ -267,6 +268,8 @@ export class TabbedModelPicker extends Disposable {
 								keybindingLabelStyles: defaultKeybindingLabelStyles,
 								iconPlacement: 'leading-with-trailing-check',
 								getCheckedActionsRepresentation: () => 'radio',
+								getAriaDescription: action => descriptions.get(action.id),
+								getTooltip: action => descriptions.get(action.id),
 								submenuVerticalAlignment: 'bottom',
 								tabLeavesSubmenu: true,
 								submenuContextView: sidePanel,

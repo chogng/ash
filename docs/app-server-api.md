@@ -966,11 +966,11 @@ Thread 并逐一归档；停止还会中断活动 Turn。连接断开只释放�
 
 ### 执行选择
 
-Session 不保存 model、下一次 approval mode 或 current Thread。`model/list` 返回固定内置模型目录；
+Session 不保存 model、下一次 approval mode 或 current Thread。`model/list` 返回模型目录。
 App Server 在创建 Turn 时读取执行配置，并把实际 model、approval mode、tool mode 与 policy revision
 冻结到该 Turn。产品当前选中的分支属于产品导航状态，不进入 Core Session 视图。
 
-`model/list` 参数为 `{}`，桌面端、Rust 桌面端和 TUI 使用同一份静态目录。模型身份始终为厂商＋模型，条目包含名称、规格和能力，不携带认证方式或执行适配器。
+`model/list` 支持默认读取和选择器读取。模型身份由厂商和型号组成。`display_name` 用于展示，`supported_reasoning_efforts` 保留各档位的顺序及说明。可选的 `ultra_description` 保存厂商对 Ultra 的说明，不改变 Ash 的档位映射和任务委托规则。
 
 目录中的 `context_window` 是当前生效容量，`default_context_window` 是未设置模型偏好时的容量，`maximum_context_window` 是上限。`context_window_options` 由后端按当前接入提供，按容量递增排列：未知容量返回空数组，固定容量返回一个值，可切换容量返回两个值。客户端仅在两个选项时显示开关，不能从上限推导档位。`acceleration_options` 提供该接入可选的加速档位，每项包含原始 `id`、名称和说明；`selected_acceleration` 保存选中的 ID，`null` 使用默认请求设置。各档位独立受接入限制；ChatGPT 订阅还叠加当前账号的套餐及工作区授权，API Key 不套用 ChatGPT 套餐规则。权限观察不会写入用户配置，客户端不从 `capabilities.fast_mode` 推导档位。接入未就绪不清除已保存偏好。已保存档位变成不可用时，调用会被拒绝；客户端提供清除选择的操作，不自动改成其他档位。
 
@@ -1583,7 +1583,7 @@ Thread 保存普通 Coding Turn 的顾问选择策略；接受 Turn 时将解析
 
 桌面端和 TUI 的 `/advisor` 打开模型配置，`/advisor <provider/model>` 选择并启用模型，`/advisor off` 关闭顾问但保留选择，`/advisor clear` 清除选择；其他 `/advisor <question>` 参数直接提交一次咨询。`off`、`clear` 和不含空白的 `<provider/model>` 优先按配置命令解析。
 
-桌面端在 Agents 设置中使用单个选择器：选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录的 `recommended_for: ["advisor"]` 标记，并遵循模型显示状态；已保存的选择继续保留。设置页和聊天命令切换模型时保留调用及输出预算，推理档位按目标模型支持情况处理。
+桌面端在 Agents 设置中使用单个选择器：选择模型即启用，Off 关闭并保留模型和预算；命令面板的“配置顾问”（`workbench.action.chat.configureAdvisor`）打开同一功能的快捷选择。候选来自统一目录中的可见文本模型。选择器排除已公告退役的型号，并保留已保存的选择。设置页和聊天命令切换模型时保留调用及输出预算，推理档位按目标模型支持情况处理。
 
 TUI 在“配置 → 通用 → 顾问”中分别设置启用开关和顾问模型；“提供商”只管理供应商。首次在配置页选择模型时保持关闭，须显式开启。
 

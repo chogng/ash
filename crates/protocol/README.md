@@ -44,7 +44,7 @@ JSON 命名按完整接口契约推广；当前统一范围是模型声明、目
 
 | 编辑内容                     | 类型及阅读入口                                                                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `provider_id`、`model_id`    | `StaticModelSpec` 保存编辑值，`model/identity.rs` 定义准确身份；连接 ID 不属于模型身份                                          |
+| `model_id`、`display_name`   | `StaticModelSpec` 从目录注册项取得厂商 ID，`model/identity.rs` 用厂商和型号标识模型，展示名独立于身份                           |
 | 容量、能力、推理选项和默认值 | `StaticModelSpec` 转换成 `model/catalog.rs` 的 `ModelInfo`；档位语义见 `model/reasoning_effort.rs`                              |
 | `settings`                   | `model/parameters.rs` 的参数声明与约束；JSON 用 `true / false / null` 表达支持、不支持、未知，协议用 `CapabilitySupport`        |
 | `model_messages`             | `StaticModelSpec` 的基础正文、工具说明、模式与根／子 Agent 指导；每段正文摘要生成版本标识，随选择冻结，不包含实际授权或工具参数 |

@@ -77,7 +77,7 @@ import { Event as AshEvent } from '../../../../../base/common/event.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { createTestFileService, createTestEditorServices, createTestTextFileService } from '../../../../test/common/testEditorServices.js';
 import assert from 'node:assert/strict';
-import { IAgentModelsService, ModelPurpose } from '../../../../../platform/models/common/agentModels.js';
+import { IAgentModelsService } from '../../../../../platform/models/common/agentModels.js';
 import { createDisconnectedAgentModelsService } from '../../../../../platform/models/browser/appServerAgentModels.js';
 import { suiteTeardown, test } from 'mocha';
 import { installEditorTestDom } from '../../../../../editor/test/browser/editorTestGlobals.js';
@@ -3101,11 +3101,10 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 		listModelCatalog: async () => [
 			{ model, displayName: 'GPT Test' },
-			{ model: advisorModel, displayName: 'GPT-6.1 Sol', recommendedFor: [ModelPurpose.Advisor] },
+			{ model: advisorModel, displayName: 'GPT-6.1 Sol' },
 			{
 				model: otherAdvisorModel,
 				displayName: 'Muse Spark 1.3',
-				recommendedFor: [ModelPurpose.Advisor],
 				defaultReasoningEffort: 'high',
 				supportedReasoningEfforts: [{ effort: 'high' }],
 			},
@@ -3943,7 +3942,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	root.querySelector<HTMLElement>('.ash-settings-section[data-settings-item-id="chat.advisor"] button[aria-haspopup="menu"]')?.click();
 	assert.deepEqual(
 		menuActions.filter(action => !(action instanceof Separator)).map(action => action.label),
-		['Inherit from chat', 'Disable', 'GPT-6.1 Sol'],
+		['Inherit from chat', 'Disable', 'GPT Test', 'GPT-6.1 Sol'],
 	);
 	hideMenu?.(true);
 	assert.equal(advisorWrites.length, 4, 'Hiding a model must not change the saved preference');

@@ -646,13 +646,15 @@ fn meta_connection_declares_muse_responses_auth_and_reasoning() {
     );
     assert!(
         model
-            .supported_reasoning_efforts
+            .reasoning
+            .efforts
             .iter()
             .any(|option| option.effort == ReasoningEffort::Minimal)
     );
     assert!(
         !model
-            .supported_reasoning_efforts
+            .reasoning
+            .efforts
             .iter()
             .any(|option| option.effort == ReasoningEffort::None)
     );
@@ -664,9 +666,10 @@ fn static_model_catalog_has_unique_valid_rows() {
     for spec in STATIC_MODEL_CATALOG.iter() {
         assert!(identities.insert((&spec.provider_id, &spec.model_id)));
         assert_eq!(find_static_model(&spec.model_ref()), Some(spec));
-        if let Some(effort) = spec.default_reasoning_effort {
+        if let Some(effort) = spec.reasoning.default_effort {
             assert!(
-                spec.supported_reasoning_efforts
+                spec.reasoning
+                    .efforts
                     .iter()
                     .any(|option| option.effort == effort)
             );
@@ -772,7 +775,8 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
             .unwrap_or_else(|| panic!("missing catalog model {provider}/{model}"));
         assert_eq!(
             entry
-                .supported_reasoning_efforts
+                .reasoning
+                .efforts
                 .iter()
                 .map(|option| option.effort)
                 .collect::<Vec<_>>(),

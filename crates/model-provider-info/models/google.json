@@ -2,29 +2,30 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "google",
       "model_id": "gemini-3.8-flash",
-      "recommended_for": ["review", "commit", "threadTitle", "threadRecap"],
+      "display_name": "Gemini 3.8 Flash",
       "context_window": 1048576,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "google",
       "settings": {
         "service_tiers": [
@@ -47,29 +48,30 @@
       }
     },
     {
-      "provider_id": "google",
       "model_id": "gemini-3.7-flash",
-      "recommended_for": ["review", "commit", "threadTitle", "threadRecap"],
+      "display_name": "Gemini 3.7 Flash",
       "context_window": 1048576,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "google",
       "settings": {
         "service_tiers": [
@@ -92,33 +94,34 @@
       }
     },
     {
-      "provider_id": "google",
       "model_id": "gemini-3.6-flash",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Gemini 3.6 Flash",
       "context_window": 1048576,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "minimal",
-          "description": "Minimal reasoning for simple tasks"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "minimal",
+            "description": "Minimal reasoning for simple tasks"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "google",
       "settings": {
         "service_tiers": [
@@ -141,29 +144,30 @@
       }
     },
     {
-      "provider_id": "google",
       "model_id": "gemini-3.1-pro-preview",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Gemini 3.1 Pro Preview",
       "context_window": 1048576,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "google",
       "settings": {
         "service_tiers": [

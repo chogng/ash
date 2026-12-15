@@ -2677,7 +2677,7 @@ fn configured_model_summary() -> ModelSummary {
         catalog_scopes: None,
         models: vec![
             ash_app_server_protocol::protocol::model::ModelCatalogEntry {
-                recommended_for: Vec::new(),
+                ultra_description: None,
                 source: None,
                 pricing: Vec::new(),
                 retirement: None,
@@ -2822,7 +2822,7 @@ fn custom_model_choices(
         catalog_scopes: None,
         models: vec![
             ash_app_server_protocol::protocol::model::ModelCatalogEntry {
-                recommended_for: Vec::new(),
+                ultra_description: None,
                 source: None,
                 pricing: Vec::new(),
                 retirement: None,

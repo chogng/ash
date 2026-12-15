@@ -1,15 +1,10 @@
 use super::AppServer;
 use super::update_broker::UpdateBroker;
 use crate::model_catalog::ModelCatalog;
-use crate::model_catalog::short_text_reasoning_effort;
-use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
 use ash_async_utils::CancellationSource;
 use ash_async_utils::CancellationToken;
 use ash_core::ThreadController;
 use ash_core::ThreadRecapRequest;
-use ash_protocol::ModelAccess;
-use ash_protocol::ModelPurpose;
-use ash_protocol::ModelRef;
 use ash_protocol::ThreadEvent;
 use ash_protocol::ThreadId;
 use ash_protocol::ThreadUpdate;
@@ -104,27 +99,17 @@ impl ThreadRecaps {
         else {
             return Ok(None);
         };
-        let entries = self.catalog.list().unwrap_or_default();
-        let selection = config.values.thread_recap_model.as_ref();
-        let selected = selection.map(|selection| &selection.model).or_else(|| {
-            automatic_recap_model(&entries, &request.conversation_model, |model| {
-                self.catalog
-                    .current_access(model)
-                    .is_ok_and(|access| access != ModelAccess::Unknown)
-            })
-        });
-        let Some(selected) = selected else {
+        let Some(selected) = self.catalog.short_text_selection(
+            &request.conversation_model,
+            config.values.thread_recap_model.as_ref(),
+        ) else {
             return Ok(None);
         };
-        let effort = short_text_reasoning_effort(
-            entries.iter().find(|entry| &entry.model == selected),
-            selection.and_then(|selection| selection.reasoning_effort),
-        );
         if let Some(update) = request.generate(
             &self.threads,
             self.model.as_ref(),
-            selected,
-            effort,
+            &selected.model,
+            selected.reasoning_effort,
             cancellation,
         )? {
             let ThreadUpdate::Committed {
@@ -316,24 +301,6 @@ impl RecapPresence {
             }
         });
     }
-}
-
-fn automatic_recap_model<'a>(
-    entries: &'a [ModelCatalogEntry],
-    conversation_model: &ModelRef,
-    available: impl Fn(&ModelRef) -> bool,
-) -> Option<&'a ModelRef> {
-    entries
-        .iter()
-        .filter(|entry| {
-            entry.model.provider == conversation_model.provider
-                && entry.recommended_for.contains(&ModelPurpose::ThreadRecap)
-                && entry.retirement.is_none()
-                && entry.discovered != Some(false)
-                && available(&entry.model)
-        })
-        .min_by_key(|entry| entry.model.model.as_str() != "gpt-6-luna")
-        .map(|entry| &entry.model)
 }
 
 #[cfg(test)]

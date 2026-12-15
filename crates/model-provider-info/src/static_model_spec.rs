@@ -9,7 +9,6 @@ use ash_protocol::ModelAcceleration;
 use ash_protocol::ModelCapabilities;
 use ash_protocol::ModelId;
 use ash_protocol::ModelInputModality;
-use ash_protocol::ModelPurpose;
 use ash_protocol::ModelReasoningEffortOption;
 use ash_protocol::ModelReasoningSummary;
 use ash_protocol::ModelRef;
@@ -62,14 +61,14 @@ pub struct ModelAgentMessages {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct StaticModelSpec {
-    /// Exact model vendor ID, independent of API-key or subscription connection identity.
+    /// Set by the bundled catalog registration, never supplied by individual rows.
+    #[serde(skip)]
     pub provider_id: String,
     /// Exact catalog model ID; connection-specific upstream aliases are configured separately.
     pub model_id: String,
+    /// Display name when the active connection supplies no name.
+    pub display_name: String,
     pub description: Option<String>,
-    /// Ash-recommended task uses. Omission means no recommendation; this grants no model access.
-    #[serde(default)]
-    pub recommended_for: Vec<ModelPurpose>,
     /// Name in model-messages.json, or inline guidance for this model alone.
     #[serde(deserialize_with = "crate::model_catalog::model_messages")]
     #[schemars(with = "crate::model_catalog::MessageSource")]
@@ -97,17 +96,49 @@ pub struct StaticModelSpec {
     )]
     #[schemars(with = "ModelCapabilitiesDeclaration", transform = remove_runtime_default)]
     pub capabilities: ModelCapabilities,
-    /// Selectable effort values and their display explanations, independent of a fixed token budget.
+    /// Selectable reasoning levels, independent of thinking mode and token budgets.
     #[serde(default)]
-    pub supported_reasoning_efforts: Vec<ModelReasoningEffortOption>,
-    /// Ash's default effort; when present it must reference a declared selectable value.
-    pub default_reasoning_effort: Option<ReasoningEffort>,
-    /// Request effort for the separate Ultra switch. Omission means Ultra is unavailable.
-    pub ultra_reasoning_effort: Option<ReasoningEffort>,
+    #[schemars(transform = remove_runtime_default)]
+    pub reasoning: StaticReasoning,
     /// Parameter support, Ash defaults, acceleration mechanism, and model-visible tool-result budget.
     #[serde(default, deserialize_with = "model_settings")]
     #[schemars(with = "ModelSettingsDeclaration", transform = remove_runtime_default)]
     pub settings: ModelSettings,
+}
+
+/// Editable catalog levels are expanded before reaching the runtime and clients.
+#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct StaticReasoning {
+    /// Ordered levels with model-specific descriptions.
+    #[serde(deserialize_with = "reasoning_efforts")]
+    #[schemars(with = "Vec<EffortDeclaration>")]
+    pub efforts: Vec<ModelReasoningEffortOption>,
+    /// Default request level. Must be present in efforts when set.
+    pub default_effort: Option<ReasoningEffort>,
+    /// Level selected by the separate Ultra switch. Omit if unavailable.
+    pub ultra_effort: Option<ReasoningEffort>,
+    /// Optional provider explanation for Ultra, separate from its mapped request level.
+    pub ultra_description: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct EffortDeclaration {
+    effort: ReasoningEffort,
+    description: String,
+}
+
+fn reasoning_efforts<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<ModelReasoningEffortOption>, D::Error> {
+    Ok(Vec::<EffortDeclaration>::deserialize(deserializer)?
+        .into_iter()
+        .map(|level| ModelReasoningEffortOption {
+            effort: level.effort,
+            description: Some(level.description),
+        })
+        .collect())
 }
 
 impl StaticModelSpec {
@@ -123,7 +154,7 @@ impl StaticModelSpec {
     pub fn model(&self) -> Model {
         let mut model = Model::new(
             ModelId::new(&self.model_id).expect("catalog model ID is valid"),
-            &self.model_id,
+            &self.display_name,
         );
         // Catalog observations carry capacity. The default execution budget stays in the spec.
         model.context_window = match self.max_context_window {
@@ -131,12 +162,12 @@ impl StaticModelSpec {
             ContextWindow::Unknown => self.context_window,
         };
         model.description = self.description.clone();
-        model.recommended_for = self.recommended_for.clone();
+        model.ultra_description = self.reasoning.ultra_description.clone();
         model.auto_compact_token_limit = self.auto_compact_token_limit;
         model.capabilities = self.capabilities;
-        model.supported_reasoning_efforts = self.supported_reasoning_efforts.clone();
-        model.default_reasoning_effort = self.default_reasoning_effort;
-        model.ultra_reasoning_effort = self.ultra_reasoning_effort;
+        model.supported_reasoning_efforts = self.reasoning.efforts.clone();
+        model.default_reasoning_effort = self.reasoning.default_effort;
+        model.ultra_reasoning_effort = self.reasoning.ultra_effort;
         model.settings = self.settings.clone();
         model
     }

@@ -15,7 +15,9 @@ suite('model picker browser component', () => {
 		await page.evaluate(() => window.ashChatInputIntegration.openModels());
 		const slider = page.getByRole('slider', { name: '推理强度' });
 		await expect(slider).toBeFocused();
+		await expect(slider).toHaveAccessibleDescription('较轻的推理，更快的响应');
 		await page.keyboard.press('ArrowRight');
+		await expect(slider).toHaveAccessibleDescription('为复杂问题提供更深入的推理');
 		await expect(slider).toHaveAttribute('aria-valuetext', '高');
 		await page.keyboard.press('Escape');
 		await expect(trigger).toBeFocused();
@@ -70,7 +72,7 @@ suite('model picker browser component', () => {
 		await expect(page.getByLabel('Opened sources')).toHaveText(JSON.stringify([{ settings: 'models' }]));
 	});
 
-	test('the Code model menu identifies a hidden current model and lets the user switch', async () => {
+	test('Code retains the selected display name while hiding that model from the menu', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?modelMenuConfiguration&modelSet=multiple&hideSelectedModel&locale=zh-CN');
 		await page.evaluate(() => window.ashChatInputIntegration.showModels());
@@ -78,11 +80,8 @@ suite('model picker browser component', () => {
 		await expect(trigger).toHaveAccessibleName('Test Model 低');
 		await trigger.press('ArrowDown');
 		const picker = page.locator('.ash-chat-model-picker');
-		const current = picker.getByRole('menuitemradio', { name: 'Test Model', exact: true, checked: true });
-		await expect(current).toBeVisible();
-		await expect(current).toBeDisabled();
-		await expect(current).toHaveAccessibleDescription('当前选项');
-		await expect(current.locator('.ash-action-widget-selection')).toBeVisible();
+		await expect(picker.getByRole('menuitemradio', { name: 'Test Model', exact: true })).toHaveCount(0);
+		await expect(picker.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
 		const alternativeName = 'Extended model with a longer display name for coding';
 		const alternative = picker.getByRole('menuitemradio', { name: alternativeName, exact: true });
 		await picker.getByRole('combobox').press('ArrowDown');
@@ -138,7 +137,7 @@ suite('model picker browser component', () => {
 		await expect(fast).toHaveAttribute('aria-pressed', 'true');
 		await expect(slider).toHaveAttribute('aria-valuetext', '极高');
 		await expectThumbAt('极高');
-		await expect(slider).toHaveAccessibleDescription('Ultra 使用极高档。调整推理档位会关闭 Ultra。');
+		await expect(slider).toHaveAccessibleDescription('Ultra 使用极高档。调整推理档位会关闭 Ultra。厂商将 Ultra 描述为“Provider Ultra”。Ash 单独控制任务委托。');
 		await expect(modelButton).toHaveAccessibleName('Test Model');
 		await expect(modelButton).toHaveAccessibleDescription('极高');
 		await expect(effortLabel).toHaveText('极高');
@@ -255,6 +254,7 @@ suite('model picker browser component', () => {
 			await picker.getByRole('menuitem', { name: '推理强度' }).press('ArrowRight');
 			const high = page.getByRole('menuitemradio', { name: '高', exact: true });
 			await expect(high).toBeEnabled();
+			await expect(high).toHaveAccessibleDescription('为复杂问题提供更深入的推理');
 			await high.press('Enter');
 			await expect(picker).toHaveCount(0);
 			await expect(trigger).toHaveAccessibleName('Test Model 高');

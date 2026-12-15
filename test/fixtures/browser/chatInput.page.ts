@@ -527,7 +527,7 @@ if (chatModelSlider) {
 		...models[0],
 		source: { providerId: 'openai', connectionId: 'openai', metadata: 'providerSeed' },
 		supportedReasoningEfforts: [...models[0].supportedReasoningEfforts ?? [], { effort: 'extraHigh' }],
-		ultra: false,
+		ultra: false, ultraDescription: 'Provider Ultra',
 	} satisfies ModelCatalogEntry;
 	models = [
 		builtin,

@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IAgentModelsService, ModelPurpose, type AgentModelDefaults } from '../../../../../platform/models/common/agentModels.js';
+import { IAgentModelsService, type AgentModelDefaults } from '../../../../../platform/models/common/agentModels.js';
 import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import { AgentTaskModelSettingsModel } from '../../../chat/browser/agentTaskModelSettingsModel.js';
 import type { ManagementFormField } from '../../../../services/management/common/managementForms.js';
@@ -16,27 +16,23 @@ function modelSelector(model: AgentTaskModelSettingsModel): Extract<ManagementFo
 	return field;
 }
 
-for (const [kind, purpose, otherPurpose] of [
-	['codeReviewModel', ModelPurpose.Review, ModelPurpose.Commit],
-	['commitMessageModel', ModelPurpose.Commit, ModelPurpose.Review],
-	['threadTitleModel', ModelPurpose.ThreadTitle, ModelPurpose.Commit],
-] as const) {
-	test(`${kind} follows catalog recommendations while retaining a saved unmarked model`, async () => {
+for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel', 'threadRecapModel'] as const) {
+	test(`${kind} offers text models and retains a saved retiring model`, async () => {
 		using resources = new DisposableStore();
 		const changes = resources.add(new Emitter<void>());
 		const saved = { provider: 'fixture', model: 'saved' };
-		const recommended = { provider: 'fixture', model: 'recommended' };
+		const manual = { provider: 'fixture', model: 'manual' };
 		const other = { provider: 'fixture', model: 'other' };
-		let uses = [purpose];
+		let retired = false;
 		const snapshot: AgentModelDefaults = { revision: 1, model: null, reasoningEffort: null, codeReviewModel: null, commitMessageModel: null, commitMessageEnabled: false, [kind]: saved };
 		const model = resources.add(new AgentTaskModelSettingsModel(kind,
 			{ readDefaults: async () => snapshot } as IAgentModelsService,
 			{
 				onDidChangeModels: changes.event, isModelVisible: () => true,
 				listModelCatalog: async () => [
-					{ model: saved, displayName: 'Saved' },
-					{ model: recommended, displayName: 'Recommended', recommendedFor: uses },
-					{ model: other, displayName: 'Other', recommendedFor: [otherPurpose] },
+					{ model: saved, displayName: 'Saved', retirement: {} },
+					{ model: manual, displayName: 'Manual', discovered: false, retirement: retired ? {} : undefined },
+					{ model: other, displayName: 'Other', inputModalities: ['audio'] },
 				],
 			} as unknown as ILanguageModelsService));
 		const selector = () => modelSelector(model);
@@ -44,13 +40,13 @@ for (const [kind, purpose, otherPurpose] of [
 			const listener = resources.add(model.onDidChange(() => { if (selector().enabled) { listener.dispose(); resolve(); } }));
 		});
 		let loaded = ready(); model.setVisible(true); await loaded;
-		assert.deepEqual(selector().options.flatMap(option => 'label' in option ? [option.label] : []), [kind === 'threadTitleModel' ? 'Automatic' : kind === 'codeReviewModel' ? 'Follow Current Model' : 'Inherit session model', 'Recommended', 'Saved']);
+		assert.deepEqual(selector().options.flatMap(option => 'label' in option ? [option.label] : []), [kind === 'threadTitleModel' || kind === 'threadRecapModel' ? 'Automatic' : kind === 'codeReviewModel' ? 'Follow Current Model' : 'Inherit session model', 'Manual', 'Saved']);
 		const current = selector().options.find(option => 'label' in option && option.label === 'Saved');
 		assert.ok(current && 'value' in current);
 		assert.equal(selector().value, current.value);
-		uses = [];
+		retired = true;
 		loaded = ready(); changes.fire(); await loaded;
-		assert.equal(selector().options.some(option => 'label' in option && option.label === 'Recommended'), false);
+		assert.equal(selector().options.some(option => 'label' in option && option.label === 'Manual'), false);
 		assert.equal(selector().value, current.value);
 	});
 }
@@ -77,8 +73,8 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 		services.registerInstance(ILanguageModelsService, {
 			onDidChangeModels: changes.event, isModelVisible: () => true,
 			listModelCatalog: async () => [{
-				model: review, displayName: 'Review fixture', recommendedFor: [ModelPurpose.Review, ModelPurpose.Commit, ModelPurpose.ThreadTitle],
-				defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high' }],
+				model: review, displayName: 'Review fixture',
+				defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high', description: 'Deep review' }],
 			}],
 		} as unknown as ILanguageModelsService);
 		const model = resources.add(services.createInstance(AgentTaskModelSettingsModel, kind));
@@ -99,6 +95,8 @@ for (const kind of ['codeReviewModel', 'commitMessageModel', 'threadTitleModel',
 		const expected = kind === 'commitMessageModel' ? review : { ...review, reasoningEffort: 'high' };
 		if (kind !== 'commitMessageModel') {
 			assert.ok('options' in modelOption);
+			assert.ok('labelDescription' in high);
+			assert.equal(high.labelDescription, 'Deep review');
 			assert.equal(modelOption.labelDescription, kind === 'codeReviewModel' ? 'High' : 'Low');
 			const defaultOption = modelOption.options.find(option => 'label' in option && option.label === modelOption.labelDescription);
 			assert.ok(defaultOption && 'value' in defaultOption);

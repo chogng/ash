@@ -21,6 +21,22 @@
     "models"
   ],
   "$defs": {
+    "EffortDeclaration": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "effort": {
+          "$ref": "#/$defs/ReasoningEffort"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "effort",
+        "description"
+      ]
+    },
     "MessageSource": {
       "anyOf": [
         {
@@ -223,36 +239,6 @@
       "additionalProperties": false,
       "required": [
         "system_instructions"
-      ]
-    },
-    "ModelPurpose": {
-      "description": "Ash-curated task recommendations, independent of provider capabilities or account access.",
-      "type": "string",
-      "enum": [
-        "advisor",
-        "review",
-        "commit",
-        "threadTitle",
-        "threadRecap"
-      ]
-    },
-    "ModelReasoningEffortOption": {
-      "description": "A selectable effort and its catalog explanation. Missing copy is unknown metadata;\nthe effort remains a request value and never implies a fixed token budget.",
-      "type": "object",
-      "properties": {
-        "description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "effort": {
-          "$ref": "#/$defs/ReasoningEffort"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "effort"
       ]
     },
     "ModelReasoningSummary": {
@@ -484,22 +470,15 @@
           "format": "uint32",
           "minimum": 0
         },
-        "default_reasoning_effort": {
-          "description": "Ash's default effort; when present it must reference a declared selectable value.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "description": {
           "type": [
             "string",
             "null"
           ]
+        },
+        "display_name": {
+          "description": "Display name when the active connection supplies no name.",
+          "type": "string"
         },
         "max_context_window": {
           "description": "Maximum context budget when long context is enabled; omission means no larger budget.",
@@ -518,32 +497,53 @@
           "description": "Name in model-messages.json, or inline guidance for this model alone.",
           "$ref": "#/$defs/MessageSource"
         },
-        "provider_id": {
-          "description": "Exact model vendor ID, independent of API-key or subscription connection identity.",
-          "type": "string"
-        },
-        "recommended_for": {
-          "description": "Ash-recommended task uses. Omission means no recommendation; this grants no model access.",
-          "type": "array",
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/ModelPurpose"
-          }
+        "reasoning": {
+          "description": "Selectable reasoning levels, independent of thinking mode and token budgets.",
+          "$ref": "#/$defs/StaticReasoning"
         },
         "settings": {
           "description": "Parameter support, Ash defaults, acceleration mechanism, and model-visible tool-result budget.",
           "$ref": "#/$defs/ModelSettingsDeclaration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "display_name",
+        "model_messages"
+      ]
+    },
+    "StaticReasoning": {
+      "description": "Editable catalog levels are expanded before reaching the runtime and clients.",
+      "type": "object",
+      "properties": {
+        "default_effort": {
+          "description": "Default request level. Must be present in efforts when set.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
-        "supported_reasoning_efforts": {
-          "description": "Selectable effort values and their display explanations, independent of a fixed token budget.",
+        "efforts": {
+          "description": "Ordered levels with model-specific descriptions.",
           "type": "array",
-          "default": [],
           "items": {
-            "$ref": "#/$defs/ModelReasoningEffortOption"
+            "$ref": "#/$defs/EffortDeclaration"
           }
         },
-        "ultra_reasoning_effort": {
-          "description": "Request effort for the separate Ultra switch. Omission means Ultra is unavailable.",
+        "ultra_description": {
+          "description": "Optional provider explanation for Ultra, separate from its mapped request level.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ultra_effort": {
+          "description": "Level selected by the separate Ultra switch. Omit if unavailable.",
           "anyOf": [
             {
               "$ref": "#/$defs/ReasoningEffort"
@@ -556,9 +556,7 @@
       },
       "additionalProperties": false,
       "required": [
-        "provider_id",
-        "model_id",
-        "model_messages"
+        "efforts"
       ]
     }
   }

@@ -16,7 +16,6 @@ import type { AdvisorConfig, IChatService } from '../../../../services/chat/comm
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { AdvisorSettingsModel } from '../../browser/advisorSettingsModel.js';
 import { ManagementFormRenderer } from '../../../preferences/browser/settingsTree.js';
-import { ModelPurpose } from '../../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 
 test('Advisor marks its saved model, Disable when disabled and its saved value when the model is hidden', async () => {
@@ -33,13 +32,13 @@ test('Advisor marks its saved model, Disable when disabled and its saved value w
 		using resources = new DisposableStore();
 		const document = dom.window.document;
 		const model: ModelCatalogEntry = {
-			model: { provider: 'custom', model: 'advisor-fixture' }, displayName: 'Custom Advisor', longContext: null, recommendedFor: [ModelPurpose.Advisor],
+			model: { provider: 'custom', model: 'advisor-fixture' }, displayName: 'Custom Advisor', longContext: null,
 		};
 		let saved: AdvisorConfig = { model: model.model, enabled: true, maxCalls: 3, maxOutputTokens: 2048 };
 		let modelVisible = true;
 		const { content, domNode } = advisorRenderer(resources, document,
 			{ readAdvisorDefault: async () => saved } as IChatService,
-			{ onDidChangeModels: Event.None, listModelCatalog: async () => [model, { ...model, model: { provider: 'custom', model: 'not-recommended' }, displayName: 'Unmarked', recommendedFor: [] }], isModelVisible: () => modelVisible } as unknown as ILanguageModelsService);
+			{ onDidChangeModels: Event.None, listModelCatalog: async () => [model, { ...model, model: { provider: 'custom', model: 'audio' }, displayName: 'Audio only', inputModalities: ['audio'] }], isModelVisible: () => modelVisible } as unknown as ILanguageModelsService);
 		const button = domNode.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
 		// jsdom has no layout; model the painted trigger without making hidden or detached targets visible.
 		Object.defineProperty(button, 'getClientRects', {
@@ -67,7 +66,7 @@ test('Advisor marks its saved model, Disable when disabled and its saved value w
 			assert.equal(button.textContent, state.label);
 			assert.equal(menu.querySelector('[aria-checked="true"]')?.textContent, state.visible ? state.label : undefined);
 			assert.equal(menu.textContent?.includes('Custom Advisor'), state.visible);
-			assert.equal(menu.textContent?.includes('Unmarked'), false);
+			assert.equal(menu.textContent?.includes('Audio only'), false);
 			menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 			assert.equal(document.activeElement, button);
 			content.setVisible(false);
@@ -90,7 +89,7 @@ function advisorFixture(chat: Pick<IChatService, 'readAdvisorDefault' | 'saveAdv
 test('Advisor shows the saved or catalog effort on the model row and only offers supported levels', async () => {
 	const model: ModelCatalogEntry = {
 		model: { provider: 'custom', model: 'reasoning' }, displayName: 'Reasoning Advisor', longContext: null,
-		recommendedFor: [ModelPurpose.Advisor], defaultReasoningEffort: 'low', effectiveReasoningEffort: 'high', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high' }],
+		defaultReasoningEffort: 'low', effectiveReasoningEffort: 'high', supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high' }],
 	};
 	let saved: AdvisorConfig | null = { model: model.model, enabled: true, maxCalls: 7, maxOutputTokens: 8192 };
 	using fixture = advisorFixture({ readAdvisorDefault: async () => saved, saveAdvisorDefault: async value => { saved = value; } }, Event.None, [model]);

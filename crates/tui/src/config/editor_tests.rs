@@ -376,7 +376,7 @@ fn configured_advisor_model_is_selected_when_opening_config() {
         catalog_statuses: Vec::new(),
         catalog_scopes: None,
         models: vec![ModelCatalogEntry {
-            recommended_for: Vec::new(),
+            ultra_description: None,
             source: None,
             pricing: Vec::new(),
             retirement: None,

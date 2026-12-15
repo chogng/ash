@@ -9,6 +9,32 @@ use ash_protocol::ReasoningEffort;
 use core_api::CoreError;
 use std::sync::Arc;
 
+/// Keep unattended title and recap generation on known low-cost models of the same provider.
+/// An explicit selection bypasses this list. Never substitute a more expensive conversation model.
+pub(crate) fn automatic_short_text_model<'a>(
+    entries: &'a [ModelCatalogEntry],
+    conversation: &ModelRef,
+    available: impl Fn(&ModelRef) -> bool,
+) -> Option<&'a ModelCatalogEntry> {
+    let candidates: &[&str] = match conversation.provider.as_str() {
+        "openai" => &["gpt-6-luna", "gpt-5.6-luna"],
+        "anthropic" => &["claude-haiku-4-5-20251001"],
+        "google" => &["gemini-3.8-flash", "gemini-3.7-flash"],
+        "deepseek" => &["deepseek-flash"],
+        "glm" => &["glm-5.3-flash"],
+        _ => return None,
+    };
+    candidates.iter().find_map(|id| {
+        entries.iter().find(|entry| {
+            entry.model.provider == conversation.provider
+                && entry.model.model.as_str() == *id
+                && entry.retirement.is_none()
+                && entry.discovered != Some(false)
+                && available(&entry.model)
+        })
+    })
+}
+
 /// Titles and recaps favor the least expensive advertised effort unless the user chose one.
 pub(crate) fn short_text_reasoning_effort(
     entry: Option<&ModelCatalogEntry>,
@@ -114,6 +140,33 @@ pub(crate) trait ModelCatalog: Send + Sync {
         Err(ModelCatalogRefreshError::Unsupported)
     }
     fn list(&self) -> Result<Vec<ModelCatalogEntry>, CoreError>;
+
+    /// Explicit task choices survive a failed catalog read. Automatic choices require current access.
+    fn short_text_selection(
+        &self,
+        conversation: &ModelRef,
+        selection: Option<&ash_config::TaskModelSelection>,
+    ) -> Option<ash_config::TaskModelSelection> {
+        let entries = self.list().unwrap_or_default();
+        let (model, entry, requested) = match selection {
+            Some(selected) => (
+                &selected.model,
+                entries.iter().find(|entry| entry.model == selected.model),
+                selected.reasoning_effort,
+            ),
+            None => {
+                let entry = automatic_short_text_model(&entries, conversation, |model| {
+                    self.current_access(model)
+                        .is_ok_and(|access| access != ModelAccess::Unknown)
+                })?;
+                (&entry.model, Some(entry), None)
+            }
+        };
+        Some(ash_config::TaskModelSelection {
+            model: model.clone(),
+            reasoning_effort: short_text_reasoning_effort(entry, requested),
+        })
+    }
 
     fn execution_availability(
         &self,

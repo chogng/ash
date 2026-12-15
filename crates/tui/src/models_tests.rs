@@ -74,7 +74,7 @@ fn model_reasoning_effort_overrides_catalog_value() {
 
 fn entry(provider: &str, model: &str, _access: ModelAccess) -> ModelCatalogEntry {
     ModelCatalogEntry {
-        recommended_for: Vec::new(),
+        ultra_description: None,
         source: None,
         pricing: Vec::new(),
         retirement: None,

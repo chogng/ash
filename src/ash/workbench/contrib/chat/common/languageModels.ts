@@ -11,7 +11,7 @@ import { IAppServerApi } from '../../../../platform/agentHost/common/appServerAp
 import { IAccountService, type AccountState, type SubscriptionQuotaLimit } from '../../../../platform/accounts/common/accountService.js';
 import { ILanguageModelsConfigurationService } from './languageModelsConfiguration.js';
 import type { ModelRef, ModelProviderCredentialStatus } from '../../../services/chat/common/chatService.js';
-import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
+import { isTaskModel, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
 
 export interface ModelDiagnosticSummary {
 	readonly failed: readonly ModelRef[];
@@ -241,7 +241,7 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 		const generation = this.appServer.connectionGeneration;
 		const current = () => !this.isDisposed && !signal.aborted && epoch === this.diagnosticEpoch && generation === this.appServer.connectionGeneration;
 		const catalog = await this.listModelCatalog();
-		const targets = new Map<string, { connection: string; provider: string; model: string }>();
+		const targets = new Map<string, { connection: string; provider: string; model: string; }>();
 		for (const { source, model, retirement } of catalog) {
 			if (retirement || !source) continue;
 			const target = { connection: source.connectionId, provider: source.providerId, model: model.model };
@@ -282,7 +282,7 @@ export class LanguageModelsService extends Disposable implements ILanguageModels
 	}
 
 	public async listAdvisorModels(): Promise<readonly ModelCatalogEntry[]> {
-		return modelsRecommendedFor(await this.listModels(), ModelPurpose.Advisor);
+		return (await this.listModels()).filter(isTaskModel);
 	}
 
 	public async refreshModels(forceDiscovery = false): Promise<readonly ModelCatalogEntry[]> {
@@ -410,7 +410,7 @@ function sameModelCatalog(left: readonly ModelCatalogEntry[], right: readonly Mo
 		return candidate !== undefined
 			&& entry.displayName === candidate.displayName
 			&& entry.description === candidate.description
-			&& JSON.stringify(entry.recommendedFor ?? []) === JSON.stringify(candidate.recommendedFor ?? [])
+			&& entry.ultraDescription === candidate.ultraDescription
 			&& entry.capabilities?.toolCalling === candidate.capabilities?.toolCalling
 			&& entry.capabilities?.agentMode === candidate.capabilities?.agentMode
 			&& entry.source?.providerId === candidate.source?.providerId

@@ -1,7 +1,7 @@
 import type { ModelListResult } from '../../../../../.build/protocol/typescript/index.js';
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import type { ModelCatalogEntry } from '../common/agentModels.js';
-import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW, ModelPurpose } from '../common/agentModels.js';
+import { DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW } from '../common/agentModels.js';
 import type { ModelInvalidation } from '../common/agentModels.js';
 import { Event } from '../../../base/common/event.js';
 import { localize } from '../../../nls.js';
@@ -347,11 +347,10 @@ function modelDiscoveryMessage(code: ProviderModelsListFailureCodeDto): string {
 }
 
 function modelCatalogEntry(entry: ModelListResult['models'][number]): ModelCatalogEntry {
-	const purposes = { advisor: ModelPurpose.Advisor, review: ModelPurpose.Review, commit: ModelPurpose.Commit, threadTitle: ModelPurpose.ThreadTitle, threadRecap: ModelPurpose.ThreadRecap };
 	return Object.freeze({
 		model: Object.freeze({ ...entry.model }),
 		displayName: entry.display_name,
-		recommendedFor: Object.freeze((entry.recommended_for ?? []).map(purpose => purposes[purpose])),
+		...(entry.ultra_description ? { ultraDescription: entry.ultra_description } : {}),
 		capabilities: Object.freeze({ toolCalling: entry.capabilities.tools, agentMode: entry.capabilities.agent_mode ?? 'unknown' }),
 		source: entry.source ? Object.freeze({ providerId: entry.source.provider_id, connectionId: entry.source.connection_id, metadata: entry.source.metadata }) : undefined,
 		pricing: Object.freeze((entry.pricing ?? []).map(price => Object.freeze({

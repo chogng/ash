@@ -7,31 +7,19 @@ fn row() -> serde_json::Value {
 }
 
 #[test]
-fn task_recommendations_are_explicit_validated_catalog_metadata() {
-    let mut model = row();
-    model["recommended_for"] = json!(["advisor", "review"]);
-    let parsed = parse_catalog(&json!({"models": [model.clone()]}).to_string()).unwrap();
-    assert_eq!(
-        parsed[0].model().recommended_for,
-        vec![
-            ash_protocol::ModelPurpose::Advisor,
-            ash_protocol::ModelPurpose::Review
-        ]
-    );
-    model.as_object_mut().unwrap().remove("recommended_for");
-    assert!(
-        parse_catalog(&json!({"models": [model.clone()]}).to_string()).unwrap()[0]
-            .model()
-            .recommended_for
-            .is_empty()
-    );
-    for invalid in [
-        json!(["unknown-purpose"]),
-        json!(["advisor", "advisor"]),
-        json!(true),
-    ] {
-        model["recommended_for"] = invalid;
-        assert!(parse_catalog(&json!({"models": [model.clone()]}).to_string()).is_err());
+fn bundled_rows_supply_names_and_descriptions_without_identity_or_policy_overrides() {
+    for &(provider, json) in &BUNDLED_CATALOGS {
+        for spec in parse_catalog(provider, json).unwrap() {
+            assert_eq!(spec.provider_id, provider);
+            let model = spec.model();
+            assert_eq!(model.display_name, spec.display_name);
+            assert!(
+                model
+                    .supported_reasoning_efforts
+                    .iter()
+                    .all(|level| level.description.is_some())
+            );
+        }
     }
 }
 
@@ -40,8 +28,7 @@ fn provider_catalogs_preserve_source_and_model_order() {
     let first = row();
     let mut second = first.clone();
     second["model_id"] = json!("second-model");
-    let mut third = first.clone();
-    third["provider_id"] = json!("other");
+    let third = first.clone();
     let openai = json!({"models":[second, first]}).to_string();
     let other = json!({"models":[third]}).to_string();
     let models = parse_catalogs(&[("other", &other), ("openai", &openai)]).unwrap();
@@ -62,16 +49,6 @@ fn provider_catalogs_preserve_source_and_model_order() {
 fn provider_catalog_errors_identify_the_source_and_model() {
     let model = row();
     let catalog = json!({"models":[model]}).to_string();
-    let mismatch = parse_catalogs(&[("other", &catalog)])
-        .unwrap_err()
-        .to_string();
-    assert!(mismatch.contains("models/other.json"), "{mismatch}");
-    assert!(mismatch.contains("openai/gpt-6.1-sol"), "{mismatch}");
-    assert!(
-        mismatch.contains("must belong to provider other"),
-        "{mismatch}"
-    );
-
     let duplicate = parse_catalogs(&[("openai", &catalog), ("openai", &catalog)])
         .unwrap_err()
         .to_string();
@@ -113,7 +90,7 @@ fn provider_catalogs_share_the_schema_relative_to_their_directory() {
     ] {
         let catalog = json!({"$schema":schema, "models":[row()]}).to_string();
         assert_eq!(
-            parse_catalog(&catalog).is_ok(),
+            parse_catalog("openai", &catalog).is_ok(),
             schema == "../models.schema.json",
             "{schema}"
         );
@@ -125,22 +102,64 @@ fn provider_catalogs_share_the_schema_relative_to_their_directory() {
 }
 
 #[test]
+fn reasoning_preserves_each_models_descriptions_and_order() {
+    let mut model = row();
+    model["reasoning"] = json!({
+        "efforts": [{"effort":"none","description":"No additional reasoning"}, {"effort":"high", "description":"For this model"}, {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"}],
+        "default_effort":"high", "ultra_effort":"extraHigh"
+    });
+    let model = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap()[0].model();
+    assert_eq!(
+        serde_json::to_value(model.supported_reasoning_efforts).unwrap(),
+        json!([
+            {"effort":"none","description":"No additional reasoning"},
+            {"effort":"high","description":"For this model"},
+            {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"}
+        ])
+    );
+    assert_eq!(
+        model.default_reasoning_effort,
+        Some(ash_protocol::ReasoningEffort::High)
+    );
+    assert_eq!(
+        model.ultra_reasoning_effort,
+        Some(ash_protocol::ReasoningEffort::ExtraHigh)
+    );
+}
+
+#[test]
 fn malformed_registered_models_fail_at_the_json_boundary() {
     for (field, invalid) in [
-        ("provider_id", json!("")),
+        ("provider_id", json!("openai")),
+        ("recommended_for", json!(["review"])),
         ("model_id", json!("")),
-        ("display_name", json!("Local alias")),
+        ("display_name", json!(" ")),
         ("model_messages", json!("unknown-profile")),
         ("description", json!(" ")),
         ("supported_reasoning_efforts", json!(["low", "medium"])),
         ("ultra_reasoning_effort", json!("minimal")),
+        ("reasoning", json!({"efforts":["unknown"]})),
         (
-            "supported_reasoning_efforts",
-            json!([{"effort":"low","description":" "}]),
+            "reasoning",
+            json!({"efforts":[{"effort":"high","description":"High"}], "default_effort":"low"}),
         ),
         (
-            "supported_reasoning_efforts",
-            json!([{"effort":"low"},{"effort":"low","description":"Other copy"}]),
+            "reasoning",
+            json!({"efforts":[{"effort":"high","description":"High"}], "ultra_effort":"max"}),
+        ),
+        ("reasoning", json!({"efforts":[{"effort":"low"}]})),
+        (
+            "reasoning",
+            json!({"efforts":[{"effort":"low","description":" "}]}),
+        ),
+        (
+            "reasoning",
+            json!({"efforts":[{"effort":"low","description":"Low"},{"effort":"low","description":"Other copy"}]}),
+        ),
+        ("reasoning", json!({"efforts":["low"]})),
+        (
+            "reasoning",
+            json!({"efforts":[], "ultra_description":"Unmapped"}),
         ),
         ("context_window", json!(0)),
         ("max_context_window", json!(0)),
@@ -201,17 +220,17 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
         let mut model = row();
         model[field] = invalid;
         assert!(
-            parse_catalog(&json!({"models":[model]}).to_string()).is_err(),
+            parse_catalog("openai", &json!({"models":[model]}).to_string()).is_err(),
             "{field}"
         );
     }
     let mut missing = row();
     missing.as_object_mut().unwrap().remove("model_messages");
-    assert!(parse_catalog(&json!({"models":[missing]}).to_string()).is_err());
+    assert!(parse_catalog("openai", &json!({"models":[missing]}).to_string()).is_err());
     let mut typo = row();
     typo["instruction"] = json!("wrong field");
-    assert!(parse_catalog(&json!({"models":[typo]}).to_string()).is_err());
-    assert!(parse_catalog("{").is_err());
+    assert!(parse_catalog("openai", &json!({"models":[typo]}).to_string()).is_err());
+    assert!(parse_catalog("openai", "{").is_err());
 }
 
 #[test]
@@ -224,10 +243,13 @@ fn editable_catalog_schema_matches_its_generated_file_and_wire_defaults() {
     for name in ["context_window", "capabilities", "settings"] {
         assert!(fields[name].get("default").is_none(), "{name}");
     }
-    assert!(fields.get("default_reasoning_effort").is_some());
+    assert!(fields.get("default_reasoning_effort").is_none());
+    assert!(fields.get("reasoning").is_some());
     assert!(fields.get("model_reasoning_effort").is_none());
     assert!(fields.get("instructions").is_none());
-    assert!(fields.get("display_name").is_none());
+    assert!(fields.get("display_name").is_some());
+    assert!(fields.get("provider_id").is_none());
+    assert!(fields.get("recommended_for").is_none());
     assert_eq!(fields["model_messages"]["$ref"], "#/$defs/MessageSource");
     let profiles: serde_json::Value =
         serde_json::from_str(include_str!("../model-messages.schema.json")).unwrap();
@@ -248,12 +270,12 @@ fn editable_catalog_schema_matches_its_generated_file_and_wire_defaults() {
 #[test]
 fn duplicate_identities_fail_and_unknown_metadata_stays_unknown() {
     let model = row();
-    assert!(parse_catalog(&json!({"models":[model, model]}).to_string()).is_err());
+    assert!(parse_catalog("openai", &json!({"models":[model, model]}).to_string()).is_err());
     let mut model = row();
     model.as_object_mut().unwrap().remove("context_window");
-    assert!(parse_catalog(&json!({"models":[model.clone()]}).to_string()).is_err());
+    assert!(parse_catalog("openai", &json!({"models":[model.clone()]}).to_string()).is_err());
     model.as_object_mut().unwrap().remove("max_context_window");
-    let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
     assert_eq!(
         parsed[0].context_window,
         ash_protocol::ContextWindow::Unknown
@@ -267,7 +289,7 @@ fn context_preferences_are_explicit_data_independent_of_the_model_name() {
         model["model_id"] = json!(name);
         model["context_window"] = json!(80000);
         model["max_context_window"] = json!(300000);
-        let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+        let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
         assert_eq!(parsed[0].context_window, ContextWindow::Known(80_000));
         assert_eq!(
             parsed[0].model().context_window,
@@ -279,23 +301,23 @@ fn context_preferences_are_explicit_data_independent_of_the_model_name() {
 #[test]
 fn sparse_declarations_preserve_unknowns_and_known_capacity_without_presets() {
     let minimal = json!({
-        "provider_id":"example", "model_id":"plain-model",
+        "display_name":"Plain", "model_id":"plain-model",
         "model_messages":{"system_instructions":"Independent base instructions"}
     });
-    let parsed = parse_catalog(&json!({"models":[minimal.clone()]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[minimal.clone()]}).to_string()).unwrap();
     let spec = &parsed[0];
     assert_eq!(spec.context_window, ash_protocol::ContextWindow::Unknown);
     assert_eq!(spec.max_context_window, ContextWindow::Unknown);
     assert_eq!(spec.capabilities, ash_protocol::ModelCapabilities::UNKNOWN);
-    assert!(spec.supported_reasoning_efforts.is_empty());
-    assert_eq!(spec.default_reasoning_effort, None);
+    assert!(spec.reasoning.efforts.is_empty());
+    assert_eq!(spec.reasoning.default_effort, None);
     assert_eq!(spec.auto_compact_token_limit, None);
 
     let mut fixed = minimal;
     fixed["context_window"] = json!(300000);
     fixed["capabilities"] = json!({"tools":false, "image_detail_original":true});
     fixed["auto_compact_token_limit"] = json!(160000);
-    let parsed = parse_catalog(&json!({"models":[fixed]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[fixed]}).to_string()).unwrap();
     let spec = &parsed[0];
     assert_eq!(spec.max_context_window, ContextWindow::Unknown);
     assert_eq!(
@@ -319,7 +341,7 @@ fn editing_one_models_base_prompt_keeps_other_entries_independent() {
     let mut second = first.clone();
     second["model_id"] = json!("different-model");
     second["model_messages"] = json!({"system_instructions":"Independent model prompt"});
-    let parsed = parse_catalog(&json!({"models":[first, second]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[first, second]}).to_string()).unwrap();
     assert_ne!(
         parsed[0].model_messages.system_instructions,
         parsed[1].model_messages.system_instructions
@@ -357,7 +379,7 @@ fn invalid_request_defaults_fail_before_catalog_publication() {
         let mut model = row();
         model["settings"] = settings.clone();
         assert!(
-            parse_catalog(&json!({"models":[model]}).to_string()).is_err(),
+            parse_catalog("openai", &json!({"models":[model]}).to_string()).is_err(),
             "{settings}"
         );
     }
@@ -378,7 +400,7 @@ fn nullable_boolean_capabilities_reach_runtime_metadata_without_losing_unknowns(
             "image_detail_original":value, "fast_mode":value
         });
         model["settings"] = json!({"verbosity":value, "reasoning_summary":value});
-        let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+        let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
         let model = parsed[0].model();
         assert_eq!(model.capabilities.tools, expected);
         assert_eq!(model.capabilities.reasoning, expected);
@@ -393,7 +415,7 @@ fn nullable_boolean_capabilities_reach_runtime_metadata_without_losing_unknowns(
     let mut model = row();
     model["capabilities"] = json!({});
     model["settings"] = json!({});
-    let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
     assert_eq!(
         parsed[0].capabilities,
         ash_protocol::ModelCapabilities::UNKNOWN
@@ -431,7 +453,7 @@ fn capability_declarations_reject_strings_and_other_non_boolean_values() {
                 model[group] = json!({});
                 model[group][field] = value.clone();
                 assert!(
-                    parse_catalog(&json!({"models":[model]}).to_string()).is_err(),
+                    parse_catalog("openai", &json!({"models":[model]}).to_string()).is_err(),
                     "{group}.{field} accepted {value}"
                 );
             }
@@ -453,7 +475,7 @@ fn catalog_settings_preserve_snake_case_fields_in_runtime_metadata() {
         "default_service_tier":"priority",
         "tool_output_limit":{"mode":"bytes","limit":4096}
     });
-    let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+    let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
     let settings = json!({
         "input_modalities":["text","image","audio"],
         "verbosity":"supported",
@@ -494,7 +516,8 @@ fn camel_case_catalog_fields_and_acceleration_tags_are_rejected() {
         for field in fields {
             let mut model = row();
             model[group][field] = json!(null);
-            let error = parse_catalog(&json!({"models":[model]}).to_string()).unwrap_err();
+            let error =
+                parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap_err();
             assert!(
                 error.to_string().contains("unknown field"),
                 "{group}.{field}: {error}"
@@ -509,7 +532,7 @@ fn camel_case_catalog_fields_and_acceleration_tags_are_rejected() {
         let mut model = row();
         model["settings"]["acceleration"] = acceleration.clone();
         assert!(
-            parse_catalog(&json!({"models":[model]}).to_string()).is_err(),
+            parse_catalog("openai", &json!({"models":[model]}).to_string()).is_err(),
             "{acceleration}"
         );
     }
@@ -523,7 +546,7 @@ fn speed_and_model_acceleration_declarations_reach_runtime_metadata() {
     ] {
         let mut model = row();
         model["settings"]["acceleration"] = acceleration.clone();
-        let parsed = parse_catalog(&json!({"models":[model]}).to_string()).unwrap();
+        let parsed = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap();
         assert_eq!(
             serde_json::to_value(parsed[0].model().settings.acceleration.unwrap()).unwrap(),
             acceleration

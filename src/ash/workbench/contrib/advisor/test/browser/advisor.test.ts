@@ -10,14 +10,14 @@ import { IQuickInputService, type IQuickPick, type IQuickPickItem, type IQuickPi
 import { ILanguageModelsService } from '../../../chat/common/languageModels.js';
 import { IChatService, type AdvisorConfig } from '../../../../services/chat/common/chatService.js';
 import { AdvisorSettingsModel } from '../../browser/advisorSettingsModel.js';
-import { ModelPurpose, type ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
+import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 
 test('Advisor settings and Quick Pick preserve budgets and remove incompatible effort on the same model change', async () => {
 	using resources = new DisposableStore();
 	using services = new InstantiationService();
 	assert.throws(() => services.createInstance(AdvisorSettingsModel), /chatService/);
 	const initial: AdvisorConfig = { model: { provider: 'test', model: 'old' }, enabled: false, maxCalls: 7, maxOutputTokens: 8192, reasoningEffort: 'high' };
-	const next: ModelCatalogEntry = { model: { provider: 'test', model: 'next' }, displayName: 'Next Advisor', longContext: null, recommendedFor: [ModelPurpose.Advisor], supportedReasoningEfforts: [] };
+	const next: ModelCatalogEntry = { model: { provider: 'test', model: 'next' }, displayName: 'Next Advisor', longContext: null, supportedReasoningEfforts: [] };
 	const expected = { model: next.model, enabled: true, maxCalls: 7, maxOutputTokens: 8192, reasoningEffort: undefined };
 	const writes: (AdvisorConfig | null)[] = [];
 	const wrote = new DeferredPromise<void>();

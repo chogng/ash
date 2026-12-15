@@ -2,34 +2,34 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "kimi",
       "model_id": "kimi-k3",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Kimi K3",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "max",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "max"
+      },
       "model_messages": "default"
     },
     {
-      "provider_id": "kimi",
       "model_id": "kimi-k2.7-code",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Kimi K2.7 Code",
       "context_window": 256000,
       "capabilities": {
         "fast_mode": true
@@ -45,15 +45,13 @@
       }
     },
     {
-      "provider_id": "kimi",
       "model_id": "kimi-k2.6",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Kimi K2.6",
       "model_messages": "default"
     },
     {
-      "provider_id": "kimi",
       "model_id": "kimi-k2.5",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Kimi K2.5",
       "model_messages": "default"
     }
   ]

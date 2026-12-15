@@ -2,9 +2,8 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "openai",
       "model_id": "gpt-6.1-sol",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "GPT-6.1-Sol",
       "description": "Latest workhorse model for coding and everyday work.",
       "context_window": 500000,
       "max_context_window": 872000,
@@ -15,30 +14,33 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -75,9 +77,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-6.1-terra",
-      "recommended_for": ["review", "commit"],
+      "display_name": "GPT-6.1 Terra",
       "description": "Efficient model for clear writing, visual understanding, and computer use.",
       "context_window": 500000,
       "max_context_window": 872000,
@@ -88,34 +89,37 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -147,9 +151,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-6-sol",
-      "recommended_for": ["review", "commit"],
+      "display_name": "GPT-6-Sol",
       "description": "Previous generation workhorse model.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -160,34 +163,37 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -219,9 +225,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-6-luna",
-      "recommended_for": ["review", "commit", "threadTitle", "threadRecap"],
+      "display_name": "GPT-6-Luna",
       "description": "Fast and affordable model for easier tasks.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -232,33 +237,35 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -290,9 +297,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-6-astra",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "GPT-6-Astra",
       "description": "Frontier intelligence for the most demanding work.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -303,30 +309,33 @@
         "image_detail_original": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -363,9 +372,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-5.6-sol",
-      "recommended_for": ["review", "commit"],
+      "display_name": "GPT-5.6-Sol",
       "description": "Older generation workhorse model.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -376,34 +384,37 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -435,9 +446,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-5.6-terra",
-      "recommended_for": ["review", "commit"],
+      "display_name": "GPT-5.6-Terra",
       "description": "Older balanced model for straightforward work.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -448,34 +458,37 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh",
+        "ultra_description": "Maximum reasoning with automatic task delegation"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -507,9 +520,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-5.6-luna",
-      "recommended_for": ["review", "commit", "threadTitle", "threadRecap"],
+      "display_name": "GPT-5.6-Luna",
       "description": "Older fast and efficient model.",
       "context_window": 272000,
       "max_context_window": 872000,
@@ -520,33 +532,35 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -578,9 +592,8 @@
       }
     },
     {
-      "provider_id": "openai",
       "model_id": "gpt-5.6",
-      "recommended_for": ["review", "commit"],
+      "display_name": "GPT-5.6",
       "context_window": 272000,
       "max_context_window": 872000,
       "capabilities": {
@@ -588,33 +601,35 @@
         "image_detail_original": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "none",
-          "description": "No additional reasoning"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "none",
+            "description": "No additional reasoning"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium"
+      },
       "model_messages": "openai",
       "settings": {
         "service_tiers": [

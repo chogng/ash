@@ -2,9 +2,8 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "meta",
       "model_id": "muse-spark-1.3",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Muse Spark 1.3",
       "context_window": 1048576,
       "capabilities": {
         "tools": true,
@@ -12,32 +11,34 @@
         "reasoning": true,
         "parallel_tool_calls": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "minimal",
-          "description": "Minimal reasoning for simple tasks"
-        },
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "minimal",
+            "description": "Minimal reasoning for simple tasks"
+          },
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ]
+      },
       "model_messages": "default"
     }
   ]

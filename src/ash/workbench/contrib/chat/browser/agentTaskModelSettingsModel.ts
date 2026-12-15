@@ -3,7 +3,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAgentModelsService, type AgentModelDefaults, type AgentModelDefaultsUpdate } from '../../../../platform/models/common/agentModels.js';
 import { ILanguageModelsService } from '../common/languageModels.js';
-import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../services/chat/common/modelCatalog.js';
+import { isTaskModel, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../services/chat/common/modelCatalog.js';
 import type { ManagementMenuOption, ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import { modelMenu, taskModelMenuRows } from './taskModelMenu.js';
 
@@ -83,20 +83,14 @@ export class AgentTaskModelSettingsModel extends Disposable implements Managemen
 
 	public get fields(): readonly ManagementFormField[] {
 		const selected = this.snapshot?.[this.kind];
-		const [purpose, fieldId, defaultLabel] = this.kind === 'threadRecapModel'
-			? [ModelPurpose.ThreadRecap, 'thread-recap-model', localize('threadTitle.settings.automatic', 'Automatic')]
+		const [fieldId, defaultLabel] = this.kind === 'threadRecapModel'
+			? ['thread-recap-model', localize('threadTitle.settings.automatic', 'Automatic')]
 			: this.kind === 'threadTitleModel'
-				? [ModelPurpose.ThreadTitle, 'thread-title-model', localize('threadTitle.settings.automatic', 'Automatic')]
+				? ['thread-title-model', localize('threadTitle.settings.automatic', 'Automatic')]
 				: this.kind === 'commitMessageModel'
-					? [ModelPurpose.Commit, 'commit-message-model', localize('commitMessage.settings.inherit', 'Inherit session model')]
-					: [ModelPurpose.Review, 'code-review-model', localize('codeReview.settings.follow', 'Follow Current Model')];
-		const recommended = modelsRecommendedFor(this.models, purpose);
-		const candidates = this.kind === 'threadRecapModel'
-			? [...recommended, ...this.models.filter(entry => !entry.recommendedFor?.includes(purpose)
-				&& (entry.inputModalities == null || entry.inputModalities.includes('text'))
-				&& entry.discovered !== false && !entry.retirement)]
-			: recommended;
-		const entries = candidates.filter(entry => this.languageModels.isModelVisible(entry.model));
+					? ['commit-message-model', localize('commitMessage.settings.inherit', 'Inherit session model')]
+					: ['code-review-model', localize('codeReview.settings.follow', 'Follow Current Model')];
+		const entries = this.models.filter(entry => isTaskModel(entry) && this.languageModels.isModelVisible(entry.model));
 		const savedEntry = selected && this.models.find(entry => modelRefIdentity(entry.model) === modelRefIdentity(selected));
 		if (savedEntry && this.languageModels.isModelVisible(savedEntry.model) && !entries.includes(savedEntry)) entries.push(savedEntry);
 		const common = {

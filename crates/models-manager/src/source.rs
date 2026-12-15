@@ -40,6 +40,8 @@ pub struct ModelMetadataPatch {
     /// Omission preserves known evidence; null withdraws this connection's Ultra mapping.
     #[serde(default, skip_serializing_if = "ash_protocol::Patch::is_missing")]
     pub ultra_reasoning_effort: ash_protocol::Patch<ReasoningEffort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultra_description: Option<String>,
     pub default_personality: Option<Personality>,
     pub lifecycle: Option<ModelLifecycle>,
     /// Omission preserves known evidence; explicit null withdraws this connection's announcement.
@@ -87,6 +89,9 @@ impl DiscoveredModel {
     pub fn with_metadata(mut self, mut metadata: ModelMetadataPatch) -> Self {
         // Blank presentation fields carry no evidence and must not invalidate the catalog.
         metadata.description = metadata.description.filter(|text| !text.trim().is_empty());
+        metadata.ultra_description = metadata
+            .ultra_description
+            .filter(|text| !text.trim().is_empty());
         metadata.display_name = metadata.display_name.filter(|text| !text.trim().is_empty());
         self.metadata = metadata;
         self

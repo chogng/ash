@@ -241,7 +241,7 @@ fn advisor_model_command_selects_a_configured_provider_model() {
         catalog_statuses: Vec::new(),
         catalog_scopes: None,
         models: vec![ModelCatalogEntry {
-            recommended_for: Vec::new(),
+            ultra_description: None,
             source: None,
             pricing: Vec::new(),
             retirement: None,

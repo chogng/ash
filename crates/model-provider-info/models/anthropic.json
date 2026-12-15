@@ -2,9 +2,8 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "anthropic",
       "model_id": "claude-sonnet-5-5",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Sonnet 5.5",
       "context_window": 1000000,
       "capabilities": {
         "tools": true,
@@ -12,65 +11,68 @@
         "parallel_tool_calls": true,
         "fast_mode": false
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic"
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-opus-5-5",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Opus 5.5",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "medium",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "medium",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -90,108 +92,111 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-fable-5-1",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Fable 5.1",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": false
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic"
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-sonnet-5",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Sonnet 5",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": false
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic"
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-opus-5",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Opus 5",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -211,38 +216,39 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-opus-4-8",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Opus 4.8",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -262,38 +268,39 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-opus-4-7",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Opus 4.7",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "ultra_reasoning_effort": "extraHigh",
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high",
+        "ultra_effort": "extraHigh"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -316,33 +323,34 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-sonnet-4-6",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Sonnet 4.6",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -365,33 +373,34 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-opus-4-6",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Opus 4.6",
       "context_window": 1000000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "max",
-          "description": "Maximum reasoning depth for the hardest problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "max",
+            "description": "Maximum reasoning depth for the hardest problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -414,9 +423,8 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-haiku-4-5-20251001",
-      "recommended_for": ["review", "commit", "threadTitle", "threadRecap"],
+      "display_name": "Haiku 4.5",
       "context_window": 200000,
       "capabilities": {
         "fast_mode": true
@@ -443,9 +451,8 @@
       }
     },
     {
-      "provider_id": "anthropic",
       "model_id": "claude-sonnet-4-5-20250929",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Sonnet 4.5",
       "context_window": 200000,
       "capabilities": {
         "fast_mode": true

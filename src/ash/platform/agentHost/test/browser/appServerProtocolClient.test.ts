@@ -1003,11 +1003,11 @@ for (const offThread of [false, true]) test(`connection recovery stops after a $
 			await client.connect();
 		}, (_message, error) => errors.push(error));
 		await recovery.connect();
-		const rejected = assert.rejects(appServerRequest(client, 'model/list', {}), /recommended_for\[2\]/);
+		const rejected = assert.rejects(appServerRequest(client, 'model/list', {}), /supported_reasoning_efforts\[0\]\.effort/);
 		const model = createTestModel({ model: { provider: 'openai', model: 'example' }, display_name: 'Example' });
 		const response = {
 			id: transport.frames.at(-1)!.id,
-			result: { models: [{ ...model, recommended_for: ['review', 'commit', 'unknownPurpose'] }] },
+			result: { models: [{ ...model, supported_reasoning_efforts: [{ effort: 'unknown', description: null }] }] },
 		};
 		if (offThread) {
 			largeFrame(transport, response);
@@ -1018,7 +1018,7 @@ for (const offThread of [false, true]) test(`connection recovery stops after a $
 		await rejected;
 		assert.equal(client.state, 'crashed');
 		assert.equal(recovery.status, 'failed');
-		assert.match(recovery.error!, /recommended_for\[2\]/);
+		assert.match(recovery.error!, /supported_reasoning_efforts\[0\]\.effort/);
 		mock.timers.tick(100_000);
 		recovery.suspend();
 		recovery.resume();

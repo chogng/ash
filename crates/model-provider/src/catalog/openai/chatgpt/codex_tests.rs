@@ -75,13 +75,13 @@ fn codex_ultra_requires_xhigh() {
             "defaultReasoningEffort": "ultra",
             "supportedReasoningEfforts": [
                 {"reasoningEffort": "low"}, {"reasoningEffort": "xhigh"},
-                {"reasoningEffort": "max"}, {"reasoningEffort": "ultra"}
+                {"reasoningEffort": "max"}, {"reasoningEffort": "ultra", "description": "Ultra copy"}
             ]
         },
         {
             "id": "gpt-without-xhigh", "displayName": "GPT Without Xhigh", "hidden": false,
             "supportedReasoningEfforts": [
-                {"reasoningEffort": "max"}, {"reasoningEffort": "ultra"}
+                {"reasoningEffort": "max"}, {"reasoningEffort": "ultra", "description": "Ultra copy"}
             ]
         }
     ]))
@@ -112,6 +112,11 @@ fn codex_ultra_requires_xhigh() {
         imported[0].metadata.ultra_reasoning_effort,
         ash_protocol::Patch::Value(ReasoningEffort::ExtraHigh)
     );
+    assert_eq!(
+        imported[0].metadata.ultra_description.as_deref(),
+        Some("Ultra copy")
+    );
+    assert_eq!(imported[1].metadata.ultra_description, None);
     assert_eq!(imported[0].metadata.default_reasoning_effort, None);
     assert_eq!(
         imported[1].metadata.ultra_reasoning_effort,

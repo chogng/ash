@@ -264,10 +264,12 @@ fn normalize_models(
                     "ChatGPT returned an invalid model ID",
                 )
             })?;
-            let advertises_ultra = entry
+            let ultra = entry
                 .supported_reasoning_levels
                 .iter()
-                .any(|level| level.effort.eq_ignore_ascii_case("ultra"));
+                .find(|level| level.effort.eq_ignore_ascii_case("ultra"));
+            let ultra_description = ultra.and_then(|level| level.description.clone());
+            let advertises_ultra = ultra.is_some();
             let efforts = entry
                 .supported_reasoning_levels
                 .into_iter()
@@ -315,6 +317,7 @@ fn normalize_models(
                 },
                 supported_reasoning_efforts: Some(efforts),
                 default_reasoning_effort,
+                ultra_description: ultra_reasoning_effort.and(ultra_description),
                 ultra_reasoning_effort: ultra_reasoning_effort
                     .map_or(ash_protocol::Patch::Null, ash_protocol::Patch::Value),
                 ..ModelMetadataPatch::default()

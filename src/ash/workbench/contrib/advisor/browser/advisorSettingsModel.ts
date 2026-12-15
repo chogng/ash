@@ -6,7 +6,7 @@ import { modelPickerEffortLabel } from '../../chat/browser/widget/input/modelPic
 import { taskModelMenuRows } from '../../chat/browser/taskModelMenu.js';
 import { updateAdvisorConfig } from '../../../services/chat/common/advisor.js';
 import { IChatService, type AdvisorConfig } from '../../../services/chat/common/chatService.js';
-import { ModelPurpose, modelsRecommendedFor, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
+import { isTaskModel, modelRefIdentity, type ModelCatalogEntry } from '../../../services/chat/common/modelCatalog.js';
 import type { ManagementMenuOption, ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 
 /** Advisor settings data; each host supplies the shared Preferences renderer. */
@@ -71,7 +71,7 @@ export class AdvisorSettingsModel extends Disposable implements ManagementFormMo
 	}
 
 	private modelChoices() {
-		const entries = [...modelsRecommendedFor(this.models, ModelPurpose.Advisor).filter(entry => this.languageModels.isModelVisible(entry.model))];
+		const entries = this.models.filter(entry => isTaskModel(entry) && this.languageModels.isModelVisible(entry.model));
 		const saved = this.savedAdvisor;
 		const savedModel = saved?.model;
 		const savedEntry = savedModel && this.models.find(entry => modelRefIdentity(entry.model) === modelRefIdentity(savedModel));

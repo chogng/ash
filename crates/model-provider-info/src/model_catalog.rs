@@ -81,15 +81,9 @@ fn parse_catalogs(sources: &[(&str, &str)]) -> Result<Vec<StaticModelSpec>, serd
     let mut identities = HashSet::new();
     for &(provider, json) in sources {
         let path = format!("models/{provider}.json");
-        let catalog = parse_catalog(json)
+        let catalog = parse_catalog(provider, json)
             .map_err(|error| serde_json::Error::custom(format!("{path}: {error}")))?;
         for spec in catalog {
-            if spec.provider_id != provider {
-                return Err(serde_json::Error::custom(format!(
-                    "{path}: model {}/{} must belong to provider {provider}",
-                    spec.provider_id, spec.model_id
-                )));
-            }
             if !identities.insert((spec.provider_id.clone(), spec.model_id.clone())) {
                 return Err(serde_json::Error::custom(format!(
                     "{path}: duplicate model {}/{}",
@@ -103,8 +97,8 @@ fn parse_catalogs(sources: &[(&str, &str)]) -> Result<Vec<StaticModelSpec>, serd
 }
 
 // Validate at the data boundary: a malformed registered model is an error, not an unknown model.
-fn parse_catalog(json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
-    let catalog: ModelCatalog = serde_json::from_str(json)?;
+fn parse_catalog(provider: &str, json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+    let mut catalog: ModelCatalog = serde_json::from_str(json)?;
     if catalog
         .schema
         .as_deref()
@@ -115,7 +109,8 @@ fn parse_catalog(json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> 
         ));
     }
     let mut identities = HashSet::new();
-    for spec in &catalog.models {
+    for spec in &mut catalog.models {
+        spec.provider_id = provider.to_owned();
         validate_model(spec).map_err(|error| {
             serde_json::Error::custom(format!(
                 "model {}/{}: {error}",
@@ -135,6 +130,9 @@ fn parse_catalog(json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> 
 fn validate_model(spec: &StaticModelSpec) -> Result<(), serde_json::Error> {
     ProviderId::new(&spec.provider_id).map_err(serde_json::Error::custom)?;
     ModelId::new(&spec.model_id).map_err(serde_json::Error::custom)?;
+    if spec.display_name.trim().is_empty() {
+        return Err(serde_json::Error::custom("display name cannot be blank"));
+    }
     spec.model().validate().map_err(serde_json::Error::custom)?;
     match (spec.context_window, spec.max_context_window) {
         (ContextWindow::Known(default), ContextWindow::Known(maximum)) if maximum < default => {

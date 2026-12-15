@@ -1,28 +1,24 @@
-use super::automatic_recap_model;
+use crate::model_catalog::automatic_short_text_model;
 use crate::model_catalog::short_text_reasoning_effort;
 use ash_app_server_protocol::protocol::model::ModelCatalogEntry;
 use ash_protocol::ModelId;
 use ash_protocol::ModelInfo;
-use ash_protocol::ModelPurpose;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use ash_protocol::ReasoningEffort;
 
-fn entry(provider: &str, name: &str, recommended: bool) -> ModelCatalogEntry {
+fn entry(provider: &str, name: &str) -> ModelCatalogEntry {
     let model = ModelRef::new(
         ProviderId::new(provider).unwrap(),
         ModelId::new(name).unwrap(),
     );
-    let mut info = ModelInfo::new(model.model.clone(), name);
-    if recommended {
-        info.recommended_for.push(ModelPurpose::ThreadRecap);
-    }
+    let info = ModelInfo::new(model.model.clone(), name);
     ModelCatalogEntry::from_info(model, &info)
 }
 
 #[test]
 fn recap_effort_uses_the_explicit_choice_or_a_supported_low_cost_level() {
-    let mut model = entry("openai", "gpt-6-luna", true);
+    let mut model = entry("openai", "gpt-6-luna");
     model.supported_reasoning_efforts = [ReasoningEffort::Low, ReasoningEffort::High]
         .into_iter()
         .map(Into::into)
@@ -43,11 +39,31 @@ fn recap_effort_uses_the_explicit_choice_or_a_supported_low_cost_level() {
 }
 
 #[test]
-fn recap_automatic_prefers_luna_and_stays_on_the_conversation_provider() {
-    let claude = entry("anthropic", "haiku", true);
-    let previous_luna = entry("openai", "gpt-5.6-luna", true);
-    let luna = entry("openai", "gpt-6-luna", true);
-    let sol = entry("openai", "gpt-6.1-sol", false);
+fn explicit_short_text_selection_survives_an_empty_catalog() {
+    use crate::model_catalog::ModelCatalog;
+    use crate::model_catalog::UnavailableModelCatalog;
+
+    let conversation = entry("openai", "gpt-6.1-sol").model;
+    let selected = ash_config::TaskModelSelection {
+        model: entry("custom", "manual").model,
+        reasoning_effort: Some(ReasoningEffort::High),
+    };
+    assert_eq!(
+        UnavailableModelCatalog.short_text_selection(&conversation, Some(&selected)),
+        Some(selected)
+    );
+    assert_eq!(
+        UnavailableModelCatalog.short_text_selection(&conversation, None),
+        None
+    );
+}
+
+#[test]
+fn automatic_short_text_prefers_luna_and_stays_on_the_conversation_provider() {
+    let claude = entry("anthropic", "claude-haiku-4-5-20251001");
+    let previous_luna = entry("openai", "gpt-5.6-luna");
+    let luna = entry("openai", "gpt-6-luna");
+    let sol = entry("openai", "gpt-6.1-sol");
     let entries = [
         claude.clone(),
         previous_luna.clone(),
@@ -55,22 +71,34 @@ fn recap_automatic_prefers_luna_and_stays_on_the_conversation_provider() {
         sol.clone(),
     ];
     assert_eq!(
-        automatic_recap_model(&entries, &sol.model, |_| true),
-        Some(&luna.model)
+        automatic_short_text_model(&entries, &sol.model, |_| true),
+        Some(&luna)
     );
     assert_eq!(
-        automatic_recap_model(&entries, &sol.model, |model| model != &luna.model),
-        Some(&previous_luna.model)
+        automatic_short_text_model(&entries, &sol.model, |model| model != &luna.model),
+        Some(&previous_luna)
     );
     assert_eq!(
-        automatic_recap_model(&entries, &claude.model, |_| true),
-        Some(&claude.model)
+        automatic_short_text_model(&entries, &claude.model, |_| true),
+        Some(&claude)
     );
     assert_eq!(
-        automatic_recap_model(&entries, &sol.model, |model| model == &sol.model
+        automatic_short_text_model(&entries, &sol.model, |model| model == &sol.model
             || model == &claude.model),
         None
     );
+}
+
+#[test]
+fn automatic_short_text_skips_unavailable_and_retiring_models() {
+    let mut latest = entry("google", "gemini-3.8-flash");
+    let mut previous = entry("google", "gemini-3.7-flash");
+    let conversation = latest.model.clone();
+    latest.discovered = Some(false);
+    previous.retirement = Some(ash_protocol::ModelRetirement {
+        shutdown_date: None,
+    });
+    assert!(automatic_short_text_model(&[latest, previous], &conversation, |_| true).is_none());
 }
 
 #[test]

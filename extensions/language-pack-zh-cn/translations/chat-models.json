@@ -206,6 +206,7 @@
     "chat.modelPicker.noMatches": "没有匹配的模型",
     "chat.modelPicker.longContext": "长上下文",
     "chat.modelPicker.ultraSliderDescription": "Ultra 使用{0}档。调整推理档位会关闭 Ultra。",
+    "chat.modelPicker.ultraProviderDescription": "{0}厂商将 Ultra 描述为“{1}”。Ash 单独控制任务委托。",
     "chat.modelPicker.ultraSliderHelp": "在聊天模型选择器中，Ultra 可将滑块移到请求实际使用的档位。覆盖生效时，选择其他档位会关闭 Ultra 并应用新档位。使用按钮关闭 Ultra 会恢复原先的选择。对于开启 Ultra 后仍采用所选档位的模型，调整滑块会应用新档位并保持 Ultra 开启。",
     "chat.modelPicker.configurationFailed": "无法更新模型设置",
     "chat.modelPicker.addModels": "添加模型",

@@ -106,7 +106,7 @@ ModelsManager::refresh(scope, source)
 
 ## 合并、缓存与失败
 
-供应商返回的有效字段优先，缺少的能力和描述由静态资料补充。展示名使用供应商的 `display_name`，缺失或空白时显示原始模型 ID。持久缓存恢复时采用同一规则。
+供应商返回的有效字段优先，缺少的能力和描述由静态资料补充。展示名优先使用供应商的非空 `display_name`，其次使用同厂商同型号的静态展示名，两者都缺失时显示原始模型 ID。持久缓存恢复时采用同一规则。
 
 App Server 的 `model/list` 使用 `picker: "auto"` 读取当前连接的可选目录，`picker: "refresh"` 请求重新发现。供应商返回的空列表保持为空。内置连接没有发现接口或明确报告不支持发现时，使用静态型号。自定义连接可以补充手动登记的 ID。推理诊断和选择器可见性均不改变目录成员。不传 `picker` 的调用保留完整目录视图。
 
@@ -172,11 +172,11 @@ App Server DTO/schema fixture。
 
 与 Codex 的职责对应：
 
-| Codex 位置                                                       | Ash 归属                                                                                                        |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `model-provider-info` 的供应商声明、默认值和校验                 | `model-provider-info`                                                                                           |
-| `model-provider-info` 的凭据读取、请求 Header 和 API target 转换 | `model-provider`、登录服务和 client                                                                             |
-| `models-manager/model_info` 的模型信息与配置覆盖                 | 本 crate 的 `model_info.rs`                                                                                     |
+| Codex 位置                                                       | Ash 归属                                                                                                     |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `model-provider-info` 的供应商声明、默认值和校验                 | `model-provider-info`                                                                                        |
+| `model-provider-info` 的凭据读取、请求 Header 和 API target 转换 | `model-provider`、登录服务和 client                                                                          |
+| `models-manager/model_info` 的模型信息与配置覆盖                 | 本 crate 的 `model_info.rs`                                                                                  |
 | 模型专化指导                                                     | 本 crate 的 `instructions.rs` 选择；共享正文在 `model-provider-info/model-messages.json`，默认正文在 prompts |
 
 供应商与模型声明统一归 `model-provider-info`；本 crate 与请求实现共享这份数据，不重复维护声明，也不读取凭据或创建客户端。
@@ -194,7 +194,7 @@ Codex 针对未知模型写入的固定规格不适用于这里的多供应商�
 ### 初版模板与修改入口
 
 1. 修改共享正文时，编辑 `model-messages.json` 对应的 profile。只调整一个模型时，在该模型的 `model_messages` 中内联完整指导，或引用新的 profile。正文变化会自动更新冻结资产的 revision。
-2. 新型号通过供应商目录发现。需要补充静态规格、推荐用途或专属指导时，在对应的 `models/<provider>.json` 中按准确 ID 登记。
+2. 新型号通过供应商目录发现。需要补充静态规格、展示名或专属指导时，在对应的 `models/<provider>.json` 中按准确 ID 登记。
 3. 修改未登记模型的默认行为：编辑 `base_prompt.md` 并提升 `prompts/src/agent.rs` 的资产 revision，不会影响已有模型条目的正文。
 4. 编译并重启宿主。新建 Agent 按新目录选择基础提示词；已有 Agent 在模型未变时沿用保存的正文，已接受的 Turn 保留本轮快照。验证新正文时创建新的相应 Agent。
 5. 运行 `just verify ash-model-provider-info`、`just verify ash-models-manager`、`just verify ash-agent`，以及 Core 指令组合和 App Server 根/子 Agent 的调用链验证。

@@ -2,33 +2,34 @@
   "$schema": "../models.schema.json",
   "models": [
     {
-      "provider_id": "xai",
       "model_id": "grok-4.7",
-      "recommended_for": ["advisor", "review", "commit"],
+      "display_name": "Grok 4.7",
       "context_window": 500000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "default",
       "settings": {
         "service_tiers": [
@@ -51,33 +52,34 @@
       }
     },
     {
-      "provider_id": "xai",
       "model_id": "grok-4.6",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Grok 4.6",
       "context_window": 500000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        },
-        {
-          "effort": "extraHigh",
-          "description": "Extra high reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          },
+          {
+            "effort": "extraHigh",
+            "description": "Extra high reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "default",
       "settings": {
         "service_tiers": [
@@ -100,29 +102,30 @@
       }
     },
     {
-      "provider_id": "xai",
       "model_id": "grok-4.5",
-      "recommended_for": ["review", "commit"],
+      "display_name": "Grok 4.5",
       "context_window": 500000,
       "capabilities": {
         "reasoning": true,
         "fast_mode": true
       },
-      "supported_reasoning_efforts": [
-        {
-          "effort": "low",
-          "description": "Fast responses with lighter reasoning"
-        },
-        {
-          "effort": "medium",
-          "description": "Balances speed and reasoning depth for everyday tasks"
-        },
-        {
-          "effort": "high",
-          "description": "Greater reasoning depth for complex problems"
-        }
-      ],
-      "default_reasoning_effort": "high",
+      "reasoning": {
+        "efforts": [
+          {
+            "effort": "low",
+            "description": "Fast responses with lighter reasoning"
+          },
+          {
+            "effort": "medium",
+            "description": "Balances speed and reasoning depth for everyday tasks"
+          },
+          {
+            "effort": "high",
+            "description": "Greater reasoning depth for complex problems"
+          }
+        ],
+        "default_effort": "high"
+      },
       "model_messages": "default",
       "settings": {
         "service_tiers": [

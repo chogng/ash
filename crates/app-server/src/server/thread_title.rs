@@ -1,8 +1,5 @@
 use super::AppServer;
-use crate::model_catalog::short_text_reasoning_effort;
 use ash_core::ThreadTitleRequest;
-use ash_protocol::ModelAccess;
-use ash_protocol::ModelPurpose;
 use core_api::ThreadUpdateSink;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,32 +31,15 @@ impl AppServer {
             let mut worker = tokio::task::spawn_blocking(move || {
                 let _slot = slot;
                 let snapshot = config.read_snapshot().ok()?;
-                let entries = catalog.list().unwrap_or_default();
-                let entry = match &snapshot.values.thread_title_model {
-                    Some(selection) => entries.iter().find(|entry| entry.model == selection.model),
-                    None => entries.iter().find(|entry| {
-                        entry.model.provider == request.conversation_model.provider
-                            && entry.recommended_for.contains(&ModelPurpose::ThreadTitle)
-                            && entry.retirement.is_none()
-                            && entry.discovered != Some(false)
-                            && catalog
-                                .current_access(&entry.model)
-                                .is_ok_and(|access| access != ModelAccess::Unknown)
-                    }),
-                };
-                let selection = snapshot.values.thread_title_model.as_ref();
-                let selected = selection
-                    .map(|selection| &selection.model)
-                    .or_else(|| entry.map(|entry| &entry.model))?;
-                let effort = short_text_reasoning_effort(
-                    entry,
-                    selection.and_then(|selection| selection.reasoning_effort),
-                );
+                let selected = catalog.short_text_selection(
+                    &request.conversation_model,
+                    snapshot.values.thread_title_model.as_ref(),
+                )?;
                 if let Err(error) = request.generate(
                     &threads,
                     model.as_ref(),
-                    selected,
-                    effort,
+                    &selected.model,
+                    selected.reasoning_effort,
                     updates.as_ref(),
                     &token,
                 ) {

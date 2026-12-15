@@ -18,7 +18,7 @@ fn wide_header_keeps_pet_and_identity_information_together() {
         catalog_scopes: None,
         models: vec![
             ash_app_server_protocol::protocol::model::ModelCatalogEntry {
-                recommended_for: Vec::new(),
+                ultra_description: None,
                 source: None,
                 pricing: Vec::new(),
                 retirement: None,
