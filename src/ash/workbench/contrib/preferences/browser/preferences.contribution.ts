@@ -476,7 +476,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 	private readonly instructions: DictationForm;
 	private readonly subscription: DictationForm;
 	private readonly cleanupSelector: DictationForm;
-	private cleanupModels: readonly { value: string; label: string }[] = [];
+	private cleanupModels: readonly { value: string; label: string; }[] = [];
 	private microphones: readonly ISelectSettingOption[] = [];
 	private languages: readonly ISelectSettingOption[] = [];
 	private connectionStatus = '';
