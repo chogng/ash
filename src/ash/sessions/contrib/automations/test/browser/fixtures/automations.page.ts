@@ -1,4 +1,5 @@
 import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
+import type { ModelCatalogEntry } from '../../../../../../workbench/services/chat/common/modelCatalog.js';
 import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IsSessionsWindowContext } from '../../../../../../workbench/common/contextkeys.js';
@@ -18,7 +19,7 @@ import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { IChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatWidgetService } from '../../../../../../workbench/contrib/chat/browser/widget/chatWidgetService.js';
-import { ISessionProviderScopeService } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
+import { ISessionPrimaryProviderServices, ISessionProviderScopeService, type SessionProviderServices } from '../../../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { remoteAgentHostRoot } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { URI } from '../../../../../../base/common/uri.js';
@@ -315,9 +316,24 @@ const renderer: IWorkbenchHost = parameters.has('hosts') ? {
 	},
 } : { ...disconnected, automation: parameters.get('available') === '0' ? undefined : backend };
 registerTestWorkbenchHostServices(services, renderer);
+const localModelsChanged = resources.add(new Emitter<void>());
+let localModels: readonly ModelCatalogEntry[] | undefined = [{ model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null }];
+services.registerInstance(ISessionPrimaryProviderServices, {
+	models: {
+		onDidChangeModels: localModelsChanged.event,
+		listModels: async () => [],
+		listModelCatalog: async () => {
+			if (!localModels) throw new Error('Local catalog unavailable');
+			return localModels;
+		},
+	},
+} as unknown as SessionProviderServices);
+// The focused session belongs to a different host.
+const remoteModels = [{ model: { provider: 'remote', model: 'remote' }, displayName: 'Remote model', longContext: null }];
 services.registerInstance(ILanguageModelsService, {
 	onDidChangeModels: Event.None,
-	listModels: async () => [{ model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null }],
+	listModels: async () => remoteModels,
+	listModelCatalog: async () => remoteModels,
 } as unknown as ILanguageModelsService);
 services.registerInstance(IProjectService, {
 	list: async () => [{ id: 'brief', name: 'Briefings', archived: false }, { id: 'old', name: 'Archived project', archived: true }],
@@ -474,6 +490,7 @@ declare global {
 	interface Window {
 		ashAutomations: {
 			newChatTask(): void; editChatTask(): void;
+			setLocalModels(models: readonly ModelCatalogEntry[] | undefined): void;
 			manageHosts(): Promise<unknown>; connectedHosts(): readonly string[]; hostChanges: readonly string[];
 			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; prompts: string[]; errors: string[];
 			notifications(): { message: string; closed: boolean; }[]; openNotification(): Promise<void>; refresh(): Promise<void>; rename(): Promise<void>;
@@ -486,6 +503,7 @@ declare global {
 }
 
 window.ashAutomations = {
+	setLocalModels: models => { localModels = models; localModelsChanged.fire(); },
 	editChatTask: () => {
 		const existing = services.get(IAutomationService).automations.get().find(plan => plan.target.session.type === 'newChat')!;
 		void services.get(IAutomationDialogService).showAutomationDialog({ existing });

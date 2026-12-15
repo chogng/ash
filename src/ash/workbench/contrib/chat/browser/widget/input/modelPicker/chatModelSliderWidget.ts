@@ -1,5 +1,6 @@
 import { Disposable, DisposableStore, type IDisposable } from '../../../../../../../base/common/lifecycle.js';
 import { Separator, type Action, type IAction } from '../../../../../../../base/common/actions.js';
+import { groupByMap } from '../../../../../../../base/common/collections.js';
 import { AnchorAlignment, AnchorPosition } from '../../../../../../../base/common/layout.js';
 import { createUuid } from '../../../../../../../base/common/uuid.js';
 import { clamp } from '../../../../../../../base/common/numbers.js';
@@ -8,7 +9,7 @@ import { addDisposableListener, getWindow, h, stopEvent } from '../../../../../.
 import { GlobalPointerMoveMonitor } from '../../../../../../../base/browser/globalPointerMoveMonitor.js';
 import { ActionBar } from '../../../../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox, searchBoxOptions } from '../../../../../../../base/browser/ui/inputbox/inputbox.js';
 import { Menu } from '../../../../../../../base/browser/ui/menu/menu.js';
 import { Switch } from '../../../../../../../base/browser/ui/toggle/toggle.js';
 import type { Icon } from '../../../../../../../base/common/icon.js';
@@ -20,7 +21,7 @@ import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultT
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { ILanguageModelsService } from '../../../../common/languageModels.js';
 import type { IModelMenuDelegate, IModelPickerDelegate } from './modelPickerActionItem.js';
-import { glmProviderLabel, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
+import { modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
 import { modelPickerEffortOptions } from './modelPickerModelConfig.js';
 import { getFastModelVariant, modelPickerAccelerationOptions, renderModelSpeedMenu } from './modelPickerVariants.js';
 import { applyModelReasoningEffort } from '../chatModelConfigurationLogic.js';
@@ -78,16 +79,16 @@ export class ChatModelSliderWidget extends Disposable {
 	public show(anchor: HTMLElement, onClose?: () => void, initialFocus: ChatModelSliderFocus = 'model'): void {
 		this.panel.showContent({
 			anchor,
-			anchorAlignment: AnchorAlignment.Center,
+			anchorAlignment: this.delegate.menuOnly ? AnchorAlignment.Right : AnchorAlignment.Center,
 			anchorPosition: AnchorPosition.Above,
 			width: 250,
-			ariaLabel: localize('chat.modelPicker.aria', 'Choose a chat model'),
+			ariaLabel: this.delegate.menuOnly ? localize('chat.modelPicker.selectModel', 'Select model') : localize('chat.modelPicker.aria', 'Choose a chat model'),
 			render: (container, layout) => this.renderContent(container, layout),
 			focus: container => {
 				const slider = initialFocus === 'effort' && container.querySelector<HTMLElement>('[role="slider"]');
 				if (slider) {
 					slider.focus({ preventScroll: true });
-				} else if (initialFocus === 'panel') {
+				} else if (initialFocus === 'panel' && !this.delegate.menuOnly) {
 					// Keep Tab and Escape in the dialog without focusing a model on pointer open.
 					container.tabIndex = -1;
 					container.focus({ preventScroll: true });
@@ -101,8 +102,10 @@ export class ChatModelSliderWidget extends Disposable {
 
 	private focusModelPicker(container: HTMLElement): void {
 		const drawer = container.querySelector('.ash-chat-slider-model-drawer:not([hidden])');
+		const selected = drawer?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])');
+		if (this.delegate.menuOnly) selected?.scrollIntoView({ block: 'nearest' });
 		const target = drawer?.querySelector<HTMLInputElement>('input[type="search"]')
-			?? drawer?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"]:not([aria-disabled="true"])')
+			?? selected
 			?? drawer?.querySelector<HTMLElement>('[role="menuitemradio"]')
 			?? container.querySelector<HTMLButtonElement>('.ash-chat-slider-model-button');
 		target?.focus();
@@ -216,6 +219,7 @@ export class ChatModelSliderWidget extends Disposable {
 		const rendered = lifetime.add(new DisposableStore());
 		const document = container.ownerDocument;
 		const root = h(document, 'div', { className: 'ash-chat-model-slider-widget' });
+		root.classList.toggle('menu-only', !!this.delegate.menuOnly);
 		const drawerId = `ash-chat-slider-models-${createUuid()}`;
 		const effortLabelId = `${drawerId}-effort`;
 		container.classList.add('ash-chat-model-slider-dialog');
@@ -257,7 +261,6 @@ export class ChatModelSliderWidget extends Disposable {
 			drawer.hidden = !isDrawerExpanded;
 
 			const canSelectAutomatic = this.delegate.useWorkbenchModelManagement !== false && this.delegate.selectAutomaticModel !== undefined;
-			const entries = delegate.menuOnly || (canSelectAutomatic && !catalogControls) ? [undefined, ...currentModels] : currentModels;
 			const select = async (entry: ModelCatalogEntry | undefined): Promise<void> => {
 				if (lifetime.isDisposed) return;
 				try {
@@ -278,22 +281,31 @@ export class ChatModelSliderWidget extends Disposable {
 					render('model');
 				}
 			};
-			const actions = entries.map((entry): IAction => ({
-				id: entry ? modelRefIdentity(entry.model) : 'chat.modelPicker.auto',
-				label: entry?.displayName ?? (delegate.menuOnly ? delegate.defaultModelLabel : localize('chat.modelPicker.auto', 'Auto')),
-				labelDescription: entry && (glmProviderLabel(entry.model.provider) ?? (delegate.menuOnly ? entry.model.provider : undefined)),
-				icon: entry && getModelProviderIcon(entry),
-				tooltip: '',
-				checked: entry ? !automatic && sameModel(entry.model, activeSelectedRef) : automatic,
-				enabled: true,
-				run: () => select(entry),
-			}));
-			const modelDetails = new Map(currentModels.map(entry => [modelRefIdentity(entry.model), createModelItem(entry, activeSelectedRef).detail]));
+			const modelDetails = new Map<string, string | undefined>();
+			const byName = delegate.menuOnly ? groupByMap(currentModels, entry => entry.displayName) : undefined;
+			const actions = currentModels.map((entry): IAction => {
+				const id = modelRefIdentity(entry.model);
+				const item = createModelItem(entry, automatic ? undefined : activeSelectedRef);
+				modelDetails.set(id, item.detail);
+				const duplicates = byName?.get(item.label);
+				return {
+					id, label: item.label, checked: item.checked,
+					labelDescription: item.description ?? (duplicates && duplicates.length > 1 ? entry.model.provider : undefined),
+					icon: getModelProviderIcon(entry) ?? (delegate.menuOnly ? Lxicon.model : undefined),
+					tooltip: '', enabled: true, run: () => select(entry),
+				};
+			});
+			if (delegate.menuOnly || (canSelectAutomatic && !catalogControls)) {
+				actions.unshift({
+					id: 'chat.modelPicker.auto', label: delegate.menuOnly ? delegate.defaultModelLabel : localize('chat.modelPicker.auto', 'Auto'),
+					checked: automatic, tooltip: '', enabled: true, run: () => select(undefined),
+				});
+			}
 			const catalog = catalogControls ? h(document, 'div', { className: 'ash-chat-slider-catalog' }) : undefined;
 			if (catalog) drawer.append(catalog);
 			const searchLabel = localize('chat.modelPicker.search', 'Search models');
 			const search = catalog && rendered.add(new InputBox(catalog, {
-				type: 'search', presentation: 'filter', inputBoxStyles: defaultInputBoxStyles,
+				type: 'search', ...searchBoxOptions('embedded'), inputBoxStyles: defaultInputBoxStyles,
 				ariaLabel: searchLabel, placeholder: searchLabel,
 			}));
 			let auto: Switch | undefined;
@@ -320,7 +332,7 @@ export class ChatModelSliderWidget extends Disposable {
 				}));
 			}
 			const withSeparator = (rows: readonly IAction[]) => rows.length && !delegate.menuOnly ? [...rows, new Separator()] : rows;
-			const menu = rendered.add(new Menu(drawer, withSeparator(actions), {
+			const menu = rendered.add(new Menu(drawer, search ? [] : withSeparator(actions), {
 				ariaLabel: localize('chat.modelPicker.models', 'Models'),
 				buttonStyles: defaultButtonStyles,
 				className: 'ash-chat-slider-model-menu',

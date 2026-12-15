@@ -353,8 +353,20 @@
 }
 
 .ash-chat-slider-model-menu.ash-menu {
+	grid-template-columns: minmax(0, 1fr);
 	max-height: 220px;
 	background: transparent;
+}
+
+.ash-chat-model-slider-widget.menu-only {
+	padding-block-start: var(--ash-spacing-size60);
+
+	& .ash-chat-slider-model-menu {
+		max-height: calc(
+			8 * var(--ash-list-rowHeight) + 2 * var(--ash-menu-padding)
+		);
+		scroll-padding-block: var(--ash-menu-padding);
+	}
 }
 
 .ash-chat-slider-catalog {

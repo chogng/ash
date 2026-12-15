@@ -1423,6 +1423,115 @@ suite('automations browser component', () => {
 		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1)?.model)).toBeUndefined();
 	});
 
+	for (const theme of ['light', 'hcDark'] as const) {
+		test(`Scheduled model picker fits long local catalogs and searches hidden models (${theme})`, async () => {
+			const { page } = browserTests;
+			await page.goto(`/automations.html?chat=1&locale=zh-CN&theme=${theme}`);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.evaluate(() => {
+				const entry = (provider: string, model: string, displayName: string) => ({ model: { provider, model }, displayName, longContext: null });
+				window.ashAutomations.setLocalModels([
+					{ ...entry('kimi-desktop', 'k2.8', 'K2.8 Preview'), discovered: false },
+					entry('kimi-desktop', 'k3', 'K3'),
+					entry('kimi-desktop', 'k3.1', 'K3.1 Pro'),
+					...['5.6-Luna', '6-Luna', '6-Sol', '6.1-Sol'].map(name => entry('openai', name, 'GPT-' + name)),
+					entry('team-a', 'one', 'Shared'),
+					entry('team-b', 'two', 'Shared'),
+					entry('custom', 'long', 'An unusually long model name that cannot fit on one line in this menu'),
+					{ ...entry('openai', 'retired', 'Retiring'), retirement: {} },
+					{ ...entry('other', 'audio', 'Audio only'), inputModalities: ['audio'] },
+				]);
+				window.ashAutomations.newChatTask();
+			});
+			const trigger = page.locator('.ash-chat-input-model-action');
+			await trigger.click();
+			const menu = page.getByRole('menu', { name: '模型' });
+			const search = page.getByRole('searchbox', { name: '搜索模型' });
+			const rows = menu.getByRole('menuitemradio');
+			await expect(search).toBeFocused();
+			await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-catalog.png') });
+			const checkLayout = async () => {
+				const dimensions = await menu.evaluate(element => {
+					const check = element.querySelector('[aria-checked="true"] [data-ash-icon-id="check"]')!.getBoundingClientRect();
+					return {
+						overflow: element.scrollWidth - element.clientWidth,
+						scrolls: element.scrollHeight > element.clientHeight,
+						checkFits: check.width > 0 && check.right <= element.getBoundingClientRect().left + element.clientWidth,
+					};
+				});
+				expect(dimensions).toEqual({ overflow: 0, scrolls: true, checkFits: true });
+			};
+			await checkLayout();
+			await expect(rows).toHaveCount(11);
+			await expect(rows.nth(1)).toHaveAccessibleName('K2.8 Preview');
+			await expect(rows.nth(1)).toHaveAccessibleDescription(/kimi-desktop/);
+			await expect(rows.nth(4)).toHaveAccessibleName('GPT-5.6-Luna');
+			await expect(rows.nth(4).locator('[data-ash-icon-id="openai"]')).toBeVisible();
+			await expect(rows.nth(8)).toHaveAccessibleName('Shared team-a');
+			await expect(rows.nth(9)).toHaveAccessibleName('Shared team-b');
+			await page.setViewportSize({ width: 320, height: 600 });
+			await checkLayout();
+			await search.fill('custom long');
+			await search.press('Enter');
+			await expect(trigger).toContainText('An unusually long model name');
+			const project = page.getByRole('combobox', { name: '项目' }).locator('.ash-dropdown-label');
+			expect(await project.evaluate(node => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth)).toBe(true);
+			await expect(trigger.locator('.ash-chat-input-picker-label').first()).toHaveCSS('text-overflow', 'ellipsis');
+			await trigger.press('Enter');
+			await expect(rows.last()).toBeChecked();
+			await expect(rows.last()).toBeInViewport({ ratio: 1 });
+			await checkLayout();
+			await page.screenshot({ path: browserTests.info.outputPath('scheduled-model-narrow.png') });
+			await search.fill('kimi-desktop k2.8');
+			await expect(rows).toHaveCount(1);
+			await search.press('ArrowDown');
+			await expect(rows.first()).toBeFocused();
+			await page.keyboard.press('Enter');
+			await expect(trigger).toHaveText('K2.8 Preview');
+			await expect(trigger).toBeFocused();
+			await trigger.press('Enter');
+			await expect(rows.nth(1)).toBeChecked();
+			await search.fill('team-b');
+			await expect(rows).toHaveCount(1);
+			await page.evaluate(() => window.ashAutomations.setLocalModels([{ model: { provider: 'team-a', model: 'one' }, displayName: 'Shared', longContext: null }]));
+			await expect(search).toHaveValue('team-b');
+			await expect(page.getByText('没有匹配的模型')).toBeVisible();
+			await search.press('Escape');
+			await expect(trigger).toBeFocused();
+			await expect(trigger).toHaveText('k2.8');
+		});
+	}
+
+	test('Scheduled Code retains its selected model when the local catalog fails or retires the model', async () => {
+		const { page } = browserTests;
+		await page.goto('/automations.html?chat=1&theme=dark');
+		await page.getByRole('button', { name: 'New task', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Set up manually' }).click();
+		const dialog = page.getByRole('dialog', { name: 'New task' });
+		await dialog.getByLabel('Title', { exact: true }).fill('Scheduled review');
+		await dialog.getByLabel('Instructions').fill('Review changes');
+		const trigger = dialog.locator('.ash-chat-input-model-action');
+		await trigger.click();
+		await page.getByRole('menuitemradio', { name: 'Review model' }).click();
+		await page.evaluate(() => window.ashAutomations.setLocalModels(undefined));
+		const status = dialog.getByRole('status', { name: 'Save status' });
+		await expect(status).toHaveText('Could not load Model.');
+		await expect(trigger).toHaveText('review');
+		await page.evaluate(() => window.ashAutomations.setLocalModels([{
+			model: { provider: 'fixture', model: 'review' }, displayName: 'Review model', longContext: null, retirement: {},
+		}]));
+		await expect(status).toBeHidden();
+		await expect(trigger).toHaveText('Review model');
+		await trigger.click();
+		await expect(page.getByRole('menuitemradio')).toHaveText(['Default model']);
+		await page.keyboard.press('Escape');
+		await dialog.getByRole('button', { name: 'Create' }).click();
+		await expect(dialog).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashAutomations.saved.at(-1))).toMatchObject({
+			session: { type: 'new' }, model: { provider: 'fixture', model: 'review' },
+		});
+	});
+
 	test('Weekly schedules keep the day buttons in line and save only selected days', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1&locale=zh-CN&theme=dark');

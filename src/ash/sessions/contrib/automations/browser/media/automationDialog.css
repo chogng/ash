@@ -94,6 +94,11 @@
 	}
 }
 
+.ash-automation-pickers .ash-select-box {
+	flex-shrink: 0;
+	max-width: 50%;
+}
+
 .ash-automation-pickers .ash-chat-model-picker-control {
 	margin-inline-start: auto;
 }

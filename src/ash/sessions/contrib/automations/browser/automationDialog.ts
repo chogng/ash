@@ -8,13 +8,14 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
-import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
+import type { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ModelPickerWidget } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerWidget.js';
 import { findModelForChatInput } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputModelUtils.js';
-import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
+import { isTaskModel, modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -57,7 +58,7 @@ export class AutomationDialog extends Disposable {
 	constructor(parent: HTMLElement, private readonly options: IShowAutomationDialogOptions,
 		providers: readonly IAutomationProviderDescriptor[], conversations: readonly { providerId?: string; sessionId: string; threadId: string; title: string; }[],
 		@IContextKeyService contexts: IContextKeyService,
-		@ILanguageModelsService models: ILanguageModelsService,
+		@ISessionPrimaryProviderServices primary: SessionProviderServices,
 		@IProjectService projects: IProjectService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
@@ -92,7 +93,7 @@ export class AutomationDialog extends Disposable {
 		}
 		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID || !options.existing && providers.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID)) {
 			this.model = initial?.target?.model;
-			this.renderModelPicker(toolbar, instantiation, models);
+			this.renderModelPicker(toolbar, instantiation, primary.models);
 		}
 		toolbar.hidden = this.providerId !== LOCAL_AGENT_HOST_PROVIDER_ID;
 		if (!chat) {
@@ -401,29 +402,31 @@ export class AutomationDialog extends Disposable {
 			menuOnly: true,
 			defaultModelLabel: localize('automations.defaultModel', 'Default model'),
 			onDidChangePresentation: changed.event,
-			getModels: () => catalog,
+			canSelectModel: () => !!this.model || catalog.some(isTaskModel),
+			getModels: () => catalog.filter(isTaskModel),
 			getSelectedModel: () => this.model,
 			getSelectedModelEntry: () => findModelForChatInput(catalog, this.model),
 			isAutomaticModel: () => !this.model,
 			selectModel: select,
 			selectAutomaticModel: () => select(undefined),
 		}));
-		picker.setEnabled(false);
 		picker.render(toolbar);
 		let revision = 0;
+		const loadError = localize('automations.catalogFailed', 'Could not load {0}.', localize('automations.model', 'Model'));
 		const refresh = async () => {
 			const current = ++revision;
 			try {
-				const items = await models.listModels();
+				// A local task can use models hidden from the conversation picker.
+				const items = await models.listModelCatalog();
 				if (this.isDisposed || revision !== current) return;
 				catalog = items;
+				if (this.message.textContent === loadError) this.message.textContent = '';
 			} catch {
 				if (this.isDisposed || revision !== current) return;
 				catalog = [];
-				this.message.textContent = localize('automations.catalogFailed', 'Could not load {0}.', localize('automations.model', 'Model'));
+				this.message.textContent = loadError;
 			}
 			changed.fire();
-			picker.setEnabled(catalog.length > 0 || !!this.model);
 		};
 		this._register(models.onDidChangeModels(() => void refresh()));
 		void refresh();
@@ -435,7 +438,7 @@ export class AutomationDialog extends Disposable {
 		picker.enabled = false;
 		void catalog.then(options => {
 			if (this.isDisposed) return;
-			// A hidden model or archived project must survive unrelated edits.
+			// An archived project must survive unrelated edits.
 			if (saved && !options.some(item => item.value === saved.value)) options.unshift(saved);
 			picker.setOptions([defaultOption, ...options]);
 			picker.enabled = true;
