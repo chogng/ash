@@ -271,7 +271,10 @@ fn build_request_with_prelude(
             | ReasoningEffort::High
             | ReasoningEffort::ExtraHigh
             | ReasoningEffort::Max => reasoning.effort.as_str(),
-            ReasoningEffort::None | ReasoningEffort::Minimal => {
+            ReasoningEffort::None
+            | ReasoningEffort::Minimal
+            | ReasoningEffort::Ultra
+            | ReasoningEffort::Persistent => {
                 return Err(ApiError::InvalidRequest(
                     "Anthropic does not support this reasoning effort".into(),
                 ));

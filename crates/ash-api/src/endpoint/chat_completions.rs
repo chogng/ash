@@ -215,6 +215,11 @@ pub(crate) fn build_request(model: &str, request: &ModelRequest) -> Result<Value
         );
     }
     if let Some(reasoning) = &request.reasoning {
+        if !reasoning.effort.is_fixed() {
+            return Err(ApiError::InvalidRequest(
+                "Chat Completions requires a fixed reasoning effort".into(),
+            ));
+        }
         body.insert("reasoning_effort".into(), json!(reasoning.effort.as_str()));
     }
     if let Some(max_output_tokens) = request.max_output_tokens {

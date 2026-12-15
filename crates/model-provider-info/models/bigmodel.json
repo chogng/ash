@@ -8,23 +8,21 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "max"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "max",
       "model_messages": "default"
     },
     {
@@ -34,23 +32,21 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "max"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "max",
       "model_messages": "default"
     },
     {
@@ -60,23 +56,21 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "max"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "max",
       "model_messages": "default"
     },
     {
@@ -86,39 +80,37 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "minimal",
-            "description": "Minimal reasoning for simple tasks"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "max"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "minimal",
+          "description": "Minimal reasoning for simple tasks"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "max",
       "model_messages": "default"
     },
     {
@@ -127,34 +119,32 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "minimal",
-            "description": "Minimal reasoning for simple tasks"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          }
-        ]
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "minimal",
+          "description": "Minimal reasoning for simple tasks"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        }
+      ],
       "model_messages": "default"
     },
     {

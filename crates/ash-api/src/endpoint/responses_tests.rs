@@ -37,6 +37,29 @@ fn compatible_apis_encode_the_same_levels_in_protocol_specific_fields() {
 }
 
 #[test]
+fn persistent_uses_the_connection_contract_and_never_sends_a_literal_preset() {
+    let mut request = ModelRequest::text("hello");
+    request.reasoning = Some(crate::ReasoningConfig {
+        effort: ReasoningEffort::Persistent,
+        summary: false,
+    });
+    let model = "gpt-6.3-astra";
+    let public = build_request(ApiEndpoint::OpenAiResponses, model, &request).unwrap();
+    assert_eq!(
+        public["reasoning"],
+        json!({"experimental":{"persistent":{"deadline":"24h"}}})
+    );
+    assert_eq!(public["tools"], json!([{"type":"clock"}]));
+    let subscription = build_request(ApiEndpoint::ChatGptResponses, model, &request).unwrap();
+    assert_eq!(subscription["reasoning"], json!({"effort":"disabled"}));
+    assert!(subscription.get("tools").is_none());
+    assert!(build_request(ApiEndpoint::XaiSubscriptionResponses, model, &request).is_err());
+    assert!(super::super::chat_completions::build_request(model, &request).is_err());
+    request.reasoning.as_mut().unwrap().effort = ReasoningEffort::Ultra;
+    assert!(build_request(ApiEndpoint::OpenAiResponses, model, &request).is_err());
+}
+
+#[test]
 fn completed_response_preserves_safe_web_citations_from_all_text_parts() {
     let source = json!({
         "type": "url_citation", "url": "https://example.test/docs",

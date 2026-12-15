@@ -35,13 +35,11 @@ pub struct ModelMetadataPatch {
     pub context_window: Option<ContextWindow>,
     pub auto_compact_token_limit: Option<u32>,
     pub capabilities: ModelCapabilitiesPatch,
-    pub supported_reasoning_efforts: Option<Vec<ash_protocol::ModelReasoningEffortOption>>,
-    pub default_reasoning_effort: Option<ReasoningEffort>,
+    pub supported_reasoning_levels: Option<Vec<ash_protocol::ModelReasoningEffortOption>>,
+    pub default_reasoning_level: Option<ReasoningEffort>,
     /// Omission preserves known evidence; null withdraws this connection's Ultra mapping.
     #[serde(default, skip_serializing_if = "ash_protocol::Patch::is_missing")]
-    pub ultra_reasoning_effort: ash_protocol::Patch<ReasoningEffort>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ultra_description: Option<String>,
+    pub multi_agent_reasoning_effort: ash_protocol::Patch<ReasoningEffort>,
     pub default_personality: Option<Personality>,
     pub lifecycle: Option<ModelLifecycle>,
     /// Omission preserves known evidence; explicit null withdraws this connection's announcement.
@@ -53,15 +51,22 @@ impl ModelMetadataPatch {
     pub fn validate(&self) -> Result<(), String> {
         ash_protocol::ModelInfo::validate_presentation(
             self.description.as_deref(),
-            self.supported_reasoning_efforts
+            self.supported_reasoning_levels
                 .as_deref()
                 .unwrap_or_default(),
         )?;
-        if let ash_protocol::Patch::Value(effort) = self.ultra_reasoning_effort
-            && !self
-                .supported_reasoning_efforts
-                .as_ref()
-                .is_some_and(|options| options.iter().any(|option| option.effort == effort))
+        if self
+            .default_reasoning_level
+            .is_some_and(|level| !level.is_fixed())
+        {
+            return Err("a catalog default must be a fixed effort".into());
+        }
+        if let ash_protocol::Patch::Value(effort) = self.multi_agent_reasoning_effort
+            && (!effort.is_fixed()
+                || !self
+                    .supported_reasoning_levels
+                    .as_ref()
+                    .is_some_and(|options| options.iter().any(|option| option.effort == effort)))
         {
             return Err("Ultra must map to an observed provider reasoning effort".into());
         }
@@ -89,9 +94,6 @@ impl DiscoveredModel {
     pub fn with_metadata(mut self, mut metadata: ModelMetadataPatch) -> Self {
         // Blank presentation fields carry no evidence and must not invalidate the catalog.
         metadata.description = metadata.description.filter(|text| !text.trim().is_empty());
-        metadata.ultra_description = metadata
-            .ultra_description
-            .filter(|text| !text.trim().is_empty());
         metadata.display_name = metadata.display_name.filter(|text| !text.trim().is_empty());
         self.metadata = metadata;
         self

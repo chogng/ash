@@ -180,18 +180,17 @@ pub struct ModelInfo {
     /// Optional model-specific compaction threshold; Core determines the effective execution budget.
     pub auto_compact_token_limit: Option<u32>,
     pub capabilities: ModelCapabilities,
-    /// Selectable request values with optional display explanations; not fixed token budgets.
-    pub supported_reasoning_efforts: Vec<ModelReasoningEffortOption>,
+    /// Selectable levels and presets with optional display explanations; not fixed token budgets.
+    #[serde(alias = "supported_reasoning_efforts")]
+    pub supported_reasoning_levels: Vec<ModelReasoningEffortOption>,
     /// Catalog default when the user has not selected an effort; not the provider's implicit default.
-    pub default_reasoning_effort: Option<ReasoningEffort>,
+    #[serde(alias = "default_reasoning_effort")]
+    pub default_reasoning_level: Option<ReasoningEffort>,
     /// Provider reasoning value used by the model's separate Ultra mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
-    pub ultra_reasoning_effort: Option<ReasoningEffort>,
-    /// Provider copy for the independent Ultra mode, separate from its mapped effort.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub ultra_description: Option<String>,
+    #[serde(alias = "ultra_reasoning_effort")]
+    pub multi_agent_reasoning_effort: Option<ReasoningEffort>,
     pub default_personality: Option<Personality>,
     #[serde(default)]
     /// Supported parameters and Ash defaults, not the values selected for a particular invocation.
@@ -227,30 +226,32 @@ impl ModelInfo {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self
-            .ultra_description
-            .as_ref()
-            .is_some_and(|text| text.trim().is_empty() || self.ultra_reasoning_effort.is_none())
-        {
-            return Err("Ultra description requires nonblank text and an Ultra mapping".into());
+        let ultra = self
+            .supported_reasoning_levels
+            .iter()
+            .any(|level| level.effort == ReasoningEffort::Ultra);
+        if ultra != self.multi_agent_reasoning_effort.is_some() {
+            return Err("Ultra requires a matching multi-agent effort declaration".into());
         }
         Self::validate_presentation(
             self.description.as_deref(),
-            &self.supported_reasoning_efforts,
+            &self.supported_reasoning_levels,
         )?;
-        if let Some(effort) = self.default_reasoning_effort
-            && !self
-                .supported_reasoning_efforts
-                .iter()
-                .any(|option| option.effort == effort)
+        if let Some(effort) = self.default_reasoning_level
+            && (!effort.is_fixed()
+                || !self
+                    .supported_reasoning_levels
+                    .iter()
+                    .any(|option| option.effort == effort))
         {
             return Err("default reasoning effort is not supported".into());
         }
-        if let Some(effort) = self.ultra_reasoning_effort
-            && !self
-                .supported_reasoning_efforts
-                .iter()
-                .any(|option| option.effort == effort)
+        if let Some(effort) = self.multi_agent_reasoning_effort
+            && (!effort.is_fixed()
+                || !self
+                    .supported_reasoning_levels
+                    .iter()
+                    .any(|option| option.effort == effort))
         {
             return Err("Ultra must map to a supported provider reasoning effort".into());
         }
@@ -265,15 +266,14 @@ impl ModelInfo {
             id,
             display_name: display_name.into(),
             description: None,
-            ultra_description: None,
             access: ModelAccess::Unknown,
             retirement: None,
             context_window: ContextWindow::Unknown,
             auto_compact_token_limit: None,
             capabilities: ModelCapabilities::UNKNOWN,
-            supported_reasoning_efforts: Vec::new(),
-            default_reasoning_effort: None,
-            ultra_reasoning_effort: None,
+            supported_reasoning_levels: Vec::new(),
+            default_reasoning_level: None,
+            multi_agent_reasoning_effort: None,
             default_personality: None,
             settings: crate::ModelSettings::default(),
         }

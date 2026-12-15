@@ -232,7 +232,7 @@ fn configuring_provider_selects_its_first_api_model_and_preserves_selection_afte
     let path = config_path("provider-default-model");
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
-    let expected = model_ref("openai", "gpt-6.1-sol");
+    let expected = model_ref("openai", "gpt-6.3-astra");
     assert_eq!(
         store.read_snapshot().unwrap().values.model,
         Some(expected.clone())

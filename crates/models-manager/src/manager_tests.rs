@@ -137,16 +137,16 @@ fn gpt_6_1_sol_is_selectable_and_resolves_its_declared_metadata() {
     assert_eq!(info.display_name, "GPT-6.1-Sol");
     assert_eq!(info.context_window, ContextWindow::Known(872_000));
     assert_eq!(info.capabilities.tools, CapabilitySupport::Supported);
-    assert_eq!(info.default_reasoning_effort, Some(ReasoningEffort::Medium));
+    assert_eq!(info.default_reasoning_level, Some(ReasoningEffort::Medium));
     assert!(
         !info
-            .supported_reasoning_efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == ReasoningEffort::None)
     );
     assert!(
         !info
-            .supported_reasoning_efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == ReasoningEffort::Minimal)
     );
@@ -914,7 +914,7 @@ async fn previous_catalog_cache_version_requires_a_new_observation() {
     let path = directory.join("flexible.json");
     let mut document: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    document["schema_version"] = serde_json::json!(3);
+    document["schema_version"] = serde_json::json!(4);
     std::fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
 
     let restarted = ModelsManager::new(registry()).with_disk_cache(directory);
@@ -1025,11 +1025,11 @@ async fn corrupt_disk_cache_is_rebuilt_from_discovery() {
 async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
     let mut seed = ModelInfo::new(model_id("alpha"), "Alpha");
     seed.description = Some("Seed overview".into());
-    seed.supported_reasoning_efforts = vec![ash_protocol::ModelReasoningEffortOption {
+    seed.supported_reasoning_levels = vec![ash_protocol::ModelReasoningEffortOption {
         effort: ReasoningEffort::Medium,
         description: Some("Seed explanation".into()),
     }];
-    seed.default_reasoning_effort = Some(ReasoningEffort::Medium);
+    seed.default_reasoning_level = Some(ReasoningEffort::Medium);
     seed.settings.verbosity = CapabilitySupport::Supported;
     seed.settings.default_verbosity = Some(ash_protocol::ModelVerbosity::Low);
     seed.settings.service_tiers = Some(vec![ash_protocol::ModelServiceTier {
@@ -1055,8 +1055,8 @@ async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
     );
     let scope = dynamic_scope("strict", "settings-account");
     let first = ModelMetadataPatch {
-        supported_reasoning_efforts: Some(vec![ReasoningEffort::Medium.into()]),
-        default_reasoning_effort: Some(ReasoningEffort::High),
+        supported_reasoning_levels: Some(vec![ReasoningEffort::Medium.into()]),
+        default_reasoning_level: Some(ReasoningEffort::High),
         settings: ash_protocol::ModelSettings {
             tool_output_limit: Some(ash_protocol::ModelToolOutputLimit::Tokens(4000)),
             ..Default::default()
@@ -1065,7 +1065,7 @@ async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
     };
     let unsupported = ModelMetadataPatch {
         description: Some("Live overview".into()),
-        supported_reasoning_efforts: Some(vec![ash_protocol::ModelReasoningEffortOption {
+        supported_reasoning_levels: Some(vec![ash_protocol::ModelReasoningEffortOption {
             effort: ReasoningEffort::High,
             description: Some("Live explanation".into()),
         }]),
@@ -1116,7 +1116,7 @@ async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
         Some("Seed overview")
     );
     assert_eq!(
-        before.entries()[0].info().supported_reasoning_efforts[0]
+        before.entries()[0].info().supported_reasoning_levels[0]
             .description
             .as_deref(),
         Some("Seed explanation")
@@ -1126,16 +1126,16 @@ async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
         Some("Live overview")
     );
     assert_eq!(
-        before.entries()[0].info().supported_reasoning_efforts[0].effort,
+        before.entries()[0].info().supported_reasoning_levels[0].effort,
         ReasoningEffort::Medium
     );
     assert_eq!(
-        before.entries()[0].info().default_reasoning_effort,
+        before.entries()[0].info().default_reasoning_level,
         Some(ReasoningEffort::Medium)
     );
-    assert_eq!(after.entries()[0].info().default_reasoning_effort, None);
+    assert_eq!(after.entries()[0].info().default_reasoning_level, None);
     assert_eq!(
-        after.entries()[0].info().supported_reasoning_efforts[0]
+        after.entries()[0].info().supported_reasoning_levels[0]
             .description
             .as_deref(),
         Some("Live explanation")
@@ -1174,8 +1174,8 @@ async fn model_settings_merge_preserves_known_fields_and_old_snapshots() {
 async fn catalog_default_returns_when_supported_again_without_restarting() {
     let directory = tempfile::tempdir().unwrap();
     let mut seed = ModelInfo::new(model_id("alpha"), "Alpha");
-    seed.supported_reasoning_efforts = vec![ReasoningEffort::Medium.into()];
-    seed.default_reasoning_effort = Some(ReasoningEffort::Medium);
+    seed.supported_reasoning_levels = vec![ReasoningEffort::Medium.into()];
+    seed.default_reasoning_level = Some(ReasoningEffort::Medium);
     let providers = ProviderConfigRegistry::from_definitions([definition(
         "strict",
         ModelCatalogPolicy::ListedOnly,
@@ -1195,7 +1195,7 @@ async fn catalog_default_returns_when_supported_again_without_restarting() {
                 DiscoveryCoverage::Partial,
                 [
                     DiscoveredModel::new(model_id("alpha")).with_metadata(ModelMetadataPatch {
-                        supported_reasoning_efforts: Some(efforts),
+                        supported_reasoning_levels: Some(efforts),
                         ..Default::default()
                     }),
                 ],
@@ -1206,15 +1206,12 @@ async fn catalog_default_returns_when_supported_again_without_restarting() {
         .refresh(scope.clone(), source.clone())
         .await
         .unwrap();
-    assert_eq!(
-        restricted.entries()[0].info().default_reasoning_effort,
-        None
-    );
+    assert_eq!(restricted.entries()[0].info().default_reasoning_level, None);
     let restored = manager.refresh(scope.clone(), source).await.unwrap();
     let restarted = ModelsManager::new(providers).with_disk_cache(directory.path().into());
     for snapshot in [restored, restarted.snapshot(&scope).unwrap()] {
         assert_eq!(
-            snapshot.entries()[0].info().default_reasoning_effort,
+            snapshot.entries()[0].info().default_reasoning_level,
             Some(ReasoningEffort::Medium)
         );
     }
@@ -1229,17 +1226,17 @@ async fn discovered_reasoning_default_survives_omission_and_restart() {
     let source = Arc::new(QueueSource::new(
         [
             ModelMetadataPatch {
-                supported_reasoning_efforts: Some(vec![ReasoningEffort::High.into()]),
-                default_reasoning_effort: Some(ReasoningEffort::High),
+                supported_reasoning_levels: Some(vec![ReasoningEffort::High.into()]),
+                default_reasoning_level: Some(ReasoningEffort::High),
                 ..Default::default()
             },
             ModelMetadataPatch::default(),
             ModelMetadataPatch {
-                supported_reasoning_efforts: Some(vec![ReasoningEffort::Low.into()]),
+                supported_reasoning_levels: Some(vec![ReasoningEffort::Low.into()]),
                 ..Default::default()
             },
             ModelMetadataPatch {
-                supported_reasoning_efforts: Some(vec![ReasoningEffort::High.into()]),
+                supported_reasoning_levels: Some(vec![ReasoningEffort::High.into()]),
                 ..Default::default()
             },
         ]
@@ -1252,7 +1249,7 @@ async fn discovered_reasoning_default_survives_omission_and_restart() {
         }),
     ));
     let effort = |snapshot: Arc<crate::ModelCatalogSnapshot>| {
-        snapshot.entries()[0].info().default_reasoning_effort
+        snapshot.entries()[0].info().default_reasoning_level
     };
     let first = manager
         .refresh(scope.clone(), source.clone())

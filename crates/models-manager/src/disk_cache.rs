@@ -15,8 +15,8 @@ use std::io;
 use std::io::Write;
 use std::path::PathBuf;
 
-// Version 4 names catalog defaults explicitly; earlier observations must be refreshed.
-const SCHEMA_VERSION: u32 = 4;
+// Version 5 stores presets with ordered levels. Older caches dropped Persistent.
+const SCHEMA_VERSION: u32 = 5;
 
 /// Ash-owned catalog files, one per provider and multiple account scopes per file.
 pub(crate) struct DiskCatalogCache {

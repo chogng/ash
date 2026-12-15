@@ -183,6 +183,8 @@ fn effort_display(
                     ReasoningEffort::High => "High",
                     ReasoningEffort::ExtraHigh => "Extra High",
                     ReasoningEffort::Max => "Max",
+                    ReasoningEffort::Ultra => "Ultra",
+                    ReasoningEffort::Persistent => "Persistent",
                 }
                 .into()
             },

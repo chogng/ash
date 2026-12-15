@@ -304,12 +304,31 @@ pub(super) fn build_request(
         );
     }
     if let Some(reasoning) = &request.reasoning {
-        body.insert(
-            "reasoning".into(),
-            json!({
-                "effort": reasoning.effort.as_str(),
-            }),
-        );
+        let parameters = match reasoning.effort {
+            ash_protocol::ReasoningEffort::Ultra => {
+                return Err(ApiError::InvalidRequest(
+                    "Ultra must first resolve to a fixed effort".into(),
+                ));
+            }
+            ash_protocol::ReasoningEffort::Persistent => match endpoint {
+                ApiEndpoint::ChatGptResponses => json!({"effort":"disabled"}),
+                ApiEndpoint::OpenAiResponses | ApiEndpoint::ChatGptPlanResponses => {
+                    let tools = body.entry("tools").or_insert_with(|| json!([]));
+                    tools
+                        .as_array_mut()
+                        .expect("Responses tools are an array")
+                        .push(json!({"type":"clock"}));
+                    json!({"experimental":{"persistent":{"deadline":"24h"}}})
+                }
+                _ => {
+                    return Err(ApiError::InvalidRequest(
+                        "Persistent requires OpenAI Responses".into(),
+                    ));
+                }
+            },
+            effort => json!({"effort": effort.as_str()}),
+        };
+        body.insert("reasoning".into(), parameters);
         if let Some(summary) = request
             .reasoning_summary
             .filter(|summary| *summary != ash_protocol::ModelReasoningSummary::None)

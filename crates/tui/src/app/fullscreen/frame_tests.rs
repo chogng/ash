@@ -3259,13 +3259,13 @@ fn model_picker_cycles_supported_effort_in_place_and_commits_on_enter() {
         ash_protocol::ModelId::new("gpt-effort").unwrap(),
     );
     let mut info = ash_protocol::ModelInfo::new(model.model.clone(), "GPT Effort");
-    info.supported_reasoning_efforts = vec![
+    info.supported_reasoning_levels = vec![
         ReasoningEffort::None.into(),
         ReasoningEffort::Low.into(),
         ReasoningEffort::Medium.into(),
         ReasoningEffort::High.into(),
     ];
-    info.default_reasoning_effort = Some(ReasoningEffort::Medium);
+    info.default_reasoning_level = Some(ReasoningEffort::Medium);
     let catalog = ash_app_server_protocol::protocol::model::ModelListResult {
         catalog_statuses: Vec::new(),
         catalog_scopes: None,
@@ -3281,12 +3281,12 @@ fn model_picker_cycles_supported_effort_in_place_and_commits_on_enter() {
                         ash_protocol::ModelId::new("gpt-other").unwrap(),
                         "GPT Other",
                     );
-                    other.supported_reasoning_efforts = vec![
+                    other.supported_reasoning_levels = vec![
                         ReasoningEffort::Low.into(),
                         ReasoningEffort::Medium.into(),
                         ReasoningEffort::High.into(),
                     ];
-                    other.default_reasoning_effort = Some(ReasoningEffort::Low);
+                    other.default_reasoning_level = Some(ReasoningEffort::Low);
                     other
                 },
             ),

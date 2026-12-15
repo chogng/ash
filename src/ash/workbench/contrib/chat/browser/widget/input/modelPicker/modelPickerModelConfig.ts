@@ -50,6 +50,7 @@ export function modelPickerEffortDescription(description: string | null | undefi
 		case 'Balances speed and reasoning depth for everyday tasks': return localize('chat.modelPicker.reasoningMedium', 'Balances speed and reasoning depth for everyday tasks');
 		case 'Greater reasoning depth for complex problems': return localize('chat.modelPicker.reasoningHigh', 'Greater reasoning depth for complex problems');
 		case 'Extra high reasoning depth for complex problems': return localize('chat.modelPicker.reasoningExtraHigh', 'Extra high reasoning depth for complex problems');
+		case 'Keep working on long-running tasks': return localize('chat.modelPicker.reasoningPersistent', 'Keep working on long-running tasks');
 		case 'Maximum reasoning depth for the hardest problems': return localize('chat.modelPicker.reasoningMax', 'Maximum reasoning depth for the hardest problems');
 		default: return description ?? undefined;
 	}
@@ -63,6 +64,8 @@ export function modelPickerEffortLabel(effort: ModelReasoningEffort): string {
 		case 'medium': return localize('chat.modelPicker.effortMedium', 'Medium');
 		case 'high': return localize('chat.modelPicker.effortHigh', 'High');
 		case 'extraHigh': return localize('chat.modelPicker.effortExtraHigh', 'Extra High');
+		case 'persistent': return localize('chat.modelPicker.effortPersistent', 'Persistent');
+		case 'ultra': return localize('chat.modelPicker.effortUltra', 'Ultra');
 		case 'max': return localize('chat.modelPicker.effortMax', 'Max');
 	}
 }

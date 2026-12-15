@@ -261,7 +261,9 @@ impl EffortSelector {
                 ReasoningEffort::Minimal => context.success(),
                 ReasoningEffort::Low => context.warning(),
                 ReasoningEffort::Medium => context.accent(),
-                ReasoningEffort::High => context.focus(),
+                ReasoningEffort::High | ReasoningEffort::Ultra | ReasoningEffort::Persistent => {
+                    context.focus()
+                }
                 ReasoningEffort::ExtraHigh => context.function(),
                 ReasoningEffort::Max => rainbow[self.phase / 2 % rainbow.len()],
             };

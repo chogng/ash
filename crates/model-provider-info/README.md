@@ -166,14 +166,12 @@ JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.
     "tools": true,
     "reasoning": true
   },
-  "reasoning": {
-    "efforts": [
-      { "effort": "low", "description": "Fast responses with lighter reasoning" },
-      { "effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks" },
-      { "effort": "high", "description": "Greater reasoning depth for complex problems" }
-    ],
-    "default_effort": "medium"
-  },
+  "supported_reasoning_levels": [
+    { "effort": "low", "description": "Fast responses with lighter reasoning" },
+    { "effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks" },
+    { "effort": "high", "description": "Greater reasoning depth for complex problems" }
+  ],
+  "default_reasoning_level": "medium",
   "model_messages": "default"
 }
 ```
@@ -185,13 +183,13 @@ just generate-model-catalog-schema
 just generate-model-catalog-schema --check
 ```
 
-`description` 是可选的模型简介。`reasoning.efforts` 按显示顺序列出当前型号支持的档位。每档必须声明 `effort` 和 `description`。同一档位不能重复，说明不能空白。`default_effort` 和 `ultra_effort` 必须属于该型号的档位列表。`ultra_description` 可选，保存厂商对独立 Ultra 模式的说明。没有 Ultra 开关时省略这两个 Ultra 字段。
+`description` 是可选的模型简介。`supported_reasoning_levels` 按显示顺序列出档位和预设。静态目录每项都要有唯一的 `effort` 和非空的 `description`。`default_reasoning_level` 与 `multi_agent_reasoning_effort` 必须引用列表中的固定档位。后者与 `ultra` 成对声明。`persistent` 使用接入专用的[请求编码](docs/model-template.md)，不需要额外的映射字段。
 
-目录加载时展开为已有的 `supported_reasoning_efforts[{effort,description}]`、`default_reasoning_effort` 和 `ultra_reasoning_effort`。App Server、桌面端和 TUI 继续使用展开后的结构。动态目录保留供应商说明，未提供说明时沿用同型号同档位的已有文案。同名档位不保证跨供应商有相同推理投入。
+静态目录和运行时模型使用相同的字段。App Server 通过 `supported_reasoning_efforts` 返回普通档位和 Persistent，通过 `ultra` 和 `ultra_description` 返回独立开关及说明。动态目录保留供应商说明，未提供说明时沿用同型号同档位的已有文案。同名档位不保证跨供应商有相同推理投入。
 
-条目必须包含 `model_id`、非空的 `display_name` 和 `model_messages`。省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `reasoning`、`reasoning.default_effort` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
+条目必须包含 `model_id`、非空的 `display_name` 和 `model_messages`。省略上下文容量表示未知，能力字段使用 `true / false / null`，分别表示已确认支持、已确认不支持、未知；省略能力同样表示未知，也不会按厂商或模型名称猜测。`capabilities` 只填写已知的 `tools`、`reasoning`、`parallel_tool_calls`、`image_detail_original` 或 `fast_mode`，没有已知能力时省略整个对象。没有推理档位、默认推理档位或特殊压缩阈值时，分别省略 `supported_reasoning_levels`、`default_reasoning_level` 和 `auto_compact_token_limit`。人格字段不属于这个目录。重复身份、未知字段、缺失提示词、空白正文、零上下文窗口或不支持的默认推理档位会使目录校验失败。
 
-`reasoning.default_effort` 省略时没有目录默认值。普通请求依次使用当前型号支持的单次选择、[该型号的用户偏好](../../docs/config.md#供应商默认模型)和目录默认值。全部缺失时省略请求参数。Codex 返回的 `default_reasoning_level` 和 `supported_reasoning_levels` 由供应商接入层转换。
+`default_reasoning_level` 省略时没有目录默认值。普通请求依次使用当前型号支持的单次选择、[该型号的用户偏好](../../docs/config.md#供应商默认模型)和目录默认值。全部缺失时省略请求参数。
 
 `settings` 保存会影响真实调用的模型声明：输入模态、verbosity 和推理摘要参数的支持情况及默认值、服务等级选项及默认值、加速机制、工具输出限额。`verbosity` 和 `reasoning_summary` 同样使用 `true / false / null`，省略表示未知。目录解析后转换为 Rust 的三态枚举；运行时、插件与传输契约仍使用 `CapabilitySupport`。类型与校验由 [`ModelSettings`](../protocol/src/model/parameters.rs) 定义；省略的字段表示没有证据。默认值必须有相应支持声明，列表必须非空且不重复，工具输出限额必须大于零。静态 JSON、插件定义与动态目录在各自入口校验这些约定。
 
@@ -218,7 +216,7 @@ just generate-model-catalog-schema --check
 | 速度参数 | `{"type":"speed","speed":"fast","name":"Fast","description":"Faster responses, increased usage"}`                                     | 独立的 `speed=fast`。Claude 预览型号另发送 beta 头                  |
 | 高速型号 | `{"type":"model","model":"kimi-k2.7-code-highspeed","name":"Fast","description":"Uses a separate high-speed model, increased usage"}` | 从冻结的模型声明选择高速型号，再应用所选连接的上游 ID 别名          |
 
-Astra 和 GPT-6.1 Sol 的 `settings.service_tiers` 声明 `ultrafast`。订阅账号还需要满足[套餐及工作区授权](../../docs/models/plans-and-pricing.md#fast-和-ultra-fast-的套餐资格)，API Key 按 API 条件处理。
+GPT-6 Astra 和 GPT-6.1 Sol 的 `settings.service_tiers` 声明 `ultrafast`。订阅账号还需要满足[套餐及工作区授权](../../docs/models/plans-and-pricing.md#fast-和-ultra-fast-的套餐资格)，API Key 按 API 条件处理。
 
 每个接入的 `modelAcceleration` 按模型保存准确的选项 ID。服务等级沿用原始 ID，速度参数使用 `speed:fast`，高速型号使用 `model:<型号>`。目录中的非默认服务等级以及速度或型号声明形成可选列表；`disabledAccelerationOptions` 按模型独立禁用各档位，禁用 Fast 不会连带禁用 Ultra Fast。后端在保存、HTTP 调用、WebSocket 连接和预热前校验选项。显式请求等级或速度优先于同类参数的加速偏好，也必须通过接入限制；清除选择使用声明的请求默认等级。配置文件 schema 9 将旧 `fastModels` 一次性迁移成原声明的选项 ID，未知映射或冲突会报错并保留原文件。服务等级 ID 原样传到请求字段，只有 ChatGPT 订阅的显式 `default` 按接口约定省略。预先计数不发送等级、速度或加速 beta Header。订阅连接仍单独限制是否可加速，不能从公开 API 能力推断。
 

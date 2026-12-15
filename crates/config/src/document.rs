@@ -790,8 +790,7 @@ fn approval_review_effort(
     let spec = model_provider_info::find_static_model(model);
     if let (Some(effort), Some(spec)) = (selected_effort, spec)
         && !spec
-            .reasoning
-            .efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == effort)
     {
@@ -806,14 +805,13 @@ fn approval_review_effort(
         } else {
             spec.and_then(|spec| {
                 if spec
-                    .reasoning
-                    .efforts
+                    .supported_reasoning_levels
                     .iter()
                     .any(|option| option.effort == ReasoningEffort::Low)
                 {
                     Some(ReasoningEffort::Low)
                 } else {
-                    spec.reasoning.default_effort
+                    spec.default_reasoning_level
                 }
             })
         }

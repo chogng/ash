@@ -97,29 +97,17 @@ pub struct StaticModelSpec {
     #[schemars(with = "ModelCapabilitiesDeclaration", transform = remove_runtime_default)]
     pub capabilities: ModelCapabilities,
     /// Selectable reasoning levels, independent of thinking mode and token budgets.
-    #[serde(default)]
-    #[schemars(transform = remove_runtime_default)]
-    pub reasoning: StaticReasoning,
+    #[serde(default, deserialize_with = "reasoning_efforts")]
+    #[schemars(with = "Vec<EffortDeclaration>", transform = remove_runtime_default)]
+    pub supported_reasoning_levels: Vec<ModelReasoningEffortOption>,
+    /// Optional fixed level used when there is no explicit choice.
+    pub default_reasoning_level: Option<ReasoningEffort>,
+    /// Fixed effort applied by the Ultra preset.
+    pub multi_agent_reasoning_effort: Option<ReasoningEffort>,
     /// Parameter support, Ash defaults, acceleration mechanism, and model-visible tool-result budget.
     #[serde(default, deserialize_with = "model_settings")]
     #[schemars(with = "ModelSettingsDeclaration", transform = remove_runtime_default)]
     pub settings: ModelSettings,
-}
-
-/// Editable catalog levels are expanded before reaching the runtime and clients.
-#[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct StaticReasoning {
-    /// Ordered levels with model-specific descriptions.
-    #[serde(deserialize_with = "reasoning_efforts")]
-    #[schemars(with = "Vec<EffortDeclaration>")]
-    pub efforts: Vec<ModelReasoningEffortOption>,
-    /// Default request level. Must be present in efforts when set.
-    pub default_effort: Option<ReasoningEffort>,
-    /// Level selected by the separate Ultra switch. Omit if unavailable.
-    pub ultra_effort: Option<ReasoningEffort>,
-    /// Optional provider explanation for Ultra, separate from its mapped request level.
-    pub ultra_description: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -162,12 +150,11 @@ impl StaticModelSpec {
             ContextWindow::Unknown => self.context_window,
         };
         model.description = self.description.clone();
-        model.ultra_description = self.reasoning.ultra_description.clone();
         model.auto_compact_token_limit = self.auto_compact_token_limit;
         model.capabilities = self.capabilities;
-        model.supported_reasoning_efforts = self.reasoning.efforts.clone();
-        model.default_reasoning_effort = self.reasoning.default_effort;
-        model.ultra_reasoning_effort = self.reasoning.ultra_effort;
+        model.supported_reasoning_levels = self.supported_reasoning_levels.clone();
+        model.default_reasoning_level = self.default_reasoning_level;
+        model.multi_agent_reasoning_effort = self.multi_agent_reasoning_effort;
         model.settings = self.settings.clone();
         model
     }

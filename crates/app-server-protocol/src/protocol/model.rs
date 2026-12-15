@@ -133,7 +133,11 @@ impl ModelCatalogEntry {
             model,
             display_name: info.display_name.clone(),
             description: info.description.clone(),
-            ultra_description: info.ultra_description.clone(),
+            ultra_description: info
+                .supported_reasoning_levels
+                .iter()
+                .find(|level| level.effort == ReasoningEffort::Ultra)
+                .and_then(|level| level.description.clone()),
             retirement: info.retirement.clone(),
             discovered: None,
             context_window: match info.context_window {
@@ -164,8 +168,13 @@ impl ModelCatalogEntry {
             capabilities: info.capabilities,
             source: None,
             pricing: Vec::new(),
-            supported_reasoning_efforts: info.supported_reasoning_efforts.clone(),
-            default_reasoning_effort: info.default_reasoning_effort,
+            supported_reasoning_efforts: info
+                .supported_reasoning_levels
+                .iter()
+                .filter(|level| level.effort != ReasoningEffort::Ultra)
+                .cloned()
+                .collect(),
+            default_reasoning_effort: info.default_reasoning_level,
             effective_reasoning_effort: None,
             reasoning_effort_override: None,
             default_personality: info.default_personality,

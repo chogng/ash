@@ -18,6 +18,8 @@ fn catalog_levels(levels: &[ReasoningEffort]) -> Vec<ash_protocol::ModelReasonin
             ReasoningEffort::Medium => "Balanced reasoning for everyday tasks.",
             ReasoningEffort::High => "More reasoning for complex tasks and careful verification.",
             ReasoningEffort::ExtraHigh => "Deeper reasoning for difficult tasks; may take longer.",
+            ReasoningEffort::Ultra => "Delegate tasks automatically.",
+            ReasoningEffort::Persistent => "Keep working on long-running tasks.",
             ReasoningEffort::Max => "Maximum reasoning. May use more tokens and take longer; use for the hardest tasks.",
         }.into()),
     }).collect()
@@ -298,8 +300,8 @@ fn effort_selector_generates_uniform_ticks_from_catalog_level_counts() {
             ash_protocol::ModelId::new("test-model").unwrap(),
         );
         let mut info = ash_protocol::ModelInfo::new(model.model.clone(), "Test model");
-        info.supported_reasoning_efforts = catalog_levels(levels);
-        info.default_reasoning_effort = levels.last().copied();
+        info.supported_reasoning_levels = catalog_levels(levels);
+        info.default_reasoning_level = levels.last().copied();
         let catalog = ash_app_server_protocol::protocol::model::ModelListResult {
             catalog_statuses: Vec::new(),
             catalog_scopes: None,

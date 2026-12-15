@@ -1,4 +1,4 @@
-//! Reasoning request values and their catalog explanations.
+//! Reasoning levels and their catalog explanations.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,6 +17,8 @@ pub enum ReasoningEffort {
     High,
     ExtraHigh,
     Max,
+    Ultra,
+    Persistent,
 }
 
 impl ReasoningEffort {
@@ -29,7 +31,13 @@ impl ReasoningEffort {
             Self::High => "high",
             Self::ExtraHigh => "xhigh",
             Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
+    }
+
+    pub fn is_fixed(self) -> bool {
+        !matches!(self, Self::Ultra | Self::Persistent)
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
@@ -41,6 +49,8 @@ impl ReasoningEffort {
             "high" => Some(Self::High),
             "extrahigh" | "extra-high" | "extra_high" | "xhigh" => Some(Self::ExtraHigh),
             "max" => Some(Self::Max),
+            "ultra" => Some(Self::Ultra),
+            "persistent" => Some(Self::Persistent),
             _ => None,
         }
     }
@@ -53,7 +63,7 @@ impl fmt::Display for ReasoningEffort {
 }
 
 /// A selectable effort and its catalog explanation. Missing copy is unknown metadata;
-/// the effort remains a request value and never implies a fixed token budget.
+/// presets require endpoint-specific resolution before transmission.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub struct ModelReasoningEffortOption {
@@ -75,7 +85,7 @@ impl std::str::FromStr for ReasoningEffort {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::parse(value).ok_or_else(|| {
-            format!("unknown reasoning effort '{value}'; valid choices: none, minimal, low, medium, high, xhigh, max")
+            format!("unknown reasoning effort '{value}'; valid choices: none, minimal, low, medium, high, xhigh, max, ultra, persistent")
         })
     }
 }

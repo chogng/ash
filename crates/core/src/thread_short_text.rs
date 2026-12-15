@@ -23,7 +23,9 @@ pub(super) fn short_text_request(
             ReasoningEffort::Medium
             | ReasoningEffort::High
             | ReasoningEffort::ExtraHigh
-            | ReasoningEffort::Max,
+            | ReasoningEffort::Max
+            | ReasoningEffort::Ultra
+            | ReasoningEffort::Persistent,
         ) => None,
     };
     request.reasoning = effort.map(|effort| ReasoningConfig {

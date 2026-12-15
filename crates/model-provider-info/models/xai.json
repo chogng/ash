@@ -9,27 +9,25 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "default",
       "settings": {
         "service_tiers": [
@@ -59,27 +57,25 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "default",
       "settings": {
         "service_tiers": [
@@ -109,23 +105,21 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "default",
       "settings": {
         "service_tiers": [

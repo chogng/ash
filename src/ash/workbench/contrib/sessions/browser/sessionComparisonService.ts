@@ -1,6 +1,7 @@
 import type { Event } from '../../../../base/common/event.js';
 import { approvalModeDefinitions } from '../../../../platform/agentHost/common/approvalModes.js';
 import { isRecord } from '../../../../base/common/types.js';
+import { isModelReasoningEffort } from '../../../../platform/models/common/agentModels.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { Thread, Turn } from '../../../services/chat/common/chatService.js';
 import type { ComparisonThread, ISessionComparisonVerdict, ISessionComparison, ISessionComparisonService, ISessionComparisonSynthesisDraft } from '../common/sessionComparison.js';
@@ -103,7 +104,7 @@ function isOptionalAgent(value: unknown): boolean {
 function isOptionalParticipantSettings(value: unknown): boolean {
 	return value === undefined || isRecord(value)
 		&& (value.model === undefined || isRecord(value.model) && typeof value.model.provider === 'string' && typeof value.model.model === 'string')
-		&& (value.reasoningEffort === undefined || ['none', 'minimal', 'low', 'medium', 'high', 'extraHigh', 'max'].some(effort => effort === value.reasoningEffort))
+		&& (value.reasoningEffort === undefined || isModelReasoningEffort(value.reasoningEffort))
 		&& (value.approvalMode === undefined || approvalModeDefinitions.some(mode => mode.id === value.approvalMode));
 }
 

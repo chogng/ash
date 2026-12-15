@@ -13,10 +13,7 @@ fn model_declaration_preserves_metadata_without_an_access_path() {
     assert_eq!(spec.context_window, ContextWindow::Known(500_000));
     assert_eq!(model.context_window, ContextWindow::Known(872_000));
     assert_eq!(model.capabilities.tools, CapabilitySupport::Supported);
-    assert_eq!(
-        model.default_reasoning_effort,
-        Some(ReasoningEffort::Medium)
-    );
+    assert_eq!(model.default_reasoning_level, Some(ReasoningEffort::Medium));
     assert_eq!(model.access, ash_protocol::ModelAccess::Unknown);
 }
 

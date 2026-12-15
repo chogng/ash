@@ -3699,7 +3699,7 @@ impl ModelCatalog for ConfigBackedModelService {
             if let Some(effort) = continuation.as_ref().and_then(|current| current.effort)
                 && !entry
                     .info()
-                    .supported_reasoning_efforts
+                    .supported_reasoning_levels
                     .iter()
                     .any(|option| option.effort == effort)
             {
@@ -4523,17 +4523,19 @@ fn model_reasoning_config(
     requested: Option<ash_protocol::ReasoningEffort>,
 ) -> Option<ash_protocol::ReasoningConfig> {
     let supports_effort = |effort| {
-        info.supported_reasoning_efforts
-            .iter()
-            .any(|option| option.effort == effort)
+        effort != ash_protocol::ReasoningEffort::Ultra
+            && info
+                .supported_reasoning_levels
+                .iter()
+                .any(|option| option.effort == effort)
     };
     // Unlisted models can still accept an explicit request when their capabilities are unknown.
-    let effort_is_unknown = info.supported_reasoning_efforts.is_empty()
+    let effort_is_unknown = info.supported_reasoning_levels.is_empty()
         && info.capabilities.reasoning == ash_protocol::CapabilitySupport::Unknown;
     requested
-        .filter(|effort| effort_is_unknown || supports_effort(*effort))
+        .filter(|effort| (effort_is_unknown && effort.is_fixed()) || supports_effort(*effort))
         .or_else(|| preferred.filter(|effort| supports_effort(*effort)))
-        .or(info.default_reasoning_effort)
+        .or(info.default_reasoning_level)
         .map(|effort| ash_protocol::ReasoningConfig {
             effort,
             summary: false,

@@ -647,15 +647,13 @@ fn meta_connection_declares_muse_responses_auth_and_reasoning() {
     );
     assert!(
         model
-            .reasoning
-            .efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == ReasoningEffort::Minimal)
     );
     assert!(
         !model
-            .reasoning
-            .efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == ReasoningEffort::None)
     );
@@ -667,10 +665,9 @@ fn static_model_catalog_has_unique_valid_rows() {
     for spec in STATIC_MODEL_CATALOG.iter() {
         assert!(identities.insert((&spec.provider_id, &spec.model_id)));
         assert_eq!(find_static_model(&spec.model_ref()), Some(spec));
-        if let Some(effort) = spec.reasoning.default_effort {
+        if let Some(effort) = spec.default_reasoning_level {
             assert!(
-                spec.reasoning
-                    .efforts
+                spec.supported_reasoning_levels
                     .iter()
                     .any(|option| option.effort == effort)
             );
@@ -683,13 +680,15 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
     let cases: &[(&str, &str, &[ReasoningEffort])] = &[
         (
             "openai",
-            "gpt-6.1-sol",
+            "gpt-6.3-astra",
             &[
                 ReasoningEffort::Low,
                 ReasoningEffort::Medium,
                 ReasoningEffort::High,
                 ReasoningEffort::ExtraHigh,
                 ReasoningEffort::Max,
+                ReasoningEffort::Ultra,
+                ReasoningEffort::Persistent,
             ],
         ),
         (
@@ -702,6 +701,7 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
                 ReasoningEffort::High,
                 ReasoningEffort::ExtraHigh,
                 ReasoningEffort::Max,
+                ReasoningEffort::Ultra,
             ],
         ),
         (
@@ -713,6 +713,7 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
                 ReasoningEffort::High,
                 ReasoningEffort::ExtraHigh,
                 ReasoningEffort::Max,
+                ReasoningEffort::Ultra,
             ],
         ),
         (
@@ -776,8 +777,7 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
             .unwrap_or_else(|| panic!("missing catalog model {provider}/{model}"));
         assert_eq!(
             entry
-                .reasoning
-                .efforts
+                .supported_reasoning_levels
                 .iter()
                 .map(|option| option.effort)
                 .collect::<Vec<_>>(),
@@ -1275,7 +1275,7 @@ fn one_million_context_models_include_other_vendors_without_widening_smaller_mod
 #[test]
 fn product_catalog_groups_releases_newest_first() {
     for (provider, latest) in [
-        ("openai", "gpt-6.1-sol"),
+        ("openai", "gpt-6.3-astra"),
         ("anthropic", "claude-sonnet-5-5"),
         ("google", "gemini-3.8-flash"),
     ] {

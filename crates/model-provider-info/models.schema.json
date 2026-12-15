@@ -441,7 +441,9 @@
         "medium",
         "high",
         "extraHigh",
-        "max"
+        "max",
+        "ultra",
+        "persistent"
       ]
     },
     "StaticModelSpec": {
@@ -470,6 +472,17 @@
           "format": "uint32",
           "minimum": 0
         },
+        "default_reasoning_level": {
+          "description": "Optional fixed level used when there is no explicit choice.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "description": {
           "type": [
             "string",
@@ -497,13 +510,27 @@
           "description": "Name in model-messages.json, or inline guidance for this model alone.",
           "$ref": "#/$defs/MessageSource"
         },
-        "reasoning": {
-          "description": "Selectable reasoning levels, independent of thinking mode and token budgets.",
-          "$ref": "#/$defs/StaticReasoning"
+        "multi_agent_reasoning_effort": {
+          "description": "Fixed effort applied by the Ultra preset.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "settings": {
           "description": "Parameter support, Ash defaults, acceleration mechanism, and model-visible tool-result budget.",
           "$ref": "#/$defs/ModelSettingsDeclaration"
+        },
+        "supported_reasoning_levels": {
+          "description": "Selectable reasoning levels, independent of thinking mode and token budgets.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EffortDeclaration"
+          }
         }
       },
       "additionalProperties": false,
@@ -511,52 +538,6 @@
         "model_id",
         "display_name",
         "model_messages"
-      ]
-    },
-    "StaticReasoning": {
-      "description": "Editable catalog levels are expanded before reaching the runtime and clients.",
-      "type": "object",
-      "properties": {
-        "default_effort": {
-          "description": "Default request level. Must be present in efforts when set.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "efforts": {
-          "description": "Ordered levels with model-specific descriptions.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/EffortDeclaration"
-          }
-        },
-        "ultra_description": {
-          "description": "Optional provider explanation for Ultra, separate from its mapped request level.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ultra_effort": {
-          "description": "Level selected by the separate Ultra switch. Omit if unavailable.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReasoningEffort"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "efforts"
       ]
     }
   }

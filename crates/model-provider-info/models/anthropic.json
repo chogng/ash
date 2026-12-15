@@ -11,32 +11,34 @@
         "parallel_tool_calls": true,
         "fast_mode": false
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic"
     },
     {
@@ -47,32 +49,34 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -99,32 +103,34 @@
         "reasoning": true,
         "fast_mode": false
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic"
     },
     {
@@ -135,32 +141,34 @@
         "reasoning": true,
         "fast_mode": false
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic"
     },
     {
@@ -171,32 +179,34 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -223,32 +233,34 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -275,32 +287,34 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high",
-        "ultra_effort": "extraHigh"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Use the Ultracode effort preset"
+        }
+      ],
+      "default_reasoning_level": "high",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -330,27 +344,25 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [
@@ -380,27 +392,25 @@
         "reasoning": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "anthropic",
       "settings": {
         "service_tiers": [

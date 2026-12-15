@@ -524,7 +524,7 @@ fn registered_openai_models_resolve_ultra_per_model() {
 }
 
 #[test]
-fn openai_ultra_uses_xhigh_with_an_older_catalog_observation() {
+fn openai_ultra_uses_the_advertised_mapping_only_while_supported() {
     use ash_protocol::ReasoningEffort;
 
     let transport = Arc::new(CapturingTransport::new(responses_response("ok")));
@@ -535,15 +535,13 @@ fn openai_ultra_uses_xhigh_with_an_older_catalog_observation() {
     let mut info = model_provider_info::find_static_model(&selected)
         .unwrap()
         .model();
-    info.ultra_reasoning_effort = Some(ReasoningEffort::Max);
+    info.multi_agent_reasoning_effort = Some(ReasoningEffort::Max);
     let mut request = ModelRequest::text("hello");
     request.reasoning = Some(ash_protocol::ReasoningConfig {
         effort: ReasoningEffort::High,
         summary: false,
     });
-    for (expected_override, wire_effort) in
-        [(Some(ReasoningEffort::ExtraHigh), "xhigh"), (None, "high")]
-    {
+    for (expected_override, wire_effort) in [(Some(ReasoningEffort::Max), "max"), (None, "high")] {
         assert_eq!(config.ultra_mode(&info), expected_override.map(|_| true));
         assert_eq!(
             ModelProviderRuntime::ultra_override_reasoning_effort(&config, &info),
@@ -561,8 +559,8 @@ fn openai_ultra_uses_xhigh_with_an_older_catalog_observation() {
             captured.as_ref().unwrap().2["reasoning"]["effort"],
             wire_effort
         );
-        info.supported_reasoning_efforts
-            .retain(|option| option.effort != ReasoningEffort::ExtraHigh);
+        info.supported_reasoning_levels
+            .retain(|option| option.effort != ReasoningEffort::Max);
     }
 }
 

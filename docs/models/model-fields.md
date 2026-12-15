@@ -9,7 +9,7 @@ Ash 接入多个 provider，通过适配器把不同来源的模型资料和调�
 | 类别                     | 当前例子                                                                      | 数据来源与负责方                                                                | 与厂商请求的关系                                                 |
 | ------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | 厂商事实的规范化表达     | 已确认的容量、输入模态和推理参数支持范围，例如 `settings.input_modalities`    | 静态声明依据厂商资料维护，动态观察由目录适配器转换，`models-manager` 合并和解析 | 用于选模、能力检查和请求准备；字段名不因此直接进入上游报文       |
-| Ash 赋予模型的内部元数据 | `model_messages`、`default_reasoning_effort`                                  | Ash 模型目录维护基础指导和请求默认值；`models-manager` 负责指导选择与冻结       | 默认值和指导正文经调用方组装后可以影响请求，元数据容器不透传     |
+| Ash 赋予模型的内部元数据 | `model_messages`、`default_reasoning_level`                                   | Ash 模型目录维护基础指导和请求默认值；`models-manager` 负责指导选择与冻结       | 默认值和指导正文经调用方组装后可以影响请求，元数据容器不透传     |
 | Ash 用户偏好与执行策略   | 默认执行预算、`long_context` 偏好、自动压缩阈值、Advisor 的模型选择和调用预算 | 静态声明维护预算策略，配置负责方保存偏好，模型管理与执行负责方解释并应用        | 可以影响模型选择、预算或最终调用参数；不是厂商天然提供的模型属性 |
 | Ash 运行时派生值         | `usable_context_window`、`available_context_window`                           | App Server 的 `ModelContext` 根据有效模型资料、配置和 Core 预算计算             | 供 Ash 展示和执行消费，不作为同名厂商请求字段发送                |
 | Ash 单次调用意图         | `ModelRequest.max_output_tokens`、`ModelRequest.reasoning`                    | 调用方经过模型与接入约束检查后构造                                              | 经对应协议编码器转换为厂商接受的字段、位置和取值                 |
@@ -49,7 +49,7 @@ Ash 的 [`ModelRequest.max_output_tokens`](../../crates/protocol/src/model/invoc
 
 `model_messages` 引用 [共享提示词](../../crates/model-provider-info/model-messages.json) 或内联模型专属指导，选择后的正文可以进入最终模型指令；厂商收到的是协议编码后的指令内容，不是这个本地字段结构。
 
-内置目录将 `reasoning.default_effort` 展开为 `default_reasoning_effort`。该值是 Ash 选择的请求默认档位，必须来自已声明的可选集合；它不自动代表厂商省略参数时采用的默认值。其他 `settings.default_*` 字段同样按各自的 Ash 定义解释。
+内置目录用 `default_reasoning_level` 指定默认档位。该值是 Ash 选择的请求默认档位，必须来自已声明的可选集合；它不自动代表厂商省略参数时采用的默认值。其他 `settings.default_*` 字段同样按各自的 Ash 定义解释。
 
 ### 派生输入预算
 

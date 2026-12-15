@@ -264,34 +264,41 @@ fn normalize_models(
                     "ChatGPT returned an invalid model ID",
                 )
             })?;
-            let ultra = entry
-                .supported_reasoning_levels
-                .iter()
-                .find(|level| level.effort.eq_ignore_ascii_case("ultra"));
-            let ultra_description = ultra.and_then(|level| level.description.clone());
-            let advertises_ultra = ultra.is_some();
-            let efforts = entry
+            let mut efforts = entry
                 .supported_reasoning_levels
                 .into_iter()
                 .filter_map(|level| {
                     ReasoningEffort::parse(&level.effort).map(|effort| {
                         ash_protocol::ModelReasoningEffortOption {
                             effort,
-                            description: level.description,
+                            description: level.description.filter(|copy| !copy.trim().is_empty()),
                         }
                     })
                 })
                 .collect::<Vec<_>>();
-            let ultra_reasoning_effort = if advertises_ultra {
-                model_provider_info::openai_ultra_reasoning_effort(&efforts)
+            let multi_agent_reasoning_effort = if efforts
+                .iter()
+                .any(|option| option.effort == ReasoningEffort::Ultra)
+            {
+                match entry.multi_agent_reasoning_effort.as_deref() {
+                    Some(raw) => ReasoningEffort::parse(raw).filter(|target| {
+                        target.is_fixed() && efforts.iter().any(|level| level.effort == *target)
+                    }),
+                    None => model_provider_info::openai_ultra_reasoning_effort(&efforts),
+                }
             } else {
                 None
             };
-            let default_reasoning_effort = entry
+            if multi_agent_reasoning_effort.is_none() {
+                efforts.retain(|option| option.effort != ReasoningEffort::Ultra);
+            }
+            let default_reasoning_level = entry
                 .default_reasoning_level
                 .as_deref()
                 .and_then(ReasoningEffort::parse)
-                .filter(|target| efforts.iter().any(|option| option.effort == *target));
+                .filter(|target| {
+                    target.is_fixed() && efforts.iter().any(|option| option.effort == *target)
+                });
             settings.validate().map_err(|message| {
                 CatalogSourceError::new(CatalogSourceErrorKind::InvalidPayload, message)
             })?;
@@ -315,10 +322,9 @@ fn normalize_models(
                     fast_mode,
                     ..ModelCapabilitiesPatch::default()
                 },
-                supported_reasoning_efforts: Some(efforts),
-                default_reasoning_effort,
-                ultra_description: ultra_reasoning_effort.and(ultra_description),
-                ultra_reasoning_effort: ultra_reasoning_effort
+                supported_reasoning_levels: Some(efforts),
+                default_reasoning_level,
+                multi_agent_reasoning_effort: multi_agent_reasoning_effort
                     .map_or(ash_protocol::Patch::Null, ash_protocol::Patch::Value),
                 ..ModelMetadataPatch::default()
             }))
@@ -358,6 +364,7 @@ struct CatalogEntry {
     default_reasoning_summary: Option<ash_protocol::ModelReasoningSummary>,
     truncation_policy: Option<ash_protocol::ModelToolOutputLimit>,
     default_reasoning_level: Option<String>,
+    multi_agent_reasoning_effort: Option<String>,
     #[serde(default)]
     supported_reasoning_levels: Vec<ReasoningLevel>,
     #[serde(default)]

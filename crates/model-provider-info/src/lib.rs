@@ -56,7 +56,6 @@ pub use static_model_spec::ModelAgentMessages;
 pub use static_model_spec::ModelMessages;
 pub use static_model_spec::ModelToolMessage;
 pub use static_model_spec::StaticModelSpec;
-pub use static_model_spec::StaticReasoning;
 
 use schemars::{Schema, schema_for};
 

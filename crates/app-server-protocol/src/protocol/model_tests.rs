@@ -45,11 +45,25 @@ fn catalog_round_trips_display_names_and_effort_descriptions() {
         ash_protocol::ModelId::new("example").unwrap(),
     );
     let mut info = ModelInfo::new(model.model.clone(), "Example");
-    info.supported_reasoning_efforts = vec![ash_protocol::ModelReasoningEffortOption {
+    info.supported_reasoning_levels = vec![ash_protocol::ModelReasoningEffortOption {
         effort: ash_protocol::ReasoningEffort::High,
         description: Some("Detailed analysis".into()),
     }];
+    info.supported_reasoning_levels
+        .push(ash_protocol::ModelReasoningEffortOption {
+            effort: ReasoningEffort::Ultra,
+            description: Some("Delegate tasks".into()),
+        });
+    info.multi_agent_reasoning_effort = Some(ReasoningEffort::High);
+    info.supported_reasoning_levels
+        .push(ReasoningEffort::Persistent.into());
     let entry = ModelCatalogEntry::from_info(model, &info);
+    assert_eq!(entry.ultra_description.as_deref(), Some("Delegate tasks"));
+    assert_eq!(entry.supported_reasoning_efforts.len(), 2);
+    assert_eq!(
+        entry.supported_reasoning_efforts[1].effort,
+        ReasoningEffort::Persistent
+    );
     let value = serde_json::to_value(&entry).unwrap();
     assert_eq!(value["display_name"], "Example");
     assert_eq!(
@@ -71,8 +85,8 @@ fn catalog_serializes_the_resolved_effort_separately_from_the_declared_default()
         ash_protocol::ModelId::new("example").unwrap(),
     );
     let mut info = ModelInfo::new(model.model.clone(), "Example");
-    info.default_reasoning_effort = Some(ReasoningEffort::Medium);
-    info.supported_reasoning_efforts =
+    info.default_reasoning_level = Some(ReasoningEffort::Medium);
+    info.supported_reasoning_levels =
         vec![ReasoningEffort::Medium.into(), ReasoningEffort::High.into()];
     let mut entry = ModelCatalogEntry::from_info(model, &info);
     let legacy = serde_json::to_value(&entry).unwrap();

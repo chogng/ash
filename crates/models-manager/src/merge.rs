@@ -56,10 +56,10 @@ impl CatalogRecord {
                 .auto_compact_token_limit
                 .map(|_| MetadataSource::ProviderSeed),
             capabilities,
-            supported_reasoning_efforts: (!info.supported_reasoning_efforts.is_empty())
+            supported_reasoning_levels: (!info.supported_reasoning_levels.is_empty())
                 .then_some(MetadataSource::ProviderSeed),
-            default_reasoning_effort: info
-                .default_reasoning_effort
+            default_reasoning_level: info
+                .default_reasoning_level
                 .map(|_| MetadataSource::ProviderSeed),
             default_personality: info
                 .default_personality
@@ -98,11 +98,11 @@ impl CatalogRecord {
         let mut provenance = self.provenance.clone();
         // A temporary restriction hides the declaration until this connection offers it again.
         if info
-            .default_reasoning_effort
+            .default_reasoning_level
             .is_some_and(|effort| !self.supports_effort(effort))
         {
-            info.default_reasoning_effort = None;
-            provenance.default_reasoning_effort = None;
+            info.default_reasoning_level = None;
+            provenance.default_reasoning_level = None;
         }
         let quality = if let Some(source) = self.observation {
             source.quality()
@@ -133,34 +133,34 @@ impl CatalogRecord {
                 Some(MetadataSource::ProviderLive | MetadataSource::PersistedObservation)
             )
         };
-        if patch.supported_reasoning_efforts.is_none()
-            && observed(self.provenance.supported_reasoning_efforts)
+        if patch.supported_reasoning_levels.is_none()
+            && observed(self.provenance.supported_reasoning_levels)
         {
-            patch.supported_reasoning_efforts = Some(self.info.supported_reasoning_efforts.clone());
+            patch.supported_reasoning_levels = Some(self.info.supported_reasoning_levels.clone());
         }
         // Keep defaults accepted against live support in the observation. Other accepted
         // defaults need independent storage so a narrower list or new seed cannot erase them.
         let accepted = self
             .info
-            .default_reasoning_effort
-            .filter(|_| observed(self.provenance.default_reasoning_effort));
-        patch.default_reasoning_effort = accepted.filter(|effort| {
+            .default_reasoning_level
+            .filter(|_| observed(self.provenance.default_reasoning_level));
+        patch.default_reasoning_level = accepted.filter(|effort| {
             patch
-                .supported_reasoning_efforts
+                .supported_reasoning_levels
                 .as_ref()
                 .is_some_and(|options| options.iter().any(|option| option.effort == *effort))
         });
-        accepted.filter(|_| patch.default_reasoning_effort.is_none())
+        accepted.filter(|_| patch.default_reasoning_level.is_none())
     }
 
     pub(crate) fn restore_observed_default(&mut self, effort: ReasoningEffort) {
-        self.info.default_reasoning_effort = Some(effort);
-        self.provenance.default_reasoning_effort = Some(MetadataSource::PersistedObservation);
+        self.info.default_reasoning_level = Some(effort);
+        self.provenance.default_reasoning_level = Some(MetadataSource::PersistedObservation);
     }
 
     fn supports_effort(&self, effort: ReasoningEffort) -> bool {
         self.info
-            .supported_reasoning_efforts
+            .supported_reasoning_levels
             .iter()
             .any(|option| option.effort == effort)
     }
@@ -293,17 +293,17 @@ fn apply_patch(record: &mut CatalogRecord, patch: &ModelMetadataPatch, source: M
         patch.capabilities.fast_mode,
         source,
     );
-    if let Some(efforts) = &patch.supported_reasoning_efforts {
+    if let Some(efforts) = &patch.supported_reasoning_levels {
         // A discovery result owns the supported set and its order. Missing explanation is
         // unknown evidence, so preserve known copy only for the same effort on this model.
-        record.info.supported_reasoning_efforts = efforts
+        record.info.supported_reasoning_levels = efforts
             .iter()
             .map(|option| {
                 let mut merged = option.clone();
                 if merged.description.is_none() {
                     merged.description = record
                         .info
-                        .supported_reasoning_efforts
+                        .supported_reasoning_levels
                         .iter()
                         .find(|previous| previous.effort == option.effort)
                         .and_then(|previous| previous.description.clone());
@@ -311,25 +311,29 @@ fn apply_patch(record: &mut CatalogRecord, patch: &ModelMetadataPatch, source: M
                 merged
             })
             .collect();
-        record.info.ultra_reasoning_effort = match patch.ultra_reasoning_effort {
-            ash_protocol::Patch::Missing => record.info.ultra_reasoning_effort,
+        record.info.multi_agent_reasoning_effort = match patch.multi_agent_reasoning_effort {
+            ash_protocol::Patch::Missing => record.info.multi_agent_reasoning_effort,
             ash_protocol::Patch::Null => None,
             ash_protocol::Patch::Value(effort) => Some(effort),
         }
         .filter(|effort| record.supports_effort(*effort));
-        if record.info.ultra_reasoning_effort.is_none() {
-            record.info.ultra_description = None;
-        } else if let Some(description) = &patch.ultra_description {
-            record.info.ultra_description = Some(description.clone());
+        if !record.supports_effort(ReasoningEffort::Ultra) {
+            record.info.multi_agent_reasoning_effort = None;
         }
-        record.provenance.supported_reasoning_efforts = Some(source);
+        if record.info.multi_agent_reasoning_effort.is_none() {
+            record
+                .info
+                .supported_reasoning_levels
+                .retain(|option| option.effort != ReasoningEffort::Ultra);
+        }
+        record.provenance.supported_reasoning_levels = Some(source);
     }
     if let Some(effort) = patch
-        .default_reasoning_effort
+        .default_reasoning_level
         .filter(|effort| record.supports_effort(*effort))
     {
-        record.info.default_reasoning_effort = Some(effort);
-        record.provenance.default_reasoning_effort = Some(source);
+        record.info.default_reasoning_level = Some(effort);
+        record.provenance.default_reasoning_level = Some(source);
     }
     if let Some(personality) = patch.default_personality {
         record.info.default_personality = Some(personality);
@@ -374,8 +378,8 @@ fn highest_metadata_source(provenance: &ModelMetadataProvenance) -> Option<Metad
         provenance.capabilities.personality,
         provenance.capabilities.image_detail_original,
         provenance.capabilities.fast_mode,
-        provenance.supported_reasoning_efforts,
-        provenance.default_reasoning_effort,
+        provenance.supported_reasoning_levels,
+        provenance.default_reasoning_level,
         provenance.default_personality,
         provenance.lifecycle,
         provenance.retirement,

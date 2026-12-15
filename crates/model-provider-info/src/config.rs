@@ -66,13 +66,18 @@ pub fn openai_ultra_reasoning_effort(
 
 /// Resolves declared Ultra capability using the current connection's effort list.
 pub fn effective_ultra_reasoning_effort(provider: &str, model: &Model) -> Option<ReasoningEffort> {
-    let declared = model.ultra_reasoning_effort?;
-    match provider {
-        // Older subscription observations may still carry Codex's Max mapping.
-        "openai" => openai_ultra_reasoning_effort(&model.supported_reasoning_efforts),
-        "anthropic" => Some(declared),
-        _ => None,
-    }
+    let declared = model.multi_agent_reasoning_effort?;
+    (matches!(provider, "openai" | "anthropic")
+        && declared.is_fixed()
+        && model
+            .supported_reasoning_levels
+            .iter()
+            .any(|level| level.effort == ReasoningEffort::Ultra)
+        && model
+            .supported_reasoning_levels
+            .iter()
+            .any(|level| level.effort == declared))
+    .then_some(declared)
 }
 
 impl ModelProviderConfig {

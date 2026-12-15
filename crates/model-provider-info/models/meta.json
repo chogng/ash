@@ -11,34 +11,32 @@
         "reasoning": true,
         "parallel_tool_calls": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "minimal",
-            "description": "Minimal reasoning for simple tasks"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ]
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "minimal",
+          "description": "Minimal reasoning for simple tasks"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
       "model_messages": "default"
     }
   ]

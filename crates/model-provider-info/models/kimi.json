@@ -8,23 +8,21 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "max"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "max",
       "model_messages": "default"
     },
     {

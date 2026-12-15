@@ -2,6 +2,81 @@
   "$schema": "../models.schema.json",
   "models": [
     {
+      "model_id": "gpt-6.3-astra",
+      "display_name": "GPT-6.3-Astra",
+      "description": "Our most capable and intuitive model.",
+      "context_window": 272000,
+      "max_context_window": 872000,
+      "capabilities": {
+        "tools": true,
+        "reasoning": true,
+        "parallel_tool_calls": true,
+        "image_detail_original": true,
+        "fast_mode": true
+      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        },
+        {
+          "effort": "persistent",
+          "description": "Keep working on long-running tasks"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
+      "model_messages": "openai",
+      "settings": {
+        "input_modalities": ["text", "image"],
+        "verbosity": true,
+        "reasoning_summary": true,
+        "tool_output_limit": {
+          "mode": "tokens",
+          "limit": 10000
+        },
+        "default_verbosity": "low",
+        "default_reasoning_summary": "none",
+        "service_tiers": [
+          {
+            "id": "default",
+            "name": "Standard",
+            "description": "Standard processing"
+          },
+          {
+            "id": "priority",
+            "name": "Fast",
+            "description": "Faster responses, increased usage"
+          }
+        ],
+        "default_service_tier": "default",
+        "acceleration": {
+          "type": "service_tier",
+          "service_tier": "priority"
+        }
+      }
+    },
+    {
       "model_id": "gpt-6.1-sol",
       "display_name": "GPT-6.1-Sol",
       "description": "Latest workhorse model for coding and everyday work.",
@@ -14,33 +89,34 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -89,37 +165,38 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -163,37 +240,38 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -237,35 +315,33 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "medium",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -309,33 +385,34 @@
         "image_detail_original": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -384,37 +461,38 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -458,37 +536,38 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium",
-        "ultra_effort": "extraHigh",
-        "ultra_description": "Maximum reasoning with automatic task delegation"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        },
+        {
+          "effort": "ultra",
+          "description": "Maximum reasoning with automatic task delegation"
+        }
+      ],
+      "default_reasoning_level": "medium",
+      "multi_agent_reasoning_effort": "extraHigh",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -532,35 +611,33 @@
         "parallel_tool_calls": true,
         "image_detail_original": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "medium",
       "model_messages": "openai",
       "settings": {
         "input_modalities": ["text", "image"],
@@ -601,35 +678,33 @@
         "image_detail_original": true,
         "fast_mode": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "medium",
-            "description": "Balances speed and reasoning depth for everyday tasks"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "extraHigh",
-            "description": "Extra high reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "medium"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "medium",
+          "description": "Balances speed and reasoning depth for everyday tasks"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "extraHigh",
+          "description": "Extra high reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "medium",
       "model_messages": "openai",
       "settings": {
         "service_tiers": [

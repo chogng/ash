@@ -756,12 +756,12 @@ fn model_options_work_in_both_modes_and_keep_the_draft_after_dismissal() {
     let mut info = ash_protocol::ModelInfo::new(model.model.clone(), "GPT-6 Astra");
     info.context_window = ash_protocol::ContextWindow::Known(872_000);
     info.capabilities.fast_mode = ash_protocol::CapabilitySupport::Supported;
-    info.supported_reasoning_efforts = vec![
+    info.supported_reasoning_levels = vec![
         ash_protocol::ReasoningEffort::Low.into(),
         ash_protocol::ReasoningEffort::Medium.into(),
         ash_protocol::ReasoningEffort::High.into(),
     ];
-    info.default_reasoning_effort = Some(ash_protocol::ReasoningEffort::Medium);
+    info.default_reasoning_level = Some(ash_protocol::ReasoningEffort::Medium);
     let catalog = ash_app_server_protocol::protocol::model::ModelListResult {
         catalog_statuses: Vec::new(),
         catalog_scopes: None,

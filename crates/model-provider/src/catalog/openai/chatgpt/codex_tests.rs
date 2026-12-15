@@ -33,7 +33,7 @@ fn codex_model_list_becomes_subscription_metadata_without_hidden_entries() {
     );
     let efforts = models[0]
         .metadata
-        .supported_reasoning_efforts
+        .supported_reasoning_levels
         .as_ref()
         .unwrap();
     assert_eq!(efforts[0].description.as_deref(), Some("Quick tasks"));
@@ -53,7 +53,7 @@ fn codex_model_list_becomes_subscription_metadata_without_hidden_entries() {
     assert_eq!(
         models[0]
             .metadata
-            .supported_reasoning_efforts
+            .supported_reasoning_levels
             .as_ref()
             .unwrap()
             .len(),
@@ -68,7 +68,7 @@ fn empty_chatgpt_catalog_is_rejected() {
 }
 
 #[test]
-fn codex_ultra_requires_xhigh() {
+fn codex_ultra_defaults_to_xhigh_and_respects_explicit_mappings() {
     let models: Vec<CodexModel> = serde_json::from_value(serde_json::json!([
         {
             "id": "gpt-6-sol", "displayName": "GPT-6 Sol", "hidden": false,
@@ -96,7 +96,7 @@ fn codex_ultra_requires_xhigh() {
     assert_eq!(
         imported[0]
             .metadata
-            .supported_reasoning_efforts
+            .supported_reasoning_levels
             .as_ref()
             .map(|options| options
                 .iter()
@@ -106,32 +106,58 @@ fn codex_ultra_requires_xhigh() {
             ReasoningEffort::Low,
             ReasoningEffort::ExtraHigh,
             ReasoningEffort::Max,
+            ReasoningEffort::Ultra,
         ])
     );
     assert_eq!(
-        imported[0].metadata.ultra_reasoning_effort,
+        imported[0].metadata.multi_agent_reasoning_effort,
         ash_protocol::Patch::Value(ReasoningEffort::ExtraHigh)
     );
     assert_eq!(
-        imported[0].metadata.ultra_description.as_deref(),
+        imported[0]
+            .metadata
+            .supported_reasoning_levels
+            .as_ref()
+            .unwrap()[3]
+            .description
+            .as_deref(),
         Some("Ultra copy")
     );
-    assert_eq!(imported[1].metadata.ultra_description, None);
-    assert_eq!(imported[0].metadata.default_reasoning_effort, None);
     assert_eq!(
-        imported[1].metadata.ultra_reasoning_effort,
+        imported[1]
+            .metadata
+            .supported_reasoning_levels
+            .as_ref()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(imported[0].metadata.default_reasoning_level, None);
+    assert_eq!(
+        imported[1].metadata.multi_agent_reasoning_effort,
         ash_protocol::Patch::Null
     );
 
     let entries = serde_json::from_value(serde_json::json!([{
         "slug": "gpt-6-sol", "visibility": "list", "multi_agent_reasoning_effort": "max",
-        "supported_reasoning_levels": [{"effort": "xhigh"}, {"effort": "max"}, {"effort": "ultra"}]
+        "supported_reasoning_levels": [{"effort": "xhigh"}, {"effort": "max"}, {"effort": "ultra"}, {"effort":"persistent"}]
     }]))
     .unwrap();
     let imported = normalize_models(entries).unwrap();
     assert_eq!(
-        imported[0].metadata.ultra_reasoning_effort,
-        ash_protocol::Patch::Value(ReasoningEffort::ExtraHigh)
+        imported[0].metadata.multi_agent_reasoning_effort,
+        ash_protocol::Patch::Value(ReasoningEffort::Max)
+    );
+    assert_eq!(
+        imported[0]
+            .metadata
+            .supported_reasoning_levels
+            .as_ref()
+            .unwrap()
+            .last()
+            .unwrap()
+            .effort,
+        ReasoningEffort::Persistent
     );
 }
 

@@ -8,27 +8,25 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "default"
     },
     {
@@ -38,27 +36,25 @@
       "capabilities": {
         "reasoning": true
       },
-      "reasoning": {
-        "efforts": [
-          {
-            "effort": "none",
-            "description": "No additional reasoning"
-          },
-          {
-            "effort": "low",
-            "description": "Fast responses with lighter reasoning"
-          },
-          {
-            "effort": "high",
-            "description": "Greater reasoning depth for complex problems"
-          },
-          {
-            "effort": "max",
-            "description": "Maximum reasoning depth for the hardest problems"
-          }
-        ],
-        "default_effort": "high"
-      },
+      "supported_reasoning_levels": [
+        {
+          "effort": "none",
+          "description": "No additional reasoning"
+        },
+        {
+          "effort": "low",
+          "description": "Fast responses with lighter reasoning"
+        },
+        {
+          "effort": "high",
+          "description": "Greater reasoning depth for complex problems"
+        },
+        {
+          "effort": "max",
+          "description": "Maximum reasoning depth for the hardest problems"
+        }
+      ],
+      "default_reasoning_level": "high",
       "model_messages": "default"
     }
   ]

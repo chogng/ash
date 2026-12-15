@@ -21,9 +21,10 @@ export interface ModelSelectionAvailability {
 	readonly defaultAvailability: ModelExecutionAvailability;
 }
 
-export type ModelReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max';
+export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'extraHigh', 'max', 'persistent'] as const;
 
-export const modelReasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'extraHigh', 'max'] as const satisfies readonly ModelReasoningEffort[];
+// Ultra is controlled by a separate connection preference.
+export type ModelReasoningEffort = typeof modelReasoningEfforts[number] | 'ultra';
 
 export function isModelReasoningEffort(value: unknown): value is ModelReasoningEffort {
 	return modelReasoningEfforts.some(effort => effort === value);

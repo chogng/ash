@@ -567,12 +567,12 @@ fn model_list_opens_inline_and_restores_input_after_close() {
         ash_protocol::ModelId::new("gpt-test").unwrap(),
     );
     let mut info = ash_protocol::ModelInfo::new(model.model.clone(), "GPT Test");
-    info.supported_reasoning_efforts = vec![
+    info.supported_reasoning_levels = vec![
         ash_protocol::ReasoningEffort::Low.into(),
         ash_protocol::ReasoningEffort::Medium.into(),
         ash_protocol::ReasoningEffort::High.into(),
     ];
-    info.default_reasoning_effort = Some(ash_protocol::ReasoningEffort::Medium);
+    info.default_reasoning_level = Some(ash_protocol::ReasoningEffort::Medium);
     let catalog = ash_app_server_protocol::protocol::model::ModelListResult {
         catalog_statuses: Vec::new(),
         catalog_scopes: None,

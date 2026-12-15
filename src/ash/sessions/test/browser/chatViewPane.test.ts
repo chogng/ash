@@ -3144,8 +3144,8 @@ interface FakeOptions {
 		readonly model: ModelRef;
 		readonly displayName: string;
 		readonly contextWindow?: number | null;
-		readonly supportedReasoningEfforts?: readonly { readonly effort: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max'; readonly description?: string | null; }[];
-		readonly defaultReasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'extraHigh' | 'max';
+		readonly supportedReasoningEfforts?: ModelCatalogEntry['supportedReasoningEfforts'];
+		readonly defaultReasoningEffort?: ModelCatalogEntry['defaultReasoningEffort'];
 		readonly effectiveReasoningEffort?: import('../../../platform/models/common/agentModels.js').ModelReasoningEffort;
 	}[];
 	readonly configuredProviders?: readonly string[];

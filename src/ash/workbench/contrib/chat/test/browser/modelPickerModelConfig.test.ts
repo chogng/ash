@@ -19,6 +19,17 @@ test('The picker shows the model default until an effort is selected', () => {
 	assert.deepEqual(modelPickerEffortOptions(entry, 'high').filter(option => option.checked).map(option => option.effort), ['high']);
 });
 
+test('Persistent uses its own description and disappears when the connection withdraws it', () => {
+	const description = 'Keep working on long-running tasks';
+	const model: ModelCatalogEntry = {
+		...entry, supportedReasoningEfforts: [{ effort: 'medium' }, { effort: 'persistent', description }],
+	};
+	assert.deepEqual(modelPickerEffortOptions(model, 'persistent').filter(option => option.checked), [
+		{ effort: 'persistent', label: 'Persistent', description, checked: true },
+	]);
+	assert.equal(getModelConfigSummary(entry, 'persistent'), 'Medium');
+});
+
 test('An unsupported effort falls back to the first supported declaration', () => {
 	const model = { ...entry, effectiveReasoningEffort: 'high' } satisfies ModelCatalogEntry;
 	assert.equal(getModelConfigSummary(model, 'low'), 'High');

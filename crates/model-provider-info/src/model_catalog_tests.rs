@@ -15,7 +15,7 @@ fn bundled_rows_supply_names_and_descriptions_without_identity_or_policy_overrid
             assert_eq!(model.display_name, spec.display_name);
             assert!(
                 model
-                    .supported_reasoning_efforts
+                    .supported_reasoning_levels
                     .iter()
                     .all(|level| level.description.is_some())
             );
@@ -38,9 +38,9 @@ fn provider_catalogs_preserve_source_and_model_order() {
             .map(|spec| (spec.provider_id.as_str(), spec.model_id.as_str()))
             .collect::<Vec<_>>(),
         [
-            ("other", "gpt-6.1-sol"),
+            ("other", "gpt-6.3-astra"),
             ("openai", "second-model"),
-            ("openai", "gpt-6.1-sol")
+            ("openai", "gpt-6.3-astra")
         ]
     );
 }
@@ -53,7 +53,7 @@ fn provider_catalog_errors_identify_the_source_and_model() {
         .unwrap_err()
         .to_string();
     assert!(
-        duplicate.contains("models/openai.json: duplicate model openai/gpt-6.1-sol"),
+        duplicate.contains("models/openai.json: duplicate model openai/gpt-6.3-astra"),
         "{duplicate}"
     );
 
@@ -72,7 +72,7 @@ fn provider_catalog_errors_identify_the_source_and_model() {
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains("models/openai.json: model openai/gpt-6.1-sol"),
+        error.contains("models/openai.json: model openai/gpt-6.3-astra"),
         "{error}"
     );
     assert!(
@@ -104,25 +104,31 @@ fn provider_catalogs_share_the_schema_relative_to_their_directory() {
 #[test]
 fn reasoning_preserves_each_models_descriptions_and_order() {
     let mut model = row();
-    model["reasoning"] = json!({
-        "efforts": [{"effort":"none","description":"No additional reasoning"}, {"effort":"high", "description":"For this model"}, {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"}],
-        "default_effort":"high", "ultra_effort":"extraHigh"
-    });
+    model["supported_reasoning_levels"] = json!([
+        {"effort":"none","description":"No additional reasoning"},
+        {"effort":"high","description":"For this model"},
+        {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"},
+        {"effort":"ultra","description":"Delegate"},
+        {"effort":"persistent","description":"Keep working"}
+    ]);
+    model["default_reasoning_level"] = json!("high");
     let model = parse_catalog("openai", &json!({"models":[model]}).to_string()).unwrap()[0].model();
     assert_eq!(
-        serde_json::to_value(model.supported_reasoning_efforts).unwrap(),
+        serde_json::to_value(model.supported_reasoning_levels).unwrap(),
         json!([
             {"effort":"none","description":"No additional reasoning"},
             {"effort":"high","description":"For this model"},
-            {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"}
+            {"effort":"extraHigh","description":"Extra high reasoning depth for complex problems"},
+            {"effort":"ultra","description":"Delegate"},
+            {"effort":"persistent","description":"Keep working"}
         ])
     );
     assert_eq!(
-        model.default_reasoning_effort,
+        model.default_reasoning_level,
         Some(ash_protocol::ReasoningEffort::High)
     );
     assert_eq!(
-        model.ultra_reasoning_effort,
+        model.multi_agent_reasoning_effort,
         Some(ash_protocol::ReasoningEffort::ExtraHigh)
     );
 }
@@ -136,31 +142,21 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
         ("display_name", json!(" ")),
         ("model_messages", json!("unknown-profile")),
         ("description", json!(" ")),
-        ("supported_reasoning_efforts", json!(["low", "medium"])),
-        ("ultra_reasoning_effort", json!("minimal")),
-        ("reasoning", json!({"efforts":["unknown"]})),
+        ("supported_reasoning_levels", json!(["low", "medium"])),
+        ("multi_agent_reasoning_effort", json!("minimal")),
+        ("reasoning", json!({"efforts":[]})),
+        ("supported_reasoning_levels", json!([{"effort":"low"}])),
         (
-            "reasoning",
-            json!({"efforts":[{"effort":"high","description":"High"}], "default_effort":"low"}),
+            "supported_reasoning_levels",
+            json!([{"effort":"low","description":" "}]),
         ),
         (
-            "reasoning",
-            json!({"efforts":[{"effort":"high","description":"High"}], "ultra_effort":"max"}),
+            "supported_reasoning_levels",
+            json!([{"effort":"low","description":"Low"},{"effort":"low","description":"Other copy"}]),
         ),
-        ("reasoning", json!({"efforts":[{"effort":"low"}]})),
-        (
-            "reasoning",
-            json!({"efforts":[{"effort":"low","description":" "}]}),
-        ),
-        (
-            "reasoning",
-            json!({"efforts":[{"effort":"low","description":"Low"},{"effort":"low","description":"Other copy"}]}),
-        ),
-        ("reasoning", json!({"efforts":["low"]})),
-        (
-            "reasoning",
-            json!({"efforts":[], "ultra_description":"Unmapped"}),
-        ),
+        ("default_reasoning_level", json!("ultra")),
+        ("multi_agent_reasoning_effort", json!("ultra")),
+        ("multi_agent_reasoning_effort", json!(null)),
         ("context_window", json!(0)),
         ("max_context_window", json!(0)),
         ("max_context_window", json!(200_000)),
@@ -170,7 +166,7 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
         ("capabilities", json!({"personality":true})),
         ("capabilities", json!({"fastMode":true})),
         ("capabilities", json!({"tools":"invalid"})),
-        ("default_reasoning_effort", json!("minimal")),
+        ("default_reasoning_level", json!("minimal")),
         ("model_reasoning_effort", json!("medium")),
         ("model_messages", json!({"system_instructions":" "})),
         ("model_messages", json!({})),
@@ -243,8 +239,8 @@ fn editable_catalog_schema_matches_its_generated_file_and_wire_defaults() {
     for name in ["context_window", "capabilities", "settings"] {
         assert!(fields[name].get("default").is_none(), "{name}");
     }
-    assert!(fields.get("default_reasoning_effort").is_none());
-    assert!(fields.get("reasoning").is_some());
+    assert!(fields.get("supported_reasoning_levels").is_some());
+    assert!(fields.get("default_reasoning_level").is_some());
     assert!(fields.get("model_reasoning_effort").is_none());
     assert!(fields.get("instructions").is_none());
     assert!(fields.get("display_name").is_some());
@@ -309,8 +305,8 @@ fn sparse_declarations_preserve_unknowns_and_known_capacity_without_presets() {
     assert_eq!(spec.context_window, ash_protocol::ContextWindow::Unknown);
     assert_eq!(spec.max_context_window, ContextWindow::Unknown);
     assert_eq!(spec.capabilities, ash_protocol::ModelCapabilities::UNKNOWN);
-    assert!(spec.reasoning.efforts.is_empty());
-    assert_eq!(spec.reasoning.default_effort, None);
+    assert!(spec.supported_reasoning_levels.is_empty());
+    assert_eq!(spec.default_reasoning_level, None);
     assert_eq!(spec.auto_compact_token_limit, None);
 
     let mut fixed = minimal;
@@ -558,7 +554,7 @@ fn speed_and_model_acceleration_declarations_reach_runtime_metadata() {
 fn bundled_openai_settings_reach_runtime_model_metadata() {
     let spec = find_static_model(&ModelRef::new(
         ProviderId::new("openai").unwrap(),
-        ModelId::new("gpt-6.1-sol").unwrap(),
+        ModelId::new("gpt-6.3-astra").unwrap(),
     ))
     .unwrap();
     let model = spec.model();

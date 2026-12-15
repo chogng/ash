@@ -490,6 +490,19 @@ impl Provider {
         request: &ModelRequest,
     ) -> Result<ModelRequest, ModelProviderError> {
         let mut request = request.clone();
+        if let Some(reasoning) = &request.reasoning
+            && !reasoning.effort.is_fixed()
+            && (reasoning.effort == ash_protocol::ReasoningEffort::Ultra
+                || self.config.provider.as_str() != "openai"
+                || !model
+                    .supported_reasoning_levels
+                    .iter()
+                    .any(|level| level.effort == reasoning.effort))
+        {
+            return Err(ModelProviderError::InvalidRequest(
+                "unsupported reasoning preset for this connection".into(),
+            ));
+        }
         if self.config.ultra_models.contains(&model.id)
             && let Some(effort) = ultra_override_effort(self.config.provider.as_str(), model)
                 .or_else(|| {
