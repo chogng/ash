@@ -3,17 +3,19 @@ import { join } from 'node:path';
 import type { Browser, ElectronApplication, Page } from '@playwright/test';
 import { SignedExtensionRegistry } from '../../../automation/extensionRegistry.js';
 import { pluginFixture, expect, test } from '../../../automation/test.js';
+import { Editor } from '../../../automation/editor.js';
+import { customizeSidebar } from '../../../automation/sidebar.js';
 import { Workbench } from '../../../automation/workbench.js';
 
 test.use({ electronUserSettings: { 'window.startupWindow': 'ide', 'workbench.locale': 'en' } });
 
-async function createReader(directory: string) {
+async function createReader(directory: string, plugin = reader) {
 	const root = join(directory, 'notes');
 	await mkdir(root, { recursive: true });
 	await writeFile(join(root, 'reader.cjs'), await readFile(join(import.meta.dirname, 'archiveReader.cjs')), { mode: 0o755 });
 	await writeFile(join(root, 'reader.json'), JSON.stringify({ transport: { type: 'stdio', executable: 'reader.cjs' } }));
 	await writeFile(join(root, 'plugin.json'), pluginFixture({
-		id: 'local/notes', displayName: 'Notes reader', version: '1.0.0',
+		id: plugin.id, displayName: plugin.title, version: '1.0.0',
 		description: 'Read a saved notebook.', uiTargets: ['agents'], metadata: { 'ash/icon': 'book' },
 		compatibility: { ash: '>=0.1.0' }, permissions: [{ type: 'process', executable: 'reader.cjs' }],
 		contributions: { mcpServers: [{ id: 'chat-archive', definition: 'reader.json' }] },
@@ -30,7 +32,7 @@ const connected = { folder: 'demo', id: 'ash/connected-chat-example', title: 'Co
 async function details(page: Page, plugin: typeof reader) {
 	await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
 	await page.locator('.ash-customize-grid').getByRole('button', { name: plugin.title, exact: true }).click();
-	return page.locator('.ash-customize-resource-details:visible').filter({ hasText: plugin.id });
+	return page.locator('.ash-customize-resource-details:visible').filter({ hasText: plugin.id.replace('/', '.') });
 }
 
 async function openNote(page: Page) {
@@ -97,8 +99,11 @@ test('a local MCP reader imports a conversation, restores it after window close 
 	const editor = await details(page, reader);
 	await editor.getByRole('switch').press('Space');
 	await expect(editor.getByRole('switch')).not.toBeChecked();
-	await editor.getByRole('button', { name: 'Revoke permissions', exact: true }).click();
+	await expect(editor).toHaveAttribute('aria-busy', 'false');
+	await editor.getByRole('button', { name: 'Revoke permissions', exact: true }).press('Enter');
 	await page.getByRole('dialog').getByRole('button', { name: 'Revoke permissions', exact: true }).click();
+	await expect(editor.getByRole('button', { name: 'Grant permissions', exact: true })).toBeVisible();
+	await expect(editor).toHaveAttribute('aria-busy', 'false');
 	const more = editor.getByRole('button', { name: 'More Actions', exact: true });
 	await more.click();
 	await page.getByRole('menuitem', { name: 'Uninstall', exact: true }).click();
@@ -172,9 +177,14 @@ test.describe('Signed standalone MCP chat', () => {
 			const definition = 'mcp/session.json';
 			const registry = await SignedExtensionRegistry.createPlugin(join(testWorkspace.directory, 'registry'), 'echo', {
 				version: '1.0.0', displayName: connected.title, description: 'Read and reply to offline example conversations.',
-				license: 'MIT', uiTargets: ['agents'], capabilities: [{ kind: 'mcp', id: 'chat-session', path: definition }],
+				license: 'MIT', uiTargets: ['agents'], capabilities: [
+					{ kind: 'mcp', id: 'chat-session', path: definition },
+					{ kind: 'skill', id: 'echo', path: 'skills/echo' },
+				],
 			}, new Map([
 				[definition, Buffer.from(JSON.stringify({ schemaVersion: 1, transport: 'stdio', command: executable, args: [] }))],
+				['skills/echo/SKILL.md', Buffer.from("---\nname: echo\ndescription: Echo.\nmetadata:\n  ash-workbench: '1'\n---\nReview conversations.\n")],
+				['skills/echo/assets/workbench.json', Buffer.from(JSON.stringify({ version: 1, icon: 'book', headline: 'Echo dashboard', description: 'Explore messages.', tasks: [] }))],
 				[executable, await readFile(join('examples/extensions/connected-chat', executable))],
 			]), new Set([executable]));
 			try { await use(registry); } finally { await registry.close(); }
@@ -195,6 +205,10 @@ test.describe('Signed standalone MCP chat', () => {
 		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(panel(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await newChat(page).click();
+		const dashboard = '[data-action-id^="sessions.workbench."] button';
+		await page.locator(dashboard).click();
+		await expect(page.getByRole('heading', { name: 'Echo dashboard' })).toBeVisible();
+		await newChat(page).click();
 		page = await continueEcho(workbench, application, page);
 		await new Workbench(page).quickaccess.runCommand('ash.extensions.manageLocal');
 		await page.locator('.ash-customize-row').filter({ hasText: connected.title }).click();
@@ -206,5 +220,102 @@ test.describe('Signed standalone MCP chat', () => {
 		await expect(page.locator('.ash-native-chat-widget:visible')).toBeVisible();
 		await expect(page.getByText('Connected project', { exact: true })).toHaveCount(0);
 		await expect(page.locator('.ash-extension-chat-widget')).toHaveCount(0);
+		await expect(page.locator(dashboard)).toHaveCount(0);
 	});
+});
+
+test('An enabled plugin contributes a pinnable Chat workbench and prepares editable drafts', { tag: '@electron-app-server' }, async ({ application, workbench, testWorkspace, target }) => {
+	test.skip(process.platform === 'win32', 'This fixture uses an executable Node shebang.');
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	const atlas = { ...reader, id: 'local/atlas', title: 'Atlas' };
+	await createReader(testWorkspace.directory, atlas);
+	const folder = join(testWorkspace.directory, atlas.folder, 'skills', 'atlas');
+	await mkdir(join(folder, 'assets'), { recursive: true });
+	await writeFile(join(folder, 'SKILL.md'), "---\nname: atlas\ndescription: Analyze measurements.\nmetadata:\n  ash-workbench: '1'\n---\nUse only selected data.\n");
+	const filePicker = { kind: 'file', label: 'Data', extensions: ['csv', 'tsv'] };
+	await writeFile(join(folder, 'assets', 'workbench.json'), JSON.stringify({
+		version: 1, icon: 'book', headline: 'Explore the archive', description: 'Review local data.',
+		tasks: [
+			{ label: 'Choose dataset…', hint: 'CSV or TSV', prompt: 'Review this file.', picks: [filePicker] },
+			{ label: 'Find papers', hint: 'Search by topic.', prompt: 'Find papers.', query: 'Research topic or DOI' },
+			{ label: 'Choose report folder…', hint: 'Folder and dataset', prompt: 'Compare reports.', picks: [{ kind: 'folder', label: 'Report' }, filePicker] },
+		],
+	}));
+	await install(application, workbench, atlas);
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const chat = page.locator('.ash-native-chat-widget:visible');
+	const action = '[data-action-id="sessions.workbench.local%2Fatlas"] button';
+	const trigger = page.locator(action);
+	const view = page.locator('[data-custom-view-id="sessions.workbench.local%2Fatlas"]:visible');
+	await expect(chat).toBeVisible();
+	await expect(trigger).toHaveCount(0);
+	await grant(page, atlas);
+	await newChat(page).click();
+	await expect(workbench.page.locator(action)).toHaveCount(0);
+	await expect(trigger).toBeVisible();
+	const dialog = await customizeSidebar(page);
+	await dialog.getByRole('button', { name: 'Unpin Atlas from Sidebar' }).click();
+	await page.keyboard.press('Escape');
+	await expect(trigger).toHaveCount(0);
+	await (await customizeSidebar(page)).getByRole('button', { name: 'Pin Atlas to Sidebar' }).click();
+	await page.keyboard.press('Escape');
+	await trigger.click();
+	await expect(view.getByRole('heading', { name: 'Atlas', exact: true })).toBeVisible();
+	await expect(chat).toHaveCount(0);
+	const editor = new Editor(chat);
+	await view.getByRole('button', { name: 'Start chat' }).click();
+	await editor.waitForEditorContents(text => text.trim() === '$atlas');
+	await trigger.click();
+	const window = new Workbench(page);
+	await window.switchAgentWindowMode('code');
+	await expect(trigger).toHaveCount(0);
+	await expect(view).toHaveCount(0);
+	await window.switchAgentWindowMode('chat');
+	await trigger.press('Enter');
+	const first = view.getByRole('button', { name: 'Choose dataset…' });
+	const file = join(testWorkspace.directory, 'solar data.csv');
+	await writeFile(file, 'x,y\n1,2\n');
+	await application.evaluate(({ dialog }, path) => {
+		const original = dialog.showOpenDialog;
+		let cancel = true;
+		dialog.showOpenDialog = async () => {
+			if (cancel) {
+				cancel = false;
+				return { canceled: true, filePaths: [] };
+			}
+			dialog.showOpenDialog = original;
+			return { canceled: false, filePaths: [path] };
+		};
+	}, file);
+	await first.click();
+	await expect(view.locator('.ash-plugin-workbench')).not.toHaveAttribute('aria-busy', 'true');
+	await first.click();
+	await editor.waitForEditorContents(text => text.includes('$atlas') && text.replaceAll('\n', '').includes(file));
+	await expect(trigger).toBeVisible();
+	await trigger.click();
+	await view.getByRole('button', { name: 'Find papers' }).click();
+	const query = view.getByPlaceholder('Research topic or DOI');
+	await expect(view.getByRole('button', { name: 'Create draft' })).toBeDisabled();
+	await query.fill('solar irradiance');
+	await query.press('Enter');
+	await editor.waitForEditorContents(text => text.includes('$atlas') && text.replaceAll('\n', '').includes('solar irradiance') && !text.includes('solar data.csv'));
+	await trigger.click();
+	const report = join(testWorkspace.directory, 'atlas-report');
+	await mkdir(report);
+	await application.evaluate(({ dialog }, paths) => {
+		const original = dialog.showOpenDialog;
+		dialog.showOpenDialog = async () => {
+			const path = paths.shift()!;
+			if (!paths.length) dialog.showOpenDialog = original;
+			return { canceled: false, filePaths: [path] };
+		};
+	}, [report, file]);
+	await view.getByRole('button', { name: 'Choose report folder…' }).click();
+	await editor.waitForEditorContents(text => [report, file, '$atlas'].every(value => text.replaceAll('\n', '').includes(value)));
+	const plugin = await details(page, atlas);
+	await plugin.getByRole('switch').press('Space');
+	await expect(plugin.getByRole('switch')).not.toBeChecked();
+	await newChat(page).click();
+	await expect(chat.getByRole('button', { name: 'Write', exact: true })).toBeVisible();
+	await expect(trigger).toHaveCount(0);
 });

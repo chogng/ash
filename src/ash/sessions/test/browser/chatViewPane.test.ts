@@ -1379,6 +1379,60 @@ for (const surface of ['chat', 'cowork'] as const) test(`Sessions ${surface} rec
 	assert.deepEqual(restored.contexts, captured.contexts);
 });
 
+test('Workbenches bind only to active Agent Window packages with a matching skill source', async () => {
+	const { workbenchOwner } = await import('../../contrib/chat/browser/pluginWorkbenches.js');
+	const { parseWorkbench } = await import('../../contrib/chat/browser/pluginWorkbenchPage.js');
+	const { ExtensionUiTarget } = await import('../../../platform/extensionManagement/common/extensionManagementService.js');
+	const id = { name: 'atlas', source: 'plugin-ash/atlas:skill-source:atlas' };
+	const skill = { id, metadata: { 'ash-workbench': '1' }, sourceKind: 'plugin' as const, description: 'Read data', contentDigest: 'sha256:atlas', compatible: true, enabled: true };
+	const local = {
+		id: 'ash/atlas', version: '1.0.0', digest: 'abc', displayName: 'Atlas', uiTargets: [ExtensionUiTarget.Agents], effective: true,
+		granted: true, enabled: true, revoked: false, hasEditorExtensions: false, permissions: [],
+	};
+	for (const change of [{ granted: false }, { enabled: false }, { revoked: true }, { effective: false }, { uiTargets: [ExtensionUiTarget.IDE] }, { id: 'local/atlas' }]) {
+		assert.equal(workbenchOwner(skill, [{ ...local, ...change }], []), undefined);
+	}
+	assert.equal(workbenchOwner({ ...skill, sourceKind: 'directory' }, [local], []), undefined);
+	assert.equal(workbenchOwner({ ...skill, enabled: false }, [local], []), undefined);
+	assert.equal(workbenchOwner({ ...skill, metadata: {} }, [local], []), undefined);
+	const owner = workbenchOwner(skill, [local], [])!;
+	assert.equal(owner.id, local.id);
+	const managed = { ...skill, sourceKind: 'extensions' as const, id: { ...id, source: 'extension_packages-ash.atlas@ash:skill-source:atlas' } };
+	const pkg = { id: 'ash.atlas@ash', version: '1.0.0', digest: 'def' };
+	const installed = {
+		installationId: 'test', state: 'installed' as const, package: pkg,
+		summary: { ...pkg, packageType: 'plugin', displayName: 'Atlas', description: '', uiTargets: local.uiTargets },
+		capabilities: [{ reference: { id: 'test' }, kind: 'skill' as const, id: 'atlas', contractVersion: '1', permissions: [], authenticationProvider: null }],
+	};
+	assert.equal(workbenchOwner(managed, [], [installed])?.id, pkg.id);
+	assert.equal(workbenchOwner(managed, [], [{ ...installed, capabilities: [] }]), undefined);
+	assert.equal(workbenchOwner(managed, [], [{ ...installed, state: 'pendingRemoval' }]), undefined);
+	const task = { label: 'Open file', hint: 'Select CSV', prompt: 'Review the data.' };
+	const parse = (options: object) => parseWorkbench(JSON.stringify({
+		version: 1, icon: 'book', headline: { en: 'Test' }, description: 'Test', tasks: [{ ...task, ...options }],
+	}), 'view', owner, skill);
+	assert.equal(parse({}).tasks[0].label, task.label);
+	assert.throws(() => parse({ drawing: 'M0 0<script>' }));
+	assert.throws(() => parse({ prompt: '$other read data' }));
+	assert.throws(() => parse({ picks: [{ kind: 'file', label: 'File', extensions: ['*'] }] }));
+	assert.throws(() => parse({ query: 'Topic', picks: [{ kind: 'folder', label: 'Output' }] }));
+});
+
+test('Workbench drafts bind the enabled package revision in the compact composer', async () => {
+	const id = { name: 'atlas', source: 'plugin-local/atlas:skill-source:atlas' };
+	const skill = { id, sourceKind: 'plugin' as const, description: 'Analyze data', contentDigest: 'sha256:atlas', compatible: true, enabled: true };
+	const submissions: { text: string; skills: Parameters<ChatInputDelegate['send']>[1]; }[] = [];
+	using fixture = await sessionsInputFixture(async (text, skills) => { submissions.push({ text, skills }); });
+	fixture.disposeInput();
+	using input = fixture.services.createInstance(ReplyChatInputFactory).create(document.body, fixture.delegate, fixture.model, {});
+	input.render({ ...fixture.model.inputState, skillSelectors: toSkillSelectors([skill]) });
+	const text = '$atlas\n\nFind papers.';
+	input.restoreDraft({ text, contexts: [] });
+	assert.deepEqual(submissions, []);
+	await input.acceptInput();
+	assert.deepEqual(submissions, [{ text, skills: [{ id, version: { type: 'pinnedDigest', digest: skill.contentDigest } }] }]);
+});
+
 test('Cowork composer submits the exact Skill reference through the shared input', async () => {
 	const canvas = browserEnvironment.window.HTMLCanvasElement.prototype;
 	const originalGetContext = canvas.getContext;
@@ -4251,6 +4305,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	services.registerSingleton(INativeChatModelPreferences, () => services.createInstance(NativeChatModelPreferencesService));
 	let source: IChatViewSource | undefined;
 	using contribution = new ChatWorkspaceContribution(
+		constObservable([]),
 		{} as IAgentWindowService, services.get(IStorageService), view, sessions,
 		{ registerOpener: () => Disposable.None } as unknown as IOpenerService,
 		{ registerSource: (_id: string, value: IChatViewSource) => { source = value; return Disposable.None; } } as unknown as IChatViewFactory,

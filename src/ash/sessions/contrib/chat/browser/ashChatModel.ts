@@ -1,3 +1,4 @@
+import type { ChatInputState } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import type { SkillReference } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentExecutionSettingsService } from '../../../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -63,7 +64,7 @@ export class AshChatModel extends ChatWidgetModel {
 		void this.initialize();
 	}
 
-	override get inputState() {
+	override get inputState(): ChatInputState {
 		const state = super.inputState;
 		if (this.presentation === 'session') return state;
 		return {
@@ -116,7 +117,7 @@ export class AshChatModel extends ChatWidgetModel {
 
 	override send(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions): Promise<void> {
 		if (this.presentation === 'session') return super.send(text, skills, contexts, options);
-		return super.send(text, undefined, contexts, {
+		return super.send(text, skills, contexts, {
 			...options, queue: options?.queue ?? ChatRequestQueueKind.Queued,
 		});
 	}

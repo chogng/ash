@@ -621,6 +621,40 @@ load authority
 Agent/Turn 使用自己开始时捕获的 activation/catalog snapshot。Plugin update 不改变已开始的 model
 invocation；新版本只在下一个 safe point 生效。
 
+### 11.1 Agent Window 的插件工作台
+
+Agent Window 在 Chat 模式下为已启用的插件注册独立页面和侧栏入口。用户可以在“自定义侧边栏”中固定、隐藏或调整入口顺序。Code 模式和 IDE 不注册页面。这个限制只控制界面，工具权限仍由插件和 MCP 的授权机制管理。
+
+插件须声明 `uiTargets` 包含 `agents`。本地包需要授权并启用，市场包需要来自已安装的插件，且该包声明了对应的 Skill。宿主按后端提供的来源和安装记录核对身份。工作区目录和用户自行编写的独立 Skill 无法注册入口。
+
+插件在 `skills/<name>/SKILL.md` 的 frontmatter 中声明版本。
+
+```yaml
+metadata:
+  ash-workbench: '1'
+```
+
+宿主按当前 Skill 的内容摘要读取同目录下的 `assets/workbench.json`。下面是一个最小任务示例。
+
+```json
+{
+  "version": 1,
+  "icon": "book",
+  "headline": { "en": "Explore the archive", "zh-CN": "查阅档案" },
+  "description": "Search a public catalog.",
+  "tasks": [
+    { "label": "Find papers", "hint": "Enter a topic.", "query": "Topic", "prompt": "Find papers about this topic." }
+  ]
+}
+```
+
+- 每个插件最多一个工作台。多个工作台声明相同的 Skill 名称时，宿主隐藏相关入口，避免将草稿送到错误的插件。
+- 标题和版本来自插件安装记录。`icon` 使用宿主已有图标，`badge` 可选。可本地化的文案接受字符串或包含 `en` 默认值的语言映射。
+- 页面描述最多 32,768 个字符，最多 12 项任务。`drawing` 可提供 96 × 80 坐标系内的 SVG 路径数据。宿主绘制图形，不加载插件的脚本、HTML 或外部资源。
+- 任务可选一个 `query` 输入框或最多两个 `picks` 选择器。文件选择器示例为 `{"kind":"file","label":"Dataset","extensions":["csv","tsv"]}`，目录选择器使用 `{"kind":"folder","label":"Report"}`。取消任一步都不会创建草稿。
+- “开始聊天”和任务卡片只生成包含 `$<name>` 的可编辑草稿。文件选择器写入本地路径。用户发送时，Chat 将选择器绑定到启用的 Skill 及其内容摘要。
+- `services` 中的 `id` 和 `label` 显示本插件已声明的 MCP 服务状态。`related` 中的 `id`、`name` 和 `description` 关联市场插件，例如 `ash.docs@ash`。点击关联项打开插件管理或搜索，安装和授权仍需用户操作。
+
 ## 12. 更新、回滚与卸载
 
 ### 12.1 更新

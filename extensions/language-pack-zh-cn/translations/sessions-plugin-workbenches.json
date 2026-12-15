@@ -1,0 +1,17 @@
+{
+  "ash": {
+    "pluginWorkbench.start": "开始聊天",
+    "pluginWorkbench.tasks": "任务",
+    "pluginWorkbench.page": "{0} / {1}",
+    "pluginWorkbench.previous": "上一组任务",
+    "pluginWorkbench.next": "下一组任务",
+    "pluginWorkbench.draft": "创建草稿",
+    "pluginWorkbench.close": "关闭",
+    "pluginWorkbench.plugins": "插件",
+    "pluginWorkbench.on": "已启用",
+    "pluginWorkbench.installed": "已安装",
+    "pluginWorkbench.browse": "查找插件",
+    "pluginWorkbench.noStatus": "尚未报告状态",
+    "pluginWorkbench.refresh": "刷新状态"
+  }
+}
