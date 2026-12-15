@@ -55,6 +55,8 @@ interface IDialogCloseConfirmation {
 export interface IDialogOptions {
 	readonly modal?: boolean;
 	readonly layout?: 'form';
+	/** Mount this form as the body. The first action submits it natively without closing the dialog. */
+	readonly form?: HTMLFormElement;
 	/** Approves user-initiated dismissal. Programmatic disposal always closes the dialog. */
 	readonly canClose?: () => boolean | Promise<boolean>;
 	/** Checked after canClose allows dismissal. The dialog owns the confirmation lifetime. */
@@ -106,6 +108,7 @@ export class Dialog extends Disposable {
 	private readonly customBodyRoots: readonly HTMLElement[];
 	private readonly inputs: InputBox[] = [];
 	private readonly buttons: Button[] = [];
+	private readonly formActions?: HTMLFieldSetElement;
 	private readonly checkbox: Checkbox | undefined;
 	private resolve: ((result: IDialogResult) => void) | undefined;
 	private shown = false;
@@ -121,7 +124,8 @@ export class Dialog extends Disposable {
 		this.element = element;
 		element.className = 'ash-dialog';
 		element.classList.add(...(options.extraClasses ?? []));
-		element.classList.toggle('ash-dialog-form', options.layout === 'form');
+		element.classList.toggle('ash-dialog-form', options.layout === 'form' || !!options.form);
+		element.classList.toggle('ash-dialog-with-form', !!options.form);
 		element.classList.toggle('ash-dialog-vertical', options.alignment === DialogContentsAlignment.Vertical);
 		if (options.type) element.dataset.dialogSeverity = options.type;
 		const colors = {
@@ -165,6 +169,10 @@ export class Dialog extends Disposable {
 		}
 		const body = h(ownerDocument, 'div', { className: 'ash-dialog-body' });
 		this.bodyDomNode = body;
+		if (options.form) {
+			options.form.id ||= this.headingDomNode.id + '-form';
+			body.append(options.form);
+		}
 		options.renderBody?.(body);
 		// Preserve custom forms' entry controls without letting details or checkboxes take the default action's focus.
 		this.customBodyRoots = Array.from(body.children).filter(isHTMLElement);
@@ -205,25 +213,32 @@ export class Dialog extends Disposable {
 				checked: options.checkboxChecked,
 			}));
 		}
-		if (options.renderFooter) {
-			const footer = h(ownerDocument, 'footer', { className: 'ash-dialog-footer' });
+		const footer = options.renderFooter || options.form ? h(ownerDocument, 'footer', { className: 'ash-dialog-footer' }) : undefined;
+		if (footer) {
 			body.append(footer);
-			options.renderFooter(footer);
+			options.renderFooter?.(footer);
 		}
 		const labels = buttons?.length ? buttons : options.disableDefaultAction ? [] : [localize('dialog.ok', 'OK')];
 		if (labels.length) {
-			const actions = h(ownerDocument, 'footer', { className: 'ash-dialog-actions' });
-			for (const [index, label] of labels.entries()) {
+			if (options.form) this.formActions = h(ownerDocument, 'fieldset', { className: 'ash-dialog-actions' });
+			const actions = this.formActions ?? h(ownerDocument, 'footer', { className: 'ash-dialog-actions' });
+			// Keep tab order in sync with the visible form actions without changing their result indices.
+			const entries = [...labels.entries()];
+			if (options.form) entries.reverse();
+			for (const [index, label] of entries) {
 				const buttonOptions = options.buttonOptions?.[index];
+				const submitForm = index === 0 ? options.form : undefined;
 				const item = buttonOptions?.sublabel ? h(ownerDocument, 'div', { className: 'ash-dialog-action-with-detail' }) : actions;
 				if (item !== actions) actions.append(item);
 				const button = this._register(new Button(item, {
 					...options.buttonStyles,
 					label,
 					presentation: buttonOptions?.presentation ?? (index === 0 ? 'primary' : 'secondary'),
-					onClick: () => this.activateButton(index),
+					type: submitForm ? 'submit' : 'button',
+					onClick: submitForm ? undefined : () => this.activateButton(index),
 				}));
-				this.buttons.push(button);
+				if (submitForm) button.element.setAttribute('form', submitForm.id);
+				this.buttons[index] = button;
 				if (buttonOptions?.sublabel) {
 					const detail = h(ownerDocument, 'span', { className: 'ash-dialog-button-detail' });
 					detail.id = `${this.headingDomNode.id}-button-${index}-detail`;
@@ -233,7 +248,8 @@ export class Dialog extends Disposable {
 				}
 				buttonOptions?.styleButton?.(button);
 			}
-			body.append(actions);
+			if (options.form && footer) footer.append(actions);
+			else body.append(actions);
 		}
 		for (const link of body.querySelectorAll<HTMLAnchorElement>('a')) {
 			link.tabIndex = 0;
@@ -328,7 +344,7 @@ export class Dialog extends Disposable {
 				}
 				return;
 			}
-			if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || options.disableDefaultAction) return;
+			if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || options.disableDefaultAction || options.form) return;
 			const target = event.target;
 			if (isHTMLElement(target) && (target.closest('button, textarea, select, [contenteditable], [role=combobox]'))) return;
 			const primary = this.buttons[0];
@@ -349,6 +365,25 @@ export class Dialog extends Disposable {
 		}));
 	}
 
+	public get domNode(): HTMLElement { return this.element; }
+
+	/** The dialog owns its buttons. Indices refer to the original labels, independent of visual order. */
+	public getButton(index: number): Button {
+		const button = this.buttons[index];
+		if (!button) throw new RangeError('Unknown dialog button');
+		return button;
+	}
+
+	/** Disable the action group during a save, preserving each action's validation state. */
+	public get formBusy(): boolean { return this.formActions?.disabled ?? false; }
+
+	public set formBusy(busy: boolean) {
+		if (!this.formActions || !this.options.form || this.formBusy === busy) return;
+		this.formActions.disabled = busy;
+		if (busy) this.options.form.setAttribute('aria-busy', 'true');
+		else this.options.form.removeAttribute('aria-busy');
+	}
+
 	public updateMessage(message: string): void {
 		this.headingDomNode.textContent = message;
 		this.headingDomNode.title = message;
@@ -366,11 +401,11 @@ export class Dialog extends Disposable {
 	}
 
 	public async requestClose(): Promise<void> {
-		if (!this.resolve || this.options.disableCloseAction || this.closePending) return;
+		if (!this.resolve || this.options.disableCloseAction || this.formBusy || this.closePending) return;
 		this.closePending = true;
 		try {
 			const allowed = this.options.canClose?.() ?? true;
-			if (!(typeof allowed === 'boolean' ? allowed : await allowed) || !this.resolve) return;
+			if (!(typeof allowed === 'boolean' ? allowed : await allowed) || !this.resolve || this.formBusy) return;
 			const confirmation = this.options.confirmClose;
 			if (confirmation?.shouldConfirm() && !await this.confirmDismissal(confirmation)) return;
 			this.finish(this.options.cancelId ?? 0);
@@ -387,7 +422,7 @@ export class Dialog extends Disposable {
 			checkboxStyles: this.options.checkboxStyles,
 			inputBoxStyles: this.options.inputBoxStyles,
 			dialogStyles: this.options.dialogStyles,
-			layout: this.options.layout,
+			layout: this.options.form ? 'form' : this.options.layout,
 			extraClasses: ['ash-dialog-close-confirmation'],
 			detail: confirmation.detail,
 			buttonOptions: [{ presentation: confirmation.confirmPresentation }, { presentation: 'secondary' }],

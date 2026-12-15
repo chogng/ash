@@ -295,7 +295,6 @@
     "sessions.bots.userBotNameHelp": "使用小写英文字母、数字和连字符。输入 @ 时使用此名称。",
     "sessions.bots.userBotDescription": "描述",
     "sessions.bots.userBotInstructions": "指令",
-    "sessions.bots.cancelUserBot": "取消",
     "sessions.bots.userBotInvalidName": "请选择可用名称，开头和结尾须为小写英文字母或数字。",
     "sessions.bots.userBotRequired": "请输入机器人的描述和指令。",
     "sessions.bots.userBotUnavailable": "此智能体主机无法保存个人机器人。",

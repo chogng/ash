@@ -1,11 +1,11 @@
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { parseEnvFile } from '../../../../base/common/envfile.js';
 import './media/newEnvironmentDialog.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, isHTMLElement } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { observeResize } from '../../../../base/browser/observer.js';
-import { Button, type ButtonPresentation } from '../../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import { Button } from '../../../../base/browser/ui/button/button.js';
+import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -14,7 +14,7 @@ import { ActionListItemKind, type IActionListItem } from '../../../../platform/a
 import type { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { SessionExecutionTarget } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 
 interface EnvironmentHost {
@@ -49,11 +49,9 @@ export class NewEnvironmentDialog extends Disposable {
 		const doc = container.ownerDocument;
 		const folders: EnvironmentFolder[] = options.initialFolders.map(target => ({ target }));
 		let variables = '';
-		let busy = false;
 		let host: Awaited<ReturnType<EnvironmentHost['resolve']>>;
 		const main = doc.createElement('div');
 		const editor = doc.createElement('div');
-		const footer = doc.createElement('div');
 		const error = doc.createElement('div');
 		error.setAttribute('role', 'alert');
 		main.className = editor.className = 'ash-environment-fields';
@@ -66,8 +64,8 @@ export class NewEnvironmentDialog extends Disposable {
 			label.append(text, input);
 			parent.append(label);
 		};
-		const button = (parent: HTMLElement, label: string, run: () => void, presentation: ButtonPresentation = 'secondary') => this._register(new Button(parent, {
-			...defaultButtonStyles, label, presentation, onClick: run,
+		const button = (parent: HTMLElement, label: string, run: () => void) => this._register(new Button(parent, {
+			...defaultButtonStyles, label, presentation: 'secondary', onClick: run,
 		}));
 		const menuField = <T>(parent: HTMLElement, lifetime: DisposableStore, ariaLabel: string, label: string,
 			load: () => readonly IActionListItem<T>[], select: (value: T) => void, popupWidth?: 'trigger',
@@ -102,20 +100,20 @@ export class NewEnvironmentDialog extends Disposable {
 			dropdown.element.setAttribute('aria-description', label);
 		};
 		const run = async (action: () => Promise<void>) => {
-			if (busy) return;
-			busy = true;
+			if (this.dialog.formBusy) return;
+			this.dialog.formBusy = true;
 			error.textContent = '';
-			footer.setAttribute('aria-busy', 'true');
 			hostMenu.setEnabled(false);
 			connectionWorkspace.disabled = true;
 			try { await action(); }
 			catch (failure) {
 				if (!this.isDisposed) error.textContent = failure instanceof Error ? failure.message : String(failure);
 			} finally {
-				busy = false;
-				footer.removeAttribute('aria-busy');
-				hostMenu.setEnabled(hosts.length > 0);
-				connectionWorkspace.disabled = false;
+				if (!this.isDisposed) {
+					this.dialog.formBusy = false;
+					hostMenu.setEnabled(hosts.length > 0);
+					connectionWorkspace.disabled = false;
+				}
 			}
 		};
 
@@ -164,7 +162,7 @@ export class NewEnvironmentDialog extends Disposable {
 				updateMenuLabel(hostMenu, host.label);
 				connectionField.hidden = !host.needsWorkspace;
 			}
-			hostMenu.setEnabled(!busy);
+			hostMenu.setEnabled(!this.dialog.formBusy);
 		};
 		hostMenu.setEnabled(hosts.length > 0);
 		const connectionWorkspace = doc.createElement('input');
@@ -345,11 +343,14 @@ export class NewEnvironmentDialog extends Disposable {
 		const hint = doc.createElement('p');
 		hint.textContent = localize('sessions.environment.variablesHint', 'Enter variables in .env format. They are available to commands in sessions started in this environment.');
 		editor.append(hint);
+		const createLabel = localize('sessions.environment.create', 'Create environment');
+		const doneLabel = localize('sessions.environment.done', 'Done');
 		const switchPage = (editing: boolean) => {
 			main.hidden = editing;
 			editor.hidden = !editing;
-			mainActions.hidden = editing;
-			editorActions.hidden = !editing;
+			primary.label = editing ? doneLabel : createLabel;
+			cancel.hidden = editing;
+			back.hidden = !editing;
 			error.textContent = '';
 			this.dialog.updateMessage(editing ? variableTitle : this.title);
 			if (editing) { textarea.value = variables; textarea.focus(); }
@@ -367,22 +368,14 @@ export class NewEnvironmentDialog extends Disposable {
 		appendIcon(Lxicon.chevronRight, variableButton);
 		main.append(variableButton);
 		this._register(addDisposableListener(variableButton, 'click', () => switchPage(true)));
-		const mainActions = doc.createElement('div');
-		const editorActions = doc.createElement('div');
-		mainActions.className = editorActions.className = 'ash-sessions-form-actions';
-		editorActions.hidden = true;
-		footer.append(mainActions, editorActions);
-		const close = () => this.dispose();
-		button(mainActions, localize('sessions.environment.cancel', 'Cancel'), () => void this.dialog.requestClose());
-		button(mainActions, localize('sessions.environment.create', 'Create environment'), () => void run(async () => {
+		const create = () => run(async () => {
 			if (!name.value.trim()) { name.focus(); throw new Error(localize('sessions.environment.nameRequired', 'Enter an environment name.')); }
 			const current = await resolveHost();
 			if (!current || this.isDisposed) return;
 			await options.create(name.value.trim(), current.providerId, folders, variables);
-			close();
-		}), 'primary');
-		button(editorActions, localize('sessions.environment.back', 'Back'), () => switchPage(false));
-		button(editorActions, localize('sessions.environment.done', 'Done'), () => {
+			this.dispose();
+		});
+		const applyVariables = () => {
 			const parsed = parseEnvFile(textarea.value);
 			if ('invalidLine' in parsed) {
 				error.textContent = localize('sessions.environment.invalidVariable', 'Invalid .env entry on line {0}.', parsed.invalidLine);
@@ -394,7 +387,7 @@ export class NewEnvironmentDialog extends Disposable {
 			const label = variables.trim() ? localize('sessions.environment.variablesConfigured', 'Configured') : noVariables;
 			variableStatus.textContent = label;
 			variableButton.setAttribute('aria-description', label);
-		}, 'primary');
+		};
 		variableButton.setAttribute('aria-description', noVariables);
 		const draft = () => JSON.stringify({
 			name: name.value,
@@ -405,18 +398,29 @@ export class NewEnvironmentDialog extends Disposable {
 			pendingFolder: !remotePathRow.hidden && remotePath.value !== remotePath.defaultValue ? remotePath.value : undefined,
 		});
 		const initialDraft = draft();
-		const dialogOptions = createWorkbenchDialogOptions({
+		const form = h(doc, 'form', {}, main, editor, error);
+		this.dialog = this._register(createWorkbenchFormDialog(container, this.title, form, {
 			extraClasses: ['ash-new-environment-dialog'],
-			layout: 'form',
+			primaryButton: createLabel,
+			secondaryButton: { label: localize('sessions.environment.back', 'Back'), run: () => switchPage(false) },
 			modal: false,
 			closeOnBackdropClick: true,
-			disableDefaultAction: true,
-			canClose: () => !busy,
 			shouldConfirmDiscard: () => draft() !== initialDraft,
-			renderBody: body => body.append(main, editor, error),
-			renderFooter: element => element.append(footer),
-		});
-		this.dialog = this._register(new Dialog(container, this.title, [], dialogOptions));
+		}));
+		const primary = this.dialog.getButton(FormDialogButton.Submit);
+		const cancel = this.dialog.getButton(FormDialogButton.Cancel);
+		const back = this.dialog.getButton(FormDialogButton.Secondary);
+		back.hidden = true;
+		// Keep creation explicit while editing the name, searching folders or entering paths.
+		this._register(addDisposableListener(form, 'keydown', event => {
+			if (event.key === 'Enter' && !event.isComposing && isHTMLElement(event.target) && event.target.tagName === 'INPUT') event.preventDefault();
+		}));
+		this._register(addDisposableListener(form, 'submit', event => {
+			event.preventDefault();
+			if (this.dialog.formBusy) return;
+			if (!editor.hidden) applyVariables();
+			else void create();
+		}));
 	}
 
 	async show(): Promise<void> { await this.dialog.show(); }

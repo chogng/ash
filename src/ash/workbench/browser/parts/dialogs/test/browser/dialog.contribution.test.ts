@@ -251,6 +251,55 @@ suite('dialog browser component', () => {
 		await expect.poll(() => page.evaluate(() => window.ashDialogIntegration.visibility)).toEqual([true, false]);
 	});
 
+	test('form actions preserve native validation, tab order, busy state and cancellation', async () => {
+		const { page } = browserTests;
+		await page.goto('/dialog.html');
+		await page.evaluate(() => window.ashDialogIntegration.showForm());
+		const dialog = page.getByRole('dialog', { name: 'Edit', exact: true });
+		const form = dialog.locator('form');
+		const name = form.locator('input');
+		const notes = form.locator('textarea');
+		const check = dialog.getByRole('button', { name: 'Check' });
+		const cancel = dialog.getByRole('button', { name: 'Cancel' });
+		const save = dialog.getByRole('button', { name: 'Save' });
+		await expect(name).toBeFocused();
+		await save.click();
+		await expect(name).toBeFocused();
+		await expect(form).not.toHaveAttribute('aria-busy', 'true');
+		await name.fill('Draft');
+		await notes.press('Enter');
+		await expect(notes).toHaveValue('\n');
+		await notes.press('Tab');
+		await expect(check).toBeFocused();
+		await check.press('Enter');
+		await expect(notes).toHaveValue('Checked');
+		await check.press('Tab');
+		await expect(cancel).toBeFocused();
+		await cancel.press('Tab');
+		await expect(save).toBeFocused();
+		expect((await cancel.boundingBox())!.x).toBeLessThan((await save.boundingBox())!.x);
+		await name.press('Enter');
+		await expect(form).toHaveAttribute('aria-busy', 'true');
+		await expect(save).toBeDisabled();
+		await expect(cancel).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await dialog.getByRole('button', { name: 'Close Dialog' }).click();
+		await expect(page.getByRole('dialog')).toHaveCount(1);
+		await page.evaluate(() => window.ashDialogIntegration.resumeForm());
+		await expect(check).toBeDisabled();
+		await expect(save).toBeEnabled();
+		await cancel.click();
+		const keep = page.getByRole('button', { name: 'Keep editing' });
+		await expect(keep).toBeFocused();
+		await keep.press('Escape');
+		await expect(cancel).toBeFocused();
+		await expect(name).toHaveValue('Draft');
+		await cancel.click();
+		await page.getByRole('button', { name: 'Discard', exact: true }).click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		expect(await page.evaluate(() => window.ashDialogIntegration.lastCoreResult)).toEqual({ button: 1 });
+	});
+
 	test('base Dialog updates its accessible message and uses cancelId for Escape and close', async function () {
 		const { page } = browserTests;
 		await page.goto('/dialog.html');

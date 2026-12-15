@@ -45,11 +45,21 @@ Agent Window 的搜索框统一使用 [`SessionsSearchBox`](../../../src/ash/ses
 3. 改行反馈时分别检查悬停、点击、移开鼠标、Esc 关闭菜单后焦点留在控件、Tab 切换。分别读取行和控件的计算样式，并与侧栏当前项对照。
 4. 改开关时检查两个方向的按住、松开和减少动态效果。基座行为在 `src/ash/base/test/browser/toggle.test.ts` 验证，窗口外观、标题和导航在 `src/ash/sessions/test/browser/sessionsLayout.test.ts` 验证。
 
-## 复制反馈与表单弹窗
+## 复制反馈
 
-- **复制成功反馈。** Agent Window 的复制图标按钮使用 Sessions 提供的 `CopyActionViewItem`。剪贴板写入成功后在原按钮内把复制图标换成主题成功色的勾，短暂显示后自动恢复；保留按钮尺寸、键盘焦点和可访问名称，并播报成功。失败时沿用所属功能的错误反馈。悬停提示统一为「Copy／复制」；当需要区分复制对象时，用可访问名称说明对象，例如「复制消息」。
-- 表单弹窗使用共享 `Dialog` 的 `form` 布局。共享组件拥有标题截断、正文和底部插槽的布局规则，Agent Window 的 `style.css` 提供窗口级尺寸变量和配色，各功能的 CSS 负责自己的弹窗尺寸、字段和内容滚动。
-- 浮层外观依赖开关状态时，由持有生命周期的组件输出状态类。例如共享 `Dialog` 在自己的放弃确认打开时标记父弹窗，由 `dialog.css` 根据该状态切换遮罩。验收时同时覆盖确认打开、关闭恢复和无关模态打开的情况。
+复制图标按钮使用 `CopyActionViewItem`。写入剪贴板后，原按钮短暂显示主题成功色的勾并播报成功，尺寸、焦点和可访问名称保持不变。失败时沿用所属功能的错误反馈。悬停提示统一为「Copy／复制」。需要区分对象时，用「复制消息」等可访问名称。
+
+## 表单弹窗
+
+简单确认、动作选择和文本输入分别使用 [`IDialogService`](../../../src/ash/platform/dialogs/common/dialogs.ts) 的 `confirm`、`prompt` 和 `input`。需要联动字段或保留草稿时，沿用功能已有的入口，把 `HTMLFormElement` 交给 [`createWorkbenchFormDialog`](../../../src/ash/workbench/browser/parts/dialogs/dialog.ts)。单独设置 `layout: 'form'` 只启用表单外观。
+
+以[新建任务](../../../src/ash/sessions/contrib/automations/browser/automationDialog.ts)为例，功能提供字段、草稿和提交逻辑。共享 [`Dialog`](../../../src/ash/base/browser/ui/dialog/dialog.ts) 管理标题、正文滚动、底部按钮和焦点。[弹窗外观](../../../src/ash/sessions/STYLE.md#表单弹窗)由窗口统一设置，功能样式只管宽度与字段布局。
+
+- 主按钮触发原生校验。表单的 `submit` 处理函数调用 `preventDefault()`，保存期间设置 `dialog.formBusy = true`。成功后关闭，失败时解除忙碌状态，保留输入并显示错误。
+- 选取文件等操作可通过 `canClose` 暂停关闭。允许关闭后，`shouldConfirmDiscard` 按草稿是否改变决定是否需要确认。
+- 浮层的状态类由控制它开关的组件维护。例如，共享 `Dialog` 只在自己的放弃确认框打开期间给父弹窗添加 `ash-dialog-confirming-close`。
+
+改布局时，检查小窗口能否滚动到最后一个字段。改提交时，模拟保存失败后重试。改关闭行为时，分别验证继续编辑和放弃更改，并检查打开无关模态窗口时原遮罩是否保持不变。
 
 ## 听写模型下载
 

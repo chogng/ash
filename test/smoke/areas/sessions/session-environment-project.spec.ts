@@ -9,7 +9,7 @@ import { Editor } from '../../../automation/editor.js';
 import { readStorageEntries } from '../../../automation/storage.js';
 import { StorageScope } from '../../../../src/ash/platform/storage/common/storage.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
-import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
+import { connectProfile } from './sessionProfileFixture.js';
 
 const run = promisify(execFile);
 test.use({ gitRepository: true, video: 'on' });
@@ -61,12 +61,19 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 			name: 'Separate Worktree project', description: '',
 			materials: [{ kind: 'folder', name: 'Worktree', path: pathToFileURL(checkout).href }],
 		});
-		await enableFixtureModel(workbench, model, 'en');
 		let page = await workbench.openAgentsWindow(target.kind, 'code');
 		const active = () => page.locator('.ash-sessions-chat-slot.active:visible .ash-chat:visible');
 		const picker = () => active().locator('.ash-sessions-environment-picker');
-		await active().locator('.ash-sessions-workspace-picker').click();
-		await page.getByRole('menuitemradio', { name: project.name, exact: true }).click();
+		const selectedProject = () => active().locator('.ash-sessions-workspace-picker');
+		const selectSourceProject = async () => {
+			await selectedProject().click();
+			await page.getByRole('menuitemradio', { name: project.name, exact: true }).click();
+			// After restart the label can already match while the folder is still being resolved.
+			await expect(page.locator('.ash-aria-status')).toContainText([`Project folder: ${cwd}`]);
+			await expect(selectedProject()).toHaveText(project.name);
+		};
+		await expect(active().locator('.ash-chat-input-model-action')).toHaveText(model.model);
+		await selectSourceProject();
 		await picker().click();
 		await page.getByText('New Environment', { exact: true }).click();
 		const dialog = page.getByRole('dialog', { name: 'New Environment', exact: true });
@@ -74,7 +81,7 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		const worktree = dialog.getByRole('button', { name: `Worktree for ${cwd}`, exact: true });
 		await worktree.click();
 		await page.getByRole('menuitem', { name: 'Choose Worktree…', exact: true }).click();
-		await expect(dialog.locator('.ash-sessions-form-actions').locator('..')).not.toHaveAttribute('aria-busy', 'true');
+		await expect(dialog.locator('form')).not.toHaveAttribute('aria-busy', 'true');
 		await worktree.click();
 		await page.getByRole('menuitemradio', { name: 'environment-worktree', exact: true }).click();
 		await dialog.getByRole('button', { name: 'Create environment', exact: true }).click();
@@ -82,7 +89,6 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await expect(dialog).toHaveCount(0);
 		await expect(picker()).toHaveText('Repository Worktree environment');
 		const originalDraft = await active().getAttribute('data-untitled-session-id');
-		const selectedProject = () => active().locator('.ash-sessions-workspace-picker');
 		await expect(selectedProject()).toHaveText(project.name);
 		await page.screenshot({ path: testInfo.outputPath('created-worktree-environment.png') });
 
@@ -91,8 +97,7 @@ test('Reselecting a saved Worktree environment preserves the original Project th
 		await expect(active()).not.toHaveAttribute('data-untitled-session-id', originalDraft!);
 		await expect(picker()).toHaveText('This Computer');
 		// Resolve from P again so an inherited W draft cannot mask a missing saved Project reference.
-		await selectedProject().click();
-		await page.getByRole('menuitemradio', { name: project.name, exact: true }).click();
+		await selectSourceProject();
 		await picker().click();
 		await page.getByRole('menuitemradio', { name: 'Repository Worktree environment', exact: true }).click();
 		await expect(picker()).toHaveText('Repository Worktree environment');

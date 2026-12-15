@@ -1,16 +1,13 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { generateUuid } from '../../../../base/common/uuid.js';
 import { CodeEditorWidget } from '../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { IModelService } from '../../../../editor/common/services/model.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchDialogOptions, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ProjectTextInput } from './projectTextInput.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
 
@@ -81,30 +78,12 @@ export class ProjectMaterialTextDialog {
 			h(document, 'label', {}, localize('projects.textTitle', 'Title'), title),
 			content.element,
 			feedback);
-		form.id = generateUuid();
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
-		let saving = false;
-		const dialog = store.add(createProjectFormDialog(
-			container, localize('projects.addTextContent', 'Add text content'), form, actions, {
-			textContent: true,
-			canClose: () => !saving,
+		const dialog = store.add(createProjectFormDialog(container, localize('projects.addTextContent', 'Add text content'), form, {
+			extraClasses: ['ash-project-text-dialog'],
+			primaryButton: localize('projects.addContent', 'Add Content'),
 			shouldConfirmDiscard: () => !!(title.value || content.value),
-		},
-		));
-		const cancel = store.add(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('projects.cancel', 'Cancel'),
-			presentation: 'secondary',
-			onClick: () => void dialog.requestClose(),
 		}));
-		const submit = store.add(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('projects.addContent', 'Add Content'),
-			presentation: 'primary',
-			type: 'submit',
-			enabled: false,
-		}));
-		submit.element.setAttribute('form', form.id);
+		const submit = dialog.getButton(FormDialogButton.Submit);
 		let tooLong = false;
 		const updateSubmit = () => {
 			const text = content.value;
@@ -113,30 +92,27 @@ export class ProjectMaterialTextDialog {
 				tooLong = nextTooLong;
 				feedback.textContent = tooLong ? localize('projects.textTooLong', 'Keep the content to 20,000 characters or fewer.') : '';
 			}
-			submit.enabled = !saving && !tooLong && !!title.value.trim() && !!text.trim();
+			submit.enabled = !tooLong && !!title.value.trim() && !!text.trim();
 		};
+		updateSubmit();
 		store.add(addDisposableListener(form, 'input', updateSubmit));
 		store.add(content.onDidChange(updateSubmit));
 		store.add(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();
-			if (!submit.enabled) return;
-			saving = true;
+			if (dialog.formBusy || !submit.enabled) return;
+			dialog.formBusy = true;
 			title.readOnly = true;
 			content.setReadOnly(true);
-			cancel.enabled = false;
 			feedback.textContent = '';
-			form.setAttribute('aria-busy', 'true');
 			updateSubmit();
 			try {
 				await save(title.value.trim(), content.value);
 				if (!store.isDisposed) dialog.dispose();
 			} catch (error) {
 				if (store.isDisposed) return;
-				saving = false;
+				dialog.formBusy = false;
 				title.readOnly = false;
 				content.setReadOnly(false);
-				cancel.enabled = true;
-				form.removeAttribute('aria-busy');
 				feedback.textContent = toErrorMessage(error);
 				updateSubmit();
 				submit.focus();

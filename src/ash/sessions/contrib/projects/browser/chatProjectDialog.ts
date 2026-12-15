@@ -25,6 +25,7 @@ import type { IMemoriesService } from '../../../../platform/memories/common/memo
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { OPEN_MEMORIES_COMMAND_ID } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
 import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/chatListModel.js';
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
@@ -137,7 +138,6 @@ export class ChatProjectDialog {
 		const catalogAppearance = edit && 'appearance' in edit ? edit.appearance : undefined;
 		const savedAppearance = catalogAppearance ?? project;
 		const form = h(document, 'form', { className: 'ash-projects-form' });
-		form.id = generateUuid();
 		const nameLabel = h(document, 'label', {}, appearanceEdit
 			? projectNameLabel()
 			: localize('projects.nameLabel', 'What are you working on?'));
@@ -259,8 +259,7 @@ export class ChatProjectDialog {
 		};
 		if (catalogCreators.length) locationRow.append(sourceControls);
 		const hasCreationDetails = catalogCreators.length > 0 || !!readMemory;
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
-		const footer = readMemory ? h(document, 'div', { className: 'ash-project-creation-footer' }) : actions;
+		let memory: Button | undefined;
 		const conflicts = h(document, 'div', { className: 'ash-projects-conflicts', properties: { hidden: true } });
 		const intro = instructionsOnly ? h(document, 'p', { className: 'ash-project-instructions-intro' },
 			localize('projects.instructionsIntro', 'Write the instructions and background for this project.')) : undefined;
@@ -282,10 +281,15 @@ export class ChatProjectDialog {
 					: edit ? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
 						: localize('projects.createTitle', 'Create a project'),
 				form,
-				footer,
 				{
-					instructionsOnly,
-					withCreationDetails: hasCreationDetails,
+					extraClasses: [
+						...(instructionsOnly ? ['ash-project-instructions-dialog'] : []),
+						...(hasCreationDetails ? ['ash-project-creation-dialog'] : []),
+					],
+					primaryButton: instructionsOnly ? localize('projects.saveInstructions', 'Save instructions')
+						: edit ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
+					secondaryButton: { label: localize('projects.reloadMerge', 'Reload and merge'), run: () => void reloadAndMerge() },
+					renderFooter: readMemory ? footer => { memory = this.createMemoryButton(footer, readMemory, store); } : undefined,
 					canClose: () => !name.disabled && !pickingFolder,
 					shouldConfirmDiscard: () => name.value !== (base?.name ?? initialName) ||
 						instructionsChanged() ||
@@ -343,8 +347,6 @@ export class ChatProjectDialog {
 			ariaLabel: memoryLabel,
 			presentation: 'field',
 		}, defaultSelectBoxStyles)) : undefined;
-		const memory = readMemory ? this.createMemoryButton(footer, readMemory, store) : undefined;
-		if (readMemory) footer.append(actions);
 		if (sourceChoice) {
 			sourceChoice.enabled = !creator;
 			const helpLabel = localize('projects.sourceHelp', 'About the project source');
@@ -371,37 +373,9 @@ export class ChatProjectDialog {
 			store.add(sourceChoice.onDidSelect(updateSource));
 			updateSource();
 		}
-		const reload = store.add(
-			new Button(actions, {
-				...defaultButtonStyles,
-				label: localize('projects.reloadMerge', 'Reload and merge'),
-				presentation: 'secondary',
-				onClick: () => {
-					void reloadAndMerge();
-				},
-			}),
-		);
+		const submit = dialog.getButton(FormDialogButton.Submit);
+		const reload = dialog.getButton(FormDialogButton.Secondary);
 		reload.hidden = true;
-		store.add(
-			new Button(actions, {
-				...defaultButtonStyles,
-				label: localize('projects.cancel', 'Cancel'),
-				presentation: 'secondary',
-				onClick: () => void dialog.requestClose(),
-			}),
-		);
-		const submit = store.add(
-			new Button(actions, {
-				...defaultButtonStyles,
-				label: instructionsOnly ? localize('projects.saveInstructions', 'Save instructions')
-					: edit ? localize('projects.save', 'Save changes')
-						: localize('projects.create', 'Create'),
-				presentation: 'primary',
-				type: 'submit',
-				enabled: !instructionsOnly && (!!appearanceEdit || !!name.value.trim()),
-			}),
-		);
-		submit.element.setAttribute('form', form.id);
 		const updateSubmit = () => {
 			const tooLong = instructionsTooLong();
 			const message = tooLong ? localize('projects.textTooLong', 'Keep the content to 20,000 characters or fewer.') : '';
@@ -602,7 +576,7 @@ export class ChatProjectDialog {
 				) {
 					return;
 				}
-				submit.enabled = false;
+				dialog.formBusy = true;
 				feedback.textContent = '';
 				name.disabled = true;
 				setInstructionsReadOnly(true);
@@ -657,6 +631,7 @@ export class ChatProjectDialog {
 					} else {
 						const message = this.chatProjects.state.get().message;
 						if (!conversation && !remote && message && !feedback.textContent) feedback.textContent = message;
+						dialog.formBusy = false;
 						name.disabled = false;
 						setInstructionsReadOnly(false);
 						folder.enabled = true;

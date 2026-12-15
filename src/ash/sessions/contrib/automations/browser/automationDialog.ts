@@ -1,7 +1,5 @@
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
-import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -20,13 +18,12 @@ import { findModelForChatInput, sameModel } from '../../../../workbench/contrib/
 import { isTaskModel, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionPrimaryProviderServices, type SessionProviderServices } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
-import { generateUuid } from '../../../../base/common/uuid.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { localAutomationTimeZone, type AutomationTarget, type IAutomationSchedule } from '../../../../workbench/services/automation/common/automation.js';
 import type { IAutomationProviderDescriptor } from '../../../../workbench/services/automation/common/automationService.js';
 import type { IAutomationDialogResult, IShowAutomationDialogOptions } from '../../../../workbench/contrib/chat/common/automations/automationDialogService.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import './media/automationDialog.css';
 
 /** One editing transaction. A rejected commit leaves the user's form and captured revision intact. */
@@ -57,9 +54,6 @@ export class AutomationDialog extends Disposable {
 	private readonly weekdays: HTMLInputElement[];
 	private readonly days: HTMLElement;
 	private readonly message: HTMLElement;
-	private readonly save: Button;
-	private readonly cancel: Button;
-	private busy = false;
 	private result: IAutomationDialogResult | undefined;
 
 	constructor(parent: HTMLElement, private readonly options: IShowAutomationDialogOptions,
@@ -76,7 +70,6 @@ export class AutomationDialog extends Disposable {
 		const chat = initial?.target?.session.type === 'newChat' || options.sessionKind === 'chat';
 		this.form = h(document, 'form', { className: 'ash-automation-form' });
 		this.form.dataset.automationKind = chat ? 'chat' : 'code';
-		this.form.id = generateUuid();
 		this.name = this.input(this.form, localize('automations.title', 'Title'));
 		this.name.maxLength = 200;
 		const composer = h(document, 'div', { className: 'ash-automation-composer' });
@@ -235,36 +228,16 @@ export class AutomationDialog extends Disposable {
 		const fields = [...this.form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')];
 		const values = () => [...fields.map(field => field.type === 'checkbox' && 'checked' in field ? field.checked : field.value), ...this.selectors.map(selector => selector.value)];
 		const initialValues = values();
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
-		const dialogOptions = createWorkbenchDialogOptions({
+		const title = options.existing ? localize('scheduled.edit', 'Edit scheduled task') : localize('scheduled.new', 'New task');
+		this.dialog = this._register(createWorkbenchFormDialog(parent, title, this.form, {
 			extraClasses: ['ash-automation-dialog'],
-			layout: 'form',
+			primaryButton: options.existing ? localize('scheduled.save', 'Save') : localize('scheduled.create', 'Create'),
 			modal: false,
 			closeOnBackdropClick: true,
-			disableDefaultAction: true,
-			canClose: () => !this.busy,
 			shouldConfirmDiscard: () => !sameModel(this.model, this.initialModel) || this.reasoningEffort !== initial?.target?.reasoningEffort
 				|| values().some((value, index) => value !== initialValues[index]),
-			renderBody: body => body.append(this.form),
-			renderFooter: footer => footer.append(actions),
-		});
-		const title = options.existing ? localize('scheduled.edit', 'Edit scheduled task') : localize('scheduled.new', 'New task');
-		this.dialog = this._register(new Dialog(parent, title, [], dialogOptions));
-		// Commit stays a native form action, and the caller owns only its business controls.
-		this.save = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			label: options.existing ? localize('scheduled.save', 'Save') : localize('scheduled.create', 'Create'),
-			presentation: 'primary',
-			type: 'submit',
 		}));
-		this.save.element.setAttribute('form', this.form.id);
-		this.cancel = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('automations.cancel', 'Cancel'),
-			presentation: 'secondary',
-			onClick: () => void this.dialog.requestClose(),
-		}));
-		for (const scope of [this.form, actions]) this._register(contexts.createScoped(scope)).createKey('sessionsAutomationDialogFocused', true);
+		this._register(contexts.createScoped(this.dialog.domNode)).createKey('sessionsAutomationDialogFocused', true);
 		this._register(addDisposableListener(this.form, 'submit', event => {
 			event.preventDefault();
 			void this.commit();
@@ -279,11 +252,8 @@ export class AutomationDialog extends Disposable {
 	}
 
 	private async commit(): Promise<void> {
-		if (this.busy || !this.form.reportValidity()) return;
-		this.busy = true;
-		this.save.enabled = false;
-		this.form.setAttribute('aria-busy', 'true');
-		this.cancel.enabled = false;
+		if (this.dialog.formBusy || !this.form.reportValidity()) return;
+		this.dialog.formBusy = true;
 		try {
 			const result = this.read();
 			await this.options.commit?.(result);
@@ -294,13 +264,10 @@ export class AutomationDialog extends Disposable {
 		} catch (error) {
 			if (!this.isDisposed) this.message.textContent = error instanceof Error ? error.message : localize('automations.operationFailed', 'Automation operation failed.');
 		} finally {
-			this.busy = false;
-			if (!this.isDisposed) {
-				this.save.enabled = true;
-				this.form.removeAttribute('aria-busy');
-				this.cancel.enabled = true;
+			if (!this.isDisposed && !this.dialog.isDisposed) {
+				this.dialog.formBusy = false;
 				const document = this.form.ownerDocument;
-				if (getActiveElement(document) === document.body) this.save.focus();
+				if (getActiveElement(document) === document.body) this.dialog.getButton(FormDialogButton.Submit).focus();
 			}
 		}
 	}

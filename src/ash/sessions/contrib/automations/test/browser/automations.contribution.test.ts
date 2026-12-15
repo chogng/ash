@@ -823,10 +823,15 @@ suite('automations browser component', () => {
 			const name = dialog.getByLabel(zh ? '标题' : 'Title', { exact: true });
 			await page.addStyleTag({ path: 'src/ash/base/browser/ui/dialog/dialog.css' });
 			await expect(dialog).toHaveCSS('width', '560px');
-			await expect(dialog).toHaveCSS('padding', '12px');
-			await expect(dialog).toHaveCSS('border-radius', '12px');
+			await expect(dialog).toHaveCSS('padding', '20px 24px 24px');
+			await expect(dialog).toHaveCSS('border-radius', '16px');
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('display', 'flex');
 			await expect(dialog.locator('.ash-dialog-body')).toHaveCSS('padding', '0px');
+			const actions = dialog.locator('.ash-dialog-actions');
+			await expect(actions.getByRole('button')).toHaveText(zh ? ['取消', '创建'] : ['Cancel', 'Create']);
+			const [cancelBounds, createBounds] = await actions.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect()));
+			expect(createBounds!.left - cancelBounds!.right).toBeCloseTo(8);
+			expect(createBounds!.top).toBeCloseTo(cancelBounds!.top);
 			await expect(name).toBeFocused();
 			const instructions = dialog.getByLabel(zh ? '指令' : 'Instructions', { exact: true });
 			const fill = await instructions.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -867,11 +872,19 @@ suite('automations browser component', () => {
 			await page.setViewportSize({ width: 360, height: 640 });
 			await create.click();
 			await menu.getByRole('menuitem', { name: zh ? '手动设置' : 'Set up manually' }).click();
+			await expect(dialog).toHaveCSS('padding', '16px');
 			await dialog.getByRole('combobox', { name: zh ? '计划' : 'Schedule', exact: true }).click();
 			await expect(page.locator('.ash-context-view:has(> .ash-select-box-list)')).toHaveCSS('padding', '0px');
 			await page.locator('.ash-select-box-list').getByText(zh ? '每周' : 'Weekly').click();
 			const cancel = dialog.getByRole('button', { name: zh ? '取消' : 'Cancel', exact: true });
-			await cancel.scrollIntoViewIfNeeded();
+			await page.setViewportSize({ width: 360, height: 360 });
+			const form = dialog.locator('form');
+			expect(await form.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+			const before = await cancel.boundingBox();
+			await form.evaluate(element => { element.scrollTop = element.scrollHeight; });
+			expect(await cancel.boundingBox()).toEqual(before);
+			await expect(cancel).toBeInViewport();
+			await page.setViewportSize({ width: 360, height: 640 });
 			const geometry = await dialog.evaluate(element => {
 				const bounds = element.getBoundingClientRect();
 				return { top: bounds.top, bottom: bounds.bottom, fits: element.scrollWidth <= element.clientWidth };

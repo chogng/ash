@@ -26,7 +26,7 @@ import { BrowserStorageService } from '../../../../../../services/storage/browse
 import { ICodeEditorService } from '../../../../../../../editor/browser/services/codeEditorService.js';
 import { IMenuService } from '../../../../../../../platform/actions/common/actions.js';
 import type { IQuickPick, IQuickPickItem, IQuickPickDidAcceptEvent } from '../../../../../../../platform/quickinput/common/quickInput.js';
-import { createWorkbenchDialogOptions } from '../../../dialog.js';
+import { createWorkbenchDialogOptions, createWorkbenchFormDialog, FormDialogButton } from '../../../dialog.js';
 import { BrowserDialogHandler } from '../../../dialogHandler.js';
 import { DialogHandlerContribution } from '../../../dialog.web.contribution.js';
 import { CommandsQuickAccessProvider } from '../../../../../../contrib/quickaccess/browser/commandsQuickAccess.js';
@@ -48,6 +48,8 @@ declare global {
 			showCheckboxConfirmation(): void;
 			showBare(): void;
 			showNested(): void;
+			showForm(): void;
+			resumeForm(): void;
 			showCore(kind: 'standard' | 'custom' | 'blocked' | 'detail' | 'footer' | 'default' | 'buttons' | 'search' | 'vertical' | 'cancel-focus' | 'confirm-close'): void;
 			updateCoreMessage(message: string): void;
 			lastCoreResult?: IDialogResult;
@@ -243,6 +245,29 @@ window.ashDialogIntegration = {
 		});
 	},
 	updateCoreMessage(message): void { bareDialog.updateMessage(message); },
+
+	showForm(): void {
+		const form = document.createElement('form');
+		const name = document.createElement('input');
+		name.required = true;
+		const notes = document.createElement('textarea');
+		form.append(name, notes);
+		const dialog = bareDialog = createWorkbenchFormDialog(document.body, 'Edit', form, {
+			primaryButton: 'Save',
+			secondaryButton: { label: 'Check', run: () => { notes.value = 'Checked'; } },
+			shouldConfirmDiscard: () => !!name.value,
+		});
+		form.onsubmit = event => {
+			event.preventDefault();
+			dialog.formBusy = true;
+			dialog.getButton(FormDialogButton.Secondary).enabled = false;
+		};
+		void dialog.show().then(result => {
+			window.ashDialogIntegration.lastCoreResult = result;
+			dialog.dispose();
+		});
+	},
+	resumeForm(): void { bareDialog.formBusy = false; },
 
 	showNested(): void {
 		const resources = new DisposableStore();

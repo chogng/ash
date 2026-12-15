@@ -523,7 +523,7 @@ test.describe('Localized Bots', () => {
 				const add = manager.getByRole('button', { name: '添加机器人', exact: true });
 				await expect(add).toBeEnabled();
 				await add.press('Enter');
-				const search = manager.getByRole('textbox', { name: '搜索机器人' });
+				const search = manager.getByRole('searchbox', { name: '搜索机器人' });
 				await expect(search).toBeFocused();
 				await search.fill(botName);
 				await manager.getByRole('button', { name: `添加 ${botName}`, exact: true }).press('Enter');
@@ -548,7 +548,7 @@ test.describe('Localized Bots', () => {
 			await expect.poll(async () => (await readTeam()).members.find(member => member.name === botName)?.role)
 				.toEqual({ type: 'exact', source: { type: 'user' }, name: botName });
 			await setPersonalDefault();
-			await manager.getByRole('textbox', { name: '搜索机器人' }).fill('');
+			await manager.getByRole('searchbox', { name: '搜索机器人' }).fill('');
 			await testInfo.attach('project-bot-management-zh-CN', { body: await manager.screenshot(), contentType: 'image/png' });
 			await page.keyboard.press('Escape');
 			await expect(manager).toBeHidden();
@@ -724,7 +724,7 @@ test.describe('Localized Bots', () => {
 			const manager = page.getByRole('dialog', { name: '机器人管理', exact: true });
 			await manager.getByRole('button', { name: '添加机器人', exact: true }).click();
 			const addBot = async (name: string) => {
-				await manager.getByRole('textbox', { name: '搜索机器人' }).fill(name);
+				await manager.getByRole('searchbox', { name: '搜索机器人' }).fill(name);
 				await manager.getByRole('button', { name: `添加 ${name}`, exact: true }).click();
 				await expect(manager.getByRole('list', { name: '项目机器人', exact: true }).getByText(name, { exact: true })).toBeVisible();
 			};
@@ -733,7 +733,7 @@ test.describe('Localized Bots', () => {
 			await addBot('顾问');
 			await expect.poll(async () => (await readTeam())?.members.length).toBe(3);
 			const members = manager.getByRole('list', { name: '项目机器人', exact: true });
-			await manager.getByRole('textbox', { name: '搜索机器人' }).fill('审查员');
+			await manager.getByRole('searchbox', { name: '搜索机器人' }).fill('审查员');
 			await expect(manager.getByRole('button', { name: '添加 审查员', exact: true })).toBeVisible();
 			await expect(members.getByRole('button', { name: '将 顾问 设为默认', exact: true })).toBeVisible();
 			await addBot('议题');

@@ -272,7 +272,6 @@
     "projects.code.setPrimaryFolderAria": "将 {0} 设为主要",
     "projects.code.primaryFolderSelected": "已将 {0} 设为主要。",
     "projects.code.primaryFolderHelp": "在 Code 中编辑项目时，按 Tab 找到「设为主要」，然后保存更改。新的 Code 会话从主要文件夹启动。",
-    "projects.cancel": "取消",
     "projects.reloadMerge": "重载并合并",
     "projects.editConflict": "此项目已在其他窗口中更改。重载并合并可保留草稿，并包含已保存的更改。",
     "projects.chooseValue": "选择要保留的值",

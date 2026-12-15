@@ -53,7 +53,6 @@ export class ProjectBotsDialog {
 		const notice = h(document, 'p', { className: 'ash-project-bots-note', attributes: { role: 'status' } });
 		const feedback = h(document, 'p', { className: 'ash-project-bots-error', attributes: { role: 'alert' } });
 		const body = h(document, 'div', { className: 'ash-project-bots-body' }, projectName, header, list, catalog, notice, feedback);
-		const footer = h(document, 'div', { className: 'ash-sessions-form-actions' });
 		const searchLabel = localize('sessions.projectBots.search', 'Search Bots');
 		const search = store.add(new SessionsSearchBox(searchRow, searchLabel, { variant: 'embedded' }));
 		const rowNames = new Map<string, HTMLElement>();
@@ -63,14 +62,13 @@ export class ProjectBotsDialog {
 		let closed = false;
 		store.add(search.onDidChange(() => renderCandidates()));
 
-		const dialog = store.add(new Dialog(container, localize('sessions.projectBots.manage', 'Manage Bots'), [], createWorkbenchDialogOptions({
+		const dialog = store.add(new Dialog(container, localize('sessions.projectBots.manage', 'Manage Bots'), [
+			localize('sessions.projectBots.done', 'Done'),
+		], createWorkbenchDialogOptions({
 			layout: 'form', disableDefaultAction: true, extraClasses: ['ash-project-bots-dialog'],
-			renderBody: element => element.append(body), renderFooter: element => element.append(footer),
+			renderBody: element => element.append(body),
+			cancelId: 0, buttonOptions: [{ presentation: 'secondary' }],
 		})));
-		store.add(new Button(footer, {
-			...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.projectBots.done', 'Done'),
-			onClick: () => void dialog.requestClose(),
-		}));
 		const add = store.add(new Button(header, {
 			...defaultButtonStyles, presentation: 'secondary', size: 'small', label: addTitle, enabled: false,
 			onClick: () => {

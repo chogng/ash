@@ -1,6 +1,6 @@
 import { addDisposableListener, getActiveElement, getWindow, h, scheduleAtNextAnimationFrame } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
+import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -15,8 +15,9 @@ import { IModelService } from '../../../../editor/common/services/model.js';
 import { localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IMemoriesService, Memory, MemoryScope, MemorySummary } from '../../../../platform/memories/common/memoriesService.js';
-import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createProjectFormDialog } from './projectFormDialog.js';
 import type { CatalogProjectDetails, CatalogProjectMemoryEditor } from '../../chat/browser/chatListModel.js';
 
 export type ProjectMemoryTarget =
@@ -63,7 +64,6 @@ export class ProjectMemoryDialog extends Disposable {
 	private loaded = false;
 	private retryLoad: (() => Promise<void>) | undefined;
 	private busy = false;
-	private saving = false;
 	private commandId = generateUuid();
 
 	constructor(owner: HTMLElement, target: ProjectMemoryTarget, memories: IMemoriesService | undefined, nested: boolean,
@@ -77,7 +77,6 @@ export class ProjectMemoryDialog extends Disposable {
 			: (target.editMemory ? { open: target.editMemory } : undefined);
 		const document = owner.ownerDocument;
 		const form = h(document, 'form', { className: 'ash-projects-form' });
-		form.id = generateUuid();
 		const pickerRow = this.pickerRow = h(document, 'div', { className: 'ash-project-memory-picker' });
 		this.status = h(document, 'p', { className: 'ash-projects-muted', attributes: { role: 'status' } });
 		this.fields = h(document, 'div', { className: 'ash-projects-form' });
@@ -90,19 +89,15 @@ export class ProjectMemoryDialog extends Disposable {
 		const memoryStatus = h(document, 'div', { className: 'ash-project-memory-status', properties: { hidden: true } });
 		appendIcon(Lxicon.brain, memoryStatus);
 		memoryStatus.append(statusText);
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
-		const footer = h(document, 'div', { className: 'ash-project-creation-footer' }, memoryStatus, actions);
-		this.dialog = this._register(new Dialog(owner, localize('projects.projectMemories', 'Project memory'), [], createWorkbenchDialogOptions({
-			extraClasses: ['ash-projects-dialog', 'ash-project-memory-dialog'],
-			layout: 'form',
+		this.dialog = this._register(createProjectFormDialog(owner, localize('projects.projectMemories', 'Project memory'), form, {
+			extraClasses: ['ash-project-memory-dialog'],
+			primaryButton: localize('projects.saveMemory', 'Save'),
 			modal: nested,
-			closeOnBackdropClick: true,
-			disableDefaultAction: true,
-			canClose: () => !this.saving,
 			shouldConfirmDiscard: () => this.dirty,
-			renderBody: body => body.append(form),
-			renderFooter: container => container.append(footer),
-		})));
+			renderFooter: footer => footer.append(memoryStatus),
+		}));
+		this.save = this.dialog.getButton(FormDialogButton.Submit);
+		this.cancel = this.dialog.getButton(FormDialogButton.Cancel);
 		this.picker = this._register(new SelectBox(pickerRow, {
 			options: [],
 			ariaLabel: localize('projects.savedMemories', 'Saved memories'),
@@ -156,20 +151,6 @@ export class ProjectMemoryDialog extends Disposable {
 		const bodyInput = this.bodyEditor.controller.textArea ?? this.bodyEditor.controller.element;
 		bodyInput.id = bodyLabel.htmlFor = generateUuid();
 		this.fields.append(titleField, bodyField);
-		this.cancel = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('projects.cancel', 'Cancel'),
-			presentation: 'secondary',
-			onClick: () => void this.dialog.requestClose(),
-		}));
-		this.save = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('projects.saveMemory', 'Save'),
-			presentation: 'primary',
-			type: 'submit',
-			enabled: false,
-		}));
-		this.save.element.setAttribute('form', form.id);
 		this._register(addDisposableListener(form, 'submit', event => {
 			event.preventDefault();
 			void this.saveMemory();
@@ -342,7 +323,7 @@ export class ProjectMemoryDialog extends Disposable {
 
 	private async saveMemory(): Promise<void> {
 		if (!this.source || !this.save.enabled) return;
-		this.busy = this.saving = true;
+		this.busy = this.dialog.formBusy = true;
 		this.feedback.textContent = '';
 		this.updateControls();
 		try {
@@ -365,7 +346,7 @@ export class ProjectMemoryDialog extends Disposable {
 		} catch (error) {
 			if (!this.isDisposed) this.feedback.textContent = toErrorMessage(error);
 		} finally {
-			this.busy = this.saving = false;
+			this.busy = this.dialog.formBusy = false;
 			if (!this.isDisposed && !this.dialog.isDisposed) {
 				this.updateControls();
 				const document = this.fields.ownerDocument;

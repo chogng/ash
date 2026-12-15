@@ -221,8 +221,8 @@ test.describe('Symphony project menu', () => {
 				await expect(field).toHaveCSS('border-radius', '8px');
 			}
 			// Fractional display scaling rounds the field's border to device pixels.
-			await expect(fields.nth(0)).toHaveJSProperty('offsetHeight', 36);
-			await expect(fields.nth(2)).toHaveJSProperty('offsetHeight', 36);
+			await expect(fields.nth(0)).toHaveJSProperty('offsetHeight', 28);
+			await expect(fields.nth(2)).toHaveJSProperty('offsetHeight', 28);
 			await expect(form).toHaveClass(/ash-dialog-nonmodal/u);
 			await expect(form).not.toHaveAttribute('aria-modal', 'true');
 			await heading.click({ position: { x: 10, y: 10 } });

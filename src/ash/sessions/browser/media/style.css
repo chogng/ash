@@ -904,11 +904,16 @@
 /* The directory permission prompt can open before the Sessions workbench exists. */
 .ash-sessions-window .ash-dialog-form,
 .ash-sessions-directory-permission-dialog.ash-dialog-form {
-	--ash-dialog-form-padding: var(--ash-spacing-size120);
+	--ash-dialog-form-padding: var(--ash-spacing-size200)
+		var(--ash-spacing-size240) var(--ash-spacing-size240);
 	--ash-dialog-form-viewport-margin: var(--ash-spacing-size200);
-	--ash-dialog-form-radius: var(--ash-cornerRadius-xLarge);
+	--ash-dialog-form-radius: var(--ash-cornerRadius-xxLarge);
 	--ash-dialog-form-header-height: var(--ash-spacing-size280);
 	--ash-dialog-nonmodal-backdrop: var(--ash-dialog-backdropBackground);
+
+	@media (max-width: 480px), (max-height: 480px) {
+		--ash-dialog-form-padding: var(--ash-spacing-size160);
+	}
 }
 
 :is(.hc-black, .hc-light) :where(.ash-sessions-window) .ash-dialog-form {
@@ -917,14 +922,6 @@
 		var(--ash-dialog-backdropBackground) 35%,
 		transparent
 	);
-}
-
-.ash-sessions-form-actions {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size80);
 }
 
 :is(.hc-black, .hc-light)

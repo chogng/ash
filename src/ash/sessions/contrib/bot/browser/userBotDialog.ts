@@ -1,6 +1,5 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -9,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { isReservedAgentBotHandle } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 
 import { changeAvatarLabel, pickBotAvatar, renderBotAvatar } from './botAvatar.js';
@@ -29,8 +28,7 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	if (token.isCancellationRequested) return undefined;
 	using store = new DisposableStore();
 	const document = container.ownerDocument;
-	const form = h(document, 'form', { className: 'ash-user-bot-form', properties: { id: generateUuid() } });
-	const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
+	const form = h(document, 'form', { className: 'ash-user-bot-form' });
 	const error = h(document, 'p', { attributes: { role: 'alert' } });
 	const field = <Multiline extends boolean>(label: string, multiline: Multiline) => {
 		const row = h(document, 'div', { className: 'ash-user-bot-field' });
@@ -72,27 +70,16 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 	description.value = existing?.description ?? '';
 	prompt.value = existing?.prompt ?? '';
 	form.append(error);
-	let saving = false;
 	let savedName: string | undefined;
-	const dialog = store.add(new Dialog(container, existing ? editUserBotLabel.value : createUserBotLabel.value, [], createWorkbenchDialogOptions({
-		layout: 'form', disableDefaultAction: true, canClose: () => !saving,
+	const dialog = store.add(createWorkbenchFormDialog(container, existing ? editUserBotLabel.value : createUserBotLabel.value, form, {
+		primaryButton: existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel.value,
 		shouldConfirmDiscard: () => savedName === undefined && (chosenAvatar !== undefined || name.value !== (existing?.name ?? '')
 			|| description.value !== (existing?.description ?? '') || prompt.value !== (existing?.prompt ?? '')),
-		renderBody: body => body.append(form), renderFooter: footer => footer.append(actions),
-	})));
-	const cancel = store.add(new Button(actions, {
-		...defaultButtonStyles, presentation: 'secondary', label: localize('sessions.bots.cancelUserBot', 'Cancel'),
-		onClick: () => void dialog.requestClose(),
 	}));
-	const submit = store.add(new Button(actions, {
-		...defaultButtonStyles, presentation: 'primary', type: 'submit',
-		label: existing ? localize('sessions.bots.saveUserBot', 'Save') : createUserBotLabel.value,
-	}));
-	submit.element.setAttribute('form', form.id);
 	store.add(token.onCancellationRequested(() => dialog.dispose()));
 	store.add(addDisposableListener(form, 'submit', async event => {
 		event.preventDefault();
-		if (saving) return;
+		if (dialog.formBusy) return;
 		const handle = existing?.name ?? name.value.trim();
 		if (!existing && (!/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/u.test(handle) || isReservedAgentBotHandle(handle))) {
 			error.textContent = localize('sessions.bots.userBotInvalidName', 'Choose an available name that starts and ends with a lowercase letter or number.');
@@ -104,24 +91,22 @@ export async function showUserBotDialog(container: HTMLElement, token: Cancellat
 			(description.value.trim() ? prompt : description).focus();
 			return;
 		}
-		saving = true;
+		dialog.formBusy = true;
 		error.textContent = '';
-		form.setAttribute('aria-busy', 'true');
 		for (const input of [name, description, prompt]) input.readOnly = true;
-		avatar.enabled = submit.enabled = cancel.enabled = false;
+		avatar.enabled = false;
 		try {
 			await save({ name: handle, description: description.value.trim(), prompt: prompt.value.trim() }, chosenAvatar);
 			savedName = handle;
 			dialog.dispose();
 		} catch (failure) {
 			if (token.isCancellationRequested) return;
-			saving = false;
-			form.removeAttribute('aria-busy');
+			dialog.formBusy = false;
 			for (const input of [name, description, prompt]) input.readOnly = false;
 			name.readOnly = !!existing;
-			avatar.enabled = submit.enabled = cancel.enabled = true;
+			avatar.enabled = true;
 			error.textContent = toErrorMessage(failure);
-			submit.focus();
+			dialog.getButton(FormDialogButton.Submit).focus();
 		}
 	}));
 	const result = dialog.show();

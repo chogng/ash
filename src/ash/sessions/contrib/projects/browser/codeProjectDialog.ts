@@ -17,6 +17,7 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -62,7 +63,6 @@ export class CodeProjectDialog {
 		const feedback = h(document, 'p', { className: 'ash-projects-form-error', attributes: { role: 'alert' } });
 		const form = h(document, 'form', { className: 'ash-projects-form' }, nameField);
 		if (editing) CodeProjectEditingFocused.bindTo(store.add(this.contextKeys.createScoped(form))).set(true);
-		form.id = generateUuid();
 		const id = generateUuid();
 		const initialMaterials = base?.materials.filter(material => material.kind === 'folder') ?? [];
 		const folderKey = (resource: URI) => extUriBiasedIgnorePathCase.getComparisonKey(resource);
@@ -80,7 +80,6 @@ export class CodeProjectDialog {
 			h(document, 'legend', sourceLabel), panel);
 		form.append(source, feedback);
 		let picking = false;
-		let saving = false;
 		let created: { readonly projectId: string; readonly workspace: SessionWorkspaceSelection; readonly navigationRevision: number; } | undefined;
 		const add = store.add(new Button(panel, {
 			...defaultButtonStyles,
@@ -88,7 +87,7 @@ export class CodeProjectDialog {
 			icon: Lxicon.newFolder,
 			presentation: 'secondary',
 			onClick: async () => {
-				if (picking || saving) return;
+				if (picking || dialog.formBusy) return;
 				picking = true;
 				feedback.textContent = '';
 				updateSubmit();
@@ -181,7 +180,6 @@ export class CodeProjectDialog {
 				}));
 			}
 		}
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
 		const foldersChanged = (): boolean => {
 			const savedFolders = base?.materials.filter(material => material.kind === 'folder') ?? [];
 			return materials.size !== savedFolders.length ||
@@ -192,35 +190,26 @@ export class CodeProjectDialog {
 			: base?.materials.filter(material => material.kind === 'folder').map(material => folderKey(material.resource))[0] ?? roots.keys().next().value);
 		const dialog = store.add(createProjectFormDialog(container, editing
 			? localize({ bundle: 'ash.menu', key: 'edit' }, 'Edit')
-			: localize('projects.createTitle', 'Create a project'), form, actions, {
-			canClose: () => !picking && !saving,
+			: localize('projects.createTitle', 'Create a project'), form, {
+			primaryButton: editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
+			canClose: () => !picking,
 			shouldConfirmDiscard: () => name.value !== (base?.name ?? '') || foldersChanged() || (editing && primaryChanged()) ||
 				appearance.appearance.icon !== base?.icon || appearance.appearance.color !== base?.color,
 		}));
-		store.add(new Button(actions, {
-			...defaultButtonStyles,
-			label: localize('projects.cancel', 'Cancel'),
-			presentation: 'secondary',
-			onClick: () => void dialog.requestClose(),
-		}));
-		const submit = store.add(new Button(actions, {
-			...defaultButtonStyles, label: editing ? localize('projects.save', 'Save changes') : localize('projects.create', 'Create'),
-			presentation: 'primary', type: 'submit', enabled: false,
-		}));
-		submit.element.setAttribute('form', form.id);
+		const submit = dialog.getButton(FormDialogButton.Submit);
 		function projectName(): string | undefined {
 			return name.value.trim() || firstFolderName();
 		}
 
 		function updateSubmit(): void {
-			submit.enabled = !!projectName() && !picking && !saving;
+			submit.enabled = !!projectName() && !picking;
 		}
 		store.add(addDisposableListener(name, 'input', updateSubmit));
 		store.add(addDisposableListener(form, 'submit', async event => {
 			event.preventDefault();
 			const title = projectName();
-			if (picking || saving || !title) return;
-			saving = name.disabled = source.disabled = true;
+			if (picking || dialog.formBusy || !title) return;
+			dialog.formBusy = name.disabled = source.disabled = true;
 			appearance.enabled = false;
 			feedback.textContent = '';
 			updateSubmit();
@@ -265,7 +254,7 @@ export class CodeProjectDialog {
 				if (!store.isDisposed && !isCancellationError(error)) feedback.textContent = toErrorMessage(error);
 			} finally {
 				if (!store.isDisposed && !dialog.isDisposed) {
-					saving = name.disabled = source.disabled = false;
+					dialog.formBusy = name.disabled = source.disabled = false;
 					appearance.enabled = true;
 					updateSubmit();
 					if (form.isConnected) name.focus();

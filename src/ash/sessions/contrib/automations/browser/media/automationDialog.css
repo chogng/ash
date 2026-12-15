@@ -1,26 +1,11 @@
 .ash-automation-dialog.ash-dialog {
 	width: 560px;
 }
-.ash-automation-dialog.ash-dialog[open] {
-	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
-}
-.ash-automation-dialog > .ash-dialog-body {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	overflow: hidden;
-}
-.ash-automation-dialog .ash-dialog-footer {
-	flex-shrink: 0;
-}
 
 .ash-automation-form {
 	display: flex;
 	flex-direction: column;
 	gap: var(--ash-spacing-size160);
-	min-height: 0;
-	overflow: auto;
 	container-type: inline-size;
 
 	& [hidden] {

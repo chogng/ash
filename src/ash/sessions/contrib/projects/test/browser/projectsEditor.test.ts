@@ -499,8 +499,8 @@ suite('Projects toolbar', () => {
 					await page.setViewportSize({ width, height });
 					await expect(dialog).toHaveCSS('width', `${Math.min(520, width - 40)}px`);
 					if (height < 400) await expect(dialog).toHaveCSS('height', `${height - 40}px`);
-					await expect(dialog).toHaveCSS('padding', '12px');
-					await expect(dialog).toHaveCSS('border-radius', '12px');
+					await expect(dialog).toHaveCSS('padding', height < 400 ? '16px' : '20px 24px 24px');
+					await expect(dialog).toHaveCSS('border-radius', '16px');
 					await expect(dialog.locator('.ash-dialog-header')).toHaveCSS('gap', '8px');
 					await expect(dialog.locator('.ash-dialog-header')).toHaveCSS('height', '28px');
 					await expect(close).toHaveCSS('width', '28px');

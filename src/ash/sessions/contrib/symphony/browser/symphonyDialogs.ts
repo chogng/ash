@@ -1,7 +1,6 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
-import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -15,7 +14,7 @@ import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.
 import { IGitHubService } from '../../../../platform/github/common/githubService.js';
 import type { SymphonyAutomation, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySubmitMode, SymphonyTaskTarget, SymphonyWorkflow } from '../../../../platform/symphony/common/symphonyService.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
+import { createWorkbenchFormDialog, FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { ITeamsManagementService } from '../../../../workbench/services/teams/common/teamsManagement.js';
 import { SymphonyLabelPicker } from './symphonyLabelPicker.js';
 import { githubRepository, ISymphonyService, type SymphonyRepositorySource } from './symphonyService.js';
@@ -448,8 +447,7 @@ export class SymphonyDialogs extends Disposable {
 		this.active.value = resources;
 		const document = host.ownerDocument;
 		const symphony = this.symphony;
-		const form = h(document, 'form', { className: 'ash-symphony-form', attributes: { id: generateUuid() } });
-		const actions = h(document, 'div', { className: 'ash-sessions-form-actions' });
+		const form = h(document, 'form', { className: 'ash-symphony-form' });
 		const error = h(document, 'p', { className: 'ash-symphony-error', attributes: { role: 'status' } });
 		let busy: 'browse' | 'submit' | undefined;
 		let saved = false;
@@ -458,24 +456,19 @@ export class SymphonyDialogs extends Disposable {
 			changed: () => update(),
 		});
 		form.append(error);
-		const dialog = resources.add(new Dialog(host, title, [], createWorkbenchDialogOptions({
-			extraClasses: ['ash-symphony-dialog'], layout: 'form', disableDefaultAction: true,
-			...options,
-			canClose: () => !busy, shouldConfirmDiscard: () => !saved && content.dirty(),
-			renderBody: body => body.append(form), renderFooter: footer => footer.append(actions),
-		})));
-		const cancel = resources.add(new Button(actions, {
-			...defaultButtonStyles, label: localize('symphony.cancel', 'Cancel'), presentation: 'secondary', onClick: () => dialog.requestClose(),
-		}));
 		const secondary = content.secondary;
-		const dispatch = secondary && resources.add(new Button(actions, {
-			...defaultButtonStyles, label: secondary.label, presentation: 'secondary', onClick: () => perform(secondary.run),
+		const dialog = resources.add(createWorkbenchFormDialog(host, title, form, {
+			extraClasses: ['ash-symphony-dialog'],
+			...options,
+			primaryButton: content.primary.label,
+			secondaryButton: secondary && { label: secondary.label, run: () => void perform(secondary.run) },
+			shouldConfirmDiscard: () => !saved && content.dirty(),
 		}));
-		const primary = resources.add(new Button(actions, { ...defaultButtonStyles, label: content.primary.label, type: 'submit', presentation: 'primary' }));
-		primary.element.setAttribute('form', form.id);
+		const primary = dialog.getButton(FormDialogButton.Submit);
+		const dispatch = secondary && dialog.getButton(FormDialogButton.Secondary);
 		const update = () => {
-			cancel.enabled = !busy;
-			primary.enabled = !busy && content.valid();
+			dialog.formBusy = !!busy;
+			primary.enabled = content.valid();
 			if (dispatch) dispatch.enabled = primary.enabled;
 			content.onBusyChange?.(!!busy, busy === 'browse');
 		};

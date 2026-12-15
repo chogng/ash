@@ -26,26 +26,26 @@ specimens:
     patterns:
       - id: "association"
         heading: "Keep a label and its icon together"
-        context: "Automations · field label"
+        context: "Project memory · status icon and text"
         rules:
-          - file: "src/ash/sessions/contrib/automations/browser/media/automationDialog.css"
-            selector: ".ash-sessions-window .ash-automation-form label"
+          - file: "src/ash/sessions/contrib/projects/browser/media/projectForm.css"
+            selector: ".ash-project-memory-status:not([hidden])"
             properties:
               - "gap"
       - id: "field"
         heading: "Keep a field close to its label"
-        context: "Automations · form"
+        context: "Automations · schedule label and controls"
         rules:
           - file: "src/ash/sessions/contrib/automations/browser/media/automationDialog.css"
-            selector: ".ash-sessions-window .ash-automation-form"
+            selector: ".ash-automation-schedule"
             properties:
               - "gap"
       - id: "siblings"
         heading: "Give sibling controls a steady rhythm"
-        context: "Automations · grouped controls"
+        context: "Form dialog · action buttons"
         rules:
-          - file: "src/ash/sessions/contrib/automations/browser/media/automationDialog.css"
-            selector: ".ash-sessions-window .ash-automation-form fieldset"
+          - file: "src/ash/base/browser/ui/dialog/dialog.css"
+            selector: ".ash-dialog-form .ash-dialog-actions"
             properties:
               - "gap"
       - id: "inset"
@@ -151,7 +151,7 @@ Use one consistent inset to align content and keep it clear of the boundary.
 
 ## Padding ownership
 
-The container owns the content inset. Align repeated rows to the same edge; keep the outer gutter separate from each control’s internal padding.
+The container sets the content inset. In [Agent Window forms](../../../../src/ash/sessions/STYLE.md#表单弹窗), one inset aligns the title, fields, and footer. Adding horizontal padding to the form alone would shift the fields out of line.
 
 ## Gap ownership
 

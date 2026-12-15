@@ -110,8 +110,7 @@
 		.ash-environment-recent,
 		.ash-environment-fields,
 		.ash-environment-field,
-		.ash-environment-row,
-		.ash-sessions-form-actions
+		.ash-environment-row
 	)[hidden],
 .ash-new-environment-dialog .ash-environment-folders:empty {
 	display: none;
