@@ -5,7 +5,7 @@
 ## 绘制
 
 - 在 `resources/icons/20/` 按 `viewBox="0 0 20 20"` 绘制。禁止缩放 IDE 图稿、偏移画布或使用 `transform`。
-- 32px 专用图稿放在 `resources/icons/32/`，使用同名的 20px 图标码点，按 `viewBox="0 0 32 32"` 绘制。构建时保留原稿线宽。
+- 32px 和 40px 专用图稿分别放在 `resources/icons/32/` 和 `resources/icons/40/`。按对应尺寸绘制，沿用同名 20px 图标的码点。构建时保留原稿线宽。
 - 外轮廓一般为 14～16px，加号、关闭等为 12～14px。线宽取 SVG 的 `stroke-width`，通常为 1.25。
 - 线框默认用圆头和圆角连接。
 
@@ -19,6 +19,7 @@
 | --- | --- |
 | 增删品牌 ID | `fixedBrands` |
 | 按 `opsz` 适配其他尺寸 | `opticalSizes` 下的 `strokeWidth` 默认 1.25 CSS px，24px 时为 1.5 CSS px |
+| 只给有专用图稿的图标增加尺寸 | `nativeOnly` 为真时，其他图标沿用原本的尺寸选择，`strokeWidth` 用于计算专用图稿的加粗幅度 |
 | 按尺寸换稿 | `centerlines` 重绘中心线，`filledPaths` 指定实心轮廓和镂空，`aliases` 复用紧凑字形 |
 | 填充路径画出的线框 | `outlinedFills` 标记路径，`sourceWidths` 记录原画布线宽 |
 | 校正遮罩内侧描边 | `insetStrokes` |

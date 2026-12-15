@@ -19,7 +19,7 @@ from collections import Counter
 ROOT = Path(__file__).resolve().parents[4]
 SOURCE = ROOT / "resources/icons"
 FACE_SIZES = ("16", "20")
-OPTICAL_SIZES = ("32",)
+OPTICAL_SIZES = ("32", "40")
 MEDIA = ROOT / "src/ash/base/browser/ui/lxicons"
 SCRIPTS = Path(__file__).resolve().parent
 REQUIREMENTS = SCRIPTS.parent / "requirements.txt"
@@ -235,7 +235,8 @@ def compile_fonts(source, media, typescript, out):
         return font
 
     sessions_font = sidebar_weights(BASE_SIZE)
-    optical_fonts = [(size, mapping, sidebar_weights(size)) for size, mapping in sessions["opticalSizes"].items()]
+    optical_fonts = [(size, mapping, None if size in sessions["nativeOnly"] else sidebar_weights(size))
+                     for size, mapping in sessions["opticalSizes"].items()]
     coverage = merge_sessions(sessions_font, sessions["woff2"], codepoints, sessions["weightOffsets"], optical_fonts)
     validate_layers(report["woff2"], layers)
     validate_layers(sessions_font, layers)

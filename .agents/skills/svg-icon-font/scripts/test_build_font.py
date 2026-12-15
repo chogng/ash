@@ -485,11 +485,26 @@ glyphs:
                             radii.extend(abs(edge) for edge in pen.bounds)
                         self.assertLessEqual(max(radii) - min(radii), 2, radii)
 
+    def test_creation_glyphs_share_the_same_stroke_at_each_weight(self):
+        # Measure the outer edge relative to the leftmost SVG centerline.
+        left_edges = {"file": 6.5, "slides": 3, "design": 3, "sheets": 4.5,
+                      "whiteboard": 3.5, "database": 6, "motion": 2.25}
+        with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
+            for weight in (400, 500, 600, 700):
+                glyphs = font.getGlyphSet(location={"wght": weight, "opsz": 40})
+                expected = 2.4 * (1 + (weight - 400) / 1500)
+                for name, edge in left_edges.items():
+                    with self.subTest(name=name, weight=weight):
+                        pen = BoundsPen(glyphs)
+                        glyphs[f"{name}.size40"].draw(pen)
+                        stroke = 2 * (edge - pen.bounds[0] * 40 / UPM)
+                        self.assertAlmostEqual(stroke, expected, delta=1.5 * 40 / UPM)
+
     def test_sessions_uses_designed_strokes_across_optical_sizes(self):
         path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
         with TTFont(path) as source:
             base = source.getBestCmap()
-            for size in (12, 16, 20, 24, 28, 32, 56):
+            for size in (12, 16, 20, 24, 28, 32, 40, 46, 56):
                 with self.subTest(size=size):
                     stroke = 1.5 if size == 24 else 1.25
                     instance = instantiateVariableFont(source, {"opsz": size, "wght": 400})
@@ -505,6 +520,14 @@ glyphs:
 
                     def glyph(name):
                         return instance["glyf"][substitutions.get(name, name)]
+
+                    if size in (40, 46):
+                        # Only the creation glyphs have a 40px drawing. Other glyphs
+                        # still switch from 32 to 56 at the original 44px midpoint.
+                        for name in ("file", "slides", "design", "sheets", "whiteboard", "database", "motion"):
+                            self.assertEqual(substitutions[name], f"{name}.size40")
+                        self.assertEqual(substitutions["add"], "add.size32" if size == 40 else "add.size56")
+                        continue
 
                     # Compare the distance between stroke centerlines to the ink bounds.
                     for name, span in (("briefcase", 14.25 * size / 20), ("clockface", 14.75 * size / 20),
@@ -580,10 +603,12 @@ glyphs:
     def test_database_rims_keep_their_gaps_at_compact_and_card_sizes(self):
         with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
             glyphs = font.getGlyphSet()
-            for size in (12, 28, 32, 56):
+            for size in (12, 28, 32, 40, 56):
                 # The 12px drawing has an extra rim. Sample each centerline and the gaps between them.
                 if size == 12:
                     rims = (1.5, 4.5, 6.5625, 8.625, 10.5)
+                elif size == 40:
+                    rims = (4.3, 16.1, 25.9, 35.7)
                 else:
                     rims = tuple(y * size / 20 for y in (2.75, 8.25, 12.75, 17.25))
                 # Offset gap samples so the ray misses the top ellipse's side vertices.

@@ -10,7 +10,7 @@ const execute = promisify(execFile);
 const repository = resolve(import.meta.dirname, '../../..');
 const skill = '.agents/skills/svg-icon-font';
 const scripts = resolve(repository, skill, 'scripts');
-const artworkSizes = ['16', '20', '32'];
+const artworkSizes = ['16', '20', '32', '40'];
 const sourceInputs = ['font/sessions.json', 'variable/sidebar/manifest.yaml', 'variable/sidebar/preview.html'];
 const compilerInputs = [
 	`${skill}/requirements.txt`,

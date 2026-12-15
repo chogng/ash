@@ -19,7 +19,7 @@ function outputs(root: string): IconOutputs {
 }
 
 async function createSources(root: string): Promise<void> {
-	await Promise.all(['16', '20', '32'].map(size => mkdir(join(root, size), { recursive: true })));
+	await Promise.all(['16', '20', '32', '40'].map(size => mkdir(join(root, size), { recursive: true })));
 }
 
 async function writePair(root: string, file: string, svg: string): Promise<void> {
@@ -31,7 +31,7 @@ async function writePair(root: string, file: string, svg: string): Promise<void>
 async function prepareFont(sourceDirectory: string, codepoints: Record<string, string>, color: Record<string, string> = {}): Promise<void> {
 	await generateIcons({ sourceDirectory, outputs: { manifestFile: join(sourceDirectory, 'manifest.json') } });
 	const sources: Record<string, Record<string, string>> = {};
-	for (const size of ['16', '20', '32']) {
+	for (const size of ['16', '20', '32', '40']) {
 		const hashes: Record<string, string> = {};
 		for (const file of await readdir(join(sourceDirectory, size))) {
 			hashes[file.slice(0, -4)] = createHash('sha256')
@@ -44,19 +44,14 @@ async function prepareFont(sourceDirectory: string, codepoints: Record<string, s
 	await writeFile(join(sourceDirectory, 'font/manifest.json'), JSON.stringify({ codepoints, color, sources }));
 }
 
-for (const directory of [
-	'workbench/contrib/screenshotTool/browser/media',
-	'sessions/contrib/artifact/browser/media/creation',
-]) {
-	test(`component icon sources resolve relative to ${directory}/icons.json`, async () => {
-		const root = join(import.meta.dirname, '../../../src/ash', directory);
-		const { glyphs } = JSON.parse(await readFile(join(root, 'icons.json'), 'utf8'));
-		assert.ok(glyphs.length > 0);
-		for (const { id, source } of glyphs) {
-			assert.match(await readFile(join(root, source), 'utf8'), /<svg\b/, `${id}: expected SVG artwork at ${source}`);
-		}
-	});
-}
+test('screenshot icon sources resolve relative to the component manifest', async () => {
+	const root = join(import.meta.dirname, '../../../src/ash/workbench/contrib/screenshotTool/browser/media');
+	const { glyphs } = JSON.parse(await readFile(join(root, 'icons.json'), 'utf8'));
+	assert.ok(glyphs.length > 0);
+	for (const { id, source } of glyphs) {
+		assert.match(await readFile(join(root, source), 'utf8'), /<svg\b/, `${id}: expected SVG artwork at ${source}`);
+	}
+});
 
 test('the resource catalog tracks SVG changes and canonicalizes artwork without a font build', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
@@ -124,26 +119,28 @@ test('runtime generation rejects missing or stale font inputs instead of emittin
 	await assert.rejects(readFile(options.outputs.typescriptFile!), { code: 'ENOENT' });
 });
 
-test('32px artwork reuses the Agent glyph and participates in font freshness checks', async t => {
-	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
-	t.after(() => rm(root, { recursive: true, force: true }));
-	const sourceDirectory = join(root, 'icons');
-	const options = { sourceDirectory, outputs: outputs(root) };
-	await createSources(sourceDirectory);
-	await writePair(sourceDirectory, 'add.svg', addSvg);
-	const path = join(sourceDirectory, '32/add.svg');
-	await writeFile(path, agentSvg);
-	await assert.rejects(generateIcons(options), /viewBox="0 0 32 32"/);
-	const svg = agentSvg.replaceAll('20', '32');
-	await writeFile(path, svg);
-	await prepareFont(sourceDirectory, { add: 'E004' });
-	assert.equal((await generateIcons(options)).count, 1);
-	await writeFile(path, svg.replace('M4', 'M5'));
-	await assert.rejects(generateIcons(options), /stale for 'add' at 32px/);
-	await unlink(join(sourceDirectory, '20/add.svg'));
-	await writePair(sourceDirectory, 'close.svg', addSvg);
-	await assert.rejects(generateIcons(options), /Missing 20px source for 32\/add.svg/);
-});
+for (const size of ['32', '40']) {
+	test(`${size}px artwork reuses the Agent glyph and participates in font freshness checks`, async t => {
+		const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));
+		t.after(() => rm(root, { recursive: true, force: true }));
+		const sourceDirectory = join(root, 'icons');
+		const options = { sourceDirectory, outputs: outputs(root) };
+		await createSources(sourceDirectory);
+		await writePair(sourceDirectory, 'add.svg', addSvg);
+		const path = join(sourceDirectory, `${size}/add.svg`);
+		await writeFile(path, agentSvg);
+		await assert.rejects(generateIcons(options), new RegExp(`viewBox="0 0 ${size} ${size}"`));
+		const svg = agentSvg.replaceAll('20', size);
+		await writeFile(path, svg);
+		await prepareFont(sourceDirectory, { add: 'E004' });
+		assert.equal((await generateIcons(options)).count, 1);
+		await writeFile(path, svg.replace('M4', 'M5'));
+		await assert.rejects(generateIcons(options), new RegExp(`stale for 'add' at ${size}px`));
+		await unlink(join(sourceDirectory, '20/add.svg'));
+		await writePair(sourceDirectory, 'close.svg', addSvg);
+		await assert.rejects(generateIcons(options), new RegExp(`Missing 20px source for ${size}/add.svg`));
+	});
+}
 
 test('product icon generation rejects linked or active SVG content', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-product-icons-'));

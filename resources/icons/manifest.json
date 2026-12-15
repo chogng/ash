@@ -2088,6 +2088,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "slides",
+      "files": {
+        "20": "20/slides.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "source-control",
       "files": {
         "20": "20/source-control.svg"
@@ -2126,6 +2133,13 @@
       "id": "underline",
       "files": {
         "20": "20/underline.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "whiteboard",
+      "files": {
+        "20": "20/whiteboard.svg"
       },
       "rendering": "symbolic"
     },

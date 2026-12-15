@@ -147,7 +147,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
         (prepared / path.name).write_text(artwork)
         glyphs.append({"id": name, "unicode": f"{codepoint:04X}", "source": str((prepared / path.name).resolve())})
 
-    alternates, mappings = {}, {}
+    alternates, mappings, native_only = {}, {}, []
     colors = set(color_glyphs)
     optical_sources = optical_sources or {}
     for key in optical_sources:
@@ -162,6 +162,8 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
         centerlines = set(optical.get("centerlines", {}))
         fills = set(optical.get("filledPaths", {}))
         native = optical_sources.get(key, {})
+        if optical.get("nativeOnly"):
+            native_only.append(size)
         drawings = centerlines | fills | native.keys()
         selected = set(aliases) | set(aliases.values()) | drawings
         if (selected - known or selected & (set(color_glyphs) | brands) or centerlines & fills
@@ -173,7 +175,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
         for name, _, path in sources:
             if name in profile.get("strokeWidths", {}) or name in aliases:
                 continue
-            if name not in drawings and not any(changes[name].values()):
+            if name not in drawings and (size in native_only or not any(changes[name].values())):
                 continue
             if name in native:
                 artwork = native[name].read_text()
@@ -195,7 +197,7 @@ def build_sessions(manifest, profile_path, out, color_glyphs=(), *, layers=None,
     generated.write_text(json.dumps({"family": "Ash UI Sessions", "glyphs": glyphs}, indent=2) + "\n")
     report = build_static(generated, out / "font", colors, alternates=alternates)
     report.update({"strokeWidth": profile["strokeWidth"], "changes": changes, "opticalSizes": mappings,
-                   "weightOffsets": offsets})
+                   "weightOffsets": offsets, "nativeOnly": native_only})
     (out / "validation.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -342,18 +344,25 @@ def add_optical_sizes(font, optical_fonts):
     buildStatTable(font, [{"tag": entry.axisTag, "name": entry.axisNameID} for entry in font["fvar"].axes])
     mappings = {}
     for size, mapping, variable_path in optical_fonts:
+        mappings[size] = mapping
+        if variable_path is None:
+            continue
         with TTFont(variable_path) as variable:
             for name in variable.getBestCmap().values():
                 variant = mapping[name]
                 font["glyf"][variant] = variable["glyf"][name]
                 font["hmtx"][variant] = variable["hmtx"][name]
                 font["gvar"].variations[variant] = variable["gvar"].variations[name]
-        mappings[size] = mapping
 
-    # Select the closest drawing. GSUB uses inclusive F2DOT14 bounds, so
-    # adjacent ranges must differ by one representable step at the midpoint.
-    edges = [round(normalizeValue((a + b) / 2, bounds) * 16384) for a, b in zip(sizes, sizes[1:])]
-    ranges = zip(sizes, [-16384, *edges], [*(edge - 1 for edge in edges), 16384])
-    addFeatureVariations(font, [([{"opsz": (low / 16384, high / 16384)}], mappings[size])
-                                for size, low, high in ranges if size != BASE_SIZE])
+    # Choose the closest drawing per glyph so a sparse size does not change
+    # any other icon. GSUB bounds are inclusive, in F2DOT14 units.
+    ranges = {}
+    for name in set().union(*mappings.values()):
+        available = [size for size in sizes if size == BASE_SIZE or name in mappings[size]]
+        edges = [round(normalizeValue((a + b) / 2, bounds) * 16384) for a, b in zip(available, available[1:])]
+        for size, low, high in zip(available, [-16384, *edges], [*(edge - 1 for edge in edges), 16384]):
+            if size != BASE_SIZE:
+                ranges.setdefault((low, high), {})[name] = mappings[size][name]
+    addFeatureVariations(font, [([{"opsz": (low / 16384, high / 16384)}], mapping)
+                                for (low, high), mapping in sorted(ranges.items())])
     return mappings

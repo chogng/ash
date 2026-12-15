@@ -52,6 +52,7 @@
     "24": { "strokeWidth": 1.5 },
     "28": {},
     "32": {},
+    "40": { "nativeOnly": true, "strokeWidth": 2.4 },
     "56": {}
   }
 }

@@ -576,6 +576,7 @@
 		"--ash-menubar-hover-background",
 		"--ash-model-picker-position",
 		"--ash-modern-sideBar-surface",
+		"--ash-new-artifact-tint",
 		"--ash-notifications-top",
 		"--ash-pane-header-height",
 		"--ash-pdf-thumbnail-gap",

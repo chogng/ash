@@ -1,9 +1,3 @@
-@font-face {
-	font-family: "Ash Artifact Creation";
-	src: url("./media/creation/AshArtifactCreation.woff2") format("woff2");
-	font-display: block;
-}
-
 .ash-new-artifact {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, min(100%, 120px));
@@ -39,6 +33,31 @@
 	aspect-ratio: 10 / 7;
 	border-radius: var(--ash-cornerRadius-xLarge);
 }
+/* Boost the tint separately so the icon and sketch keep their theme color. */
+.ash-workbench[data-color-scheme="light"] .ash-new-artifact-illustration {
+	--ash-new-artifact-tint: hsl(from currentColor h min(s * 2, 100) 50%);
+	background-color: color-mix(
+		in srgb,
+		var(--ash-new-artifact-tint) 21%,
+		var(--ash-editor-background)
+	);
+
+	&[data-artifact-kind="sheet"] {
+		color: color-mix(
+			in srgb,
+			var(--ash-charts-green) 75%,
+			var(--ash-charts-blue)
+		);
+		--ash-new-artifact-tint: hsl(from currentColor h s 38%);
+	}
+
+	&[data-artifact-kind="whiteboard"] {
+		--ash-new-artifact-tint: hsl(
+			from var(--ash-sessions-artifact-whiteboardIconBackground) h
+				min(s * 2, 100) 50%
+		);
+	}
+}
 /* Each fragment selects one pencil sketch. Keep the tint behind the icon even during hover scaling. */
 .ash-new-artifact-illustration::before {
 	content: "";
@@ -53,25 +72,25 @@
 	pointer-events: none;
 }
 .ash-new-artifact-illustration[data-artifact-kind="docs"]::before {
-	mask-image: url("./newArtifactSketches.svg#docs");
+	mask-image: url("./media/creation/sketches.svg#docs");
 }
 .ash-new-artifact-illustration[data-artifact-kind="slides"]::before {
-	mask-image: url("./newArtifactSketches.svg#slides");
+	mask-image: url("./media/creation/sketches.svg#slides");
 }
 .ash-new-artifact-illustration[data-artifact-kind="design"]::before {
-	mask-image: url("./newArtifactSketches.svg#design");
+	mask-image: url("./media/creation/sketches.svg#design");
 }
 .ash-new-artifact-illustration[data-artifact-kind="sheet"]::before {
-	mask-image: url("./newArtifactSketches.svg#sheet");
+	mask-image: url("./media/creation/sketches.svg#sheet");
 }
 .ash-new-artifact-illustration[data-artifact-kind="whiteboard"]::before {
-	mask-image: url("./newArtifactSketches.svg#whiteboard");
+	mask-image: url("./media/creation/sketches.svg#whiteboard");
 }
 .ash-new-artifact-illustration[data-artifact-kind="data"]::before {
-	mask-image: url("./newArtifactSketches.svg#data");
+	mask-image: url("./media/creation/sketches.svg#data");
 }
 .ash-new-artifact-illustration[data-artifact-kind="motion"]::before {
-	mask-image: url("./newArtifactSketches.svg#motion");
+	mask-image: url("./media/creation/sketches.svg#motion");
 }
 :is(.hc-black, .hc-light) .ash-new-artifact-illustration::before {
 	content: none;

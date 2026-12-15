@@ -24,7 +24,7 @@ async function iconFixture(t: TestContext, minimal = false) {
 	if (minimal) {
 		// Exercise the real compiler and both faces with its required variable glyphs.
 		const names = new Set(['add', 'code', 'projects', 'clockface', 'ellipsis']);
-		for (const size of ['16', '20', '32']) {
+		for (const size of ['16', '20', '32', '40']) {
 			for (const file of await readdir(join(sourceDirectory, size))) {
 				if (file.endsWith('.svg') && !names.has(file.slice(0, -4))) { await unlink(join(sourceDirectory, size, file)); }
 			}
@@ -51,11 +51,11 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const git = (...args: string[]) => execute('git', args, { cwd: root, windowsHide: true });
 	const svg = 'resources/icons/20/verified.svg';
-	const optical = 'resources/icons/32/skill.svg';
+	const optical = ['resources/icons/32/skill.svg', 'resources/icons/40/slides.svg'];
 	const font = 'src/ash/base/browser/ui/lxicons/lxicon-variable.woff2';
 	const compiler = '.agents/skills/svg-icon-font/scripts/build_font.py';
 	for (const path of [
-		svg, optical, compiler, font, 'src/ash/base/browser/ui/lxicons/lxicon.woff2',
+		svg, ...optical, compiler, font, 'src/ash/base/browser/ui/lxicons/lxicon.woff2',
 		'resources/icons/manifest.json', 'resources/icons/font/manifest.json', 'src/ash/base/common/lxiconsLibrary.ts',
 	]) {
 		await mkdir(dirname(join(root, path)), { recursive: true });
@@ -71,7 +71,7 @@ test('a clean checkout reuses both fonts until artwork, compiler inputs or outpu
 	await writeFile(imported, 'new');
 	assert.equal(await canReuseCommittedIcons(root), false, 'untracked import');
 	await unlink(imported);
-	for (const path of [compiler, font, svg, optical]) {
+	for (const path of [compiler, font, svg, ...optical]) {
 		await writeFile(join(root, path), 'changed');
 		assert.equal(await canReuseCommittedIcons(root), false, path);
 		await writeFile(join(root, path), 'original');
@@ -99,6 +99,7 @@ test('icon generation watches the font compiler and formatter inputs', async () 
 		assert.ok(watched.includes(scripts));
 		assert.deepEqual(plugin.handleHotUpdate({ file: join(scripts, 'vifont.py') }), []);
 		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/32/skill.svg') }), []);
+		assert.deepEqual(plugin.handleHotUpdate({ file: join(repository, 'resources/icons/40/slides.svg') }), []);
 		assert.equal(plugin.handleHotUpdate({ file: join(scripts, 'test_build_font.py') }), undefined);
 		for (const file of inputs) {
 			assert.ok(watched.includes(file));

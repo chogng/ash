@@ -340,10 +340,13 @@ suite('sessions browser component', () => {
 		const icons = creator.locator('.ash-new-artifact-illustration > .ash-icon');
 		await expect(icons).toHaveCount(chatCreationKinds.length);
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
-			.toEqual(chatCreationKinds.map(kind => `artifact-create-${kind}`));
+			.toEqual(['file', 'slides', 'design', 'sheets', 'whiteboard', 'database', 'motion']);
+		await expect(icons.first()).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icons.first()).toHaveCSS('font-size', '40px');
-		await expect(icons.first()).toHaveCSS('font-family', '"Ash Artifact Creation"');
-		expect(await page.evaluate(async () => (await document.fonts.load('40px "Ash Artifact Creation"')).length)).toBeGreaterThan(0);
+		await expect(icons.first()).toHaveCSS('font-weight', '400');
+		expect(await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').fontVariationSettings)))
+			.toEqual(chatCreationKinds.map(() => '"opsz" 40'));
+		expect(await page.evaluate(async () => (await document.fonts.load('40px "Ash UI Variable"')).length)).toBeGreaterThan(0);
 		await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
 		const navigation = creator.locator('.ash-tab-list-navigation');
 		const tabs = navigation.getByRole('tablist', { name: '作品归属' });
