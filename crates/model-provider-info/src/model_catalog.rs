@@ -1,19 +1,21 @@
-use crate::ModelMessages;
 use crate::StaticModelSpec;
+use crate::model_messages::Profiles;
+use crate::model_messages::profiles;
 use ash_protocol::ContextWindow;
 use ash_protocol::ModelId;
 use ash_protocol::ModelRef;
 use ash_protocol::ProviderId;
 use serde::Deserialize;
 use serde::de::Error;
-use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
 /// Bundled metadata and offline defaults. Connected catalogs supply the model IDs and names.
 /// Providers stay grouped and releases are ordered newest first; unknown metadata stays unknown.
-pub static STATIC_MODEL_CATALOG: LazyLock<Vec<StaticModelSpec>> =
-    LazyLock::new(|| parse_catalogs(&BUNDLED_CATALOGS).expect("bundled model catalog is valid"));
+pub static STATIC_MODEL_CATALOG: LazyLock<Vec<StaticModelSpec>> = LazyLock::new(|| {
+    parse_catalogs(&BUNDLED_CATALOGS, include_str!("../model-messages.json"))
+        .expect("bundled model catalog is valid")
+});
 
 // Keep presentation order explicit: filesystem enumeration must not reorder the product catalog.
 const BUNDLED_CATALOGS: [(&str, &str); 9] = [
@@ -36,53 +38,22 @@ struct ModelCatalog {
     models: Vec<StaticModelSpec>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct MessageProfiles {
-    #[serde(rename = "$schema")]
-    _schema: Option<String>,
-    profiles: BTreeMap<String, ModelMessages>,
-}
-
-#[derive(Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-pub(crate) enum MessageSource {
-    Profile(String),
-    Inline(Box<ModelMessages>),
-}
-
-pub fn model_message_profiles_schema() -> schemars::Schema {
-    schemars::schema_for!(MessageProfiles)
-}
-
-pub(crate) fn model_messages<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ModelMessages, D::Error> {
-    static MESSAGES: LazyLock<MessageProfiles> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../model-messages.json"))
-            .expect("bundled model-messages.json is valid")
-    });
-    match MessageSource::deserialize(deserializer)? {
-        MessageSource::Inline(messages) => Ok(*messages),
-        MessageSource::Profile(name) => MESSAGES
-            .profiles
-            .get(&name)
-            .cloned()
-            .ok_or_else(|| D::Error::custom(format!("unknown model message profile {name:?}"))),
-    }
-}
-
 /// Schema of the editable catalog, including its nullable capability declarations.
 pub fn model_catalog_schema() -> schemars::Schema {
     schemars::schema_for!(ModelCatalog)
 }
 
-fn parse_catalogs(sources: &[(&str, &str)]) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+fn parse_catalogs(
+    sources: &[(&str, &str)],
+    messages: &str,
+) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+    let profiles = profiles(messages)
+        .map_err(|error| serde_json::Error::custom(format!("model-messages.json: {error}")))?;
     let mut models = Vec::new();
     let mut identities = HashSet::new();
     for &(provider, json) in sources {
         let path = format!("models/{provider}.json");
-        let catalog = parse_catalog(provider, json)
+        let catalog = parse_catalog(provider, json, &profiles)
             .map_err(|error| serde_json::Error::custom(format!("{path}: {error}")))?;
         for spec in catalog {
             if !identities.insert((spec.provider_id.clone(), spec.model_id.clone())) {
@@ -98,7 +69,11 @@ fn parse_catalogs(sources: &[(&str, &str)]) -> Result<Vec<StaticModelSpec>, serd
 }
 
 // Validate at the data boundary: a malformed registered model is an error, not an unknown model.
-fn parse_catalog(provider: &str, json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+fn parse_catalog(
+    provider: &str,
+    json: &str,
+    profiles: &Profiles,
+) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
     let mut catalog: ModelCatalog = serde_json::from_str(json)?;
     if catalog
         .schema
@@ -112,12 +87,15 @@ fn parse_catalog(provider: &str, json: &str) -> Result<Vec<StaticModelSpec>, ser
     let mut identities = HashSet::new();
     for spec in &mut catalog.models {
         spec.provider_id = provider.to_owned();
-        validate_model(spec).map_err(|error| {
-            serde_json::Error::custom(format!(
-                "model {}/{}: {error}",
-                spec.provider_id, spec.model_id
-            ))
-        })?;
+        spec.model_messages
+            .resolve(profiles)
+            .and_then(|()| validate_model(spec))
+            .map_err(|error| {
+                serde_json::Error::custom(format!(
+                    "model {}/{}: {error}",
+                    spec.provider_id, spec.model_id
+                ))
+            })?;
         if !identities.insert((&spec.provider_id, &spec.model_id)) {
             return Err(serde_json::Error::custom(format!(
                 "duplicate model {}/{}",
@@ -152,22 +130,6 @@ fn validate_model(spec: &StaticModelSpec) -> Result<(), serde_json::Error> {
         return Err(serde_json::Error::custom(
             "auto compact token limit must be positive",
         ));
-    }
-    let messages = &spec.model_messages;
-    let texts = std::iter::once(&messages.system_instructions)
-        .chain(messages.tools.values().map(|tool| &tool.description))
-        .chain(messages.task_commands.values())
-        .chain(messages.multi_agent.root.iter())
-        .chain(messages.multi_agent.subagent.iter());
-    let mut bytes = 0;
-    for text in texts {
-        if text.trim().is_empty() {
-            return Err(serde_json::Error::custom("model instruction text is empty"));
-        }
-        bytes += text.len();
-    }
-    if bytes > 64 * 1024 {
-        return Err(serde_json::Error::custom("model messages exceed 64 KiB"));
     }
     Ok(())
 }

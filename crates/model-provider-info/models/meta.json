@@ -37,7 +37,7 @@
           "description": "Maximum reasoning depth for the hardest problems"
         }
       ],
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     }
   ]
 }

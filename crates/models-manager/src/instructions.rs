@@ -20,7 +20,7 @@ pub struct ModelInstructionProfile {
 
 impl ModelInstructionProfile {
     fn from_spec(spec: &model_provider_info::StaticModelSpec) -> Self {
-        let body = &spec.model_messages.system_instructions;
+        let body = &spec.model_messages.instructions_template;
         let asset = |kind: &str, text: &String| InstructionText {
             owner: "models-manager".into(),
             id: format!("model/{}/{}/{kind}", spec.provider_id, spec.model_id),
@@ -38,6 +38,8 @@ impl ModelInstructionProfile {
                 body: body.clone(),
             },
             messages: Some(ModelInstructionMessages {
+                compact: messages.compact.as_ref().map(|text| asset("compact", text)),
+                review: messages.review.as_ref().map(|text| asset("review", text)),
                 tools: messages
                     .tools
                     .iter()

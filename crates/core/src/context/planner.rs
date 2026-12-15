@@ -473,6 +473,7 @@ impl ContextPlanner {
                 ),
         );
         Ok(CompactionPlan {
+            prompt: input.compaction_prompt(ash_prompts::COMPACTION_PROMPT),
             reference_history: input.reference_history().clone(),
             handoff_request: None,
             handoff_input_tokens: ContextTokenCount::ZERO,
@@ -527,6 +528,7 @@ impl ContextPlanner {
             return Err(ContextPreparationError::NoCompactionCandidate);
         }
 
+        let prompt = input.compaction_prompt(ash_prompts::COMPACTION_PROMPT);
         let maximum_compaction_input = match input
             .budget()
             .resolve()
@@ -555,6 +557,7 @@ impl ContextPlanner {
                 .cloned()
                 .collect::<Vec<_>>();
             let required = estimate_compaction_input(
+                &prompt.body,
                 ContextSourceRange {
                     start_sequence: 1,
                     end_sequence: covered_end_sequence,
@@ -620,6 +623,7 @@ impl ContextPlanner {
                 ),
         );
         Ok(CompactionPlan {
+            prompt,
             reference_history: input.reference_history().clone(),
             handoff_request: None,
             handoff_input_tokens: ContextTokenCount::ZERO,
@@ -775,6 +779,10 @@ fn automatic_compaction(
             available: capacity,
         });
     }
+    let prompt = input.compaction_prompt(match input.policy() {
+        ash_protocol::ContextCompactionPolicy::Summary { .. } => ash_prompts::COMPACTION_PROMPT,
+        ash_protocol::ContextCompactionPolicy::Handoff { .. } => ash_prompts::HANDOFF_PROMPT,
+    });
     let retain = capacity.saturating_sub(target).get().min(recent);
     let mut open = BTreeSet::new();
     let mut selected = None;
@@ -784,6 +792,7 @@ fn automatic_compaction(
         && previous_tokens > target.saturating_add(framing)
     {
         let cost = estimate_compaction_input(
+            &prompt.body,
             previous.covered,
             Some(previous),
             &[],
@@ -841,6 +850,7 @@ fn automatic_compaction(
             end_sequence,
         };
         let cost = estimate_compaction_input(
+            &prompt.body,
             range,
             checkpoint.as_ref(),
             prefix,
@@ -894,6 +904,7 @@ fn automatic_compaction(
         .into_iter()
         .collect();
     let mut plan = CompactionPlan {
+        prompt,
         reference_history: input.reference_history().clone(),
         handoff_request: None,
         handoff_input_tokens: ContextTokenCount::ZERO,
@@ -928,18 +939,13 @@ fn automatic_compaction(
             .push(ash_protocol::InputItem::Message(ash_protocol::Message {
                 phase: None,
                 role: ash_protocol::MessageRole::User,
-                content: vec![ContentPart::Text(
-                    ash_prompts::HANDOFF_PROMPT.body().to_owned(),
-                )],
+                content: vec![ContentPart::Text(plan.prompt.body.clone())],
                 tool_calls: Vec::new(),
             }));
         let estimated = context
             .budget()
             .total_input()
-            .saturating_add(estimate_bytes(
-                ash_prompts::HANDOFF_PROMPT.body().len(),
-                TEXT_ITEM_OVERHEAD,
-            ));
+            .saturating_add(estimate_bytes(plan.prompt.body.len(), TEXT_ITEM_OVERHEAD));
         let ResolvedContextBudget::CoreManaged(hard) = hard_input
             .budget()
             .resolve()

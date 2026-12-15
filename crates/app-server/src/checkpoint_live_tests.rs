@@ -175,6 +175,7 @@ fn manual_compaction_persists_before_restart_and_preserves_the_next_request() {
         .start_context_compaction(
             &thread,
             ash_core::StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("compact-release").unwrap(),
                 expected_sequence: core_api::SequenceExpectation::Any,
                 model: None,

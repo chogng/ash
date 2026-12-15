@@ -46,7 +46,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -117,7 +117,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -197,7 +197,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -272,7 +272,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -342,7 +342,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -413,7 +413,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -493,7 +493,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -568,7 +568,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -638,7 +638,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "input_modalities": ["text", "image"],
         "verbosity": true,
@@ -705,7 +705,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "openai",
+      "model_messages": { "profile": "openai" },
       "settings": {
         "service_tiers": [
           {

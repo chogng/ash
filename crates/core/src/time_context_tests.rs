@@ -264,6 +264,7 @@ fn time_context_refreshes_after_tools_and_keeps_input_reference_through_recovery
         .start_context_compaction(
             &thread.thread_id,
             StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("compact-time").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: None,

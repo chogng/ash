@@ -6,7 +6,6 @@ use crate::ModelSelection;
 use crate::ModelService;
 use crate::thread_reducer::ReferenceHistory;
 use ash_async_utils::CancellationToken;
-use ash_prompts::COMPACTION_PROMPT;
 use ash_protocol::ContentPart;
 use ash_protocol::ContextCheckpoint;
 use ash_protocol::ContextSourceRange;
@@ -49,6 +48,7 @@ pub(super) fn render_checkpoint(
 /// Immutable source material for one context checkpoint generation attempt.
 #[derive(Clone, Debug)]
 pub struct ContextCompactionRequest {
+    prompt: ash_protocol::InstructionText,
     reference_history: Arc<ReferenceHistory>,
     input_limit: Option<ContextTokenCount>,
     handoff_request: Option<ModelRequest>,
@@ -66,6 +66,7 @@ pub struct ContextCompactionRequest {
 impl ContextCompactionRequest {
     pub(crate) fn from_plan(plan: &CompactionPlan, model: &FrozenModelSelection) -> Self {
         Self {
+            prompt: plan.prompt.clone(),
             reference_history: plan.reference_history.clone(),
             input_limit: match &plan.budget {
                 super::ContextBudgetReport::ProviderManaged { .. } => None,
@@ -142,6 +143,11 @@ impl ContextCompactionRequest {
         self.generator_model.as_ref()
     }
 
+    /// Exact checkpoint instructions and revision used to budget this request.
+    pub fn prompt(&self) -> &ash_protocol::InstructionText {
+        &self.prompt
+    }
+
     pub fn retention_prompt(&self) -> Option<&str> {
         self.retention_prompt.as_deref()
     }
@@ -157,6 +163,7 @@ impl ContextCompactionRequest {
             return Ok(self.handoff_input_tokens);
         }
         estimate_compaction_input(
+            &self.prompt.body,
             self.covered,
             self.previous_checkpoint.as_ref(),
             &self.source_items,
@@ -263,11 +270,6 @@ impl ContextCompactionService for ModelContextCompactionService {
         )
             -> Result<core_api::ModelInvocationReceipt, CoreError>,
     ) -> Result<ContextCompactionResult, CoreError> {
-        let prompt = if request.handoff_request.is_some() {
-            ash_prompts::HANDOFF_PROMPT
-        } else {
-            COMPACTION_PROMPT
-        };
         let model_request = if let Some(handoff) = request.handoff_request() {
             handoff.clone()
         } else {
@@ -284,7 +286,7 @@ impl ContextCompactionService for ModelContextCompactionService {
             ModelRequest {
                 verbosity: None,
                 reasoning_summary: None,
-                instructions: Some(COMPACTION_PROMPT.body().into()),
+                instructions: Some(request.prompt().body.clone()),
                 input: vec![InputItem::Message(Message {
                     phase: None,
                     role: MessageRole::User,
@@ -398,7 +400,7 @@ impl ContextCompactionService for ModelContextCompactionService {
         Ok(ContextCompactionResult::new(
             summary,
             CHECKPOINT_SCHEMA_REVISION,
-            prompt.revision(),
+            &request.prompt().revision,
             if !request.reference_history.threads.is_empty() {
                 "side-chat-context-policy-v1"
             } else if request.handoff_request.is_some() {
@@ -411,6 +413,7 @@ impl ContextCompactionService for ModelContextCompactionService {
 }
 
 pub(super) fn estimate_compaction_input(
+    prompt: &str,
     covered: ContextSourceRange,
     previous_checkpoint: Option<&ContextCheckpoint>,
     source_items: &[ThreadItem],
@@ -424,7 +427,7 @@ pub(super) fn estimate_compaction_input(
         retention_prompt,
         reference_history,
     )?;
-    let bytes = input.len().saturating_add(COMPACTION_PROMPT.body().len());
+    let bytes = input.len().saturating_add(prompt.len());
     let content_tokens =
         u32::try_from(ash_utils_string::approx_tokens_from_byte_count(bytes)).unwrap_or(u32::MAX);
     Ok(ContextTokenCount::new(

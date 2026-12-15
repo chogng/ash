@@ -42,14 +42,14 @@ JSON 命名按完整接口契约推广；当前统一范围是模型声明、目
 模型调用、消息、用量、配置存储及供应商报文按各自契约编码。修改其他接口的 JSON 字段时，
 同步调用方、校验、序列化测试、生成产物、文档和受影响的协议或存储版本。
 
-| 编辑内容                     | 类型及阅读入口                                                                                                                  |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `model_id`、`display_name`   | `StaticModelSpec` 从目录注册项取得厂商 ID，`model/identity.rs` 用厂商和型号标识模型，展示名独立于身份                           |
-| 容量、能力、推理选项和默认值 | `StaticModelSpec` 转换成 `model/catalog.rs` 的 `ModelInfo`；档位语义见 `model/reasoning_effort.rs`                              |
-| `settings`                   | `model/parameters.rs` 的参数声明与约束；JSON 用 `true / false / null` 表达支持、不支持、未知，协议用 `CapabilitySupport`        |
-| `model_messages`             | `StaticModelSpec` 的基础正文、工具说明、模式与根／子 Agent 指导；每段正文摘要生成版本标识，随选择冻结，不包含实际授权或工具参数 |
-| 某次请求的参数与输入         | `model/invocation.rs`、`model/message.rs`；不写入静态模型目录                                                                   |
-| 上下文检查、用量与费用结果   | `model/context_inspection.rs`、`model/usage.rs`、`model/accounting.rs`；由执行过程产生，不是模型规格                            |
+| 编辑内容                     | 类型及阅读入口                                                                                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_id`、`display_name`   | `StaticModelSpec` 从目录注册项取得厂商 ID，`model/identity.rs` 用厂商和型号标识模型，展示名独立于身份                                                                               |
+| 容量、能力、推理选项和默认值 | `StaticModelSpec` 转换成 `model/catalog.rs` 的 `ModelInfo`；档位语义见 `model/reasoning_effort.rs`                                                                                  |
+| `settings`                   | `model/parameters.rs` 的参数声明与约束；JSON 用 `true / false / null` 表达支持、不支持、未知，协议用 `CapabilitySupport`                                                            |
+| `model_messages`             | 加载为 `StaticModelSpec.model_messages` 的[分用途提示词](../model-provider-info/README.md#模型提示词)。`ModelInstructionMessages` 中的 `compact` 和 `review` 可省略，旧记录无需迁移 |
+| 某次请求的参数与输入         | `model/invocation.rs`、`model/message.rs`；不写入静态模型目录                                                                                                                       |
+| 上下文检查、用量与费用结果   | `model/context_inspection.rs`、`model/usage.rs`、`model/accounting.rs`；由执行过程产生，不是模型规格                                                                                |
 
 ## 模型契约的阅读入口
 

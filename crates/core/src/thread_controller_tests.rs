@@ -1799,20 +1799,32 @@ fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
     threads
         .complete_turn(&thread, &history_turn, "durable history".into())
         .unwrap();
-    let request = || StartContextCompactionRequest {
+    let request = |body: &str| StartContextCompactionRequest {
+        compact_guidance: Some(ash_protocol::InstructionText {
+            owner: "models-manager".into(),
+            id: "model/test/model/compact".into(),
+            revision: ash_protocol::ContentDigest::sha256(body.as_bytes()).to_string(),
+            body: body.into(),
+        }),
         command_id: CommandId::new("compact-command").unwrap(),
         expected_sequence: SequenceExpectation::Any,
-        model: None,
+        model: Some(ModelRef::new(
+            ProviderId::new("test").unwrap(),
+            ModelId::new("model").unwrap(),
+        )),
         policy_revision: "test-policy-v1".into(),
         retention_prompt: Some("  preserve the deployment decision  ".into()),
     };
 
+    let mut tampered = request("Original guidance");
+    tampered.compact_guidance.as_mut().unwrap().body = "Changed without a new digest".into();
+    assert!(threads.start_context_compaction(&thread, tampered).is_err());
     let created = threads
-        .start_context_compaction(&thread, request())
+        .start_context_compaction(&thread, request("Original guidance"))
         .unwrap();
     let recovered = ThreadController::with_store(store);
     let replayed = recovered
-        .start_context_compaction(&thread, request())
+        .start_context_compaction(&thread, request("Changed after restart"))
         .unwrap();
     let snapshot = recovered.read_thread(&thread).unwrap();
 
@@ -1820,6 +1832,10 @@ fn context_compaction_command_is_frozen_and_replayed_without_another_turn() {
     assert_eq!(replayed.disposition, StartTurnDisposition::Replayed);
     assert_eq!(replayed.turn_id, created.turn_id);
     assert_eq!(snapshot.turns.len(), 2);
+    assert_eq!(
+        snapshot.turns[1].instructions.as_ref().unwrap().body(),
+        "Original guidance"
+    );
     assert!(matches!(
         &snapshot.commands.last().unwrap().receipt.command,
         ash_protocol::ThreadCommand::CompactContext {
@@ -1842,6 +1858,7 @@ fn context_compaction_rejects_a_nonterminal_existing_turn() {
     let error = match threads.start_context_compaction(
         &thread,
         StartContextCompactionRequest {
+            compact_guidance: None,
             command_id: CommandId::new("compact-command").unwrap(),
             expected_sequence: SequenceExpectation::Any,
             model: None,

@@ -623,6 +623,12 @@ fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() 
         .start_context_compaction(
             &thread_id,
             StartContextCompactionRequest {
+                compact_guidance: Some(ash_protocol::InstructionText {
+                    owner: "models-manager".into(),
+                    id: "model/provider/compaction-model/compact".into(),
+                    revision: ash_protocol::ContentDigest::sha256(b"Keep milestones.").to_string(),
+                    body: "Keep milestones.".into(),
+                }),
                 command_id: CommandId::new("manual-compact").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: Some(model_ref.clone()),
@@ -663,6 +669,18 @@ fn manual_context_compaction_commits_a_checkpoint_and_usage_before_completing() 
     ));
     assert_eq!(snapshot.context_checkpoints.len(), 1);
     assert_eq!(snapshot.context_checkpoints[0].summary, "manual checkpoint");
+    let expected = format!(
+        "Keep milestones.\n\n{}",
+        ash_prompts::COMPACTION_PROMPT.body()
+    );
+    assert_eq!(
+        model.requests()[0].instructions.as_deref(),
+        Some(expected.as_str())
+    );
+    assert_eq!(
+        snapshot.context_checkpoints[0].prompt_revision,
+        ash_protocol::ContentDigest::sha256(expected.as_bytes()).as_str()
+    );
     assert_eq!(snapshot.usage.model_invocations, 1);
     assert!(
         snapshot
@@ -793,6 +811,7 @@ fn manual_context_compaction_batches_a_prefix_that_exceeds_the_model_window() {
         .start_context_compaction(
             &thread_id,
             StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("batched-manual-compact").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: None,
@@ -841,6 +860,7 @@ fn failed_manual_context_compaction_does_not_commit_a_checkpoint() {
         .start_context_compaction(
             &thread_id,
             StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("failed-compact").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: None,
@@ -906,6 +926,7 @@ fn manual_context_compaction_does_not_absorb_an_unfinished_tool_group() {
         .start_context_compaction(
             &thread_id,
             StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("safe-compact").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: None,

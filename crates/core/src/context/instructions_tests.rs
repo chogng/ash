@@ -23,6 +23,8 @@ fn frozen_model_messages_select_only_active_mode_identity_and_available_tools() 
             (ash_protocol::TaskExecution::Swarm, asset("MODEL_SWARM")),
         ]
         .into(),
+        compact: Some(asset("MODEL_COMPACT")),
+        review: Some(asset("MODEL_REVIEW")),
         root: Some(asset("MODEL_ROOT")),
         subagent: Some(asset("MODEL_WORKER")),
     };
@@ -82,6 +84,8 @@ fn frozen_model_messages_select_only_active_mode_identity_and_available_tools() 
         assert!(!bodies.contains(&absent_mode));
         assert!(!bodies.contains(&absent_role));
         assert!(!bodies.contains(&"MODEL_TOOL"));
+        assert!(!bodies.contains(&"MODEL_COMPACT"));
+        assert!(!bodies.contains(&"MODEL_REVIEW"));
         assert!(!bodies.contains(&"UNAVAILABLE_TOOL"));
     }
     let original = ash_protocol::ToolDefinition {

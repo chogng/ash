@@ -201,6 +201,7 @@ impl ContextPlan {
 
 #[derive(Clone, Debug)]
 pub(crate) struct CompactionPlan {
+    pub(crate) prompt: ash_protocol::InstructionText,
     pub(crate) reference_history: Arc<ReferenceHistory>,
     pub(crate) handoff_request: Option<ash_protocol::ModelRequest>,
     pub(crate) handoff_input_tokens: ContextTokenCount,

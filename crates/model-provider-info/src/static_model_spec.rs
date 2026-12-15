@@ -28,9 +28,20 @@ use std::collections::BTreeMap;
 /// Model-owned prompt text, assembled with runtime instructions before provider encoding.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = require_message_source)]
 pub struct ModelMessages {
+    /// Shared profile name. Omit when supplying an independent instructions_template.
+    #[serde(default, deserialize_with = "profile_name")]
+    #[schemars(with = "String", transform = remove_runtime_default)]
+    pub(crate) profile: Option<String>,
     /// Complete model-specific Agent instructions; runtime permission and project instructions are separate.
-    pub system_instructions: String,
+    #[serde(default, deserialize_with = "instruction_body")]
+    #[schemars(transform = remove_runtime_default)]
+    pub instructions_template: String,
+    /// Additional writing guidance for context checkpoints.
+    pub compact: Option<String>,
+    /// Additional analysis guidance for the built-in Code Review role.
+    pub review: Option<String>,
     /// Additional model-specific descriptions for tools actually exposed by the host; parameters remain tool-owned.
     #[serde(default)]
     pub tools: BTreeMap<ToolName, ModelToolMessage>,
@@ -40,6 +51,31 @@ pub struct ModelMessages {
     /// Guidance selected by the Thread's actual root or delegated identity, separate from its task role.
     #[serde(default)]
     pub multi_agent: ModelAgentMessages,
+}
+
+fn require_message_source(schema: &mut schemars::Schema) {
+    schema.insert(
+        "anyOf".into(),
+        serde_json::json!([
+            { "required": ["profile"] }, { "required": ["instructions_template"] }
+        ]),
+    );
+}
+
+fn profile_name<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+fn instruction_body<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    if text.trim().is_empty() {
+        return Err(serde::de::Error::custom(
+            "instructions_template cannot be blank",
+        ));
+    }
+    Ok(text)
 }
 
 /// Model-specific wording added to a tool's authoritative description.
@@ -69,9 +105,7 @@ pub struct StaticModelSpec {
     /// Display name when the active connection supplies no name.
     pub display_name: String,
     pub description: Option<String>,
-    /// Name in model-messages.json, or inline guidance for this model alone.
-    #[serde(deserialize_with = "crate::model_catalog::model_messages")]
-    #[schemars(with = "crate::model_catalog::MessageSource")]
+    /// A shared profile with optional per-model overrides, or complete inline instructions.
     pub model_messages: ModelMessages,
     /// Default context budget in tokens; null or omission means unknown, not unlimited.
     #[serde(

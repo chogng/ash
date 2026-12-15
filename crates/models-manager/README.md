@@ -184,21 +184,11 @@ Codex 针对未知模型写入的固定规格不适用于这里的多供应商�
 
 ## Agent 指令边界
 
-- [模型目录](../model-provider-info/models/) 按模型引用[共享提示词](../model-provider-info/model-messages.json)或声明独立正文。
-- `ModelInstructionCatalog::built_in()` 从 JSON 条目建立共享目录；每个模型的正文与资产身份独立，冻结资产 revision 由正文的 SHA-256 摘要生成。`resolve` 按准确 provider/model 匹配，不按型号前缀、显示名或 API 地址推断。
+- [模型目录](../model-provider-info/models/) 通过 `model_messages` 声明[基础正文和分组指导](../model-provider-info/README.md#模型提示词)。
+- `ModelInstructionCatalog::built_in()` 从已解析的模型条目建立共享目录；每个模型的正文与资产身份独立，冻结资产 revision 由正文的 SHA-256 摘要生成。`resolve` 按准确 provider/model 匹配，不按型号前缀、显示名或 API 地址推断。
 - `for_turn` 在接受新 Turn 前选好并冻结基础提示词。命中模型条目时替换默认 Agent 正文；未登记时使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。宿主显式指定的基础正文优先；产品任务保留自己的正文，只替换共享的 Agent 基础正文。
 - 权限、Role、任务命令、项目指令、历史和工具定义仍由对应运行时组合。模型提示词不授予工具或权限。
-- App Server 和委托工具默认使用内置目录。嵌入方可在环境创建前通过 `with_model_instructions` 整体替换它，传入空目录建立 Generic 对照。
-- 每次选择记录准确模型、基础正文和分组指导的全文、id/revision 和摘要；结构校验通过不代表模型效果已评测。已接受 Turn 和角色/子 Agent 的冻结内容用于后续请求与恢复。
+- App Server 和委托工具共享同一指令目录，默认使用内置版本。嵌入方可在环境创建前通过 `with_model_instructions` 整体替换它，传入空目录建立 Generic 对照。
+- 普通 Turn 保存准确模型、基础正文及分组指导的全文、ID 和摘要。手动压缩只保存压缩模型和对应的指导。恢复或重试时沿用保存的内容。
 
-### 初版模板与修改入口
-
-1. 修改共享正文时，编辑 `model-messages.json` 对应的 profile。只调整一个模型时，在该模型的 `model_messages` 中内联完整指导，或引用新的 profile。正文变化会自动更新冻结资产的 revision。
-2. 新型号通过供应商目录发现。需要补充静态规格、展示名或专属指导时，在对应的 `models/<provider>.json` 中按准确 ID 登记。
-3. 修改未登记模型的默认行为：编辑 `base_prompt.md` 并提升 `prompts/src/agent.rs` 的资产 revision，不会影响已有模型条目的正文。
-4. 编译并重启宿主。新建 Agent 按新目录选择基础提示词；已有 Agent 在模型未变时沿用保存的正文，已接受的 Turn 保留本轮快照。验证新正文时创建新的相应 Agent。
-5. 运行 `just verify ash-model-provider-info`、`just verify ash-models-manager`、`just verify ash-agent`，以及 Core 指令组合和 App Server 根/子 Agent 的调用链验证。
-
-现有模型的初始正文来自原共同规则与对应模型指导的组合，后续可逐模型调优。旧 `templates/instructions/*.md`、模板枚举和 Rust 模型条目已退场；共享正文由 `model-provider-info/model-messages.json` 维护。默认 `prompts/templates/agent/common.md` 改为 `base_prompt.md`。
-
-JSON 与 Markdown 均编译嵌入，资源清单和 LF 行尾属性随所属 crate 维护。正文上限 64 KiB；本接口不包含运行时模板语言。质量、延迟和成本收益尚未实测；来源和后续评测见 [模型初版指导](../prompts/docs/agent-instructions.md#内置模型指导初版)。供应商请求参数、推理元数据、历史重放与工具协议仍归 provider adapter 和 Core。
+模型指导的质量、延迟和成本收益尚未实测，来源和评测计划见 [模型初版指导](../prompts/docs/agent-instructions.md#内置模型指导初版)。

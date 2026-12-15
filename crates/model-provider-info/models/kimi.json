@@ -23,7 +23,7 @@
         }
       ],
       "default_reasoning_level": "max",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "kimi-k2.7-code",
@@ -32,7 +32,7 @@
       "capabilities": {
         "fast_mode": true
       },
-      "model_messages": "default",
+      "model_messages": { "profile": "default" },
       "settings": {
         "acceleration": {
           "type": "model",
@@ -45,12 +45,12 @@
     {
       "model_id": "kimi-k2.6",
       "display_name": "Kimi K2.6",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "kimi-k2.5",
       "display_name": "Kimi K2.5",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     }
   ]
 }

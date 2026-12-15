@@ -1614,7 +1614,12 @@ pub(crate) fn reduce_thread_event_with_prefix(
                     ..
                 } => {
                     *kind == TurnKind::ContextCompaction
-                        && instructions.is_none()
+                        && instructions.as_ref().is_none_or(|asset| {
+                            model.is_some()
+                                && asset.revision()
+                                    == ash_protocol::ContentDigest::sha256(asset.body().as_bytes())
+                                        .as_str()
+                        })
                         && command_model == model
                         && tool_profile.is_none()
                         && *tool_mode == ToolMode::Direct

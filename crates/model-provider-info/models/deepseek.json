@@ -27,7 +27,7 @@
         }
       ],
       "default_reasoning_level": "high",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "deepseek-v4-pro",
@@ -55,7 +55,7 @@
         }
       ],
       "default_reasoning_level": "high",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     }
   ]
 }

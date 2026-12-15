@@ -69,6 +69,7 @@ pub(crate) struct ContextInput {
     current_turn_id: TurnId,
     reference_history: Arc<ReferenceHistory>,
     instructions: Vec<InstructionFragment>,
+    compact_guidance: Option<ash_protocol::InstructionText>,
     environment: String,
     evidence: Vec<ContextEvidence>,
     items: Vec<ThreadItem>,
@@ -91,6 +92,24 @@ impl ContextInput {
         tools: impl Into<Arc<Vec<ToolDefinition>>>,
         budget: ContextBudget,
     ) -> Self {
+        let current = snapshot
+            .turns
+            .iter()
+            .rev()
+            .find(|turn| turn.turn_id == current_turn_id);
+        let compact_guidance = current.and_then(|turn| {
+            let instructions = turn.instructions.as_ref()?;
+            // Standalone compaction freezes just its own wording. Automatic compaction
+            // belongs to the active Turn and uses its frozen model selection.
+            if turn.kind == ash_protocol::TurnKind::ContextCompaction {
+                return Some(instructions.as_text());
+            }
+            let selection = instructions.model_guidance()?;
+            if selection.model() != turn.model.as_ref() {
+                return None;
+            }
+            selection.messages()?.compact.clone()
+        });
         let allow_empty_current_turn = snapshot.commands.iter().any(|command| {
             matches!(
                 (&command.receipt.command, &command.result),
@@ -128,7 +147,12 @@ impl ContextInput {
             instructions,
             environment: String::new(),
             evidence: Vec::new(),
-            items: model_items(snapshot, &current_turn_id),
+            compact_guidance,
+            items: model_items(
+                snapshot,
+                &current_turn_id,
+                current.and_then(|turn| turn.model.as_ref()),
+            ),
             checkpoints: snapshot.context_checkpoints.clone(),
             terminal_turns: snapshot
                 .turns
@@ -254,6 +278,20 @@ impl ContextInput {
         self.source_thread_sequence
     }
 
+    pub(super) fn compaction_prompt(
+        &self,
+        base: ash_prompts::PromptArtifact,
+    ) -> ash_protocol::InstructionText {
+        let mut prompt = base.freeze().as_text();
+        if let Some(guidance) = &self.compact_guidance {
+            // Keep the required checkpoint format last, independent of model wording.
+            prompt.body = format!("{}\n\n{}", guidance.body.trim_end(), base.body());
+            prompt.revision =
+                ash_protocol::ContentDigest::sha256(prompt.body.as_bytes()).to_string();
+        }
+        prompt
+    }
+
     pub(crate) fn current_turn_id(&self) -> &TurnId {
         &self.current_turn_id
     }
@@ -309,13 +347,12 @@ impl ContextInput {
 
 // Nested calls are audit facts. Only their owning exec/wait output belongs in model
 // context, including token measurement and compaction input.
-fn model_items(snapshot: &ThreadSnapshot, current_turn_id: &TurnId) -> Vec<ThreadItem> {
+fn model_items(
+    snapshot: &ThreadSnapshot,
+    current_turn_id: &TurnId,
+    model: Option<&ash_protocol::ModelRef>,
+) -> Vec<ThreadItem> {
     let items = &snapshot.items;
-    let model = snapshot
-        .turns
-        .iter()
-        .find(|turn| &turn.turn_id == current_turn_id)
-        .and_then(|turn| turn.model.as_ref());
     let compatible_turn = |turn_id: &TurnId| {
         !snapshot.reference_history.turns.contains(turn_id)
             && model.is_none_or(|model| {

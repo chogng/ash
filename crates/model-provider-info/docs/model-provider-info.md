@@ -95,7 +95,7 @@ ash-http-client      负责底层网络传输
 - `EndpointPolicy`；
 - `ModelCatalogPolicy`；
 - built-in Provider definitions；
-- `STATIC_MODEL_CATALOG`、`StaticModelSpec` 与 `ModelMessages`（`system_instructions` 正文）；
+- `STATIC_MODEL_CATALOG`、`StaticModelSpec` 与 `ModelMessages`（`instructions_template` 正文）；
 - 静态校验、registry merge 和 schema tests。
 
 当前需要演进的地方：
@@ -231,7 +231,7 @@ definition/runtime 显式声明。
 
 ## 7. 静态模型元数据
 
-产品内置文本模型的唯一声明来源是 [`crates/model-provider-info/models/`](../models/) 下按 `provider_id` 分开的 JSON 文件；API 和订阅共享厂商条目。`STATIC_MODEL_CATALOG` 按显式登记的文件顺序一次聚合、校验并提供共享数据。每个条目包含厂商、模型 ID、显示名和可独立修改的完整基础提示词；冻结资产 revision 由 `models-manager` 根据正文摘要生成，不填写在目录中。`context_window` 是默认上下文预算，`max_context_window` 声明可启用的最大预算。省略容量或能力表示未知，不代表不支持。`access`、`runtime`、凭据和人格字段不属于模型条目。可选字段与校验规则见 [crate README](../README.md#统一静态模型清单)。
+产品内置文本模型的唯一声明来源是 [`crates/model-provider-info/models/`](../models/) 下按 `provider_id` 分开的 JSON 文件；API 和订阅共享厂商条目。`STATIC_MODEL_CATALOG` 按显式登记的文件顺序一次聚合、校验并提供共享数据。每个条目包含厂商、模型 ID 和显式的 `model_messages` 声明；冻结资产 revision 由 `models-manager` 根据正文摘要生成，不填写在目录中。`context_window` 是默认上下文预算，`max_context_window` 声明可启用的最大预算。省略容量或能力表示未知，不代表不支持。`access`、`runtime`、凭据和人格字段不属于模型条目。可选字段与校验规则见 [crate README](../README.md#统一静态模型清单)。
 
 模型指令由 `models-manager` 按准确身份选择，未登记模型使用 `prompts/templates/agent/base_prompt.md`。模板与权限、Role 和模式的关系见 [Agent 指令组合](../../prompts/docs/agent-instructions.md#组合契约)。
 
@@ -273,7 +273,7 @@ ash-model-provider-info → Core/App Server
 
 ## 9. 修改入口
 
-静态模型规格和提示词在 `models/<provider>.json`，读取与校验在 `src/model_catalog.rs`；接入声明在 `src/connection.rs`，端点和协议细节在 `src/providers/`。用户配置和规范化结果在 `src/config.rs`，注册和校验在 `src/registry.rs`。测试使用相邻的 `*_tests.rs`，不另建重复目录。
+静态模型规格在 `models/<provider>.json`，读取与校验在 `src/model_catalog.rs`。[模型提示词](../README.md#模型提示词)在 `model-messages.json` 和型号条目中，组装逻辑在 `src/model_messages.rs`；接入声明在 `src/connection.rs`，端点和协议细节在 `src/providers/`。用户配置和规范化结果在 `src/config.rs`，注册和校验在 `src/registry.rs`。测试使用相邻的 `*_tests.rs`，不另建重复目录。
 
 ## 10. 验收
 

@@ -12,7 +12,7 @@
 
 ## 1. 声明归属
 
-`models/<provider>.json` 放在 `model-provider-info` 合理：模型规格、完整基础提示词、参数支持声明属于共享数据。`models-manager` 负责目录来源、刷新、合并和选择。通用规范不要求把端点、认证和全部厂商请求 JSON 塞进模型条目。
+`models/<provider>.json` 放在 `model-provider-info` 合理：模型规格、提示词、参数支持声明属于共享数据。`models-manager` 负责目录来源、刷新、合并和选择。通用规范不要求把端点、认证和全部厂商请求 JSON 塞进模型条目。
 
 | 内容           | 维护位置与职责                                                                                        | 例子                                                                                       |
 | -------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -22,7 +22,7 @@
 | 目录与有效能力 | `models-manager` 合并有来源的规格；调用方结合已选接入进行校验                                         | 模型会看图，但所选接入没有图像输入协议                                                     |
 | 任务模型偏好   | `config` 的 `[agent.codeReviewModel]` 等配置；App Server 为对应任务读取模型和可选的 `reasoningEffort` | 各 provider 复用现有 `ModelRef` 和有效接入，沿用原推理参数；代码审查与权限审批模型分别配置 |
 | Ash 执行策略   | 模型条目的独立 `host_policy` 部分；Core 和宿主执行                                                    | 执行上下文预算、压缩阈值、工具结果截断预算                                                 |
-| 基础提示词     | 模型条目的 `model_messages.system_instructions`，完整正文                                             | 工作原则、工具使用和结果报告                                                               |
+| 基础提示词     | 模型条目的 `model_messages` 引用共享 JSON 或内联正文                                                  | 工作原则、工具使用和结果报告                                                               |
 | 运行时事实     | 账户、凭据、会话与调用记录的各自负责方                                                                | 账户权限、实际服务等级、缓存命中、token 用量                                               |
 
 提交信息的模型选择同样是 Ash 的任务偏好：GPT、Claude、Gemini、GLM、Kimi、Grok 均沿用原有 `ModelRef` 和接入解析，不添加厂商请求参数。`agent.commitMessageModel` 为空时继承产生改动的原始 Turn 模型；`agent.commitMessageEnabled` 独立控制自动生成，关闭后保留覆盖选择。该路径不会用后续对话或用户默认模型替换缺失的历史模型，调用前仍须匹配目录授权中的实际模型与接入配置。
@@ -289,9 +289,9 @@ Chat Debug／Agent Debug Logs 逐次显示客户端计时；`rollout-trace` 统�
 | 自动压缩     | `host_policy.auto_compact_token_limit`                  | Core 使用预算阈值；区别于厂商压缩 API                                                    |
 | 工具输出限额 | `host_policy.tool_output_limit`，带计量方法和单位       | 保留完整原始结果，限制给模型的文本；当前 token 限额使用 UTF-8 字节近似，不能标为准确计数 |
 | 请求偏好     | `host_policy.request_defaults`                          | Ash 默认 effort/verbosity 等必须通过所选接入校验；不改写官方默认值                       |
-| 基础指导     | `model_messages.system_instructions`                    | 模型专用完整正文，按新 Turn 冻结；不保存账户、工具清单或本次项目状态                     |
+| 基础指导     | `model_messages`                                        | 模型专用完整正文，按新 Turn 冻结；不保存账户、工具清单或本次项目状态                     |
 
-`model_messages` 保存本地模型指令声明，包含必填字符串 `system_instructions`，以及可选的 `tools.<tool>.description`、`task_commands.<command>`、`multi_agent.root/subagent`，没有手写版本号。工具参数由工具实现维护，模型文本追加到当前可用工具的说明；任务命令和身份指导按实际状态选择，保留宿主规则。省略可选字段表示没有额外指导，已声明文本不得空白，全部文本合计最多 64 KiB。`models-manager` 按每段正文的 SHA-256 摘要标识冻结资产，历史保留当时的全文及分组。该容器不直接作为供应商请求发送；Core 组装指令后由接入层编码，具体字段见第 2 节。Codex 的 `persistent_instructions` 是 persistent mode 的额外 developer 指令，省略或 `null` 使用其内置正文，空字符串关闭这项指导；Ash 当前没有对应字段。Role、权限、项目、工具参数和实际协作状态由各自负责方维护。
+`model_messages` 使用 `profile` 选择共享指导，可通过 `instructions_template` 替换完整基础正文。详见[模型提示词](../README.md#模型提示词)。加载后，`StaticModelSpec.model_messages` 保存组装出的基础正文、压缩与审查指导、工具说明、任务命令和主从 Agent 指导。`models-manager` 按每段正文的 SHA-256 摘要标识冻结资产，历史保留当时的全文及分组。Core 按实际可用工具、任务命令和身份组合指导，接入层负责请求编码。Codex 的 `persistent_instructions` 是 persistent mode 的额外 developer 指令，省略或 `null` 使用其内置正文，空字符串关闭这项指导；Ash 当前没有对应字段。Role、权限、项目、工具参数和实际协作状态由各自负责方维护。
 
 基础正文可以统一包含工作目标、工具和结果使用、编辑与验证、权限边界、任务完成和报告规则。型号专用指导只写有官方依据或评测证据的差异。Role、权限、项目指令、动态工具和用户当前任务由运行时加入；提示词不能开启推理档位、扩大 API 上限或授予工具权限。现有规则见 [Agent 指令设计](../../prompts/docs/agent-instructions.md)。
 
@@ -342,7 +342,7 @@ Codex 的完整模型字段定义在相邻源码 `codex-rs/protocol/src/openai_m
 | `supported_in_api`、`available_access_programs`                                                             | 接入定义、凭据与运行时权限                                                    | API 和订阅接入独立校验；型号元数据不证明账户权益                                         |
 | `availability_nux`、`upgrade`                                                                               | 产品展示与型号生命周期                                                        | 尚无对应的 Ash 展示消费者，不复制 Codex 提示                                             |
 | `model_specialty`                                                                                           | 专用型号分类，以及权限和审批策略                                              | 尚未接入；Codex 的 `cyber` 会影响前缀规则和审批行为，不作为普通展示标签导入              |
-| `model_messages`                                                                                            | `model_messages` 的基础、工具、模式与根／子 Agent 指导；Core 与各功能负责方   | 模型专用文本进入目录并随选择冻结；实际工具参数、模式、Role 与权限由所属模块维护          |
+| `model_messages`                                                                                            | `model_messages` 对应的[分用途指导](../README.md#模型提示词)                  | 模型专用文本进入目录并随选择冻结；实际工具参数、模式、Role 与权限由所属模块维护          |
 | `include_skills_usage_instructions`、`include_plugin_usage_instructions`、`include_apps_usage_instructions` | Skills、插件和连接工具指令组装                                                | 属于 Ash 功能策略，不从型号名字或 Codex 标志开关功能                                     |
 | `shell_type`、`apply_patch_tool_type`                                                                       | Shell、文件修改工具与工具运行时                                               | 使用 Ash 工具契约，不复制 Codex 工具实现选择                                             |
 | `web_search_tool_type`、`supports_search_tool`、`experimental_supported_tools`                              | 搜索和工具声明、工具注册                                                      | 工具开放、协议和权限由工具负责方校验，不由静态目录授权                                   |
@@ -395,14 +395,14 @@ models-manager 合并并记录来源，App Server 输出可选 retirement，前�
 
 ### 11.1 校验的对象
 
-| 对象            | 需要区分的行为                                                                         | 对 Ash 的意义                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 本地模型声明    | `model_messages.system_instructions`、工具说明、模式和 Agent 身份指导属于 Ash 本地数据 | 不把 `model_messages` 容器或目录字段原样发送。Core 组装指导，`ash-api` 编码成端点实际支持的字段 |
-| 请求字段        | 字段名、嵌套位置、类型、枚举、范围、必填项和参数组合                                   | 本地字段同义不代表远端接受同名 JSON；未知或不支持字段可能被拒绝，也可能被忽略                   |
-| JSON 对象键顺序 | 本次未发现这些文本生成端点要求 `model`、`messages` 等键按固定顺序排列                  | 不为没有证据的键顺序限制设计新字段；不能把这一结论扩展到 multipart 或其他传输协议               |
-| 数组与历史顺序  | 消息、内容块、并行工具调用和结果属于有序内容                                           | 保留协议要求的顺序、Call/Result ID 和不透明元数据，不按 UI 展示需要重排模型历史                 |
-| 提示词内容      | 自定义指导、输出模式要求的文本、端点要求的固定文本、内容审核是不同约束                 | 支持自定义 system/developer 指导不证明任意请求都被接受；内容审核也不等于固定模板检查            |
-| 缓存与思考历史  | 缓存未命中影响成本或速度；思考签名或必需历史缺失可能使续答报错                         | 历史校验不能只归入缓存，保持提示词不变也不能弥补签名或推理字段丢失                              |
+| 对象            | 需要区分的行为                                                         | 对 Ash 的意义                                                                        |
+| --------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 本地模型声明    | `model_messages` 选择的基础、工具、任务和身份指导属于 Ash 本地数据     | 仅发送运行时组装的指导。Core 组装指导，`ash-api` 编码成端点实际支持的字段            |
+| 请求字段        | 字段名、嵌套位置、类型、枚举、范围、必填项和参数组合                   | 本地字段同义不代表远端接受同名 JSON；未知或不支持字段可能被拒绝，也可能被忽略        |
+| JSON 对象键顺序 | 本次未发现这些文本生成端点要求 `model`、`messages` 等键按固定顺序排列  | 不为没有证据的键顺序限制设计新字段；不能把这一结论扩展到 multipart 或其他传输协议    |
+| 数组与历史顺序  | 消息、内容块、并行工具调用和结果属于有序内容                           | 保留协议要求的顺序、Call/Result ID 和不透明元数据，不按 UI 展示需要重排模型历史      |
+| 提示词内容      | 自定义指导、输出模式要求的文本、端点要求的固定文本、内容审核是不同约束 | 支持自定义 system/developer 指导不证明任意请求都被接受；内容审核也不等于固定模板检查 |
+| 缓存与思考历史  | 缓存未命中影响成本或速度；思考签名或必需历史缺失可能使续答报错         | 历史校验不能只归入缓存，保持提示词不变也不能弥补签名或推理字段丢失                   |
 
 [RFC 8259](https://datatracker.ietf.org/doc/html/rfc8259) 将 JSON 对象定义为无序键值集合，将数组定义为有序序列。这是格式语义，不是对所有网关实现的保证。以下表格只记录有证据的端点行为。
 

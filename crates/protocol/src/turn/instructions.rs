@@ -283,6 +283,14 @@ impl ModelInstructionSelection {
 #[derive(Clone, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelInstructionMessages {
+    /// Guidance used only when producing a context checkpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub compact: Option<InstructionText>,
+    /// Guidance for Code Review. The built-in role owns permissions and the response schema.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub review: Option<InstructionText>,
     pub tools: BTreeMap<crate::ToolName, InstructionText>,
     pub task_commands: BTreeMap<crate::TaskExecution, InstructionText>,
     pub root: Option<InstructionText>,
@@ -297,6 +305,8 @@ impl ModelInstructionMessages {
             .chain(self.task_commands.values())
             .chain(self.root.iter())
             .chain(self.subagent.iter())
+            .chain(self.compact.iter())
+            .chain(self.review.iter())
     }
 }
 

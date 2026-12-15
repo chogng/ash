@@ -39,7 +39,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic"
+      "model_messages": { "profile": "anthropic" }
     },
     {
       "model_id": "claude-opus-5-5",
@@ -77,7 +77,7 @@
       ],
       "default_reasoning_level": "medium",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -131,7 +131,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic"
+      "model_messages": { "profile": "anthropic" }
     },
     {
       "model_id": "claude-sonnet-5",
@@ -169,7 +169,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic"
+      "model_messages": { "profile": "anthropic" }
     },
     {
       "model_id": "claude-opus-5",
@@ -207,7 +207,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -261,7 +261,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -315,7 +315,7 @@
       ],
       "default_reasoning_level": "high",
       "multi_agent_reasoning_effort": "extraHigh",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -363,7 +363,7 @@
         }
       ],
       "default_reasoning_level": "high",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -411,7 +411,7 @@
         }
       ],
       "default_reasoning_level": "high",
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -439,7 +439,7 @@
       "capabilities": {
         "fast_mode": true
       },
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {
@@ -467,7 +467,7 @@
       "capabilities": {
         "fast_mode": true
       },
-      "model_messages": "anthropic",
+      "model_messages": { "profile": "anthropic" },
       "settings": {
         "service_tiers": [
           {

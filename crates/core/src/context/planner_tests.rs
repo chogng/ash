@@ -506,13 +506,42 @@ fn reports_distinct_mandatory_tool_current_and_shape_failures() {
     ));
 }
 
+fn set_compact_guidance(snapshot: &mut ThreadSnapshot, current: &TurnId, body: &str) {
+    let turn = snapshot
+        .turns
+        .iter_mut()
+        .find(|turn| &turn.turn_id == current)
+        .unwrap();
+    let model = ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("provider").unwrap(),
+        ash_protocol::ModelId::new("selected").unwrap(),
+    );
+    let base = ash_prompts::AGENT_INSTRUCTIONS.freeze();
+    let selection = ash_protocol::ModelInstructionSelection::Specialized {
+        model: model.clone(),
+        instructions: base.as_text(),
+        digest: ash_protocol::ContentDigest::sha256(base.body().as_bytes()),
+        messages: Some(ash_protocol::ModelInstructionMessages {
+            compact: Some(ash_protocol::InstructionText {
+                owner: "models-manager".into(),
+                id: "model/provider/selected/compact".into(),
+                revision: ash_protocol::ContentDigest::sha256(body.as_bytes()).to_string(),
+                body: body.into(),
+            }),
+            ..Default::default()
+        }),
+    };
+    turn.model = Some(model);
+    turn.instructions = Some(base.with_model_guidance(selection));
+}
+
 #[test]
 fn requests_compaction_for_an_oldest_prefix_without_dropping_current_input() {
     let old_one = id::<TurnId>("old-one");
     let old_two = id::<TurnId>("old-two");
     let recent = id::<TurnId>("recent");
     let current = id::<TurnId>("current");
-    let snapshot = snapshot(
+    let mut snapshot = snapshot(
         current.clone(),
         vec![
             user_item("old-one", old_one.clone(), &"a".repeat(4_000)),
@@ -521,6 +550,7 @@ fn requests_compaction_for_an_oldest_prefix_without_dropping_current_input() {
             user_item("current", current.clone(), &"d".repeat(100)),
         ],
     );
+    set_compact_guidance(&mut snapshot, &current, "Keep milestones.");
     let input = ContextInput::new(
         &snapshot,
         current,
@@ -539,6 +569,13 @@ fn requests_compaction_for_an_oldest_prefix_without_dropping_current_input() {
     };
 
     assert_eq!(plan.source_thread_sequence, snapshot.sequence);
+    assert_eq!(
+        plan.prompt.body,
+        format!(
+            "Keep milestones.\n\n{}",
+            ash_prompts::COMPACTION_PROMPT.body()
+        )
+    );
     assert_eq!(plan.covered_turns, vec![old_one]);
     assert!(!plan.covered_turns.contains(&old_two));
     let super::super::ContextBudgetReport::CoreManaged {
@@ -556,7 +593,7 @@ fn overflow_recovery_compacts_the_complete_terminal_prefix_and_excludes_the_curr
     let old_one = id::<TurnId>("overflow-old-one");
     let old_two = id::<TurnId>("overflow-old-two");
     let current = id::<TurnId>("overflow-current");
-    let snapshot = snapshot(
+    let mut snapshot = snapshot(
         current.clone(),
         vec![
             user_item("overflow-old-one", old_one.clone(), &"a".repeat(4_000)),
@@ -564,6 +601,7 @@ fn overflow_recovery_compacts_the_complete_terminal_prefix_and_excludes_the_curr
             user_item("overflow-current", current.clone(), &"c".repeat(4_000)),
         ],
     );
+    set_compact_guidance(&mut snapshot, &current, "Keep milestones.");
     let input = ContextInput::new(
         &snapshot,
         current,
@@ -574,6 +612,13 @@ fn overflow_recovery_compacts_the_complete_terminal_prefix_and_excludes_the_curr
 
     let plan = ContextPlanner::prepare_overflow_recovery(&input).unwrap();
 
+    assert_eq!(
+        plan.prompt.body,
+        format!(
+            "Keep milestones.\n\n{}",
+            ash_prompts::COMPACTION_PROMPT.body()
+        )
+    );
     assert_eq!(plan.covered_turns, vec![old_one, old_two]);
     assert_eq!(plan.covered.end_sequence, 3);
     assert_eq!(
@@ -696,6 +741,46 @@ fn compaction_request_uses_the_hard_window_not_the_pressure_threshold() {
     };
 
     assert_eq!(plan.covered_turns, vec![old_one, old_two]);
+}
+
+#[test]
+fn compaction_budget_includes_only_the_selected_models_guidance() {
+    let old = id::<TurnId>("old");
+    let current = id::<TurnId>("current");
+    let mut state = snapshot(
+        current.clone(),
+        vec![
+            user_item("old", old, &"a".repeat(3_000)),
+            user_item("current", current.clone(), "now"),
+        ],
+    );
+    let input = |state: &ThreadSnapshot| {
+        ContextInput::new(
+            state,
+            current.clone(),
+            Vec::new(),
+            Vec::new(),
+            budget(4_000),
+        )
+    };
+    let plan = ContextPlanner::prepare_manual_compaction(&input(&state), None).unwrap();
+    assert_eq!(
+        plan.prompt,
+        ash_prompts::COMPACTION_PROMPT.freeze().as_text()
+    );
+    set_compact_guidance(&mut state, &current, &"x".repeat(24_000));
+    assert!(matches!(
+        ContextPlanner::prepare_manual_compaction(&input(&state), None),
+        Err(ContextPreparationError::CompactionSourceTooLarge { .. })
+    ));
+    state
+        .turns
+        .iter_mut()
+        .find(|turn| turn.turn_id == current)
+        .unwrap()
+        .model = None;
+    let fallback = ContextPlanner::prepare_manual_compaction(&input(&state), None).unwrap();
+    assert_eq!(fallback.prompt, plan.prompt);
 }
 
 #[test]
@@ -1211,7 +1296,8 @@ fn one_running_turn_can_compact_closed_tool_exchanges_without_losing_user_intent
 
 #[test]
 fn handoff_uses_working_context_with_no_task_tools_and_a_bounded_output() {
-    let (state, current) = active_tool_history();
+    let (mut state, current) = active_tool_history();
+    set_compact_guidance(&mut state, &current, "Keep milestones.");
     let budget = ContextBudget::core_managed(
         ContextTokenCount::new(8_000),
         ContextTokenCount::new(500),
@@ -1229,6 +1315,11 @@ fn handoff_uses_working_context_with_no_task_tools_and_a_bounded_output() {
         panic!("handoff boundary reached")
     };
     let request = plan.handoff_request.unwrap();
+    let expected = format!("Keep milestones.\n\n{}", ash_prompts::HANDOFF_PROMPT.body());
+    assert!(
+        matches!(request.input.last(), Some(InputItem::Message(message))
+        if message.content == [ContentPart::Text(expected)])
+    );
     assert!(request.tools.is_empty());
     assert_eq!(request.tool_choice, ash_protocol::ToolChoice::None);
     assert_eq!(request.max_output_tokens, Some(200));

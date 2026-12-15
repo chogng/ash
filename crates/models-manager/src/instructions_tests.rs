@@ -136,9 +136,9 @@ fn exact_json_entry_supplies_the_complete_base_prompt_with_automatic_revision() 
         );
         assert_eq!(
             instructions.revision,
-            ContentDigest::sha256(spec.model_messages.system_instructions.as_bytes()).as_str()
+            ContentDigest::sha256(spec.model_messages.instructions_template.as_bytes()).as_str()
         );
-        assert_eq!(instructions.body, spec.model_messages.system_instructions);
+        assert_eq!(instructions.body, spec.model_messages.instructions_template);
     }
 }
 
@@ -152,7 +152,8 @@ fn editing_catalog_text_changes_new_turn_revision_without_rewriting_frozen_histo
         .for_turn(ash_prompts::AGENT_INSTRUCTIONS.freeze(), Some(&target));
     let saved = serde_json::to_string(&original).unwrap();
 
-    spec.model_messages.system_instructions = "Updated instructions for this exact model.\n".into();
+    spec.model_messages.instructions_template =
+        "Updated instructions for this exact model.\n".into();
     let name = ash_protocol::ToolName::new("spawn_agent").unwrap();
     spec.model_messages
         .tools
@@ -164,6 +165,8 @@ fn editing_catalog_text_changes_new_turn_revision_without_rewriting_frozen_histo
         "UPDATED PLAN GUIDANCE".into(),
     );
     spec.model_messages.multi_agent.root = Some("UPDATED ROOT GUIDANCE".into());
+    spec.model_messages.compact = Some("UPDATED COMPACT GUIDANCE".into());
+    spec.model_messages.review = Some("UPDATED REVIEW GUIDANCE".into());
     let updated =
         ModelInstructionCatalog::new([ModelInstructionProfile::from_spec(&spec)]).unwrap();
     let restored: TurnInstructions = serde_json::from_str(&saved).unwrap();
@@ -172,7 +175,7 @@ fn editing_catalog_text_changes_new_turn_revision_without_rewriting_frozen_histo
 
     let next = updated.for_turn(restored.clone(), Some(&target));
     assert_eq!(next.id(), original.id());
-    assert_eq!(next.body(), spec.model_messages.system_instructions);
+    assert_eq!(next.body(), spec.model_messages.instructions_template);
     assert_ne!(next.revision(), restored.revision());
     assert_eq!(
         next.revision(),
@@ -184,6 +187,16 @@ fn editing_catalog_text_changes_new_turn_revision_without_rewriting_frozen_histo
     assert_ne!(
         old_messages.tools[&name].revision,
         new_messages.tools[&name].revision
+    );
+    assert_ne!(old_messages.compact, new_messages.compact);
+    assert_ne!(old_messages.review, new_messages.review);
+    assert_eq!(
+        new_messages.compact.as_ref().unwrap().body,
+        "UPDATED COMPACT GUIDANCE"
+    );
+    assert_eq!(
+        new_messages.review.as_ref().unwrap().body,
+        "UPDATED REVIEW GUIDANCE"
     );
     assert_eq!(new_messages.tools[&name].body, "UPDATED TOOL GUIDANCE");
     assert_eq!(
@@ -278,7 +291,7 @@ fn turn_freezes_the_selected_base_and_preserves_tasks_modes_and_custom_bases() {
         model_provider_info::find_static_model(&first)
             .unwrap()
             .model_messages
-            .system_instructions
+            .instructions_template
     );
     assert_eq!(frozen.task_instructions(), default.task_instructions());
     assert_eq!(
@@ -292,7 +305,7 @@ fn turn_freezes_the_selected_base_and_preserves_tasks_modes_and_custom_bases() {
         model_provider_info::find_static_model(&second)
             .unwrap()
             .model_messages
-            .system_instructions
+            .instructions_template
     );
     let generic = catalog.for_turn(switched, Some(&unknown));
     assert_eq!(generic.body(), ash_prompts::AGENT_INSTRUCTIONS.body());

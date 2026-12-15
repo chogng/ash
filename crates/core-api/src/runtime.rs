@@ -119,6 +119,8 @@ pub struct CompactThreadRequest {
     pub command_id: CommandId,
     pub expected_sequence: SequenceExpectation,
     pub model: Option<ModelRef>,
+    /// Model-specific wording chosen for this manual checkpoint before dispatch.
+    pub compact_guidance: Option<ash_protocol::InstructionText>,
     pub retention_prompt: Option<String>,
 }
 

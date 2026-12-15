@@ -29,10 +29,10 @@ def main() -> None:
             settings = row.get("settings", {})
             levels = [level["effort"] for level in row.get("supported_reasoning_levels", [])]
             tiers = [tier["id"] for tier in settings.get("service_tiers", [])]
-            prompt = row.get("prompt", row.get("model_messages"))
+            prompt = row["model_messages"].get("profile")
             output.writerow([
                 provider, row["model_id"], row["display_name"], row.get("context_window"),
-                row.get("max_context_window"), prompt if isinstance(prompt, str) else None,
+                row.get("max_context_window"), prompt,
                 row.get("default_reasoning_level"),
                 row.get("multi_agent_reasoning_effort"), ",".join(levels), ",".join(tiers),
                 settings.get("acceleration", {}).get("type"),

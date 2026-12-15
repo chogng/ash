@@ -19,6 +19,8 @@ fn frozen_model_messages_restore_all_assets_and_reject_changed_text() {
         messages: Some(ModelInstructionMessages {
             tools: [(crate::ToolName::new("spawn_agent").unwrap(), asset("TOOL"))].into(),
             task_commands: [(crate::TaskExecution::Plan, asset("PLAN"))].into(),
+            compact: Some(asset("COMPACT")),
+            review: Some(asset("REVIEW")),
             root: Some(asset("ROOT")),
             subagent: Some(asset("WORKER")),
         }),
@@ -28,9 +30,22 @@ fn frozen_model_messages_restore_all_assets_and_reject_changed_text() {
     let restored: TurnInstructions = serde_json::from_value(encoded.clone()).unwrap();
     restored.validate().unwrap();
     assert_eq!(restored, original);
+    let mut legacy = encoded.clone();
+    let messages = legacy
+        .pointer_mut("/modelGuidance/messages")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    messages.remove("compact");
+    messages.remove("review");
+    let restored_legacy: TurnInstructions = serde_json::from_value(legacy.clone()).unwrap();
+    restored_legacy.validate().unwrap();
+    assert_eq!(serde_json::to_value(restored_legacy).unwrap(), legacy);
     for path in [
         "/modelGuidance/messages/tools/spawn_agent/body",
         "/modelGuidance/messages/taskCommands/plan/body",
+        "/modelGuidance/messages/compact/body",
+        "/modelGuidance/messages/review/body",
         "/modelGuidance/messages/root/body",
         "/modelGuidance/messages/subagent/body",
     ] {

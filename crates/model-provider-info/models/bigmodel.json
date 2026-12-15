@@ -23,7 +23,7 @@
         }
       ],
       "default_reasoning_level": "max",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "glm-5.3-flash",
@@ -47,7 +47,7 @@
         }
       ],
       "default_reasoning_level": "max",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "glm-5.3-flashx",
@@ -71,7 +71,7 @@
         }
       ],
       "default_reasoning_level": "max",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "glm-5.2",
@@ -111,7 +111,7 @@
         }
       ],
       "default_reasoning_level": "max",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "glm-5.1",
@@ -145,12 +145,12 @@
           "description": "Extra high reasoning depth for complex problems"
         }
       ],
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     },
     {
       "model_id": "glm-5-turbo",
       "display_name": "GLM-5 Turbo",
-      "model_messages": "default"
+      "model_messages": { "profile": "default" }
     }
   ]
 }

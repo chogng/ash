@@ -2823,7 +2823,13 @@ fn initialize_advertises_the_server_slash_command_snapshot() {
 #[test]
 fn session_request_starts_and_replays_manual_context_compaction() {
     let backend = Arc::new(CountingStartBackend::default());
-    let server = server().with_turn_backend(backend.clone());
+    let selected = model_ref("gpt-6-astra");
+    let server = server()
+        .with_turn_backend(backend.clone())
+        .with_model_catalog(Arc::new(FixedModelCatalog {
+            models: vec![],
+            default: selected.clone(),
+        }));
     let mut connection = server.connection();
     initialize(&server, &mut connection);
     let session = create_session(&server, &mut connection, 2, "compact-session");
@@ -2855,6 +2861,32 @@ fn session_request_starts_and_replays_manual_context_compaction() {
     assert_eq!(replayed["result"], started["result"]);
     assert_eq!(backend.starts.load(Ordering::Relaxed), 1);
     assert_eq!(snapshot.turns.len(), 1);
+    let frozen = snapshot.turns[0].instructions.as_ref().unwrap();
+    let spec = model_provider_info::find_static_model(&selected).unwrap();
+    assert_eq!(snapshot.turns[0].model.as_ref(), Some(&selected));
+    assert_eq!(frozen.id(), "model/openai/gpt-6-astra/compact");
+    assert_eq!(Some(frozen.body()), spec.model_messages.compact.as_deref());
+    let read = call(
+        &server,
+        &mut connection,
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": 6, "method": "context/read",
+            "params": {"detail": "usage", "scope": {
+                "type": "thread", "sessionId": session_id, "threadId": thread_id
+            }}
+        }),
+    );
+    assert!(read.get("error").is_none(), "{read}");
+    let inspected: ash_protocol::ModelContextInspection =
+        serde_json::from_value(read["result"]["context"].clone()).unwrap();
+    let sources = inspected
+        .categories
+        .iter()
+        .flat_map(|category| &category.sources)
+        .map(|source| source.name.as_str())
+        .collect::<Vec<_>>();
+    assert!(sources.contains(&"model/openai/gpt-6-astra"), "{sources:?}");
+    assert!(!sources.contains(&frozen.id()));
     assert!(matches!(
         &snapshot.commands[0].receipt.command,
         ash_protocol::ThreadCommand::CompactContext {
@@ -4612,12 +4644,17 @@ fn model_request_contains_text(request: &ModelRequest, expected: &str) -> bool {
 
 #[test]
 fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
+    check_review_turn("review-fixture");
+    check_review_turn("gpt-6-astra");
+}
+
+fn check_review_turn(model_id: &str) {
     let model = Arc::new(RecordingModel::default());
     let profile = tempfile::tempdir().unwrap();
     let config_path = profile.path().join("config.toml");
     std::fs::write(
         &config_path,
-        "[agent.codeReviewModel]\nprovider = 'openai'\nmodel = 'review-fixture'\nreasoningEffort = 'high'\n",
+        format!("[agent.codeReviewModel]\nprovider = 'openai'\nmodel = '{model_id}'\nreasoningEffort = 'high'\n"),
     )
     .unwrap();
     let config =
@@ -4662,7 +4699,8 @@ fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
         .read_thread(&ash_protocol::ThreadId::new(thread_id).unwrap())
         .unwrap();
     let turn = &snapshot.turns[0];
-    assert_eq!(turn.model.as_ref(), Some(&model_ref("review-fixture")));
+    let selected = model_ref(model_id);
+    assert_eq!(turn.model.as_ref(), Some(&selected));
     assert_eq!(
         turn.reasoning_effort,
         Some(ash_protocol::ReasoningEffort::High)
@@ -4676,22 +4714,27 @@ fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
             .map(|reasoning| reasoning.effort),
         Some(ash_protocol::ReasoningEffort::High)
     );
-    let shared_instructions = ash_prompts::AGENT_INSTRUCTIONS.freeze().as_text();
-    assert_eq!(
-        requests[0]
-            .instructions
-            .as_deref()
-            .unwrap()
-            .matches(shared_instructions.body.as_str())
-            .count(),
-        1
-    );
-    assert!(
-        requests[0]
-            .instructions
-            .as_deref()
-            .is_some_and(|body| body.contains("overall_correctness"))
-    );
+    let rendered = requests[0].instructions.as_deref().unwrap();
+    let mut expected = Vec::new();
+    match ash_models_manager::ModelInstructionCatalog::built_in().resolve(Some(&selected)) {
+        ash_protocol::ModelInstructionSelection::Generic { .. } => {
+            expected.push(ash_prompts::AGENT_INSTRUCTIONS.freeze().as_text());
+        }
+        ash_protocol::ModelInstructionSelection::Specialized {
+            instructions,
+            messages,
+            ..
+        } => {
+            let messages = messages.unwrap();
+            assert!(!rendered.contains(messages.compact.unwrap().body.trim()));
+            expected.push(instructions);
+            expected.push(messages.review.unwrap());
+        }
+    }
+    for asset in &expected {
+        assert_eq!(rendered.matches(asset.body.trim()).count(), 1);
+    }
+    assert!(rendered.contains("overall_correctness"));
     assert!(model_request_contains_text(
         &requests[0],
         "Review the changes against base branch `main`. Determine the merge base with HEAD, then inspect the diff from that merge base."
@@ -4732,10 +4775,7 @@ fn review_turn_freezes_review_rubric_and_renders_the_requested_target() {
             .unwrap()
             .contains(reviewer.role_instructions())
     );
-    assert_eq!(
-        instructions.shared(),
-        &[ash_prompts::AGENT_INSTRUCTIONS.freeze().as_text()]
-    );
+    assert_eq!(instructions.shared(), expected);
 }
 
 #[test]

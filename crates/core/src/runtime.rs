@@ -417,6 +417,7 @@ impl AgentRuntime for Runtime<'_> {
                 command_id: request.command_id,
                 expected_sequence: request.expected_sequence,
                 model: request.model,
+                compact_guidance: request.compact_guidance,
                 retention_prompt: request.retention_prompt,
                 policy_revision: self.executor.policy_revision(),
             },

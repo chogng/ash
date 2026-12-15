@@ -42,8 +42,7 @@
 | `ApprovalReviewModelDefault`                 | automatic review default                | active model 或 provider-declared model                                                        |
 | `ProviderConfigError`                        | static/normalization error              | 不包含 transport/auth failure                                                                  |
 
-`model_provider_config_schema()`、`provider_definition_schema()`、`model_catalog_schema()` 和 `model_message_profiles_schema()` 从 Rust 类型生成 JSON Schema；
-schema 没有第二份手写来源。
+`model_provider_config_schema()`、`provider_definition_schema()` 和 `model_catalog_schema()` 从 Rust 类型生成 JSON Schema。`model_message_profiles_schema()` 生成共享提示词的 Schema。
 
 `ProviderConfigRegistry::with_configs` 只接受内置接入、已注册供应商或具有完整声明的自定义接入。未知供应商返回 `UnknownProvider`；插件定义必须先注册，不能仅靠配置中的 ID 声明。配置存储在保存、导入和严格读取时校验连接，规则见 [模型接入配置](../../docs/config.md#模型接入配置)。
 
@@ -66,6 +65,7 @@ src/
 ├── input_token_count.rs # count profile、target、model policy 与 normalized snapshot
 ├── static_model_spec.rs # models/<provider>.json 行与参数的解析声明、转换和编辑器字段说明
 ├── model_catalog.rs # 校验、规范化 models/<provider>.json 并生成 ProviderDefinition.models
+├── model_messages.rs # 解析共享 JSON，合并型号专属指导
 ├── registry.rs     # registration、merge、selection、normalization
 ├── providers/      # provider endpoint、adapter、profile 与 transport declarations
 ├── error.rs
@@ -153,7 +153,7 @@ JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.
 
 [模型目录](models/) 按厂商维护展示名、能力、上下文和请求默认值。加载器从 `BUNDLED_CATALOGS` 取得厂商身份，条目只声明 `model_id`。API 和订阅按厂商与型号共用静态资料。动态目录可以包含未登记的型号。[模型管理器](../models-manager/README.md#合并缓存与失败)负责合并展示名与能力。完整离线目录和不支持模型发现的内置连接仍使用静态条目。
 
-`model_messages` 可以引用 [共享提示词](model-messages.json) 的 `profiles` 键，也可以内联单个模型的完整指导。修改共享正文会影响所有引用该键的模型。每个模型仍按自己的身份冻结指令，revision 取自正文的 SHA-256 摘要。`STATIC_MODEL_CATALOG` 按 `src/model_catalog.rs` 中登记的文件顺序聚合，保留各文件中的模型顺序。
+每个型号用 `model_messages` 声明[模型提示词](#模型提示词)。`STATIC_MODEL_CATALOG` 按 `src/model_catalog.rs` 中登记的文件顺序聚合，保留各文件中的模型顺序。新增厂商时创建 `models/<provider>.json`，并在 `BUNDLED_CATALOGS` 登记文件入口。同厂商增加型号只需编辑对应的 JSON 文件。
 
 ```json
 {
@@ -172,7 +172,7 @@ JSON 的层级和编辑字段由 [`static_model_spec.rs`](src/static_model_spec.
     { "effort": "high", "description": "Greater reasoning depth for complex problems" }
   ],
   "default_reasoning_level": "medium",
-  "model_messages": "default"
+  "model_messages": { "profile": "default" }
 }
 ```
 
@@ -228,13 +228,38 @@ Ultra Fast 是服务等级。加速档位、[模型推理档位](../model-provid
 
 `context_window` 是默认上下文预算，`max_context_window` 是长上下文开启后的最大预算；最大值不得小于默认值，未知默认值不能声明最大值。省略最大值表示没有更大的档位。长上下文默认关闭，用户偏好保存 `modelContext.<model>.longContext` 布尔值；手工 `contextWindow` 数值与布尔偏好互斥。后端根据当前连接的目录容量限制有效预算，GUI 和 TUI 不根据型号或容量猜测开关。压缩推荐使用有效预算的 90%，显式压缩阈值也受这一上限限制。
 
-共享提示词和内联对象均要求填写 `system_instructions`。`tools`、`task_commands` 和 `multi_agent` 可省略，省略表示没有额外的模型专用指导，保留所属模块的现有规则。声明的正文不得空白，全部文本合计最多 64 KiB。`tools` 按准确工具名声明，只接受 `description`；`task_commands` 使用[内置任务命令 ID](../task-command-templates/README.md#指令模板)；`multi_agent` 只接受 `root`、`subagent`。这些字段不能声明工具参数、开关或授权。
+## 模型提示词
 
-Core 在现有工具说明之后加入模型专用 `description`，保留工具参数、动态角色信息和原绑定。只有本次实际可用的工具会得到这段说明，Code Mode 的 `ALL_TOOLS` 同样使用冻结的模型说明。当前任务命令选择对应指导，Thread 的真实父子关系选择根或子 Agent 指导；额外正文保留宿主的任务执行限制、Role 与权限。上下文检查与执行使用同一组装路径，并将工具说明计入工具预算。
+[模型 JSON](models/) 中的 `model_messages` 支持两种写法。
 
-`model_messages` 是本地模型指令声明，不是聊天消息数组，也不会整块发给供应商。Core 将基础、当前任务命令和身份指导与运行时指令组装成 `ModelRequest.instructions`，工具指导进入对应的工具说明；Responses 编码为顶层 `instructions`，Claude Messages 编码为顶层 `system`，Chat Completions 编码为 `system` 消息。当前 Gemini 接入使用 Chat Completions；官方 Gemini 协议的字段对照见通用模型声明规范。
+- `profile` 引用 [model-messages.json](model-messages.json) 的 `profiles` 键。加载器把该键的正文插入 `shared.instructions_template` 中唯一的 `{{model_instructions}}`，同时继承 `shared` 中的其他指导。
+- 省略 `profile` 时，型号必须用 `instructions_template` 提供完整基础正文，其他指导可选。型号显式提供的 `instructions_template` 始终整段替换，按原文使用。
 
-`ash-models-manager` 按准确身份选择正文，在新 Turn 接受前冻结所选基础提示词及分组指导；没有登记的模型使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。权限、Role、任务命令、项目指令与工具由运行时另行加入。目录自身不含凭据、执行适配器或端点；订阅和 API 共享同一个厂商＋模型身份。JSON 通过 `include_str!` 编译嵌入，Bazel 收集 `models/*.json` 和 `model-messages.json`，行尾规则在根 `.gitattributes`。修改后需重编译并重启；不存在运行时文件扫描或额外生成的合并 JSON。新增厂商目录时创建 `models/<provider>.json`，并在 `src/model_catalog.rs` 的 `BUNDLED_CATALOGS` 登记厂商与文件入口；为同厂商新型号补充静态资料时，编辑对应文件。
+例如，[openai.json](models/openai.json) 中的一个型号可单独调整压缩和工具指导，其他型号仍使用共享正文。
+
+```json
+{
+  "model_messages": {
+    "profile": "openai",
+    "compact": "保留测试结果和待验证的假设。",
+    "tools": { "exec": { "description": "检查命令退出状态。" } }
+  }
+}
+```
+
+`tools`、`task_commands`、`multi_agent` 按工具名、[任务命令](../task-command-templates/README.md#指令模板)和身份（`root`、`subagent`）逐项覆盖。未指定的项沿用共享值。未知引用、空白正文、无效工具名或命令会使加载失败。组装后每个型号的基础正文和全部指导合计最多 64 KiB。
+
+`compact` 用于手动压缩、自动压缩、溢出恢复和交接，保留[摘要和交接格式](../prompts/templates/compact/)、用户指定的内容和预算。自动压缩读取当前 Turn 的指导，手动压缩单独保存所选模型的指导。`review` 由实际执行审查的模型使用，保留[审查角色](../agent-roles/assets/code-review.md)、审查目标、格式和工具范围。普通对话不加入这两段指导。旧记录中缺少这两项时沿用原模板。
+
+Core 在现有工具说明之后加入模型专用补充说明，保留工具参数、动态角色信息和原绑定。只有本次实际可用的工具会得到这段说明，Code Mode 的 `ALL_TOOLS` 同样使用冻结的模型说明。当前任务命令选择对应指导，Thread 的真实父子关系选择根或子 Agent 指导；额外正文保留宿主的任务执行限制、Role 与权限。上下文检查与执行使用同一组装路径，并将工具说明计入工具预算。
+
+`model_messages` 只供 Ash 本地解析。Core 将基础、当前任务命令和身份指导与运行时指令组装成 `ModelRequest.instructions`，工具指导进入对应的工具说明；Responses 编码为顶层 `instructions`，Claude Messages 编码为顶层 `system`，Chat Completions 编码为 `system` 消息。当前 Gemini 接入使用 Chat Completions；官方 Gemini 协议的字段对照见通用模型声明规范。
+
+`ash-models-manager` 按准确身份选择正文，在新 Turn 接受前冻结所选基础提示词及分组指导；没有登记的模型使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。权限、Role、任务命令、项目指令与工具由运行时另行加入。目录自身不含凭据、执行适配器或端点；订阅和 API 共享同一个厂商＋模型身份。
+
+构建时，`include_str!` 将 [模型清单](models/) 和 [共享提示词](model-messages.json) 嵌入程序。修改这些 JSON 后，需要重新编译并重启 App Server。刷新模型列表只更新供应商发现的模型信息。行尾规则见根目录的 `.gitattributes`。
+
+## 模型接入
 
 `connection.rs` 维护 `ModelConnectionDefinition`，包含独立 `ModelConnectionId`、所属厂商、订阅/API 类型和执行声明。端点、协议、认证、计数能力和限制属于接入的 transport 定义。BigModel 和 Z.AI 分别维护 [bigmodel.json](models/bigmodel.json) 和 [zai.json](models/zai.json)。同名型号的模型身份和凭据各自独立。`NormalizedModelProviderConfig::upstream_model` 显式处理上游 ID 差异。
 

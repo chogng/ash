@@ -47,7 +47,7 @@ Ash 的 [`ModelRequest.max_output_tokens`](../../crates/protocol/src/model/invoc
 
 ### 模型指导与默认值
 
-`model_messages` 引用 [共享提示词](../../crates/model-provider-info/model-messages.json) 或内联模型专属指导，选择后的正文可以进入最终模型指令；厂商收到的是协议编码后的指令内容，不是这个本地字段结构。
+`model_messages` 指向[模型提示词](../../crates/model-provider-info/README.md#模型提示词)，选择后的正文可以进入最终模型指令；厂商收到的是协议编码后的指令内容，不是这个本地字段结构。
 
 内置目录用 `default_reasoning_level` 指定默认档位。该值是 Ash 选择的请求默认档位，必须来自已声明的可选集合；它不自动代表厂商省略参数时采用的默认值。其他 `settings.default_*` 字段同样按各自的 Ash 定义解释。
 

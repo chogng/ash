@@ -70,13 +70,13 @@ description: 核对供应商官方更新并维护 Ash 模型目录。用于新�
 ## 对比并更新
 
 1. **型号与连接** 核实新增、别名、预览、停用公告和确定停用日期。订阅型号以当前连接的模型列表为准，缓存只代表历史观察。对照本机 Codex 时只提取型号和本次所需字段。列表缺失不能证明退役，连接公告由[目录适配器](../../../crates/model-provider/src/catalog/)处理。
-2. **静态声明** 按[现有格式](../../../crates/model-provider-info/README.md#统一静态模型清单)编辑对应 JSON，检查展示名、简介、提示词引用、上下文与输出上限、模态、工具及并行能力。区分厂商容量和 Ash 执行预算，未知能力省略或填 `null`。保留目录顺序，首行变化会影响首次配置的默认模型。新增供应商时检查 [BUNDLED_CATALOGS](../../../crates/model-provider-info/src/model_catalog.rs)。涉及字段设计时用 [model-provider-fields](../model-provider-fields/SKILL.md)。
+2. **静态声明** 按[现有格式](../../../crates/model-provider-info/README.md#统一静态模型清单)编辑对应 JSON，检查展示名、简介、`model_messages`、上下文与输出上限、模态、工具及并行能力。区分厂商容量和 Ash 执行预算，未知能力省略或填 `null`。保留目录顺序，首行变化会影响首次配置的默认模型。新增供应商时检查 [BUNDLED_CATALOGS](../../../crates/model-provider-info/src/model_catalog.rs)。涉及字段设计时用 [model-provider-fields](../model-provider-fields/SKILL.md)。
 3. **请求与默认值** 分开记录 API 省略参数时的行为、Ash 默认值、订阅返回值和用户选择。保留档位顺序和说明，检查默认值是否属于固定档位，以及思考开关、预算、摘要与产品预设的互斥条件。从模型选择器追踪到[协议编码器](../../../crates/ash-api/src/endpoint/)，核实服务等级、速度参数或高速型号，以及所需工具、指令、权限和持续执行能力。
 4. **计价** 价格变化时按准确 ID、区域、币种、服务等级、输入区间和缓存期限核对[公开价格表](../../../docs/models/ash-host-models.md)。检查是否影响[运行时价目表](../../../crates/model-accounting/rate_cards/)。[订阅权益](../../../docs/models/plans-and-pricing.md)单独核对，不换算或推算缺失价格。
 
 ## 按影响验证
 
-- 重新运行清单并对比差异。修改解析契约或增删提示词目录后运行 `just generate-model-catalog-schema` 重新生成 Schema。模型声明变更运行 `just generate-model-catalog-schema --check`。按 [rust-development](../rust-development/SKILL.md) 验证受影响包。
+- 重新运行清单并对比差异。修改解析契约后运行 `just generate-model-catalog-schema` 重新生成 Schema。模型声明变更运行 `just generate-model-catalog-schema --check`。按 [rust-development](../rust-development/SKILL.md) 验证受影响包。
 - 订阅返回完整档位列表时，只回填同档缺失的说明，撤回的档位和无效默认值不能继续生效。检查旧缓存是否丢失新档位，恢复旧型号和已保存选择后按当前连接过滤。App Server、桌面端和 TUI 只提供有效选项，每个预设只有一个入口。
 - 请求变更覆盖普通模式、特殊模式、冲突配置和缺少必要能力的连接。核对最终 JSON、请求头和上游型号，区分拒绝、忽略与实际生效。
 - 按[端点约束](../../../crates/model-provider-info/docs/model-template.md#112-各接入的已知规则)验证自定义指导、工具往返、多轮与恢复，保留调用顺序、ID、签名和思考历史。流式路径覆盖完成、预算耗尽、工具等待、取消、错误和最终用量。

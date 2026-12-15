@@ -4204,13 +4204,11 @@ fn configured_provider_resolves_default_model_with_its_saved_endpoint() {
     };
     let _ = resolver.resolve(&store.read_snapshot().unwrap().values, None);
     let request = provider.request.lock().unwrap().clone().unwrap();
-    assert_eq!(
-        request.model,
-        ModelRef::new(
-            ProviderId::new("openai").unwrap(),
-            ModelId::new("gpt-6.1-sol").unwrap(),
-        )
-    );
+    let first_model = model_provider_info::STATIC_MODEL_CATALOG
+        .iter()
+        .find(|spec| spec.provider_id == config.provider.as_str())
+        .unwrap();
+    assert_eq!(request.model, first_model.model_ref());
     assert_eq!(request.config, config);
     drop(store);
     remove_config_files(&path);

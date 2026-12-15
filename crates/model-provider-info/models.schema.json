@@ -37,16 +37,6 @@
         "description"
       ]
     },
-    "MessageSource": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "$ref": "#/$defs/ModelMessages"
-        }
-      ]
-    },
     "ModelAcceleration": {
       "oneOf": [
         {
@@ -197,13 +187,31 @@
       "description": "Model-owned prompt text, assembled with runtime instructions before provider encoding.",
       "type": "object",
       "properties": {
+        "compact": {
+          "description": "Additional writing guidance for context checkpoints.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instructions_template": {
+          "description": "Complete model-specific Agent instructions; runtime permission and project instructions are separate.",
+          "type": "string"
+        },
         "multi_agent": {
           "description": "Guidance selected by the Thread's actual root or delegated identity, separate from its task role.",
           "$ref": "#/$defs/ModelAgentMessages"
         },
-        "system_instructions": {
-          "description": "Complete model-specific Agent instructions; runtime permission and project instructions are separate.",
+        "profile": {
+          "description": "Shared profile name. Omit when supplying an independent instructions_template.",
           "type": "string"
+        },
+        "review": {
+          "description": "Additional analysis guidance for the built-in Code Review role.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "task_commands": {
           "description": "Additional guidance for the task command or default task execution.",
@@ -237,8 +245,17 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "system_instructions"
+      "anyOf": [
+        {
+          "required": [
+            "profile"
+          ]
+        },
+        {
+          "required": [
+            "instructions_template"
+          ]
+        }
       ]
     },
     "ModelReasoningSummary": {
@@ -507,8 +524,8 @@
           "type": "string"
         },
         "model_messages": {
-          "description": "Name in model-messages.json, or inline guidance for this model alone.",
-          "$ref": "#/$defs/MessageSource"
+          "description": "A shared profile with optional per-model overrides, or complete inline instructions.",
+          "$ref": "#/$defs/ModelMessages"
         },
         "multi_agent_reasoning_effort": {
           "description": "Fixed effort applied by the Ultra preset.",

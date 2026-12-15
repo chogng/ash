@@ -61,6 +61,7 @@ fn side_chat_keeps_the_reference_boundary_after_compaction_and_cold_restore() {
         .start_context_compaction(
             &side.thread_id,
             StartContextCompactionRequest {
+                compact_guidance: None,
                 command_id: CommandId::new("compact").unwrap(),
                 expected_sequence: SequenceExpectation::Any,
                 model: None,

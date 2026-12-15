@@ -223,6 +223,8 @@ pub struct StartContextCompactionRequest {
     pub expected_sequence: SequenceExpectation,
     pub model: Option<ModelRef>,
     pub policy_revision: String,
+    /// Model-specific wording chosen for this manual checkpoint before dispatch.
+    pub compact_guidance: Option<ash_protocol::InstructionText>,
     pub retention_prompt: Option<String>,
 }
 
@@ -2246,8 +2248,18 @@ impl ThreadController {
                     thread_id: thread_id.clone(),
                     turn_id: turn_id.clone(),
                     kind: TurnKind::ContextCompaction,
-
-                    instructions: None,
+                    instructions: request
+                        .compact_guidance
+                        .map(|asset| {
+                            ash_protocol::TurnInstructions::new(
+                                asset.owner,
+                                asset.id,
+                                asset.revision,
+                                asset.body,
+                            )
+                        })
+                        .transpose()
+                        .map_err(|err| CoreError::InvalidInput(err.to_string()))?,
                     directory: None,
                     policy_revision: request.policy_revision.clone(),
                     approval_mode: ApprovalMode::Manual,

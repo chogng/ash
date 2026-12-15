@@ -1,6 +1,16 @@
 use super::*;
 use serde_json::json;
 
+const MESSAGES: &str = include_str!("../model-messages.json");
+
+fn parse_catalog(provider: &str, json: &str) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+    super::parse_catalog(provider, json, &profiles(MESSAGES)?)
+}
+
+fn parse_catalogs(sources: &[(&str, &str)]) -> Result<Vec<StaticModelSpec>, serde_json::Error> {
+    super::parse_catalogs(sources, MESSAGES)
+}
+
 fn row() -> serde_json::Value {
     serde_json::from_str::<serde_json::Value>(include_str!("../models/openai.json")).unwrap()["models"][0]
         .clone()
@@ -140,7 +150,25 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
         ("recommended_for", json!(["review"])),
         ("model_id", json!("")),
         ("display_name", json!(" ")),
-        ("model_messages", json!("unknown-profile")),
+        ("model_messages", json!("openai")),
+        ("prompt", json!("openai")),
+        ("model_messages", json!({"profile": "unknown-profile"})),
+        (
+            "model_messages",
+            json!({"profile": "openai", "instructions_template": ""}),
+        ),
+        (
+            "model_messages",
+            json!({"profile": "openai", "review": " "}),
+        ),
+        (
+            "model_messages",
+            json!({"profile": "openai", "compact": "x".repeat(65536)}),
+        ),
+        (
+            "model_messages",
+            json!({"profile": "openai", "system_instructions": "unsupported"}),
+        ),
         ("description", json!(" ")),
         ("supported_reasoning_levels", json!(["low", "medium"])),
         ("multi_agent_reasoning_effort", json!("minimal")),
@@ -168,49 +196,49 @@ fn malformed_registered_models_fail_at_the_json_boundary() {
         ("capabilities", json!({"tools":"invalid"})),
         ("default_reasoning_level", json!("minimal")),
         ("model_reasoning_effort", json!("medium")),
-        ("model_messages", json!({"system_instructions":" "})),
+        ("model_messages", json!({"instructions_template":" "})),
         ("model_messages", json!({})),
-        ("model_messages", json!({"system_instructions":null})),
+        ("model_messages", json!({"instructions_template":null})),
         (
             "model_messages",
-            json!({"system_instructions":"base", "tools":{"spawn_agent":{"description":" "}}}),
+            json!({"instructions_template":"base", "tools":{"spawn_agent":{"description":" "}}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "tools":{"bad.name":{"description":"tool"}}}),
+            json!({"instructions_template":"base", "tools":{"bad.name":{"description":"tool"}}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "tools":{"spawn_agent":{"description":"tool", "parameters":{}}}}),
+            json!({"instructions_template":"base", "tools":{"spawn_agent":{"description":"tool", "parameters":{}}}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "task_commands":{"unsupported":"mode"}}),
+            json!({"instructions_template":"base", "task_commands":{"unsupported":"mode"}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "task_commands":{"plan":" "}}),
+            json!({"instructions_template":"base", "task_commands":{"plan":" "}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "multi_agent":{"root":" "}}),
+            json!({"instructions_template":"base", "multi_agent":{"root":" "}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "multi_agent":{"enabled":true}}),
+            json!({"instructions_template":"base", "multi_agent":{"enabled":true}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"x".repeat(32768), "multi_agent":{"root":"x".repeat(32769)}}),
+            json!({"instructions_template":"x".repeat(32768), "multi_agent":{"root":"x".repeat(32769)}}),
         ),
         (
             "model_messages",
-            json!({"system_instructions":"base", "revision":"v1"}),
+            json!({"instructions_template":"base", "revision":"v1"}),
         ),
         ("instructions", json!({"revision":"v1", "body":"base"})),
         (
             "model_messages",
-            json!({"system_instructions":"x".repeat(65537)}),
+            json!({"instructions_template":"x".repeat(65537)}),
         ),
     ] {
         let mut model = row();
@@ -246,16 +274,16 @@ fn editable_catalog_schema_matches_its_generated_file_and_wire_defaults() {
     assert!(fields.get("display_name").is_some());
     assert!(fields.get("provider_id").is_none());
     assert!(fields.get("recommended_for").is_none());
-    assert_eq!(fields["model_messages"]["$ref"], "#/$defs/MessageSource");
+    assert_eq!(fields["model_messages"]["$ref"], "#/$defs/ModelMessages");
     let profiles: serde_json::Value =
         serde_json::from_str(include_str!("../model-messages.schema.json")).unwrap();
     assert_eq!(
-        serde_json::to_value(model_message_profiles_schema()).unwrap(),
+        serde_json::to_value(crate::model_message_profiles_schema()).unwrap(),
         profiles
     );
     assert_eq!(
-        generated["$defs"]["ModelMessages"]["required"],
-        json!(["system_instructions"])
+        generated["$defs"]["ModelMessages"]["anyOf"],
+        json!([{"required": ["profile"]}, {"required": ["instructions_template"]}])
     );
     assert_eq!(
         generated["$defs"]["ModelCapabilitiesDeclaration"]["properties"]["tools"]["type"],
@@ -298,7 +326,7 @@ fn context_preferences_are_explicit_data_independent_of_the_model_name() {
 fn sparse_declarations_preserve_unknowns_and_known_capacity_without_presets() {
     let minimal = json!({
         "display_name":"Plain", "model_id":"plain-model",
-        "model_messages":{"system_instructions":"Independent base instructions"}
+        "model_messages":{"instructions_template":"Independent base instructions"}
     });
     let parsed = parse_catalog("openai", &json!({"models":[minimal.clone()]}).to_string()).unwrap();
     let spec = &parsed[0];
@@ -336,14 +364,14 @@ fn editing_one_models_base_prompt_keeps_other_entries_independent() {
     let first = row();
     let mut second = first.clone();
     second["model_id"] = json!("different-model");
-    second["model_messages"] = json!({"system_instructions":"Independent model prompt"});
+    second["model_messages"] = json!({"instructions_template":"Independent model prompt"});
     let parsed = parse_catalog("openai", &json!({"models":[first, second]}).to_string()).unwrap();
     assert_ne!(
-        parsed[0].model_messages.system_instructions,
-        parsed[1].model_messages.system_instructions
+        parsed[0].model_messages.instructions_template,
+        parsed[1].model_messages.instructions_template
     );
     assert_eq!(
-        parsed[1].model_messages.system_instructions,
+        parsed[1].model_messages.instructions_template,
         "Independent model prompt"
     );
 }
@@ -572,7 +600,56 @@ fn bundled_openai_settings_reach_runtime_model_metadata() {
     );
     assert!(
         spec.model_messages
-            .system_instructions
+            .instructions_template
             .contains("## Handling context and output budgets")
     );
+}
+
+#[test]
+fn model_overrides_preserve_sibling_defaults_and_do_not_escape_the_row() {
+    let first = row();
+    let mut second = first.clone();
+    second["model_id"] = json!("specialized");
+    second["model_messages"] = json!({
+        "profile": "openai",
+        "instructions_template": "Replacement base",
+        "review": "Check the change",
+        "tools": {"exec": {"description": "Run it"}},
+        "task_commands": {"plan": "Write a plan"},
+        "multi_agent": {"root": "Lead"}
+    });
+    let parsed = parse_catalog("openai", &json!({"models":[second, first]}).to_string()).unwrap();
+    let mut expected = parsed[1].model_messages.clone();
+    assert!(expected.compact.is_some());
+    assert!(expected.multi_agent.subagent.is_some());
+    assert!(
+        !expected
+            .instructions_template
+            .contains("{{model_instructions}}")
+    );
+    assert_ne!(expected.instructions_template, "Replacement base");
+    expected.instructions_template = "Replacement base".into();
+    expected.review = Some("Check the change".into());
+    expected
+        .tools
+        .get_mut(&ash_protocol::ToolName::new("exec").unwrap())
+        .unwrap()
+        .description = "Run it".into();
+    expected
+        .task_commands
+        .insert(ash_protocol::TaskExecution::Plan, "Write a plan".into());
+    expected.multi_agent.root = Some("Lead".into());
+    assert_eq!(parsed[0].model_messages, expected);
+}
+
+#[test]
+fn shared_json_is_validated_before_any_rows_are_loaded() {
+    for invalid in [
+        json!({"shared":{"instructions_template":"No slot"},"profiles":{}}),
+        json!({"shared":{"instructions_template":"{{model_instructions}}{{model_instructions}}"},"profiles":{}}),
+        json!({"shared":{"instructions_template":"{{model_instructions}}"},"profiles":{"unused":" "}}),
+        json!({"shared":{"instructions_template":"{{model_instructions}}"},"profiles":{"unused":"x".repeat(65537)}}),
+    ] {
+        assert!(super::parse_catalogs(&[], &invalid.to_string()).is_err());
+    }
 }

@@ -24,7 +24,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "google",
+      "model_messages": { "profile": "google" },
       "settings": {
         "service_tiers": [
           {
@@ -68,7 +68,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "google",
+      "model_messages": { "profile": "google" },
       "settings": {
         "service_tiers": [
           {
@@ -116,7 +116,7 @@
         }
       ],
       "default_reasoning_level": "medium",
-      "model_messages": "google",
+      "model_messages": { "profile": "google" },
       "settings": {
         "service_tiers": [
           {
@@ -160,7 +160,7 @@
         }
       ],
       "default_reasoning_level": "high",
-      "model_messages": "google",
+      "model_messages": { "profile": "google" },
       "settings": {
         "service_tiers": [
           {

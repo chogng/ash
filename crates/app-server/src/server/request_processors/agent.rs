@@ -410,6 +410,8 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 .map_err(core_error)?,
         };
         let instructions = match latest
+            // A manual checkpoint freezes only its own writing guidance, not an Agent base.
+            .filter(|turn| turn.kind != ash_protocol::TurnKind::ContextCompaction)
             .filter(|turn| turn.model == model)
             .and_then(|turn| turn.instructions.as_ref())
         {
@@ -2754,8 +2756,22 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     role.instructions,
                 )
                 .expect("validated Code Review instructions");
+                let mut prompt = prompt.with_shared(&base);
+                if let Some(asset) = guidance
+                    .messages()
+                    .and_then(|messages| messages.review.as_ref())
+                {
+                    let review = ash_protocol::TurnInstructions::new(
+                        &asset.owner,
+                        &asset.id,
+                        &asset.revision,
+                        &asset.body,
+                    )
+                    .expect("validated model review instructions");
+                    prompt = prompt.with_shared(&review);
+                }
                 review_scope = Some(agent.capability_scope);
-                (None, prompt.with_shared(&base))
+                (None, prompt)
             }
             TurnInstructionSelection::Setup(prompt) => (None, prompt.with_shared(&base)),
             TurnInstructionSelection::Workflow(command) => (Some(command), base),
@@ -2931,6 +2947,11 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                 core_api::CompactThreadRequest {
                     command_id: mutation.command_id,
                     expected_sequence: SequenceExpectation::Exact(mutation.expected_sequence),
+                    compact_guidance: self
+                        .model_instructions
+                        .resolve(model.as_ref())
+                        .messages()
+                        .and_then(|messages| messages.compact.clone()),
                     model,
                     retention_prompt,
                 },
