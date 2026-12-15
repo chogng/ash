@@ -140,27 +140,27 @@ explains layer replacement and platform previews.
 
 ## Fonts
 
-`fonts/*.sfd` contains the nine editable FontForge projects imported from the
-supplied Ash Type System v2.1 TTF bundle using FontForge 20230101. These are
-static-font projects reconstructed from the compiled fonts; they do not recover
-the original design masters or editing history. `fonts/reference/` retains the
-unmodified input TTFs for comparison. Edit the `.sfd` projects and keep trial
-exports in `.build/fonts/`. Approved Ash Sans exports ship from `fonts/runtime/`.
+`fonts/*.sfd` contains editable FontForge projects. The original nine projects
+were imported from the Ash Type System v2.1 TTF bundle using FontForge 20230101.
+`fonts/reference/` retains the unmodified input TTFs for comparison. Edit the
+`.sfd` projects and keep trial exports in `.build/fonts/`. Approved Ash Sans
+exports ship from `fonts/runtime/`.
 
-The three Simplified Chinese faces ship as WOFF2 from `fonts/runtime/`. To
+The Simplified Chinese families ship as WOFF2 from `fonts/runtime/`. To
 refresh an export, use `python -m fontTools.ttLib.woff2 compress <source.ttf> -o <target.woff2>`
-with FontTools and Brotli. Use the approved Ash Sans SC TTF in `fonts/runtime/`
-and the Ash Serif SC and Ash Mono SC TTFs in `fonts/reference/`. Preserve the
-full glyph set and compare the decoded font tables with the source TTF.
+with FontTools and Brotli. Use the matching Ash Sans SC project export or the
+approved Regular TTF in `fonts/runtime/`. For Ash Serif SC and Ash Mono SC, use
+the TTFs in `fonts/reference/`. Preserve the full glyph set and compare the
+decoded font tables with the source TTF.
 
-| Family       | Projects                                                            | Weights       |
-| ------------ | ------------------------------------------------------------------- | ------------- |
-| Ash Sans     | `AshSans-Regular.sfd`, `AshSans-Medium.sfd`, `AshSans-SemiBold.sfd` | 400, 500, 600 |
-| Ash Serif    | `AshSerif-Regular.sfd`, `AshSerif-Medium.sfd`                       | 400, 500      |
-| Ash Mono     | `AshMono-Regular.sfd`                                               | 400           |
-| Ash Sans SC  | `AshSansSC-Regular.sfd`                                             | 400           |
-| Ash Serif SC | `AshSerifSC-Regular.sfd`                                            | 400           |
-| Ash Mono SC  | `AshMonoSC-Regular.sfd`                                             | 400           |
+| Family       | Projects                                                                  | Weights       |
+| ------------ | ------------------------------------------------------------------------- | ------------- |
+| Ash Sans     | `AshSans-Regular.sfd`, `AshSans-Medium.sfd`, `AshSans-SemiBold.sfd`       | 400, 500, 600 |
+| Ash Serif    | `AshSerif-Regular.sfd`, `AshSerif-Medium.sfd`                             | 400, 500      |
+| Ash Mono     | `AshMono-Regular.sfd`                                                     | 400           |
+| Ash Sans SC  | `AshSansSC-Regular.sfd`, `AshSansSC-Medium.sfd`, `AshSansSC-SemiBold.sfd` | 400, 500, 600 |
+| Ash Serif SC | `AshSerifSC-Regular.sfd`                                                  | 400           |
+| Ash Mono SC  | `AshMonoSC-Regular.sfd`                                                   | 400           |
 
 Open the relevant `.sfd` in FontForge, then double-click a glyph to edit its
 outline or metrics. Save changes to the `.sfd`. Use **File > Generate Fonts**
@@ -171,10 +171,16 @@ font loading belongs to each product host.
 
 Ash Sans and Ash Sans SC share a 900-unit ascender and 100-unit descender on a
 1000-unit em. Keep the `hhea` and `OS/2` typographic metrics in sync across
-weights. The runtime TTFs keep the supplied advance widths. Ash Sans SemiBold
-uses the lighter Medium outlines centered on the original SemiBold advances.
-Keep its 600 weight metadata so existing headings and emphasis use the new
-outlines.
+weights. Both families ship distinct Regular, Medium and SemiBold outlines for
+400, 500 and 600. Ash Sans SC uses the Latin outlines, advances and OpenType
+kerning of the corresponding Ash Sans weight. The Latin faces use a double-storey
+`a`. Only `a` and its accented forms, `f`, `j`, `r` and `t` have different
+advances from the reference fonts.
+
+The Chinese outlines use [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc)
+2.004 as the base. The starting weights on its `wght` axis are 430, 500 and
+560 respectively, tuned for mixed Chinese and Latin text at interface sizes.
+Keep the 1000-unit advances for Han characters and full-width punctuation.
 
 Saving and reopening the SFDs preserves the imported quadratic outlines,
 available layout lookups and TrueType instructions. Re-export checks retain the

@@ -169,6 +169,19 @@ suite('themes browser component', () => {
 		await expect(root).not.toHaveClass(/\b(?:hc-black|hc-light|ash-high-contrast)\b/);
 	});
 
+	test('Ash Sans and Ash Sans SC load a distinct face for each interface weight', async () => {
+		const { page } = browserTests;
+		await page.goto('/themes.html?backend=offline');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		for (const [family, sample] of [['Ash Sans', 'Ash'], ['Ash Sans SC', '浏览器']] as const) {
+			const weights = await page.evaluate(({ family, sample }) => Promise.all([400, 500, 600].map(async weight => {
+				const faces = await document.fonts.load(`${weight} 14px "${family}"`, sample);
+				return faces.map(face => face.weight);
+			})), { family, sample });
+			expect(weights, family).toEqual([['400'], ['500'], ['600']]);
+		}
+	});
+
 	test('size tokens preserve camelCase and resolve in every color theme', async function () {
 		const { page } = browserTests;
 

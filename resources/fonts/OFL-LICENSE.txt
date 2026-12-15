@@ -1,6 +1,7 @@
 Copyright (c) 2026 Ash (Ash Type Foundry), with Reserved Font Names "Ash Serif", "Ash Sans", "Ash Mono", "Ash Serif SC", "Ash Sans SC", "Ash Mono SC".
 Upstream Base Fonts:
 - Noto Serif / Noto Sans Mono / Noto CJK SC: Copyright (c) Google LLC / Adobe Systems Incorporated.
+- Noto Sans SC: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
 - Inter: Copyright (c) The Inter Project Authors (Rasmus Andersson).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -8,6 +8,14 @@
 
 @font-face {
 	font-family: "Ash Sans";
+	src: url("../../../../../resources/fonts/runtime/AshSans-Medium.ttf")
+		format("truetype");
+	font-weight: 500;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ash Sans";
 	src: url("../../../../../resources/fonts/runtime/AshSans-SemiBold.ttf")
 		format("truetype");
 	font-weight: 600;
@@ -19,6 +27,22 @@
 	src: url("../../../../../resources/fonts/runtime/AshSansSC-Regular.woff2")
 		format("woff2");
 	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ash Sans SC";
+	src: url("../../../../../resources/fonts/runtime/AshSansSC-Medium.woff2")
+		format("woff2");
+	font-weight: 500;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Ash Sans SC";
+	src: url("../../../../../resources/fonts/runtime/AshSansSC-SemiBold.woff2")
+		format("woff2");
+	font-weight: 600;
 	font-display: swap;
 }
 
