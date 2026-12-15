@@ -11,6 +11,6 @@ const providerIcons = new Map([
 ]);
 
 /** Named connections retain the catalog's provider identity, including unbranded custom endpoints. */
-export function getModelProviderIcon(model: ModelCatalogEntry) {
-	return providerIcons.get(model.source?.providerId ?? model.model.provider);
+export function getModelProviderIcon(model: ModelCatalogEntry | string) {
+	return providerIcons.get(typeof model === 'string' ? model : model.source?.providerId ?? model.model.provider);
 }

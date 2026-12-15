@@ -541,7 +541,7 @@ function languageModelConnectionHelp(showConnectionStatus: boolean): string {
 	].join('\n');
 }
 
-type ProviderSecretField = Extract<ManagementFormField, { kind: 'secret'; }>;
+type ProviderSecretField = Extract<ManagementFormField, { kind: 'secret'; draft?: false; }>;
 
 export function providerSecretField(
 	models: ILanguageModelsService,
@@ -629,12 +629,13 @@ function validateModelProvider(provider: Pick<CustomModelProvider, 'name' | 'bas
 	validateModelProviderUrl(provider.baseUrl);
 }
 
-function validateModelProviderUrl(baseUrl: string): void {
+function validateModelProviderUrl(baseUrl: string): URL {
 	let url: URL;
 	try { url = new URL(baseUrl); } catch { throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.')); }
 	if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) {
 		throw new Error(localize('models.provider.urlInvalid', 'Enter a valid HTTP or HTTPS base URL.'));
 	}
+	return url;
 }
 
 export class ModelProviderForm extends Disposable implements ManagementFormModel {
@@ -643,7 +644,7 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 	public readonly hideInnerTitle = true;
 	public readonly description = '';
 	public get help(): string {
-		return this.original ? localize('models.provider.editHelp', 'Edit the provider name, base URL or API format. The saved key and model declarations are retained.') : localize('models.provider.newHelp', 'Enter the provider name and base URL, then choose the API format. Enter an API key if the provider requires one. Use Test connection to read the model list. Press Tab to reach the list and Space to select models. Saving loads the provider’s models and keeps selected IDs as manual entries. Manage visibility in Models.');
+		return this.original ? localize('models.provider.editHelp', 'Edit the provider name, base URL or API format. The saved key and model declarations are retained.') : localize('models.provider.newHelp', 'Enter the base URL and choose the API format. The host becomes the provider name and can be renamed later. Enter an API key if the provider requires one. Use Test connection to read the model list. Press Tab to reach the list and Space to select models. Saving loads the provider’s models and keeps selected IDs as manual entries. Manage visibility in Models.');
 	}
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
@@ -680,7 +681,7 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 				// Removal also clears a key if the credential write completed before its request failed.
 				await this.languageModels.removeCustomModelProvider(provider.id);
 			} catch {
-				throw new Error(localize('models.provider.newKeyCleanupFailed', 'The API key could not be saved. The provider may already appear in Custom. Retry this form to finish setup.'));
+				throw new Error(localize('models.provider.newKeyCleanupFailed', 'The API key could not be saved. The provider may already appear in API Keys. Retry this form to finish setup.'));
 			}
 			if (error instanceof SecretStorageError) throw error;
 			throw new Error(localize('models.provider.newKeySaveFailed', 'Could not save the API key. Check credential storage and try again.'));
@@ -698,10 +699,12 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 	public get fields(): readonly ManagementFormField[] {
 		const enabled = !this.saving;
 		const options = modelProviderApiFormats();
-		const connection: ManagementFormField[] = [{
+		const connection: ManagementFormField[] = [];
+		if (this.original) connection.push({
 			id: 'name', kind: 'text', label: localize('models.provider.name', 'Provider name'), placeholder: '', value: this.name, enabled,
 			setValue: value => { this.name = value; this.changed.fire(); },
-		}, {
+		});
+		connection.push({
 			id: 'baseUrl', kind: 'text', label: localize('models.provider.baseUrl', 'Base URL'), placeholder: '', value: this.baseUrl, enabled,
 			setValue: value => { this.baseUrl = value; this.connectionChanged(); },
 		}, {
@@ -710,7 +713,7 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 				const format = options.find(option => option.value === value);
 				if (format) { this.apiFormat = format.value; this.connectionChanged(); }
 			},
-		}];
+		});
 		const status: ManagementFormField = { id: 'status', kind: 'status', text: this.error, error: !!this.error };
 		if (this.original) return [...connection, status];
 		const keyLabel = localize('models.provider.newKey', 'API key (optional)');
@@ -788,10 +791,12 @@ export class ModelProviderForm extends Disposable implements ManagementFormModel
 		this.connectionRevision++;
 		this.changed.fire();
 		try {
-			const connection = { name: this.name.trim(), baseUrl: this.baseUrl.trim(), apiFormat: this.apiFormat };
-			validateModelProvider(connection);
+			const baseUrl = this.baseUrl.trim();
 			const original = this.original;
+			const name = original ? this.name.trim() : validateModelProviderUrl(baseUrl).host.slice(0, 80);
+			const connection = { name, baseUrl, apiFormat: this.apiFormat };
 			if (original) {
+				validateModelProvider(connection);
 				// Model declarations may have changed while the dialog was open.
 				const current = (await this.languageModels.listCustomModelProviders()).find(provider => provider.id === original.id);
 				if (!current) throw new Error(localize('models.provider.removed', 'This provider no longer exists.'));

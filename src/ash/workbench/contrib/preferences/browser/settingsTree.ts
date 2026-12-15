@@ -1018,6 +1018,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					this.domNode.removeAttribute('role');
 				} else {
 					header.append(this.titleDomNode);
+					if (!editorToolbar && this.titleDomNode.hidden && this.descriptionDomNode) header.append(this.descriptionDomNode);
 				}
 				if (editorToolbar) {
 					this.editorToolbar = h(document, 'div', { className: 'ash-settings-section-editor-toolbar' }, this.headingActions);
@@ -1580,7 +1581,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					const menu = new DropdownMenuActionViewItem(action, () => {
 						const current = this.fields.get(field.id);
 						return current?.kind === 'headingMenu' ? current.actions : [];
-					}, this.contextMenu, { buttonStyles: defaultButtonStyles, iconOnly: true, buttonPresentation: 'quiet' }, () => ({ anchorAlignment: AnchorAlignment.Right }));
+					}, this.contextMenu, { buttonStyles: defaultButtonStyles, iconOnly: !!field.icon, buttonPresentation: field.icon ? 'quiet' : 'secondary' }, () => ({ anchorAlignment: AnchorAlignment.Right }));
 					const toolbar = this._register(new WorkbenchToolBar(this.headingActions ?? parent, this.contextMenu, {
 						actionViewItemProvider: () => menu,
 					}));
@@ -1730,7 +1731,10 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					}
 				}
 			}
-			else if (field.kind === 'headingMenu' && control instanceof DropdownMenuActionViewItem) {
+			else if (field.kind === 'headingMenu' && control instanceof DropdownMenuActionViewItem && control.action instanceof Action) {
+				control.action.label = field.label;
+				control.action.tooltip = field.label;
+				control.action.enabled = field.actions.length > 0;
 				this.fieldContainers.get(field.id)!.hidden = field.hidden ?? false;
 			}
 			else if (field.kind === 'select' && control instanceof SelectBox) { if (JSON.stringify(control.options) !== JSON.stringify(field.options)) { control.setOptions(field.options); } control.value = field.value; control.enabled = field.enabled; }

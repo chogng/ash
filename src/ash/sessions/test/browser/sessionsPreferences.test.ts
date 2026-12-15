@@ -330,7 +330,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 				savedKeys.push(key);
 			}
 		},
-		removeModelProviderApiKey: async (connection: string) => { removedKeys.push(connection); },
+		removeModelProviderApiKey: async (connection: string) => { removedKeys.push(connection); savedKeys.length = 0; },
 		refreshModels: () => readRefreshedCatalog(),
 		setModelVisible: async (_model: typeof model, next: boolean) => {
 			writes.push(next);
@@ -869,8 +869,25 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await commands.executeCommand('sessions.manage.api-keys');
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(categoryButton('api-keys').getAttribute('aria-current'), 'page');
+	const addProvider = () => settingsPage()!.querySelector<HTMLButtonElement>('[data-settings-tree-group-id="api-keys.providers.group"] button[aria-haspopup="menu"]')!;
+	const providerIcons = new Map([['OpenAI API', 'openai'], ['Anthropic API', 'claude'], ['Kimi', 'model'], ['Custom', 'gear']]);
+	const chooseProvider = async (labels: string[], label: string) => {
+		addProvider().focus();
+		addProvider().click();
+		const items = [...window.document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+		assert.deepEqual(items.map(item => item.textContent), labels);
+		assert.deepEqual(items.map(item => item.querySelector('.ash-menu-action-icon [data-ash-icon-id]')?.getAttribute('data-ash-icon-id')), labels.map(name => providerIcons.get(name)));
+		items.find(item => item.textContent === label)!.click();
+		await new Promise<void>(resolve => setImmediate(resolve));
+	};
+	assert.equal(settingsToolbar.querySelector('[aria-label="New provider"]'), null);
+	assert.equal(addProvider().textContent, 'New provider');
+	assert.equal(settingsPage()!.querySelector('input[type="password"]'), null);
+	const availableProviders = ['OpenAI API', 'Anthropic API', 'Kimi', 'Custom'];
+	await chooseProvider(availableProviders, 'OpenAI API');
 	const keyInputs = settingsPage()!.querySelectorAll<HTMLInputElement>('input[type="password"]');
-	assert.deepEqual(Array.from(keyInputs, input => input.getAttribute('aria-label')), ['API key for OpenAI API', 'API key for Anthropic API', 'API key for Kimi']);
+	assert.deepEqual(Array.from(keyInputs, input => input.getAttribute('aria-label')), ['API key for OpenAI API']);
+	assert.equal(window.document.activeElement, keyInputs[0]);
 	assert.doesNotMatch(settingsPage()!.textContent ?? '', /ChatGPT Subscription|Sign in/u);
 	keyInputs[0].focus();
 	keyInputs[0].value = 'sample-key';
@@ -891,7 +908,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	keyInputs[0].focus();
 	keyInputs[0].blur();
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.deepEqual(savedKeys.splice(0), ['sample-key']);
+	assert.deepEqual(savedKeys, ['sample-key']);
 	assert.equal(keyInputs[0].value, '••••••••');
 	for (const id of ['chat-tools', 'computer-use', 'design', 'browser']) {
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
@@ -1382,10 +1399,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(keyRow.textContent ?? '', /Authentication failed/u);
 	connectionProbes.length = 0;
-	const addProvider = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
-	assert.equal(addProvider.textContent, 'New provider');
-	addProvider.focus();
-	addProvider.click();
+	await chooseProvider(['Anthropic API', 'Kimi', 'Custom'], 'Custom');
 	const dialog = window.document.querySelector<HTMLDialogElement>('.ash-settings-form-dialog[open]')!;
 	assert.ok(dialog);
 	const enter = (label: string, value: string) => {
@@ -1397,7 +1411,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const testConnection = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Test connection')!;
 	assert.equal(save.disabled, true);
 	assert.equal(testConnection.disabled, true);
-	enter('Provider name', 'Example provider');
+	assert.equal(dialog.querySelector('[aria-label="Provider name"]'), null);
 	enter('Base URL', 'invalid');
 	const draftKey = dialog.querySelector<HTMLInputElement>('input[type="password"][aria-label="API key (optional)"]')!;
 	assert.equal(draftKey.labels?.item(0)?.textContent, 'API key (optional)');
@@ -1482,7 +1496,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const [created] = customProviders.values();
 	assert.deepEqual(customProviderWrites, [created.id, created.id]);
 	assert.equal(customKeys.get(created.id), 'synthetic-custom-key');
-	assert.equal(created.name, 'Example provider');
+	assert.equal(created.name, 'example.invalid');
 	assert.equal(created.baseUrl, 'https://example.invalid/v1');
 	assert.deepEqual(created.models, [{ id: 'first-model', contextWindow: DEFAULT_CUSTOM_MODEL_CONTEXT_WINDOW }]);
 	assert.equal(connection(`api-keys.key.${created.id}`)?.querySelector<HTMLInputElement>('input[type="password"]')?.value, '••••••••');
@@ -1495,7 +1509,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const providerRow = () => connection(`api-keys.key.${created.id}`)!;
 	assert.equal(connection('api-keys.key.openai')!.querySelector('[aria-label^="Edit provider"]'), null);
-	providerRow().querySelector<HTMLButtonElement>('[aria-label="Edit provider Example provider"]')!.click();
+	providerRow().querySelector<HTMLButtonElement>('[aria-label="Edit provider example.invalid"]')!.click();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const edit = window.document.querySelector<HTMLDialogElement>('.ash-settings-form-dialog[open]')!;
 	assert.equal(edit.querySelector('input[type="password"]'), null);
@@ -1743,7 +1757,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(connection('models.providers.status'), null);
 		await preferences.open({ section: 'api-keys' });
 		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.equal(settingsToolbar.querySelector('button[aria-haspopup="dialog"]')?.textContent, '新增供应商');
+		assert.equal(addProvider().textContent, '新增供应商');
 		assert.equal(categoryButton('api-keys').textContent, 'API 密钥');
 		assert.equal(connection('api-keys.key.openai')?.querySelector('input[type="password"]')?.getAttribute('aria-label'), 'OpenAI API 的 API 密钥');
 		assert.equal(connection(`api-keys.key.${created.id}`)?.querySelector<HTMLInputElement>('input[type="password"]')?.value, '••••••••');
@@ -2033,6 +2047,16 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(customProviders.has(created.id), false);
 	assert.equal(customKeys.has(created.id), false);
 	assert.equal(providerRow(), null);
+	const savedKey = connection('api-keys.key.openai')!.querySelector<HTMLInputElement>('input[type="password"]')!;
+	savedKey.focus();
+	savedKey.value = '';
+	savedKey.dispatchEvent(new window.Event('input', { bubbles: true }));
+	savedKey.blur();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.deepEqual(removedKeys, ['openai']);
+	assert.equal(connection('api-keys.key.openai'), null);
+	await chooseProvider(availableProviders, 'Kimi');
+	assert.ok(connection('api-keys.key.kimi'));
 	back();
 
 	await preferences.open({ section: 'general' });

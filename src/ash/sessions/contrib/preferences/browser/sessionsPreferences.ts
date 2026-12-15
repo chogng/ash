@@ -1,4 +1,5 @@
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { Separator } from '../../../../base/common/actions.js';
 import { ScreenshotGlobalShortcutSetting } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
@@ -24,6 +25,7 @@ import { LanguageModelSettings, ModelProviderForm, ProviderSettingsModel, provid
 import { getModelSettingsProviderId } from '../../../../workbench/contrib/chat/browser/chatManagement/chatModelsViewModel.js';
 import { modelMenu } from '../../../../workbench/contrib/chat/browser/taskModelMenu.js';
 import { modelPickerEffortLabel } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelPickerModelConfig.js';
+import { getModelProviderIcon } from '../../../../workbench/contrib/chat/browser/widget/input/modelPicker/modelProviderIcons.js';
 import { type CustomModelProvider, IAgentModelsService } from '../../../../platform/models/common/agentModels.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -2572,6 +2574,11 @@ registerSettingsSection({
 class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
+	private readonly reveal = this._register(new Emitter<void>());
+	readonly onDidRequestReveal = this.reveal.event;
+	private readonly focusKey = this._register(new Emitter<string>());
+	private loaded = false;
+	private readonly drafts = new Set<string>();
 	private readonly tests = new Map<string, { busy: boolean; text: string; error: boolean; }>();
 	private readonly declarations = this._register(new DisposableMap<string, ProviderSettingsModel>());
 	private visible = false;
@@ -2580,23 +2587,51 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 		['loading', { kind: 'status', id: 'loading', text: localize('sessions.settings.apiLoading', 'Loading API keys…') }],
 	]);
 
+	private isAvailable(field: ManagementFormField): boolean {
+		return field.kind === 'secret' && !field.draft && !field.configured && !field.id.startsWith('key.custom-') && !this.drafts.has(field.id);
+	}
+
+	private providerMenu(): ManagementFormField {
+		const providers = [...this.fields.values()].filter(field => field.kind === 'secret').filter(field => this.isAvailable(field));
+		return {
+			id: 'add', kind: 'headingMenu', label: localize('models.provider.new', 'New provider'),
+			actions: this.loaded ? Separator.join(providers.map(({ id, label }) => ({
+				id, label, tooltip: '', enabled: true,
+				icon: getModelProviderIcon(this.targets.get(id)!.provider) ?? Lxicon.model,
+				run: () => {
+					if (!this.visible || !this.targets.has(id)) return;
+					this.drafts.add(id);
+					this.reveal.fire();
+					this.focusKey.fire(id);
+				},
+			})), [{
+				id: 'custom', label: localize('sessions.settings.customProvider', 'Custom'), icon: Lxicon.gear, tooltip: '', enabled: true,
+				run: () => this.providerDialog(),
+			}]) : [],
+		};
+	}
+
 	getItems(): readonly SettingsCompositionItem[] {
-		const help = localize('sessions.settings.apiKeysHelp', 'Keys save when the field loses focus. Clear a field to remove its key. Use Edit or Delete to manage custom providers.');
+		const help = () => localize('sessions.settings.apiKeysHelp', 'Keys save when the field loses focus. Clear a field to remove its key.');
 		const settings = this;
+		const rows = [...this.fields.values()].filter(field => !this.isAvailable(field));
 		return [{
-			kind: 'form', editorToolbar: true,
+			kind: 'form',
 			model: {
 				categoryId: 'api-keys', itemId: 'api-keys.providers', groupId: null, title: apiKeysTitle.value,
-				description: help, help, hideInnerTitle: true, showDescription: true, fields: [{
-					id: 'add', kind: 'action', presentation: 'heading', label: localize('models.provider.new', 'New provider'),
-					enabled: true, hasPopup: 'dialog', run: () => this.providerDialog(),
-				}],
+				get description() {
+					return [...settings.fields.values()].some(field => field.kind === 'secret' && !settings.isAvailable(field))
+						? help() : localize('sessions.settings.addApiKey', 'Choose a provider to add an API key.');
+				},
+				get help() { return help(); }, hideInnerTitle: true, showDescription: true,
+				get fields() { return [settings.providerMenu()]; },
 			},
-			children: [...Array.from(this.fields, ([id, field]) => ({
+			children: [...rows.map(field => ({
 				kind: 'form' as const, transient: true, model: {
-					categoryId: 'api-keys', itemId: 'api-keys.' + id, groupId: null, hideInnerTitle: true,
-					title: field.kind === 'secret' ? field.label : apiKeysTitle.value, description: '', help,
-					get fields() { return settings.rowFields(id); },
+					categoryId: 'api-keys', itemId: 'api-keys.' + field.id, groupId: null, hideInnerTitle: true,
+					onDidRequestFieldFocus: settings.focusKey.event,
+					title: field.kind === 'secret' ? field.label : apiKeysTitle.value, description: '', get help() { return help(); },
+					get fields() { return settings.rowFields(field.id); },
 				},
 			})), ...[...this.declarations].map(([, model]) => ({ kind: 'form' as const, transient: true, model }))],
 		}];
@@ -2620,7 +2655,7 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 		if (this.visible === visible) return;
 		this.visible = visible;
 		if (visible) void this.refresh();
-		else { this.version++; this.tests.clear(); }
+		else { this.version++; this.tests.clear(); this.drafts.clear(); }
 	}
 
 	private async providerDialog(provider?: CustomModelProvider): Promise<void> {
@@ -2731,18 +2766,21 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 					if (provider.access === 'subscription' || provider.apiKeyPolicy === 'unsupported' || provider.connection === 'openai-compatible') continue;
 					const id = 'key.' + provider.connection;
 					targets.set(id, { connection: provider.connection, provider: provider.provider });
+					if (provider.apiKeyConfigured) this.drafts.delete(id);
+					const secret = providerSecretField(this.models, this.notifications, {
+						id: provider.connection, name: provider.displayName, configured: provider.apiKeyConfigured, enabled: true,
+					});
 					fields.push({
-						...providerSecretField(this.models, this.notifications, {
-							id: provider.connection, name: provider.displayName, configured: provider.apiKeyConfigured, enabled: true,
-						}),
-						id, label: provider.displayName,
+						...secret, id, label: provider.displayName,
+						afterSave: async () => {
+							this.drafts.delete(id);
+							try { await secret.afterSave?.(); }
+							finally { if (this.visible && !this.isDisposed) await this.refresh(); }
+						},
 						onEdit: () => { if (this.tests.delete(id)) this.changed.fire(); },
 					});
 				}
 				loaded = true;
-				if (!fields.some(field => field.kind === 'secret')) {
-					fields.push({ kind: 'status', id: 'empty', text: localize('sessions.settings.noApiConnections', 'No API key providers available.') });
-				}
 			} else if (state.mode === 'encrypted' && (state.status === 'accessDenied' || state.status === 'unavailable')) {
 				fields.push({ kind: 'action', id: 'authorize', label: localize('credentials.storage.authorize', 'Authorize system keyring'), enabled: true, run: () => this.refresh(true) });
 			}
@@ -2757,6 +2795,7 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 				if (field.kind === 'secret') fields.push({ ...field, enabled: false });
 			}
 		}
+		this.loaded = loaded;
 		this.targets = targets;
 		for (const id of this.tests.keys()) {
 			if (!targets.has(id)) this.tests.delete(id);

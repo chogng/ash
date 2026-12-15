@@ -236,6 +236,22 @@
 	margin-block-start: var(--ash-spacing-size80);
 }
 
+.ash-sessions-settings-page
+	[data-settings-tree-group-id="api-keys.providers.group"]
+	> .ash-settings-section-branch-header {
+	padding-inline: var(--ash-spacing-size160);
+	flex-wrap: wrap;
+
+	> .ash-settings-section-description {
+		flex: 1 1 18rem;
+		color: var(--ash-description-foreground);
+	}
+
+	> .ash-settings-section-actions {
+		margin-inline-start: auto;
+	}
+}
+
 .ash-sessions-settings-page .ash-models-settings-search-row:not([hidden]) {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
