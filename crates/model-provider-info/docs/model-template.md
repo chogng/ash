@@ -72,7 +72,7 @@ JSON 对象输出和按 JSON Schema 约束输出是两种能力。参数 schema�
 
 目录中的 `ultra` 与 `multi_agent_reasoning_effort` 配对。订阅目录显式映射优先，缺少映射时 Ash 使用该型号支持的 `xhigh`，没有可用映射时隐藏开关。Claude 使用 [Ultracode 启动预设](https://code.claude.com/docs/en/model-config#adjust-effort-level) 中的 `xhigh`。
 
-2026-12-15 按[各供应商的推理文档](../../../docs/models/ash-host-models.md)复核。[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 支持五个固定档位。Ash 按 Codex 目录使用 `medium` 作为默认值。选择 [Persistent](https://developers.openai.com/api/docs/guides/persistent-reasoning) 时，公开 Responses 省略 `reasoning.effort`，设置 `reasoning.experimental.persistent.deadline = "24h"` 并追加托管的 `clock` 工具。ChatGPT 订阅按 Codex 的 `resolve_reasoning_effort` 编码为 `disabled`。该映射只负责单次请求，不会让 Ash 在退出后继续调度任务。启用 OpenAI Ultra 时，现有开关的固定档位覆盖单次选择。
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 支持五个固定档位。Ash 按 Codex 目录使用 `medium` 作为默认值。选择 [Persistent](https://developers.openai.com/api/docs/guides/persistent-reasoning) 时，公开 Responses 省略 `reasoning.effort`，设置 `reasoning.experimental.persistent.deadline = "24h"` 并追加托管的 `clock` 工具。ChatGPT 订阅按 Codex 的 `resolve_reasoning_effort` 编码为 `disabled`。该映射只负责单次请求，不会让 Ash 在退出后继续调度任务。启用 OpenAI Ultra 时，现有开关的固定档位覆盖单次选择。
 
 历史推理回放预算（2026-10-13 核对）：OpenAI Responses 的有效 `reasoning.context` 由每次响应报告；`current_turn` 不渲染以前用户轮次的推理，`all_turns` 渲染可用且兼容的历史推理。完整请求的 `input_tokens`／输入计数已经包含实际渲染的输入，不再额外加历史推理。Ash 保留响应报告的模式，以一次响应的 `output_tokens_details.reasoning_tokens` 为回放估算总量，并在多个密文 item 间只分配一次；生成用量不是准确的回放输入测量。未知模式或旧记录保留为估算，不能根据型号名称猜测模式。Grok 的 Responses 密文历史走同一回放载体，但未报告 OpenAI 模式时仍是未知；Claude、Gemini、GLM、Kimi、DeepSeek、Meta 等当前非 Responses 接入不获得这套密文模式。是否测量完整请求由所选接入的计数能力决定，ChatGPT 订阅接入没有公开 API 计数端口。Core 的本地预算与界面类别使用同一估算，界面百分比的分母为执行中的自动压缩输入阈值（包含已生效的用量校准），模型总容量单独展示。[OpenAI 推理回放规则](https://developers.openai.com/api/docs/guides/reasoning#preserve-reasoning-across-calls)、[输入计数](https://developers.openai.com/api/docs/guides/token-counting)
 
@@ -362,14 +362,9 @@ Codex 示例 JSON 还可能含有不在这份 `ModelInfo` 中的字段，例如 
 
 修改当前目录请使用 [README 的可解析示例](../README.md#统一静态模型清单)，并运行 `just generate-model-catalog-schema --check`。本文第 3–6 节的通用参数、绑定和来源结构仍是未实现的设计建议，不能直接写入 `models/<provider>.json`。
 
-## 9. 落地时的验证要求
+## 9. 模型声明的校验边界
 
-1. 同一语义只定义一份 Rust 契约；静态 JSON、动态模型信息与插件声明在各自入口校验。
-2. 每个接入用本地协议测试证明字段路径、文档化值映射、必填项和合法组合。默认值不得超过范围；未知字段、冲突配置和不支持的用户值在发送前失败。
-3. 工具往返测试保留 Call/Result ID、顺序和厂商要求的思考历史；签名或密文不得由文本摘要替代。
-4. 流式测试覆盖完整终止、预算用尽、工具等待、取消、错误和最终 usage；零用量与未知用量分别表达。
-5. 界面与 TUI 只提供有效可配置项；固定温度、不能关闭的思考模式和不支持的服务等级都按声明呈现。切换模型不能带入旧型号的非法设置。
-6. 真实服务验证单独记录接入、型号、版本、日期和脱敏结果；本地 schema 与请求测试不能证明账户权益或模型质量。
+同一语义由一份 Rust 契约定义。静态 JSON、动态模型信息与插件声明在各自入口校验。默认值必须在支持范围内，冲突配置和不支持的用户值在发送前失败。流式响应中的零用量与未知用量分别表达。
 
 ## 10. 当前已实现的退役公告（2026-10-06 核对）
 
@@ -439,18 +434,9 @@ models-manager 合并并记录来源，App Server 输出可选 retirement，前�
 | Gemini 兼容接口的工具签名 | 同一 `convert_message` 只重建工具 ID、类型、函数名和参数，没有保留 `extra_content.google.thought_signature`                                                                                      | 签名没有进入完整保存与重放链路；Gemini 3 工具续答有明确协议风险                                   |
 | Claude thinking 块        | [SSE 解码](../../ash-api/src/sse/anthropic_messages.rs)收集 signature；[最终响应解析](../../ash-api/src/endpoint/anthropic.rs)将 thinking 转成普通推理文本，未完整保留签名块及 redacted thinking | 尚未建立完整 thinking 历史的持久化、恢复和回传链路；SSE 能读取签名不等于运行时能重放它            |
 
-### 11.4 设计与验收
+### 11.4 协议与执行职责
 
 接入约束由 `model-provider-info` 描述，`model-provider` 选择实际连接，`ash-api` 按该端点编码和解析。Core 继续拥有 Ash 的工具执行与任务编排。模型条目的提示词不承担远端字段白名单，也不能用提示词修复缺失的签名或推理字段。不透明思考数据必须能随会话完整保存、恢复，并按来源协议重放；不能用可见摘要替代。
-
-后续验证以 **连接、端点、具体型号及配置** 为单位，保留日期、上游版本、脱敏错误码与终止结果：
-
-1. 核对实际发送 JSON 的字段名、位置、类型和允许值；区分被拒绝、被忽略与实际生效，不能只看 HTTP 200。
-2. 验证自定义 Ash 指导、真实工具调用、工具结果和续答的完整链路，再验证多轮与会话恢复。模型列表或无工具的短回复只证明对应操作。
-3. 对协议要求的数组顺序、签名、推理历史和 Call/Result 配对做边界验证；保存完整模型返回，不丢弃字段后重建近似历史。
-4. 只有文档或明确测试支持的固定文本、客户端版本及请求头才作为接入限制记录。未知限制标为待确认；新增声明不能代替实际编码和验收。
-
-本节仅记录调研、已有验证和待补能力，没有修改上述编码缺口，也没有为 SIWC、旧 Codex 后端、Kimi 各网关和所有套餐新增实连验证。
 
 ## 12. 管理目录的能力、来源与参考价格（2026-10-30）
 

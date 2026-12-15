@@ -1,49 +1,14 @@
 # 开发者 API 模型价格
 
-这张表列出 Ash 内置模型目录中 OpenAI、Anthropic、Google、DeepSeek 当前仍提供的**开发者 API 按量连接**模型，并保留已核价的其他供应商型号；核对时间为 2026-09-26，GPT-6.1 Sol 于 2026-10-01 补充核对，GPT-6.1 Terra 与 Claude Opus 5 于 2026-11-05 补充核对，GPT-6.3 Astra 于 2026-12-15 补充核对。模型列使用 Ash 的模型 ID。订阅连接是否按相同规则计费，见[订阅套餐一览](plans-and-pricing.md)。
+下表记录开发者按量 API 的公开价格，包含历史型号。核对时间为 2026-09-26，GPT-6.1 Sol 于 2026-10-01 补充核对，GPT-6.1 Terra 与 Claude Opus 5 于 2026-11-05 补充核对，GPT-6.3 Astra 于 2026-12-15 补充核对。订阅连接是否按相同规则计费，见[订阅套餐一览](plans-and-pricing.md)。
 
 表内输入、输出、缓存读、缓存写金额均按每 100 万 token 计，Google 的缓存存储费另按每 100 万 token·小时计。输入表示未命中缓存的输入；缓存读表示命中缓存的输入。“上下文”列标出最大上下文窗口；按上下文档位变价的型号直接列出对应档位，顺序与价格栏一致。
 
 ## 推理档位
 
-下表汇总 Ash 内置模型供应商 API 的推理控制名称，不代表 Ash 当前已接入每种控制。档位数量按**有效推理行为**统计；同一家不同型号可能只支持其中一部分。`关闭`表示不启用推理，不算推理档位。下表于 2026-09-27 整理，2026-12-15 复核各供应商的推理控制。
+表中的档位按具体型号和 API 记录，推理控制于 2026-12-15 复核。`none` 表示关闭思考，开关和 token 预算不计作深度档位。兼容端点的参数可能不同，Ash 选择器只显示当前连接的有效选项。内置声明见[模型目录](../../crates/model-provider-info/models/)，桌面开关见 [Ultra 与推理档位](../../crates/model-provider/README.md#ultra-与推理档位)。
 
-| 供应商    | 推理档位数与名称                                                                                    | 型号差异和控制方式                                                                                                                                                                                                                                                                                                                                       |
-| --------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI    | 固定值包括 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`。另有 `Ultra` 和 `Persistent` | API 值由具体型号决定；例如 GPT-6 Astra 不支持 `none`。`Ultra` 是产品预设，面向支持的模型结合最高推理投入与主动委派；不能直接作为 Ash API 请求的 `reasoning.effort` 值。`pro` 也是独立模式。[API 档位](https://developers.openai.com/api/docs/guides/reasoning) · [Work/Codex Ultra](https://learn.chatgpt.com/docs/models#know-when-to-use-max-or-ultra) |
-| Anthropic | 最多 5 档：`low`、`medium`、`high`、`xhigh`、`max`                                                  | 支持范围因型号而异；较早的型号可能使用 thinking token budget，而非 effort 档位。[官方文档](https://platform.claude.com/docs/en/build-with-claude/effort)                                                                                                                                                                                                 |
-| Google    | 最多 4 档：`minimal`、`low`、`medium`、`high`                                                       | Gemini 3 各型号支持集合不同；Gemini 2.5 使用数值 `thinkingBudget`，不与这些档位等同。[官方文档](https://ai.google.dev/gemini-api/docs/thinking)                                                                                                                                                                                                          |
-| xAI       | 3 或 4 档：`low`、`medium`、`high`、`xhigh`                                                         | Grok 4.5 支持前三档；Grok 4.6 及更新型号支持四档。不能关闭推理。[官方文档](https://docs.x.ai/developers/model-capabilities/text/reasoning)                                                                                                                                                                                                               |
-| Kimi      | K3 为 3 档：`low`、`high`、`max`；部分型号只有开/关                                                 | K3 思考常开；K2.6 可切换思考模式。开关不计作 effort 档位。[官方文档](https://www.kimi.ai/help/kimi-api/api-model-selection)                                                                                                                                                                                                                              |
-| DeepSeek  | 3 档：`low`、`high`、`max`；另可关闭                                                                | DeepSeek V4 默认开启思考；Responses API 的 `none` 可关闭，Chat Completions 要用 `thinking.type: "disabled"`。其他兼容值会折叠映射到这三档。[官方文档](https://api-docs.deepseek.com/guides/thinking_mode/)                                                                                                                                               |
-| GLM       | 因型号不同为 3、6 或 7 档                                                                           | GLM-5.3：`low`、`high`、`max`；GLM-5.2：`none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`；GLM-5.1：前述集合去掉 `max`。GLM-5.3 思考不能关闭。[Z.AI 5.3](https://docs.z.ai/guides/llm/glm-5.3) · [5.2](https://docs.z.ai/guides/llm/glm-5.2) · [5.1](https://docs.z.ai/guides/llm/glm-5.1)                                                      |
-| Meta      | Muse Spark 1.3 支持 `minimal`、`low`、`medium`、`high`、`xhigh`、`max`                              | 省略时使用 `high`，不接受 `none`。[官方文档](https://dev.meta.ai/docs/reasoning)                                                                                                                                                                                                                                                                         |
-
-[GPT-6.3 Astra 的 Persistent](https://developers.openai.com/api/docs/guides/persistent-reasoning) 与固定 effort 互斥。[Gemini 3.8 Flash](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash) 和 [3.7 Flash](https://docs.cloud.google.com/gemini/platform/models/gemini/3-7-flash) 支持 low、medium 和 high，默认 medium。[智谱 GLM-5.3](https://docs.bigmodel.cn/cn/guide/models/text/glm-5.3) 支持 low、high 和 max，默认 max。旧型号页面未完整列出所有兼容值，GLM-5.1 和 GLM-5.2 的既有档位保持不变。
-
-Kimi K2.7 Code 与 Highspeed 的思考常开、不能关闭；K2.6 才支持开关。此差异于 2026-10-05 按[官方型号参数表](https://platform.kimi.ai/docs/api/models-overview)复核。字段对照与通用声明结构见[模型声明规范](../../crates/model-provider-info/docs/model-template.md)。
-
-这些标签不能跨供应商直接比较，也不能用供应商级的固定枚举替代型号级支持列表。请求构造应依据所选型号和接入协议。
-
-Ash 的模型选择器按有效模型目录显示推理档位。桌面 Chat 开关的行为见 [Ultra 与推理档位](../../crates/model-provider/README.md#ultra-与推理档位)。
-
-2026-10-03 的产品参考记录中，ChatGPT Work / Codex 的 Ultra 与 Claude Code 的 Ultracode 都结合推理投入和任务委托。Claude Code 在所选 effort 下由自身运行时组织工作流。[ChatGPT Work / Codex Ultra](https://learn.chatgpt.com/docs/models#know-when-to-use-max-or-ultra) · [Claude Code effort 与 Ultracode](https://code.claude.com/docs/en/model-config#adjust-effort-level) · [Claude Code 工作流](https://code.claude.com/docs/en/workflows#let-claude-decide-with-ultracode)
-
-### 思考开关与 Ash 接入端点
-
-以下按 Ash 内置开发者 API 连接当前选用的协议核对，不把其他协议或托管平台的参数视为同一个接口。模型支持推理档位，不代表该端点支持关闭思考；端点支持关闭，也不代表 Ash 已发送对应参数。核对时间为 2026-09-28。
-
-| Ash 接入端点                        | 型号                    | 端点关闭思考的方式                                                 | Ash 当前请求                                                                                                                     |
-| ----------------------------------- | ----------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI Responses                    | 支持 `none` 的 GPT 型号 | `reasoning.effort: "none"`；GPT-6 Astra 等不接受 `none`            | 选择 `none` 时发送该值。[官方文档](https://developers.openai.com/api/docs/guides/reasoning)                                      |
-| Anthropic Messages                  | Claude Opus 5.5         | 不能关闭；`thinking.type: "disabled"` 返回错误                     | 仅发送 `output_config.effort`，没有独立思考开关。[官方文档](https://platform.claude.com/docs/en/build-with-claude/effort)        |
-| Google OpenAI 兼容 Chat Completions | Gemini 3 系列           | 不能关闭；`reasoning_effort: "minimal"` 也不保证关闭               | 发送 `reasoning_effort` 调节档位。[官方文档](https://ai.google.dev/gemini-api/docs/openai)                                       |
-| xAI Responses                       | Grok 4.5–4.7            | 不能关闭                                                           | 发送 `reasoning.effort` 调节档位。[官方文档](https://docs.x.ai/developers/model-capabilities/text/reasoning)                     |
-| Kimi OpenAI 兼容 Chat Completions   | K3、K2.6                | K3 不能关闭；K2.6 支持思考与非思考模式                             | 只发送 `reasoning_effort`，未接入 K2.6 的模式开关。[官方文档](https://www.kimi.ai/help/kimi-api/api-model-selection)             |
-| DeepSeek Chat Completions           | V4 系列                 | `thinking.type: "disabled"`；`reasoning_effort` 只控制开启后的强度 | 只发送 `reasoning_effort`，选择 `none` 尚不能据此认定思考已关闭。[官方文档](https://api-docs.deepseek.com/guides/thinking_mode/) |
-| Z.AI Chat Completions               | GLM-5.3 系列            | 不能关闭，传入关闭值会报错                                         | 只发送 `reasoning_effort` 调节档位。[官方文档](https://docs.z.ai/guides/overview/migrate-to-glm-new)                             |
-
-Ash 的 Chat Completions 构造器当前统一发送 `reasoning_effort`；Anthropic Messages 发送 `output_config.effort`；Responses 发送 `reasoning.effort`。表中未列的型号与自定义端点未逐一核实关闭能力。产品界面不应据此提供一个适用于所有型号的思考开关。
+## 型号与价格
 
 OpenAI 双价按“输入 ≤272K / 输入 >272K”顺序排列，表中简写为“272K / 1M”。第二档从输入超过 272K 起适用，直到各型号的输入上限；整次会话按第二档计费，不要求请求正好达到 1M。GPT-5.5 和 GPT-5.4 的长上下文缓存读价未由官方单独公布。
 
@@ -121,9 +86,7 @@ Anthropic Claude 4.6 及更新型号默认支持 1M 上下文，长上下文不�
 |                    | `glm-5.2`                               | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |       —        | 1M                      |             ¥8.00 |             ¥28.00 |                ¥2.00 | 限时免费（缓存存储） | [BigModel 人民币定价](https://docs.bigmodel.cn/cn/guide/start/pricing)          |
 |                    | `glm-5.1`                               | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`        |       —        | <32K / ≥32K（上限200K） |       ¥6.00/¥8.00 |      ¥24.00/¥28.00 |          ¥1.30/¥2.00 | 限时免费（缓存存储） | [BigModel 人民币定价](https://docs.bigmodel.cn/cn/guide/start/pricing)          |
 
-推理档位按型号/API 的有效选项填写；`none` 表示关闭思考，不算深度档位。“仅思考开/关”或数值 `thinking_budget` 表示该型号没有离散深度档位。相同模型在不同托管端点的参数映射可能不同。Fast 列按供应商 API 判断，表示能否在按量 API 请求中选择快速/优先服务档，不表示 Codex 应用里的 Fast 设置；模型 ID 中的 `Flash` 或 `Highspeed` 是型号名称，不代表存在可切换的服务档。`✓` 表示官方文档列明该型号支持，`—` 表示没有对应的请求级服务档。OpenAI 使用 `service_tier=fast`；Anthropic Opus 5.5、Opus 5 和 Opus 4.8 支持 `speed=fast`（需 `fast-mode-2026-02-01` beta header 和相应权限）；其余表中带 Fast 标记的 Claude 使用 `service_tier=auto`，仅有既有容量承诺的组织可以使用 Priority Tier；Gemini 和 xAI 分别使用 `service_tier=priority`。TUI 的 Fast 开关还支持 Kimi Code 的配对 highspeed 型号；这些按型号切换的入口不计入本表的请求级服务档。
-
-推理档位来源：[OpenAI](https://developers.openai.com/api/docs/guides/reasoning)、[Anthropic](https://platform.claude.com/docs/en/build-with-claude/effort)、[Gemini](https://ai.google.dev/gemini-api/docs/thinking)、[xAI](https://docs.x.ai/developers/model-capabilities/text/reasoning)、[DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/)、[Z.AI](https://docs.z.ai/guides/overview/migrate-to-glm-new)、[Kimi](https://www.kimi.ai/help/kimi-api/api-model-selection)。Fast 服务档来源：[OpenAI](https://developers.openai.com/api/docs/guides/fast-mode) 与[模型支持更新](https://developers.openai.com/api/docs/changelog)、[Anthropic Priority](https://platform.claude.com/docs/en/api/service-tiers) 与 [Fast mode](https://platform.claude.com/docs/en/build-with-claude/fast-mode)、[Gemini](https://ai.google.dev/gemini-api/docs/generate-content/priority-inference)、[xAI](https://docs.x.ai/developers/advanced-api-usage/priority-processing)、[DeepSeek Responses API](https://api-docs.deepseek.com/guides/responses_api/)、[Z.AI Chat API](https://docs.z.ai/api-reference/llm/chat-completion)、[Kimi API](https://platform.kimi.ai/docs/introduction)。
+Fast 列的 ✓ 表示按量 API 支持请求级加速，— 表示没有对应服务档。该列不含 Kimi Code 切换高速型号等操作。型号名称中的 Flash 或 Highspeed 也不能说明请求可以切换服务档。
 
 ## Fast 与 Ultra Fast
 
@@ -144,7 +107,7 @@ API 项目限制、Claude 预览权限和 ChatGPT 订阅权益由各自服务决
 - DeepSeek 高峰为周一至周五 UTC 01:00–04:00 和 06:00–10:00，中国法定节假日全天按谷价；其余时间也按谷价。
 - DeepSeek 官方价目表分别以美元和人民币列价；两种币种各按官方页面原价记录，不作汇率换算。`deepseek-flash`（API 调用 ID）映射到当前模型版本 DeepSeek-V4.1-Flash；旧 ID `deepseek-v4-flash` 和 `deepseek-v4-flash-vision-exp` 虽仍可请求，但对应型号已退役，请求由 DeepSeek-V4.1-Flash 提供服务并按 Flash 价格计费。表中高峰和谷时段分别占一行。
 - Z.AI 国际站以美元列价，智谱 BigModel 国内开放平台以人民币列价；表中分别记录两站原价，不作汇率换算。国内 `glm-5.1` 按输入长度 32K 分档，表内价格顺序对应“<32K / ≥32K”；目录中的 `glm-5-turbo` 未见于官方当前 API 价目表，不把名称相近的 `GLM-5-Turbo` 当作同一 ID。
-- Kimi 官方中文开放平台以人民币列出 K3、K2.7 Code 和 K2.6 价格，国际站以美元列价；两边按各自公布价格记录，不作汇率换算。人民币价目页未列 `kimi-k2.7-code-highspeed`，因此不推算该型号人民币价。K3 的缓存写按 5 分钟和 1 小时 TTL 分档；K2 系列官方价格页列出缓存命中价，未单列缓存写价。`kimi-k2.5` 和 `moonshot-v1` 系列已于 2026-08-31 下线。未列模型不能从相近型号推算价格。核对入口见 Kimi [官方模型列表](https://platform.kimi.ai/docs/models)、[国际站美元计价](https://platform.kimi.ai/docs/pricing/chat)、[中文站人民币计价](https://platform.kimi.com/docs/pricing/chat)。
+- Kimi 官方中文开放平台以人民币列出 K3、K2.7 Code 和 K2.6 价格，国际站以美元列价；两边按各自公布价格记录，不作汇率换算。人民币价目页未列 `kimi-k2.7-code-highspeed`，因此不推算该型号人民币价。K3 的缓存写按 5 分钟和 1 小时 TTL 分档；K2 系列官方价格页列出缓存命中价，未单列缓存写价。`kimi-k2.5` 和 `moonshot-v1` 系列已于 2026-08-31 下线。未列模型不能从相近型号推算价格。
 - OpenAI GPT-5.6 及后续型号的缓存写按独立写入价计；更早型号没有单列写入价，表中的“按输入价”表示写入请求仍按普通输入 token 计费。[OpenAI Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching)说明了这两种计费方式。Anthropic 缓存写列使用 5 分钟缓存价；1 小时缓存另有价格，见[Claude 定价](https://platform.claude.com/docs/en/about-claude/pricing)。
 - Google 的“缓存写”格展示缓存存储费，单位为每 100 万 token·小时，不是一次性写入价格；[Gemini 缓存文档](https://ai.google.dev/gemini-api/docs/generate-content/caching)按缓存量和保存时长计费。xAI 和 DeepSeek 的缓存自动生成，“按输入价”表示未命中部分按普通输入价计；Z.AI 的缓存存储费目前由官方标为限时免费。
 - Ash 的模型目录只说明有哪些模型与能力；账户是否能调用某个模型由对应服务决定。

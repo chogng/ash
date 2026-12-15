@@ -148,7 +148,7 @@ Endpoint 是一个具体在线 operation contract，例如：
 - Anthropic `POST /v1/messages`；
 - Gemini `POST ...:generateContent`；
 - Gemini `POST ...:streamGenerateContent?alt=sse`；
-- Ollama `POST /api/chat`；
+- Ollama [`POST /api/chat`](https://docs.ollama.com/api/chat)；
 - Anthropic `GET /v1/models`；
 - Ollama `GET /api/tags`。
 
@@ -237,7 +237,7 @@ pub trait SseDecoder {
 
 协议会话跟随端点归属：Responses WebSocket 在 `endpoint/responses_websocket.rs`，Realtime GA 在 `endpoint/realtime.rs`，OpenAI 听写在 `endpoint/transcription.rs`，xAI 听写在 `endpoint/xai_transcription.rs`。`websocket.rs` 处理有界 JSON 事件、二进制音频帧的发送以及取消／超时；真实握手与帧传输由独立的 `websocket-client` crate 提供。
 
-Ollama 的 NDJSON 不能交给 SSE decoder。后续实现应消费 `ash-client::NdjsonRecord`，把事件解释放在对应端点；无需为目录齐全预建另一套分派。
+Ollama 的 [NDJSON 流](https://docs.ollama.com/api/streaming)不能交给 SSE decoder。后续实现应由对应端点读取 `ash-client::NdjsonRecord` 并处理[流内错误](https://docs.ollama.com/api/errors)。
 
 ### 4.5 OpenAI Platform 与 ChatGPT 订阅服务端点清单
 
@@ -245,7 +245,7 @@ OpenAI Platform 与 ChatGPT subscription 分别选择 `OpenAiResponses` 和 `Cha
 
 Platform API key 不能访问 subscription target，ChatGPT OAuth token 也不能用于 Platform target。任意 custom OpenAI-compatible URL 不得冒充 subscription service。新增 compact、images、memories、search 或 realtime 能力时，仍需独立验证其公开 contract；Responses codec 的复用不能推导其他 endpoint 兼容。
 
-对照本地 Codex 源码 `818f1cca8c` 的 `codex-rs/codex-api/src/endpoint`，差距不能仅按文件数判断：
+下表按本地 Codex 源码 `818f1cca8c` 的 `codex-rs/codex-api/src/endpoint` 逐项对照。[Codex 认证](https://learn.chatgpt.com/docs/auth)、[App Server](https://learn.chatgpt.com/docs/app-server) 和[记忆功能](https://developers.openai.com/codex/memories)的产品文档只说明客户端行为。
 
 | Codex 操作                      | Ash 当前状态                                                            | 处理结论                                                              |
 | ------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -543,8 +543,7 @@ Created
 | OpenAI typed delta      | 生成 data event                      | 解码/组装               | text/tool/usage delta |
 | Ollama JSON line        | 生成 NDJSON record                   | 解码 `done/error`       | delta/completed/error |
 
-EOF 不自动等于成功。需要文档化 terminal event/marker 的 API，在 terminal 之前 EOF 必须返回
-truncated stream。
+[OpenAI](https://developers.openai.com/api/docs/guides/streaming-responses)、[Anthropic](https://platform.claude.com/docs/en/build-with-claude/streaming) 和 [xAI](https://docs.x.ai/developers/model-capabilities/text/streaming) 的流式事件按各自协议解码。[DeepSeek 保活](https://api-docs.deepseek.com/quick_start/rate_limit)只表示连接仍有活动。协议要求终止事件时，提前收到 EOF 应返回 truncated stream。
 
 `last_wire_activity` 属于 client；`last_semantic_progress` 属于 API/runtime。不能因为模型长时间
 reasoning 而把“无文本”误判为连接死亡。
@@ -554,10 +553,10 @@ reasoning 而把“无文本”误判为连接死亡。
 Prompt cache 的 wire 语义属于 `requests/`：
 
 - OpenAI Responses 当前映射 Session 级 prompt cache key；retention 尚未进入 canonical request；
-- Anthropic 当前把 tools、system 和 canonical 可复用输入前缀映射为 ephemeral `cache_control`，并解析 creation/read usage；
-- Gemini implicit cache 和 explicit cached-content reference；
-- xAI Chat header 与 Responses body key 的差异；
-- DeepSeek/Z.AI 自动缓存 usage。
+- [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) 当前把 tools、system 和 canonical 可复用输入前缀映射为 ephemeral `cache_control`，并解析 creation/read usage；
+- [Gemini](https://ai.google.dev/gemini-api/docs/caching/) implicit cache 和 explicit cached-content reference；
+- [xAI](https://docs.x.ai/developers/advanced-api-usage/prompt-caching) Chat header 与 Responses body key 的差异；
+- [DeepSeek](https://api-docs.deepseek.com/news/news0802/) 和 [Z.AI](https://docs.z.ai/guides/capabilities/cache) 自动缓存 usage。
 
 统一 usage 不是对 wire 字段做同名复制：`input_tokens` 表示包含缓存读取与缓存写入的总输入，
 `cached_input_tokens` 表示缓存读取，`cache_write_input_tokens` 表示缓存写入。OpenAI Responses 的
@@ -715,7 +714,7 @@ crates/ash-api/src/
 - Anthropic：[API overview](https://platform.claude.com/docs/en/api/overview)。现有 x-api-key 仍受支持；多 workspace key 需要额外 workspace 选择，当前配置没有该能力，不能宣称此类账户已覆盖。
 - Google：[OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)、[API keys](https://ai.google.dev/gemini-api/docs/api-key)、[countTokens](https://ai.google.dev/api/tokens)。生成兼容接口与标准计数接口分别验证。
 - xAI：[Maximizing Cache Hits](https://docs.x.ai/developers/advanced-api-usage/prompt-caching/maximizing-cache-hits)。Chat 请求头和 Responses body 参数明确区分。
-- [DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.ai/docs/api/overview)提供各自认证和端点示例。
+- [DeepSeek](https://api-docs.deepseek.com/)、[Kimi](https://platform.kimi.ai/docs/api/overview)提供各自认证和端点示例。Kimi 公共 API 使用 Chat Completions 和 `https://api.moonshot.ai/v1`。Kimi Code、Desktop 与 CLI 连接各自声明端点和凭据。
 - Zed 本地检出 `dfec59fb1c8e`：`crates/open_ai/src/open_ai.rs`、`crates/anthropic/src/anthropic.rs` 在 API 模块组装头；`open_ai/src/chat_completion_transport_tests.rs` 检查 method、URI、认证、自定义头。这种职责和测试方式可复用，具体字段仍以供应商来源为准。
 - [Warp BYOLLM/BYOK](https://docs.warp.dev/enterprise/enterprise-features/bring-your-own-llm)区分直连 key 和企业 IAM。工作区没有 Warp 源码，公开产品说明不足以验证具体请求头实现，不能替代供应商契约。
 
@@ -794,61 +793,3 @@ ChatGPT subscription 的设备码、凭据和固定请求目标归 [`ash-chatgpt
     provider profile 仍须按真实协议另行实现。
 13. ChatGPT subscription 不共享 Platform base URL、credential 或 custom endpoint override；只复用经过验证的 Responses codec。
 14. ChatGPT subscription OAuth wire、token/header value 与固定 backend target 属于 `ash-chatgpt`，不进入本 crate 的公共 value。
-
-## 18. 官方资料索引
-
-### OpenAI
-
-- [Responses usage](https://developers.openai.com/api/reference/cli/resources/responses/methods/create)
-- [Responses streaming](https://developers.openai.com/api/docs/guides/streaming-responses)
-- [Responses WebSocket](https://developers.openai.com/api/docs/guides/websocket-mode)
-- [Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
-- [Models](https://developers.openai.com/api/docs/models)
-- [Codex Memories](https://developers.openai.com/codex/memories)
-- [Codex authentication](https://learn.chatgpt.com/docs/auth)
-- [Codex app-server](https://learn.chatgpt.com/docs/app-server)
-- 本地 Codex source snapshot：`../codex/codex-rs/codex-api/src/endpoint/`（验证
-  `memories/trace_summarize`、Responses/Realtime WebSocket 和 service target contract）
-
-### Anthropic
-
-- [Messages usage](https://platform.claude.com/docs/en/api/typescript/messages)
-- [Streaming Messages](https://platform.claude.com/docs/en/build-with-claude/streaming)
-- [Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
-- [API errors](https://platform.claude.com/docs/en/api/errors)
-- [List models](https://platform.claude.com/docs/en/api/models/list)
-
-### Google Gemini
-
-- [Interactions and text generation](https://ai.google.dev/gemini-api/docs/text-generation)
-- [`streamGenerateContent`](https://ai.google.dev/api/generate-content)
-- [Models API](https://ai.google.dev/api/models)
-- [Context caching](https://ai.google.dev/gemini-api/docs/caching/)
-
-### xAI
-
-- [Streaming](https://docs.x.ai/developers/model-capabilities/text/streaming)
-- [Prompt caching](https://docs.x.ai/developers/advanced-api-usage/prompt-caching)
-- [Model APIs](https://docs.x.ai/developers/rest-api-reference/inference/models)
-
-### DeepSeek
-
-- [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion)
-- [Rate limit and request keep-alive](https://api-docs.deepseek.com/quick_start/rate_limit)
-- [List models](https://api-docs.deepseek.com/api/list-models)
-- [Context caching](https://api-docs.deepseek.com/news/news0802/)
-
-### Ollama
-
-- [Native chat](https://docs.ollama.com/api/chat)
-- [NDJSON streaming](https://docs.ollama.com/api/streaming)
-- [Streaming errors](https://docs.ollama.com/api/errors)
-- [List installed models](https://docs.ollama.com/api/tags)
-
-### 其他
-
-- [Z.AI Chat Completion](https://docs.z.ai/api-reference/llm/chat-completion)
-- [Z.AI context caching](https://docs.z.ai/guides/capabilities/cache)
-
-Kimi 公共 API 使用 Chat Completions 和 `https://api.moonshot.ai/v1`；Kimi Code、Desktop 与 CLI
-连接各自声明端点和凭据。型号参数与思考历史的官方依据见[通用模型声明规范](../crates/model-provider-info/docs/model-template.md)。
