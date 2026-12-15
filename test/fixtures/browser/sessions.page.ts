@@ -7,7 +7,7 @@ import { KeybindingsRegistry } from '../../../src/ash/platform/keybinding/common
 import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings.js';
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
-import { IFileService } from '../../../src/ash/platform/files/common/files.js';
+import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { IArtifactTableService } from '../../../src/ash/sessions/contrib/artifact/common/artifactTableService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
@@ -223,6 +223,7 @@ if (new URL(location.href).searchParams.has('environmentSetup')) {
 		install: context => {
 			context.blockRestorationUntil(context.container.get(IWorkspacesService).addRecentlyOpened([
 				{ folderUri: URI.file('/workspace/host-a'), label: 'host-a' },
+				{ folderUri: URI.file('/workspace/docs'), label: 'docs' },
 			]));
 			return {};
 		},
@@ -288,6 +289,7 @@ if (new URL(location.href).searchParams.has('artifacts') || new URL(location.hre
 	const model = { provider: 'fixture', model: 'layout-model' };
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
+		hooks: { ...disconnectedApi.hooks, list: async () => [] },
 		accounts: { ...disconnectedApi.accounts, read: async () => ({ revision: '1', accounts: [] }) },
 		model: {
 			...disconnectedApi.model,
@@ -836,6 +838,25 @@ registerWorkbenchServiceContribution({
 		return {};
 	},
 });
+if (new URL(location.href).searchParams.has('treeSearch')) {
+	const api = globalThis.ashWebWorkbenchHost.api;
+	const root = URI.file('/workspace/host-a');
+	globalThis.ashWebWorkbenchHost = {
+		workspace: { id: 'fixture', uri: root },
+		webWorkspaceClient: {
+			list: async () => { throw new Error('Unexpected folder picker'); },
+			authorize: async () => { throw new Error('Unexpected folder change'); },
+		},
+		api: {
+			...api,
+			fs: {
+				...api.fs,
+				readBinaryFile: async ({ path }) => { throw new FileNotFoundError(root.joinPathSegment(path)); },
+				readDirectory: async () => ({ entries: ['fixture.md', 'readme.md'].map(name => ({ name, fileType: 'file' as const })) }),
+			},
+		},
+	};
+}
 let main = new SessionsBrowserMain(document.querySelector<HTMLElement>('#app')!, codeSessionsProfile);
 window.addEventListener('pagehide', () => main.dispose(), { once: true });
 let workbench = await main.open();

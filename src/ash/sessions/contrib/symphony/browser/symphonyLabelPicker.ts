@@ -1,6 +1,6 @@
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { cancelOnDispose } from '../../../../base/common/cancellation.js';
@@ -8,7 +8,7 @@ import { Disposable, DisposableStore, MutableDisposable } from '../../../../base
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IGitHubService } from '../../../../platform/github/common/githubService.js';
-import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultCheckboxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 
 /** A pull draft belongs to one repository. Only submitting the dialog changes the saved filter. */
 export class SymphonyLabelPicker extends Disposable {
@@ -22,7 +22,7 @@ export class SymphonyLabelPicker extends Disposable {
 	private readonly list: HTMLElement;
 	private readonly refresh: Button;
 	private readonly all: Checkbox;
-	private readonly search: InputBox;
+	private readonly search: SessionsSearchBox;
 	private readonly more: Button;
 	private repository: string | undefined;
 	private names: readonly string[] = [];
@@ -55,10 +55,7 @@ export class SymphonyLabelPicker extends Disposable {
 			},
 		}));
 		const searchLabel = localize('symphony.searchLabels', 'Search labels');
-		this.search = this._register(new InputBox(this.container, {
-			inputBoxStyles: defaultInputBoxStyles, type: 'search', presentation: 'search', leadingIcon: Lxicon.search,
-			ariaLabel: searchLabel, placeholder: searchLabel,
-		}));
+		this.search = this._register(new SessionsSearchBox(this.container, searchLabel, { variant: 'embedded' }));
 		this._register(this.search.onDidChange(() => {
 			this.limit = 100;
 			this.render();

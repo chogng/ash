@@ -116,14 +116,14 @@ registerColor('sessions.settings.searchBackground', {
 	light: mix('sideBar.background', Color.black, 0.025),
 	hcDark: inputBackground,
 	hcLight: inputBackground,
-}, { description: 'Background of the settings search field in the Agent Window.', owner: 'sessions.settings' });
+}, { description: 'Background of the search field in the Agent Window.', owner: 'sessions' });
 
 registerColor('sessions.settings.searchHoverBackground', {
 	dark: mix('sideBar.background', Color.white, 0.06),
 	light: mix('sideBar.background', Color.black, 0.04),
 	hcDark: inputBackground,
 	hcLight: inputBackground,
-}, { description: 'Background of the hovered settings search field in the Agent Window.', owner: 'sessions.settings' });
+}, { description: 'Background of the hovered search field in the Agent Window.', owner: 'sessions' });
 
 const pageForeground = registerColor('sessions.page.foreground', {
 	dark: mix(foreground, Color.white, 0.75),

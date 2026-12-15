@@ -1,3 +1,4 @@
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { SegmentedControl, type SegmentedControlItem } from '../../../../base/browser/ui/segmentedControl/segmentedControl.js';
 import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
@@ -52,12 +53,9 @@ export class CustomizeToolbar extends Disposable {
 			items: options.types, selectedId: 'all', onActivate: options.onTypeChange,
 		}));
 		const label = localize('customize.search', 'Search');
-		this.search = h(document, 'input', {
-			className: 'ash-customize-search',
-			properties: { type: 'search', placeholder: label },
-			attributes: { 'aria-label': label },
-		});
-		this._register(addDisposableListener(this.search, 'input', () => options.onSearch()));
+		const searchBox = this._register(new SessionsSearchBox(tools, label, { variant: 'expandable' }));
+		this.search = searchBox.inputElement;
+		this._register(searchBox.onDidChange(() => options.onSearch()));
 		this._register(addDisposableListener(this.search, 'keydown', event => {
 			if (event.key === 'ArrowDown' && !event.isComposing) {
 				event.preventDefault();
@@ -77,12 +75,7 @@ export class CustomizeToolbar extends Disposable {
 			ariaLabel: localize('customize.actions', 'Customization actions'),
 			actionViewItemProvider: (action, viewOptions) => {
 				if (action === this.searchAction) {
-					this.searchItem = new ToolbarSearchActionViewItem(action, viewOptions, this.search, () => {
-						this.search.value = '';
-						this.searchItem.setExpanded(false);
-						this.focus();
-						options.onSearch();
-					}, localize('customize.closeSearch', 'Close search'));
+					this.searchItem = new ToolbarSearchActionViewItem(action, viewOptions, searchBox, localize('customize.closeSearch', 'Close search'));
 					return this.searchItem;
 				}
 				if (action === this.add) {

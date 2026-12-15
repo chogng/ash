@@ -1274,13 +1274,25 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar.childElementCount, 0);
 	await preferences.open({ section: 'models' });
 	await new Promise<void>(resolve => setImmediate(resolve));
-	assert.equal(settingsPage()!.querySelector('.ash-chat-models-catalog input[type="search"]'), null);
+	const modelActions = () => settingsPage()!.querySelector('.ash-models-settings-search-row')!;
+	const catalogSearch = modelActions().querySelector<HTMLInputElement>('input[type="search"]')!;
+	assert.equal(catalogSearch.getAttribute('aria-label'), 'Search models');
 	assert.equal(settingsPage()!.querySelector<HTMLHeadingElement>('h1.ash-sessions-settings-page-title')?.hidden, true);
 	assert.equal(settingsToolbar.querySelector('[role="tablist"]'), null);
-	assert.ok(settingsToolbar.textContent?.includes('Test models'));
+	assert.equal(settingsToolbar.childElementCount, 0);
+	assert.ok(modelActions().textContent?.includes('Test models'));
 	const connection = (id: string) => settingsPage()!.querySelector(`[data-settings-tree-item-id="${id}"]`);
 	const catalogPanel = settingsPage()!.querySelector('.ash-chat-models-catalog')!;
 	assert.ok(catalogPanel.querySelector('[aria-label="Show Claude Test in model picker"]'));
+	assert.ok(catalogPanel.querySelector('[aria-label="Show GPT Test in model picker"]'));
+	catalogSearch.focus();
+	catalogSearch.value = 'claude-test';
+	catalogSearch.dispatchEvent(new window.Event('input', { bubbles: true }));
+	assert.ok(catalogPanel.querySelector('[aria-label="Show Claude Test in model picker"]'));
+	assert.equal(catalogPanel.querySelector('[aria-label="Show GPT Test in model picker"]'), null);
+	assert.equal(window.document.activeElement, catalogSearch);
+	catalogSearch.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+	assert.equal(catalogSearch.value, '');
 	assert.ok(catalogPanel.querySelector('[aria-label="Show GPT Test in model picker"]'));
 	assert.equal(catalogPanel.querySelector('input[type="password"]'), null);
 	assert.equal(catalogPanel.querySelector('[data-settings-tree-item-id^="models.subscriptions."]'), null);
@@ -1504,9 +1516,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(connection(`models.providers.${created.id}`), null);
 	assert.equal(connection('models.providers.openai'), null);
 	assert.equal(customCard.isConnected, false);
-	const refreshCatalog = settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="Refresh model list"]')!;
+	const refreshCatalog = modelActions().querySelector<HTMLButtonElement>('button[aria-label="Refresh model list"]')!;
 	assert.ok(refreshCatalog);
-	assert.equal(settingsPage()!.contains(refreshCatalog), false);
+	assert.equal(settingsToolbar.contains(refreshCatalog), false);
 	const refreshed = new DeferredPromise<void>();
 	let refreshRequests = 0;
 	readRefreshedCatalog = async () => {
@@ -1536,7 +1548,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.ok(connection('models.subscriptions.kimi'));
 	assert.equal(connection('models.subscriptions.kimi-desktop'), null);
 	await preferences.open({ section: 'models' });
-	assert.equal(settingsToolbar.querySelector('button[aria-label="Refresh model list"]'), refreshCatalog);
+	assert.equal(modelActions().querySelector('button[aria-label="Refresh model list"]'), refreshCatalog);
 	await assert.rejects(preferences.open({ section: 'general', sectionQuery: '' }), /does not provide its own search/u);
 	assert.equal(categoryButton('models').getAttribute('aria-current'), 'page');
 	await preferences.open({ section: 'design' });
@@ -1717,7 +1729,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
 		await preferences.open({ section: 'models' });
-		assert.ok(settingsToolbar.querySelector('button[aria-label="刷新模型列表"]'));
+		assert.ok(modelActions().querySelector('button[aria-label="刷新模型列表"]'));
 		assert.equal(settingsToolbar.querySelector('[role="tablist"]'), null);
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(settingsPage()!.querySelector('input[type="password"]'), null);
@@ -1726,7 +1738,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(connection('models.providers.status'), null);
 		connectionReadError = undefined;
-		settingsToolbar.querySelector<HTMLButtonElement>('button[aria-label="刷新模型列表"]')!.click();
+		modelActions().querySelector<HTMLButtonElement>('button[aria-label="刷新模型列表"]')!.click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(connection('models.providers.status'), null);
 		await preferences.open({ section: 'api-keys' });
@@ -1997,7 +2009,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'models' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(settingsToolbar.querySelector('[role="tablist"]'), null);
-		assert.ok(settingsToolbar.textContent?.includes('测试模型'));
+		assert.ok(modelActions().textContent?.includes('测试模型'));
 		await preferences.open({ section: 'chat-usage' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(categoryButton('chat-usage').textContent, '订阅');

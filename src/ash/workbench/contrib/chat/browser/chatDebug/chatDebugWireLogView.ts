@@ -2,7 +2,7 @@ import { triggerDownload } from '../../../../../base/browser/fileAccess.js';
 import { AgentWireLogCaptureUnavailableError } from '../../../../../platform/agentHost/common/agentService.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox, type InputBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -47,7 +47,7 @@ export class ChatDebugWireLogView extends Disposable {
 	private direction: AgentWireLogFrame['direction'] | undefined;
 	private error = '';
 
-	constructor(parent: HTMLElement, @IChatDebugService private readonly service: IChatDebugService) {
+	constructor(parent: HTMLElement, searchOptions: InputBoxOptions | undefined, @IChatDebugService private readonly service: IChatDebugService) {
 		super();
 		const document = parent.ownerDocument;
 		this.container = h(document, 'section', { className: 'ash-chat-debug-wire' });
@@ -61,7 +61,10 @@ export class ChatDebugWireLogView extends Disposable {
 		this.exportButton = this._register(new Button(toolbar, { ...defaultButtonStyles, presentation: 'secondary', label: localize('chatDebug.wireExport', 'Export Capture'), onClick: () => { void this.exportCapture(); } }));
 		this._register(new Button(toolbar, { ...defaultButtonStyles, presentation: 'secondary', label: localize('chatDebug.wireRefresh', 'Refresh Frames'), onClick: () => { void this.refresh(); } }));
 		const filterHost = h(document, 'div', { className: 'ash-chat-debug-wire-filter' });
-		this.filter = this._register(new InputBox(filterHost, { ...defaultInputBoxStyles, placeholder: localize('chatDebug.wireFilter', 'Filter by method, type, or ID'), ariaLabel: localize('chatDebug.wireFilter', 'Filter by method, type, or ID') }));
+		const filterLabel = localize('chatDebug.wireFilter', 'Filter by method, type, or ID');
+		this.filter = this._register(new InputBox(filterHost, {
+			inputBoxStyles: defaultInputBoxStyles, ...searchOptions, placeholder: filterLabel, ariaLabel: filterLabel,
+		}));
 		this._register(this.filter.onDidChange(() => this.render()));
 		const directions = new Map<AgentWireLogFrame['direction'] | undefined, Button>();
 		for (const [direction, label] of [[undefined, localize('chatDebug.wireAll', 'Both Directions')], ['clientToServer', localize('chatDebug.wireC2S', 'Client → Server')], ['serverToClient', localize('chatDebug.wireS2C', 'Server → Client')]] as const) {

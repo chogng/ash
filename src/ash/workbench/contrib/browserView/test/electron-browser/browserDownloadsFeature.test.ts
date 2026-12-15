@@ -1,3 +1,5 @@
+import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
@@ -23,6 +25,7 @@ suite('Browser download interactions', () => {
 		await fixture.view.show(fixture.trigger);
 		const root = fixture.root.querySelector<HTMLElement>('.ash-browser-downloads')!;
 		const search = root.querySelector<HTMLInputElement>('input')!;
+		assert.ok(search.closest('.ash-input-box-filter'));
 		assert.equal(fixture.document.activeElement, search);
 		search.value = 'report';
 		search.dispatchEvent(new fixture.window.Event('input', { bubbles: true }));
@@ -115,6 +118,9 @@ function createFixture(modal = false) {
 	const operations: string[] = []; const copied: string[] = []; const errors: unknown[] = [];
 	let menu: IContextMenuDelegate | undefined;
 	const services = resources.add(new InstantiationService());
+	const contexts = resources.add(new ContextKeyService());
+	IsSessionsWindowContext.bindTo(contexts).set(true);
+	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IBrowserDownloadService, {
 		onDidChange: changed.event, getState: async () => ({ directory: '/tmp', items }), configure: async () => { }, chooseDirectory: async () => undefined,
 		perform: async (id, action) => {

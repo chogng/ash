@@ -1,3 +1,4 @@
+import { SessionsSearchBox } from './sessionsSearchBox.js';
 import './sessionsSearchDialog.css';
 import { h } from '../../../base/browser/dom.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -29,11 +30,7 @@ export class SessionsSearchDialog extends Dialog {
 		const document = container.ownerDocument;
 		content.classList.add('ash-sessions-search-content');
 		const header = h(document, 'header', { className: 'ash-sessions-search-header' });
-		this.input = h(document, 'input', {
-			properties: { type: 'search', placeholder: options.placeholder },
-			attributes: { 'aria-label': options.ariaLabel },
-		});
-		header.append(this.input);
+		this.input = this._register(new SessionsSearchBox(header, options.ariaLabel, { variant: 'embedded', placeholder: options.placeholder })).inputElement;
 		this._register(new Button(header, {
 			...defaultButtonStyles,
 			label: localize('sessions.search.close', 'Close'),

@@ -1,3 +1,4 @@
+import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { IDiffService } from '../../../../../../workbench/services/diff/common/diffService.js';
 import { DiffService } from '../../../../../../workbench/services/diff/browser/diffService.js';
 import { DiffEditorWidget } from '../../../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
@@ -60,6 +61,12 @@ const editorServices = resources.add(new StandaloneServiceCollection({}));
 const services = resources.add(editorServices.createChild());
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
+if (new URLSearchParams(location.search).has('sessions')) {
+	await import('../../../../../../sessions/common/theme.js');
+	await import('../../../../../../sessions/browser/media/style.css');
+	IsSessionsWindowContext.bindTo(services.get(IContextKeyService)).set(true);
+	root.classList.add('ash-sessions-window');
+}
 services.registerInstance(ILanguageService, resources.add(new LanguageService()));
 services.registerInstance(IHostColorSchemeService, resources.add(new BrowserHostColorSchemeService(window)));
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'agent-trace-theme', flushInterval: 0 })));

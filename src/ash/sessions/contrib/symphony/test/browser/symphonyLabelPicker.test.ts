@@ -39,6 +39,7 @@ suite('Symphony repository labels', () => {
 		assert.ok(checkbox('No issues yet'));
 		checkbox('tag-0')!.click();
 		const search = form.querySelector<HTMLInputElement>('input[type=search]')!;
+		assert.ok(search.closest('.ash-input-box-filter'));
 		search.value = 'ISSUES';
 		search.dispatchEvent(new dom.window.Event('input'));
 		checkbox('No issues yet')!.click();

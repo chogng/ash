@@ -93,6 +93,7 @@ export class ProjectAppearancePicker extends Disposable {
 			icons: [this.defaultIcon, ...getWindowLxicons(document).filter(icon => icon.id !== this.defaultIcon.id)],
 			selectedIconId: this.draft.icon ?? this.defaultIcon.id,
 			inputBoxStyles: defaultInputBoxStyles,
+			searchVariant: 'embedded',
 			controls: colors,
 		}, document));
 		store.add(grid.onDidSelect(icon => {

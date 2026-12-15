@@ -1,3 +1,4 @@
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { ScreenshotGlobalShortcutSetting } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { canceled, isCancellationError } from '../../../../base/common/errors.js';
@@ -36,7 +37,7 @@ import { Action2, registerAction2 } from '../../../../platform/actions/common/ac
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { BrowserDownloadDirectorySetting, BrowserDownloadAskSetting } from '../../../../platform/browserView/common/browserDownloads.js';
 import { BrowserChatToolsSettingId, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
-import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { gitHubPullRequestDraft, gitHubPullRequestMergeMethod } from '../../../../workbench/services/github/common/githubConfiguration.js';
 import { createContributedSettingsSections, SettingsRenderer, type SettingsCompositionItem, type SettingsCompositionModel, type SettingsItemRevealRequest, type SettingsSectionContext } from '../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { MEMORY_SETTINGS_CATEGORY, memorySettingsTitle } from '../../../../workbench/contrib/memories/browser/memorySettings.js';
@@ -52,7 +53,6 @@ import { IContextMenuService, IContextViewService } from '../../../../platform/c
 import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { ContextView, type ContextViewOptions, type ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable, DisposableMap } from '../../../../base/common/lifecycle.js';
@@ -533,13 +533,8 @@ export class SessionsPreferences extends Disposable {
 		}));
 		pageScrollable.element.classList.add('ash-sessions-settings-page-scrollable');
 		pageScrollable.append(pageContent);
-		const searchInput = resources.add(new InputBox(search, {
-			inputBoxStyles: defaultInputBoxStyles,
-			type: 'search',
-			leadingIcon: Lxicon.search,
-			presentation: 'search',
+		const searchInput = resources.add(new SessionsSearchBox(search, localize('sessions.settings.search', 'Search settings'), {
 			placeholder: localize('sessions.settings.searchPlaceholder', 'Search'),
-			ariaLabel: localize('sessions.settings.search', 'Search settings'),
 			ariaControls: page.id,
 		}));
 		const closeSettings = () => this.close();

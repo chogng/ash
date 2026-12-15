@@ -14,6 +14,7 @@ import {
 import { Emitter, type Event } from '../../../common/event.js';
 import { HistoryNavigator, type IHistory } from '../../../common/history.js';
 import type { Icon } from '../../../common/icon.js';
+import { Lxicon } from '../../../common/lxicons.js';
 import { IME } from '../../../common/ime.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { appendIcon } from '../lxicons/lxicon.js';
@@ -44,6 +45,16 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly ariaAutoComplete?: AriaAutoComplete;
 	readonly ariaControls?: string;
 	readonly ariaExpanded?: boolean;
+}
+
+export type SearchBoxVariant = 'standalone' | 'embedded' | 'expandable';
+
+/** Persistent fields own their surface. Embedded filters and expanded toolbar searches share their host's surface. */
+export function searchBoxOptions(variant: SearchBoxVariant = 'standalone') {
+	return {
+		presentation: variant === 'standalone' ? 'search' : 'filter',
+		leadingIcon: variant === 'embedded' ? undefined : Lxicon.search,
+	} as const;
 }
 
 export interface InputSelection {

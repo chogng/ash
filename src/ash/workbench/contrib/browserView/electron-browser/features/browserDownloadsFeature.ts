@@ -1,9 +1,11 @@
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { status as announceStatus } from '../../../../../base/browser/ui/aria/aria.js';
 import './browserDownloads.css';
 import { addDisposableListener, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { ContextView, ContextViewFocusRestore } from '../../../../../base/browser/ui/contextview/contextview.js';
-import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -45,6 +47,7 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 		@INotificationService private readonly notifications: INotificationService,
 		@IAccessibleViewService private readonly accessible: IAccessibleViewService,
 		@IHoverService private readonly hover: IHoverService,
+		@IContextKeyService private readonly contexts: IContextKeyService,
 	) { super(); }
 	async show(anchor?: HTMLElement): Promise<void> {
 		if (this.popup.value) { this.popup.clear(); if (anchor) return; }
@@ -62,6 +65,7 @@ export class BrowserDownloadsView extends Disposable implements IBrowserDownload
 		root.setAttribute('aria-description', this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Browser) ?? '');
 		const search = resources.add(new InputBox(root, {
 			inputBoxStyles: defaultInputBoxStyles,
+			...(this.contexts.getValue(IsSessionsWindowContext.key) ? searchBoxOptions('embedded') : {}),
 			placeholder: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads'), ariaLabel: localize({ bundle: 'ash', key: 'downloads.search' }, 'Search downloads')
 		}));
 		const list = h(document, 'div', { className: 'ash-browser-download-list' });

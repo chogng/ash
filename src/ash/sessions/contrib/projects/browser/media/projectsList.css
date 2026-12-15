@@ -22,19 +22,6 @@
 	margin-inline-start: var(--ash-spacing-size80);
 }
 
-.ash-projects-search {
-	box-sizing: border-box;
-	min-width: 0;
-	width: 180px;
-	height: 28px;
-	padding: 0 var(--ash-spacing-size80);
-	border-radius: var(--ash-cornerRadius-medium);
-	border: 1px solid var(--ash-input-border, var(--ash-widget-border));
-	background: var(--ash-input-background);
-	color: var(--ash-input-foreground);
-	font: inherit;
-}
-
 .ash-projects-list-feedback {
 	container-type: inline-size;
 }

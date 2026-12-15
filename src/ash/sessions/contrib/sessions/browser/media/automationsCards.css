@@ -68,34 +68,8 @@
 	border-color: var(--ash-contrastBorder, transparent);
 }
 .ash-sessions-window .ash-automation-search {
-	display: flex;
-	align-items: center;
 	flex: 0 1 260px;
 	min-width: 0;
-	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
-	gap: var(--ash-spacing-size80);
-	color: var(--ash-description-foreground);
-	border: var(--ash-strokeThickness) solid var(--ash-input-border);
-	border-radius: var(--ash-cornerRadius-large);
-}
-.ash-sessions-window .ash-automation-search .ash-input-box {
-	flex: 1;
-	min-width: 0;
-}
-.ash-sessions-window .ash-automation-search input {
-	padding: 0;
-	border: 0;
-	outline: none;
-	color: var(--ash-input-foreground);
-	background: transparent;
-	line-height: 1.5;
-}
-.ash-sessions-window .ash-automation-search:focus-within {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
-}
-.ash-sessions-window .ash-automation-search input::placeholder {
-	color: var(--ash-input-placeholderForeground);
 }
 .ash-sessions-window .ash-automation-empty {
 	padding: var(--ash-spacing-size320) var(--ash-spacing-size160);

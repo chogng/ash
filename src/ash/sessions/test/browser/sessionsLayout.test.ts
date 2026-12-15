@@ -1905,9 +1905,12 @@ suite('sessions browser component', () => {
 		test('settings search keeps its size and restores the input surface on focus across themes', async function () {
 			const { page } = browserTests;
 			const sidebar = sessionsSettingsNavigation(page.locator('.ash-sessions-settings'));
-			const field = sidebar.locator('.ash-sessions-settings-search > .ash-input-box-search');
-			const search = sidebar.getByRole('searchbox');
-			const general = sidebar.getByRole('button', { name: 'General', exact: true });
+			const models = sidebar.getByRole('button', { name: 'Models', exact: true });
+			const modelRow = page.locator('.ash-models-settings-search-row');
+			const fields = [
+				sidebar.locator('.ash-sessions-settings-search > .ash-input-box-search'),
+				modelRow.locator('.ash-input-box-search'),
+			];
 			const clear = 'rgba(0, 0, 0, 0)';
 			const white = 'rgb(255, 255, 255)';
 			const black = 'rgb(0, 0, 0)';
@@ -1918,21 +1921,26 @@ suite('sessions browser component', () => {
 				['ash-high-contrast-dark', black, black, white, black, white],
 			] as const) {
 				await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
-				await general.click();
-				await expect(field).toHaveCSS('height', '28px');
-				await expect(field).toHaveCSS('border-radius', '8px');
-				await expect(field).toHaveCSS('background-color', idle);
-				await expect(field).toHaveCSS('border-color', border);
-				await search.hover();
-				await expect(field).toHaveCSS('background-color', hover);
-				await search.click();
-				await expect(field).toHaveCSS('background-color', focused);
-				await expect(field).toHaveCSS('border-color', focusBorder);
-				if (theme.includes('high-contrast')) await expect(field).toHaveCSS('outline-style', 'solid');
-				await search.press('Tab');
-				await expect(search).not.toBeFocused();
-				await expect(field).toHaveCSS('outline-style', 'none');
-				await expect(field).toHaveCSS('background-color', hover);
+				await models.click();
+				if (theme === 'ash-light') await page.screenshot({ path: browserTests.info.outputPath('models-search.png') });
+				for (const field of fields) {
+					const search = field.locator('input[type="search"]');
+					await expect(field.locator('[data-ash-icon-id="search"]')).toBeVisible();
+					await expect(field).toHaveCSS('height', '28px');
+					await expect(field).toHaveCSS('border-radius', '8px');
+					await expect(field).toHaveCSS('background-color', idle);
+					await expect(field).toHaveCSS('border-color', border);
+					await search.hover();
+					await expect(field).toHaveCSS('background-color', hover);
+					await search.click();
+					await expect(field).toHaveCSS('background-color', focused);
+					await expect(field).toHaveCSS('border-color', focusBorder);
+					if (theme.includes('high-contrast')) await expect(field).toHaveCSS('outline-style', 'solid');
+					await search.press('Tab');
+					await expect(search).not.toBeFocused();
+					await expect(field).toHaveCSS('outline-style', 'none');
+					await expect(field).toHaveCSS('background-color', hover);
+				}
 			}
 		});
 
@@ -2231,6 +2239,10 @@ suite('sessions browser component', () => {
 			const hooksSection = settings.locator('[data-settings-tree-group-id="sessions.hooks.group"]');
 			const events = hooksSection.locator('[data-settings-tree-group-id^="sessions.hooks."]');
 			await expect(events).toHaveCount(33);
+			const hookSearch = settings.getByRole('searchbox', { name: 'Search events, Hooks, commands, or paths' });
+			await expect(hookSearch).toBeVisible();
+			await expect(hookSearch.locator('..')).toHaveClass(/ash-input-box-search/);
+			await page.screenshot({ path: browserTests.info.outputPath('hooks-search.png') });
 			const hooksToolbar = page.locator('.ash-settings-section-editor-toolbar');
 			const refresh = hooksToolbar.getByRole('button', { name: 'Refresh', exact: true });
 			const tabs = hooksToolbar.getByRole('tablist', { name: 'Configuration scope' });
@@ -2843,6 +2855,30 @@ suite('sessions browser component', () => {
 		await expect(conversation.locator('.ash-sessions-chat-slot.active form.ash-chat-input-container').getByRole('textbox')).toBeFocused();
 	});
 
+	test('Agent Window file tree find opens above the tree and restores focus on Escape', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost&threadWorkspace&treeSearch');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await new QuickAccess(page).runCommand('workbench.action.agentSessions.newFileTab');
+		const editor = page.locator('[data-part="editor"]');
+		const tree = editor.getByRole('tree', { name: 'Workspace files' });
+		await expect(tree).toContainText('fixture.md');
+		await tree.press('Control+f');
+		const find = editor.getByRole('searchbox', { name: 'Find files in Explorer' });
+		await expect(find).toBeFocused();
+		await expect(find.locator('..')).toHaveClass(/ash-input-box-filter/);
+		await page.screenshot({ path: browserTests.info.outputPath('tree-search.png') });
+		await find.fill('fixture');
+		await expect(tree).not.toContainText('readme.md');
+		await find.press('Escape');
+		await expect(tree).toContainText('readme.md');
+		await expect(find).toBeHidden();
+		await expect(tree).toBeFocused();
+	});
+
 	test('Files and Changes share a titlebar tab list and keep their commands in the editor', async function () {
 		const { page } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -2879,6 +2915,7 @@ suite('sessions browser component', () => {
 		await expect(searchField).toHaveCSS('border-radius', '8px');
 		await expect(searchIcon).toBeVisible();
 		await expect(searchIcon).toHaveAttribute('aria-hidden', 'true');
+		await page.screenshot({ path: browserTests.info.outputPath('files-search.png') });
 		await search.click();
 		const fieldBounds = (await searchField.boundingBox())!;
 		const iconBounds = await searchIcon.boundingBox();
@@ -3513,6 +3550,7 @@ suite('sessions browser component', () => {
 		await appearance.press('Enter');
 		const picker = page.getByRole('dialog', { name: appearanceLabel, exact: true });
 		const search = picker.getByRole('combobox', { name: chinese ? '搜索图标' : 'Search icons' });
+		await expect(search.locator('..')).toHaveClass(/ash-input-box-filter/);
 		await expect(search).toBeFocused();
 		await search.fill('clockface');
 		await search.press('Enter');
@@ -3522,6 +3560,7 @@ suite('sessions browser component', () => {
 		await expect(appearance.locator('[data-ash-icon-id="clockface"]')).toBeVisible();
 		const previewColor = await appearance.evaluate(element => getComputedStyle(element).color);
 		await search.fill('');
+		await picker.screenshot({ path: testInfo.outputPath(`icon-search-${locale}.png`) });
 		await page.screenshot({ path: testInfo.outputPath(`project-appearance-${locale}.png`) });
 		await blue.press('Escape');
 		await expect(picker).toHaveCount(0);
@@ -3857,6 +3896,17 @@ suite('sessions browser component', () => {
 		await expect(worktree).toBeVisible();
 		await expect(dialog.getByRole('button', { name: chinese ? '环境变量' : 'Environment variables', exact: true })).toBeVisible();
 		await page.screenshot({ path: testInfo.outputPath(`new-environment-dialog-${locale}.png`) });
+		const addFolder = dialog.locator('.ash-environment-folder-section > .ash-environment-row > button').first();
+		await addFolder.click();
+		const folderSearch = dialog.locator('.ash-environment-recent .ash-input-box-filter input');
+		await expect(folderSearch).toBeFocused();
+		await dialog.screenshot({ path: testInfo.outputPath(`folders-search-${locale}.png`) });
+		const recentDocs = dialog.locator('.ash-environment-recent').getByRole('button', { name: 'docs', exact: true });
+		await expect(recentDocs).toBeVisible();
+		await folderSearch.fill('missing');
+		await expect(recentDocs).toHaveCount(0);
+		await folderSearch.press('Escape');
+		await expect(addFolder).toBeFocused();
 		await runIn.press('ArrowDown');
 		await expect(hosts).toBeVisible();
 		await expect(thisComputer).toHaveAttribute('aria-checked', 'true');

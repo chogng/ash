@@ -1,3 +1,5 @@
+import { ToolbarSearchActionViewItem } from '../../../../browser/ui/toolbarSearchActionViewItem.js';
+import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
 import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../browser/menus.js';
 import { createCatalogPage } from '../../../../browser/ui/catalogPage.js';
@@ -77,31 +79,21 @@ export class ProjectsList extends Disposable {
 			}
 		});
 		const searchLabel = localize('projects.search', 'Search projects');
-		const input = h(document, 'input', { className: 'ash-projects-search', properties: { type: 'search', hidden: true, placeholder: searchLabel }, attributes: { 'aria-label': searchLabel } });
-		const search = this._register(new Button(toolbar, {
-			...defaultButtonStyles, presentation: 'quiet', label: searchLabel, iconOnly: true, icon: Lxicon.search,
-			onClick: () => {
-				search.element.hidden = true;
-				input.hidden = false;
-				input.focus();
+		const searchSlot = h(document, 'div');
+		toolbar.append(searchSlot);
+		const field = this._register(new SessionsSearchBox(searchSlot, searchLabel, { variant: 'expandable' }));
+		const search = this._register(new ToolbarSearchActionViewItem({
+			id: 'projects.search', label: searchLabel, tooltip: searchLabel, enabled: true, icon: Lxicon.search,
+			run: () => {
+				search.setExpanded(true);
+				search.focus();
 			},
-		}));
-		toolbar.append(input);
-		const closeSearch = () => {
-			input.value = '';
-			this.query.set('', undefined);
-			input.hidden = true;
-			search.element.hidden = false;
-		};
-		this._register(addDisposableListener(input, 'input', () => this.query.set(input.value.trim().toLocaleLowerCase(), undefined)));
-		this._register(addDisposableListener(input, 'blur', () => { if (!input.value) closeSearch(); }));
-		this._register(addDisposableListener(input, 'keydown', event => {
-			if (event.key === 'Escape') {
-				event.preventDefault();
-				event.stopPropagation();
-				closeSearch();
-				search.element.focus();
-			} else if (event.key === 'Enter') this.focus();
+		}, { buttonStyles: defaultButtonStyles, buttonPresentation: 'quiet', iconOnly: true }, field, localize('customize.closeSearch', 'Close search')));
+		search.render(searchSlot);
+		search.setTabbable(true);
+		this._register(field.onDidChange(value => this.query.set(value.trim().toLocaleLowerCase(), undefined)));
+		this._register(field.onKeyDown(event => {
+			if (event.key === 'Enter' && !event.isComposing) this.focus();
 		}));
 		const sort = this._register(new Button(toolbar, {
 			...defaultButtonStyles, presentation: 'quiet', label: localize('projects.sort', 'Sort projects'), iconOnly: true, icon: Lxicon.sort,
@@ -129,9 +121,9 @@ export class ProjectsList extends Disposable {
 			onClick: () => this.actions.createProject(),
 		}));
 		this._register(addDisposableListener(toolbar, 'keydown', event => {
-			if (event.target === input || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-			const controls = [input.hidden ? search.element : input, sort.element, this.create.element];
-			const index = controls.indexOf(document.activeElement as HTMLButtonElement);
+			if (event.target === field.inputElement || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+			const controls = [search, sort, this.create];
+			const index = searchSlot.contains(document.activeElement) ? 0 : document.activeElement === sort.element ? 1 : 2;
 			event.preventDefault();
 			controls[(index + (event.key === 'ArrowLeft' ? 2 : 1)) % 3].focus();
 		}));

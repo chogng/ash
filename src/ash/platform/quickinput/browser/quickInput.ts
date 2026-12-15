@@ -14,6 +14,7 @@ import {
 } from '../../../base/browser/ui/aria/aria.js';
 import {
 	InputBox,
+	searchBoxOptions,
 	type InputSelection,
 } from '../../../base/browser/ui/inputbox/inputbox.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
@@ -433,8 +434,8 @@ export class QuickPick<TItem extends IQuickPickItem>
 		this.list.element.id = `${this.list.listId}-panel`;
 		this.inputBox = this._register(new InputBox(this.element, {
 			inputBoxStyles: defaultInputBoxStyles,
-			presentation: attached ? 'search' : undefined,
-			leadingIcon: pickerOptions?.inputIcon,
+			...(attached ? searchBoxOptions() : {}),
+			...(pickerOptions?.inputIcon ? { leadingIcon: pickerOptions.inputIcon } : {}),
 			type: 'text',
 			ariaLabel: localize('quickInput.title', 'Quick Pick'),
 			role: 'combobox',

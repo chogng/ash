@@ -413,8 +413,8 @@ suite('Workbench localization', () => {
 		const activityHelp = localization.translate('ash', 'sessions.activity.help', '');
 		assert.match(activityHelp, /Chat 和 Code 共用本地项目/u);
 		assert.match(localization.translate('ash', 'sessions.list.menuHelp', ''), /添加到项目.*移至其他项目.*从项目中移除/u);
-		assert.match(localization.translate('ash', 'color.sessions.settings.searchBackground', ''), /设置搜索框的背景色/u);
-		assert.match(localization.translate('ash', 'color.sessions.settings.searchHoverBackground', ''), /悬停.*设置搜索框.*背景色/u);
+		assert.match(localization.translate('ash', 'color.sessions.settings.searchBackground', ''), /搜索框的背景色/u);
+		assert.match(localization.translate('ash', 'color.sessions.settings.searchHoverBackground', ''), /悬停.*搜索框.*背景色/u);
 		assert.match(activityHelp, /会话会保留各自的历史、未发送的文字和附件/u);
 		assert.doesNotMatch(activityHelp, /ChatGPT/u);
 		assert.match(activityHelp, /每个会话恢复自己的编辑器标签/u);

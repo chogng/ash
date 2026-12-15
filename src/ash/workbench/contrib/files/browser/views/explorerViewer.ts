@@ -1,3 +1,4 @@
+import { InputBox, searchBoxOptions, type SearchBoxVariant } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { compareFileNames, compareFileNamesUnicode } from '../../../../../base/common/comparers.js';
 import { basename, dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -34,6 +35,7 @@ import { ResourceGlobMatcher } from '../../../../common/resources.js';
 
 /** Finds workspace names using the tree's cache without changing folder expansion. */
 export class ExplorerFindProvider extends Disposable {
+	private readonly field: HTMLElement;
 	private readonly input: HTMLInputElement;
 	private searchGeneration = 0;
 	private inline = false;
@@ -42,24 +44,31 @@ export class ExplorerFindProvider extends Disposable {
 	constructor(
 		private readonly tree: WorkbenchCompressibleAsyncDataTree<ExplorerItem, ExplorerItem>,
 		host: HTMLElement,
+		variant?: SearchBoxVariant,
 	) {
 		super();
-		this.input = h(host.ownerDocument, 'input');
-		this.input.type = 'search';
-		this.input.className = 'ash-explorer-find-input';
-		const updateLabel = () => {
-			const label = localize('files.findInExplorer', 'Find files in Explorer');
+		const label = localize('files.findInExplorer', 'Find files in Explorer');
+		if (variant) {
+			const search = this._register(new InputBox(host, {
+				type: 'search', ariaLabel: label, placeholder: label, ...searchBoxOptions(variant),
+			}));
+			this.field = search.element;
+			host.prepend(this.field);
+			this.input = search.inputElement;
+		} else {
+			this.field = this.input = h(host.ownerDocument, 'input');
+			this.input.type = 'search';
+			this.input.className = 'ash-explorer-find-input';
 			this.input.setAttribute('aria-label', label);
 			this.input.placeholder = label;
-		};
-		updateLabel();
-		this.input.hidden = true;
-		host.append(this.input);
-		this._register(toDisposable(() => this.input.remove()));
+			host.append(this.input);
+			this._register(toDisposable(() => this.input.remove()));
+		}
+		this.field.hidden = true;
 		this._register(addDisposableListener(tree.element, 'keydown', (event: KeyboardEvent) => {
 			if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'f') return;
 			stopEvent(event);
-			this.input.hidden = false;
+			this.field.hidden = false;
 			this.input.focus();
 			this.input.select();
 		}));
@@ -70,7 +79,7 @@ export class ExplorerFindProvider extends Disposable {
 			this.searchGeneration++;
 			this.search.cancel();
 			this.input.value = '';
-			this.input.hidden = !this.inline;
+			this.field.hidden = !this.inline;
 			tree.clearFind();
 		}));
 		this._register(addDisposableListener(this.input, 'input', () => {
@@ -84,7 +93,7 @@ export class ExplorerFindProvider extends Disposable {
 				this.searchGeneration++;
 				this.search.cancel();
 				this.input.value = '';
-				this.input.hidden = !this.inline;
+				this.field.hidden = !this.inline;
 				tree.clearFind();
 				tree.domFocus();
 			} else if (event.key === 'Enter') {
@@ -97,8 +106,8 @@ export class ExplorerFindProvider extends Disposable {
 	/** An inline field remains available when the tree changes workspace or find is dismissed. */
 	public setPresentation(host: HTMLElement, presentation: 'inline' | 'overlay'): void {
 		this.inline = presentation === 'inline';
-		host.prepend(this.input);
-		this.input.hidden = !this.inline;
+		host.prepend(this.field);
+		this.field.hidden = !this.inline;
 	}
 
 	private async findWorkspaceNames(): Promise<void> {

@@ -36,7 +36,7 @@ import { IThemeService } from '../../../../../../platform/theme/common/themeServ
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
 import { WorkbenchViewRegistry } from '../../../../../common/views.js';
-import { FocusedViewContext } from '../../../../../common/contextkeys.js';
+import { FocusedViewContext, IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { PaneComposite } from '../../../../../browser/panecomposite.js';
 import { ViewDescriptorService } from '../../../../../services/views/browser/viewDescriptorService.js';
 import { CHANNELS_VIEW_ID, COLLAB_CONTAINER_ID } from '../../../common/collab.js';
@@ -60,6 +60,12 @@ const configuration = resources.add(new InMemoryConfigurationService());
 services.registerInstance(IConfigurationService, configuration);
 const context = resources.add(new ContextKeyService());
 services.registerInstance(IContextKeyService, context);
+if (parameters.has('sessions')) {
+	await import('../../../../../../sessions/common/theme.js');
+	await import('../../../../../../sessions/browser/media/style.css');
+	IsSessionsWindowContext.bindTo(context).set(true);
+	root.classList.add('ash-sessions-window');
+}
 services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root })));
 const theme = resources.add(new TestThemeService(({ dark: darkColorTheme, hcDark: highContrastDarkColorTheme, hcLight: highContrastLightColorTheme } as const)[parameters.get('theme') as 'dark'] ?? lightColorTheme));
 services.registerInstance(IThemeService, theme);
