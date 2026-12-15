@@ -6,7 +6,7 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { identifyImportFolder, type ImportFile, packPluginFolder, readDroppedFolder } from './customizeImportFolder.js';
 import type { CustomizeAddAction } from './customizeSectionRegistry.js';
@@ -32,16 +32,16 @@ export function createImportAction(
 	const plugin = importers.find(source => source.kind === 'plugin');
 	const skills = importers.find(source => source.kind === 'skill');
 	const skill = skills?.enabled ? skills : undefined;
-	const label = plugin && skill ? localize('customize.importBoth', 'Import plugin or skill')
+	const label = () => plugin && skill ? localize('customize.importBoth', 'Import plugin or skill')
 		: plugin ? localize('customize.importPlugin', 'Import plugin') : localize('customize.importSkill', 'Import skill');
 	return {
-		id: 'import', label, icon: Lxicon.exportTray, enabled: !!(plugin || skill),
+		id: 'import', label: label(), icon: Lxicon.exportTray, enabled: !!(plugin || skill),
 		run: () => open((container, signal) => mountImport(container, signal, label, menus, plugin, skill)),
 	};
 }
 
 function mountImport(
-	container: HTMLElement, signal: AbortSignal, label: string,
+	container: HTMLElement, signal: AbortSignal, label: () => string,
 	menus: IContextMenuProvider, plugin: PluginImporter | undefined, skill: SkillImporter | undefined,
 ): IDisposable {
 	const resources = new DisposableStore();
@@ -51,26 +51,37 @@ function mountImport(
 	const page = h(document, 'section', { className: 'ash-customize-import ash-catalog-content' });
 	const notice = h(document, 'div', { className: 'ash-customize-import-notice' });
 	appendIcon(Lxicon.info, notice);
-	notice.append(h(document, 'span', plugin
+	const trust = h(document, 'span');
+	notice.append(trust);
+	const trustLabel = () => plugin
 		? localize('customize.importTrust', 'Only import from sources you trust. Plugins are installed immediately. Review permissions and enable them after installation.')
-		: localize('customize.skillTrust', 'Only import skills from sources you trust. Imported skills are saved as personal skills.')));
+		: localize('customize.skillTrust', 'Only import skills from sources you trust. Imported skills are saved as personal skills.');
 	const drop = h(document, 'button', { className: 'ash-customize-import-drop', attributes: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } });
 	appendIcon(Lxicon.exportTray, drop);
-	const prompt = h(document, 'span', localize('customize.importDrop', 'Drop a file or folder here, or click to browse'));
+	const prompt = h(document, 'span');
 	drop.append(prompt);
-	const formats = plugin && skill ? localize('customize.importFormats', 'Choose one .zip, .plugin or SKILL.md file, or select a plugin or skill folder.')
+	const formats = () => plugin && skill ? localize('customize.importFormats', 'Choose one .zip, .plugin or SKILL.md file, or select a plugin or skill folder.')
 		: plugin ? localize('customize.pluginArchive', 'Choose a .zip or .plugin archive or select a plugin folder.')
 			: localize('customize.skillFile', 'Choose a SKILL.md file or select a skill folder to include its resources.');
 	const actions = h(document, 'div', { className: 'ash-customize-import-actions' });
 	const status = h(document, 'p', { attributes: { role: 'status' } });
-	page.append(h(document, 'h1', label), h(document, 'p', formats), notice, drop);
-	if (plugin) {
-		page.append(h(document, 'p', localize('customize.pluginManifest', 'Plugin archives can be up to 64 MB. Plugin folders require an Agent Plugins 1.0 manifest (plugin.json) at the root.')));
-	}
+	const heading = h(document, 'h1');
+	const instructions = h(document, 'p');
+	const manifest = plugin ? h(document, 'p') : undefined;
+	page.append(heading, instructions, notice, drop);
+	if (manifest) page.append(manifest);
 	page.append(actions, status);
 	scroll.append(page);
 
 	let git: Button | undefined;
+	const updateLabels = () => {
+		heading.textContent = label();
+		instructions.textContent = formats();
+		trust.textContent = trustLabel();
+		prompt.textContent = localize('customize.importDrop', 'Drop a file or folder here, or click to browse');
+		if (manifest) manifest.textContent = localize('customize.pluginManifest', 'Plugin archives can be up to 64 MB. Plugin folders require an Agent Plugins 1.0 manifest (plugin.json) at the root.');
+		if (git) git.label = localize('customize.installGit', 'Install plugin from Git repository');
+	};
 	const run = async (trigger: HTMLElement, action: () => Promise<void>) => {
 		if (drop.disabled || signal.aborted) { return; }
 		drop.disabled = true;
@@ -94,21 +105,21 @@ function mountImport(
 
 	const importFiles = async (dropped?: readonly File[]) => {
 		const files = dropped ?? await pickFiles({
-			ownerDocument: document, signal, ariaLabel: label,
+			ownerDocument: document, signal, ariaLabel: label(),
 			accept: [...(plugin ? ['.zip', '.plugin'] : []), ...(skill ? ['.md'] : [])],
 		});
 		if (!files?.length || signal.aborted) { return; }
 		const file = files[0];
-		if (files.length !== 1 || !file) { throw new Error(formats); }
+		if (files.length !== 1 || !file) { throw new Error(formats()); }
 		const source = file.name === 'SKILL.md' ? skill : /\.(zip|plugin)$/iu.test(file.name) ? plugin : undefined;
-		if (!source) { throw new Error(formats); }
+		if (!source) { throw new Error(formats()); }
 		status.textContent = localize('customize.importing', 'Importing {0}…', file.name);
 		await source.importFiles(files, signal);
 	};
 	const importFolder = async (directory?: FileSystemDirectoryEntry) => {
 		if (directory) { status.textContent = localize('customize.readingFolder', 'Reading {0}…', directory.name); }
 		const selected = directory ? await readDroppedFolder(directory, signal) : await pickFiles({
-			ownerDocument: document, signal, directory: true, selection: 'multiple', ariaLabel: label,
+			ownerDocument: document, signal, directory: true, selection: 'multiple', ariaLabel: label(),
 		});
 		if (!selected || signal.aborted) { return; }
 		const folder = identifyImportFolder(selected);
@@ -124,12 +135,13 @@ function mountImport(
 	};
 	if (plugin) {
 		const button = resources.add(new Button(actions, {
-			...defaultButtonStyles, presentation: 'secondary',
-			label: localize('customize.installGit', 'Install plugin from Git repository'),
+			...defaultButtonStyles, presentation: 'secondary', label: '',
 			onClick: () => { void run(button.element, () => plugin.installFromGit()); },
 		}));
 		git = button;
 	}
+	updateLabels();
+	resources.add(onDidChangeLanguage(updateLabels));
 	resources.add(addDisposableListener(drop, 'click', () => {
 		menus.showContextMenu({
 			getAnchor: () => prompt,

@@ -6,6 +6,81 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 suite('extensions browser component', () => {
 	const browserTests = useBrowserTests();
 
+	test('display language updates installed panes and open extension details without clearing search', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?classification');
+		const search = page.locator('#extensions').getByRole('searchbox');
+		await search.fill('@installed ash.bat');
+		await search.press('Enter');
+		const plugins = page.locator('[data-view-id="ash.extensions.plugins"]');
+		const row = plugins.locator('[data-package-id="ash.bat"]');
+		await row.click();
+		const editor = page.locator('.ash-extension-editor');
+		await expect(editor.locator('h1')).toHaveText('Batch Language Support');
+		await search.focus();
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(page.locator('#extensions .ash-pane-view-header-title')).toHaveText(['技能', '插件', '连接', '推荐']);
+		await expect(search).toHaveAccessibleName('搜索扩展');
+		await expect(search).toHaveValue('@installed ash.bat');
+		await expect(search).toBeFocused();
+		await expect(plugins.getByRole('listbox')).toHaveAccessibleName('插件');
+		await expect(plugins.locator('.ash-count-badge')).toHaveAccessibleName('1 个插件');
+		await expect(row.locator('.extension-name')).toHaveText('批处理语言支持');
+		await expect(editor.locator('h1')).toHaveText('批处理语言支持');
+		await expect(editor.getByRole('tablist')).toHaveAccessibleName('扩展详情');
+		await expect(editor.getByRole('tab').first()).toHaveText('详情');
+		await expect(editor.locator('.extension-detail-info')).toContainText('标识符');
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('en'));
+		await expect(editor.locator('h1')).toHaveText('Batch Language Support');
+		await expect(row.locator('.extension-name')).toHaveText('Batch Language Support');
+		await expect(search).toBeFocused();
+	});
+
+	test('display language keeps the marketplace source, loaded pages and continuation', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html?marketplace&pagedDiscovery');
+		const pane = page.locator('[data-view-id="ash.extensions.skills"]');
+		await page.evaluate(() => window.ashExtensionsIntegration.open({ view: 'skills', mode: 'browse' }));
+		const source = pane.getByRole('combobox');
+		await source.press('Enter');
+		await page.getByRole('option', { name: 'other', exact: true }).click();
+		await expect(pane.getByRole('status')).toHaveText('Showing 30 of 73 results');
+		await pane.getByRole('button', { name: 'Load more' }).press('Enter');
+		await expect(pane.getByRole('status')).toHaveText('Showing 60 of 73 results');
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(pane.getByRole('status')).toHaveText('显示 60 条，共 73 条结果');
+		await expect(source).toHaveAccessibleName('市场来源');
+		await expect(source).toContainText('other');
+		await expect(pane.getByRole('listbox')).toHaveAccessibleName('技能');
+		const more = pane.getByRole('button', { name: '加载更多' });
+		await expect(more).toBeFocused();
+		await more.press('Enter');
+		await expect(pane.getByRole('status')).toHaveText('显示 73 条，共 73 条结果');
+	});
+
+	test('display language keeps keyboard focus on the marketplace install action', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html');
+		const pane = page.locator('[data-view-id="ash.extensions.view"]');
+		await pane.getByRole('button', { name: 'Install', exact: true }).focus();
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(pane.getByRole('listbox')).toHaveAccessibleName('扩展市场');
+		await expect(pane.getByRole('button', { name: '安装', exact: true })).toBeFocused();
+	});
+
+	test('display language updates cached recommendation reasons and connection actions', async () => {
+		const { page } = browserTests;
+		await page.goto('/extensions.html');
+		const pane = page.locator('[data-view-id="ash.extensions.recommended"]');
+		await pane.getByRole('button', { name: 'Recommended', exact: true }).click();
+		await expect(pane.getByRole('option').filter({ hasText: 'Recommended by this workspace' })).toHaveCount(2);
+		await page.evaluate(() => window.ashExtensionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(pane.getByRole('option').filter({ hasText: '此工作区推荐' })).toHaveCount(2);
+		const connections = page.locator('[data-view-id="ash.extensions.mcp"]');
+		await connections.getByRole('button', { name: '连接', exact: true }).press('ArrowRight');
+		await expect(connections.getByRole('button', { name: '添加连接' })).toBeVisible();
+	});
+
 	test('a contributed input opens in the registered Extensions editor without a package', async () => {
 		const { page } = browserTests;
 		await page.goto('/extensions.html');

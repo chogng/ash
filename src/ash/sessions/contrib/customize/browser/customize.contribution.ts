@@ -27,7 +27,7 @@ customizeSectionRegistry.register(skillsSection);
 customizeSectionRegistry.register(connectorsSection);
 
 registerEditorPane({
-	id: 'sessions.editor.customize', name: localize('customize.title', 'Customize'),
+	id: 'sessions.editor.customize', get name() { return localize('customize.title', 'Customize'); },
 	canOpen: input => input.resource.scheme === 'ash-customize' ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(CustomizeEditorPane, pluginsSection.id),
 });
@@ -67,7 +67,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 		return value;
 	},
 	setting: {
-		valueType: 'boolean', title: localize('customize.verbosityTitle', 'Customize accessibility help'),
-		description: localize('customize.verbosityDescription', 'Announce how to open keyboard help when Customize receives focus.'),
+		valueType: 'boolean', get title() { return localize('customize.verbosityTitle', 'Customize accessibility help'); },
+		get description() { return localize('customize.verbosityDescription', 'Announce how to open keyboard help when Customize receives focus.'); },
 	},
 });

@@ -191,7 +191,7 @@ export class AppServerExtensionManagementService extends Disposable implements I
 		const details = await this.api.get({ packageId, version: version ?? null, ...(options?.forceRefresh && { forceRefresh: true }) });
 		return {
 			package: details.package, packageType: details.packageType, displayName: details.displayName,
-			description: localizedText(details.localizedDescriptions) ?? details.description,
+			get description() { return localizedText(details.localizedDescriptions) ?? details.description; },
 			...(details.localizedOverviews && { overview: localizedText(details.localizedOverviews) }),
 			...(details.developer && { developer: details.developer }),
 			...(details.updatedAt && { updatedAt: details.updatedAt }),
@@ -295,7 +295,8 @@ function localizedText(translations: Readonly<Record<string, string>> | undefine
 function packageSummary(value: ExtensionsPackageSummaryDto): ExtensionsPackageSummary {
 	return {
 		id: value.id, version: value.version, packageType: value.packageType, displayName: value.displayName,
-		description: localizedText(value.localizedDescriptions) ?? value.description,
+		// Cached pages and installed summaries outlive the display language.
+		get description() { return localizedText(value.localizedDescriptions) ?? value.description; },
 		...(value.hasIcon && { hasIcon: true }),
 		...(value.updatedAt && { updatedAt: value.updatedAt }),
 		...(value.recommendationRank && { recommendationRank: value.recommendationRank }),

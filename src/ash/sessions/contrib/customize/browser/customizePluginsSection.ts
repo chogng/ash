@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize, onDidChangeLanguage } from '../../../../nls.js';
+import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CustomizationMarketplaceMediaType, ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
 import { IExtensionManagementService, type ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -41,10 +41,10 @@ function isEditorPlugin(id: string): boolean {
 
 export const pluginsSection: CustomizeSectionContribution = {
 	id: 'plugins',
-	label: localize('customize.plugins', 'Plugins'),
+	get label() { return localize('customize.plugins', 'Plugins'); },
 	icon: Lxicon.extensions,
-	title: localize('customize.pluginsTitle', 'Make Ash your own'),
-	description: localize('customize.pluginsDescription', 'Explore plugins and MCP servers that add tools and connect services to your workspace.'),
+	get title() { return localize('customize.pluginsTitle', 'Make Ash your own'); },
+	get description() { return localize('customize.pluginsDescription', 'Explore plugins and MCP servers that add tools and connect services to your workspace.'); },
 	cacheDiscovery: true,
 	supportsSourceFilter: true,
 	create: (service, host) => service.createInstance(CustomizePluginsSection, host),
@@ -67,7 +67,6 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 		super();
 		this._register(extensions.onDidChangeInstalled(host.refresh));
 		this._register(plugins.onDidChange(host.refresh));
-		this._register(onDidChangeLanguage(host.refresh));
 	}
 
 	public readonly importer: CustomizeImporter = {
@@ -107,7 +106,7 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 			if (!extra || ![extra.package.id, extra.displayName, extra.description].some(value => value.toLowerCase().includes(normalizedQuery))) { continue; }
 			packages.push({
 				id: extra.package.id, version: extra.package.version, packageType: extra.packageType,
-				displayName: extra.displayName, description: extra.description, uiTargets: extra.uiTargets, updatedAt: extra.updatedAt,
+				displayName: extra.displayName, get description() { return extra.description; }, uiTargets: extra.uiTargets, updatedAt: extra.updatedAt,
 			});
 		}
 		return {

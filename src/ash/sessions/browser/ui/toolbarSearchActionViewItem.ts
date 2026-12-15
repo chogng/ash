@@ -69,6 +69,10 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 		);
 	}
 
+	setCloseLabel(label: string): void {
+		this.closeButton.label = label;
+	}
+
 	setExpanded(expanded: boolean): void {
 		this.field.hidden = !expanded;
 		// A closing field remains painted for its transition, but must stop accepting focus immediately.

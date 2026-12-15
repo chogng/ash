@@ -1,7 +1,7 @@
 import { extensionTips, type ProductExtensionTip } from '../../../../platform/extensionManagement/common/extensionTipsService.js';
 import { isWeb } from '../../../../base/common/platform.js';
 import { IAppServerRemoteAgentService } from '../../../services/remote/common/appServerRemoteAgentService.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
@@ -70,6 +70,8 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 		this._register(editorModels.onModelRemoved(() => this.invalidate()));
 		this._register(editorModels.onModelLanguageChanged(() => this.invalidate()));
 		this._register(ignored.onDidChangeIgnoredRecommendations(() => this.invalidate()));
+		// Drop cached reason text without firing a new recommendation notification.
+		this._register(onDidChangeLanguage(() => { this.pending = undefined; }));
 		this._register(languageFeatures.hoverProvider.onDidChange(() => this.invalidate()));
 		this._register(storage.onDidChangeValue(event => { if (event.external && event.scope === StorageScope.PROFILE && event.key === this.recentStorageKey) { this.invalidate(); } }));
 		this._register(workspace.onDidChangeWorkspace(() => { this.requestedResources.clear(); this.watchProjects(); this.invalidate(); }));

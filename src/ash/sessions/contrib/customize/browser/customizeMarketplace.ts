@@ -17,7 +17,7 @@ function marketplacePresentation(extensions: IExtensionManagementService, listin
 	const local = installed?.package;
 	const artwork = listing.hasIcon ? listing : local;
 	return {
-		packageId: listing.id, name: listing.displayName, description: listing.description,
+		packageId: listing.id, name: listing.displayName, description: () => listing.description,
 		loadIcon: artwork && (async () => {
 			const icon = await extensions.getPackageIcon(artwork.id, artwork.version);
 			if (icon || !local || (local.id === artwork.id && local.version === artwork.version)) return icon;
@@ -86,7 +86,7 @@ export async function readMarketplace(
 		items: page.items.map(resource => {
 			const id = resource.installation.selectionId;
 			const item = marketplaceItem(extensions, {
-				id, version: resource.version, displayName: resource.displayName, description: resource.description,
+				id, version: resource.version, displayName: resource.displayName, get description() { return resource.description; },
 				updatedAt: resource.updatedAt, recommendationRank: resource.recommendationRank, hasIcon: resource.hasIcon,
 			}, installed, catalog?.items.find(entry => entry.registryIds?.includes(id)));
 			return { ...item, id: getCustomizationMarketplaceResourceKey(resource) };

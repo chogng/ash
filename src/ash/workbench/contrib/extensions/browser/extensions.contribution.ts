@@ -56,8 +56,8 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 	setting: {
 		valueType: 'boolean',
-		title: localize({ bundle: 'ash.extensions', key: 'ignoreRecommendationsTitle' }, 'Ignore extension recommendations'),
-		description: localize({ bundle: 'ash.extensions', key: 'ignoreRecommendationsDescription' }, 'Hide automatic extension recommendation notifications. Recommendations remain available in Extensions.'),
+		get title() { return localize({ bundle: 'ash.extensions', key: 'ignoreRecommendationsTitle' }, 'Ignore extension recommendations'); },
+		get description() { return localize({ bundle: 'ash.extensions', key: 'ignoreRecommendationsDescription' }, 'Hide automatic extension recommendation notifications. Recommendations remain available in Extensions.'); },
 	},
 });
 
@@ -69,8 +69,8 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	},
 	setting: {
 		valueType: 'boolean',
-		title: localize({ bundle: 'ash.extensions', key: 'recommendationsOnDemandTitle' }, 'Show extension recommendations only on demand'),
-		description: localize({ bundle: 'ash.extensions', key: 'recommendationsOnDemandDescription' }, 'Discover recommendations in Extensions without automatic notifications when opening files or workspaces.'),
+		get title() { return localize({ bundle: 'ash.extensions', key: 'recommendationsOnDemandTitle' }, 'Show extension recommendations only on demand'); },
+		get description() { return localize({ bundle: 'ash.extensions', key: 'recommendationsOnDemandDescription' }, 'Discover recommendations in Extensions without automatic notifications when opening files or workspaces.'); },
 	},
 });
 
@@ -113,7 +113,7 @@ registerWorkbenchContribution('workbench.contrib.extensions', WorkbenchPhase.Blo
 	registrations.add(EditorInputSerializers.register(extensionsCapabilityInputSerializer));
 	registrations.add(EditorInputSerializers.register(agentPluginEditorInputSerializer));
 	registrations.add(EditorPanes.registerEditorPane({
-		id: 'ash.extensions.editor', name: localize({ bundle: 'ash.extensions', key: 'extensionList' }, 'Extensions'),
+		id: 'ash.extensions.editor', get name() { return localize({ bundle: 'ash.extensions', key: 'extensionList' }, 'Extensions'); },
 		canOpen: input => extensionDetailRegistry.supports(input) ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: options => {
 			if (!options.instantiationService) throw new Error('Extensions editor requires the Instantiation Service');

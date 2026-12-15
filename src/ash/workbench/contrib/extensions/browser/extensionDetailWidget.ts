@@ -15,7 +15,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import {
 	AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -102,6 +102,7 @@ export class ExtensionDetailWidget extends Disposable {
 	private navigationSignal: AbortSignal | undefined;
 	private generation = 0;
 	private working = false;
+	private languageRefreshPending = false;
 	private visible = true;
 	private refreshWhenVisible: (() => void) | undefined;
 
@@ -163,7 +164,7 @@ export class ExtensionDetailWidget extends Disposable {
 		this.overviewText = h(document, 'p');
 		this.overviewSlot = h(document, 'div');
 		if (this.standalone) {
-			this.overviewHeading = h(document, 'h2', localize({ bundle: 'ash.extensions', key: 'detailAbout' }, 'About'));
+			this.overviewHeading = h(document, 'h2');
 			this.readme = h(document, 'div', { className: 'extension-detail-document' });
 			this.overview.append(this.overviewHeading, this.overviewText, this.readme);
 		} else {
@@ -171,11 +172,7 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		this.overview.append(this.overviewSlot);
 		this.content.append(this.overview);
-		this.info = h(document, 'aside', {
-			className: 'extension-detail-info', attributes: {
-				'aria-label': localize({ bundle: 'ash.extensions', key: 'detailInformation' }, 'Additional information'),
-			}
-		});
+		this.info = h(document, 'aside', { className: 'extension-detail-info' });
 		this.facts = h(document, 'div');
 		this.links = h(document, 'div', { className: 'extension-detail-links' });
 		this.info.append(this.facts, this.links);
@@ -185,6 +182,32 @@ export class ExtensionDetailWidget extends Disposable {
 		const key = this.standalone ? 'extensionsDetailsFocused' : 'sessionsCustomizeDetailFocused';
 		this._register(contexts.createScoped(this.root)).createKey(key, true);
 		this.registerAccessibility(key);
+		this.updateLabels();
+		this._register(onDidChangeLanguage(() => {
+			this.updateLabels();
+			if (!this.input) return;
+			this.languageRefreshPending = true;
+			this.refreshLanguage();
+		}));
+	}
+
+	private updateLabels(): void {
+		this.tabs.setAriaLabel(this.navigation.tabLabel);
+		this.info.setAttribute('aria-label', localize({ bundle: 'ash.extensions', key: 'detailInformation' }, 'Additional information'));
+		if (this.overviewHeading) this.overviewHeading.textContent = localize({ bundle: 'ash.extensions', key: 'detailAbout' }, 'About');
+		for (const target of [this.switchControl.input, this.title]) {
+			if (target.hasAttribute('aria-description')) this.updateHint(target);
+		}
+	}
+
+	private refreshLanguage(): void {
+		if (!this.languageRefreshPending || !this.visible || this.working || !this.input || !this.navigationSignal) return;
+		// A provider's incremental refresh may only update enablement. Resolve all translated
+		// facts and tabs again after any in-flight operation has finished.
+		this.languageRefreshPending = false;
+		void this.load(this.input, this.navigationSignal).catch(error => {
+			if (!this.isDisposed) this.status.textContent = errorMessage(error);
+		});
 	}
 
 	public layout(width: number): void {
@@ -196,6 +219,7 @@ export class ExtensionDetailWidget extends Disposable {
 	public clearInput(): void {
 		this.generation++;
 		this.input = undefined;
+		this.languageRefreshPending = false;
 		this.navigationSignal = undefined;
 		this.refreshWhenVisible = undefined;
 		this.inputResources.clear();
@@ -215,7 +239,8 @@ export class ExtensionDetailWidget extends Disposable {
 		if (visible) {
 			const refresh = this.refreshWhenVisible;
 			this.refreshWhenVisible = undefined;
-			refresh?.();
+			if (this.languageRefreshPending) this.refreshLanguage();
+			else refresh?.();
 			this.scrollable.layout();
 		}
 	}
@@ -233,6 +258,7 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		const refreshing = this.input === input && this.details !== undefined;
 		this.input = input;
+		this.languageRefreshPending = false;
 		this.navigationSignal = signal;
 		const generation = ++this.generation;
 		this.inputResources.clear();
@@ -315,8 +341,22 @@ export class ExtensionDetailWidget extends Disposable {
 		}
 		if (!isCurrent()) { return; }
 		if (pending) {
+			const focused = this.document.activeElement;
+			const restoreFocus = this.root.contains(focused);
+			const actionIndex = this.actions.contains(focused) ? [...this.actions.querySelectorAll('button')].findIndex(button => button === focused) : -1;
+			const scrollTop = this.scrollable.scrollableElement.scrollTop;
 			this.details = undefined;
 			this.update(pending, loadSignal);
+			if (restoreFocus && this.document.activeElement === this.document.body) {
+				const action = this.actions.querySelectorAll('button')[actionIndex];
+				if (action && !action.disabled) {
+					this.updateHint(action);
+					action.focus({ preventScroll: true });
+				} else {
+					this.tabs.focusSelected();
+				}
+			}
+			this.scrollable.scrollTo(0, scrollTop);
 			pending = undefined;
 		}
 		if (this.selectedTab !== overviewTab && !this.renderedTabs.has(this.selectedTab)) {
@@ -738,14 +778,19 @@ export class ExtensionDetailWidget extends Disposable {
 		this.working = working;
 		this.switchControl.busy = working;
 		this.root.setAttribute('aria-busy', String(working));
+		if (!working) this.refreshLanguage();
 	}
 
 	public focus(): void {
 		const toggle = this.switchControl;
 		const target = !toggle.element.hidden && toggle.enabled ? toggle.input : this.actions.querySelector<HTMLButtonElement>('button:not([disabled])') ?? this.title;
+		this.updateHint(target);
+		target.focus();
+	}
+
+	private updateHint(target: HTMLElement): void {
 		const hint = this.navigation.getHint();
 		if (hint) { target.setAttribute('aria-description', hint); } else { target.removeAttribute('aria-description'); }
-		target.focus();
 	}
 
 	private registerAccessibility(key: string): void {

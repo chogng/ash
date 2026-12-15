@@ -48,6 +48,7 @@ export class ExtensionsInput extends EditorInput {
 	private readonly labelChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeLabel = this.labelChanged.event;
 	private icon: URI | undefined;
+	private localizedName: string | undefined;
 	private readonly fallbackIcon: ThemeIcon | URI;
 	public readonly readOnly = true;
 	public readonly showBreadcrumbs = false;
@@ -59,7 +60,12 @@ export class ExtensionsInput extends EditorInput {
 		this.fallbackIcon = getExtensionFallbackIcon(summary.id, source, summary.iconSlug);
 	}
 
-	public getName(): string { return this.summary.displayName; }
+	public getName(): string { return this.localizedName ?? this.summary.displayName; }
+	public setLocalizedName(name: string | undefined): void {
+		if (this.isDisposed || this.localizedName === name) return;
+		this.localizedName = name;
+		this.labelChanged.fire();
+	}
 	public getIcon(): ThemeIcon | URI { return this.icon ?? this.fallbackIcon; }
 
 	/** The retained pane publishes its live icon, then resets it before releasing the image URL. */

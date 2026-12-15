@@ -23,12 +23,17 @@ export interface CustomizeItem {
 	readonly skillOwners?: readonly PluginSkillOwner[];
 	readonly id: string;
 	readonly name: string;
-	readonly description: string;
+	/** A translated registry summary resolves against the active language, even on a cached page. */
+	readonly description: string | (() => string);
 	readonly metadata?: string;
 	readonly verified?: AshVerification;
 	readonly installTarget?: CustomizeInstallTarget;
 	/** Resolve only when opened. The editor owns and disposes the resulting input. */
 	getInput(): EditorInput | Promise<EditorInput>;
+}
+
+export function itemDescription(item: CustomizeItem): string {
+	return typeof item.description === 'function' ? item.description() : item.description;
 }
 
 /** Discovery and Yours open the same reviewed artifact, even when an update is offered. */

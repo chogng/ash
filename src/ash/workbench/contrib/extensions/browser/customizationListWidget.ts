@@ -9,7 +9,7 @@ import { cancelOnDispose, type CancellationToken } from '../../../../base/common
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 
@@ -40,6 +40,7 @@ interface RenderedItem {
 	readonly resources: DisposableStore;
 	readonly main: HTMLButtonElement;
 	readonly actionBar?: WorkbenchToolBar;
+	readonly updateLabels: () => void;
 }
 
 // Discovery IDs include the release version. Its artwork and publisher belong to
@@ -48,7 +49,7 @@ function samePresentation(a: CustomizationListItem, b: CustomizationListItem): b
 	return a.name === b.name && a.description === b.description && a.metadata === b.metadata
 		&& a.icon.id === b.icon.id && !!a.loadIcon === !!b.loadIcon
 		&& (a.verified === b.verified || (typeof a.verified === 'function' && typeof b.verified === 'function'))
-		&& a.action?.id === b.action?.id && a.action?.label === b.action?.label && a.action?.icon.id === b.action?.icon.id;
+		&& a.action?.id === b.action?.id && a.action?.icon.id === b.action?.icon.id;
 }
 
 /** One presentation for installed resources, discovery results and plugin-owned skills. */
@@ -61,6 +62,9 @@ export class CustomizationListWidget extends Disposable {
 		this.grid = h(parent.ownerDocument, 'div', { className: 'ash-customize-grid' });
 		parent.append(this.grid);
 		this._register(addDisposableListener(this.grid, 'keydown', event => this.navigate(event)));
+		this._register(onDidChangeLanguage(() => {
+			for (const row of this.rows) row.updateLabels();
+		}));
 		this._register(toDisposable(() => {
 			for (const row of this.rows) row.resources.dispose();
 			this.grid.remove();
@@ -99,7 +103,9 @@ export class CustomizationListWidget extends Disposable {
 			const row = previous.get(item.id);
 			if (!reuseReleases || !row || !samePresentation(row.item, item)) return this.renderItem(item);
 			previous.delete(item.id);
+			const labelChanged = row.item.action?.label !== item.action?.label;
 			row.item = item;
+			if (labelChanged) row.updateLabels();
 			return row;
 		});
 		for (const row of previous.values()) {
@@ -142,12 +148,14 @@ export class CustomizationListWidget extends Disposable {
 		const title = h(doc, 'span', { className: 'ash-customize-row-title' });
 		content.append(title);
 		line(title, 'ash-customize-row-name', item.name);
+		let updateHint: (() => void) | undefined;
 		const showVerified = () => {
-			const hint = localize({ bundle: 'ash.extensions', key: 'verifiedPublisherHint' }, 'This badge confirms that Ash is the publisher.');
+			const hint = () => localize({ bundle: 'ash.extensions', key: 'verifiedPublisherHint' }, 'This badge confirms that Ash is the publisher.');
 			const badge = appendIcon(Lxicon.verified, title);
 			badge.classList.add('ash-customize-row-verified');
-			resources.add(getHoverDelegate().setupDelayedHover(badge, { content: hint }));
-			main.setAttribute('aria-description', [description, hint].filter(Boolean).join(' · '));
+			resources.add(getHoverDelegate().setupDelayedHover(badge, () => ({ content: hint() })));
+			updateHint = () => main.setAttribute('aria-description', [description, hint()].filter(Boolean).join(' · '));
+			updateHint();
 		};
 		const verification = item.verified;
 		if (verification === true) {
@@ -169,38 +177,40 @@ export class CustomizationListWidget extends Disposable {
 			presentation: 'inline-action',
 		}));
 		toolbar.element.classList.add('ash-customize-row-actions');
-		const row: RenderedItem = { item, article, resources, main, actionBar: command ? toolbar : undefined };
-		if (command) {
-			const action: Action = resources.add(new Action(command.id, command.label, '', true, async () => {
-				const restoreFocus = article.contains(doc.activeElement);
-				action.enabled = false;
-				try {
-					await row.item.action?.run(token);
-				} finally {
-					if (!token.isCancellationRequested) action.enabled = true;
-					// Installation may have replaced the action with the row's details shortcut.
-					if (restoreFocus && this.grid.isConnected && doc.activeElement === doc.body) {
-						const current = this.rows.find(row => row.item.id === item.id);
-						if (current?.actionBar) current.actionBar.focus();
-						else current?.main.focus({ preventScroll: true });
-					}
-				}
-			}));
-			action.icon = command.icon;
-			action.tooltip = command.label;
-			toolbar.setActions([action]);
-			return row;
-		}
-		const label = localize({ bundle: 'ash.extensions', key: 'resourceDetails' }, 'Details for {0}', item.name);
-		// The row already opens details with Enter. Keep just one tab stop for this action.
-		toolbar.setFocusable(false);
-		toolbar.setActions([{
-			id: 'customize.resourceDetails', label, tooltip: label, icon: Lxicon.arrowRight, enabled: true,
-			run: () => {
+		const row: RenderedItem = {
+			item, article, resources, main, actionBar: command ? toolbar : undefined,
+			updateLabels: () => {
+				const label = row.item.action?.label ?? localize({ bundle: 'ash.extensions', key: 'resourceDetails' }, 'Details for {0}', row.item.name);
+				action.label = label;
+				action.tooltip = label;
+				updateHint?.();
+			},
+		};
+		const action: Action = resources.add(new Action(command?.id ?? 'customize.resourceDetails', '', '', true, async () => {
+			if (!row.item.action) {
 				main.focus({ preventScroll: true });
 				row.item.open();
-			},
-		}]);
+				return;
+			}
+			const restoreFocus = article.contains(doc.activeElement);
+			action.enabled = false;
+			try {
+				await row.item.action.run(token);
+			} finally {
+				if (!token.isCancellationRequested) action.enabled = true;
+				// Installation may have replaced the action with the row's details shortcut.
+				if (restoreFocus && this.grid.isConnected && doc.activeElement === doc.body) {
+					const current = this.rows.find(row => row.item.id === item.id);
+					if (current?.actionBar) current.actionBar.focus();
+					else current?.main.focus({ preventScroll: true });
+				}
+			}
+		}));
+		action.icon = command?.icon ?? Lxicon.arrowRight;
+		row.updateLabels();
+		// The row already opens details with Enter. Keep just one tab stop for this action.
+		if (!command) toolbar.setFocusable(false);
+		toolbar.setActions([action]);
 		return row;
 	}
 

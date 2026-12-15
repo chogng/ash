@@ -3,7 +3,7 @@ import { SegmentedControl, type SegmentedControlItem } from '../../../../base/br
 import { Action, Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ICustomizationMarketplaceService } from '../../../../platform/customizationMarketplace/common/customizationMarketplaceService.js';
@@ -27,7 +27,7 @@ export class CustomizeToolbar extends Disposable {
 	private readonly toolbar: WorkbenchToolBar;
 	private readonly search: HTMLInputElement;
 	private searchItem!: ToolbarSearchActionViewItem;
-	private readonly searchAction: IAction;
+	private readonly searchAction: Action;
 	private readonly filter = this._register(new Action('filterResources', localize('customize.filter', 'Filter and sort resources')));
 	private showSources = false;
 	private verified: boolean | undefined;
@@ -64,13 +64,12 @@ export class CustomizeToolbar extends Disposable {
 				options.focusResults();
 			}
 		}));
-		this.searchAction = {
-			id: 'searchResources', label, tooltip: label, icon: Lxicon.search, enabled: true,
-			run: () => {
-				this.searchItem.setExpanded(true);
-				this.search.focus();
-			},
-		};
+		this.searchAction = this._register(new Action('searchResources', label, '', true, () => {
+			this.searchItem.setExpanded(true);
+			this.search.focus();
+		}));
+		this.searchAction.icon = Lxicon.search;
+		this.searchAction.tooltip = label;
 		this.filter.icon = Lxicon.listFilter;
 		this.filter.checked = false;
 		this.filter.tooltip = localize('customize.filterTooltip', 'Filter');
@@ -99,6 +98,19 @@ export class CustomizeToolbar extends Disposable {
 		}));
 		this.toolbar.element.classList.add('ash-customize-actions');
 		this.toolbar.setActions([this.searchAction, this.filter, this.add]);
+		this._register(onDidChangeLanguage(() => {
+			this.types.setLabels(localize('customize.types', 'Resource type'), options.types);
+			const label = localize('customize.search', 'Search');
+			this.search.placeholder = label;
+			this.search.setAttribute('aria-label', label);
+			this.searchAction.label = label;
+			this.searchAction.tooltip = label;
+			this.searchItem.setCloseLabel(localize('customize.closeSearch', 'Close search'));
+			this.filter.label = localize('customize.filter', 'Filter and sort resources');
+			this.filter.tooltip = localize('customize.filterTooltip', 'Filter');
+			this.add.label = localize('customize.add', 'Add');
+			this.toolbar.setAriaLabel(localize('customize.actions', 'Customization actions'));
+		}));
 	}
 
 	get query(): string { return this.search.value; }

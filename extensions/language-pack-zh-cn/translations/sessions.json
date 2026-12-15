@@ -138,7 +138,7 @@
     "sessions.search.verbosityInvalid": "搜索无障碍详细提示必须为布尔值",
     "sessions.search.verbosityTitle": "搜索无障碍帮助",
     "sessions.search.verbosityDescription": "搜索获得焦点时，播报如何打开无障碍帮助。",
-    "sessions.search.help": "搜索可查找会话、草稿、项目、任务和机器人。输入关联的拉取请求编号（例如 #42 或 42）可查找对应的 Code 会话。选择「机器人」分类可按名称或描述查找机器人。使用上、下方向键选择结果，按 Enter 打开。在已归档会话上按 Enter 会恢复会话并打开主聊天。按 Tab 进入分类标签页，使用左、右方向键聚焦分类，按 Enter 或空格选择。按下方向键返回搜索输入框。按 Escape 关闭搜索并恢复原来的焦点。",
+    "sessions.search.help": "「聊天」和「会话」分别搜索 Chat 和 Code 中的记录。可按标题、项目名或消息搜索。「全部」还包含项目、任务和机器人。输入关联的拉取请求编号（例如 #42 或 42）可查找对应的 Code 会话。选择「机器人」分类可按名称或描述查找机器人。使用上、下方向键选择结果，按 Enter 打开。在已归档会话上按 Enter 会恢复会话并打开主聊天。按 Tab 进入分类标签页，使用左、右方向键聚焦分类，按 Enter 或空格选择。按下方向键返回搜索输入框。按 Escape 关闭搜索并恢复原来的焦点。",
     "sessions.search.navigationHelp": "使用顶部导航中的「搜索」或标题栏中的「全局搜索」。焦点位于侧栏时，可按 Ctrl+F 或 Command+F。可按名称、草稿或关联的拉取请求编号搜索。使用方向键选择结果，按 Enter 打开。按 Escape 关闭面板并恢复原来的焦点。在代码模式下，打开草稿后可在标题栏的「更多会话操作」中管理草稿。",
     "sessions.sidebarFooter": "侧栏操作",
     "sessions.activity.sidebarHelp": "可通过命令面板中的“聚焦活动栏”进入侧栏导航。新建聊天和新建会话会打开草稿。通过“账户”中的“自定义侧边栏”分别设置聊天和代码的导航项。拖动项目或按 Alt+上、下方向键排序。按 Tab 聚焦固定按钮，按 Escape 关闭弹窗。",

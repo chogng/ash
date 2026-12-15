@@ -122,14 +122,14 @@ for (const locale of ['en', 'zh-CN'])
 				.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label'))),
 		).toEqual(['Escape', 'Up', 'Down', 'Enter']);
 		await expect(page.locator('.ash-quick-input-host:not([hidden])')).toHaveCount(0);
-		if (locale === 'en') {
-			await input.press('Alt+F1');
-			const help = page.getByRole('dialog', { name: 'Accessibility Help', exact: true });
-			await expect(help.getByRole('textbox')).toHaveValue(/Search finds sessions, drafts, projects, tasks and bots/);
-			await help.press('Escape');
-			await expect(help).toHaveCount(0);
-			await expect(input).toBeFocused();
-		}
+		await input.press('Alt+F1');
+		const help = page.getByRole('dialog', { name: locale === 'en' ? 'Accessibility Help' : '无障碍帮助', exact: true });
+		await expect(help.getByRole('textbox')).toHaveValue(locale === 'en'
+			? /Choose Chats to search in Chat or Sessions to search in Code/
+			: /「聊天」和「会话」分别搜索 Chat 和 Code 中的记录/);
+		await help.press('Escape');
+		await expect(help).toHaveCount(0);
+		await expect(input).toBeFocused();
 		const initialBounds = (await picker.boundingBox())!;
 		const viewport = page.viewportSize()!;
 		expect(Math.abs(initialBounds.x + initialBounds.width / 2 - viewport.width / 2)).toBeLessThan(2);

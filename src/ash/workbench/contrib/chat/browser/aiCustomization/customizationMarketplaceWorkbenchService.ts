@@ -91,7 +91,7 @@ export class CustomizationMarketplaceWorkbenchService extends Disposable impleme
 						...(summary.hasIcon && { hasIcon: true }),
 						...(summary.updatedAt && { updatedAt: summary.updatedAt }),
 						...(summary.recommendationRank && { recommendationRank: summary.recommendationRank }),
-						displayName: summary.displayName, description: summary.description,
+						displayName: summary.displayName, get description() { return summary.description; },
 						mediaType: resourceKind === 'skill' ? CustomizationMarketplaceMediaType.Skill : CustomizationMarketplaceMediaType.McpServer,
 						installation: { kind: 'providerCatalog', resourceKind, selectionId: summary.id },
 					};

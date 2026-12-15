@@ -394,6 +394,7 @@ class PackageDetailsProviders {
 		if (!context.isCurrent()) { return; }
 		const { descriptor, generation, manifest } = loaded;
 		const title = manifestString(manifest.displayName);
+		input.setLocalizedName(title);
 		const description = manifestString(manifest.description);
 		const attribution = getExtensionAttribution(manifest);
 		const categories = Array.isArray(manifest.categories) && manifest.categories.every(category => typeof category === 'string') ? manifest.categories : undefined;

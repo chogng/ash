@@ -34,7 +34,7 @@ import './media/extensionsViewlet.css';
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: 'accessibility.verbosity.extensions', defaultValue: true,
 	parse: value => { if (typeof value !== 'boolean') { throw new TypeError('Extensions accessibility verbosity must be boolean'); } return value; },
-	setting: { valueType: 'boolean', title: localize({ bundle: 'ash.extensions', key: 'verbosityTitle' }, 'Extensions accessibility help'), description: localize({ bundle: 'ash.extensions', key: 'verbosityDescription' }, 'Announce keyboard help when Extensions receives focus.') },
+	setting: { valueType: 'boolean', get title() { return localize({ bundle: 'ash.extensions', key: 'verbosityTitle' }, 'Extensions accessibility help'); }, get description() { return localize({ bundle: 'ash.extensions', key: 'verbosityDescription' }, 'Announce keyboard help when Extensions receives focus.'); } },
 });
 
 /** Owns the single search input and refresh action; panes retain their domain projections. */
@@ -279,13 +279,13 @@ export function registerExtensionsViewContainer(registry: WorkbenchViewRegistry)
 			if (container instanceof ExtensionsViewPaneContainer) { await container.refresh(); }
 		}
 	}));
-	registrations.add(registry.registerViewContainer({ id: 'ash.extensions', title: localize({ bundle: 'ash.extensions', key: 'extensionList' }, 'Extensions'), location: ViewContainerLocation.Sidebar, icon: Lxicon.extensions, order: 8, ctorDescriptor: new SyncDescriptor(ExtensionsViewPaneContainer) }));
+	registrations.add(registry.registerViewContainer({ id: 'ash.extensions', title: 'Extensions', localizationKey: { bundle: 'ash.extensions', key: 'extensionList' }, location: ViewContainerLocation.Sidebar, icon: Lxicon.extensions, order: 8, ctorDescriptor: new SyncDescriptor(ExtensionsViewPaneContainer) }));
 	registrations.add(registry.registerViews('ash.extensions', [
-		{ id: 'ash.extensions.view', title: localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace'), canToggleVisibility: false, order: 0, ctorDescriptor: new SyncDescriptor(ExtensionsListView) },
-		{ id: 'ash.extensions.skills', title: localize({ bundle: 'ash.extensions', key: 'filterSkills' }, 'Skills'), collapsed: true, canToggleVisibility: false, order: 1, ctorDescriptor: new SyncDescriptor(SkillsViewPane) },
-		{ id: 'ash.extensions.plugins', title: localize({ bundle: 'ash.extensions', key: 'installedPlugins' }, 'Plugins'), canToggleVisibility: false, order: 2, ctorDescriptor: new SyncDescriptor(ExtensionsListView) },
-		{ id: 'ash.extensions.mcp', title: localize({ bundle: 'ash.extensions', key: 'installedConnectors' }, 'Connections'), collapsed: true, canToggleVisibility: false, order: 3, ctorDescriptor: new SyncDescriptor(McpServersViewPane) },
-		{ id: 'ash.extensions.recommended', title: localize({ bundle: 'ash.extensions', key: 'recommendedPane' }, 'Recommended'), canToggleVisibility: false, order: 4, collapsed: true, ctorDescriptor: new SyncDescriptor(RecommendedExtensionsView) },
+		{ id: 'ash.extensions.view', title: 'Marketplace', localizationKey: { bundle: 'ash.extensions', key: 'marketplacePane' }, canToggleVisibility: false, order: 0, ctorDescriptor: new SyncDescriptor(ExtensionsListView) },
+		{ id: 'ash.extensions.skills', title: 'Skills', localizationKey: { bundle: 'ash.extensions', key: 'filterSkills' }, collapsed: true, canToggleVisibility: false, order: 1, ctorDescriptor: new SyncDescriptor(SkillsViewPane) },
+		{ id: 'ash.extensions.plugins', title: 'Plugins', localizationKey: { bundle: 'ash.extensions', key: 'installedPlugins' }, canToggleVisibility: false, order: 2, ctorDescriptor: new SyncDescriptor(ExtensionsListView) },
+		{ id: 'ash.extensions.mcp', title: 'Connections', localizationKey: { bundle: 'ash.extensions', key: 'installedConnectors' }, collapsed: true, canToggleVisibility: false, order: 3, ctorDescriptor: new SyncDescriptor(McpServersViewPane) },
+		{ id: 'ash.extensions.recommended', title: 'Recommended', localizationKey: { bundle: 'ash.extensions', key: 'recommendedPane' }, canToggleVisibility: false, order: 4, collapsed: true, ctorDescriptor: new SyncDescriptor(RecommendedExtensionsView) },
 	]));
 	return registrations;
 }

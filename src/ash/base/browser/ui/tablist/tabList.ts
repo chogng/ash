@@ -186,6 +186,14 @@ export class TabList<T> extends Disposable {
 		this.scrollable.updateOptions(options);
 	}
 
+	focusSelected(): void {
+		this.selectedTab?.focus({ preventScroll: true });
+	}
+
+	setAriaLabel(label: string): void {
+		this.actionBar.setAriaLabel(label);
+	}
+
 	setPresentation(presentation: TabListPresentation): void {
 		if (this.presentation === presentation) return;
 		this.element.classList.remove(`ash-tab-list-${this.presentation}`);

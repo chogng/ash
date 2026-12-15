@@ -854,6 +854,7 @@ declare global {
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
 			refreshProject(): void;
+			setDisplayLanguage(locale: 'en' | 'zh-CN'): void;
 			openInstalledCatalog(category: string): Promise<void>;
 			completeCustomizeDetails(): void;
 			setNativeGitHubEnabled(enabled: boolean): void;
@@ -881,6 +882,9 @@ declare global {
 const testShortcut = new DisposableStore();
 window.addEventListener('pagehide', () => testShortcut.dispose(), { once: true });
 window.ashSessionsIntegration = {
+	setDisplayLanguage(locale) {
+		setNlsMessages(locale, productLanguagePackCatalogs.find(catalog => catalog.locale === locale)!.bundles);
+	},
 	setTestShortcut(enabled) {
 		testShortcut.clear();
 		if (!enabled) return;

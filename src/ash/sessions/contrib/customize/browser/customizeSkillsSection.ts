@@ -17,10 +17,10 @@ import { CustomizeSkillActions } from './customizeSkillActions.js';
 
 export const skillsSection: CustomizeSectionContribution = {
 	id: 'skills',
-	label: localize('customize.skills', 'Skills'),
+	get label() { return localize('customize.skills', 'Skills'); },
 	icon: Lxicon.skill,
-	title: localize('customize.skillsTitle', 'Give Ash new ways to work'),
-	description: localize('customize.skillsDescription', 'Discover reusable instructions for writing, research, coding and everyday work.'),
+	get title() { return localize('customize.skillsTitle', 'Give Ash new ways to work'); },
+	get description() { return localize('customize.skillsDescription', 'Discover reusable instructions for writing, research, coding and everyday work.'); },
 	cacheDiscovery: true,
 	sessionScoped: true,
 	supportsSourceFilter: true,

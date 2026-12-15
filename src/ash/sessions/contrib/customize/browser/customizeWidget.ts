@@ -9,7 +9,7 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../bas
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize } from '../../../../nls.js';
+import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import {
 	AccessibleContentProvider,
 	AccessibleViewProviderId,
@@ -30,7 +30,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { changeExtensionPackage } from '../../../../workbench/contrib/extensions/browser/extensionPackageActions.js';
 import { CustomizationListWidget } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
-import type { CustomizeItem, CustomizeInstallTarget } from './customizeItems.js';
+import { itemDescription, type CustomizeItem, type CustomizeInstallTarget } from './customizeItems.js';
 import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
 import './customizeDetailWidget.css';
 import { CustomizeDiscoveryCache } from './customizeDiscoveryCache.js';
@@ -67,17 +67,17 @@ export class CustomizeWidget extends Disposable {
 	private readonly introductions = new Map<string, HTMLElement>();
 	private toolbar!: CustomizeToolbar;
 	private tabs!: TabList<Collection>;
-	private readonly yoursLabel = localize('customize.yours', 'Yours');
+	private get yoursLabel() { return localize('customize.yours', 'Yours'); }
 	private more!: Button;
 	private retry!: Button;
 	private readonly sections = customizeSectionRegistry.all;
 	private readonly catalogs = this.sections.filter(section => section.discoverySectionId === undefined);
 	private readonly sectionInstances = this._register(new DisposableMap<string, CustomizeSection>());
-	private readonly discoverLabel = localize('customize.discover', 'Discover');
+	private get discoverLabel() { return localize('customize.discover', 'Discover'); }
 	private readonly all = {
-		id: 'all', label: localize('customize.allResources', 'All'),
-		title: localize('customize.discoverTitle', 'Make Ash your own'),
-		description: localize('customize.discoverDescription', 'Explore plugins and skills to connect services and add new ways to work.'),
+		id: 'all', get label() { return localize('customize.allResources', 'All'); },
+		get title() { return localize('customize.discoverTitle', 'Make Ash your own'); },
+		get description() { return localize('customize.discoverDescription', 'Explore plugins and skills to connect services and add new ways to work.'); },
 		cacheDiscovery: this.catalogs.every(section => section.cacheDiscovery),
 		supportsSourceFilter: this.catalogs.some(section => section.supportsSourceFilter),
 	};
@@ -126,10 +126,8 @@ export class CustomizeWidget extends Disposable {
 		const document = parent.ownerDocument;
 		this.root = h(document, 'section', { className: 'ash-customize ash-sessions-page' });
 		parent.append(this.root);
-		const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
-		this.root.setAttribute('aria-label', `${localize('customize.title', 'Customize')}${hint ? ` ${hint}` : ''}`);
 		this._register(this.contexts.createScoped(this.root)).createKey('sessionsCustomizeFocused', true);
-		const { column, toolbar, scroll } = createCatalogPage(this.root, localize('customize.title', 'Customize'));
+		const { column, title, toolbar, scroll } = createCatalogPage(this.root, localize('customize.title', 'Customize'));
 		this.catalog = this._register(scroll);
 		scroll.scrollableElement.classList.add('ash-customize-catalog');
 		this.tabs = this._register(
@@ -142,7 +140,7 @@ export class CustomizeWidget extends Disposable {
 			}),
 		);
 		this.toolbar = this._register(this.instantiationService.createInstance(CustomizeToolbar, toolbar, {
-			types: [this.all, ...this.catalogs].map(({ id, label }) => ({ id, label })),
+			types: [this.all, ...this.catalogs].map(section => ({ id: section.id, get label() { return section.label; } })),
 			onTypeChange: (id: string) => {
 				if (id !== (this.section?.id ?? 'all')) {
 					this.location = { collection: this.collection, section: customizeSectionRegistry.get(id) };
@@ -174,14 +172,17 @@ export class CustomizeWidget extends Disposable {
 		const hero = h(document, 'div', { className: 'ash-customize-hero' });
 		const yours = {
 			id: 'yours',
-			title: localize('customize.yoursTitle', 'Manage your resources'),
-			description: localize('customize.yoursDescription', 'Review installed plugins and skills, or manage connections to your services.'),
+			get title() { return localize('customize.yoursTitle', 'Manage your resources'); },
+			get description() { return localize('customize.yoursDescription', 'Review installed plugins and skills, or manage connections to your services.'); },
 		};
-		for (const { id, title, description } of [yours, this.all, ...this.catalogs]) {
-			const introduction = h(document, 'div', {}, h(document, 'h2', {}, title), h(document, 'p', {}, description));
-			this.introductions.set(id, introduction);
+		const introductions = [yours, this.all, ...this.catalogs].map(section => {
+			const heading = h(document, 'h2');
+			const description = h(document, 'p');
+			const introduction = h(document, 'div', {}, heading, description);
+			this.introductions.set(section.id, introduction);
 			hero.append(introduction);
-		}
+			return { section, heading, description };
+		});
 		this.panel.append(hero);
 		this.heading = h(document, 'h2', {
 			className: 'ash-customize-results-heading',
@@ -231,7 +232,36 @@ export class CustomizeWidget extends Disposable {
 		this.details.append(navigation, this.detailHost);
 		this.root.append(this.details);
 		this.registerAccessibility();
-		this.updateControls();
+		const updateLabels = () => {
+			const hint = this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize);
+			title.textContent = localize('customize.title', 'Customize');
+			this.root.setAttribute('aria-label', `${title.textContent}${hint ? ` ${hint}` : ''}`);
+			this.tabs.setAriaLabel(localize('customize.categories', 'Customization categories'));
+			for (const { section, heading, description } of introductions) {
+				heading.textContent = section.title;
+				description.textContent = section.description;
+			}
+			this.retry.label = localize('customize.retry', 'Retry');
+			this.more.label = localize('customize.more', 'Load more');
+			this.updateControls();
+			if (!this.details.hidden) this.updateBackLabel();
+		};
+		updateLabels();
+		this._register(onDidChangeLanguage(() => {
+			updateLabels();
+			this.discovery.clear();
+			for (const section of this.sections) this.model.invalidateInstalled(section.id);
+			if (!this.shown) return;
+			if (this.collection === 'yours') {
+				void this.load();
+			} else if (this.model.empty && this.panel.getAttribute('aria-busy') === 'true') {
+				this.message.textContent = localize('customize.loading', 'Loading resources…');
+			} else if (this.model.empty && this.model.note) {
+				void this.load();
+			} else {
+				void this.renderRows();
+			}
+		}));
 	}
 
 	public openCatalog(category: string, collection: Collection, query = '', focus = true): void {
@@ -424,7 +454,7 @@ export class CustomizeWidget extends Disposable {
 			isVisible,
 			readInstalled: related => this.model.readInstalled(related),
 			browse: {
-				id: 'discover', label: localize('customize.browse', 'Browse catalog'), icon: Lxicon.telescope,
+				id: 'discover', get label() { return localize('customize.browse', 'Browse catalog'); }, icon: Lxicon.telescope,
 				run: () => this.openCatalog(section.id, 'discover', '', false),
 			},
 			refresh: () => {
@@ -467,7 +497,7 @@ export class CustomizeWidget extends Disposable {
 			const target = item.installTarget;
 			return {
 				id: item.id, icon: item.icon ?? this.section?.icon ?? Lxicon.extensions, loadIcon: item.loadIcon, name: item.name,
-				description: item.description, metadata: item.metadata, verified: item.verified,
+				description: itemDescription(item), metadata: item.metadata, verified: item.verified,
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
 					id: target.update ? 'customize.updateResource' : 'customize.installResource',
@@ -511,10 +541,14 @@ export class CustomizeWidget extends Disposable {
 		this.detailResources.add(toDisposable(() => request.abort()));
 		this.catalog.element.hidden = true;
 		this.details.hidden = false;
-		this.back.label = this.section?.label ?? (this.collection === 'discover' ? this.discoverLabel : this.yoursLabel);
-		this.back.element.setAttribute('aria-label', localize('customize.backToCollection', 'Back to {0}', this.back.label));
+		this.updateBackLabel();
 		this.back.focus();
 		return request.signal;
+	}
+
+	private updateBackLabel(): void {
+		this.back.label = this.section?.label ?? (this.collection === 'discover' ? this.discoverLabel : this.yoursLabel);
+		this.back.element.setAttribute('aria-label', localize('customize.backToCollection', 'Back to {0}', this.back.label));
 	}
 
 	private async openInput(input: EditorInput, item?: CustomizeItem): Promise<void> {
@@ -525,16 +559,17 @@ export class CustomizeWidget extends Disposable {
 		const signal = this.beginDetails();
 		const widget = this.instantiationService.createInstance(ExtensionDetailWidget, this.detailHost, {
 			target: ExtensionUiTarget.Agents,
-			tabLabel: localize('customize.detailTabs', 'Resource details'),
-			loading: localize('customize.loading', 'Loading resources…'),
-			help: localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'),
+			get tabLabel() { return localize('customize.detailTabs', 'Resource details'); },
+			get loading() { return localize('customize.loading', 'Loading resources…'); },
+			get help() { return localize('customize.resourceDetailHelp', 'Use Tab to reach the tabs and Left or Right Arrow to move between them. Press Space on the switch to change the selected resource. Additional information moves below the content in a narrow window. Use the Back button above the details to return to the resource list and restore your focus.'); },
 			getHint: () => this.accessible.getOpenAriaHint(AccessibilityVerbositySettingId.Customize),
 			sessionId: this.sessions.getActiveConversation()?.sessionId,
 			fallbackIcon: item && (item.icon ?? this.section?.icon ?? Lxicon.extensions),
-			catalog: item && {
-				...(item.packageId && { title: item.name, description: item.description }),
+			catalog: item?.packageId ? {
+				title: item.name,
+				get description() { return itemDescription(item); },
 				...(item.loadIcon && { icon: { loadRegistryIcon: item.loadIcon } }),
-			},
+			} : item?.loadIcon ? { icon: { loadRegistryIcon: item.loadIcon } } : undefined,
 			open: (next: EditorInput) => this.openInput(next),
 			openInstalledVersions: (query: string) => this.openCatalog(this.installedVersionsSectionId, 'yours', query),
 		});

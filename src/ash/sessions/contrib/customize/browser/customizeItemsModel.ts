@@ -1,5 +1,5 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { CustomizeItem } from './customizeItems.js';
+import { itemDescription, type CustomizeItem } from './customizeItems.js';
 import type { CustomizeCatalog, CustomizeDiscoveryQuery, CustomizePage, CustomizeSection, CustomizeSectionContribution } from './customizeSectionRegistry.js';
 
 /** Per-editor catalog for discovery and installed resources. Sections own the underlying domain data. */
@@ -114,7 +114,7 @@ export class CustomizeItemsModel extends Disposable {
 	/** Keep provider order for ties. Discovery search may also match text outside the visible summary. */
 	getItems(filter: string, sort: 'recommended' | 'updated' | 'installed'): CustomizeItem[] {
 		const query = filter.trim().toLocaleLowerCase();
-		const matches = (item: CustomizeItem) => `${item.name} ${item.description} ${item.metadata ?? ''}`.toLocaleLowerCase().includes(query);
+		const matches = (item: CustomizeItem) => `${item.name} ${itemDescription(item)} ${item.metadata ?? ''}`.toLocaleLowerCase().includes(query);
 		const relevance = (item: CustomizeItem) => {
 			const name = item.name.toLocaleLowerCase();
 			return name === query ? 0 : name.startsWith(query) ? 1 : name.includes(query) ? 2 : 3;

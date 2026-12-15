@@ -56,6 +56,67 @@ suite('Customize page', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('display language updates Customize while retaining search, type and the active detail tab', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		const types = root.locator('.ash-segmented-control');
+		await types.getByRole('button', { name: 'Plugins' }).click();
+		await root.getByRole('button', { name: 'Search', exact: true }).click();
+		const input = root.getByRole('searchbox');
+		await input.fill('Data explorer');
+		await expect(root.locator('.ash-customize-row-name')).toHaveText(['Data explorer']);
+		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(root.getByRole('heading', { level: 1 })).toHaveText('自定义');
+		await expect(root.getByRole('tab')).toHaveText(['我的', '发现']);
+		await expect(types.getByRole('button')).toHaveText(['全部', '插件', '技能']);
+		await expect(types.getByRole('button', { name: '插件' })).toHaveAttribute('aria-pressed', 'true');
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('Data explorer');
+		await expect(input).toHaveAccessibleName('搜索');
+		await expect(root.getByRole('button', { name: '关闭搜索' })).toBeVisible();
+		await expect(root.getByRole('button', { name: '添加', exact: true })).toBeVisible();
+		await expect(root.getByRole('button', { name: '安装 Data explorer' })).toBeVisible();
+		await openInstalledSkills(page);
+		await root.getByRole('button', { name: 'code-review', exact: true }).click();
+		const detail = root.locator('.ash-customize-resource-details');
+		await detail.getByRole('tab', { name: '诊断' }).click();
+		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('en'));
+		await expect(detail.getByRole('tablist')).toHaveAccessibleName('Resource details');
+		await expect(detail.getByRole('tab', { name: 'Diagnostics' })).toHaveAttribute('aria-selected', 'true');
+		await expect(detail.getByRole('tab', { name: 'Diagnostics' })).toBeFocused();
+		await expect(root.getByRole('button', { name: 'Back to Skills' })).toBeVisible();
+	});
+
+	test('display language refreshes cached marketplace translations and resource details', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?customize&pluginSkills');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.customize"] button').click();
+		const root = page.locator('.ash-customize');
+		const row = root.getByRole('button', { name: 'ChatGPT Web', exact: true });
+		await expect(row).toContainText('Continue ChatGPT conversations.');
+		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(row).toContainText('继续 ChatGPT 对话。');
+		await expect(root.getByRole('button', { name: '查看“GitHub”的详情' })).toBeVisible();
+		await row.click();
+		await expect(root.locator('.extension-summary')).toHaveText('继续 ChatGPT 对话。');
+		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('en'));
+		await expect(root.locator('.extension-summary')).toHaveText('Continue ChatGPT conversations.');
+		await expect(root.locator('.extension-detail-content p')).toContainText('Open an existing chat.');
+	});
+
+	test('display language updates the import page without moving focus', async () => {
+		const { page } = browser;
+		const root = page.locator('.ash-customize');
+		await root.getByRole('button', { name: 'Add', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Import plugin or skill' }).click();
+		await root.getByRole('button', { name: /Drop a file/ }).focus();
+		await page.evaluate(() => window.ashSessionsIntegration.setDisplayLanguage('zh-CN'));
+		await expect(root.getByRole('heading', { name: '导入插件或技能' })).toBeVisible();
+		await expect(root.getByRole('button', { name: '将文件或文件夹拖到此处，或点击浏览' })).toBeFocused();
+		await expect(root.getByRole('button', { name: '从 Git 仓库安装插件' })).toBeVisible();
+	});
+
 	test('Discover combines install targets, sorts by recommendation or release and keeps the search across types', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&pluginSkills');

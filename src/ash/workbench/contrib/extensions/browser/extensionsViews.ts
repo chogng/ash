@@ -115,10 +115,11 @@ class ExtensionsContent extends Disposable {
 
 		this.status = h(mainWindow.document, 'div'); this.status.className = 'extensions-status'; this.status.setAttribute('role', 'status'); this.domNode.append(this.status);
 		const listContainer = h(mainWindow.document, 'div'); listContainer.className = 'extensions-list'; this.domNode.append(listContainer);
+		const listLabel = () => this.isPluginsPane ? localize({ bundle: 'ash.extensions', key: 'installedPlugins' }, 'Plugins') : localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace');
 		this.list = this._register(new List(listContainer, {
 			styles: defaultListStyles,
 			scrolling: 'managed',
-			ariaLabel: this.isPluginsPane ? localize({ bundle: 'ash.extensions', key: 'installedPlugins' }, 'Plugins') : localize({ bundle: 'ash.extensions', key: 'marketplacePane' }, 'Marketplace'),
+			ariaLabel: listLabel(),
 			domFocusable: true,
 			keyboardNavigation: true,
 			focusOnMouseMove: false,
@@ -145,7 +146,26 @@ class ExtensionsContent extends Disposable {
 		this._register(addDisposableListener(this.list.element, 'keydown', event => { if (event.key === 'Enter' && event.target === this.list.element) { event.preventDefault(); this.list.acceptActive(event); } }));
 		const refreshInstalled = () => { this.loaded = false; if (this.visible && !this.working) { void this.run(() => this.load()); } };
 		this._register(extensionManagement.onDidChangeInstalled(refreshInstalled));
-		this._register(onDidChangeLanguage(refreshInstalled));
+		this._register(onDidChangeLanguage(() => {
+			this.list.element.setAttribute('aria-label', listLabel());
+			this.changed.fire(this.list.items.length);
+			if (this.options.mode === 'browse') {
+				// Re-read translated summaries and actions without repeating the registry search.
+				const focused = this.domNode.ownerDocument.activeElement;
+				this.list.items.forEach((_, index) => {
+					const row = this.list.row(index);
+					if (!row) return;
+					const button = row.contains(focused) ? [...row.querySelectorAll('button')].findIndex(control => control === focused) : -1;
+					this.list.rerender(index);
+					if (button >= 0) this.list.row(index)?.querySelectorAll('button')[button]?.focus({ preventScroll: true });
+				});
+				if (!this.loaded && this.domNode.getAttribute('aria-busy') === 'true') {
+					this.status.textContent = localize({ bundle: 'ash.extensions', key: 'loading' }, 'Loading Extensions…');
+				}
+			} else {
+				refreshInstalled();
+			}
+		}));
 		this._register(this.enablement.onDidChangeEnablement(refreshInstalled));
 		this._register(this.plugins.onDidChange(refreshInstalled));
 		const scopedContext = this._register(contextKeys.createScoped(this.domNode)); scopedContext.createKey('extensionsFocused', true);
@@ -360,9 +380,11 @@ export class ExtensionsListView extends ViewPane {
 		});
 		this.headerElement.append(countContainer);
 		const badge = this._register(new CountBadge(countContainer, {
-			titleFormat: isPluginsPane
-				? localize({ bundle: 'ash.extensions', key: 'pluginResults' }, '{0} plugins')
-				: localize({ bundle: 'ash.extensions', key: 'results' }, '{0} extensions'),
+			get titleFormat() {
+				return isPluginsPane
+					? localize({ bundle: 'ash.extensions', key: 'pluginResults' }, '{0} plugins')
+					: localize({ bundle: 'ash.extensions', key: 'results' }, '{0} extensions');
+			},
 		}, defaultCountBadgeStyles));
 		this.headerElement.setAttribute('aria-describedby', countContainer.id);
 		this.content = this._register(instantiation.createInstance(ExtensionsContent, this.contentElement, isPluginsPane ? { view: 'plugins', mode: 'installed' } : { mode: 'browse' }));
@@ -386,12 +408,12 @@ export class ExtensionsListView extends ViewPane {
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.Skills, defaultValue: true,
 	parse: value => { if (typeof value !== 'boolean') { throw new TypeError('Skills accessibility verbosity must be boolean'); } return value; },
-	setting: { valueType: 'boolean', title: localize({ bundle: 'ash.extensions', key: 'skillsVerbosityTitle' }, 'Skills accessibility help'), description: localize({ bundle: 'ash.extensions', key: 'skillsVerbosityDescription' }, 'Announce keyboard help when Skills receives focus.') },
+	setting: { valueType: 'boolean', get title() { return localize({ bundle: 'ash.extensions', key: 'skillsVerbosityTitle' }, 'Skills accessibility help'); }, get description() { return localize({ bundle: 'ash.extensions', key: 'skillsVerbosityDescription' }, 'Announce keyboard help when Skills receives focus.'); } },
 });
 
 interface ExtensionsListSnapshot {
 	readonly items: readonly ExtensionsListItem[];
-	readonly note?: string;
+	readonly note?: string | (() => string);
 	readonly sources?: readonly ICustomizationMarketplaceSourceInfo[];
 	readonly nextCursor?: ICustomizationMarketplaceCursor;
 	readonly total?: number;
@@ -417,7 +439,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 	private generation = 0;
 	private readonly loadLifetime = this._register(new MutableDisposable());
 	private refreshPending = false;
-	private catalogNote = '';
+	private catalogNote: string | (() => string) = '';
 	private discovery = false;
 	private sourcePicker: SelectBox | undefined;
 	private sourceControls: HTMLElement | undefined;
@@ -437,7 +459,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		});
 		this.headerElement.append(countContainer);
 		this.badge = this._register(new CountBadge(countContainer, {
-			titleFormat: localize({ bundle: 'ash.extensions', key: 'paneResults' }, '{0} items'),
+			get titleFormat() { return localize({ bundle: 'ash.extensions', key: 'paneResults' }, '{0} items'); },
 		}, defaultCountBadgeStyles));
 		this.headerElement.setAttribute('aria-describedby', countContainer.id);
 		const body = h(mainWindow.document, 'section');
@@ -502,7 +524,30 @@ abstract class ExtensionsListViewPane extends ViewPane {
 				},
 			}));
 		}
-		this._register(this.onDidFocus(() => { if (configuration.getValue<boolean>(this.verbositySetting)) { this.list.element.setAttribute('aria-description', localize({ bundle: 'ash.extensions', key: 'focusHint' }, 'Extensions. Use Tab to navigate and Alt+F1 for help.')); } else { this.list.element.removeAttribute('aria-description'); } }));
+		const updateHint = () => {
+			if (configuration.getValue<boolean>(this.verbositySetting)) {
+				this.list.element.setAttribute('aria-description', localize({ bundle: 'ash.extensions', key: 'focusHint' }, 'Extensions. Use Tab to navigate and Alt+F1 for help.'));
+			} else {
+				this.list.element.removeAttribute('aria-description');
+			}
+		};
+		this._register(this.onDidFocus(updateHint));
+		this._register(onDidChangeLanguage(() => {
+			this.list.element.setAttribute('aria-label', this.paneTitle);
+			this.badge.setCount(this.list.items.length);
+			updateHint();
+			if (this.loadLifetime.value && !this.list.items.length) {
+				this.status.textContent = localize({ bundle: 'ash.extensions', key: 'loading' }, 'Loading Extensions…');
+			}
+			if (this.discovery) {
+				// Keep all pages and the current continuation, including an in-flight append.
+				if (this.items.length || !this.loadLifetime.value) {
+					this.filter();
+				}
+			} else {
+				this.invalidate();
+			}
+		}));
 	}
 
 	public override focus(): void { this.list.domFocus(); }
@@ -517,16 +562,24 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		this.sourceControls.className = 'extensions-marketplace-controls';
 		this.sourceControls.hidden = true;
 		this.status.before(this.sourceControls);
-		this.sourcePicker = this._register(new SelectBox(this.sourceControls, {
+		const picker = this.sourcePicker = this._register(new SelectBox(this.sourceControls, {
 			ariaLabel: localize({ bundle: 'ash.extensions', key: 'marketplaceSelectSource' }, 'Marketplace source'),
 			options: [{ value: '', label: localize({ bundle: 'ash.extensions', key: 'marketplaceAllSources' }, 'All sources') }],
 		}, defaultSelectBoxStyles));
 		this._register(this.sourcePicker.onDidSelect(({ value }) => { this.selectedSource = value || undefined; this.invalidate(); }));
-		this.more = this._register(new Button(this.body, {
+		const more = this.more = this._register(new Button(this.body, {
 			...defaultButtonStyles,
 			label: localize({ bundle: 'ash.extensions', key: 'marketplaceLoadMore' }, 'Load more'),
 			size: 'small',
 			onClick: () => { void this.refresh(true); },
+		}));
+		this._register(onDidChangeLanguage(() => {
+			picker.setAriaLabel(localize({ bundle: 'ash.extensions', key: 'marketplaceSelectSource' }, 'Marketplace source'));
+			picker.setOptions([
+				{ value: '', label: localize({ bundle: 'ash.extensions', key: 'marketplaceAllSources' }, 'All sources') },
+				...picker.options.slice(1),
+			]);
+			more.label = localize({ bundle: 'ash.extensions', key: 'marketplaceLoadMore' }, 'Load more');
 		}));
 		this.more.element.classList.add('extensions-marketplace-more');
 		this.more.element.hidden = true;
@@ -642,7 +695,7 @@ abstract class ExtensionsListViewPane extends ViewPane {
 		const count = this.discovery && this.resultTotal !== undefined
 			? localize({ bundle: 'ash.extensions', key: 'marketplaceShowingResults' }, 'Showing {0} of {1} results', this.list.items.length, this.resultTotal)
 			: '';
-		this.status.textContent = [count, this.catalogNote].filter(Boolean).join(' · ');
+		this.status.textContent = [count, typeof this.catalogNote === 'function' ? this.catalogNote() : this.catalogNote].filter(Boolean).join(' · ');
 		this.statusHover.update(this.status.textContent);
 	}
 }
@@ -731,6 +784,9 @@ export class McpServersViewPane extends ExtensionsListViewPane {
 			label: localize({ bundle: 'ash.extensions', key: 'addConnection' }, 'Add connection'),
 			icon: Lxicon.add, iconOnly: true,
 			size: 'small',
+		}));
+		this._register(onDidChangeLanguage(() => {
+			add.label = localize({ bundle: 'ash.extensions', key: 'addConnection' }, 'Add connection');
 		}));
 		let adding = false;
 		const addLifetime = this._register(new MutableDisposable());
@@ -854,16 +910,21 @@ async function readMarketplaceItems(marketplace: ICustomizationMarketplaceServic
 		const installation = installed.find(entry => entry.package.id === resource.identifier && entry.package.version === resource.version);
 		return {
 			target: { kind: 'marketplace' as const, resource },
-			name: resource.displayName, description: resource.description,
-			metadata: [resource.version, installation ? installation.state === 'pendingRemoval'
-				? localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending')
-				: localize({ bundle: 'ash.extensions', key: 'installedFilter' }, 'Installed') : ''].filter(Boolean).join(' · '),
+			name: resource.displayName,
+			get description() { return resource.description; },
+			get metadata() {
+				if (!installation) return resource.version;
+				const state = installation.state === 'pendingRemoval'
+					? localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending')
+					: localize({ bundle: 'ash.extensions', key: 'installedFilter' }, 'Installed');
+				return `${resource.version} · ${state}`;
+			},
 		};
 	});
 	return {
 		items,
 		nextCursor: page.nextCursor, total: page.total, sources: marketplace.allSources,
-		note: [
+		note: () => [
 			!marketplace.sources.length ? localize({ bundle: 'ash.extensions', key: 'marketplaceDisabled' }, 'Discovery is disabled in Settings.') : '',
 			...(page.sourceErrors?.map(error => error.message) ?? []),
 		].filter(Boolean).join(' · '),
