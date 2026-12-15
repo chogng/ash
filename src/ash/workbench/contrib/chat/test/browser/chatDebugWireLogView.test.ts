@@ -30,7 +30,7 @@ suite('Chat Debug Wire Log', () => {
 				stopWireLog: async (sessionId: string, id: string) => { stops.push(`${sessionId}:${id}`); },
 				readWireLog: async () => { throw new Error('Hidden view must not read'); },
 			} as unknown as IChatDebugService);
-			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body);
+			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body, undefined);
 			view.show('session'); button(dom, 'Start New Capture').click(); view.hide();
 			assert.deepEqual(stops, []);
 			await started.complete(); await settled();
@@ -51,7 +51,7 @@ suite('Chat Debug Wire Log', () => {
 				startWireLog: async () => { starts++; }, stopWireLog: async () => { },
 				readWireLog: async () => page([request, response, frame(3, { method: 'host/call', direction: 'serverToClient' })]),
 			} as unknown as IChatDebugService);
-			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body);
+			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body, undefined);
 			view.show(undefined); assert.equal(button(dom, 'Start New Capture').disabled, true);
 			view.show('session'); button(dom, 'Start New Capture').click(); await settled();
 			assert.equal(starts, 1);
@@ -80,7 +80,7 @@ suite('Chat Debug Wire Log', () => {
 				startWireLog: async () => { }, stopWireLog: async () => { },
 				readWireLog: async () => { if (++reads === 1) { throw new AgentWireLogCaptureUnavailableError(); } return page([]); },
 			} as unknown as IChatDebugService);
-			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body);
+			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body, undefined);
 			view.show('session'); button(dom, 'Start New Capture').click(); await settled();
 			assert.match(view.getAccessibleContent(), /no longer available/);
 			assert.equal(button(dom, 'Start New Capture').disabled, false);
@@ -100,7 +100,7 @@ suite('Chat Debug Wire Log', () => {
 				startWireLog: async () => { }, stopWireLog: async () => { },
 				readWireLog: async () => ++reads === 1 ? pending.p : page(Array.from({ length: 150 }, (_, index) => frame(index + 1, { method: `method-${index + 1}` }))),
 			} as unknown as IChatDebugService);
-			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body);
+			using view = services.createInstance(ChatDebugWireLogView, dom.window.document.body, undefined);
 			view.show('first'); button(dom, 'Start New Capture').click(); await settled();
 			view.show('second'); button(dom, 'Start New Capture').click(); await settled();
 			await pending.complete(page([frame(999, { method: 'obsolete' })])); await settled();

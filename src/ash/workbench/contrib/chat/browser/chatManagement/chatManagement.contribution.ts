@@ -93,7 +93,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 		this.document = container.ownerDocument;
 		this.sessions = host === 'sessions';
 		this.modelsWidget = this._register(instantiation.createInstance(ChatModelsWidget, this.document, {
-			useSettingsSearch: this.sessions,
+			sessions: this.sessions,
 			matches: (entry: ModelCatalogEntry, id: string, keywords: readonly string[]) => this.catalogQuery.matches({ id, title: entry.displayName, description: '', keywords }),
 			isSearching: () => !this.catalogQuery.isEmpty,
 			onStorageError: this.sessions ? undefined : (error: SecretStorageError) => {
@@ -152,7 +152,7 @@ export class LanguageModelSettings extends Disposable implements SettingsComposi
 			kind: 'group',
 			group: { kind: 'group', id: 'models.catalog', title: this.catalogHeading.title, description: '', hideHeading: true },
 			children: [{
-				kind: 'form', model: this.catalogHeading, editorToolbar: this.sessions || undefined,
+				kind: 'form', model: this.catalogHeading, editorToolbar: this.sessions ? { host: this.modelsWidget.searchRow } : undefined,
 			}, {
 				kind: 'group',
 				group: { kind: 'group', id: 'models.catalog.rows', title: this.catalogHeading.title, description: '' },

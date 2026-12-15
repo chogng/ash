@@ -1,25 +1,25 @@
-import { addDisposableListener, h } from '../../../base/browser/dom.js';
+import { addDisposableListener } from '../../../base/browser/dom.js';
 import {
 	ButtonActionViewItem,
 	type ActionViewItemOptions,
 } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
-import { appendIcon } from '../../../base/browser/ui/lxicons/lxicon.js';
+import type { SessionsSearchBox } from './sessionsSearchBox.js';
 import type { IAction } from '../../../base/common/actions.js';
 import { Lxicon } from '../../../base/common/lxicons.js';
 import './toolbarSearchActionViewItem.css';
 
 /** Keeps an expandable search in its toolbar slot without consuming text-editing keys. */
 export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
-	private field!: HTMLElement;
+	private get field(): HTMLElement { return this.search.element; }
+	private get input(): HTMLInputElement { return this.search.inputElement; }
 	private closeButton!: Button;
 	private tabbable = false;
 
 	constructor(
 		action: IAction,
 		options: ActionViewItemOptions,
-		private readonly input: HTMLInputElement,
-		private readonly closeSearch: () => void,
+		private readonly search: SessionsSearchBox,
 		private readonly closeLabel: string,
 	) {
 		super(action, options);
@@ -28,19 +28,12 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
 		container.classList.add('ash-toolbar-search-action');
-		this.field = h(container.ownerDocument, 'div', {
-			className: 'ash-toolbar-search-field',
-			properties: { hidden: true },
-		});
-		const icon = h(container.ownerDocument, 'span', { attributes: { 'aria-hidden': 'true' } });
-		appendIcon(Lxicon.search, icon);
-		this.input.classList.add('ash-toolbar-search-input');
-		this.field.append(icon, this.input);
 		this.closeButton = this.createButton(this.field, {
 			label: this.closeLabel,
 			icon: Lxicon.close,
+			presentation: 'quiet',
 			iconOnly: true,
-			onClick: this.closeSearch,
+			onClick: () => this.closeSearch(),
 		});
 		container.append(this.field);
 		this.setExpanded(false);
@@ -67,6 +60,12 @@ export class ToolbarSearchActionViewItem extends ButtonActionViewItem {
 				}
 			}),
 		);
+	}
+
+	private closeSearch(): void {
+		this.setExpanded(false);
+		this.focus();
+		this.search.value = '';
 	}
 
 	setCloseLabel(label: string): void {

@@ -19,6 +19,23 @@ description: Build or review Ash Agent Window components and shared Workbench co
 - 菜单可用两种不同的图标布局。例如需要左侧动作图标与右侧勾选或展开箭头的菜单可用 `leading-with-trailing-check`；命令图标也需要放右侧的菜单可用 `trailing`。从当前页面的行语义选变体。
 - 按任务使用 [设计](../agent-window-design/SKILL.md)、[无障碍](../accessibility/SKILL.md)、[布局](../ux-css-layout/SKILL.md) 和 [主题](../ux-theming/SKILL.md) 技能。涉及的业务状态继续由现有模型或服务持有。
 
+## 搜索框
+
+Agent Window 的搜索框统一使用 [`SessionsSearchBox`](../../../src/ash/sessions/browser/ui/sessionsSearchBox.ts)。按输入框在宿主中的角色选择 `variant`，省略时默认使用 `standalone`。
+
+| 变体 | 使用场景 | 外观与交互 | 参照 |
+| --- | --- | --- | --- |
+| `standalone` | 页面、侧栏或面板中常驻的独立搜索框 | 沿用设置侧栏的底色、圆角、悬停和聚焦样式。默认带放大镜，筛选任务时可用 `leadingIcon` 指定筛选图标。 | 设置侧栏、模型、钩子、空白文件页、频道、执行轨迹、定时任务、交响曲任务筛选 |
+| `embedded` | 搜索行嵌在菜单、弹窗、选择器或列表内，与结果共用容器 | 背景透明，默认无前置图标，普通主题下不叠加独立边框，高对比度下保留边界。宿主负责结果导航和关闭行为。 | 全局搜索、快捷键、项目图标、下载列表、文件树查找、最近文件夹、添加机器人、仓库标签 |
+| `expandable` | 工具栏只显示搜索图标，激活后在原位置展开输入框 | 配合 [`ToolbarSearchActionViewItem`](../../../src/ash/sessions/browser/ui/toolbarSearchActionViewItem.ts) 使用。展开即聚焦，显示放大镜和关闭按钮。 | 项目、Artifacts、自定义 |
+
+- **图标打开弹窗**时，入口沿用按钮，弹窗内使用 `SessionsSearchDialog` 的 `embedded` 搜索行。
+- **工具栏原位展开**后，空查询失焦自动收起，不抢回焦点。有查询时保持展开。点击关闭或按 Esc 清空查询、收起并将焦点还给搜索按钮。输入法组字期间不响应 Esc，工具栏不拦截输入框的光标移动键。
+
+共享 Workbench 控件已有 `InputBox` 时，通过 [`searchBoxOptions(variant)`](../../../src/ash/base/browser/ui/inputbox/inputbox.ts) 或宿主提供的 `searchVariant` 接入，保留原有的可访问名称、组合框语义和键盘行为。页面只负责宽度、位置和相邻操作的布局，不复制基座样式。Quick Pick、ActionWidget 自带的过滤器和编辑器、终端、聊天正文内的查找继续使用各自的专用控件。
+
+验收时逐处截图，核对空闲、聚焦和输入后的呈现。验证筛选、清空、Esc 和焦点去向。检查窄窗口下相邻按钮是否被挤出、标题栏隐藏后查找框能否显示并获得焦点，以及高对比度下边界是否清晰。
+
 ## 设置页控件与验收
 
 普通文字操作使用共享 `Button` 的 `secondary` 变体。独立开关复用 `Switch`，已有选中语义的菜单项使用 `Switch.createIndicator`。共享控件维护交互和动效，窗口提供统一外观，设置页只调整本页布局和行反馈。

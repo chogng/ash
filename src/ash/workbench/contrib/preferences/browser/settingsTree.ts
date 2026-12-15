@@ -38,7 +38,7 @@ import { ServiceCollection } from '../../../../platform/instantiation/common/ser
 import { AnchorAlignment, ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
@@ -673,7 +673,7 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 	}
 }
 
-type SettingsEditorToolbar = true | { readonly tabPanel: HTMLElement; };
+type SettingsEditorToolbar = true | { readonly tabPanel: HTMLElement; } | { readonly host: HTMLElement; };
 
 export type SettingsCompositionItem =
 	| { readonly kind: 'setting'; readonly setting: ISetting; }
@@ -684,7 +684,7 @@ export type SettingsCompositionItem =
 		/** Keep the form and its drafts while omitting it from the current scope. */
 		readonly visible?: boolean;
 		readonly children?: readonly SettingsCompositionItem[];
-		/** A stable form can put its heading actions, including scope tabs, in the Agent Window editor toolbar. */
+		/** A stable form can put its heading actions, including scope tabs, in the Agent Window editor toolbar or a local host. */
 		readonly editorToolbar?: SettingsEditorToolbar;
 	}
 	| (SettingsSearchTarget & { readonly kind: 'control'; readonly id: string; readonly element: HTMLElement; readonly layout?: 'section'; })
@@ -812,7 +812,13 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 			const row = this.retainItem({ ...node, keywords: [...node.keywords ?? [], ...keywords] }, section.renderItem(node.value));
 			if (item.kind === 'form' && item.visible === false) continue;
 			const nested = section instanceof ManagementFormRenderer ? section.nestedFrame : undefined;
-			if (item.kind === 'form' && item.editorToolbar && section instanceof ManagementFormRenderer) this.editorToolbarForm = section;
+			if (item.kind === 'form' && item.editorToolbar && section instanceof ManagementFormRenderer) {
+				if (typeof item.editorToolbar === 'object' && 'host' in item.editorToolbar) {
+					section.setEditorToolbarHost(item.editorToolbar.host);
+				} else {
+					this.editorToolbarForm = section;
+				}
+			}
 			if (item.kind === 'form' && item.children && nested) {
 				const frame = {
 					outer: this.retainElement(`${id}.frame`, nested.outer),
@@ -945,7 +951,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		super();
 		const { container, categoryId, rowPresentation, compactSelectIndicator, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
 		this.onDidRequestReveal = model.onDidRequestReveal;
-		this.toolbarTabPanel = typeof editorToolbar === 'object' ? editorToolbar.tabPanel : undefined;
+		this.toolbarTabPanel = typeof editorToolbar === 'object' && 'tabPanel' in editorToolbar ? editorToolbar.tabPanel : undefined;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
 		this.generalRows = rowPresentation === 'general';
@@ -1508,8 +1514,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						inputBoxStyles: defaultInputBoxStyles,
 						ariaLabel: field.label,
 						placeholder: field.placeholder,
-						presentation: search ? 'search' : 'field',
-						leadingIcon: search ? Lxicon.search : undefined,
+						...(search ? searchBoxOptions() : { presentation: 'field' as const }),
 					}));
 					input.inputElement.id = `settingsField-${generateUuid()}`;
 					label.htmlFor = input.inputElement.id;

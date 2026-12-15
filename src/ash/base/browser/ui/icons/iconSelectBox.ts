@@ -5,12 +5,13 @@ import { Emitter } from '../../../common/event.js';
 import { Disposable, toDisposable } from '../../../common/lifecycle.js';
 import type { ThemeIcon } from '../../../common/themables.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import { InputBox, type IInputBoxStyles } from '../inputbox/inputbox.js';
+import { InputBox, searchBoxOptions, type SearchBoxVariant, type IInputBoxStyles } from '../inputbox/inputbox.js';
 import { appendIcon } from '../lxicons/lxicon.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 
 export interface IIconSelectBoxOptions {
 	readonly inputBoxStyles?: IInputBoxStyles;
+	readonly searchVariant?: SearchBoxVariant;
 	readonly icons: readonly ThemeIcon[];
 	readonly showIconInfo?: boolean;
 	readonly selectedIconId?: string;
@@ -59,7 +60,7 @@ export class IconSelectBox extends Disposable {
 			ariaAutoComplete: 'list',
 			ariaControls: `${this.domId}-icons`,
 			ariaExpanded: true,
-			presentation: 'field',
+			...(options.searchVariant ? searchBoxOptions(options.searchVariant) : { presentation: 'field' as const }),
 		}));
 		const help = h(ownerDocument, 'span');
 		help.id = `${this.domId}-help`;

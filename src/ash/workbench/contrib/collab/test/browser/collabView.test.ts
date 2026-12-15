@@ -4,6 +4,20 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('collaboration browser component', () => {
 	const browserTests = useBrowserTests();
+	test('Agent Window channel search filters in a standalone field and clears on Escape', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 360, height: 700 });
+		await page.goto('/collaboration.html?sessions');
+		const search = page.getByRole('searchbox', { name: 'Search channels' });
+		await expect(search.locator('..')).toHaveClass(/ash-input-box-search/);
+		await expect(channel(page, 'general')).toBeVisible();
+		await page.locator('#app').screenshot({ path: browserTests.info.outputPath('channels-search.png') });
+		await search.fill('desktop');
+		await expect(channel(page, 'general')).toHaveCount(0);
+		await search.press('Escape');
+		await expect(channel(page, 'general')).toBeVisible();
+	});
+
 	function channel(page: Page, id: string) { return page.getByRole('treeitem').filter({ has: page.locator(`[data-channel-id="${id}"]`) }); }
 
 	for (const locale of ['en', 'zh-CN']) {

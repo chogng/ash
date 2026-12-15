@@ -19,8 +19,10 @@ import { DisposableStore, MutableDisposable, toDisposable, type IDisposable } fr
 import { onUnexpectedError } from '../../../../../base/common/errors.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { getHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
+import { InputBox, searchBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { localize } from '../../../../../nls.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
@@ -240,10 +242,11 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 			}));
 			this.viewButtons.set(view, button);
 		}
-		this.home = this._register(this.instantiation.createInstance(ChatDebugHomeView, this.domNode));
+		const searchOptions = this.contextKeys.getValue(IsSessionsWindowContext.key) ? searchBoxOptions() : undefined;
+		this.home = this._register(this.instantiation.createInstance(ChatDebugHomeView, this.domNode, searchOptions));
 		this._register(this.home.onNavigateToSession(resource => { void this.openResource(resource); }));
-		this.flow = this._register(new ChatDebugFlowChartView(this.domNode, this.filters));
-		this.wire = this._register(this.instantiation.createInstance(ChatDebugWireLogView, this.domNode));
+		this.flow = this._register(new ChatDebugFlowChartView(this.domNode, this.filters, searchOptions));
+		this.wire = this._register(this.instantiation.createInstance(ChatDebugWireLogView, this.domNode, searchOptions));
 		this.cache = this._register(this.instantiation.createInstance(ChatDebugCacheExplorerView, this.domNode));
 		this._register(this.flow.onDidSelectEvent(id => this.showEventInLogs(id)));
 		this._register(this.cache.onDidSelectEvent(record => {
@@ -270,12 +273,18 @@ export class ChatDebugEditor extends EditorPane implements IEditorPane {
 		}, defaultCountBadgeStyles));
 		structure.prepend(structureTitle);
 		const search = h(document, 'div', { className: 'ash-agent-trace-search' });
+		const filterLabel = localize('agentTrace.filter', 'Filter execution events');
+		const filterHint = localize('chatDebug.search', 'Filter (text, !exclude, after:YYYY-MM-DD)');
 		this.filter = this._register(new InputBox(search, {
 			inputBoxStyles: defaultInputBoxStyles,
-			presentation: 'compact',
-			ariaLabel: localize('agentTrace.filter', 'Filter execution events'),
-			placeholder: localize('chatDebug.search', 'Filter (text, !exclude, after:YYYY-MM-DD)'),
+			...(searchOptions ?? { presentation: 'compact' as const }),
+			ariaLabel: filterLabel,
+			placeholder: searchOptions ? filterLabel : filterHint,
 		}));
+		if (searchOptions) {
+			this.filter.inputElement.setAttribute('aria-description', filterHint);
+			this._register(getHoverDelegate().setupDelayedHover(this.filter.element, { content: filterHint }));
+		}
 		this.errorsButton = this._register(new Button(search, {
 			...defaultButtonStyles,
 			presentation: 'secondary',

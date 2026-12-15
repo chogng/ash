@@ -38,20 +38,14 @@
 	padding-bottom: var(--ash-spacing-size120);
 }
 
-.ash-sessions-search-header input {
+.ash-sessions-search-header > .ash-input-box {
 	flex: 1;
 	min-width: 0;
-	height: 32px;
-	padding: 0;
-	border: 0;
-	outline: none;
-	color: var(--ash-foreground);
-	background: transparent;
-	font: inherit;
 }
 
-.ash-sessions-search-header input::placeholder {
-	color: var(--ash-input-placeholderForeground);
+.ash-sessions-search-header .ash-input-box-filter > input {
+	height: var(--ash-spacing-size320);
+	padding-inline: 0;
 }
 
 .ash-sessions-search-header input::-webkit-search-cancel-button {

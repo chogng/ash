@@ -279,7 +279,7 @@
 	margin-top: var(--ash-spacing-size200);
 }
 .ash-projects:focus-visible,
-.ash-projects :focus-visible {
+.ash-projects :focus-visible:not(:where(.ash-toolbar-search-field > input)) {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }

@@ -1,3 +1,4 @@
+import { SessionsSearchBox } from '../../../../browser/ui/sessionsSearchBox.js';
 import { readAutomationTemplates } from './automationTemplates.js';
 import { automationPlanStatus, type AutomationPlanStatus, getAutomationCatalogueMessage } from './automationCataloguePresentation.js';
 import { automationRunWithLocalProgress } from './automationRunProgress.js';
@@ -6,7 +7,7 @@ import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browse
 import { ISessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
@@ -22,7 +23,6 @@ import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../..
 import { setupLabelHover } from '../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { isWeb } from '../../../../../base/common/platform.js';
 import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -107,7 +107,7 @@ export class AutomationsCardsWidget extends Disposable {
 	readonly element: HTMLElement;
 	private readonly plans: HTMLElement;
 	private readonly history: HTMLElement;
-	private readonly search: InputBox;
+	private readonly search: SessionsSearchBox;
 	private readonly templates: readonly Button[];
 	private readonly scope = observableValue<ScheduledScope>(this, 'all');
 	private readonly query = observableValue(this, '');
@@ -211,13 +211,7 @@ export class AutomationsCardsWidget extends Disposable {
 		]);
 		const search = h(document, 'div', { className: 'ash-automation-search' });
 		const searchLabel = localize('scheduled.search', 'Search scheduled tasks');
-		appendIcon(Lxicon.search, search);
-		this.search = this._register(new InputBox(search, {
-			inputBoxStyles: defaultInputBoxStyles,
-			type: 'search',
-			ariaLabel: searchLabel,
-			placeholder: searchLabel,
-		}));
+		this.search = this._register(new SessionsSearchBox(search, searchLabel));
 		this._register(this.search.onDidChange(value => this.query.set(value, undefined)));
 		controls.append(scopes, filters, search);
 		this.plans = h(document, 'div', { className: 'ash-automation-cards' });

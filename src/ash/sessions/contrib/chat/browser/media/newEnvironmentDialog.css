@@ -19,7 +19,8 @@
 	align-self: end;
 }
 
-.ash-new-environment-dialog :is(input, textarea) {
+.ash-new-environment-dialog
+	:is(input, textarea):not(:where(.ash-input-box > *)) {
 	box-sizing: border-box;
 	min-inline-size: 0;
 	padding-inline: var(--ash-spacing-size80);
@@ -36,7 +37,8 @@
 	font-family: var(--ash-font-family-monospace, monospace);
 }
 
-.ash-new-environment-dialog :is(input, textarea):focus-visible {
+.ash-new-environment-dialog
+	:is(input, textarea):not(:where(.ash-input-box > *)):focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
@@ -90,7 +92,7 @@
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-new-environment-dialog .ash-environment-recent > div {
+.ash-new-environment-dialog .ash-environment-recent > div:not(.ash-input-box) {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	max-block-size: 12rem;

@@ -1,8 +1,7 @@
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
@@ -13,7 +12,6 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import type { AnythingQuickAccessProviderRunOptions } from '../../../../platform/quickinput/common/quickAccess.js';
 import { IQuickInputService, QuickInputHideReason, QuickInputType, type IQuickPick, type IQuickPickItem } from '../../../../platform/quickinput/common/quickInput.js';
 import type { FileSearchFolder } from '../../../../platform/search/common/fileSearch.js';
-import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
@@ -89,7 +87,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 		this.quickInput.quickAccess.show(value, {
 			anchor,
 			anchorPosition: anchor ? 'overlay' : undefined,
-			pickerOptions: anchor ? { presentation: 'attached', inputIcon: Lxicon.search } : undefined,
+			pickerOptions: anchor ? { presentation: 'attached' } : undefined,
 			placeholder: searchLabel(),
 			enabledProviderPrefixes: [''],
 			providerOptions,
@@ -133,7 +131,7 @@ export class SessionFileSearchService extends Disposable implements ISessionFile
 
 /** Mounts the inline search field and aligns its active picker. */
 export class EmptyFileEditorSearch extends Disposable {
-	private readonly input: InputBox;
+	private readonly input: SessionsSearchBox;
 	private picker: IQuickPick<IQuickPickItem> | undefined;
 
 	constructor(
@@ -143,13 +141,7 @@ export class EmptyFileEditorSearch extends Disposable {
 	) {
 		super();
 		const label = searchLabel();
-		const input = this.input = this._register(new InputBox(container, {
-			inputBoxStyles: defaultInputBoxStyles,
-			presentation: 'search',
-			leadingIcon: Lxicon.search,
-			ariaLabel: label,
-			placeholder: label,
-		}));
+		const input = this.input = this._register(new SessionsSearchBox(container, label, { type: 'text' }));
 		const field = input.inputElement;
 		const showInline = () => {
 			if (this.isDisposed || this.picker || !input.hasFocus() || !input.value.trim()) return;

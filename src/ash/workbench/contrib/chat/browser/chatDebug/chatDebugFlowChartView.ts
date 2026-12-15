@@ -1,6 +1,6 @@
 import { h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
+import { InputBox, type InputBoxOptions } from '../../../../../base/browser/ui/inputbox/inputbox.js';
 import { ScrollableElement } from '../../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -26,7 +26,7 @@ export class ChatDebugFlowChartView extends Disposable {
 	private scale = 1;
 	private readonly more: Button;
 
-	constructor(parent: HTMLElement, private readonly filters: ChatDebugFilterState) {
+	constructor(parent: HTMLElement, private readonly filters: ChatDebugFilterState, searchOptions?: InputBoxOptions) {
 		super();
 		const document = parent.ownerDocument;
 		this.container = h(document, 'section', { className: 'ash-chat-debug-flow' });
@@ -35,6 +35,7 @@ export class ChatDebugFlowChartView extends Disposable {
 		const controls = h(document, 'div', { className: 'ash-chat-debug-view-navigation' });
 		this.search = this._register(new InputBox(controls, {
 			inputBoxStyles: defaultInputBoxStyles,
+			...searchOptions,
 			ariaLabel: localize('chatDebug.filterFlow', 'Filter Flow Chart'),
 			placeholder: localize('chatDebug.filterFlow', 'Filter Flow Chart'),
 		}));

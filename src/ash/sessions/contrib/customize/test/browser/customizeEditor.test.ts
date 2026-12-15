@@ -1953,12 +1953,13 @@ suite('Customize page', () => {
 			)
 			.toBe(0);
 		const field = root.locator('.ash-toolbar-search-field');
-		const icon = field.locator(':scope > span > .ash-icon');
+		const icon = field.locator('.ash-input-box-leading-icon');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'search');
 		await expect(icon).toHaveAttribute('aria-hidden', 'true');
 		const iconBounds = (await icon.boundingBox())!;
 		const inputBounds = (await root.getByRole('searchbox').boundingBox())!;
-		expect(inputBounds.x - iconBounds.x - iconBounds.width).toBeGreaterThanOrEqual(8);
+		const textInset = await root.getByRole('searchbox').evaluate(input => parseFloat(getComputedStyle(input).paddingInlineStart));
+		expect(inputBounds.x + textInset - iconBounds.x - iconBounds.width).toBeGreaterThanOrEqual(8);
 		await expect(
 			root.getByRole('button', { name: 'Filter and sort resources' }).locator('.ash-icon-label-icon > .ash-icon'),
 		).toHaveAttribute('data-ash-icon-id', 'list-filter');

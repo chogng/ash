@@ -20,6 +20,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { ExplorerItem } from '../../common/explorerModel.js';
 import { ExplorerFileNestingSettingId } from '../../common/explorerFileNestingTrie.js';
+import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { ExplorerDataSource, ExplorerFindProvider, FileDragAndDrop, FileSorter, FilesRenderer } from './explorerViewer.js';
 import { dirname, extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
 import { IExplorerService, type IExplorerView } from '../files.js';
@@ -166,7 +167,9 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		};
 		updateTwistieLayout();
 		this._register(resourceIconRenderer.onDidChangeResourceIcons(updateTwistieLayout));
-		this.find = this._register(new ExplorerFindProvider(this.tree, this.headerElement));
+		// Agent Window projects Explorer actions into its toolbar and hides the pane header.
+		const sessions = contextKeyService.getValue(IsSessionsWindowContext.key);
+		this.find = this._register(new ExplorerFindProvider(this.tree, sessions ? this.scrollContent : this.headerElement, sessions ? 'embedded' : undefined));
 		this.scopedContext = this._register(contextKeyService.createScoped(this.element));
 		this.scopedContext.setContext('view', options.id);
 		this.titleMenu = this._register(menuService.createMenu(MenuId.for('ViewTitle'), this.scopedContext));

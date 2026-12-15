@@ -1,4 +1,5 @@
-.ash-action-bar > .ash-toolbar-search-action {
+.ash-toolbar-search-action {
+	display: flex;
 	position: relative;
 	flex-shrink: 1;
 	width: var(--ash-toolbar-actionSize);
@@ -7,7 +8,7 @@
 	transition: width var(--ash-animation-durationFast) ease-out;
 }
 
-.ash-action-bar > .ash-toolbar-search-action.expanded {
+.ash-toolbar-search-action.expanded {
 	width: 260px;
 }
 
@@ -17,24 +18,27 @@
 }
 
 .ash-toolbar-search-field {
-	display: flex;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
-	gap: var(--ash-spacing-size80);
 	width: 100%;
-	height: 100%;
 	min-width: 0;
-	box-sizing: border-box;
-	border: var(--ash-strokeThickness) solid
-		var(--ash-input-border, var(--ash-widget-border));
-	border-radius: var(--ash-cornerRadius-large);
-	padding-inline-start: var(--ash-spacing-size80);
-	background: var(--ash-input-background);
-	color: var(--ash-input-foreground);
 	opacity: 1;
 	overflow: clip;
 	transition:
 		opacity var(--ash-animation-durationFast) ease-out,
 		display var(--ash-animation-durationFast) allow-discrete;
+}
+
+.ash-toolbar-search-field.ash-input-box-filter {
+	border-radius: var(--ash-cornerRadius-large);
+	background-color: var(--ash-sessions-settings-searchBackground);
+}
+
+.ash-toolbar-search-field.ash-input-box-filter:focus-within {
+	border-color: var(
+		--ash-contrastBorder,
+		color-mix(in srgb, var(--ash-foreground) 28%, transparent)
+	);
 }
 
 .ash-toolbar-search-field[hidden] {
@@ -47,46 +51,23 @@
 	}
 }
 
-.ash-toolbar-search-field:focus-within {
-	border-color: var(--ash-focusBorder);
+.ash-toolbar-search-field > .ash-button.icon-only {
+	grid-area: 1 / 2;
+	min-width: var(--ash-spacing-size240);
+	min-height: var(--ash-spacing-size240);
+	width: var(--ash-spacing-size240);
+	height: var(--ash-spacing-size240);
+	padding: 0;
+	margin-inline-end: var(--ash-spacing-size20);
+	color: var(--ash-description-foreground);
 }
 
-.ash-toolbar-search-field > span {
-	display: flex;
-	flex-shrink: 0;
-	color: var(--ash-input-placeholderForeground);
-}
-
-.ash-toolbar-search-field > span > .ash-icon {
-	font-size: var(--ash-lxiconFontSize-large);
-}
-
-.ash-toolbar-search-input {
-	width: 100%;
-	min-width: 0;
-	border: 0;
-	padding: var(--ash-spacing-size40) 0;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	user-select: text;
+.ash-toolbar-search-field input::-webkit-search-cancel-button {
 	appearance: none;
-}
-
-.ash-toolbar-search-field > .ash-toolbar-search-input:focus-visible {
-	outline: none;
-}
-
-.ash-toolbar-search-input::-webkit-search-cancel-button {
-	appearance: none;
-}
-
-.ash-toolbar-search-input::placeholder {
-	color: var(--ash-input-placeholderForeground);
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.ash-action-bar > .ash-toolbar-search-action,
+	.ash-toolbar-search-action,
 	.ash-toolbar-search-field {
 		transition: none;
 	}

@@ -4,6 +4,31 @@ import { useBrowserTests } from '../../../../../../../test/unit/browser/context.
 
 suite('agentTrace browser component', () => {
 	const browserTests = useBrowserTests();
+	test('Agent Window trace views share the standalone search field', async () => {
+		const { page } = browserTests;
+		await page.goto('/agentTrace.html?sessions');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.agentTraceIntegration.setTheme('ash-light'));
+		const viewer = page.locator('.ash-agent-trace');
+		const check = async (name: string, file: string) => {
+			const input = viewer.getByRole('textbox', { name });
+			await expect(input).toBeVisible();
+			await expect(input.locator('..')).toHaveClass(/ash-input-box-search/);
+			await expect(input.locator('..')).toHaveCSS('height', '28px');
+			await viewer.screenshot({ path: browserTests.info.outputPath(file) });
+		};
+		await check('Search Debug Sessions', 'trace-home.png');
+		await viewer.getByRole('button', { name: 'Catalog fixture' }).click();
+		await expect(viewer.getByRole('status')).toContainText('Live');
+		await viewer.getByRole('button', { name: 'Wire Log', exact: true }).click();
+		await check('Filter by method, type, or ID', 'trace-wire.png');
+		await viewer.locator('input[type=file]').setInputFiles({ name: 'graph.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(capture)) });
+		await viewer.getByRole('button', { name: 'Flow Chart', exact: true }).click();
+		await check('Filter Flow Chart', 'trace-flow.png');
+		await viewer.locator('[data-graph-node=turn]').press('Enter');
+		await check('Filter execution events', 'trace-events.png');
+	});
+
 
 	test('Chat Debug opens a discovered session through editor navigation and returns Home with the keyboard', async () => {
 		const { page } = browserTests;

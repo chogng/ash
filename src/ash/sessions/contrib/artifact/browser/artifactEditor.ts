@@ -1,3 +1,4 @@
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import { readArtifactState } from './artifactStorage.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -176,11 +177,9 @@ export class ArtifactEditorView extends Disposable {
 		}));
 		filters.setTabs(tabs, this.filter);
 		const searchLabel = localize('sessions.artifacts.search', 'Search artifacts');
-		this.search = h(ownerDocument, 'input', {
-			properties: { type: 'search', placeholder: searchLabel },
-			attributes: { 'aria-label': searchLabel },
-		});
-		this._register(addDisposableListener(this.search, 'input', () => this.renderArtifacts()));
+		const searchBox = this._register(new SessionsSearchBox(toolbar, searchLabel, { variant: 'expandable' }));
+		this.search = searchBox.inputElement;
+		this._register(searchBox.onDidChange(() => this.renderArtifacts()));
 		let searchItem: ToolbarSearchActionViewItem;
 		const searchAction = {
 			id: 'sessions.artifacts.search',
@@ -211,12 +210,7 @@ export class ArtifactEditorView extends Disposable {
 			actionViewItemOptions: { buttonStyles: defaultButtonStyles, iconOnly: true },
 			actionViewItemProvider: (action, options) => {
 				if (action === searchAction) {
-					searchItem = new ToolbarSearchActionViewItem(action, options, this.search, () => {
-						this.search.value = '';
-						searchItem.setExpanded(false);
-						searchItem.focus();
-						this.renderArtifacts();
-					}, localize('sessions.artifacts.closeSearch', 'Close artifact search'));
+					searchItem = new ToolbarSearchActionViewItem(action, options, searchBox, localize('sessions.artifacts.closeSearch', 'Close artifact search'));
 					return searchItem;
 				}
 				if (action === this.sortAction) {

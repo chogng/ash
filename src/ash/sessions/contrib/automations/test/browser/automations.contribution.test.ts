@@ -1092,11 +1092,10 @@ suite('automations browser component', () => {
 		await expect(cards).toHaveAttribute('aria-label', 'Scheduled review');
 		await search.fill('');
 		await expect(cards).toHaveCount(2);
-		const focusStyle = await search.evaluate(element => ({
-			input: getComputedStyle(element).outlineStyle,
-			container: getComputedStyle(element.closest('.ash-automation-search')!).outlineStyle
-		}));
-		expect(focusStyle).toEqual({ input: 'none', container: 'solid' });
+		const field = page.locator('.ash-automation-search > .ash-input-box-search');
+		await expect(search).toHaveCSS('outline-style', 'none');
+		await expect(field).toHaveCSS('height', '28px');
+		await expect(field).toHaveCSS('border-color', 'rgb(0, 120, 212)');
 		await page.locator('[data-part="customview"]').screenshot({ path: browserTests.info.outputPath('automations-designed-page.png') });
 		await page.setViewportSize({ width: 360, height: 740 });
 		await expect.poll(() => page.locator('.ash-custom-view-page').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

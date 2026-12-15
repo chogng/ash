@@ -7,6 +7,8 @@ import { isCollabEditor, DocumentTypes } from '../../../services/documentEditor/
 import './media/collab.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
+import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import type { ObjectTreeElement } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -33,7 +35,7 @@ export class CollabViewPane extends ViewPane {
 	readonly callControls: CallWidget | undefined;
 	private readonly busyProgress = this._register(new MutableDisposable());
 	private readonly tree: WorkbenchObjectTree<Channel>;
-	private readonly search: HTMLInputElement;
+	private readonly search: InputBox;
 	private readonly message: HTMLElement;
 	private readonly connectionNote: HTMLElement;
 	private readonly connectButton: Button;
@@ -74,18 +76,20 @@ export class CollabViewPane extends ViewPane {
 			attributes: { 'aria-label': localize('collaboration.channels', 'Channels') },
 		});
 		this.contentElement.append(channels);
-		this.search = h(document, 'input');
-		this.search.type = 'search';
-		this.search.className = 'collaboration-search';
-		this.search.placeholder = localize('collaboration.search', 'Search channels');
-		this.search.setAttribute('aria-label', this.search.placeholder);
+		const sessions = contextKeys.getValue(IsSessionsWindowContext.key);
+		const label = localize('collaboration.search', 'Search channels');
+		this.search = this._register(new InputBox(channels, {
+			type: 'search', placeholder: label, ariaLabel: label,
+			...(sessions ? searchBoxOptions() : {}),
+		}));
+		if (!sessions) this.search.inputElement.classList.add('collaboration-search');
 		this.connectionNote = h(document, 'div');
 		this.connectionNote.className = 'collaboration-connection';
 		this.connectionNote.setAttribute('role', 'status');
 		this.message = h(document, 'div');
 		this.message.className = 'collaboration-empty';
 		this.message.setAttribute('role', 'status');
-		channels.append(this.search, this.connectionNote, this.message);
+		channels.append(this.connectionNote, this.message);
 		this.connectButton = this._register(new Button(channels, { ...defaultButtonStyles, presentation: 'secondary', label: localize('collaboration.connect', 'Connect Channels') }));
 		this.connectButton.element.classList.add('collaboration-connect-button');
 		this.connectButton.label = localize('collaboration.connect', 'Connect Channels');
@@ -137,8 +141,8 @@ export class CollabViewPane extends ViewPane {
 			if (!browserEvent || this.search.value.trim()) return;
 			if (collapsed) this.collapsedChannels.add(element.id); else this.collapsedChannels.delete(element.id);
 		}));
-		this._register(addDisposableListener(this.search, 'input', () => this.render()));
-		this._register(addDisposableListener(this.search, 'keydown', event => {
+		this._register(addDisposableListener(this.search.inputElement, 'input', () => this.render()));
+		this._register(addDisposableListener(this.search.inputElement, 'keydown', event => {
 			if (event.key === 'Escape' && this.search.value) { event.preventDefault(); event.stopPropagation(); this.search.value = ''; this.render(); }
 			if (event.key === 'ArrowDown') { event.preventDefault(); this.focusTree(); }
 		}));
@@ -221,7 +225,7 @@ export class CollabViewPane extends ViewPane {
 		}
 		if (focus && this.tree.model.has(focus)) this.tree.setFocus(focus);
 		this.tree.setSelection(this.selectedId && this.tree.model.has(this.selectedId) ? [this.selectedId] : []);
-		this.search.hidden = !this.channels;
+		this.search.element.hidden = !this.channels;
 		this.connectionNote.hidden = !this.channels && !this.channelService?.error;
 		const space = this.channelService?.space;
 		this.connectionNote.textContent = this.resourceError ?? (this.channelService?.error ? this.errorText(this.channelService.error)

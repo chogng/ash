@@ -1,51 +1,54 @@
-## 快速理解
+# `ash-codebase`
 
-- 读取已获权的 `Dir`，执行 ignore-aware 扫描、切分、revision/identity 计算，并维护磁盘与编辑器未保存内容的统一当前源码视图。
-- 定义源码、符号和向量的存储接口，完成候选召回、融合、去重、当前源码复核和结果 byte budget；SQLite 实现由 `ash-codebase-store` 提供。
-- `CodebaseRetrievalService` 消费公共 `grep::Search`，组合文字、符号与语义候选；源码索引 `Codebase` 不持有 grep 或执行引擎查询。
-- 通过 `CodebaseEnhancement` 接收可选增强候选；不拥有目录授权、profile 路径、RPC、凭据或网络连接。
+`ash-codebase` 为一个已授权的 `Dir` 建立源码索引。检索时，编辑器未保存的内容优先于磁盘文件。
 
-目录监听 worker 使用 `reconcile_with_cancellation` 和 `refresh_observed_paths_with_cancellation`，关闭时在目录遍历与源码准备之间响应取消，保留上一份完整索引，不发布部分扫描结果；手动 rebuild 保留原有生命周期。
+## 选择查询入口
 
-## 依赖方向
+| 需求                | 入口                                 | 结果                                                      |
+| ------------------- | ------------------------------------ | --------------------------------------------------------- |
+| 匹配路径或正文      | `Codebase::search`                   | 本地全文索引和编辑器中的候选代码块                        |
+| 补充 grep 命中      | `CodebaseRetrievalService::search`   | 通过 `with_grep` 接入后，合并本地候选和经复核的 grep 命中 |
+| 为 Agent 提供上下文 | `CodebaseRetrievalService::retrieve` | 经当前源码复核的片段及其来源                              |
 
-`ash-codebase-store` 依赖本 crate 和 `ash-state`。`ash-cloud-codebase` 依赖本 crate；本 crate 不依赖 SQLite、Cloud Codebase、App Server protocol 或产品 UI。
+两个 `search` 入口返回的候选都可能过期。调用方单独使用候选时，应先将 `hit.reference` 交给 [`Codebase::materialize`](src/index.rs) 复核。文件版本取决于全文，即使只改了匹配行之外的内容，旧引用也会失效。
 
-检索与源码管理的职责边界及实现状态统一见[搜索架构](../../docs/search.md#目标依赖关系)
-和[实现状态](../../docs/search.md#实现状态)。
+## 如何解读检索结果
 
-## 主要接口
+[检索服务](src/retrieval/service.rs) 可接入符号索引。启用语义检索时，本地模型和[云端增强](../../docs/codebase.md)只能选一种。`retrieve` 按各来源的排名合并候选，同一片段只返回一次，`origins` 记录命中来源。需要支持取消时，调用方使用 `retrieve_with_cancellation`。
 
-源码语言身份和文件关联由 `ash-language` 统一拥有。扫描及源码复核使用语言包生成的
-文件名、glob、后缀和首行规则；存储保留 `LanguageId`，包括没有内置解析器的扩展语言。
-结构切分与符号提取通过 `ash-syntax::SyntaxLanguage::for_language` 独立选择可用解析器。
-身份和结构切分变化已升级 chunker contract，旧的可重建源码索引会在打开时失效。
+本地全文查询或已接入的 grep 查询失败时，请求返回错误。请求成功但结果偏少时，可查看 [`degradations`](src/retrieval/types.rs)。
 
-扫描、文件变更处理和编辑器覆盖层共同排除 `.git`、`.ash`、`.build`、`node_modules` 和 `target`。这些目录内的变化不会触发源码重扫，即使索引已达容量上限；`.git/info/exclude` 的变更仍会重新应用忽略规则。其他隐藏源码仍可通过 ignore 文件的允许规则纳入索引。
+- 符号、本地语义或云端查询失败时，服务保留其他来源的结果。
+- `CandidateVerificationFailed` 统计无法按目录、文件版本、范围和内容哈希验证的片段。
+- `ContentBudgetExceeded` 记录因字节限制跳过的片段数。默认单条最多 32 KiB，合计最多 128 KiB。服务跳过超限片段，继续检查后续候选。
 
-| 接口                                                      | 保证                                                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `Codebase::open/rebuild/reconcile/refresh_observed_paths` | 只在规范化 root 内读取事实；自动扫描保留未变化的 generation，显式 rebuild 发布新 generation |
-| `Codebase::search`                                        | 返回本地全文索引与未保存内容的候选                                                          |
-| `Codebase::materialize/materialize_verified_excerpt`      | 校验当前 revision、range、key 与 content hash                                               |
-| overlay synchronize/close                                 | 未保存内容完全替代同路径磁盘内容，保存后按 content hash 交回磁盘 generation                 |
-| `SymbolIndex`                                             | 只消费 Codebase 已复核源码，不自行扫描目录                                                  |
-| `CodebaseSemanticService`                                 | 以 `EmbeddingIndexKey` 绑定向量数据，只复用身份完全匹配的 embedding                         |
-| `CodebaseRetrievalService::search`                        | 组合 FTS 与公共 grep 候选，将 grep 位置映射到已有 chunk 并复核                              |
-| `CodebaseRetrievalService::retrieve_with_cancellation`    | 组合文字、符号、语义与可选增强候选，统一复核、去重、限额并传递取消                          |
+## 更新磁盘索引
 
-## 数据库
+`Codebase::open` 只打开索引，SQLite 存储由 [`ash-codebase-store`](../codebase-store/src/lib.rs) 提供。宿主先注册目录监听，再启动首次扫描，串行处理后续更新。
 
-`ash-codebase-store` 通过 `ash-state` 为每个 `DirId` 获取一份 Codebase lease，并打开一个 `codebase.sqlite3`。源码、符号、向量和 embedding cache 使用各自表与 schema version，共享数据库生命周期。
+- `reconcile` 扫描整个目录。源码、切分策略和扫描覆盖情况都未变化时，保留原索引版本（`generation`）。
+- `refresh_observed_paths` 按监听事件增量更新已有文件。遇到新文件、目录变动、忽略规则变化或索引已达容量上限时，转用 `reconcile`。
+- `rebuild` 用于手动重建。全量扫描成功后始终发布新版本。
 
-embedding cache 主键包含 root、`EmbeddingIndexKey`、path、language、chunk key 与 content hash。rerank model 不进入该 key，因为它不产生持久向量。
+[目录监听任务](../app-server/src/server/codebase_runtime.rs) 取消扫描时保留上一份完整索引。
+
+源码索引更新后，宿主按需调用 [`SymbolIndex::reconcile`](src/symbol/index.rs) 更新符号，或调用 [`CodebaseSemanticService::sync`](src/semantic/service.rs) 同步本地向量。本地语义查询要求向量索引匹配当前 `generation` 和 `EmbeddingIndexKey`。
+
+### 排查文件缺失
+
+[扫描器](src/scanner.rs) 遵循忽略规则，跳过符号链接、二进制文件和非 UTF-8 文本。扫描、路径刷新和编辑器覆盖层都排除 `.git`、`.ash`、`.build`、`node_modules` 和 `target` 子目录。`.git/info/exclude` 变化仍会触发重新扫描。
+
+`Codebase::snapshot` 提供跳过和截断的文件数，并标明文件数量或源码总字节数是否达到上限。
+
+## 同步编辑器修改
+
+`synchronize_overlay` 将编辑器快照写入[内存覆盖层](src/overlay.rs)。同一路径的文字和符号查询改用编辑器内容，检索服务跳过该路径的 grep 和语义候选。已有快照时，提交更早的 `editor_revision`，或沿用同一版本更改内容或语言，都会触发 `OverlayRevisionConflict`。
+
+保存后，宿主先刷新磁盘索引，再调用 `handoff_matching_overlays`。该方法只移除与索引内容一致的快照。如果保存后又有新修改，迟到的保存通知不会清除它们。关闭文档时，宿主调用 `close_overlay` 移除快照。
 
 ## 验证
 
-```bash
-just test ash-codebase
-just test ash-codebase-store
-just check ash-codebase --all-targets
+```sh
+just verify ash-codebase --profile ci-test
+just test ash-codebase-store --profile ci-test
 ```
-
-测试覆盖持久化重开、增量刷新、ignore/容量限制、未保存内容、全文与符号查询、向量复用、模型 key 变化、多来源融合、云端增强失败以及当前源码复核。

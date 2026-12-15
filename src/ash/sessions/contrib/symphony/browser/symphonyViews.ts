@@ -1,7 +1,5 @@
-import {
-	defaultButtonStyles,
-	defaultInputBoxStyles,
-} from '../../../../platform/theme/browser/defaultStyles.js';
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { textMenuProvider, type ContextMenuAnchor, type IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, getWindow, h, type IDimension } from '../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
@@ -10,7 +8,6 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
@@ -400,10 +397,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			}));
 			this._register(autorun(reader => { button.checked = this.issueView.read(reader).scope === scope; }));
 		}
-		const filter = this._register(new InputBox(toolbar, {
-			inputBoxStyles: defaultInputBoxStyles, placeholder: localize('symphony.filterIssues', 'Filter issues'),
-			ariaLabel: localize('symphony.filterIssues', 'Filter issues'), type: 'search', presentation: 'search', leadingIcon: Lxicon.filter,
-		}));
+		const filter = this._register(new SessionsSearchBox(toolbar, localize('symphony.filterIssues', 'Filter issues'), { leadingIcon: Lxicon.filter }));
 		this._register(filter.onDidChange(value => this.query.set(value.trim().toLocaleLowerCase())));
 		const dialogs = this.dialogs;
 		const host = () => this.projectDialogHost();

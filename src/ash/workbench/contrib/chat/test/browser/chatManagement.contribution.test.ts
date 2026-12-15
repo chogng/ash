@@ -260,16 +260,24 @@ test('Agent Window shows all connected providers together without tabs or expans
 	using resources = new DisposableStore();
 	const { services, root } = setup(resources, async () => longCatalog);
 	let searching = false;
-	const widget = createCatalogWidget(resources, services, { useSettingsSearch: true, isSearching: () => searching });
+	const widget = createCatalogWidget(resources, services, { sessions: true, isSearching: () => searching });
 	root.append(widget.element);
 	widget.render();
 	await nextTurn();
 
 	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 8);
 	assert.equal(root.querySelector('.ash-models-settings-expand, [role="tablist"]'), null);
+	widget.search('missing-model');
+	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 0);
 	searching = true;
 	widget.render();
+	assert.equal(widget.searchRow.hidden, true);
 	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 8);
+	searching = false;
+	widget.render();
+	assert.equal(widget.searchRow.hidden, false);
+	assert.equal(widget.searchRow.querySelector('input')!.value, 'missing-model');
+	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 0);
 });
 
 test('A failed model visibility write restores the switch and reports the error inline', async () => {

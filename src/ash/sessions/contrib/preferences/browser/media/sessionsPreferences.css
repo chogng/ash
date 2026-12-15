@@ -52,27 +52,6 @@
 .ash-sessions-settings-search {
 	flex: 0 0 auto;
 	margin-inline-end: var(--ash-spacing-size120);
-	--ash-input-placeholderForeground: color-mix(
-		in srgb,
-		var(--ash-description-foreground) 95%,
-		var(--ash-foreground)
-	);
-}
-
-.ash-sessions-settings-search > .ash-input-box-search:not(:focus-within) {
-	background-color: var(--ash-sessions-settings-searchBackground);
-	border-color: var(--ash-contrastBorder, transparent);
-}
-
-.ash-sessions-settings-search > .ash-input-box-search:not(:focus-within):hover {
-	background-color: var(--ash-sessions-settings-searchHoverBackground);
-}
-
-:where([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-sessions-settings-search
-	> .ash-input-box-search:focus-within {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: var(--ash-spacing-size20);
 }
 
 .ash-sessions-settings-navigation {
@@ -257,8 +236,26 @@
 	margin-block-start: var(--ash-spacing-size80);
 }
 
+.ash-sessions-settings-page .ash-models-settings-search-row:not([hidden]) {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--ash-spacing-size120);
+	padding-block: var(--ash-spacing-size80);
+}
+
+.ash-sessions-settings-page
+	.ash-models-settings-search-row
+	> .ash-settings-section-editor-toolbar {
+	display: flex;
+}
+
+.ash-sessions-settings-page .ash-model-search-completions {
+	grid-area: 2 / 1;
+}
+
 .ash-sessions-settings-page .ash-models-settings-search-row > .ash-input-box {
-	border-radius: var(--ash-cornerRadius-large);
+	min-width: 0;
 }
 
 .ash-sessions-settings-page

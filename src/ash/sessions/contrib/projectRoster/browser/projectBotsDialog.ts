@@ -1,9 +1,9 @@
+import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { h } from '../../../../base/browser/dom.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -14,7 +14,7 @@ import { localize } from '../../../../nls.js';
 import { findAgentRoleDefinition, type AgentRoleDefinition } from '../../../../platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { getBotRoleMetadata } from '../../../../workbench/contrib/sessions/common/agentBot.js';
 import type { Team, TeamRole } from '../../../../workbench/services/teams/common/team.js';
@@ -55,7 +55,7 @@ export class ProjectBotsDialog {
 		const body = h(document, 'div', { className: 'ash-project-bots-body' }, projectName, header, list, catalog, notice, feedback);
 		const footer = h(document, 'div', { className: 'ash-sessions-form-actions' });
 		const searchLabel = localize('sessions.projectBots.search', 'Search Bots');
-		const search = store.add(new InputBox(searchRow, { ariaLabel: searchLabel, placeholder: searchLabel, inputBoxStyles: defaultInputBoxStyles, presentation: 'field' }));
+		const search = store.add(new SessionsSearchBox(searchRow, searchLabel, { variant: 'embedded' }));
 		const rowNames = new Map<string, HTMLElement>();
 		let roster: { readonly project: ProjectBotRoster; readonly team: Team | undefined; } | undefined;
 		let definitions: readonly AgentRoleDefinition[] | undefined;
