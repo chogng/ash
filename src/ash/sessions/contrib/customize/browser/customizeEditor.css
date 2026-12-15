@@ -25,6 +25,21 @@
 	min-height: 0;
 }
 
+/* Keep installation feedback visible when the pointer leaves the row. */
+.ash-customize
+	.ash-customize-item
+	> .ash-customize-row-actions:has([aria-busy="true"]) {
+	opacity: 1;
+}
+
+.ash-customize
+	:is(.extension-actions, .ash-customize-row-actions)
+	.ash-button
+	> .ash-loading-spinner {
+	inline-size: var(--ash-lxiconFontSize-compact);
+	block-size: var(--ash-lxiconFontSize-compact);
+}
+
 .ash-customize-import-scroll {
 	height: 100%;
 }

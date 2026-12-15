@@ -2,6 +2,8 @@ import type { ScrollableElement } from '../../../../base/browser/ui/scrollbar/sc
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
 import type { EditorInput } from '../../../../workbench/common/editor/editorInput.js';
 import { h, type IDimension } from '../../../../base/browser/dom.js';
+import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { TabList } from '../../../../base/browser/ui/tablist/tabList.js';
 import { disposableTimeout, raceCancellationError, RunOnceScheduler } from '../../../../base/common/async.js';
@@ -31,7 +33,7 @@ import { changeExtensionPackage } from '../../../../workbench/contrib/extensions
 import { CustomizationListWidget } from '../../../../workbench/contrib/extensions/browser/customizationListWidget.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { itemDescription, type CustomizeItem, type CustomizeInstallTarget } from './customizeItems.js';
-import { ExtensionDetailWidget } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
+import { ExtensionDetailWidget, showExtensionActionProgress } from '../../../../workbench/contrib/extensions/browser/extensionDetailWidget.js';
 import './customizeDetailWidget.css';
 import { CustomizeDiscoveryCache } from './customizeDiscoveryCache.js';
 import { installedItems } from './customizeMarketplace.js';
@@ -48,6 +50,16 @@ import './customizeEditor.css';
 
 type Collection = 'yours' | 'discover';
 type CatalogLocation = { readonly section?: CustomizeSectionContribution; readonly collection: Collection; };
+
+class InstallActionViewItem extends ButtonActionViewItem {
+	protected override async runAction(): Promise<void> {
+		using progress = showExtensionActionProgress(this.button);
+		await super.runAction();
+	}
+}
+
+const installActionViewItem: ActionViewItemProvider = (action, options) => new InstallActionViewItem(action, options);
+
 /** Renders the registered catalog sections and owns the navigation between catalog and details. */
 export class CustomizeWidget extends Disposable {
 	private root!: HTMLElement;
@@ -501,6 +513,7 @@ export class CustomizeWidget extends Disposable {
 				open: () => { void this.run(() => this.showItemDetails(item)); },
 				action: target && {
 					id: target.update ? 'customize.updateResource' : 'customize.installResource',
+					actionViewItemProvider: target.update ? undefined : installActionViewItem,
 					icon: target.update ? Lxicon.sync : Lxicon.add,
 					label: target.update
 						? localize('customize.updateResource', 'Update {0} to {1}', item.name, target.version)
@@ -609,7 +622,7 @@ export class CustomizeWidget extends Disposable {
 		const location = this.location;
 		const details = await this.extensions.get(target.id, target.version);
 		if (token.isCancellationRequested || !this.shown || this.location !== location) return;
-		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update);
+		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update, ExtensionUiTarget.Agents);
 		if (result && this.shown && !this.isDisposed) {
 			await this.load();
 		}
@@ -671,7 +684,7 @@ export class CustomizeWidget extends Disposable {
 										: this.panel.innerText
 									: localize(
 										'customize.help',
-										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to review the installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. Choose Add, then Import plugin or skill. Drop or select a .zip or .plugin archive to install it immediately, or select SKILL.md to save a personal skill. Drop a folder to detect a plugin or skill, or press Enter on the drop area to choose a file or folder. Installing a plugin from Git requires an open workspace folder. In Skills, Create a skill opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
+										'Use Left and Right Arrow, then Enter to select Yours or Discover. Yours lists installed resources and connections. Discover browses the catalog. Use Tab to reach the resource type filter and arrow keys then Enter to select All, Plugins or Skills. Use Tab to reach the actions toolbar and resource results. Activate Search to expand its input; Escape or Close search clears and collapses it, returning focus to Search. Empty search also collapses when focus leaves. In the toolbar, Left and Right Arrow move between Search, Filter and sort resources, and Add; Up or Down Arrow opens the focused menu. Down Arrow in search moves to the first result. Arrow keys, Home and End move between results. Enter opens details. For an available package, press Tab to reach Install, then Enter to start installation. Use the Back button above the details to return to the same category, search, filters, sorting and scroll position, with focus restored to the control that opened the details. Choose Add, then Import plugin or skill. Drop or select a .zip or .plugin archive to install it immediately, or select SKILL.md to save a personal skill. Drop a folder to detect a plugin or skill, or press Enter on the drop area to choose a file or folder. Installing a plugin from Git requires an open workspace folder. In Skills, Create a skill opens its instructions in the editor. Create with Ash starts a new chat draft using the skill creator without sending it. In Yours, open Add and choose Add connection to set up a service account or MCP server. Load more continues catalog results. Retry repeats a failed read. Escape closes menus and restores focus. Global navigation remains available while this page is open.',
 									),
 							() => {
 								if (

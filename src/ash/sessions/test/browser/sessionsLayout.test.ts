@@ -533,6 +533,7 @@ suite('sessions browser component', () => {
 
 	test('update download becomes Restart to Update above Accounts and supports retry', async function () {
 		const { page } = browserTests;
+		await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
 		await page.goto('/sessions.html?update&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const download = page.locator('.ash-sessions-update-status');
@@ -544,6 +545,9 @@ suite('sessions browser component', () => {
 		await expect(download.locator('.ash-sessions-update-row')).toHaveText('正在下载更新...');
 		await expect(download).toHaveAttribute('role', 'status');
 		await expect(spinner).toHaveCSS('inline-size', '20px');
+		await expect(spinner).toHaveCSS('background-image', /conic-gradient/);
+		await expect(spinner).toHaveCSS('mask-image', /radial-gradient.*1\.5px/);
+		await expect(spinner).toHaveCSS('animation-name', 'ash-loading-spinner-spin');
 		const statusBounds = (await download.boundingBox())!;
 		const accountBounds = (await account.boundingBox())!;
 		expect(Math.abs(statusBounds.y + statusBounds.height - accountBounds.y)).toBeLessThan(1);

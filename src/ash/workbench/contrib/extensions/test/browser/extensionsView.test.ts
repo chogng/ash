@@ -1435,6 +1435,7 @@ suite('extensions browser component', () => {
 			await editor.getByRole('button', { name: install, exact: true }).click();
 			const review = page.getByRole('dialog', { name: install, exact: true });
 			await expect(review).toContainText('publisher.sample@ash');
+			await expect(editor.locator('.extension-actions .ash-loading-spinner')).toHaveCount(0);
 			await review.getByRole('button', { name: install, exact: true }).click();
 			await expect(editor.getByRole('switch')).toBeChecked();
 			await expect(editor.locator('.extension-detail-header [role="status"]')).toBeEmpty();
@@ -1518,6 +1519,7 @@ suite('extensions browser component', () => {
 		await expect(update).toHaveAttribute('aria-busy', 'true');
 		const spinner = update.locator('.ash-loading-spinner');
 		await expect(spinner).toBeVisible();
+		await expect(spinner).toHaveCSS('border-top-width', '2px');
 		const button = (await update.boundingBox())!;
 		const ring = (await spinner.boundingBox())!;
 		expect(button).toMatchObject({ width: before!.width, height: before!.height });

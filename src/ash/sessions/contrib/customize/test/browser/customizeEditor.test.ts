@@ -216,7 +216,6 @@ suite('Customize page', () => {
 		await expect(names).toHaveText(order);
 		await root.getByRole('button', { name: 'Linear', exact: true }).hover();
 		await root.getByRole('button', { name: 'Install Linear', exact: true }).click();
-		await page.getByRole('dialog', { name: 'Install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(root.getByRole('button', { name: 'Details for Linear', exact: true })).toBeVisible();
 		await expect(names).toHaveText(order);
 		await root.getByRole('tab', { name: 'Yours' }).click();
@@ -1093,7 +1092,6 @@ suite('Customize page', () => {
 			expect((await info.boundingBox())!.x).toBeGreaterThan(bounds.x + bounds.width);
 			const install = { name: locale === 'en' ? 'Install' : '安装', exact: true };
 			await root.getByRole('button', install).click();
-			await page.getByRole('dialog', install).getByRole('button', install).click();
 			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Installed size' : '安装大小');
 			await expect(info.locator('dd').last()).toHaveText('24.00MB');
 			await expect(info).not.toContainText('11.50MB');
@@ -2052,6 +2050,78 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
 	});
 
+	for (const surface of ['Discover', 'plugin details']) {
+		test(`shows inline progress during installation and allows retry after failure in ${surface}`, async () => {
+			const { page } = browser;
+			const root = page.locator('.ash-customize');
+			const discover = surface === 'Discover';
+			const row = root.getByRole('button', { name: 'Document studio', exact: true });
+			if (discover) await row.hover();
+			else await row.click();
+			const container = discover ? root : root.locator('.ash-customize-resource-details');
+			const action = { name: 'Install', exact: true };
+			const install = container.getByRole('button', discover ? { name: 'Install Document studio', exact: true } : action);
+			const review = page.getByRole('dialog', action);
+			const spinner = install.locator('.ash-loading-spinner');
+
+			const gate = await page.evaluateHandle(() => {
+				const api = globalThis.ashWebWorkbenchHost!.api.extensionManagement;
+				const { install } = api;
+				let release!: () => void;
+				const pending = new Promise<void>(resolve => { release = resolve; });
+				api.install = async () => { await pending; throw new Error('Synthetic installation failure'); };
+				return () => { api.install = install; release(); };
+			});
+			try {
+				const before = await install.boundingBox();
+				await install.click();
+				await expect(review).toHaveCount(0);
+				await page.mouse.move(0, 0);
+				await expect(install).toBeDisabled();
+				await expect(install).toHaveAttribute('aria-busy', 'true');
+				await expect(install).toHaveCSS('opacity', '1');
+				await expect(install.locator('.ash-button-content')).toHaveCSS('opacity', '0');
+				await expect(spinner).toBeVisible();
+				await expect(spinner).toHaveCSS('width', '12px');
+				await expect(spinner).toHaveCSS('height', '12px');
+				await expect(spinner).toHaveCSS('mask-image', /radial-gradient.*1\.5px/);
+				await expect(spinner).toHaveCSS('animation-name', 'ash-loading-spinner-spin');
+				expect(await install.boundingBox()).toEqual(before);
+				if (discover) {
+					await expect(root.getByRole('toolbar', { name: 'Document studio' })).toHaveCSS('opacity', '1');
+					await expect(root.getByRole('toolbar', { name: 'Data explorer' })).toHaveCSS('opacity', '0');
+				}
+				const screenshot = discover ? 'customize-discover-installing' : 'customize-plugin-installing';
+				await page.screenshot({ path: browser.info.outputPath(`${screenshot}.png`) });
+				await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+				await expect(spinner).toHaveCSS('background-image', /conic-gradient/);
+				await page.screenshot({ path: browser.info.outputPath(`${screenshot}-dark.png`) });
+				await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+				await expect(spinner).toHaveCSS('animation-name', 'none');
+				await expect(spinner).toHaveCSS('mask-image', 'none');
+				await expect(spinner).toHaveCSS('border-top-width', '1px');
+				await page.emulateMedia({ reducedMotion: null, forcedColors: null });
+			} finally {
+				await gate.evaluate(release => release());
+				await gate.dispose();
+			}
+			await expect(container.getByRole('status')).toContainText('Synthetic installation failure');
+			await expect(spinner).toHaveCount(0);
+			await expect(install.locator('.ash-button-content')).toHaveCSS('opacity', '1');
+			await expect(install).toBeEnabled();
+			await expect(install).toBeFocused();
+			if (discover) await row.hover();
+			await install.click();
+			if (discover) {
+				await expect(row).toBeFocused();
+				await expect(root.getByRole('button', { name: 'Details for Document studio' })).toBeVisible();
+			} else {
+				await expect(container).toContainText('Installed size');
+			}
+			await expect(install).toHaveCount(0);
+		});
+	}
+
 	test('Plugins installs standalone MCP packages and regular plugins and then offers details', async () => {
 		const { page } = browser;
 		const root = page.locator('.ash-customize');
@@ -2067,8 +2137,6 @@ suite('Customize page', () => {
 			const install = toolbar.getByRole('button', { name: 'Install ' + name, exact: true });
 			await root.getByRole('button', { name, exact: true }).hover();
 			await install.click();
-			const review = page.getByRole('dialog', { name: 'Install', exact: true });
-			await review.getByRole('button', { name: 'Install', exact: true }).click();
 			await expect(toolbar.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
 			await expect(install).toHaveCount(0);
 		}
@@ -2167,12 +2235,7 @@ suite('Customize page', () => {
 			await page.mouse.move(0, 0);
 			await expect(actions).toHaveCSS('opacity', '1');
 			await page.keyboard.press('Enter');
-			const review = page.getByRole('dialog', { name: chinese ? '安装' : 'Install', exact: true });
-			await expect(review).toBeVisible();
 			const arrow = root.getByRole('toolbar', { name: 'Data explorer', exact: true }).locator('[data-ash-icon-id="arrow-right"]');
-			await expect(arrow).toHaveCount(0);
-			await expect(page.locator('.ash-notification')).toHaveCount(0);
-			await review.getByRole('button', { name: chinese ? '安装' : 'Install', exact: true }).click();
 			await expect(arrow).toBeVisible();
 			await expect(details).toBeFocused();
 			await expect(install).toHaveCount(0);
@@ -2204,7 +2267,7 @@ suite('Customize page', () => {
 		});
 	}
 
-	test('cancelled and failed installations keep the install action without success feedback', async () => {
+	test('failed installations keep the install action without success feedback', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&installFails');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -2217,15 +2280,6 @@ suite('Customize page', () => {
 		const install = root.getByRole('button', { name: 'Install Data explorer', exact: true });
 		await root.getByRole('button', { name: 'Data explorer', exact: true }).hover();
 		await install.click();
-		const review = page.getByRole('dialog', { name: 'Install', exact: true });
-		await expect(review).toBeVisible();
-		await page.keyboard.press('Escape');
-		await expect(review).toBeHidden();
-		await expect(install).toBeEnabled();
-		await expect(install).toBeFocused();
-		await expect(page.locator('.ash-notification')).toHaveCount(0);
-		await install.click();
-		await review.getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(root.getByRole('status')).toContainText('Synthetic installation failure');
 		await expect(install).toBeEnabled();
 		await expect(install.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');

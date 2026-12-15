@@ -1,6 +1,7 @@
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { observeIntersection } from '../../../../base/browser/observer.js';
+import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -30,6 +31,7 @@ interface CustomizationListItem {
 		readonly id: string;
 		readonly label: string;
 		readonly icon: Icon;
+		readonly actionViewItemProvider?: ActionViewItemProvider;
 		run(token: CancellationToken): Promise<void>;
 	};
 }
@@ -49,7 +51,8 @@ function samePresentation(a: CustomizationListItem, b: CustomizationListItem): b
 	return a.name === b.name && a.description === b.description && a.metadata === b.metadata
 		&& a.icon.id === b.icon.id && !!a.loadIcon === !!b.loadIcon
 		&& (a.verified === b.verified || (typeof a.verified === 'function' && typeof b.verified === 'function'))
-		&& a.action?.id === b.action?.id && a.action?.icon.id === b.action?.icon.id;
+		&& a.action?.id === b.action?.id && a.action?.icon.id === b.action?.icon.id
+		&& a.action?.actionViewItemProvider === b.action?.actionViewItemProvider;
 }
 
 /** One presentation for installed resources, discovery results and plugin-owned skills. */
@@ -175,6 +178,7 @@ export class CustomizationListWidget extends Disposable {
 		const toolbar = resources.add(new WorkbenchToolBar(article, this.contextMenus, {
 			ariaLabel: item.name,
 			presentation: 'inline-action',
+			actionViewItemProvider: command?.actionViewItemProvider,
 		}));
 		toolbar.element.classList.add('ash-customize-row-actions');
 		const row: RenderedItem = {

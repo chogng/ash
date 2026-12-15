@@ -60,6 +60,61 @@
 	--ash-switch-inset: var(--ash-strokeThickness);
 }
 
+/* Keep the shared widgets' original indicators when gradients are suppressed. */
+@media (forced-colors: none) {
+	.ash-sessions-window
+		:is(
+			.ash-loading-spinner,
+			:is(.ash-chat-fork-action, .ash-chat-rich-link)
+				> .ash-pixel-spinner,
+			.ash-explorer-tree-loading
+		):not([hidden]) {
+		border: 0;
+		border-radius: var(--ash-cornerRadius-circle);
+		background: conic-gradient(
+			color-mix(in srgb, currentColor 25%, transparent) 40%,
+			currentColor
+		);
+		mask: radial-gradient(
+			farthest-side,
+			transparent calc(100% - 1.5px),
+			black calc(100% - 1px)
+		);
+
+		/* Only chat loading actions use the ring. Working sessions keep their pixel grid. */
+		&.ash-pixel-spinner {
+			transform: none;
+
+			> i {
+				visibility: hidden;
+				animation: none;
+			}
+
+			@media (prefers-reduced-motion: no-preference) {
+				&:not(.ash-reduce-motion *) {
+					animation: ash-loading-spinner-spin 1s linear infinite;
+				}
+
+				&.paused {
+					animation-play-state: paused;
+				}
+			}
+		}
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		/* Keep the tree's delayed reveal for short folder reads. */
+		.ash-sessions-window .ash-explorer-tree-loading {
+			animation-duration: 1s;
+		}
+	}
+}
+
+.ash-sessions-window.ash-reduce-motion .ash-explorer-tree-loading,
+.ash-reduce-motion .ash-sessions-window .ash-explorer-tree-loading {
+	animation: ash-explorer-tree-loading-reveal 1ms linear 500ms both;
+}
+
 .ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
 	.ash-sessions-window
 	.ash-switch-track {

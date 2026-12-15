@@ -76,6 +76,36 @@ suite('appTools browser component', () => {
 		await expect(trigger.locator('[data-ash-icon-id="circle"]')).toBeVisible();
 	});
 
+	for (const mode of ['Code', 'Chat']) {
+		test(`${mode} working session keeps the pixel animation and pauses it offscreen`, async () => {
+			const { page } = browserTests;
+			await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
+			await page.goto(`/appTools.html?leadingIcons&working&locale=zh-CN${mode === 'Chat' ? '&chatMode' : ''}`);
+			const trigger = page.getByRole('button', { name: '更换「Task 1」的图标' });
+			const spinner = trigger.locator('.ash-pixel-spinner');
+			const list = page.locator('.ash-sessions-list');
+			await list.evaluate(node => {
+				node.style.inlineSize = '260px';
+				node.style.blockSize = '320px';
+			});
+			await expect(spinner).toBeInViewport();
+			await expect(spinner).toHaveCSS('background-image', 'none');
+			await expect(spinner).toHaveCSS('mask-image', 'none');
+			const pixels = spinner.locator('i:visible');
+			await expect(pixels).toHaveCount(4);
+			const pixel = pixels.first();
+			await expect(pixel).toHaveCSS('animation-name', 'ash-pixel-spinner-pulse');
+			await expect(pixel).toHaveCSS('animation-play-state', 'running');
+			await list.screenshot({ path: browserTests.info.outputPath(`session-working-${mode}.png`) });
+			await trigger.evaluate(node => { node.style.transform = 'translateY(-100vh)'; });
+			await expect(pixel).toHaveCSS('animation-play-state', 'paused');
+			await trigger.evaluate(node => { node.style.transform = ''; });
+			await expect(pixel).toHaveCSS('animation-play-state', 'running');
+			await page.emulateMedia({ reducedMotion: 'reduce' });
+			await expect(pixel).toHaveCSS('animation-name', 'none');
+		});
+	}
+
 	test('application tools adapt file, review and browser resources into window services', async function () {
 		const { page } = browserTests;
 

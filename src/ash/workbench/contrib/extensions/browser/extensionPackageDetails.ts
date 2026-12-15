@@ -292,7 +292,7 @@ class PackageDetailsProviders {
 		const actions: ExtensionDetailAction[] = [];
 		let secondaryActions: IAction[] | undefined;
 		const mutate = async (operation: 'install' | 'update' | 'uninstall') => {
-			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation ?? upgrade);
+			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation ?? upgrade, context.target);
 			if (result !== undefined && context.isCurrent()) {
 				if (result) {
 					await context.refresh(new ExtensionsInput(result.summary ?? { ...input.summary, id: result.package.id, version: result.package.version }, result.installationId));
@@ -317,7 +317,10 @@ class PackageDetailsProviders {
 		} else if (upgrade) {
 			actions.push(updateAction(() => mutate('update')));
 		} else if (!hasInstalled) {
-			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'), run: () => mutate('install'), enabled: !!details, primary: true });
+			actions.push({
+				label: localize({ bundle: 'ash.extensions', key: 'install' }, 'Install'), run: () => mutate('install'),
+				enabled: !!details, primary: true, showSpinner: context.target === ExtensionUiTarget.Agents,
+			});
 		}
 		const status = installation?.state === 'pendingRemoval'
 			? localize({ bundle: 'ash.extensions', key: 'removalPending' }, 'Removal pending')

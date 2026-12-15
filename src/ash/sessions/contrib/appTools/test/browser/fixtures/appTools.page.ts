@@ -1,3 +1,4 @@
+import '../../../../../browser/media/style.css';
 import { TestSessionsList } from '../../../../../test/browser/testSessionsList.js';
 import { ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { TerminalLocationConfigValue, TerminalSettingId } from '../../../../../../platform/terminal/common/terminal.js';
@@ -164,6 +165,7 @@ const sessions = [1, 2, ...(fixtureOptions.has('treeFixture') ? [3] : [])].map(i
 const management = { sessions, untitledSessions: [], state: 'ready', onDidChange: changes.event, pendingArchives: constObservable(new Set<string>()) } as unknown as ISessionsManagementService;
 const view = { activeSelection: undefined, visibleSelections: [], onDidChange: changes.event, openNewSession: () => { }, openSession: (sessionId: string) => opened.push(sessionId) } as unknown as ISessionsService;
 const container = document.createElement('main');
+if (fixtureOptions.has('leadingIcons')) container.classList.add('ash-sessions-window');
 document.body.append(container);
 const listModel = new SessionsListModelService(storage);
 const services = resources.add(new InstantiationService());

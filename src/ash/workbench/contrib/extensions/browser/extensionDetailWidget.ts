@@ -41,6 +41,17 @@ import {
 
 const overviewTab = 'overview';
 
+/** Preserve the button's size and accessible name while an extension action runs. */
+export function showExtensionActionProgress(control: Button) {
+	const spinner = createLoadingSpinner(control.element.ownerDocument);
+	control.element.append(spinner);
+	control.element.setAttribute('aria-busy', 'true');
+	return toDisposable(() => {
+		spinner.remove();
+		control.element.removeAttribute('aria-busy');
+	});
+}
+
 interface ExtensionDetailNavigation {
 	readonly target: ExtensionUiTarget;
 	readonly tabLabel: string;
@@ -687,16 +698,16 @@ export class ExtensionDetailWidget extends Disposable {
 			this.actionResources.add(control.onDidClick(() => {
 				void this.runAction(async () => {
 					if (!action.showSpinner) { return action.run(); }
-					const spinner = createLoadingSpinner(this.document);
-					control.element.append(spinner);
-					control.element.setAttribute('aria-busy', 'true');
+					const restoreFocus = !this.standalone && control.hasFocus();
+					using progress = showExtensionActionProgress(control);
 					control.enabled = false;
 					try {
 						return await action.run();
 					} finally {
-						spinner.remove();
-						control.element.removeAttribute('aria-busy');
 						control.enabled = typeof enabled === 'object' ? enabled.get() : enabled ?? true;
+						if (restoreFocus && control.element.isConnected && this.document.activeElement === this.document.body) {
+							control.element.focus({ preventScroll: true });
+						}
 					}
 				}, action.allowWhileWorking);
 			}));

@@ -202,7 +202,6 @@ test.describe('Signed standalone MCP chat', () => {
 		await page.locator('.ash-customize').locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 		await page.locator('.ash-customize').getByRole('button', { name: connected.title, exact: true }).click();
 		await panel(page).getByRole('button', { name: 'Install', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(panel(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 		await newChat(page).click();
 		const dashboard = '[data-action-id^="sessions.workbench."] button';

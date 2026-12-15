@@ -62,7 +62,6 @@ test('Marketplace ChatGPT Web syncs in a temporary tab and removes live and arch
 	await page.locator('.ash-customize').locator('.ash-segmented-control').getByRole('button', { name: 'Plugins', exact: true }).click();
 	await page.locator('.ash-customize').getByRole('button', { name: 'ChatGPT Web', exact: true }).click();
 	await details(page).getByRole('button', { name: 'Install', exact: true }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version: '1.1.0' }, state: 'installed' }]);
 	await expect(details(page).getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
 

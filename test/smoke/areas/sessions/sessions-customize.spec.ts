@@ -241,7 +241,6 @@ test.describe('Signed Agent plugins', () => {
 			};
 			await expectRelease();
 			await detail.getByRole('button', { name: 'Install', exact: true }).click();
-			await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 			await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: id + '@ash', version, digest }, state: 'installed' }]);
 			await new QuickAccess(page).runCommand('workbench.action.chat.configure.skills');
 			await row.click();
@@ -285,7 +284,6 @@ test.describe('Signed Agent plugins', () => {
 		await openPlugin('ChatGPT Web', 'ash.chatgpt-web');
 		await expect(details.locator('.extension-plugin-connectors')).toHaveCount(0);
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		const { version, digest } = await listedRelease('ash/chatgpt-web');
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version, digest }, state: 'installed' }]);
 		const [installation] = await registry.installations();
@@ -306,7 +304,6 @@ test.describe('Signed Agent plugins', () => {
 		const connect = card.getByRole('button', { name: /^Connect( with API token)?$/u });
 		await expect(connect).toBeDisabled();
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		await expect(card.locator('.extension-connector-address > span')).toHaveText('https://mcp.linear.app/mcp');
 		await expect(connect).toBeEnabled();
 		await expect(card.locator('.extension-connector-account')).toHaveText('Pending sign-in');
@@ -340,7 +337,6 @@ test.describe('Marketplace plugin actions', () => {
 		await root.getByRole('button', { name: 'Signed Notes', exact: true }).click();
 		const details = root.locator('.ash-customize-resource-details:visible');
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Install', exact: true }).click();
 		const more = details.getByRole('button', { name: 'More Actions', exact: true });
 		await expect(details).toHaveAttribute('aria-busy', 'false');
 		await more.click();

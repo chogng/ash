@@ -29,7 +29,6 @@ test('Optional Academy opens research papers alongside built-in Docs', { tag: ['
 	await customize.locator(`[data-resource-id^="${registry.packageId}/"] .ash-customize-row-name`).click();
 	const details = customize.locator('.ash-customize-resource-details');
 	await details.getByRole('button', { name: 'Install', exact: true }).click();
-	await page.getByRole('dialog', { name: 'Install', exact: true }).getByRole('button', { name: 'Install', exact: true }).click();
 	await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId }, state: 'installed' }]);
 	const installation = (await registry.installations())[0];
 	const enable = details.getByRole('switch', { name: 'Enable extension', exact: true });
