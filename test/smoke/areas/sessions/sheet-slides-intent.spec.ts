@@ -3,10 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
-import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
+import { connectProfile } from './sessionProfileFixture.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 
-async function configureFixtureModel(client: Awaited<ReturnType<typeof connectProfile>>['client'], workbench: Workbench, model: { provider: string; model: string; }, port: number): Promise<void> {
+async function configureFixtureModel(client: Awaited<ReturnType<typeof connectProfile>>['client'], model: { provider: string; model: string; }, port: number): Promise<void> {
 	const config = await client.request(APP_SERVER_METHODS['config/read'], {});
 	await client.request(APP_SERVER_METHODS['provider/configure'], {
 		commandId: 'sheet-slides-provider', expectedRevision: config.revision,
@@ -19,7 +19,6 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-artifact-fixture-key' });
 	const configured = await client.request(APP_SERVER_METHODS['config/read'], {});
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'sheet-slides-default', expectedRevision: configured.revision, model });
-	await enableFixtureModel(workbench, model, 'en');
 }
 
 async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>, modelId: string): Promise<void> {
@@ -40,7 +39,7 @@ async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>,
 	}
 }
 
-test('Sheet and Slides reach the local provider with their selected directions', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
+test('Sheet and Slides keep their bound tools when switching drafts or removing the pill', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(120_000);
 	const model = { provider: 'custom-creation-intent-fixture', model: 'creation-intent-model' };
 	const posts: string[] = [];
@@ -69,7 +68,7 @@ test('Sheet and Slides reach the local provider with their selected directions',
 		const address = modelServer.address();
 		if (!address || typeof address === 'string') throw new Error('Creation intent fixture has no port');
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
-		await configureFixtureModel(connection.client, workbench, model, address.port);
+		await configureFixtureModel(connection.client, model, address.port);
 		let agentsWorkbench = workbench;
 		if (target.kind === 'browser') {
 			page = await workbench.page.context().newPage();
@@ -102,10 +101,12 @@ test('Sheet and Slides reach the local provider with their selected directions',
 		await replacePrompt('Create a plan for the launch');
 		await chooseFixtureModel(page, chat, model.model);
 		await send('Create a plan for the launch');
-		await expect.poll(() => posts[0]).toContain('ash.creation.slides');
-		expect(posts[0]).toContain('slide-by-slide content');
+		await expect.poll(() => posts[0]).toContain('ash.boundArtifact');
+		await expect(pill).toHaveCount(0);
+		expect(posts[0]).toContain('editable Ash slides artifact');
+		expect(posts[0]).toContain('edit_bound_canvas');
 		expect(posts[0]).toContain('Create a plan for the launch');
-		expect(posts[0]).not.toContain('ash.creation.sheet');
+		expect(posts[0]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
 
 		// Open another composer while the first provider request is still streaming.
 		await select('sheet');
@@ -114,10 +115,12 @@ test('Sheet and Slides reach the local provider with their selected directions',
 		await chooseFixtureModel(page, chat, model.model);
 		await expect(pill).toHaveAttribute('data-artifact-kind', 'sheet');
 		await send('Create a budget for the launch');
-		await expect.poll(() => posts[1]).toContain('ash.creation.sheet');
-		expect(posts[1]).toContain('Structure the rows and columns');
+		await expect.poll(() => posts[1]).toContain('ash.boundArtifact');
+		await expect(pill).toHaveCount(0);
+		expect(posts[1]).toContain('editable Ash sheet artifact');
+		expect(posts[1]).toContain('edit_bound_table');
 		expect(posts[1]).toContain('Create a budget for the launch');
-		expect(posts[1]).not.toContain('ash.creation.slides');
+		expect(posts[1]).not.toMatch(/ash\.creation\.|edit_bound_canvas/u);
 		expect(posts[1]).not.toContain('Create a plan for the launch');
 
 		await select('slides');
@@ -127,7 +130,9 @@ test('Sheet and Slides reach the local provider with their selected directions',
 		await chooseFixtureModel(page, chat, model.model);
 		await send('Discuss the launch');
 		await expect.poll(() => posts[2]).toContain('Discuss the launch');
-		expect(posts[2]).not.toMatch(/ash\.creation\./u);
+		expect(posts[2]).toContain('editable Ash slides artifact');
+		expect(posts[2]).toContain('edit_bound_canvas');
+		expect(posts[2]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
 	} catch (error) {
 		if (!page.isClosed()) await testInfo.attach('creation-intent-sessions', { body: await page.screenshot(), contentType: 'image/png' });
 		throw error;

@@ -6,6 +6,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
+import { writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
@@ -45,11 +46,14 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 			}
 		}
 	});
-	const { session, threadId } = await sessions.startNewSession(title, {
+	const active = await sessions.startNewSession(title, {
 		workspace: { type: 'current' },
 		providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
 		creation: { kind: 'chat', catalogOnly: true, token: CancellationToken.None },
 	});
-	await saveArtifactSessionBinding(storage, { resource: artifact.resource, kind, sessionId: session.sessionId, threadId });
+	// Seed the first message before opening the editor mounts the conversation.
+	// Removing the draft choice leaves the editor's thread binding intact.
+	writePendingCreationKind(storage, active, kind);
+	await saveArtifactSessionBinding(storage, { resource: artifact.resource, kind, sessionId: active.session.sessionId, threadId: active.threadId });
 	await artifact.open();
 }

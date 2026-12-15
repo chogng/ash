@@ -10,7 +10,7 @@ import { Emitter, Event } from '../../../../base/common/event.js';
 import { VSBuffer, encodeBase64 } from '../../../../base/common/buffer.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IPCClient } from '../../../../base/parts/ipc/common/ipc.js';
-import { toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { consumeStream, listenStream } from '../../../../base/common/stream.js';
@@ -66,6 +66,24 @@ suite('Desktop file downloads', () => {
 
 suite('Desktop watch subscription ownership', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+
+	test('a remounted artifact channel can replace its watch subscription', () => {
+		let closes = 0;
+		class TrackingProvider extends DiskFileSystemProvider {
+			override watch(): IDisposable { return toDisposable(() => closes++); }
+		}
+		const root = URI.file(tmpdir());
+		using provider = new TrackingProvider([root]);
+		using channel = new DiskFileSystemProviderChannel(provider, root, root);
+		using watch = new MutableDisposable();
+		const subscribe = channel.listen('sessions', 'watch', { resource: root.toString(), options: { recursive: false, excludes: [] } });
+		watch.value = subscribe(() => { });
+		watch.value = subscribe(() => { });
+		assert.equal(closes, 1);
+		channel.dispose();
+		watch.clear();
+		assert.equal(closes, 2);
+	});
 
 	test('consumer, client, channel and connection disposal release Main-side watches', async () => {
 		for (const owner of ['consumer', 'client', 'channel', 'connection']) {

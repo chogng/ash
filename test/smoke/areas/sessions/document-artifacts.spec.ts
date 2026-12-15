@@ -3,10 +3,10 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
-import { connectProfile, enableFixtureModel } from './sessionProfileFixture.js';
+import { connectProfile } from './sessionProfileFixture.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 
-async function configureFixtureModel(client: Awaited<ReturnType<typeof connectProfile>>['client'], workbench: Workbench, model: { provider: string; model: string; }, port: number): Promise<void> {
+async function configureFixtureModel(client: Awaited<ReturnType<typeof connectProfile>>['client'], model: { provider: string; model: string; }, port: number): Promise<void> {
 	const config = await client.request(APP_SERVER_METHODS['config/read'], {});
 	await client.request(APP_SERVER_METHODS['provider/configure'], {
 		commandId: 'generated-files-provider', expectedRevision: config.revision,
@@ -19,7 +19,6 @@ async function configureFixtureModel(client: Awaited<ReturnType<typeof connectPr
 	await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: model.provider, apiKey: 'isolated-artifact-fixture-key' });
 	const configured = await client.request(APP_SERVER_METHODS['config/read'], {});
 	await client.request(APP_SERVER_METHODS['config/update'], { commandId: 'generated-files-default', expectedRevision: configured.revision, model });
-	await enableFixtureModel(workbench, model, 'en');
 }
 
 async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>, modelId: string): Promise<void> {
@@ -98,7 +97,7 @@ test('A Docs card opens a blank document and both turns update the bound documen
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	try {
 		connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
-		await configureFixtureModel(connection.client, workbench, model, address.port);
+		await configureFixtureModel(connection.client, model, address.port);
 		let agentsWorkbench = workbench;
 		if (target.kind === 'browser') {
 			const page = await workbench.page.context().newPage();

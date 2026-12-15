@@ -89,8 +89,10 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(quick.element.locator('.ash-quick-pick-row-description').getByText('workbench.action.document.new', { exact: true })).toHaveCount(1);
 		await quick.close();
 		const navigation = page.locator('.ash-sessions-activity-content');
-		await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-		await expect(navigation.locator('[data-action-id="sessions.open.artifacts"] .ash-icon')).toHaveAttribute('data-ash-icon-id', 'artifacts-filled');
+		const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+		await artifacts.click();
+		await expect(artifacts).toHaveAttribute('aria-current', 'page');
+		await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 		await quick.runCommand('workbench.action.document.new');
 		const docs = page.locator('.ash-code-page-group .ash-docs-workspace:visible');
 		const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
@@ -98,10 +100,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(toolbar).toBeVisible();
 		const editor = page.locator('[data-part="editor"]');
 		const sessions = page.locator('[data-part="sessions"]');
-		await expect(sessions).toBeVisible();
-		await expect(sessions).toHaveCSS('border-radius', '8px');
-		await expect(editor).toHaveCSS('border-radius', '8px');
+		for (const pane of [sessions, editor]) {
+			await expect(pane).toBeVisible();
+			await expect(pane).toHaveCSS('border-radius', '0px');
+		}
 		const editorBounds = (await editor.boundingBox())!;
+		const chatBounds = (await sessions.boundingBox())!;
+		expect(chatBounds.x + chatBounds.width).toBeCloseTo(editorBounds.x, 0);
 		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.docx' : '未命名.docx');
 		await expect.poll(async () => (await header.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
 		await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
@@ -121,7 +126,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		}
 		await header.getByRole('button', { name: locale === 'en' ? 'Close editor' : '关闭编辑区域', exact: true }).press('Enter');
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
-		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).press('Enter');
+		await artifacts.press('Enter');
 		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
 		await expect(sessions).toBeHidden();
 		await expect(editor).toBeVisible();
@@ -147,21 +152,6 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
 		}
 		await page.screenshot({ path: testInfo.outputPath('docs-reopened-' + locale + '.png') });
-		if (locale === 'zh-CN') {
-			await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
-			const cards = page.locator('.ash-new-artifact');
-			await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据', '动效']);
-			const motion = cards.getByRole('button', { name: '动效', exact: true });
-			await motion.press('Alt+F1');
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/打开新的聊天草稿/u);
-			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的聊天/u);
-			await page.keyboard.press('Escape');
-			await expect(motion).toBeFocused();
-			await motion.press('Enter');
-			await expect(page.locator('.ash-chat-input-artifact-pill:visible')).toHaveText('Ash 动效');
-			await expect(page.locator('[data-part="editor"]')).toBeHidden();
-			await expect(page.locator('[data-part="sessions"]')).toBeVisible();
-		}
 	});
 }
 

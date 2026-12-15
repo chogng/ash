@@ -342,7 +342,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 	await chatEditor().waitForEditorContents(text => text === draft);
 });
 
-test('Artifacts creation cards select a Chat draft type without creating an artifact', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Artifacts creation cards select the draft type in each bound Chat', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const home = page.locator('.ash-artifacts-home');
@@ -355,7 +355,7 @@ test('Artifacts creation cards select a Chat draft type without creating an arti
 		if (kind === 'docs') await card.click();
 		else await card.press('Enter');
 		await expect(home).toBeHidden();
-		await expect(page.locator('[data-part="editor"]')).toBeHidden();
+		await expect(page.locator('[data-part="editor"]')).toBeVisible();
 		await expect(conversation.input).toBeFocused();
 		await expect(pill).toHaveAttribute('data-artifact-kind', kind);
 	}
@@ -365,7 +365,9 @@ test('Artifacts creation cards select a Chat draft type without creating an arti
 	await expect(conversation.input).toBeFocused();
 	await conversation.waitForEditorContents(text => text === 'Animate this draft');
 	await artifacts.click();
-	await home.locator('.ash-new-artifact-button[data-creation-kind="docs"]').press('Enter');
+	await home.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
+	await expect(home.locator('.ash-artifacts-card')).toHaveCount(7);
+	await home.locator('.ash-artifacts-card.docs').press('Enter');
 	await expect(pill).toHaveAttribute('data-artifact-kind', 'docs');
 	const mode = page.locator('.ash-window-mode-control');
 	await mode.getByRole('button', { name: 'Code', exact: true }).click();
@@ -375,8 +377,33 @@ test('Artifacts creation cards select a Chat draft type without creating an arti
 	await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
 	await expect(pill).toHaveAttribute('data-artifact-kind', 'docs');
 	await artifacts.click();
-	await home.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
-	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
+	await home.locator('.ash-artifacts-card.motion').press('Enter');
+	await conversation.waitForEditorContents(text => text === 'Animate this draft');
+	await expect(pill).toHaveCount(0);
+});
+
+test('Artifacts creation cards show Chinese keyboard help and the selected Chat pill', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
+	await workbench.quickaccess.runCommand('workbench.action.configureLocale');
+	const input = workbench.page.getByRole('dialog', { name: 'Select Display Language' }).getByRole('combobox');
+	await input.fill('简体中文');
+	await input.press('Enter');
+	await expect(workbench.page.locator('html')).toHaveAttribute('lang', /^zh/i);
+	const page = await workbench.openAgentsWindow(target.kind);
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
+	const cards = page.locator('.ash-new-artifact');
+	await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据', '动效']);
+	const motion = cards.getByRole('button', { name: '动效', exact: true });
+	await motion.press('Alt+F1');
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/创建空白作品，并打开与之关联的 Ash 会话/u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的聊天/u);
+	await page.keyboard.press('Escape');
+	await expect(motion).toBeFocused();
+	await motion.press('Enter');
+	const pill = page.locator('[data-part="sessions"] .ash-chat-input-artifact-pill:visible');
+	await expect(pill).toHaveText('Ash 动效');
+	await expect(pill.getByRole('button', { name: '移除 Ash 动效', exact: true })).toBeVisible();
+	await expect(page.locator('[data-part="editor"]')).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('artifact-pill-zh-CN.png') });
 });
 
 test('Artifact editors keep the same conversation when opening Docs and canvas workspaces', { tag: ['@browser-ui', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {

@@ -7,7 +7,7 @@ import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import type { ChatInputPart, IChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
+import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { appendArtifactIcon, getArtifactTitle } from '../../artifact/browser/artifactKindPresentation.js';
 import './media/chatInputArtifactPill.css';
@@ -23,14 +23,6 @@ export function getChatCreationHelp(): string {
 
 /** Renders the creation direction owned by the current Chat draft. */
 export class ChatInputArtifactPill extends Disposable {
-	private static readonly inputs = new WeakMap<IChatInputPart, ChatInputArtifactPill>();
-
-	static select(input: IChatInputPart, kind: ChatCreationKind): void {
-		if (this.inputs.get(input)?.model.setCreationKind?.(kind)) {
-			status(localize('sessions.artifacts.draftSelected', '{0} selected for this draft.', chatCreationTitle(kind)));
-		}
-	}
-
 	private readonly element: HTMLElement;
 	private readonly text: HTMLElement;
 	private readonly remove: Button;
@@ -55,11 +47,7 @@ export class ChatInputArtifactPill extends Disposable {
 		const footer = input.composerFooter;
 		if (footer) footer.insertBefore(this.element, footer.querySelector('.ash-chat-input-toolbars'));
 		else input.composerForm.after(this.element);
-		ChatInputArtifactPill.inputs.set(input, this);
-		this._register(toDisposable(() => {
-			ChatInputArtifactPill.inputs.delete(input);
-			this.element.remove();
-		}));
+		this._register(toDisposable(() => this.element.remove()));
 		this._register(model.onDidChange(() => this.render()));
 		this.render();
 	}
@@ -92,6 +80,7 @@ export class ChatInputArtifactPill extends Disposable {
 		this.remove.element.setAttribute('aria-label', removeLabel);
 		this.remove.setTitle(removeLabel);
 		this.input.setDraftPlaceholder(getChatCreationPlaceholder(kind));
+		status(localize('sessions.artifacts.draftSelected', '{0} selected for this draft.', title));
 	}
 }
 

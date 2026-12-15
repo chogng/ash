@@ -479,6 +479,28 @@ test('ordinary Chat prepares connected applications on the existing thread witho
 	assert.deepEqual(f.starts[0].input, [unboundArtifactToolSelection, { type: 'text', text: 'Edit Report.docx and Budget.docx' }]);
 });
 
+for (const remove of [false, true]) test(`bound Chat keeps the artifact when the draft type is ${remove ? 'removed' : 'sent'}`, async () => {
+	const f = fixture('Cowork'); using resources = f.resources;
+	const active = { session: f.session, threadId: 'A' };
+	writePendingCreationKind(f.storage, active, 'slides');
+	await saveArtifactSessionBinding(f.storage, {
+		resource: URI.file('/artifacts/slides'), kind: 'slides', sessionId: f.session.sessionId, threadId: active.threadId,
+	});
+	await f.model.initialize();
+	assert.equal(f.model.creationKind, 'slides');
+	if (remove) {
+		assert.equal(f.model.setCreationKind(undefined), true);
+		assert.equal(f.model.creationKind, undefined);
+	}
+	await f.model.send('Plan the launch');
+	assert.equal(f.model.creationKind, undefined);
+	assert.equal(readPendingCreationKind(f.storage, active), undefined);
+	const input = JSON.stringify(f.starts[0].input);
+	assert.match(input, /ash\.boundArtifact/);
+	assert.match(input, /edit_bound_canvas/);
+	assert.doesNotMatch(input, /ash\.creation\./);
+});
+
 test('external documents scope the submitted tools without sharing a local binding or naming a specific app', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
 	await f.model.initialize();

@@ -20,7 +20,7 @@ import {
 /** Owns file operation validation and serialization independently of the IPC host. */
 export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Disposable implements IServerChannel<TContext> {
 	private readonly streams = this._register(new DisposableMap<object, DisposableStore>());
-	private readonly watches = this._register(new DisposableMap<object, DisposableStore>());
+	private readonly watches = this._register(new DisposableMap<symbol>());
 
 	constructor(private readonly provider: IFileSystemProvider) {
 		super();
@@ -37,13 +37,12 @@ export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Di
 			const options = { recursive: value.options.recursive, excludes: value.options.excludes as string[] };
 			return (_listener, _thisArgs, disposables) => {
 				this.assertNotDisposed();
-				const lifetime = new DisposableStore();
-				this.watches.set(lifetime, lifetime);
-				lifetime.add(toDisposable(() => this.watches.deleteAndDispose(lifetime)));
-				try { lifetime.add(this.provider.watch(resource, options)); }
-				catch (error) { lifetime.dispose(); throw error; }
-				if (Array.isArray(disposables)) { disposables.push(lifetime); } else { disposables?.add(lifetime); }
-				return lifetime;
+				// The channel owns the watch. A remounting caller owns only its subscription.
+				const id = Symbol();
+				this.watches.set(id, this.provider.watch(resource, options));
+				const subscription = toDisposable(() => this.watches.deleteAndDispose(id));
+				if (Array.isArray(disposables)) { disposables.push(subscription); } else { disposables?.add(subscription); }
+				return subscription;
 			};
 		}
 		if (event === 'readFileStream') {
