@@ -118,7 +118,7 @@ impl super::config_operations::ConfigRequestProcessorContext for AppServer {
     }
     fn grep_index_context(
         &self,
-    ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError> {
+    ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError> {
         AppServer::grep_index_context(self)
     }
     fn reconcile_active_directory_grant(
@@ -598,18 +598,18 @@ impl super::search_operations::SearchRequestProcessorContext for AppServer {
     fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<grep::Jobs>, super::RpcError> {
+    ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError> {
         AppServer::content_search_service_for(self, dir_id)
     }
     fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-    ) -> Result<std::sync::Arc<grep::Jobs>, super::RpcError> {
+    ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError> {
         AppServer::content_search_service_for_session_directory(self, selector)
     }
     fn grep_index_context(
         &self,
-    ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError> {
+    ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError> {
         AppServer::grep_index_context(self)
     }
     fn session_dir_authorization(

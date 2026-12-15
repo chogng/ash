@@ -756,8 +756,11 @@ number、单行 preview 和 UTF-16 match ranges。
 `completed` 只有在执行结束且本页已读完全部结果时为真，客户端应继续推进 cursor 直到完成。
 未知 ID、跨 connection 访问和并发超限使用稳定的
 `SearchNotFound`、`SearchNotOwner` 与 `SearchBusy` error name。执行失败作为 terminal
-read result 的 `error` 返回。完整 ownership 与当前 UI 限制见
-[`search.md`](search.md)。
+read result 的 `error` 返回。客户端的任务释放规则见[分页与取消](search.md#分页与取消)。
+
+#### 文件名查询的路径过滤
+
+`file/search/fuzzy` 可省略 `includePatterns` 和 `excludePatterns`。`file/search/glob` 必须传入这两个数组，允许空数组，还可指定 `requiredPattern`。过滤顺序与候选来源见[文件路径搜索](search.md#文件路径搜索)。客户端通过原连接和 `operationId` 调用对应的 `file/search/fuzzy/cancel` 或 `file/search/glob/cancel`。
 
 ### Directory 代码索引
 
@@ -1168,10 +1171,6 @@ connection 会接收这些 child Thread 的实时 update。产品宿主应先应
 `gui` 与 `tui` patch 分别原子替换完整的前端键值表；App Server 不解释其中字段。客户端修改已知键前
 必须读取当前表并保留未知键，`null` 清除整张表，缺失字段的默认值由对应前端决定。Settings 与手工
 TOML 编辑共享同一 Config revision/generation 和 `config/changed` 通知链。
-
-### 文件名查询的路径过滤
-
-`file/search/fuzzy` 可选 `includePatterns`／`excludePatterns`，`file/glob` 另可选 `requiredPattern`。includes 内部取并集，再与 requiredPattern 交集，并减去 excludes；过滤发生在匹配计数、排序预算和结果截断之前。空过滤保留原请求行为。带过滤的 fuzzy 使用当前授权目录遍历，不对已截断的索引结果再过滤；取消和目录授权沿原查询 owner。
 
 ### 历史 Session 仓库上下文
 

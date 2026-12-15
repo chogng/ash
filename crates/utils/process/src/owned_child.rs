@@ -69,6 +69,20 @@ impl OwnedChild {
         self.child.try_wait()
     }
 
+    /// Signal termination without releasing the session identity. The owner
+    /// still has to close the child to sweep other jobs and reap the leader.
+    pub fn start_kill(&mut self) -> io::Result<()> {
+        if self.closed {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        return crate::process_group::kill_process_group(self.child.id());
+        #[cfg(windows)]
+        return self.job.terminate();
+        #[cfg(not(any(unix, windows)))]
+        self.child.kill()
+    }
+
     pub fn close(&mut self) -> io::Result<()> {
         if self.closed {
             return Ok(());

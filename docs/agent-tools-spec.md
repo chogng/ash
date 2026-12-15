@@ -320,10 +320,10 @@ local replacement.
 
 ## 7. glob
 
-|      |                                                           |
-| ---- | --------------------------------------------------------- |
-| 状态 | 已实现；`LocalToolSuite` 使用冻结的 `rg --files` 枚举文件 |
-| 限幅 | 100 条，按修改时间降序                                    |
+|      |                                                                     |
+| ---- | ------------------------------------------------------------------- |
+| 状态 | `LocalToolSuite` 通过[文件路径搜索](search.md#文件路径搜索)枚举文件 |
+| 限幅 | 100 条，按修改时间降序                                              |
 
 **description：**
 
@@ -360,10 +360,10 @@ Finds files by glob pattern, sorted by most recently modified.
 
 ## 8. grep
 
-|      |                                                                   |
-| ---- | ----------------------------------------------------------------- |
-| 状态 | 已实现；`LocalToolSuite` 调用公共 `grep::Search` 并格式化模型结果 |
-| 限幅 | 100 条命中；单行 > 500 字符截断                                   |
+|      |                                                                             |
+| ---- | --------------------------------------------------------------------------- |
+| 状态 | `LocalToolSuite` 通过[内容搜索](search.md#内容搜索)查询文本并格式化模型结果 |
+| 限幅 | 100 条命中；单行 > 500 字符截断                                             |
 
 **description：**
 
@@ -405,9 +405,7 @@ Searches file contents with a regular expression.
 }
 ```
 
-**执行选择：**默认 `tgrep` 使用包内 executable 与按仓库共享、按 worktree 隔离的索引服务；`ripgrep` 显式选择冻结的 `rg`。公共 `grep.backend` 配置同时用于 Agent、编辑器和 Codebase 文字候选。Ash 对 tgrep 结果按路径排序并限制 100 行，Ash 文件工具写入先由 tgrep 确认处理；其他修改由独立 worktree 监听和定期核对更新。正向 glob 直接筛选索引内遵守 ignore 规则的非隐藏文件；单文件和含未保存文档的查询使用磁盘扫描，具体边界见 [`ash-tgrep`](../crates/tgrep/README.md)。
-
-**错误文案：**正则非法 → 返回所选执行方式的稳定错误；无命中 → 正常结果 `no matches`。两种方式都遵守目录 ignore 规则。
+正则表达式非法时，工具返回查询错误。无命中时，磁盘查询返回 `no matches`，索引查询返回 `no matches in indexed files (filesystem updates are applied asynchronously)`。两者都是正常结果。
 
 ## 9. update_plan
 

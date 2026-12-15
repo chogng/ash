@@ -1,4 +1,4 @@
-use ash_grep_contract as grep;
+use ash_search_contract as search;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -39,7 +39,7 @@ enum RetrievalDeployment {
 /// Directory-scoped local/cloud candidate coordinator.
 #[derive(Clone)]
 pub struct CodebaseRetrievalService {
-    grep: Option<Arc<dyn grep::Search>>,
+    grep: Option<Arc<dyn search::Search>>,
     index: Arc<Codebase>,
     symbol_index: Option<Arc<SymbolIndex>>,
     deployment: RetrievalDeployment,
@@ -78,7 +78,7 @@ impl CodebaseRetrievalService {
     }
 
     /// Adds shared content search without changing source ownership.
-    pub fn with_grep(mut self, search: Arc<dyn grep::Search>) -> Self {
+    pub fn with_grep(mut self, search: Arc<dyn search::Search>) -> Self {
         self.grep = Some(search);
         self
     }
@@ -173,14 +173,14 @@ impl CodebaseRetrievalService {
             let result = search
                 .search(
                     self.index.root(),
-                    &grep::Query {
+                    &search::Query {
                         query: query
                             .text()
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" "),
-                        pattern: grep::Pattern::Literal,
-                        case_sensitivity: grep::CaseSensitivity::Insensitive,
+                        pattern: search::Pattern::Literal,
+                        case_sensitivity: search::CaseSensitivity::Insensitive,
                         scope: std::path::PathBuf::new(),
                         include_patterns: Vec::new(),
                         exclude_patterns: vec![
@@ -190,12 +190,12 @@ impl CodebaseRetrievalService {
                             "target".into(),
                         ],
                         max_results: result_limit.min(5000),
-                        freshness: grep::Freshness::Indexed,
+                        mode: search::TextSearchMode::WaitForIndex,
                     },
                     cancellation,
                 )
                 .map_err(|error| match error {
-                    grep::Error::Cancelled(reason) => CodebaseRetrievalError::Cancelled(reason),
+                    search::Error::Cancelled(reason) => CodebaseRetrievalError::Cancelled(reason),
                     other => CodebaseRetrievalError::Grep(other),
                 })?;
             let lines = result

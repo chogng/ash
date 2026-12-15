@@ -71,16 +71,16 @@ Workbench 持有编辑器、文档模型和界面对象。Agent Window 提供会
 
 ### 4.3 本地文件、命令和搜索
 
-| 工具                              | 运行边界                                                                                                                                                                                                                                 |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `shell-command`、`shell-session`  | 短命令使用独立执行器，长任务由会话服务管理进程和 PTY。宿主根据目录授权决定工作目录，已有进程还要核对 Session 与 Thread。详见[命令执行](../../crates/shell-command/README.md)。                                                           |
-| `read_file`、`write_file`、`edit` | 读取版本按 Thread 跟踪。覆盖或编辑已有文件时检查版本，内存中的读取依据丢失后需要重新读取。文件系统层负责[条件写入](../../crates/file-system/README.md)。                                                                                 |
-| `apply_patch`                     | [执行器](../../crates/apply-patch/src/lib.rs)预检所有修改，移动时同时检查源和目标。单文件原子写入不保证多文件事务。部分提交后失败时，返回包含已完成路径的 `OutcomeUncertain`。                                                           |
-| `grep`、`glob`、`search_code`     | 分别搜索内容、枚举文件、检索代码上下文。[内容搜索](../search.md#rg-与-tgrep-的场景分工)区分当前扫描与索引查询。路径索引和文件监听由[路径搜索](../../crates/file-search/README.md)和[文件监听](../../crates/file-watcher/README.md)提供。 |
+| 工具                              | 运行边界                                                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shell-command`、`shell-session`  | 短命令使用独立执行器，长任务由会话服务管理进程和 PTY。宿主根据目录授权决定工作目录，已有进程还要核对 Session 与 Thread。详见[命令执行](../../crates/shell-command/README.md)。  |
+| `read_file`、`write_file`、`edit` | 读取版本按 Thread 跟踪。覆盖或编辑已有文件时检查版本，内存中的读取依据丢失后需要重新读取。文件系统层负责[条件写入](../../crates/file-system/README.md)。                        |
+| `apply_patch`                     | [执行器](../../crates/apply-patch/src/lib.rs)预检所有修改，移动时同时检查源和目标。单文件原子写入不保证多文件事务。部分提交后失败时，返回包含已完成路径的 `OutcomeUncertain`。  |
+| `grep`、`glob`、`search_code`     | `grep` [搜索文件内容](../search.md#内容搜索)，`glob` [枚举文件路径](../search.md#文件路径搜索)，`search_code` 通过 [Codebase](../../crates/codebase/README.md) 检索代码上下文。 |
 
 通用命令工具可执行 Git、构建和测试，Workbench 的 Git 界面通过独立的领域接口工作。命令执行器的环境必须与调用上下文一致。[操作审核](../guardian.md)批准免[沙箱](../sandboxing.md)执行后，所选工作目录保持不变。
 
-命令工具使用的[只读 `rg`](../../crates/shell-command/README.md#只读-rg-配置档案)在宿主启动时选定可执行文件。它与模型直接调用的 `grep` 有各自的入口。搜索引擎和索引失效的具体规则见 [`ash-grep`](../../crates/grep/README.md) 与 [`ash-tgrep`](../../crates/tgrep/README.md)。
+命令工具使用的[只读 `rg`](../../crates/shell-command/README.md#只读-rg-配置档案)在宿主启动时选定可执行文件。模型直接调用的 `grep` 使用公共搜索服务，索引更新规则见[写入何时可见](../search.md#写入何时可见)。
 
 ## 5. 身份、来源与绑定
 

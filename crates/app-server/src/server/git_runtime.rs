@@ -82,6 +82,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -249,8 +250,28 @@ impl WatcherRefresh {
     }
 }
 
+/// Only the initial native subscription can be retired without joining an active
+/// discovery worker. Either the worker takes the right to scan or shutdown revokes it.
+#[derive(Debug, Default)]
+struct DiscoveryRegistration {
+    pending: AtomicBool,
+}
+
+impl DiscoveryRegistration {
+    fn register<T>(&self, subscribe: impl FnOnce() -> T) -> Option<T> {
+        self.pending.store(true, Ordering::Release);
+        let result = subscribe();
+        self.pending.swap(false, Ordering::AcqRel).then_some(result)
+    }
+
+    fn cancel_pending(&self) -> bool {
+        self.pending.swap(false, Ordering::AcqRel)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct GitWatcher {
+    discovery_registration: Option<Arc<DiscoveryRegistration>>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     cancellation: Option<CancellationSource>,
     thread: Option<JoinHandle<()>>,
@@ -1774,12 +1795,24 @@ impl GitRuntime {
         let runtime = Arc::downgrade(self);
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
+        let registration = Arc::new(DiscoveryRegistration::default());
+        let worker_registration = Arc::clone(&registration);
         let thread = std::thread::Builder::new()
             .name("ash-git-discovery".into())
-            .spawn(move || watch_repositories(runtime, config, token, shutdown_rx, watch_dirs))
+            .spawn(move || {
+                watch_repositories(
+                    runtime,
+                    config,
+                    token,
+                    shutdown_rx,
+                    watch_dirs,
+                    worker_registration,
+                )
+            })
             .inspect_err(|error| log::warn!("Git discovery worker could not start: {error}"))
             .ok();
         GitWatcher {
+            discovery_registration: Some(registration),
             shutdown: Some(shutdown),
             thread,
             cancellation: Some(cancellation),
@@ -2623,6 +2656,7 @@ impl GitRepositoryRuntime {
             cancellation.cancel();
         }
         GitWatcher {
+            discovery_registration: None,
             shutdown: Some(shutdown),
             cancellation: Some(cancellation),
             thread,
@@ -2644,6 +2678,7 @@ impl GitRepositoryRuntime {
             .spawn(move || run_autofetch(runtime, changes, token))
             .expect("Git automatic-fetch worker starts");
         GitWatcher {
+            discovery_registration: None,
             shutdown: None,
             cancellation: Some(cancellation),
             thread: Some(thread),
@@ -3478,6 +3513,7 @@ impl GitWatcher {
                 });
             }).ok()?;
         let watcher = Self {
+            discovery_registration: None,
             shutdown: Some(shutdown),
             cancellation: None,
             thread: Some(thread),
@@ -3487,6 +3523,20 @@ impl GitWatcher {
             .recv_timeout(Duration::from_secs(10))
             .is_ok()
             .then_some(watcher)
+    }
+
+    /// A cancelled subscription cannot reach discovery, start workers or publish updates.
+    /// All other watchers must still join before the directory switch returns.
+    pub(super) fn cancel_pending_registration(&mut self) -> bool {
+        if self
+            .discovery_registration
+            .as_ref()
+            .is_some_and(|registration| registration.cancel_pending())
+        {
+            self.signal_shutdown();
+            return true;
+        }
+        false
     }
 
     fn signal_shutdown(&mut self) {
@@ -3583,6 +3633,7 @@ fn watch_repositories(
     cancellation: CancellationToken,
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
     watch_dirs: Vec<Authorization>,
+    startup: Arc<DiscoveryRegistration>,
 ) {
     if cancellation.is_cancelled() {
         return;
@@ -3617,7 +3668,10 @@ fn watch_repositories(
     };
     let (subscriber, receiver) = watcher.add_subscriber();
     let mut paths = runtime.discovery_paths(&watch_dirs);
-    let mut registration = match subscriber.register_paths(paths.clone()) {
+    let Some(subscription) = startup.register(|| subscriber.register_paths(paths.clone())) else {
+        return;
+    };
+    let mut registration = match subscription {
         Ok(registration) => registration,
         Err(error) => {
             log::warn!("Git discovery subscription failed: {error}");
@@ -3670,6 +3724,7 @@ fn watch_repositories(
                         watches.push(repository.start_autofetch(config, &cancellation));
                     }
                     let watcher = GitWatcher {
+                        discovery_registration: None,
                         children: watches,
                         shutdown: None,
                         thread: None,

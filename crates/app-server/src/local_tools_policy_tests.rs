@@ -121,8 +121,8 @@ fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
             },
         });
         let grep = Arc::new(
-            grep::Service::new(
-                grep::Backend::Ripgrep,
+            search::Service::new(
+                search::Backend::Ripgrep,
                 RipgrepExecutable::from_path(std::env::current_exe().unwrap()).unwrap(),
                 None,
             )
@@ -133,7 +133,6 @@ fn sandbox_managed_ceilings_survive_approval_at_the_executor_boundary() {
             &config,
             Arc::new(DirGrants::default()),
             grep,
-            Arc::new(file_search::Service),
             None,
             Arc::new(ash_core::ThreadController::with_store(Arc::new(
                 ash_core::InMemoryThreadStore::default(),

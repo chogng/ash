@@ -373,7 +373,6 @@ pub struct AppServer {
     terminal_host: Option<std::path::PathBuf>,
     pub(super) provider_credentials: Option<Arc<ProviderCredentialService>>,
     secret_processor: secret_operations::SecretRequestProcessor,
-    pub(super) file_search: Arc<file_search::Service>,
     environment_config: Arc<RwLock<environment_runtime::EnvironmentRuntimeConfig>>,
     connector_processor: connector_operations::ConnectorRequestProcessor,
     pub(super) mcp_oauth: Option<Arc<ash_mcp_extension::McpOAuthService>>,
@@ -1041,7 +1040,6 @@ impl AppServer {
         search_operations::SearchRequestProcessor::new(
             self,
             &self.environment_runtime,
-            &self.file_search,
             &self.request_cancellations,
             &self.request_scheduler,
         )
@@ -1544,7 +1542,6 @@ impl AppServer {
             terminal_host: None,
             provider_credentials: None,
             secret_processor: secret_operations::SecretRequestProcessor::default(),
-            file_search: Arc::new(file_search::Service),
             environment_config,
             connector_processor: connector_operations::ConnectorRequestProcessor::default(),
             mcp_oauth: None,

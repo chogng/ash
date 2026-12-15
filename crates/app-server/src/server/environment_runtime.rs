@@ -77,8 +77,8 @@ use core_api::HookService;
 use core_api::InterruptTurnRequest;
 use core_api::SequenceExpectation;
 use goal::GoalToolService;
-use grep::Jobs as ContentSearchService;
 use model_provider_info::ModelProviderConfig;
+use search::Jobs as ContentSearchJobs;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -88,7 +88,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::RwLock;
 use std::sync::RwLockReadGuard;
-use std::thread::JoinHandle;
 
 pub(super) struct EnvironmentRuntime {
     pub(super) selected_grant: Option<Grant>,
@@ -107,7 +106,7 @@ pub(super) struct DirRuntime {
     pub(super) grant: Grant,
     file_system: Arc<LocalFileSystem>,
     _file_system_watcher: Option<FileSystemWatcher>,
-    content_search: Option<Arc<ContentSearchService>>,
+    content_search: Option<Arc<ContentSearchJobs>>,
     terminals: Option<Arc<exec_server::terminal::TerminalService>>,
     debug_adapters: Option<Arc<ash_debug_manager::DebugManager>>,
 }
@@ -187,7 +186,7 @@ impl DirRuntime {
 
     fn retire(
         self,
-        retained_search: Option<&Arc<ContentSearchService>>,
+        retained_search: Option<&Arc<ContentSearchJobs>>,
         retained_terminals: Option<&Arc<exec_server::terminal::TerminalService>>,
         retained_debug_adapters: Option<&Arc<ash_debug_manager::DebugManager>>,
     ) {
@@ -218,27 +217,15 @@ pub(super) struct WorkspaceRuntime {
     pub(super) session_dir_watchers: BTreeMap<(SessionId, PathBuf), SessionDirEntryWatcher>,
     pub(super) _git_watcher: Option<GitWatcher>,
     pub(super) git: Option<Arc<GitRuntime>>,
-    pub(super) content_search: Option<Arc<ContentSearchService>>,
-    pub(super) session_dir_search: BTreeMap<(SessionId, PathBuf), Arc<ContentSearchService>>,
-    pub(super) grep: Option<Arc<grep::Service>>,
-    grep_warmup: Option<ash_async_utils::CancelOnDrop>,
-    grep_warmup_workers: Vec<JoinHandle<()>>,
+    pub(super) content_search: Option<Arc<ContentSearchJobs>>,
+    pub(super) session_dir_search: BTreeMap<(SessionId, PathBuf), Arc<ContentSearchJobs>>,
+    pub(super) search: Option<Arc<search::Service>>,
+    search_maintenance: search::Maintenance,
     pub(super) codebase: Option<Arc<CodebaseRuntime>>,
     pub(super) symbol_index: Option<Arc<SymbolIndexRuntime>>,
     pub(super) codebase_semantic: Option<Arc<CodebaseSemanticService>>,
     pub(super) codebase_semantic_job: Option<Arc<SemanticIndexJobController>>,
     pub(super) cloud_codebase: Option<Arc<CloudCodebaseController>>,
-}
-
-impl Drop for WorkspaceRuntime {
-    fn drop(&mut self) {
-        self.grep_warmup = None;
-        // Warmup owns directory grants independently of EnvironmentRuntime. The last host must wait
-        // for cancellation to release those handles before its directory can be removed.
-        for worker in self.grep_warmup_workers.drain(..) {
-            let _ = worker.join();
-        }
-    }
 }
 
 /// Interactive execution resources bound to the selected directory authorization.
@@ -292,83 +279,22 @@ impl EnvironmentRuntime {
         })
     }
 
-    fn schedule_grep_warmup(&mut self) {
-        self.workspace.grep_warmup = None;
-        self.workspace
-            .grep_warmup_workers
-            .retain(|worker| !worker.is_finished());
-        let Some(grep) = self
-            .workspace
-            .grep
-            .clone()
-            .filter(|grep| grep.backend() == grep::Backend::Tgrep)
-        else {
+    fn schedule_search_maintenance(&mut self) {
+        let Some(service) = &self.workspace.search else {
+            self.workspace.search_maintenance.cancel();
             return;
         };
         let directories = self
             .selected_grant
             .iter()
-            .chain(self.dirs.values().map(|directory| &directory.grant))
-            .filter(|grant| grant.permissions().allows(Permission::SearchFiles))
-            .cloned()
-            .collect::<Vec<_>>();
-        if directories.is_empty() {
-            return;
-        }
-        let cancellation = ash_async_utils::CancellationSource::new();
-        let token = cancellation.token();
-        match std::thread::Builder::new()
-            .name("grep-warmup".into())
-            .spawn(move || {
-                let mut roots = BTreeSet::new();
-                for grant in directories {
-                    if token.is_cancelled() {
-                        break;
-                    }
-                    let Ok(authorization) = grant.authorize(Permission::SearchFiles) else {
-                        continue;
-                    };
-                    if !roots.insert(authorization.dir().id()) {
-                        continue;
-                    }
-                    let result = authorization.execute(
-                        authorization.subject(),
-                        authorization.dir(),
-                        Permission::SearchFiles,
-                        || grep.prepare_index(authorization.dir(), &token),
-                    );
-                    if let Ok(Err(error)) = result
-                        && !token.is_cancelled()
-                    {
-                        log::debug!("grep index warmup failed: {error}");
-                    }
-                }
-                // Use the existing cancellable worker so a slow detach never
-                // stalls directory admission or configuration updates.
-                const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
-                while ash_async_utils::block_on(ash_async_utils::wait_until(
-                    std::future::pending::<()>(),
-                    std::time::Instant::now() + IDLE,
-                    &token,
-                ))
-                .is_ok()
-                {
-                    if let Err(error) = grep.suspend_idle_indexes(IDLE, &token)
-                        && !token.is_cancelled()
-                    {
-                        log::debug!("failed to suspend idle search index: {error}");
-                    }
-                }
-            }) {
-            Ok(worker) => {
-                self.workspace.grep_warmup_workers.push(worker);
-                self.workspace.grep_warmup = Some(cancellation.cancel_on_drop());
-            }
-            Err(error) => log::debug!("failed to start grep index warmup: {error}"),
-        }
+            .chain(self.dirs.values().map(|dir| &dir.grant))
+            .filter_map(|grant| grant.authorize(Permission::SearchFiles).ok());
+        self.workspace
+            .search_maintenance
+            .schedule(service, directories);
     }
 
-    fn unused_grep_roots<'a>(
+    fn unused_search_roots<'a>(
         &self,
         retired: impl IntoIterator<Item = &'a Grant>,
     ) -> BTreeSet<PathBuf> {
@@ -395,12 +321,27 @@ impl EnvironmentRuntime {
     }
 }
 
-fn release_grep_indexes(grep: Option<Arc<grep::Service>>, roots: BTreeSet<PathBuf>) {
-    if let Some(grep) = grep {
+fn content_search_jobs(
+    grant: &Grant,
+    service: &Arc<search::Service>,
+) -> Result<Option<Arc<ContentSearchJobs>>, EnvironmentRuntimeError> {
+    if !grant.permissions().allows(Permission::SearchFiles) {
+        return Ok(None);
+    }
+    let authorization = grant
+        .authorize(Permission::SearchFiles)
+        .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
+    let jobs = ContentSearchJobs::new_authorized(authorization, service.clone())
+        .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
+    Ok(Some(Arc::new(jobs)))
+}
+
+fn release_search_indexes(search: Option<Arc<search::Service>>, roots: BTreeSet<PathBuf>) {
+    if let Some(search) = search {
         let token = ash_async_utils::CancellationSource::new().token();
         for root in roots {
-            if let Err(error) = grep.release_directory(&root, &token) {
-                log::warn!("failed to release grep index for a retired directory: {error}");
+            if let Err(error) = search.release_directory(&root, &token) {
+                log::warn!("failed to release search index for a retired directory: {error}");
             }
         }
     }
@@ -434,18 +375,22 @@ impl LocalEnvironmentHost {
 #[derive(Clone)]
 pub(super) struct EnvironmentRuntimeConfig {
     pub(super) tools: LocalToolConfig,
-    grep_backend: grep::Backend,
+    grep_backend: search::Backend,
 }
 
 impl EnvironmentRuntimeConfig {
     fn from_resolved(config: &ash_config::ResolvedConfig) -> Self {
         Self {
             tools: LocalToolConfig::from_resolved(config),
-            grep_backend: match config.grep_backend {
-                ash_config::GrepBackend::Ripgrep => grep::Backend::Ripgrep,
-                ash_config::GrepBackend::Tgrep => grep::Backend::Tgrep,
-            },
+            grep_backend: search_backend(config.grep_backend),
         }
+    }
+}
+
+fn search_backend(config: ash_config::GrepBackend) -> search::Backend {
+    match config {
+        ash_config::GrepBackend::Ripgrep => search::Backend::Ripgrep,
+        ash_config::GrepBackend::Tgrep => search::Backend::Tgrep,
     }
 }
 
@@ -475,7 +420,6 @@ pub(crate) struct EnvironmentRuntimeControl {
     grant_policy: DirGrantPolicy,
     environment_config: Arc<RwLock<EnvironmentRuntimeConfig>>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
-    file_search: Arc<file_search::Service>,
     codebase_models: Option<CodebaseModels>,
     semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
     extension_hosts: Option<super::extension_host_runtime::ExtensionHostRuntime>,
@@ -488,20 +432,21 @@ impl EnvironmentRuntimeControl {
 
     pub(crate) fn reconcile_grep_backend(
         &self,
-        backend: grep::Backend,
+        config: ash_config::GrepBackend,
     ) -> Result<(), EnvironmentRuntimeError> {
+        let backend = search_backend(config);
         let _authority = self.authority_gate.lock().map_err(|_| {
             EnvironmentRuntimeError::Failed("Environment runtime gate poisoned".into())
         })?;
-        let grep = self
+        let search = self
             .runtime
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .workspace
-            .grep
+            .search
             .clone();
-        self.apply_grep_backend(grep.as_deref(), backend)?;
-        // This operation owns grep only. Rebuilding from profile configuration here would
+        self.apply_grep_backend(search.as_deref(), backend)?;
+        // This operation owns search only. Rebuilding from profile configuration here would
         // discard the directory execution policy already installed in the environment.
         self.environment_config
             .write()
@@ -512,29 +457,29 @@ impl EnvironmentRuntimeControl {
 
     fn apply_grep_backend(
         &self,
-        grep: Option<&grep::Service>,
-        backend: grep::Backend,
+        search: Option<&search::Service>,
+        backend: search::Backend,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let Some(grep) = grep else {
+        let Some(search) = search else {
             return Ok(());
         };
-        let changed = grep.backend() != backend;
+        let changed = search.backend() != backend;
         if changed {
             self.runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .workspace
-                .grep_warmup = None;
+                .search_maintenance
+                .cancel();
         }
-        grep.configure(backend)
-            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
-        if changed && backend == grep::Backend::Tgrep {
+        let result = search.configure(backend);
+        if changed {
             self.runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .schedule_grep_warmup();
+                .schedule_search_maintenance();
         }
-        Ok(())
+        result.map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
 
     pub(crate) fn reconcile_environment_config(
@@ -559,7 +504,7 @@ impl EnvironmentRuntimeControl {
             cloud,
             customizations,
             dir_grants,
-            grep,
+            search,
         ) = {
             let runtime = self
                 .runtime
@@ -573,10 +518,10 @@ impl EnvironmentRuntimeControl {
                 runtime.workspace.cloud_codebase.clone(),
                 runtime._dir_contributions.clone(),
                 Arc::clone(&runtime.dir_grants),
-                runtime.workspace.grep.clone(),
+                runtime.workspace.search.clone(),
             )
         };
-        self.apply_grep_backend(grep.as_deref(), environment_config.grep_backend)?;
+        self.apply_grep_backend(search.as_deref(), environment_config.grep_backend)?;
         let Some(authorization) = authorization else {
             *self
                 .environment_config
@@ -598,10 +543,9 @@ impl EnvironmentRuntimeControl {
             authorization.clone(),
             &environment_config.tools,
             dir_grants,
-            grep.ok_or_else(|| {
-                EnvironmentRuntimeError::Failed("grep capability is unavailable".into())
+            search.ok_or_else(|| {
+                EnvironmentRuntimeError::Failed("search capability is unavailable".into())
             })?,
-            Arc::clone(&self.file_search),
             Some(self.text_document_host.clone()),
             self.threads.clone(),
             Arc::clone(&self.session_environments),
@@ -749,12 +693,11 @@ impl EnvironmentRuntimeControl {
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .workspace
-                .grep
+                .search
                 .clone()
                 .ok_or_else(|| {
-                    EnvironmentRuntimeError::Failed("grep capability is unavailable".into())
+                    EnvironmentRuntimeError::Failed("search capability is unavailable".into())
                 })?,
-            Arc::clone(&self.file_search),
             Some(self.text_document_host.clone()),
             self.threads.clone(),
             Arc::clone(&self.session_environments),
@@ -903,19 +846,20 @@ impl EnvironmentRuntimeControl {
             })
             .collect::<Vec<_>>();
         if !retired.is_empty() {
-            runtime.workspace.grep_warmup = None;
+            runtime.workspace.search_maintenance.cancel();
         }
         for dir in &retired {
             dir.grant.revoke();
         }
-        let grep = runtime.workspace.grep.clone();
-        let retired_grep_roots = runtime.unused_grep_roots(retired.iter().map(|dir| &dir.grant));
+        let search = runtime.workspace.search.clone();
+        let retired_search_roots =
+            runtime.unused_search_roots(retired.iter().map(|dir| &dir.grant));
         if !retired.is_empty() {
-            runtime.schedule_grep_warmup();
+            runtime.schedule_search_maintenance();
         }
         let language_roots = language_roots_for(&runtime);
         drop(runtime);
-        release_grep_indexes(grep, retired_grep_roots);
+        release_search_indexes(search, retired_search_roots);
         if !retired.is_empty() {
             self.language
                 .lock()
@@ -1000,7 +944,7 @@ impl EnvironmentRuntimeControl {
             extension_hosts.unbind_dir();
         }
         let authorization = authorization.clone();
-        runtime.workspace.grep_warmup = None;
+        runtime.workspace.search_maintenance.cancel();
         authorization.revoke();
         self.hooks.unbind_dir();
         let directories = replacements
@@ -1019,7 +963,7 @@ impl EnvironmentRuntimeControl {
         let customizations = runtime._dir_contributions.clone();
         let terminals = runtime.execution.terminals.take();
         let debug_adapters = runtime.execution.debug_adapters.take();
-        let search = runtime.workspace.content_search.take();
+        let jobs = runtime.workspace.content_search.take();
         let git = runtime.workspace.git.take();
         let git_watcher = runtime.workspace._git_watcher.take();
         runtime.workspace.cloud_codebase = None;
@@ -1032,12 +976,12 @@ impl EnvironmentRuntimeControl {
         runtime.selected_grant = Some(replacement);
         runtime.workspace.git = replacement_git;
         runtime.workspace._git_watcher = replacement_git_watcher;
-        let grep = runtime.workspace.grep.clone();
-        let retired_grep_roots = runtime.unused_grep_roots([&authorization]);
-        runtime.schedule_grep_warmup();
+        let search = runtime.workspace.search.clone();
+        let retired_search_roots = runtime.unused_search_roots([&authorization]);
+        runtime.schedule_search_maintenance();
         let language_roots = language_roots_for(&runtime);
         drop(runtime);
-        release_grep_indexes(grep, retired_grep_roots);
+        release_search_indexes(search, retired_search_roots);
         self.language
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1081,8 +1025,8 @@ impl EnvironmentRuntimeControl {
         if let Some(debug_adapters) = debug_adapters {
             debug_adapters.terminate_all();
         }
-        if let Some(search) = search {
-            search.cancel_all();
+        if let Some(jobs) = jobs {
+            jobs.cancel_all();
         }
         drop(git_watcher);
         drop(git);
@@ -1963,7 +1907,6 @@ impl AppServer {
                 grant_policy: host.grants.clone(),
                 environment_config: Arc::clone(&self.environment_config),
                 session_environments: Arc::clone(&self.session_environments),
-                file_search: Arc::clone(&self.file_search),
                 codebase_models: self.codebase_models.clone(),
                 semantic_model_provider: self.semantic_model_provider.clone(),
                 extension_hosts: self.extension_hosts.clone(),
@@ -2376,7 +2319,9 @@ impl AppServer {
         let dirs = dirs.into_iter().collect::<BTreeMap<_, _>>();
         // Prepare every fallible added-directory resource before retiring the old
         // execution root. Restoring a map cannot resurrect a terminated process.
-        let retained_ids = {
+        // Retained job queues, tools and any newly bound roots must all see the same
+        // backend changes. Only a fully replaced workspace gets a new service.
+        let (retained_ids, existing_search, previous_grants) = {
             let runtime = self
                 .environment_runtime
                 .read()
@@ -2387,9 +2332,20 @@ impl AppServer {
                 .filter(|(id, current)| dirs.get(*id).is_some_and(|next| current.can_retain(next)))
                 .map(|(id, _)| id.clone())
                 .collect::<Vec<_>>();
-            ids
+            let reuse = same_primary || !ids.is_empty();
+            let service = runtime.workspace.search.clone().filter(|_| reuse);
+            let grants = runtime
+                .selected_grant
+                .iter()
+                .chain(runtime.dirs.values().map(|dir| &dir.grant))
+                .cloned()
+                .collect::<Vec<_>>();
+            (ids, service, grants)
         };
-        let grep = Some(self.open_grep()?);
+        let search = match existing_search {
+            Some(service) => service,
+            None => self.open_search()?,
+        };
         let prepared = (|| {
             let mut directories = BTreeMap::new();
             for (id, grant) in &dirs {
@@ -2416,16 +2372,7 @@ impl AppServer {
                     } else {
                         None
                     };
-                let content_search = if !grant.permissions().allows(Permission::SearchFiles) {
-                    None
-                } else {
-                    grep.as_ref().and_then(|grep| {
-                        let permission = grant.authorize(Permission::SearchFiles).ok()?;
-                        ContentSearchService::new_authorized(permission, grep.clone())
-                            .ok()
-                            .map(Arc::new)
-                    })
-                };
+                let content_search = content_search_jobs(grant, &search)?;
                 let terminals = if !grant.permissions().allows(Permission::ExecuteCommands) {
                     None
                 } else {
@@ -2487,7 +2434,7 @@ impl AppServer {
                 .filter_map(|id| runtime.dirs.remove(&id).map(|directory| (id, directory)))
                 .collect::<BTreeMap<_, _>>()
         };
-        if let Err(error) = self.activate_dir_runtime(primary.clone(), host) {
+        if let Err(error) = self.activate_dir_runtime(primary.clone(), host, Some(search.clone())) {
             self.environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2520,7 +2467,7 @@ impl AppServer {
             .as_ref()
             .filter(|_| !watch_dirs.is_empty())
             .map(|git| git.start_watching(self.config.clone(), watch_dirs));
-        let (previous_watcher, previous_directories) = {
+        let (previous_watcher, previous_directories, retired_roots) = {
             let mut runtime = self
                 .environment_runtime
                 .write()
@@ -2538,13 +2485,16 @@ impl AppServer {
             runtime.primary_dir_id = Some(primary_id);
             runtime.workspace.git = git;
             runtime.workspace._git_watcher = watcher;
-            runtime.schedule_grep_warmup();
-            (previous_watcher, previous_directories)
+            runtime.workspace.search = Some(search.clone());
+            runtime.schedule_search_maintenance();
+            let retired_roots = runtime.unused_search_roots(&previous_grants);
+            (previous_watcher, previous_directories, retired_roots)
         };
         drop(previous_watcher);
         for (_, directory) in previous_directories {
             directory.retire(None, None, None);
         }
+        search.retire_directories(retired_roots);
         self.reset_language_dir_runtimes();
         Ok(dirs
             .into_iter()
@@ -2809,7 +2759,7 @@ impl AppServer {
         &self,
         session_id: &SessionId,
     ) -> Result<(), EnvironmentRuntimeError> {
-        let (access, customizations) = {
+        let (access, customizations, has_search) = {
             let runtime = self
                 .environment_runtime
                 .read()
@@ -2817,8 +2767,19 @@ impl AppServer {
             (
                 Arc::clone(&runtime.dir_grants),
                 runtime._dir_contributions.clone(),
+                runtime.workspace.search.is_some(),
             )
         };
+        // A session can receive the first search grant in an otherwise browse-only workspace.
+        // The environment gate serializes grant reconciliation with configuration changes.
+        if !has_search && !access.dirs_for(Permission::SearchFiles).is_empty() {
+            let service = self.open_search()?;
+            self.environment_runtime
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .workspace
+                .search = Some(service);
+        }
         if let Some(host) = &self.local_environment_host {
             refresh_session_hooks(&host.hooks, &access, session_id);
         }
@@ -2954,11 +2915,11 @@ impl AppServer {
         host: &LocalEnvironmentHost,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let current_root = authorization.dir().canonical_path().to_path_buf();
-        if let Some(root) = self.activate_dir_runtime(authorization, host)? {
+        if let Some(root) = self.activate_dir_runtime(authorization, host, None)? {
             self.environment_runtime
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .schedule_grep_warmup();
+                .schedule_search_maintenance();
             return Ok(root);
         }
         Ok(current_root)
@@ -2968,6 +2929,7 @@ impl AppServer {
         &self,
         authorization: Grant,
         host: &LocalEnvironmentHost,
+        prepared_search: Option<Arc<search::Service>>,
     ) -> Result<Option<PathBuf>, EnvironmentRuntimeError> {
         if self.selected_grant_is_current(&authorization) {
             return Ok(None);
@@ -2976,7 +2938,7 @@ impl AppServer {
             .permissions()
             .allows(Permission::ExecuteCommands)
         {
-            self.commit_limited_dir_runtime(authorization, host)
+            self.commit_limited_dir_runtime(authorization, host, prepared_search)
         } else {
             let environment_config = self
                 .environment_config
@@ -2989,24 +2951,23 @@ impl AppServer {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .dir_grants
                 .clone();
-            let grep = {
-                let _span = StartupTrace::span("directory-grep");
-                self.open_grep()?
+            let search = match prepared_search {
+                Some(service) => service,
+                None => self.open_search()?,
             };
             let tools_span = StartupTrace::span("directory-tools");
             let local = compose_local_tools_with_config(
                 authorization.clone(),
                 &environment_config.tools,
                 dir_grants,
-                Arc::clone(&grep),
-                Arc::clone(&self.file_search),
+                Arc::clone(&search),
                 Some(self.text_document_host.clone()),
                 self.threads.clone(),
                 Arc::clone(&self.session_environments),
             )
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?;
             drop(tools_span);
-            self.commit_full_environment_runtime(authorization, local, grep, host)
+            self.commit_full_environment_runtime(authorization, local, search, host)
         };
         if result.is_ok() {
             self.reset_language_dir_runtimes();
@@ -3029,36 +2990,25 @@ impl AppServer {
         &self,
         authorization: Grant,
         host: &LocalEnvironmentHost,
+        prepared_search: Option<Arc<search::Service>>,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let dir = authorization.dir().clone();
         let canonical_root = dir.canonical_path().to_path_buf();
         self.revoke_cloud_index_for_dir(&dir);
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
-        let grep = if authorization.permissions().allows(Permission::SearchFiles) {
-            Some(self.open_grep()?)
-        } else {
-            None
-        };
-        let content_search = grep
-            .as_ref()
-            .map(|grep| {
-                let permission = authorization
-                    .authorize(Permission::SearchFiles)
-                    .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
-                ContentSearchService::new_authorized(permission, grep.clone())
-                    .map(Arc::new)
-                    .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
-            })
-            .transpose()?;
-        let codebase = if authorization.permissions().allows(Permission::SearchFiles) {
-            Some(self.open_codebase_runtime(
-                dir.clone(),
-                grep.clone().map(|s| s as Arc<dyn grep::Search>),
-            )?)
-        } else {
-            None
-        };
+        let (search, content_search, codebase) =
+            if authorization.permissions().allows(Permission::SearchFiles) {
+                let service = match prepared_search {
+                    Some(service) => service,
+                    None => self.open_search()?,
+                };
+                let jobs = content_search_jobs(&authorization, &service)?;
+                let codebase = self.open_codebase_runtime(dir.clone(), Some(service.clone()))?;
+                (Some(service), jobs, Some(codebase))
+            } else {
+                (prepared_search, None, None)
+            };
         let symbol_index = codebase
             .as_ref()
             .map(|codebase| self.open_symbol_index_runtime(codebase))
@@ -3152,9 +3102,8 @@ impl AppServer {
                 git: git.clone(),
                 content_search,
                 session_dir_search: BTreeMap::new(),
-                grep,
-                grep_warmup: None,
-                grep_warmup_workers: Vec::new(),
+                search,
+                search_maintenance: search::Maintenance::default(),
                 codebase,
                 symbol_index,
                 codebase_semantic: None,
@@ -3178,7 +3127,7 @@ impl AppServer {
         &self,
         authorization: Grant,
         local: crate::local_tools::LocalToolComposition,
-        grep: Arc<grep::Service>,
+        search: Arc<search::Service>,
         host: &LocalEnvironmentHost,
     ) -> Result<PathBuf, EnvironmentRuntimeError> {
         let environment_config = self
@@ -3190,7 +3139,7 @@ impl AppServer {
         let file_system = Arc::new(LocalFileSystem::new(authorization.clone()));
         let search_span = StartupTrace::span("directory-search");
         let codebase = if authorization.permissions().allows(Permission::SearchFiles) {
-            Some(self.open_codebase_runtime(dir.clone(), Some(grep.clone()))?)
+            Some(self.open_codebase_runtime(dir.clone(), Some(search.clone()))?)
         } else {
             None
         };
@@ -3314,13 +3263,7 @@ impl AppServer {
         if let Some(search) = existing_search {
             search.cancel_all();
         }
-        let content_search = authorization
-            .authorize(Permission::SearchFiles)
-            .ok()
-            .map(|permission| ContentSearchService::new_authorized(permission, grep.clone()))
-            .transpose()
-            .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))?
-            .map(Arc::new);
+        let content_search = content_search_jobs(&authorization, &search)?;
         let terminal_capability = authorization
             .authorize(Permission::ExecuteCommands)
             .map_err(|_| EnvironmentRuntimeError::PermissionRequired)?;
@@ -3442,9 +3385,8 @@ impl AppServer {
                 git: git.clone(),
                 content_search: content_search.clone(),
                 session_dir_search: BTreeMap::new(),
-                grep: Some(grep),
-                grep_warmup: None,
-                grep_warmup_workers: Vec::new(),
+                search: Some(search),
+                search_maintenance: search::Maintenance::default(),
                 codebase,
                 symbol_index,
                 codebase_semantic,
@@ -3578,13 +3520,13 @@ impl AppServer {
             .ok()
     }
 
-    fn open_grep(&self) -> Result<Arc<grep::Service>, EnvironmentRuntimeError> {
+    fn open_search(&self) -> Result<Arc<search::Service>, EnvironmentRuntimeError> {
         let backend = self
             .environment_config
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .grep_backend;
-        grep::Service::installed(backend, self.environment_state.runtime())
+        search::Service::installed(backend, self.environment_state.runtime())
             .map(Arc::new)
             .map_err(|error| EnvironmentRuntimeError::Failed(error.to_string()))
     }
@@ -3592,7 +3534,7 @@ impl AppServer {
     fn open_codebase_runtime(
         &self,
         dir: Dir,
-        search: Option<Arc<dyn grep::Search>>,
+        search: Option<Arc<dyn search::Search>>,
     ) -> Result<Arc<CodebaseRuntime>, EnvironmentRuntimeError> {
         let dir_id = dir.id();
         let store = match &self.environment_state {
@@ -3624,7 +3566,7 @@ impl AppServer {
             .ok_or_else(|| RpcError::new(-32090, AppServerErrorName::CodebaseUnavailable))
     }
 
-    pub(super) fn grep_index_context(&self) -> Result<(Arc<grep::Service>, Dir), RpcError> {
+    pub(super) fn grep_index_context(&self) -> Result<(Arc<search::Service>, Dir), RpcError> {
         let runtime = self
             .environment_runtime
             .read()
@@ -3632,11 +3574,14 @@ impl AppServer {
         let root = runtime
             .selected_grant
             .as_ref()
+            .filter(|grant| {
+                grant.permissions().allows(Permission::SearchFiles) && grant.is_active()
+            })
             .map(|authorization| authorization.dir().clone())
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         let service = runtime
             .workspace
-            .grep
+            .search
             .clone()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         Ok((service, root))
@@ -4090,7 +4035,7 @@ impl AppServer {
     pub(super) fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<Arc<ContentSearchService>, RpcError> {
+    ) -> Result<Arc<ContentSearchJobs>, RpcError> {
         let runtime = self.directory_runtime_for_request()?;
         if let Some(dir_id) = dir_id {
             return runtime
@@ -4109,7 +4054,7 @@ impl AppServer {
     pub(super) fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-    ) -> Result<Arc<ContentSearchService>, RpcError> {
+    ) -> Result<Arc<ContentSearchJobs>, RpcError> {
         let dir = self.session_dir_authorization(
             &selector.session_id,
             &selector.path,
@@ -4123,23 +4068,23 @@ impl AppServer {
             .environment_runtime
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(search) = runtime.workspace.session_dir_search.get(&key) {
-            return Ok(Arc::clone(search));
+        if let Some(jobs) = runtime.workspace.session_dir_search.get(&key) {
+            return Ok(Arc::clone(jobs));
         }
-        let grep = runtime
+        let search = runtime
             .workspace
-            .grep
+            .search
             .clone()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
-        let search = Arc::new(
-            ContentSearchService::new_authorized(dir, grep)
+        let jobs = Arc::new(
+            ContentSearchJobs::new_authorized(dir, search)
                 .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?,
         );
         runtime
             .workspace
             .session_dir_search
-            .insert(key, Arc::clone(&search));
-        Ok(search)
+            .insert(key, Arc::clone(&jobs));
+        Ok(jobs)
     }
 
     pub(super) fn terminal_service(
@@ -4756,12 +4701,12 @@ fn resolve_semantic_model_invokers(
 
 fn retire_environment_runtime(
     mut runtime: EnvironmentRuntime,
-    retained_search: Option<&Arc<ContentSearchService>>,
+    retained_search: Option<&Arc<ContentSearchJobs>>,
     retained_terminals: Option<&Arc<exec_server::terminal::TerminalService>>,
     retained_debug_adapters: Option<&Arc<ash_debug_manager::DebugManager>>,
 ) {
-    runtime.workspace.grep_warmup = None;
-    let warmup_workers = std::mem::take(&mut runtime.workspace.grep_warmup_workers);
+    runtime.workspace.search_maintenance.cancel();
+    let maintenance = std::mem::take(&mut runtime.workspace.search_maintenance);
     if let Some(grant) = runtime.execution.projectless_terminal_grant.take() {
         grant.revoke();
     }
@@ -4786,18 +4731,21 @@ fn retire_environment_runtime(
     {
         search.cancel_all();
     }
-    let grep = runtime.workspace.grep.take();
+    let search = runtime.workspace.search.take();
+    let registering = runtime
+        .workspace
+        ._git_watcher
+        .take_if(GitWatcher::cancel_pending_registration);
     drop(runtime);
     // Directory switches retire workers and the last service reference off the directory-open
-    // path. Final host disposal still joins its own warmup workers in WorkspaceRuntime::drop.
-    if grep.is_some() || !warmup_workers.is_empty() {
+    // path. Final host disposal still joins its own warmup workers in Maintenance::drop.
+    if search.is_some() || !maintenance.is_idle() || registering.is_some() {
         let _ = std::thread::Builder::new()
-            .name("grep-retire".into())
+            .name("workspace-retire".into())
             .spawn(move || {
-                for worker in warmup_workers {
-                    let _ = worker.join();
-                }
-                drop(grep);
+                drop(maintenance);
+                drop(search);
+                drop(registering);
             });
     }
 }

@@ -117,7 +117,7 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
     retrieval_packages = {
         "ash-codebase",
         "ash-codebase-store",
-        "ash-grep-contract",
+        "ash-search-contract",
         "ash-semantic-model",
     }
     errors = []
@@ -154,7 +154,7 @@ def boundary_errors(root: Path, metadata: dict) -> list[str]:
                     )
                     or (
                         start in retrieval_packages
-                        and dependency in {"ash-grep", "ash-model-provider"}
+                        and dependency in {"ash-search", "ash-model-provider"}
                     )
                     or (
                         start in {"ash-core-api", "ash-hooks"}

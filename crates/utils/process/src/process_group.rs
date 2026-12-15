@@ -97,14 +97,60 @@ pub fn signal_process_group_id(pgid: pid_t, signal: libc::c_int) -> io::Result<b
     // Darwin can deny signalling a group whose last member is already a zombie.
     #[cfg(target_os = "macos")]
     if failure.kind() == io::ErrorKind::PermissionDenied
-        && !live_processes(&mut System::new()).any(|pid| unsafe { libc::getpgid(pid) == pgid })
+        && live_processes(&mut System::new(), |pid| unsafe {
+            libc::getpgid(pid) == pgid
+        })
+        .is_empty()
     {
         return Ok(false);
     }
     Err(failure)
 }
 
-fn live_processes(system: &mut System) -> impl Iterator<Item = pid_t> {
+// A full system refresh reads metadata for every process. On Darwin, filter
+// by session/group first and fetch status only for the few matching PIDs.
+#[cfg(target_os = "macos")]
+fn matching_pids(matches: &impl Fn(pid_t) -> bool) -> Option<Vec<pid_t>> {
+    // SAFETY: a null buffer asks libproc for the current PID count.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return None;
+    }
+    let mut pids = vec![0 as pid_t; count as usize + 64];
+    let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice())).ok()?;
+    // SAFETY: pids owns a writable buffer of the supplied byte length.
+    let written = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if written <= 0 || written as usize >= pids.len() {
+        // Fall back to the portable snapshot if the list may have been truncated.
+        return None;
+    }
+    pids.truncate(written as usize);
+    pids.retain(|&pid| {
+        if pid <= 1 || !matches(pid) {
+            return false;
+        }
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        // SAFETY: the flavor matches the output buffer. Only inspect a complete result.
+        let read = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size,
+            )
+        };
+        read != size || unsafe { info.assume_init() }.pbi_status != libc::SZOMB
+    });
+    Some(pids)
+}
+
+fn live_processes(system: &mut System, matches: impl Fn(pid_t) -> bool) -> Vec<pid_t> {
+    #[cfg(target_os = "macos")]
+    if let Some(pids) = matching_pids(&matches) {
+        return pids;
+    }
     // In particular, do not enumerate Linux thread IDs. A guard running on a
     // secondary thread must be able to exclude itself by process ID.
     system.refresh_processes_specifics(
@@ -112,12 +158,17 @@ fn live_processes(system: &mut System) -> impl Iterator<Item = pid_t> {
         true,
         ProcessRefreshKind::nothing().without_tasks(),
     );
-    system.processes().values().filter_map(|process| {
-        if process.status() == ProcessStatus::Zombie {
-            return None;
-        }
-        owned_id(process.pid().as_u32()).ok()
-    })
+    system
+        .processes()
+        .values()
+        .filter_map(|process| {
+            if process.status() == ProcessStatus::Zombie {
+                return None;
+            }
+            owned_id(process.pid().as_u32()).ok()
+        })
+        .filter(|&pid| matches(pid))
+        .collect()
 }
 
 /// Called from the owner or its private in-session guard. Always exclude this
@@ -127,12 +178,13 @@ pub(super) fn kill_session_members(session: pid_t) -> io::Result<()> {
     let mut failure = None;
     // A process can fork between enumeration and delivery. Repeat with a fresh
     // snapshot while there are still matching live processes.
+    let member =
+        |pid: pid_t| pid as u32 != std::process::id() && unsafe { libc::getsid(pid) } == session;
     for _ in 0..3 {
         let mut found = false;
-        for pid in live_processes(&mut system) {
-            // SAFETY: both calls take a positive process ID. Query the current
-            // session at delivery time instead of trusting a cached parent PID.
-            if pid as u32 == std::process::id() || unsafe { libc::getsid(pid) } != session {
+        for pid in live_processes(&mut system, member) {
+            // Recheck after enumeration in case the process exited or changed session.
+            if !member(pid) {
                 continue;
             }
             found = true;

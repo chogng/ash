@@ -1,5 +1,5 @@
 [package]
-name = "ash-grep"
+name = "ash-search"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true
@@ -7,17 +7,19 @@ publish.workspace = true
 
 [lib]
 doctest = false
-name = "grep"
+name = "search"
 path = "src/lib.rs"
 
 [dependencies]
-ash-grep-contract = { workspace = true }
+ash-file-search = { workspace = true }
+ash-search-contract = { workspace = true }
 dunce = { workspace = true }
 globset = { workspace = true }
 grep-printer = { workspace = true }
 grep-regex = { workspace = true }
 grep-searcher = { workspace = true }
 ignore = { workspace = true }
+log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 ash-async-utils = { workspace = true }

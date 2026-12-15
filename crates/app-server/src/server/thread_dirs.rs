@@ -170,7 +170,7 @@ impl ThreadDirs {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .workspace
-                .grep
+                .search
                 .clone()
         });
         if let Some(search) = search {

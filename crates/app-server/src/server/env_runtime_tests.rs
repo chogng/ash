@@ -767,8 +767,8 @@ fn env_runtime_replaces_directory_services_and_retains_connection_terminals() {
 
     assert!(!Arc::ptr_eq(&first_search, &second_search));
     assert_eq!(
-        first_search.read(grep::Owner::new(1), "retired-search", 0, 1),
-        Err(grep::JobError::Unavailable)
+        first_search.read(search::Owner::new(1), "retired-search", 0, 1),
+        Err(search::JobError::Unavailable)
     );
     assert!(Arc::ptr_eq(&first_terminals, &second_terminals));
     assert!(!Arc::ptr_eq(&first_git, &second_git));
@@ -1451,7 +1451,7 @@ fn projectless_session_terminal_uses_its_grant_without_enabling_an_unscoped_term
         .with_local_environment_host(None, host_policy())
         .unwrap();
     server
-        .commit_limited_dir_runtime(
+        .activate_and_warm_dir_runtime(
             Grant::for_environment(
                 dir.root(),
                 GrantSource::HostConfiguration,
@@ -2654,7 +2654,7 @@ fn dir_activation_loads_dir_skill_source() {
             .is_empty()
     );
     server
-        .commit_limited_dir_runtime(
+        .activate_and_warm_dir_runtime(
             Grant::for_environment(
                 dir.root(),
                 GrantSource::HostConfiguration,
@@ -3411,10 +3411,10 @@ fn test_local_tools() -> LocalToolComposition {
     LocalToolComposition::without_executors(Arc::new(NoTools), Arc::new(RejectPolicy))
 }
 
-fn test_grep() -> Arc<grep::Service> {
+fn test_grep() -> Arc<search::Service> {
     Arc::new(
-        grep::Service::new(
-            grep::Backend::Ripgrep,
+        search::Service::new(
+            search::Backend::Ripgrep,
             RipgrepExecutable::from_path(std::env::current_exe().unwrap()).unwrap(),
             None,
         )
@@ -3568,22 +3568,22 @@ fn directory_search_and_backend_configuration_do_not_require_agent_execution() {
         ]),
     );
     server
-        .commit_limited_dir_runtime(grant, server.local_environment_host.as_ref().unwrap())
+        .activate_and_warm_dir_runtime(grant, server.local_environment_host.as_ref().unwrap())
         .unwrap();
     let (grep, root) = server.grep_index_context().unwrap();
     let token = ash_async_utils::CancellationSource::new().token();
-    let query = grep::Query {
+    let query = search::Query {
         query: "search_without_agent".into(),
-        pattern: grep::Pattern::Literal,
-        case_sensitivity: grep::CaseSensitivity::Sensitive,
+        pattern: search::Pattern::Literal,
+        case_sensitivity: search::CaseSensitivity::Sensitive,
         scope: Default::default(),
         include_patterns: Vec::new(),
         exclude_patterns: Vec::new(),
         max_results: 10,
-        freshness: grep::Freshness::Current,
+        mode: search::TextSearchMode::Current,
     };
     assert_eq!(
-        grep::Search::search(grep.as_ref(), &root, &query, &token)
+        search::Search::search(grep.as_ref(), &root, &query, &token)
             .unwrap()
             .matches
             .len(),
@@ -5010,7 +5010,7 @@ fn capability_scoped_directory_startup_keeps_repository_watching_and_indexing_op
             .is_none()
     );
     server
-        .commit_limited_dir_runtime(
+        .activate_and_warm_dir_runtime(
             Grant::for_environment(
                 primary.root(),
                 GrantSource::HostConfiguration,

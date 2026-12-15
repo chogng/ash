@@ -690,7 +690,6 @@ dependencies = [
  "ash-features",
  "ash-feedback",
  "ash-file-access",
- "ash-file-search",
  "ash-file-system",
  "ash-file-watcher",
  "ash-git",
@@ -700,7 +699,6 @@ dependencies = [
  "ash-github-extension",
  "ash-glm",
  "ash-goal",
- "ash-grep",
  "ash-guardian-environment",
  "ash-guardian-v2",
  "ash-history-notes",
@@ -746,6 +744,7 @@ dependencies = [
  "ash-rollout",
  "ash-rollout-trace",
  "ash-sandboxing",
+ "ash-search",
  "ash-secrets",
  "ash-semantic-model",
  "ash-shell-command",
@@ -1247,8 +1246,8 @@ version = "0.1.0"
 dependencies = [
  "ash-async-utils",
  "ash-file-access",
- "ash-grep-contract",
  "ash-language",
+ "ash-search-contract",
  "ash-semantic-model",
  "ash-syntax",
  "ash-utils-string",
@@ -2174,41 +2173,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tree-sitter-language",
-]
-
-[[package]]
-name = "ash-grep"
-version = "0.1.0"
-dependencies = [
- "ash-async-utils",
- "ash-file-access",
- "ash-grep-contract",
- "ash-install-context",
- "ash-shell-command",
- "ash-state",
- "ash-tgrep",
- "cap-std",
- "dunce",
- "globset",
- "grep-printer",
- "grep-regex",
- "grep-searcher",
- "ignore",
- "libc",
- "regex",
- "regex-syntax",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "ash-grep-contract"
-version = "0.1.0"
-dependencies = [
- "ash-async-utils",
- "ash-file-access",
 ]
 
 [[package]]
@@ -3428,6 +3392,43 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "windows",
+]
+
+[[package]]
+name = "ash-search"
+version = "0.1.0"
+dependencies = [
+ "ash-async-utils",
+ "ash-file-access",
+ "ash-file-search",
+ "ash-install-context",
+ "ash-search-contract",
+ "ash-shell-command",
+ "ash-state",
+ "ash-tgrep",
+ "cap-std",
+ "dunce",
+ "globset",
+ "grep-printer",
+ "grep-regex",
+ "grep-searcher",
+ "ignore",
+ "libc",
+ "log",
+ "regex",
+ "regex-syntax",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "ash-search-contract"
+version = "0.1.0"
+dependencies = [
+ "ash-async-utils",
+ "ash-file-access",
 ]
 
 [[package]]

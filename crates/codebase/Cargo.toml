@@ -13,7 +13,7 @@ path = "src/lib.rs"
 [dependencies]
 ash-utils-string = { workspace = true }
 ash-language = { workspace = true }
-ash-grep-contract = { workspace = true }
+ash-search-contract = { workspace = true }
 ignore = { workspace = true }
 nucleo = { workspace = true }
 sha2 = { workspace = true }

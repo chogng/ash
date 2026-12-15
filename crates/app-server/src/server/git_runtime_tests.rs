@@ -24,6 +24,51 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[test]
+fn retiring_a_pending_discovery_subscription_prevents_the_first_scan() {
+    let registration = Arc::new(super::DiscoveryRegistration::default());
+    let worker = Arc::clone(&registration);
+    let (started, waiting) = std::sync::mpsc::channel();
+    let (unblock, blocked) = std::sync::mpsc::channel();
+    let (published, result) = std::sync::mpsc::channel();
+    let (shutdown, mut stopped) = tokio::sync::oneshot::channel();
+    let mut watcher = super::GitWatcher {
+        discovery_registration: Some(registration),
+        shutdown: Some(shutdown),
+        thread: Some(std::thread::spawn(move || {
+            let subscription = worker.register(|| {
+                started.send(()).unwrap();
+                blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+            });
+            published.send(subscription.is_some()).unwrap();
+        })),
+        cancellation: None,
+        children: Vec::new(),
+    };
+    waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(watcher.cancel_pending_registration());
+    stopped.try_recv().unwrap();
+    unblock.send(()).unwrap();
+    drop(watcher);
+    assert!(!result.recv().unwrap());
+}
+
+#[test]
+fn an_active_discovery_worker_still_requires_synchronous_shutdown() {
+    let registration = Arc::new(super::DiscoveryRegistration::default());
+    let mut watcher = super::GitWatcher {
+        discovery_registration: Some(Arc::clone(&registration)),
+        shutdown: None,
+        thread: None,
+        cancellation: None,
+        children: Vec::new(),
+    };
+    assert!(!watcher.cancel_pending_registration());
+    assert_eq!(registration.register(|| 42), Some(42));
+    assert!(!watcher.cancel_pending_registration());
+    assert!(!super::GitWatcher::default().cancel_pending_registration());
+}
+
+#[test]
 fn repository_context_reads_head_and_remotes_without_status_or_stashes() {
     let repository = TestRepository::init();
     repository.git(&[

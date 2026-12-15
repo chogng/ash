@@ -1,8 +1,8 @@
 use super::WorkerSlots;
 use crate::CaseSensitivity;
-use crate::Freshness;
 use crate::Pattern;
 use crate::Query;
+use crate::TextSearchMode;
 use crate::ripgrep;
 use ash_async_utils::CancellationSource;
 use ash_file_access::Dir;
@@ -129,7 +129,7 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
             },
             exclude_patterns: vec!["src/b065.rs".into()],
             max_results: limit,
-            freshness: Freshness::Current,
+            mode: TextSearchMode::Current,
         };
         let regex = crate::service::validate(&query).unwrap();
         let expected = ripgrep::search(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
@@ -157,7 +157,7 @@ fn ordered_scan_matches_cli_across_batches_and_limits() {
         include_patterns: vec![],
         exclude_patterns: vec![],
         max_results: 5000,
-        freshness: Freshness::Current,
+        mode: TextSearchMode::Current,
     };
     let regex = crate::service::validate(&query).unwrap();
     let expected = ripgrep::search(&rg, &dir, &query, regex.as_str(), &cancellation).unwrap();
@@ -195,7 +195,7 @@ fn current_search_benchmark() {
             include_patterns: vec![],
             exclude_patterns: vec![],
             max_results: limit,
-            freshness: Freshness::Current,
+            mode: TextSearchMode::Current,
         };
         let regex = crate::service::validate(&query).unwrap();
         let mut times = Vec::new();
@@ -241,7 +241,7 @@ fn current_tree_benchmark() {
         include_patterns: vec![],
         exclude_patterns: vec![],
         max_results: 100,
-        freshness: Freshness::Current,
+        mode: TextSearchMode::Current,
     };
     let regex = crate::service::validate(&query).unwrap();
     for _ in 0..4 {

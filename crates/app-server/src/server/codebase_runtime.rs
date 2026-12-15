@@ -43,7 +43,7 @@ impl CodebaseRuntime {
     pub fn open(
         dir: Dir,
         store: Arc<CodebaseStore>,
-        search: Option<Arc<dyn grep::Search>>,
+        search: Option<Arc<dyn search::Search>>,
     ) -> Result<Arc<Self>, CodebaseError> {
         let index = store.open_codebase(dir, CodebaseLimits::default())?;
         let index = Arc::new(index);

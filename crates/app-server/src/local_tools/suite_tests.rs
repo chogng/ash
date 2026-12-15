@@ -201,8 +201,7 @@ fn local_tool_suite<B: SandboxBackend>(path: &std::path::Path, backend: B) -> Lo
     .unwrap();
     LocalToolSuite::new(
         shell,
-        Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep, None).unwrap()),
-        Arc::new(file_search::Service),
+        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep, None).unwrap()),
         Arc::new(crate::dir_grants::DirGrants::default()),
         grant,
     )
@@ -802,14 +801,9 @@ fn dir_resolution_is_bound_to_the_exact_session_and_grant() {
         Arc::default(),
     )
     .unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
-    let suite = LocalToolSuite::new(
-        shell,
-        grep,
-        Arc::new(file_search::Service),
-        Arc::clone(&access),
-        cwd_grant,
-    );
+    let grep =
+        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
+    let suite = LocalToolSuite::new(shell, grep, Arc::clone(&access), cwd_grant);
 
     let resolved = suite
         .resolve(
@@ -943,11 +937,10 @@ fn file_tools_read_a_large_workspace_without_scanning_every_entry() {
         PassThroughBackend,
     )
     .unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep, None).unwrap());
+    let grep = Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep, None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
         grep,
-        Arc::new(file_search::Service),
         Arc::new(crate::dir_grants::DirGrants::default()),
         grant,
     );
@@ -1013,14 +1006,9 @@ fn shell_session_tool_returns_early_then_drives_the_same_process() {
         Arc::default(),
     )
     .unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
-    let suite = LocalToolSuite::new(
-        shell,
-        grep,
-        Arc::new(file_search::Service),
-        access,
-        authorization(cwd_dir.path()),
-    );
+    let grep =
+        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
+    let suite = LocalToolSuite::new(shell, grep, access, authorization(cwd_dir.path()));
     #[cfg(windows)]
     let (program, arguments) = (
         std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())

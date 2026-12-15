@@ -140,7 +140,7 @@ pub(super) trait ConfigRequestProcessorContext: Send + Sync {
     ) -> Option<super::environment_runtime::EnvironmentRuntimeControl>;
     fn grep_index_context(
         &self,
-    ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError>;
+    ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError>;
     fn reconcile_active_directory_grant(
         &self,
         config: &ash_config::ResolvedConfig,
@@ -480,7 +480,7 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
 
     pub(super) fn grep_index_disable_and_delete(&self, params: &Value) -> Result<Value, RpcError> {
         let params: GrepIndexDisableAndDeleteParams = decode(params)?;
-        let (grep, dir) = self.context.grep_index_context()?;
+        let (search, dir) = self.context.grep_index_context()?;
         let store = self
             .config
             .clone()
@@ -513,16 +513,13 @@ impl<'ctx, C: ConfigRequestProcessorContext + ?Sized> ConfigRequestProcessor<'ct
                 tui: Patch::Missing,
             }),
         })?;
-        let backend = match store.committed_snapshot().values.grep_backend {
-            GrepBackend::Ripgrep => grep::Backend::Ripgrep,
-            GrepBackend::Tgrep => grep::Backend::Tgrep,
-        };
+        let backend = store.committed_snapshot().values.grep_backend;
         self.context
             .environment_runtime_control()
             .ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?
             .reconcile_grep_backend(backend)
             .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
-        let deletion = grep
+        let deletion = search
             .clear_index(&dir, &ash_async_utils::CancellationSource::new().token())
             .map_err(|_| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
         result(&GrepIndexDisableAndDeleteResult {

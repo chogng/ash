@@ -1,7 +1,7 @@
 use super::*;
 use crate::AppServer;
-use grep::Match as ContentSearchMatch;
-use grep::MatchRange as ContentSearchMatchRange;
+use search::Match as ContentSearchMatch;
+use search::MatchRange as ContentSearchMatchRange;
 
 #[test]
 fn maps_protocol_query_to_content_search_query() {
@@ -27,7 +27,7 @@ fn maps_protocol_query_to_content_search_query() {
             exclude_patterns: vec!["**/*.test.rs".into()],
             max_results: 400,
             scope: Default::default(),
-            freshness: grep::Freshness::Indexed,
+            mode: search::TextSearchMode::WaitForIndex,
         }
     );
 }
@@ -47,7 +47,7 @@ fn maps_content_search_page_to_protocol_result() {
             completed: true,
             limit_hit: false,
             error: None,
-            freshness: Some(grep::Freshness::Current),
+            freshness: Some(search::Freshness::Current),
             index_stats: None,
         },
     );
@@ -80,8 +80,8 @@ fn indexed_statistics_are_exposed_in_the_read_result() {
             completed: true,
             limit_hit: false,
             error: None,
-            freshness: Some(grep::Freshness::Indexed),
-            index_stats: Some(grep::IndexStats {
+            freshness: Some(search::Freshness::Indexed),
+            index_stats: Some(search::IndexStats {
                 query_plan: "AND(3 trigrams)".into(),
                 raw_candidates: 7,
                 candidates: 2,
@@ -105,7 +105,7 @@ fn omitted_freshness_preserves_current_disk_search() {
         "includePatterns": [], "excludePatterns": [], "maxResults": 100
     }))
     .unwrap();
-    assert_eq!(search_query(params).freshness, grep::Freshness::Current);
+    assert_eq!(search_query(params).mode, search::TextSearchMode::Current);
 }
 
 #[test]
@@ -216,6 +216,133 @@ fn file_glob_rpc_uses_authorized_roots_ignore_rules_and_limits() {
 }
 
 #[test]
+fn multi_root_search_tracks_backend_changes_for_text_and_paths() {
+    use ash_file_access::Dir;
+    use ash_file_access::Grant;
+    use ash_file_access::GrantSource;
+    use ash_file_access::Permissions;
+    use std::sync::Arc;
+    use std::time::Duration;
+    use std::time::Instant;
+
+    let profile = tempfile::tempdir().unwrap();
+    let config = ash_config::ConfigStore::open_with_paths(
+        profile.path().join("config.sqlite3"),
+        profile.path().join("config.toml"),
+    )
+    .unwrap();
+    let store = Arc::new(config);
+    let server = glob_server().with_config_store(Arc::clone(&store));
+    let runtime = server.environment_runtime_control().unwrap();
+    let primary = tempfile::tempdir().unwrap();
+    let secondary = tempfile::tempdir().unwrap();
+    let added = tempfile::tempdir().unwrap();
+    let grant = |id: &str, root: &tempfile::TempDir| {
+        std::fs::write(root.path().join("marker.rs"), id).unwrap();
+        (
+            id.to_owned(),
+            Grant::for_environment(
+                Dir::open_local(root.path()).unwrap(),
+                GrantSource::HostConfiguration,
+                Permissions::new([Permission::ReadFiles, Permission::SearchFiles]),
+            ),
+        )
+    };
+    let primary = grant("primary", &primary);
+    let secondary = grant("secondary", &secondary);
+    let added = grant("added", &added);
+    server
+        .activate_local_dirs(vec![primary.clone(), secondary.clone()])
+        .unwrap();
+    let service = server.grep_index_context().unwrap().0;
+    let mut connection = server.connection();
+    let mut id = 0;
+    let mut call = |method: &str, params: Value| {
+        id += 1;
+        let response = glob_call(&server, &mut connection, id, method, params);
+        assert!(response.get("error").is_none(), "{method}: {response}");
+        response["result"].clone()
+    };
+    call(
+        "initialize",
+        serde_json::json!({"clientInfo":{"name":"multi-root-search","version":"1"},"capabilities":{}}),
+    );
+    for (revision, backend, expected) in [
+        (0, "tgrep", "indexed"),
+        (1, "ripgrep", "current"),
+        (2, "tgrep", "indexed"),
+    ] {
+        // Add a root, then remove the primary and promote a retained root.
+        let dirs = match revision {
+            0 => vec![&primary, &secondary],
+            1 => vec![&primary, &secondary, &added],
+            _ => vec![&secondary, &added],
+        };
+        if revision > 0 {
+            server
+                .activate_local_dirs(dirs.iter().copied().cloned().collect())
+                .unwrap();
+            assert!(Arc::ptr_eq(
+                &service,
+                &server.grep_index_context().unwrap().0
+            ));
+            let config = call(
+                "config/update",
+                serde_json::json!({
+                    "commandId": format!("change-{revision}"), "expectedRevision": revision - 1, "grepBackend": backend,
+                }),
+            );
+            assert_eq!(config["revision"], revision);
+            // This standalone fixture has no local profile watcher. Apply the committed
+            // configuration through the same entry point used by the running host.
+            runtime
+                .reconcile_environment_config(&store.committed_snapshot().values)
+                .unwrap();
+        }
+        for (dir, _) in dirs {
+            let files = call(
+                "file/search/fuzzy",
+                serde_json::json!({
+                    "operationId":format!("{revision}-{dir}"), "target":{"type":"workspace","dirId":dir},
+                    "query":"marker", "maxResults":1
+                }),
+            );
+            assert_eq!(files["freshness"], expected, "{dir} {backend}: {files}");
+            assert_eq!(files["matches"][0]["path"], "marker.rs");
+            let job = call(
+                "grep/search/start",
+                serde_json::json!({
+                    "dirId":dir, "query":dir, "patternKind":"literal", "caseSensitivity":"sensitive",
+                    "includePatterns":[], "excludePatterns":[], "maxResults":1, "freshness":"indexed"
+                }),
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let page = loop {
+                let page = call(
+                    "grep/search/read",
+                    serde_json::json!({
+                        "dirId":dir, "searchId":job["searchId"], "afterMatch":0, "maxMatches":1
+                    }),
+                );
+                assert!(page["error"].is_null(), "{page}");
+                if page["completed"] == true {
+                    break page;
+                }
+                assert!(Instant::now() < deadline, "{dir} {backend}: {page}");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            call(
+                "grep/search/cancel",
+                serde_json::json!({"dirId":dir,"searchId":job["searchId"]}),
+            );
+            assert_eq!(page["matches"][0]["preview"], dir.as_str());
+            assert_eq!(page["freshness"], expected, "{dir} {backend}: {page}");
+        }
+    }
+    server.close_connection(connection);
+}
+
+#[test]
 fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_grants() {
     use ash_file_access::Dir;
     use ash_file_access::Grant;
@@ -299,10 +426,10 @@ fn file_fuzzy_rpc_ranks_indexed_binary_paths_and_respects_configuration_and_gran
         .read()
         .unwrap()
         .workspace
-        .grep
+        .search
         .as_ref()
         .unwrap()
-        .configure(grep::Backend::Ripgrep)
+        .configure(search::Backend::Ripgrep)
         .unwrap();
     unicode["operationId"] = serde_json::json!("disk");
     let response = glob_call(&server, &mut connection, 4, "file/search/fuzzy", unicode);
@@ -467,8 +594,6 @@ fn glob_call(
 
 #[test]
 fn file_glob_session_target_requires_that_sessions_directory_authorization() {
-    use ash_file_access::Dir;
-    use ash_file_access::Grant;
     use ash_file_access::GrantSource;
     use ash_file_access::Permissions;
     let primary = tempfile::tempdir().unwrap();
@@ -477,14 +602,11 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
     std::fs::write(extra.path().join("session.txt"), "text").unwrap();
     let server = glob_server();
     server
-        .activate_local_dirs(vec![(
-            "folder".into(),
-            Grant::for_environment(
-                Dir::open_local(primary.path()).unwrap(),
-                GrantSource::HostConfiguration,
-                Permissions::new([Permission::SearchFiles, Permission::InspectRepository]),
-            ),
-        )])
+        .switch_local_dir_root_with_permissions(
+            primary.path().to_path_buf(),
+            GrantSource::HostConfiguration,
+            Permissions::new([Permission::BrowseFiles]),
+        )
         .unwrap();
     let session = server
         .start_thread(core_api::StartThreadRequest {
@@ -505,6 +627,8 @@ fn file_glob_session_target_requires_that_sessions_directory_authorization() {
             Permissions::new([Permission::SearchFiles]),
         )
         .unwrap();
+    assert!(server.content_search_service_for(None).is_err());
+    assert!(server.grep_index_context().is_err());
     let mut connection = server.connection();
     glob_call(
         &server,

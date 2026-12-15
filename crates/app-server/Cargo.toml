@@ -34,7 +34,6 @@ image = { workspace = true, features = ["jpeg"] }
 voice-agent = { package = "ash-voice-agent", path = "../voice-agent" }
 voice-host = { package = "ash-voice-host", path = "../voice-host" }
 realtime-voice = { package = "ash-realtime-voice", path = "../realtime-voice", features = ["cloud"] }
-file-search = { package = "ash-file-search", path = "../file-search" }
 tempfile = { workspace = true }
 sleep_inhibitor.workspace = true
 core-api = { workspace = true }
@@ -152,7 +151,7 @@ ash-documents = { workspace = true }
 message-history = { workspace = true }
 ash-sandboxing = { workspace = true }
 ash-file-access = { workspace = true }
-grep = { workspace = true }
+search = { workspace = true }
 ash-secrets = { workspace = true }
 ash-keyring-store = { workspace = true }
 ash-shell-command = { workspace = true }

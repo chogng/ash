@@ -1,4 +1,4 @@
-use ash_grep_contract as grep;
+use ash_search_contract as search;
 use thiserror::Error;
 
 /// Failure to validate or execute the required local side of code retrieval.
@@ -13,7 +13,7 @@ pub enum CodebaseRetrievalError {
     #[error("local codebase retrieval failed: {0}")]
     LocalIndex(#[from] crate::CodebaseError),
     #[error("codebase text search failed: {0}")]
-    Grep(grep::Error),
+    Grep(search::Error),
     #[error("code retrieval was cancelled: {0}")]
     Cancelled(String),
 }

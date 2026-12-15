@@ -233,10 +233,10 @@ class DependencyTests(unittest.TestCase):
         for name in (
             "ash-codebase",
             "ash-codebase-store",
-            "ash-grep-contract",
+            "ash-search-contract",
             "ash-semantic-model",
         ):
-            for target in ("ash-grep", "ash-model-provider"):
+            for target in ("ash-search", "ash-model-provider"):
                 with self.subTest(consumer=name, target=target):
                     consumer = self.package(
                         name, f"crates/{name}", deps=[{"name": "adapter", "kind": None}]

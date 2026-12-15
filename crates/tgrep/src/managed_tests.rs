@@ -354,14 +354,13 @@ fn managed_daemon_retires_after_its_host_is_killed_and_can_be_restarted() {
         let index = PathBuf::from(std::env::var_os("ASH_MANAGED_TEST_PARENT_INDEX").unwrap());
         if std::env::var("ASH_MANAGED_TEST_PREPARE_ONLY").as_deref() == Ok("1") {
             let token = CancellationSource::new().token();
-            let server = process::Server::shared(
-                &Executable::resolve(&InstallContext::current()).unwrap(),
-                &dunce::canonicalize(&root).unwrap(),
-                &index,
-                &token,
-                process::Runtime::Managed,
-            )
-            .unwrap();
+            let prepared = Executable::resolve(&InstallContext::current())
+                .unwrap()
+                .prepare_directory(&root, &token)
+                .unwrap();
+            let server =
+                process::Server::shared(&prepared, &index, &token, process::Runtime::Managed)
+                    .unwrap();
             server
                 .rpc(
                     "owners.prepare",

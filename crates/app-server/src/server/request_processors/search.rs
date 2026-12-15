@@ -24,12 +24,12 @@ use ash_app_server_protocol::protocol::search::FileGlobResult;
 use ash_app_server_protocol::protocol::search::FileGlobTarget;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Permission;
-use grep::CaseSensitivity as ContentSearchCaseSensitivity;
-use grep::JobError as ContentSearchError;
-use grep::Owner as ContentSearchOwner;
-use grep::Page as ContentSearchPage;
-use grep::Pattern as ContentSearchPattern;
-use grep::Query as ContentSearchQuery;
+use search::CaseSensitivity as ContentSearchCaseSensitivity;
+use search::JobError as ContentSearchError;
+use search::Owner as ContentSearchOwner;
+use search::Page as ContentSearchPage;
+use search::Pattern as ContentSearchPattern;
+use search::Query as ContentSearchQuery;
 use serde_json::Value;
 
 /// Coordinates the existing owners needed by the search adapter.
@@ -38,14 +38,14 @@ pub(super) trait SearchRequestProcessorContext: Send + Sync {
     fn content_search_service_for(
         &self,
         dir_id: Option<&str>,
-    ) -> Result<std::sync::Arc<grep::Jobs>, super::RpcError>;
+    ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError>;
     fn content_search_service_for_session_directory(
         &self,
         selector: &ash_app_server_protocol::protocol::environment::SessionDirSelector,
-    ) -> Result<std::sync::Arc<grep::Jobs>, super::RpcError>;
+    ) -> Result<std::sync::Arc<search::Jobs>, super::RpcError>;
     fn grep_index_context(
         &self,
-    ) -> Result<(std::sync::Arc<grep::Service>, ash_file_access::Dir), super::RpcError>;
+    ) -> Result<(std::sync::Arc<search::Service>, ash_file_access::Dir), super::RpcError>;
     fn session_dir_authorization(
         &self,
         session_id: &ash_protocol::SessionId,
@@ -57,7 +57,6 @@ pub(super) trait SearchRequestProcessorContext: Send + Sync {
 pub(super) struct SearchRequestProcessor<'ctx, C: SearchRequestProcessorContext + ?Sized> {
     context: &'ctx C,
     environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
-    file_search: &'ctx super::Arc<file_search::Service>,
     request_cancellations: &'ctx super::RequestCancellationRegistry,
     request_scheduler: &'ctx super::RequestScheduler,
 }
@@ -66,14 +65,12 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
     pub(super) fn new(
         context: &'ctx C,
         environment_runtime: &'ctx super::Arc<super::RwLock<super::EnvironmentRuntime>>,
-        file_search: &'ctx super::Arc<file_search::Service>,
         request_cancellations: &'ctx super::RequestCancellationRegistry,
         request_scheduler: &'ctx super::RequestScheduler,
     ) -> Self {
         Self {
             context,
             environment_runtime,
-            file_search,
             request_cancellations,
             request_scheduler,
         }
@@ -95,121 +92,17 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         params: FileFuzzyParams,
         cancellation: &CancellationToken,
     ) -> Result<FileFuzzyResult, RpcError> {
-        if params.query.len() > 1024
-            || params.query.contains('\0')
-            || !(1..=5000).contains(&params.max_results)
-        {
-            return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
-        }
-        let authorization = match params.target {
-            FileGlobTarget::Workspace { dir_id } => self
-                .environment_runtime
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .dirs
-                .get(&dir_id)
-                .map(|dir| &dir.grant)
-                .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
-                .authorize(Permission::SearchFiles)
-                .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?,
-            FileGlobTarget::Session { session_id, path } => self
-                .context
-                .session_dir_authorization(&session_id, &path, Permission::SearchFiles)
-                .map_err(|error| {
-                    if error.code == -32064 {
-                        RpcError::new(-32043, AppServerErrorName::PermissionRequired)
-                    } else {
-                        error
-                    }
-                })?,
+        let query = search::FuzzyQuery {
+            query: params.query,
+            filters: search::PathFilters {
+                include_patterns: params.include_patterns.unwrap_or_default(),
+                exclude_patterns: params.exclude_patterns.unwrap_or_default(),
+            },
+            max_results: params.max_results,
         };
-        let grep = self
-            .environment_runtime
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .workspace
-            .grep
-            .clone();
-        // Keep the directory grant alive through discovery and ranking, including index attachment.
-        let (found, freshness) = authorization
-            .execute(
-                authorization.subject(),
-                authorization.dir(),
-                Permission::SearchFiles,
-                || {
-                    // An indexed finite ranking cannot be filtered afterwards without losing matches.
-                    // Filtered requests scan the current authorized path set before ranking.
-                    let indexed = match &grep {
-                        Some(service)
-                            if params.include_patterns.as_ref().is_none_or(Vec::is_empty)
-                                && params.exclude_patterns.as_ref().is_none_or(Vec::is_empty) =>
-                        {
-                            service
-                                .indexed_fuzzy(
-                                    authorization.dir(),
-                                    &params.query,
-                                    params.max_results,
-                                    cancellation,
-                                )
-                                .map_err(|error| match error {
-                                    grep::Error::Cancelled(_) => {
-                                        RpcError::new(-32800, AppServerErrorName::RequestCancelled)
-                                    }
-                                    grep::Error::InvalidInput(_) => {
-                                        RpcError::new(-32602, AppServerErrorName::InvalidParams)
-                                    }
-                                    grep::Error::Failed(_) => {
-                                        RpcError::new(-32050, AppServerErrorName::SearchUnavailable)
-                                    }
-                                })?
-                        }
-                        Some(_) | None => None,
-                    };
-                    match indexed {
-                        Some(found) => Ok((
-                            file_search::PathSearchSnapshot {
-                                query: params.query.clone(),
-                                matches: found
-                                    .matches
-                                    .into_iter()
-                                    .map(|matched| file_search::PathMatch {
-                                        score: matched.score,
-                                        path: matched.path,
-                                        indices: matched.indices,
-                                    })
-                                    .collect(),
-                                total_match_count: found.total_match_count,
-                                scanned_file_count: found.scanned_file_count,
-                                scan_complete: true,
-                                search_complete: true,
-                                ..Default::default()
-                            },
-                            ContentSearchFreshness::Indexed,
-                        )),
-                        None => self
-                            .file_search
-                            .fuzzy_filtered(
-                                authorization.dir().canonical_path().to_path_buf(),
-                                &params.query,
-                                params.max_results,
-                                &file_search::PathFilters {
-                                    include_patterns: params
-                                        .include_patterns
-                                        .clone()
-                                        .unwrap_or_default(),
-                                    exclude_patterns: params
-                                        .exclude_patterns
-                                        .clone()
-                                        .unwrap_or_default(),
-                                },
-                                cancellation,
-                            )
-                            .map(|found| (found, ContentSearchFreshness::Current))
-                            .map_err(file_glob_error),
-                    }
-                },
-            )
-            .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))??;
+        let found = self.with_file_search(params.target, |service, dir| {
+            service.fuzzy(dir, &query, cancellation)
+        })?;
         Ok(FileFuzzyResult {
             matches: found
                 .matches
@@ -229,7 +122,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
                 })
                 .collect(),
             total_matches: found.total_match_count,
-            freshness,
+            freshness: protocol_freshness(found.freshness),
         })
     }
 
@@ -239,51 +132,16 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         cancellation: &CancellationToken,
     ) -> Result<Value, RpcError> {
         let params: FileGlobParams = decode(params)?;
-        let authorization = match params.target {
-            FileGlobTarget::Workspace { dir_id } => {
-                let runtime = self
-                    .environment_runtime
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                runtime
-                    .dirs
-                    .get(&dir_id)
-                    .map(|dir| &dir.grant)
-                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
-                    .authorize(Permission::SearchFiles)
-                    .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
-            }
-            FileGlobTarget::Session { session_id, path } => self
-                .context
-                .session_dir_authorization(&session_id, &path, Permission::SearchFiles)
-                .map_err(|error| {
-                    if error.code == -32064 {
-                        RpcError::new(-32043, AppServerErrorName::PermissionRequired)
-                    } else {
-                        error
-                    }
-                })?,
-        };
-        let query = file_search::GlobQuery {
+        let query = search::GlobQuery {
             scope: Default::default(),
             include_patterns: params.include_patterns,
             exclude_patterns: params.exclude_patterns,
             required_pattern: params.required_pattern,
             max_results: params.max_results,
         };
-        // Hold the grant lease for the scan; directory replacement/revocation waits for admitted I/O.
-        let found = authorization
-            .execute(
-                authorization.subject(),
-                authorization.dir(),
-                Permission::SearchFiles,
-                || {
-                    self.file_search
-                        .glob(authorization.dir(), &query, cancellation)
-                },
-            )
-            .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
-            .map_err(file_glob_error)?;
+        let found = self.with_file_search(params.target, |service, dir| {
+            service.glob(dir, &query, cancellation)
+        })?;
         let paths = found
             .paths
             .into_iter()
@@ -298,6 +156,58 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
             paths,
             total_matches: found.total_matches,
         })
+    }
+
+    fn with_file_search<T>(
+        &self,
+        target: FileGlobTarget,
+        run: impl FnOnce(&search::Service, &ash_file_access::Dir) -> Result<T, search::Error>,
+    ) -> Result<T, RpcError> {
+        let (authorization, service) = match target {
+            FileGlobTarget::Workspace { dir_id } => {
+                let runtime = self
+                    .environment_runtime
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let authorization = runtime
+                    .dirs
+                    .get(&dir_id)
+                    .ok_or_else(|| RpcError::new(-32602, AppServerErrorName::InvalidParams))?
+                    .grant
+                    .authorize(Permission::SearchFiles)
+                    .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?;
+                (authorization, runtime.workspace.search.clone())
+            }
+            FileGlobTarget::Session { session_id, path } => {
+                let authorization = self
+                    .context
+                    .session_dir_authorization(&session_id, &path, Permission::SearchFiles)
+                    .map_err(|error| {
+                        if error.code == -32064 {
+                            RpcError::new(-32043, AppServerErrorName::PermissionRequired)
+                        } else {
+                            error
+                        }
+                    })?;
+                let runtime = self
+                    .environment_runtime
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                (authorization, runtime.workspace.search.clone())
+            }
+        };
+        let service =
+            service.ok_or_else(|| RpcError::new(-32050, AppServerErrorName::SearchUnavailable))?;
+        // Directory replacement or revocation waits for the full authorized scan.
+        authorization
+            .execute(
+                authorization.subject(),
+                authorization.dir(),
+                Permission::SearchFiles,
+                || run(&service, authorization.dir()),
+            )
+            .map_err(|_| RpcError::new(-32043, AppServerErrorName::PermissionRequired))?
+            .map_err(file_search_error)
     }
 
     pub(super) fn file_glob_cancel(
@@ -390,7 +300,7 @@ impl<'ctx, C: SearchRequestProcessorContext + ?Sized> SearchRequestProcessor<'ct
         session_directory: Option<
             &ash_app_server_protocol::protocol::environment::SessionDirSelector,
         >,
-    ) -> Result<std::sync::Arc<grep::Jobs>, RpcError> {
+    ) -> Result<std::sync::Arc<search::Jobs>, RpcError> {
         match (dir_id, session_directory) {
             (Some(_), Some(_)) => Err(RpcError::new(-32602, AppServerErrorName::InvalidParams)),
             (_, Some(selector)) => self
@@ -425,9 +335,9 @@ fn search_query(params: ContentSearchStartParams) -> ContentSearchQuery {
         exclude_patterns: params.exclude_patterns,
         max_results: params.max_results,
         scope: Default::default(),
-        freshness: match params.freshness.unwrap_or_default() {
-            ContentSearchFreshness::Indexed => grep::Freshness::Indexed,
-            ContentSearchFreshness::Current => grep::Freshness::Current,
+        mode: match params.freshness.unwrap_or_default() {
+            ContentSearchFreshness::Indexed => search::TextSearchMode::WaitForIndex,
+            ContentSearchFreshness::Current => search::TextSearchMode::Current,
         },
     }
 }
@@ -462,10 +372,7 @@ fn search_page(search_id: String, page: ContentSearchPage) -> ContentSearchReadR
             candidates: stats.candidates,
             total_files: stats.total_files,
         }),
-        freshness: page.freshness.map(|freshness| match freshness {
-            grep::Freshness::Indexed => ContentSearchFreshness::Indexed,
-            grep::Freshness::Current => ContentSearchFreshness::Current,
-        }),
+        freshness: page.freshness.map(protocol_freshness),
     }
 }
 
@@ -488,7 +395,7 @@ fn search_error(error: ContentSearchError) -> RpcError {
 mod tests;
 
 fn grep_status(
-    status: grep::IndexStatus,
+    status: search::IndexStatus,
 ) -> ash_app_server_protocol::protocol::search::GrepIndexStatusResult {
     ash_app_server_protocol::protocol::search::GrepIndexStatusResult {
         enabled: status.enabled,
@@ -500,16 +407,17 @@ fn grep_status(
     }
 }
 
-fn file_glob_error(error: file_search::Error) -> RpcError {
+fn protocol_freshness(freshness: search::Freshness) -> ContentSearchFreshness {
+    match freshness {
+        search::Freshness::Indexed => ContentSearchFreshness::Indexed,
+        search::Freshness::Current => ContentSearchFreshness::Current,
+    }
+}
+
+fn file_search_error(error: search::Error) -> RpcError {
     match error {
-        file_search::Error::InvalidInput(_) => {
-            RpcError::new(-32602, AppServerErrorName::InvalidParams)
-        }
-        file_search::Error::Cancelled(_) => {
-            RpcError::new(-32800, AppServerErrorName::RequestCancelled)
-        }
-        file_search::Error::Failed(_) => {
-            RpcError::new(-32050, AppServerErrorName::SearchUnavailable)
-        }
+        search::Error::InvalidInput(_) => RpcError::new(-32602, AppServerErrorName::InvalidParams),
+        search::Error::Cancelled(_) => RpcError::new(-32800, AppServerErrorName::RequestCancelled),
+        search::Error::Failed(_) => RpcError::new(-32050, AppServerErrorName::SearchUnavailable),
     }
 }

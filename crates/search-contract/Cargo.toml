@@ -1,5 +1,5 @@
 [package]
-name = "ash-grep-contract"
+name = "ash-search-contract"
 version.workspace = true
 edition.workspace = true
 license-file.workspace = true

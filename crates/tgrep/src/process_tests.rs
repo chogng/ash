@@ -497,3 +497,33 @@ fn scans_reap_descendants_on_cancellation_limit_and_launcher_exit() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn version_check_is_shared_across_clones_until_the_binary_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let helper = directory.path().join("helper");
+    let checks = directory.path().join("helper.checks");
+    let script = |version: &str| {
+        std::fs::write(
+            &helper,
+            format!("#!/bin/sh\necho checked >> \"$0.checks\"\necho 'tgrep {version}'\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    script(VERSION);
+    let executable = Executable::from_path(&helper).unwrap();
+    let token = CancellationSource::new().token();
+    let check = |exe: &Executable| exe.verify_version(&token, Instant::now() + TIMEOUT);
+    check(&executable).unwrap();
+    check(&executable.clone()).unwrap();
+    assert_eq!(std::fs::read_to_string(&checks).unwrap().lines().count(), 1);
+    script("wrong");
+    assert!(check(&executable).is_err());
+    assert!(check(&executable).is_err());
+    script(VERSION);
+    check(&executable).unwrap();
+    assert_eq!(std::fs::read_to_string(checks).unwrap().lines().count(), 4);
+}

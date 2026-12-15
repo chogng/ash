@@ -55,3 +55,22 @@ fn group_delivery_reaches_the_new_session_only() -> io::Result<()> {
     assert_eq!(child.wait()?.signal(), Some(libc::SIGKILL));
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_snapshot_filters_sessions_and_ignores_unreaped_zombies() -> io::Result<()> {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "read line"]).stdin(Stdio::piped());
+    configure_command_session(&mut command);
+    let mut child = command.spawn()?;
+    let id = child.id() as pid_t;
+    let in_session = |pid| unsafe { libc::getsid(pid) == id };
+    let live = matching_pids(&in_session);
+    drop(child.stdin.take());
+    wait_for_child_exit(child.id())?;
+    let exited = matching_pids(&in_session);
+    child.wait()?;
+    assert_eq!(live, Some(vec![id]));
+    assert_eq!(exited, Some(vec![]));
+    Ok(())
+}

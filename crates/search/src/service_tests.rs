@@ -1,4 +1,6 @@
 use super::*;
+use crate::FuzzyQuery;
+use crate::GlobQuery;
 use crate::JobError;
 use crate::Jobs;
 use crate::Owner;
@@ -35,7 +37,7 @@ fn query(text: &str) -> Query {
         include_patterns: Vec::new(),
         exclude_patterns: Vec::new(),
         max_results: 100,
-        freshness: Freshness::Indexed,
+        mode: TextSearchMode::WaitForIndex,
     }
 }
 
@@ -95,7 +97,7 @@ fn current_and_explicit_file_queries_do_not_open_index_sessions() {
     let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
     let token = CancellationSource::new().token();
     let mut request = query("needle");
-    request.freshness = Freshness::Current;
+    request.mode = TextSearchMode::Current;
     let current = service.search(&root, &request, &token).unwrap();
     assert_eq!(current.matches.len(), 1);
     assert_eq!(current.freshness, Freshness::Current);
@@ -103,7 +105,7 @@ fn current_and_explicit_file_queries_do_not_open_index_sessions() {
     assert!(!service.index_status(&root, &token).unwrap().active);
     assert!(service.repositories.lock().unwrap().is_empty());
 
-    request.freshness = Freshness::Indexed;
+    request.mode = TextSearchMode::WaitForIndex;
     request.scope = "source.rs".into();
     let file = service.search(&root, &request, &token).unwrap();
     assert_eq!(file.matches, current.matches);
@@ -171,18 +173,103 @@ fn smart_case_agrees_for_indexed_current_and_unsaved_content() {
         assert_eq!(indexed.matches.len(), 1, "{pattern}");
         assert_eq!(indexed.matches[0].line_number, line);
         assert_eq!(indexed.freshness, Freshness::Indexed);
-        request.freshness = Freshness::Current;
+        request.mode = TextSearchMode::Current;
         let current = service.search(&root, &request, &token).unwrap();
         assert_eq!(current.matches, indexed.matches, "{pattern}");
         let document = DocumentContent {
             path: root.canonical_path().join("source.rs"),
             text: "FOOa\nΩFOO\nÉFOO\n".into(),
         };
-        let unsaved = service
-            .search_with_documents(&root, &request, &[document], &token)
-            .unwrap();
+        let unsaved = service.text(&root, &request, &[document], &token).unwrap();
         assert_eq!(unsaved.matches, indexed.matches, "{pattern}");
     }
+}
+
+fn fuzzy_query(query: &str, max_results: usize) -> FuzzyQuery {
+    FuzzyQuery {
+        query: query.into(),
+        filters: Default::default(),
+        max_results,
+    }
+}
+
+#[test]
+fn filtered_paths_rank_only_eligible_files_and_glob_keeps_its_own_ignore_rules() {
+    let (_temporary, root) = fixture();
+    let path = root.canonical_path();
+    fs::create_dir(path.join("src")).unwrap();
+    fs::write(path.join(".gitignore"), "ignored.rs\n").unwrap();
+    for file in ["a.txt", "src/a.rs", "src/b.rs", ".hidden.rs", "ignored.rs"] {
+        fs::write(path.join(file), "").unwrap();
+    }
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let cancel = CancellationSource::new();
+    let token = cancel.token();
+
+    let mut fuzzy = fuzzy_query("", 1);
+    fuzzy.filters.include_patterns = vec!["src/**".into()];
+    fuzzy.filters.exclude_patterns = vec!["src/a.rs".into()];
+    let files = service.fuzzy(&root, &fuzzy, &token).unwrap();
+    assert_eq!(files.freshness, Freshness::Current);
+    assert_eq!(files.total_match_count, 1);
+    assert_eq!(files.matches[0].path, Path::new("src/b.rs"));
+
+    let mut glob = GlobQuery {
+        scope: PathBuf::new(),
+        include_patterns: vec![],
+        exclude_patterns: vec!["src/a.rs".into()],
+        required_pattern: Some("**/*.rs".into()),
+        max_results: 10,
+    };
+    assert_eq!(
+        service.glob(&root, &glob, &token).unwrap().paths,
+        [Path::new("src/b.rs")]
+    );
+    glob.include_patterns = vec!["ignored.rs".into()];
+    assert_eq!(
+        service.glob(&root, &glob, &token).unwrap().paths,
+        [Path::new("ignored.rs")]
+    );
+    assert!(!service.index_status(&root, &token).unwrap().active);
+    assert!(matches!(
+        service.fuzzy(&root, &fuzzy_query("", 0), &token),
+        Err(Error::InvalidInput(_))
+    ));
+    cancel.cancel();
+    assert!(matches!(
+        service.fuzzy(&root, &fuzzy, &token),
+        Err(Error::Cancelled(_))
+    ));
+    assert!(matches!(
+        service.glob(&root, &glob, &token),
+        Err(Error::Cancelled(_))
+    ));
+}
+
+#[test]
+fn preferred_index_uses_ready_content_but_never_masks_unsaved_text() {
+    let (_temporary, root) = fixture();
+    let path = root.canonical_path().join("source.rs");
+    fs::write(&path, "disk").unwrap();
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    service.search(&root, &query("disk"), &token).unwrap();
+    let mut request = query("disk");
+    request.mode = TextSearchMode::PreferIndexed;
+    let disk = service.text(&root, &request, &[], &token).unwrap();
+    assert_eq!(disk.freshness, Freshness::Indexed);
+    assert_eq!(disk.matches.len(), 1);
+    let document = DocumentContent {
+        path,
+        text: "unsaved".into(),
+    };
+    let edited = service.text(&root, &request, &[document], &token).unwrap();
+    assert_eq!(edited.freshness, Freshness::Current);
+    assert!(edited.matches.is_empty());
+    assert_eq!(
+        service.search(&root, &request, &token).unwrap().matches,
+        disk.matches
+    );
 }
 
 #[test]
@@ -192,10 +279,14 @@ fn file_and_content_queries_share_a_registration_and_disabled_index_is_explicit(
     fs::write(root.canonical_path().join("source.rs"), "needle\n").unwrap();
     let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
     let token = CancellationSource::new().token();
-    let found = service
-        .indexed_fuzzy(&root, "", 100, &token)
-        .unwrap()
-        .expect("index should be enabled");
+    let all = fuzzy_query("", 100);
+    let found = service.fuzzy(&root, &all, &token).unwrap();
+    assert_eq!(found.freshness, Freshness::Indexed);
+    let empty = service
+        .fuzzy(&root, &fuzzy_query("absent", 1), &token)
+        .unwrap();
+    assert!(empty.matches.is_empty());
+    assert_eq!(empty.freshness, Freshness::Indexed);
     let paths = found
         .matches
         .into_iter()
@@ -216,12 +307,9 @@ fn file_and_content_queries_share_a_registration_and_disabled_index_is_explicit(
     let count = || service.state.read().unwrap().indexes.len();
     assert_eq!(count(), 1);
     service.configure(Backend::Ripgrep).unwrap();
-    assert!(
-        service
-            .indexed_fuzzy(&root, "", 100, &token)
-            .unwrap()
-            .is_none()
-    );
+    let disk = service.fuzzy(&root, &all, &token).unwrap();
+    assert_eq!(disk.freshness, Freshness::Current);
+    assert_eq!(disk.total_match_count, paths.len());
     assert_eq!(count(), 0);
 }
 
@@ -260,7 +348,7 @@ fn both_engines_share_literals_unicode_filters_limits_and_current_reads() {
         );
         let mut q = query("a.b");
         q.pattern = Pattern::Literal;
-        q.freshness = Freshness::Current;
+        q.mode = TextSearchMode::Current;
         let result = service.search(&root, &q, &cancellation.token()).unwrap();
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].line_number, 2);
@@ -296,7 +384,7 @@ fn current_engines_return_complete_multiline_ranges_with_unicode_and_crlf() {
         service.configure(backend).unwrap();
         let mut q = query("first\nsecond");
         q.pattern = Pattern::Literal;
-        q.freshness = Freshness::Current;
+        q.mode = TextSearchMode::Current;
         let result = service.search(&root, &q, &token).unwrap();
         assert_eq!(result.matches.len(), 2, "{backend:?}");
         assert_eq!(result.matches[0].line_number, 1);
@@ -322,7 +410,7 @@ fn current_engines_return_complete_multiline_ranges_with_unicode_and_crlf() {
         q.query = "first\nsecond".into();
         q.pattern = Pattern::Literal;
         let result = service
-            .search_with_documents(
+            .text(
                 &root,
                 &q,
                 &[DocumentContent {
@@ -355,9 +443,7 @@ fn empty_editor_view_retains_indexed_globs_and_paged_statistics() {
     service.rebuild_index(&dir, &token).unwrap();
     let mut q = query("indexed_glob_marker");
     q.include_patterns = vec!["*.rs".into()];
-    let result = service
-        .search_with_documents(&dir, &q, &[], &token)
-        .unwrap();
+    let result = service.text(&dir, &q, &[], &token).unwrap();
     assert_eq!(result.freshness, Freshness::Indexed);
     assert_eq!(result.matches.len(), 3);
     let expected = result.index_stats.unwrap();
@@ -518,7 +604,7 @@ fn jobs_page_more_than_agent_limit_and_enforce_ownership() {
             Owner::new(1),
             Query {
                 max_results: 150,
-                freshness: Freshness::Current,
+                mode: TextSearchMode::Current,
                 ..query("needle")
             },
         )
@@ -573,7 +659,7 @@ fn current_ripgrep_queries_are_cancelled_and_drained_before_directory_release() 
         let cancellation = CancellationSource::new();
         let token = cancellation.token();
         let mut request = query("needle");
-        request.freshness = Freshness::Current;
+        request.mode = TextSearchMode::Current;
         let drain = CancellationSource::new();
         std::thread::scope(|threads| {
             let worker = threads.spawn(|| service.search(&root, &request, &token));
@@ -852,9 +938,7 @@ fn unsaved_documents_replace_disk_matches_without_starving_search_limits() {
         let mut q = query("needle");
         q.max_results = 1;
         q.include_patterns = vec!["*.rs".into()];
-        let result = service
-            .search_with_documents(&dir, &q, &documents, &token)
-            .unwrap();
+        let result = service.text(&dir, &q, &documents, &token).unwrap();
         assert_eq!(
             result
                 .matches
@@ -866,14 +950,12 @@ fn unsaved_documents_replace_disk_matches_without_starving_search_limits() {
         assert!(!result.limit_hit);
         q.include_patterns.clear();
         q.scope = "c.txt".into();
-        let result = service
-            .search_with_documents(&dir, &q, &documents, &token)
-            .unwrap();
+        let result = service.text(&dir, &q, &documents, &token).unwrap();
         assert_eq!(result.matches[0].content, "needle unsaved");
         q.exclude_patterns = vec!["c.txt".into()];
         assert!(
             service
-                .search_with_documents(&dir, &q, &documents, &token)
+                .text(&dir, &q, &documents, &token)
                 .unwrap()
                 .matches
                 .is_empty()
@@ -1153,4 +1235,97 @@ fn releasing_the_last_directory_returns_its_storage_lease_without_disabling_sear
             .len(),
         1
     );
+}
+
+#[test]
+fn rescheduling_warmup_does_not_reset_a_retained_roots_idle_deadline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Dir::open_local(tmp.path()).unwrap();
+    let service = Service::new(Backend::Tgrep, ripgrep(), None).unwrap();
+    let token = CancellationSource::new().token();
+    service.prepare_index(&root, &token).unwrap();
+    let directory = service.state.read().unwrap().indexes[&root.id()].clone();
+    let last_used = Instant::now() - Duration::from_secs(60);
+    directory.state.lock().unwrap().last_used = last_used;
+    service.prepare_index(&root, &token).unwrap();
+    assert_eq!(directory.state.lock().unwrap().last_used, last_used);
+    service
+        .release_directory(root.canonical_path(), &token)
+        .unwrap();
+    assert!(!service.index_status(&root, &token).unwrap().active);
+}
+
+#[test]
+fn retirement_holds_the_opening_gate_until_the_old_session_and_lease_are_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Dir::open_local(tmp.path()).unwrap();
+    let service = Arc::new(Service::new(Backend::Tgrep, ripgrep(), None).unwrap());
+    let token = CancellationSource::new().token();
+    let path = tmp.path().join("source.rs");
+    fs::write(&path, "before_retirement").unwrap();
+    assert_eq!(
+        service
+            .search(&root, &query("before_retirement"), &token)
+            .unwrap()
+            .matches
+            .len(),
+        1
+    );
+    let active = service.index_for(&root, &token).unwrap().unwrap();
+    assert!(service.begin_retirement(root.canonical_path()).is_none());
+    drop(active);
+    let pending = service.begin_retirement(root.canonical_path()).unwrap();
+    assert!(!service.index_status(&root, &token).unwrap().active);
+    fs::write(&path, "after_retirement").unwrap();
+    std::thread::scope(|scope| {
+        let next = scope.spawn(|| service.search(&root, &query("after_retirement"), &token));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while pending.directory.state.lock().unwrap().active < 2 {
+            assert!(
+                Instant::now() < deadline,
+                "new search did not enter the opening gate"
+            );
+            std::thread::yield_now();
+        }
+        assert!(!next.is_finished());
+        drop(pending);
+        assert_eq!(next.join().unwrap().unwrap().matches.len(), 1);
+    });
+    assert!(service.index_status(&root, &token).unwrap().active);
+    service.retire_directories(BTreeSet::from([root.canonical_path().to_owned()]));
+    service
+        .release_directory(root.canonical_path(), &token)
+        .unwrap();
+    assert!(service.registration(root.canonical_path()).is_none());
+}
+
+#[test]
+fn strong_drain_and_backend_change_wait_for_retiring_processes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = Dir::open_local(tmp.path()).unwrap();
+    let service = Arc::new(Service::new(Backend::Tgrep, ripgrep(), None).unwrap());
+    let token = CancellationSource::new().token();
+    for configure in [false, true] {
+        service.prepare_index(&root, &token).unwrap();
+        let pending = service.begin_retirement(root.canonical_path()).unwrap();
+        std::thread::scope(|scope| {
+            let drain = scope.spawn(|| {
+                if configure {
+                    service.configure(Backend::Ripgrep)
+                } else {
+                    service.release_directory(root.canonical_path(), &token)
+                }
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while pending.directory.state.lock().unwrap().admission != Admission::Draining {
+                assert!(Instant::now() < deadline, "expected a synchronous drain");
+                std::thread::yield_now();
+            }
+            assert!(!drain.is_finished());
+            drop(pending);
+            drain.join().unwrap().unwrap();
+        });
+        assert!(service.registration(root.canonical_path()).is_none());
+    }
+    assert_eq!(service.backend(), Backend::Ripgrep);
 }

@@ -798,14 +798,14 @@ fn local_composition(
         .unwrap();
     let reviewer = shell.reviewer(dir.grant(), Arc::clone(&dir_grants), None);
     let executor = Arc::clone(&shell.executor);
-    let grep = Arc::new(grep::Service::new(grep::Backend::Tgrep, ripgrep.clone(), None).unwrap());
+    let grep =
+        Arc::new(search::Service::new(search::Backend::Tgrep, ripgrep.clone(), None).unwrap());
     LocalToolComposition {
         command_terminals: None,
         services: Vec::new(),
         suite: Arc::new(LocalToolSuite::new(
             shell,
             Arc::clone(&grep),
-            Arc::new(file_search::Service),
             dir_grants,
             dir.grant(),
         )),
@@ -1114,22 +1114,23 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
         LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Tgrep, ripgrep.clone(), None).unwrap());
+    let grep =
+        Arc::new(search::Service::new(search::Backend::Tgrep, ripgrep.clone(), None).unwrap());
     let cancellation = CancellationSource::new().token();
     // This test requires an existing generation. Agent queries intentionally use
     // a disk scan during index startup; the argument-echoing rg fixture is not a scanner.
-    let initial = grep::Search::search(
+    let initial = search::Search::search(
         grep.as_ref(),
         &dir.root(),
-        &grep::Query {
+        &search::Query {
             query: "before_immediate_marker".into(),
-            pattern: grep::Pattern::Literal,
-            case_sensitivity: grep::CaseSensitivity::Sensitive,
+            pattern: search::Pattern::Literal,
+            case_sensitivity: search::CaseSensitivity::Sensitive,
             scope: PathBuf::new(),
             include_patterns: Vec::new(),
             exclude_patterns: Vec::new(),
             max_results: 10,
-            freshness: grep::Freshness::Indexed,
+            mode: search::TextSearchMode::WaitForIndex,
         },
         &cancellation,
     )
@@ -1139,7 +1140,6 @@ fn agent_edit_refreshes_an_existing_tgrep_generation_before_returning() {
     let suite = LocalToolSuite::new(
         shell,
         grep,
-        Arc::new(file_search::Service),
         Arc::new(crate::dir_grants::DirGrants::default()),
         dir.grant(),
     );
@@ -1208,11 +1208,11 @@ fn local_suite_reads_and_edits_with_spec_errors() {
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
         LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
+    let grep =
+        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
         grep,
-        Arc::new(file_search::Service),
         Arc::new(crate::dir_grants::DirGrants::default()),
         dir.grant(),
     );
@@ -1376,19 +1376,23 @@ impl Drop for TestDir {
 fn agent_glob_uses_public_path_search_and_honors_exclusions_and_cancellation() {
     let dir = TestDir::new();
     fs::create_dir_all(dir.path().join("src")).unwrap();
-    fs::write(dir.path().join("src/visible.rs"), "marker").unwrap();
+    fs::write(dir.path().join("src/visible.rs"), "").unwrap();
     fs::write(dir.path().join("src/.env"), "marker").unwrap();
     // This rg fixture only echoes arguments; successful paths must come from file-search.
     let ripgrep = RipgrepExecutable::from_path(dir.ripgrep()).unwrap();
     let shell =
         LocalShellSessions::new(dir.authorization(), ripgrep.clone(), PassThroughBackend).unwrap();
-    let grep = Arc::new(grep::Service::new(grep::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
+    let search =
+        Arc::new(search::Service::new(search::Backend::Ripgrep, ripgrep.clone(), None).unwrap());
     let suite = LocalToolSuite::new(
         shell,
-        grep,
-        Arc::new(file_search::Service),
+        search,
         Arc::new(crate::dir_grants::DirGrants::default()),
-        dir.grant(),
+        Grant::for_environment(
+            dir.root(),
+            GrantSource::HostConfiguration,
+            Permissions::new([Permission::BrowseFiles]),
+        ),
     );
     let call = ToolCall {
         id: ToolCallId::new("glob-public").unwrap(),

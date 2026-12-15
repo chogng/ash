@@ -4,10 +4,10 @@ use ash_async_utils::CancellationToken;
 use ash_core::ToolExecutionOutput;
 use core_api::CoreError;
 
-/// Model-facing formatting only. Engine selection and index ownership belong to grep.
+/// Model-facing formatting only. The search service owns engine selection and indexes.
 pub(super) fn execute(
-    search: &grep::Service,
-    documents: Option<&[grep::DocumentContent]>,
+    search: &search::Service,
+    documents: Option<&[search::DocumentContent]>,
     pattern: String,
     path: &ResolvedFilePath,
     glob: Option<String>,
@@ -32,21 +32,21 @@ pub(super) fn execute(
             None => include_patterns.push(glob),
         }
     }
-    let query = grep::Query {
+    let query = search::Query {
         query: pattern,
-        pattern: grep::Pattern::Regex,
+        pattern: search::Pattern::Regex,
         case_sensitivity: if case_insensitive {
-            grep::CaseSensitivity::Insensitive
+            search::CaseSensitivity::Insensitive
         } else {
-            grep::CaseSensitivity::Sensitive
+            search::CaseSensitivity::Sensitive
         },
         scope: path.relative.clone(),
         include_patterns,
         exclude_patterns,
         max_results: 100,
-        freshness: grep::Freshness::Indexed,
+        mode: search::TextSearchMode::PreferIndexed,
     };
-    let searched = search.search_for_agent(
+    let searched = search.text(
         &path.root,
         &query,
         documents.unwrap_or_default(),
@@ -54,7 +54,7 @@ pub(super) fn execute(
     );
     let mut result = match searched {
         Ok(result) => result,
-        Err(grep::Error::Cancelled(reason)) => return Err(CoreError::Cancelled(reason)),
+        Err(search::Error::Cancelled(reason)) => return Err(CoreError::Cancelled(reason)),
         Err(error) => return Ok(ToolExecutionOutput::Failure(error.to_string())),
     };
     result.matches.retain(|found| {
@@ -76,10 +76,10 @@ pub(super) fn execute(
     if result.matches.is_empty() {
         return Ok(ToolExecutionOutput::Success(
             match result.freshness {
-                grep::Freshness::Indexed => {
+                search::Freshness::Indexed => {
                     "no matches in indexed files (filesystem updates are applied asynchronously)"
                 }
-                grep::Freshness::Current => "no matches",
+                search::Freshness::Current => "no matches",
             }
             .into(),
         ));

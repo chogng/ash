@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 8095d98..5adcd64 100644
+index 8095d98..464502e 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -922,6 +922,15 @@ dependencies = [
@@ -23,7 +23,7 @@ index 8095d98..5adcd64 100644
  [[package]]
  name = "tgrep-cli"
 -version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.1"
++version = "1.3.0-ash.2cae6ca.2"
  dependencies = [
   "anyhow",
   "assert_cmd",
@@ -40,7 +40,7 @@ index 8095d98..5adcd64 100644
  [[package]]
  name = "tgrep-core"
 -version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.1"
++version = "1.3.0-ash.2cae6ca.2"
  dependencies = [
   "anyhow",
   "blake3",
@@ -58,7 +58,7 @@ index 8095d98..5adcd64 100644
  name = "unicode-xid"
  version = "0.2.6"
 diff --git a/Cargo.toml b/Cargo.toml
-index 85b09ea..17eed7e 100644
+index 85b09ea..e1f0c84 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -4,7 +4,7 @@ exclude = ["vendor/ignore"]
@@ -66,10 +66,19 @@ index 85b09ea..17eed7e 100644
 
  [workspace.package]
 -version = "1.3.0"
-+version = "1.3.0-ash.2cae6ca.1"
++version = "1.3.0-ash.2cae6ca.2"
  edition = "2024"
  rust-version = "1.88"
  license = "MIT"
+@@ -14,7 +14,7 @@ authors = ["Shengyu Fu"]
+ [workspace.dependencies]
+ tgrep-core = { path = "tgrep-core" }
+ serde = { version = "1", features = ["derive"] }
+-serde_json = "1"
++serde_json = { version = "1", features = ["raw_value"] }
+ anyhow = "1"
+ blake3 = "1"
+ rusqlite = { git = "https://github.com/rusqlite/rusqlite.git", rev = "a1a23ea2a6a8a27bc07c8b10cbd363760287e1cc", features = ["bundled"] }
 diff --git a/tgrep-cli/Cargo.toml b/tgrep-cli/Cargo.toml
 index 8a81e09..c317c0b 100644
 --- a/tgrep-cli/Cargo.toml
@@ -217,10 +226,10 @@ index 0000000..b624b96
 +}
 diff --git a/tgrep-cli/src/ash_files.rs b/tgrep-cli/src/ash_files.rs
 new file mode 100644
-index 0000000..d800bb6
+index 0000000..63a0954
 --- /dev/null
 +++ b/tgrep-cli/src/ash_files.rs
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,583 @@
 +//! Metadata-only file membership owned by each serving root.
 +
 +use crate::ash_ranking::Ranking;
@@ -329,6 +338,59 @@ index 0000000..d800bb6
 +                paths_checked: 0,
 +            }),
 +        }
++    }
++
++    /// Reuse a complete metadata walk only if no file request or filesystem
++    /// notification superseded it. A late subscription requests a fresh walk.
++    pub fn walk_revision(&self) -> (u64, u64) {
++        let pending = self.pending.lock().expect("filename changes");
++        let snapshot = self.snapshot.read().expect("filename snapshot");
++        (pending.revision, snapshot.observed)
++    }
++
++    pub fn seed(&self, walk: &tgrep_core::walker::MetaWalkResult, revision: (u64, u64)) {
++        let Ok(_refresh) = self.refresh.try_lock() else {
++            // A racing filename walk may have begun before native subscription.
++            self.invalidate();
++            return;
++        };
++        let allowed = |path: &str| !path.rsplit_once('/').is_some_and(|(parent, _)| {
++            parent.split('/').any(|part| self.options.exclude_dirs.iter().any(|d| d == part))
++        });
++        let paths = walk.listed_files.iter().filter(|path| allowed(path)).cloned().collect();
++        let ignore = if self.options.no_ignore {
++            None
++        } else {
++            tgrep_core::gitignore::matcher_from_ignore_paths_with_options(
++                &self.root, &walk.gitignore_files, &walk.ignore_files, self.options.no_require_git,
++            )
++        };
++        let sources = walk.gitignore_files.iter().chain(&walk.ignore_files).cloned().collect();
++        let mut pending = self.pending.lock().expect("filename changes");
++        let mut snapshot = self.snapshot.write().expect("filename snapshot");
++        if (pending.revision, snapshot.observed) != revision {
++            // A newer request may have repaired just one path. Keep all
++            // pending changes and require a complete walk on the next use.
++            pending.revision += 1;
++            pending.full = true;
++            pending.paths.clear();
++            return;
++        }
++        if snapshot.observed == 0 || snapshot.paths != paths {
++            if snapshot.observed == pending.revision {
++                pending.revision += 1;
++            }
++            snapshot.epoch = pending.revision;
++            *snapshot.last_ranking.get_mut().expect("filename ranking") = None;
++        }
++        snapshot.full_reconciliations += 1;
++        snapshot.paths = paths;
++        snapshot.ignore = ignore;
++        snapshot.ignore_sources = sources;
++        snapshot.observed = pending.revision;
++        pending.paths.clear();
++        snapshot.checked = Instant::now();
++        pending.full = false;
 +    }
 +
 +    pub fn invalidate(&self) {
@@ -903,10 +965,27 @@ index 8cc0db1..232012a 100644
                  .map(|mb| mb.saturating_mul(1024 * 1024))
                  .unwrap_or_else(mem::default_memory_cap_bytes);
 diff --git a/tgrep-cli/src/serve.rs b/tgrep-cli/src/serve.rs
-index 725544c..25ce5f9 100644
+index 725544c..17537ed 100644
 --- a/tgrep-cli/src/serve.rs
 +++ b/tgrep-cli/src/serve.rs
-@@ -430,18 +430,19 @@ impl ContentCache {
+@@ -220,10 +220,14 @@ impl ServerInfo {
+         let result = (|| -> std::io::Result<()> {
+             let mut file = File::create(&staged)?;
+             file.write_all(json.as_bytes())?;
+-            file.sync_all()?;
++            // The supervised endpoint expires with this process. Keep atomic
++            // publication, but only make standalone discovery crash-durable.
++            if !crate::ash::parent_watched() {
++                file.sync_all()?;
++            }
+             drop(file);
+             std::fs::rename(&staged, &path)?;
+-            sync_parent_dir(&path)
++            if crate::ash::parent_watched() { Ok(()) } else { sync_parent_dir(&path) }
+         })();
+         if result.is_err() {
+             let _ = std::fs::remove_file(&staged);
+@@ -430,18 +434,19 @@ impl ContentCache {
 
      fn evict_to_fit(&mut self) {
          while self.bytes > self.max_bytes {
@@ -934,15 +1013,16 @@ index 725544c..25ce5f9 100644
      fn pop(&mut self, key: &str) {
          if let Some(old) = self.lru.pop(key) {
              self.bytes = self.bytes.saturating_sub(old.heap_bytes());
-@@ -549,6 +550,7 @@ impl RecentReindexCache {
+@@ -549,6 +554,8 @@ impl RecentReindexCache {
  }
 
  struct ServerState {
 +    filename_catalog: crate::ash_files::Catalog,
++    warm_open: std::sync::atomic::AtomicBool,
      index: RwLock<HybridIndex>,
      /// Read under the index lock so visibility and content change together at
      /// publication. Native events update it using metadata they already read.
-@@ -833,6 +835,7 @@ impl ServerState {
+@@ -833,6 +840,7 @@ impl ServerState {
  /// Production builds construct every field from the request so a new one can
  /// never be silently left at its zero value.
  #[cfg_attr(test, derive(Default))]
@@ -950,10 +1030,11 @@ index 725544c..25ce5f9 100644
  struct SearchOpts {
      files_only: bool,
      invert_match: bool,
-@@ -1004,6 +1007,16 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1004,6 +1012,17 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      );
 
      let state = Arc::new(ServerState {
++        warm_open: std::sync::atomic::AtomicBool::new(crate::ash::parent_watched() && !needs_build),
 +        filename_catalog: crate::ash_files::Catalog::new(
 +            &root,
 +            tgrep_core::walker::MetaWalkOptions {
@@ -967,10 +1048,98 @@ index 725544c..25ce5f9 100644
          index: RwLock::new(hybrid),
          visibility: RwLock::new(discovery.visibility),
          hidden_complete: std::sync::atomic::AtomicBool::new(discovery.hidden_complete),
-@@ -1144,9 +1157,24 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
-         start_file_watcher(watcher_state, &watcher_root, watcher_queue_cap);
+@@ -1050,9 +1069,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+         index_dir: index_dir.clone(),
+         publish_lock: Mutex::new(()),
+         publication_recovery_required: std::sync::atomic::AtomicBool::new(false),
+-        file_evidence: RwLock::new(
+-            tgrep_core::meta::read_file_evidence(&index_dir).unwrap_or_default(),
+-        ),
++        file_evidence: RwLock::default(),
+         snapshot_gate: RwLock::new(()),
+         stale_refresh_lock: Mutex::new(()),
+         gitignore: RwLock::new(None),
+@@ -1066,6 +1083,36 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+         stale_refresh_hook: Mutex::new(build_tests::startup_hook()),
+     });
+
++    // On macOS, installing the recursive subscription can take longer than
++    // reading the index. Startup reconciliation owns the watcher handoff,
++    // including recovery for edits during subscription.
++    if state.warm_open.load(Ordering::Relaxed) {
++        // Load the persisted stamps in parallel with the metadata walk. Acquire
++        // the writer before publishing the server so readers never see a
++        // placeholder and edits cannot be overwritten by a late load.
++        let (locked, pending) = std::sync::mpsc::sync_channel(1);
++        let loading = Arc::clone(&state);
++        thread::spawn(move || {
++            let mut evidence = loading.file_evidence.write().unwrap();
++            if locked.send(()).is_ok() {
++                *evidence = tgrep_core::meta::read_file_evidence(&loading.index_dir)
++                    .unwrap_or_default();
++            }
++        });
++        pending.recv()?;
++    } else {
++        *state.file_evidence.write().unwrap() =
++            tgrep_core::meta::read_file_evidence(&index_dir).unwrap_or_default();
++    }
++
++    let early_watch = (cfg!(target_os = "macos")
++        && state.warm_open.load(Ordering::Relaxed) && !no_watch
++        && watch_mode != WatchMode::Poll)
++        .then(|| {
++            let state = Arc::clone(&state);
++            let root = root.clone();
++            thread::spawn(move || start_file_watcher(state, &root, watcher_queue_cap))
++        });
+     // Bind TCP listener on a random port
+     let listener = TcpListener::bind("127.0.0.1:0")?;
+     let port = listener.local_addr()?.port();
+@@ -1098,6 +1145,7 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+         watcher_queue_cap,
+     );
+
++    let watching_early = early_watch.is_some();
+     // If no pre-existing index, build into the LiveIndex in background
+     if needs_build {
+         let build_state = Arc::clone(&state);
+@@ -1128,7 +1176,23 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+             // during the gap: it compares the whole tree against the index,
+             // so any edit that landed while the matcher was still building is
+             // picked up here.
++            let subscribed = stale_state.watcher_active.load(Ordering::SeqCst);
+             startup_refresh_stale(&stale_state, &stale_root, &stale_index_dir);
++            if let Some(watcher) = early_watch {
++                match watcher.join() {
++                    Ok(true) if !subscribed => {
++                        // Queries may already use the reconciled offline snapshot. Repair
++                        // changes between that walk and native subscription under the
++                        // same refresh and publication locks as periodic reconciliation.
++                        if !background_refresh_stale(&stale_state, &stale_root, &stale_index_dir, false) {
++                            stale_state.filename_catalog.invalidate();
++                        }
++                    }
++                    Err(_) => request_polling(&stale_state, "watcher startup failed".into()),
++                    _ => {}
++                }
++            }
++            stale_state.warm_open.store(false, Ordering::Release);
+         });
      }
 
+@@ -1139,14 +1203,29 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+         eprintln!("[trace] refresh mode: poll (no native watcher), interval={poll_interval:?}");
+     } else {
+         eprintln!("[trace] refresh mode: auto, native watch budget={watch_budget}");
+-        let watcher_state = Arc::clone(&state);
+-        let watcher_root = root.clone();
+-        start_file_watcher(watcher_state, &watcher_root, watcher_queue_cap);
++        if !watching_early {
++            start_file_watcher(Arc::clone(&state), &root, watcher_queue_cap);
++        }
++    }
++
 +    if crate::ash::parent_watched() {
 +        let parent_index_dir = index_dir.clone();
 +        thread::spawn(move || {
@@ -982,8 +1151,8 @@ index 725544c..25ce5f9 100644
 +            ServerInfo::cleanup(&parent_index_dir);
 +            std::process::exit(0);
 +        });
-+    }
-+
+     }
+
      // Start auto-save thread
 +    let slots = Arc::new(ConnectionSlots::new(MAX_CONNECTIONS));
 +    let save_slots = Arc::clone(&slots);
@@ -993,7 +1162,7 @@ index 725544c..25ce5f9 100644
 
      // Bound how long a change the watcher never heard about can stay wrong.
      // Pointless without a watcher: `--no-watch` means the index is only ever
-@@ -1165,7 +1193,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
+@@ -1165,7 +1244,6 @@ pub fn run(root: &Path, index_path: Option<&Path>, options: ServeOptions<'_>) ->
      // `MAX_CONNECTIONS` at once: past that the accept loop waits for a slot,
      // and further clients queue in the listen backlog rather than each
      // costing the server a thread and a search's worth of memory.
@@ -1001,7 +1170,7 @@ index 725544c..25ce5f9 100644
      for stream in listener.incoming() {
          match stream {
              Ok(stream) => {
-@@ -1700,7 +1727,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1700,7 +1778,6 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
          let line = match read_bounded_line(&mut reader) {
              Ok(Some(line)) => line,
              Ok(None) => break,
@@ -1009,7 +1178,7 @@ index 725544c..25ce5f9 100644
              Err(error) if is_timeout(&error) => break,
              Err(error) => return Err(error),
          };
-@@ -1713,7 +1739,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
+@@ -1713,7 +1790,20 @@ fn handle_connection(stream: TcpStream, state: &Arc<ServerState>, instance: &str
              part_lost.set(!sent);
              sent
          };
@@ -1031,7 +1200,7 @@ index 725544c..25ce5f9 100644
          if part_lost.get() {
              // Nobody is left to read the rest of the reply.
              break;
-@@ -1753,7 +1792,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
+@@ -1753,7 +1843,12 @@ fn with_instance<'a>(response: &'a str, instance: &str) -> std::borrow::Cow<'a,
 
  #[cfg(test)]
  fn process_request(request: &str, state: &Arc<ServerState>) -> String {
@@ -1045,7 +1214,7 @@ index 725544c..25ce5f9 100644
  }
 
  /// Serve one request. `send_part` sends an early part of a reply that the
-@@ -1764,6 +1808,7 @@ fn process_request_streaming(
+@@ -1764,6 +1859,7 @@ fn process_request_streaming(
      request: &str,
      state: &Arc<ServerState>,
      send_part: &dyn Fn(&str) -> bool,
@@ -1053,7 +1222,7 @@ index 725544c..25ce5f9 100644
  ) -> String {
      let req: serde_json::Value = match serde_json::from_str(request) {
          Ok(v) => v,
-@@ -1782,12 +1827,59 @@ fn process_request_streaming(
+@@ -1782,12 +1878,59 @@ fn process_request_streaming(
      match method {
          "search" => handle_search_streaming(id, &params, state, send_part),
          "files" => handle_files(id, &params, state),
@@ -1113,7 +1282,7 @@ index 725544c..25ce5f9 100644
  fn handle_files(
      id: Option<serde_json::Value>,
      params: &serde_json::Value,
-@@ -1888,6 +1980,8 @@ struct SearchRequest {
+@@ -1888,6 +2031,8 @@ struct SearchRequest {
      scope: SearchScope,
      /// Stop after the file in which this many matching lines have been found.
      max_results: Option<u64>,
@@ -1122,7 +1291,7 @@ index 725544c..25ce5f9 100644
      /// Send the rows of each chunk of candidates as soon as it is searched,
      /// as `partial` replies ahead of the final one.
      stream: bool,
-@@ -2145,6 +2239,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2145,6 +2290,20 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
                  .ok_or_else(|| "max_results must be a non-negative integer".to_string())?,
          ),
      };
@@ -1143,7 +1312,7 @@ index 725544c..25ce5f9 100644
      let stream = match params.get("stream") {
          None | Some(serde_json::Value::Null) => false,
          Some(value) => value
-@@ -2163,6 +2271,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
+@@ -2163,6 +2322,7 @@ fn parse_search_params(params: &serde_json::Value) -> std::result::Result<Search
          encoding,
          scope: SearchScope::parse(params)?,
          max_results,
@@ -1151,7 +1320,7 @@ index 725544c..25ce5f9 100644
          stream,
          opts: SearchOpts {
              files_only,
-@@ -2264,13 +2373,14 @@ fn search_with_budget(
+@@ -2264,13 +2424,14 @@ fn search_with_budget(
          Err(e) => return json_rpc_error(id, -32602, &e),
      };
 
@@ -1167,7 +1336,7 @@ index 725544c..25ce5f9 100644
      let pattern = req.pattern;
      let case_insensitive = req.case_insensitive;
      let scope = req.scope;
-@@ -2285,13 +2395,14 @@ fn search_with_budget(
+@@ -2285,13 +2446,14 @@ fn search_with_budget(
          (query, _) => query,
      };
 
@@ -1185,7 +1354,7 @@ index 725544c..25ce5f9 100644
          }
          let visibility = state.visibility.read().unwrap();
 
-@@ -2311,7 +2422,7 @@ fn search_with_budget(
+@@ -2311,7 +2473,7 @@ fn search_with_budget(
          let mut first_glob_rejected: Option<String> = None;
          let mut filtered_count: usize = 0;
 
@@ -1194,7 +1363,7 @@ index 725544c..25ce5f9 100644
              .iter()
              .filter_map(|&fid| {
                  let rel_path = match index.resolve_path(fid, &reader_snapshot) {
-@@ -2347,8 +2458,8 @@ fn search_with_budget(
+@@ -2347,8 +2509,8 @@ fn search_with_budget(
                  // Match local-index stats: count after path filters, before
                  // size checks or reads can discard candidates.
                  filtered_count += 1;
@@ -1204,7 +1373,7 @@ index 725544c..25ce5f9 100644
                      match open_within_root(state, &full_path).and_then(|file| file.metadata()) {
                          Ok(metadata) if metadata.len() <= limit => {}
                          Ok(_) => return None,
-@@ -2358,7 +2469,7 @@ fn search_with_budget(
+@@ -2358,7 +2520,7 @@ fn search_with_budget(
                          }
                      }
                  }
@@ -1213,7 +1382,7 @@ index 725544c..25ce5f9 100644
              })
              .collect();
 
-@@ -2381,19 +2492,20 @@ fn search_with_budget(
+@@ -2381,19 +2543,20 @@ fn search_with_budget(
      // Resolve file contents from cache (LRU) or disk.
      // Two-phase approach: read-lock for cache hits, then disk I/O outside the
      // lock, then a single write-lock to promote hits and insert misses.
@@ -1237,7 +1406,7 @@ index 725544c..25ce5f9 100644
                  && file.metadata()?.len() > limit
              {
                  return Ok(None);
-@@ -2468,31 +2580,31 @@ fn search_with_budget(
+@@ -2468,31 +2631,31 @@ fn search_with_budget(
              .filter_map(|(rel_path, file)| Some((rel_path, file?)))
              .collect()
      };
@@ -1281,7 +1450,7 @@ index 725544c..25ce5f9 100644
                      misses.push(rel_path.clone());
                  }
              }
-@@ -2506,21 +2618,14 @@ fn search_with_budget(
+@@ -2506,21 +2669,14 @@ fn search_with_budget(
              update_content_cache(state, cache_generation, &hit_keys, &disk_results);
          }
 
@@ -1309,7 +1478,7 @@ index 725544c..25ce5f9 100644
              })
              .collect()
      };
-@@ -2540,11 +2645,20 @@ fn search_with_budget(
+@@ -2540,11 +2696,20 @@ fn search_with_budget(
      let mut search_stats = Vec::new();
      let mut matched_lines = 0u64;
      let mut truncated = false;
@@ -1331,7 +1500,7 @@ index 725544c..25ce5f9 100644
          STREAM_FIRST_CHUNK_FILES
      } else {
          SEARCH_CHUNK_FILES
-@@ -2584,6 +2698,7 @@ fn search_with_budget(
+@@ -2584,6 +2749,7 @@ fn search_with_budget(
                  return json_rpc_error(id, -32000, "search abandoned: the client stopped reading");
              }
              remaining.store(reply_budget, Ordering::Release);
@@ -1339,7 +1508,7 @@ index 725544c..25ce5f9 100644
          }
          let (chunk, later) = unsearched.split_at(chunk_files.min(unsearched.len()));
          unsearched = later;
-@@ -2592,39 +2707,64 @@ fn search_with_budget(
+@@ -2592,39 +2758,64 @@ fn search_with_budget(
          let candidate_contents = resolve_chunk(chunk);
          resolve_time += t_resolve.elapsed();
 
@@ -1434,7 +1603,7 @@ index 725544c..25ce5f9 100644
          search_time += t_search.elapsed();
          let per_file = match per_file {
              Ok(per_file) => per_file,
-@@ -2638,6 +2778,7 @@ fn search_with_budget(
+@@ -2638,6 +2829,7 @@ fn search_with_budget(
                  unsearched = &candidate_info[searched..];
                  chunk_files = chunk.len() / 2;
                  remaining.store(reply_budget, Ordering::Release);
@@ -1442,7 +1611,7 @@ index 725544c..25ce5f9 100644
                  continue;
              }
              Err(e) => return json_rpc_error(id, -32603, &format!("{e}")),
-@@ -2657,8 +2798,11 @@ fn search_with_budget(
+@@ -2657,8 +2849,11 @@ fn search_with_budget(
              file_stats.extend(file.stats);
              search_stats.extend(file.search_stats);
          }
@@ -1456,7 +1625,7 @@ index 725544c..25ce5f9 100644
              chunk_files = (chunk_files * 4).min(SEARCH_CHUNK_FILES);
          }
      }
-@@ -2681,7 +2825,6 @@ fn search_with_budget(
+@@ -2681,7 +2876,6 @@ fn search_with_budget(
      );
 
      let mut result = serde_json::json!({
@@ -1464,7 +1633,7 @@ index 725544c..25ce5f9 100644
          // The number of rows in `matches`, which is not a ripgrep-style match
          // count: it spans the whole indexed tree (the client applies any
          // subdirectory argument to the reply) and includes context rows.
-@@ -2697,6 +2840,7 @@ fn search_with_budget(
+@@ -2697,6 +2891,7 @@ fn search_with_budget(
          "match_context": true,
          "report_replacements": true,
      });
@@ -1472,7 +1641,7 @@ index 725544c..25ce5f9 100644
      if truncated {
          // `max_results` ended the search before every candidate was searched.
          result["truncated"] = serde_json::json!(true);
-@@ -2722,7 +2866,7 @@ fn search_with_budget(
+@@ -2722,7 +2917,7 @@ fn search_with_budget(
  fn update_content_cache(
      state: &ServerState,
      expected_generation: u64,
@@ -1481,7 +1650,7 @@ index 725544c..25ce5f9 100644
      disk_results: &[(String, Arc<DecodedFile>)],
  ) {
      let mut cache = state.cache.write().unwrap();
-@@ -3106,12 +3250,15 @@ fn collect_match_rows_bounded(
+@@ -3106,12 +3301,15 @@ fn collect_match_rows_bounded(
  }
 
  fn handle_status(id: Option<serde_json::Value>, state: &ServerState) -> String {
@@ -1497,7 +1666,7 @@ index 725544c..25ce5f9 100644
          "num_files": index.num_files(),
          "num_trigrams": index.num_trigrams(),
          "cache_size": cache.len(),
-@@ -3684,6 +3831,17 @@ fn start_file_watcher_using(
+@@ -3684,6 +3882,17 @@ fn start_file_watcher_using(
                          .paths
                          .retain(|path| !path.starts_with(&callback_state.index_dir));
                      if !event.paths.is_empty() || event.need_rescan() {
@@ -1515,7 +1684,7 @@ index 725544c..25ce5f9 100644
                          enqueue_watcher_event(
                              &tx,
                              &callback_overflow,
-@@ -3699,6 +3857,7 @@ fn start_file_watcher_using(
+@@ -3699,6 +3908,7 @@ fn start_file_watcher_using(
                  // watcher stopped working" from the outside, and silence makes it
                  // impossible to tell apart from a bug in our own filtering.
                  Err(e) => {
@@ -1523,7 +1692,7 @@ index 725544c..25ce5f9 100644
                      eprintln!("[trace] warning: file watcher error: {e}");
                      if native_capacity_error(&e) {
                          request_polling(&callback_state, watch_failure_reason(&e));
-@@ -6503,7 +6662,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
+@@ -6503,7 +6713,38 @@ fn persist_pending_index_changes(state: &Arc<ServerState>) -> bool {
      true
  }
 
@@ -1563,7 +1732,7 @@ index 725544c..25ce5f9 100644
      let mut last_save = Instant::now();
 
      loop {
-@@ -6522,6 +6712,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6522,6 +6763,7 @@ fn auto_save_loop(state: Arc<ServerState>) {
              continue;
          }
 
@@ -1571,7 +1740,7 @@ index 725544c..25ce5f9 100644
          let dirty = {
              let index = state.index.read().unwrap();
              index.live.dirty_count()
-@@ -6551,12 +6742,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
+@@ -6551,12 +6793,9 @@ fn auto_save_loop(state: Arc<ServerState>) {
  }
 
  fn json_rpc_result(id: Option<serde_json::Value>, result: serde_json::Value) -> String {
@@ -1587,10 +1756,68 @@ index 725544c..25ce5f9 100644
  }
 
  fn json_rpc_error(id: Option<serde_json::Value>, code: i32, message: &str) -> String {
-@@ -10180,6 +10368,13 @@ mod tests {
+@@ -7509,6 +7748,8 @@ fn refresh_stale_locked(
+     // Walk first. This single traversal feeds both the stale diff and the
+     // watcher's ignore matcher, and it must run before the early returns below
+     // so the matcher can be published on every path out of this function.
++    let catalog_revision = state.warm_open.load(Ordering::Acquire)
++        .then(|| state.filename_catalog.walk_revision());
+     let walk = walker::walk_file_metadata_with_ignorecase(
+         root,
+         &walker::MetaWalkOptions {
+@@ -7522,6 +7763,18 @@ fn refresh_stale_locked(
+     );
+     let walk_ms = start.elapsed().as_millis();
+
++    // Only a full, unbounded walk with the same ignore semantics can supply
++    // the initial name catalog. Git and restricted walks use normal discovery.
++    if let Some(catalog_revision) = catalog_revision {
++        if !walk.skipped_large && walk.skipped_error == 0 && ignorecase.is_none()
++            && !root.ancestors().any(|p| p.join(".git").exists())
++        {
++            state.filename_catalog.seed(&walk, catalog_revision);
++        } else {
++            state.filename_catalog.invalidate();
++        }
++    }
++
+     // Publish the matcher immediately, before any early return can skip it.
+     // Every exit below is a decision about the *index*; none of them is a
+     // reason to leave the watcher gated. `gitignore_pending` is what keeps the
+@@ -7576,12 +7829,22 @@ fn refresh_stale_locked(
+         }
+     }
+
+-    // Load stored per-file stamps from last index write
+-    let mut old_evidence = match meta::read_file_evidence(index_dir) {
+-        Ok(evidence) => evidence,
+-        Err(e) => {
+-            eprintln!("[trace] stale check: no filestamps found ({e}), comparing against reader");
+-            tgrep_core::meta::FileEvidence::default()
++    // A pristine warm open already loaded this generation. The snapshot
++    // gate excludes writes here. After live changes, a failed first attempt
++    // or a rebuild, keep the normal disk-plus-overlay merge below.
++    let pristine = catalog_revision.is_some()
++        && state.refresh.status.lock().unwrap().duration_ms.is_none()
++        && !state.indexing.load(Ordering::SeqCst)
++        && !state.index.read().unwrap().live.has_pending_changes();
++    let mut old_evidence = if pristine {
++        tgrep_core::meta::FileEvidence::default()
++    } else {
++        match meta::read_file_evidence(index_dir) {
++            Ok(evidence) => evidence,
++            Err(e) => {
++                eprintln!("[trace] stale check: no filestamps found ({e}), comparing against reader");
++                tgrep_core::meta::FileEvidence::default()
++            }
+         }
+     };
+
+@@ -10180,6 +10443,14 @@ mod tests {
      fn test_server_state_from_index(root: &Path, index_dir: &Path) -> Arc<ServerState> {
          let hybrid = HybridIndex::open(index_dir, root).expect("open index");
          Arc::new(ServerState {
++            warm_open: std::sync::atomic::AtomicBool::new(false),
 +            filename_catalog: crate::ash_files::Catalog::new(
 +                root,
 +                tgrep_core::walker::MetaWalkOptions {
@@ -1601,7 +1828,7 @@ index 725544c..25ce5f9 100644
              index: RwLock::new(hybrid),
              visibility: RwLock::new(Default::default()),
              hidden_complete: std::sync::atomic::AtomicBool::new(true),
-@@ -10334,6 +10529,67 @@ mod tests {
+@@ -10334,6 +10605,67 @@ mod tests {
          assert_eq!(row_files(&tight), expected);
      }
 
@@ -4008,6 +4235,47 @@ index c40f8a5..5ebd508 100644
  pub struct ViewQuery {
      slot: Arc<ViewSlot>,
      published: Arc<PublishedView>,
+diff --git a/tgrep-core/src/meta.rs b/tgrep-core/src/meta.rs
+index ad7a523..9f10916 100644
+--- a/tgrep-core/src/meta.rs
++++ b/tgrep-core/src/meta.rs
+@@ -499,13 +499,15 @@ pub fn read_filestamps(index_dir: &Path) -> Result<HashMap<String, FileStamp>> {
+ }
+
+ #[derive(Deserialize)]
+-struct EvidenceEntry {
++struct EvidenceEntry<'a> {
+     mtime: u64,
+     size: u64,
+     #[serde(default)]
+     c: Option<serde_json::Value>,
+-    #[serde(default)]
+-    v: Option<serde_json::Value>,
++    // Preserve per-entry fallback for unknown or incomplete version records
++    // without allocating a generic JSON tree for every file on startup.
++    #[serde(default, borrow)]
++    v: Option<&'a serde_json::value::RawValue>,
+ }
+
+ #[derive(Serialize)]
+@@ -555,7 +557,7 @@ pub fn read_file_evidence(index_dir: &Path) -> Result<FileEvidence> {
+         return Ok(FileEvidence::default());
+     }
+     let json = std::fs::read_to_string(path)?;
+-    let entries: HashMap<String, EvidenceEntry> = serde_json::from_str(&json)?;
++    let entries: HashMap<String, EvidenceEntry<'_>> = serde_json::from_str(&json)?;
+     let mut evidence = FileEvidence::default();
+     for (path, entry) in entries {
+         let content_id = entry
+@@ -569,7 +571,7 @@ pub fn read_file_evidence(index_dir: &Path) -> Result<FileEvidence> {
+         };
+         let version = entry
+             .v
+-            .and_then(|value| serde_json::from_value::<PersistedVersion>(value).ok())
++            .and_then(|value| serde_json::from_str::<PersistedVersion>(value.get()).ok())
+             .and_then(|version| version.decode(stamp.clone()));
+         evidence.insert_verified(path, stamp, content_id, version);
+     }
 diff --git a/tgrep-core/src/output.rs b/tgrep-core/src/output.rs
 index 290a62c..9e1209e 100644
 --- a/tgrep-core/src/output.rs
@@ -4286,10 +4554,19 @@ index 52a8d4f..3d8bd33 100644
          self.hidden.is_empty()
      }
 diff --git a/tgrep-core/src/walker.rs b/tgrep-core/src/walker.rs
-index 40fc927..82b6ddd 100644
+index 40fc927..fd0d3ca 100644
 --- a/tgrep-core/src/walker.rs
 +++ b/tgrep-core/src/walker.rs
-@@ -733,7 +733,7 @@ pub(crate) fn walk_file_metadata_with_rules(
+@@ -659,6 +659,8 @@ pub struct MetaWalkResult {
+     /// Entries/metadata the walk could not inspect, or relative paths that
+     /// cannot be represented losslessly in the index's Unicode path format.
+     pub skipped_error: usize,
++    /// An omitted path prevents reuse for an unbounded filename query.
++    pub skipped_large: bool,
+ }
+
+ /// Options for [`walk_file_metadata`].
+@@ -733,7 +735,7 @@ pub(crate) fn walk_file_metadata_with_rules(
      opts: &MetaWalkOptions,
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
  ) -> (MetaWalkResult, WalkRules) {
@@ -4298,7 +4575,7 @@ index 40fc927..82b6ddd 100644
          .expect("an uncontrolled metadata walk has no work-budget failure");
      (
          walk,
-@@ -744,6 +744,61 @@ pub(crate) fn walk_file_metadata_with_rules(
+@@ -744,6 +746,61 @@ pub(crate) fn walk_file_metadata_with_rules(
      )
  }
 
@@ -4360,7 +4637,7 @@ index 40fc927..82b6ddd 100644
  pub(crate) fn walk_file_metadata_controlled(
      root: &Path,
      opts: &MetaWalkOptions,
-@@ -766,7 +821,7 @@ pub(crate) fn walk_file_metadata_controlled(
+@@ -766,7 +823,7 @@ pub(crate) fn walk_file_metadata_controlled(
              .map(std::sync::Arc::new)
          };
          let (walk, charge, matcher) =
@@ -4369,7 +4646,7 @@ index 40fc927..82b6ddd 100644
          Ok((
              walk,
              charge.expect("controlled walk owns its memory charge"),
-@@ -791,6 +846,8 @@ fn walk_metadata_inner(
+@@ -791,6 +848,8 @@ fn walk_metadata_inner(
      ignorecase: Option<std::sync::Arc<crate::gitignore::CaseInsensitiveIgnore>>,
      permit: Option<&std::sync::Arc<crate::managed::WorkPermit>>,
      read_control: Option<std::sync::Arc<dyn ignore::gitignore::FileReadControl>>,
@@ -4378,7 +4655,15 @@ index 40fc927..82b6ddd 100644
  ) -> crate::managed::Result<(
      MetaWalkResult,
      Option<crate::managed::work::MemoryCharge>,
-@@ -824,6 +881,7 @@ fn walk_metadata_inner(
+@@ -809,6 +868,7 @@ fn walk_metadata_inner(
+     let results = std::sync::Mutex::new(Vec::new());
+     let listed_files = std::sync::Mutex::new(Vec::new());
+     let listed_sizes = std::sync::Mutex::new(Vec::new());
++    let skipped_large = std::sync::atomic::AtomicBool::new(false);
+     let listed_versions = std::sync::Mutex::new(Vec::new());
+     let gitignore_files = std::sync::Mutex::new(Vec::new());
+     let ignore_files = std::sync::Mutex::new(Vec::new());
+@@ -824,6 +884,7 @@ fn walk_metadata_inner(
      let match_root = root.to_path_buf();
      let root = root.to_path_buf();
      let exclude_paths = opts.exclude_paths.clone();
@@ -4386,7 +4671,7 @@ index 40fc927..82b6ddd 100644
 
      let parallelism = permit
          .map(|permit| permit.parallelism(walker_thread_count()))
-@@ -848,6 +906,11 @@ fn walk_metadata_inner(
+@@ -848,6 +909,11 @@ fn walk_metadata_inner(
                  permit.cancel();
                  return false;
              }
@@ -4398,7 +4683,15 @@ index 40fc927..82b6ddd 100644
              if exclude_paths
                  .iter()
                  .any(|path| entry.path().starts_with(path))
-@@ -901,6 +964,7 @@ fn walk_metadata_inner(
+@@ -894,6 +960,7 @@ fn walk_metadata_inner(
+         let results = &results;
+         let listed_files = &listed_files;
+         let listed_sizes = &listed_sizes;
++        let skipped_large = &skipped_large;
+         let listed_versions = &listed_versions;
+         let gitignore_files = &gitignore_files;
+         let ignore_files = &ignore_files;
+@@ -901,6 +968,7 @@ fn walk_metadata_inner(
          let skipped_error = &skipped_error;
          let failure = &failure;
          let memory = &memory;
@@ -4406,7 +4699,7 @@ index 40fc927..82b6ddd 100644
          Box::new(move |entry| {
              if let Some(permit) = permit
                  && let Err(error) = permit.check()
-@@ -911,6 +975,17 @@ fn walk_metadata_inner(
+@@ -911,6 +979,17 @@ fn walk_metadata_inner(
                      .get_or_insert(error);
                  return ignore::WalkState::Quit;
              }
@@ -4424,7 +4717,7 @@ index 40fc927..82b6ddd 100644
              let entry = match entry {
                  Ok(e) => e,
                  Err(_) => {
-@@ -924,7 +999,7 @@ fn walk_metadata_inner(
+@@ -924,7 +1003,7 @@ fn walk_metadata_inner(
              }
 
              let is_dir = entry.file_type().is_some_and(|ft| ft.is_dir());
@@ -4433,7 +4726,7 @@ index 40fc927..82b6ddd 100644
                  return ignore::WalkState::Skip;
              }
              if !is_dir && !entry.file_type().is_some_and(|ft| ft.is_file()) {
-@@ -954,7 +1029,12 @@ fn walk_metadata_inner(
+@@ -954,7 +1033,12 @@ fn walk_metadata_inner(
              };
 
              if is_dir {
@@ -4447,7 +4740,7 @@ index 40fc927..82b6ddd 100644
                  // Probing each descended directory finds ignore files the walk
                  // itself filters out; see `gitignore::ignore_files_in`.
                  let (gitignore, dot_ignore) = if controlled_inputs {
-@@ -974,9 +1054,13 @@ fn walk_metadata_inner(
+@@ -974,9 +1058,13 @@ fn walk_metadata_inner(
                  return ignore::WalkState::Continue;
              }
 
@@ -4462,6 +4755,30 @@ index 40fc927..82b6ddd 100644
 
              if is_binary_extension(path) {
                  // Managed reconciliation plans verification batches by size.
+@@ -1004,6 +1092,7 @@ fn walk_metadata_inner(
+                     None
+                 };
+                 if max_file_size.is_some_and(|limit| size.is_some_and(|size| size > limit)) {
++                    skipped_large.store(true, std::sync::atomic::Ordering::Relaxed);
+                     return ignore::WalkState::Continue;
+                 }
+                 if let Some(size) = size {
+@@ -1021,6 +1110,7 @@ fn walk_metadata_inner(
+                 }
+             };
+             if max_file_size.is_some_and(|limit| meta.len() > limit) {
++                skipped_large.store(true, std::sync::atomic::Ordering::Relaxed);
+                 return ignore::WalkState::Continue;
+             }
+             listed_files.lock().unwrap().push(rel_path.clone());
+@@ -1071,6 +1161,7 @@ fn walk_metadata_inner(
+             visibility,
+             whitelisted_hidden,
+             skipped_error: skipped_error.into_inner(),
++            skipped_large: skipped_large.into_inner(),
+         },
+         memory,
+         matcher,
 diff --git a/tgrep-core/src/worktrees.rs b/tgrep-core/src/worktrees.rs
 index 331dd39..91b56a5 100644
 --- a/tgrep-core/src/worktrees.rs

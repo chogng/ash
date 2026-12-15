@@ -10,7 +10,7 @@ fn engine_independent_limits_and_relative_scope() {
         include_patterns: vec!["**/*.rs".into(); 64],
         exclude_patterns: Vec::new(),
         max_results: 5000,
-        freshness: Freshness::Current,
+        mode: TextSearchMode::Current,
     };
     query.validate().unwrap();
     query.scope = "../outside".into();

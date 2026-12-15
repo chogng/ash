@@ -598,10 +598,10 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         .read()
         .unwrap()
         .workspace
-        .grep
+        .search
         .clone()
         .unwrap();
-    assert_eq!(grep.backend(), grep::Backend::Tgrep);
+    assert_eq!(grep.backend(), search::Backend::Tgrep);
     let mut connection = server.connection();
     crate::tests::call(
         &server,
@@ -630,26 +630,26 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
         .to_path_buf();
     std::fs::write(checkout.join("uncommitted.txt"), "discard me").unwrap();
     let search_dir = ash_file_access::Dir::open_local(&checkout).unwrap();
-    let query = grep::Query {
+    let query = search::Query {
         query: "initial".into(),
-        pattern: grep::Pattern::Literal,
-        case_sensitivity: grep::CaseSensitivity::Sensitive,
+        pattern: search::Pattern::Literal,
+        case_sensitivity: search::CaseSensitivity::Sensitive,
         scope: std::path::PathBuf::new(),
         include_patterns: Vec::new(),
         exclude_patterns: Vec::new(),
         max_results: 100,
-        freshness: grep::Freshness::Indexed,
+        mode: search::TextSearchMode::WaitForIndex,
     };
     let cancellation = ash_async_utils::CancellationSource::new();
     assert_eq!(
-        grep::Search::search(grep.as_ref(), &search_dir, &query, &cancellation.token())
+        search::Search::search(grep.as_ref(), &search_dir, &query, &cancellation.token())
             .unwrap()
             .matches
             .len(),
         1
     );
     assert_eq!(
-        grep::Search::search(grep.as_ref(), &search_root, &query, &cancellation.token())
+        search::Search::search(grep.as_ref(), &search_root, &query, &cancellation.token())
             .unwrap()
             .matches
             .len(),
@@ -682,7 +682,7 @@ fn deleting_a_managed_worktree_deletes_its_session_and_discards_checkout_content
     assert!(!checkout.exists());
     assert!(!marker.exists());
     assert_eq!(
-        grep::Search::search(grep.as_ref(), &search_root, &query, &cancellation.token())
+        search::Search::search(grep.as_ref(), &search_root, &query, &cancellation.token())
             .unwrap()
             .matches
             .len(),

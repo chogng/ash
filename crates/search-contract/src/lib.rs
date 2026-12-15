@@ -19,6 +19,19 @@ pub enum CaseSensitivity {
     Insensitive,
 }
 
+/// How to execute a text query. Explicit files and editor documents always use current text.
+/// With indexing disabled, all modes scan the disk.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TextSearchMode {
+    /// Read from disk without attaching an index.
+    Current,
+    /// Use the index if ready, otherwise scan while it is being prepared.
+    PreferIndexed,
+    /// Wait for the enabled index to become ready before searching.
+    WaitForIndex,
+}
+
+/// The actual source of the results, independent of the requested mode.
 /// Indexed queries include observed writes but may lag external filesystem changes.
 /// Current queries read eligible files without opening an index session.
 /// For tgrep directory queries, indexed includes filter the ordinary, non-hidden corpus;
@@ -40,7 +53,7 @@ pub struct Query {
     pub include_patterns: Vec<String>,
     pub exclude_patterns: Vec<String>,
     pub max_results: usize,
-    pub freshness: Freshness,
+    pub mode: TextSearchMode,
 }
 
 impl Query {

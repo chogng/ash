@@ -1478,11 +1478,11 @@ fn cold_process_startup_waits_only_for_its_repository_and_observes_cancellation(
         let cancelled_token = cancellation.token();
         cancellation.cancel();
         let (wait_tx, wait_rx) = std::sync::mpsc::channel();
+        let prepared = executable.prepare_directory(first_root, token).unwrap();
         scope.spawn(move || {
             wait_tx
                 .send(process::Server::shared(
-                    executable,
-                    first_root,
+                    &prepared,
                     first_index,
                     &cancelled_token,
                     process::Runtime::Legacy,
@@ -2650,4 +2650,122 @@ fn managed_cold_benchmark() {
         .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
         .unwrap();
     eprintln!("timings={}", status["status"]["last_reconcile"]["timings"]);
+}
+
+#[test]
+fn warm_directory_reuses_the_first_walk_for_offline_filename_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    #[cfg(unix)]
+    let wrapper = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    let executable = unwatched_engine(wrapper.path(), &executable);
+    let open = || Session::open(executable.clone(), root.path(), index.path(), &token).unwrap();
+    let write = |path: &str| fs::write(root.path().join(path), "warm_marker\n").unwrap();
+    write("removed.txt");
+    let first = open();
+    assert_eq!(search(&first, "warm_marker").matches.len(), 1);
+    drop(first);
+    fs::remove_file(root.path().join("removed.txt")).unwrap();
+    fs::create_dir(root.path().join("target")).unwrap();
+    fs::write(root.path().join(".gitignore"), "ignored.txt\n").unwrap();
+    write("target/build.txt");
+    write("ignored.txt");
+    write("visible.txt");
+    fs::write(root.path().join("asset.png"), [0, 255]).unwrap();
+    let second = open();
+    let hits = search(&second, "warm_marker");
+    assert!(hits.indexed);
+    let status = || {
+        second
+            .rpc("status", json!({}), &token, Instant::now() + TIMEOUT)
+            .unwrap()
+    };
+    assert_eq!(status()["files_ready"], true);
+    let files = second.files(&token).unwrap();
+    assert!(files.contains(&PathBuf::from("visible.txt")));
+    assert!(files.contains(&PathBuf::from("asset.png")));
+    for path in ["removed.txt", "ignored.txt", "target/build.txt"] {
+        assert!(!files.contains(&PathBuf::from(path)), "{path}");
+    }
+    assert_eq!(status()["file_catalog"]["full_reconciliations"], 1);
+}
+
+#[test]
+fn warm_directory_keeps_oversize_files_in_the_name_catalog() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    let open = || Session::open(executable.clone(), root.path(), index.path(), &token).unwrap();
+    fs::write(root.path().join("source.txt"), "initial_marker\n").unwrap();
+    assert_eq!(search(&open(), "initial_marker").matches.len(), 1);
+    for name in ["large.txt", "large.png"] {
+        fs::File::create(root.path().join(name))
+            .unwrap()
+            .set_len(64 * 1024 * 1024 + 1)
+            .unwrap();
+    }
+    let reopened = open();
+    assert_eq!(search(&reopened, "initial_marker").matches.len(), 1);
+    let names = reopened.files(&token).unwrap();
+    for name in ["large.txt", "large.png"] {
+        assert!(names.contains(&PathBuf::from(name)), "{name}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn opening_a_worktree_resolves_its_identity_once_and_rechecks_on_reopen() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, _previous, previous) = fixture();
+    drop(previous);
+    let wrapper = tempfile::tempdir().unwrap();
+    let helper = wrapper.path().join("tgrep");
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    fs::write(&helper, format!(
+        "#!/bin/sh\nif [ \"$1\" = identity ]; then echo identity >> \"$0.calls\"; fi\nexec {} \"$@\"\n", shell_quote(&executable.0)
+    )).unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    let executable = Executable::from_path(helper).unwrap();
+    let token = CancellationSource::new().token();
+    let index = tempfile::tempdir().unwrap();
+    for expected in 1..=2 {
+        let prepared = executable.prepare_directory(root.path(), &token).unwrap();
+        assert_eq!(
+            prepared.storage_root(),
+            fs::canonicalize(root.path().join(".git")).unwrap()
+        );
+        let mut session = prepared.open(index.path(), &token, ()).unwrap();
+        session.close(&token).unwrap();
+        assert_eq!(
+            fs::read_to_string(wrapper.path().join("tgrep.calls"))
+                .unwrap()
+                .lines()
+                .count(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn retiring_a_shared_standalone_server_cannot_interrupt_another_session() {
+    let root = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let token = CancellationSource::new().token();
+    let executable = Executable::resolve(&InstallContext::current()).unwrap();
+    let open = || Session::open(executable.clone(), root.path(), index.path(), &token).unwrap();
+    fs::write(root.path().join("source.txt"), "shared_standalone\n").unwrap();
+    let mut first = open();
+    let second = open();
+    assert!(!first.try_retire_directory());
+    assert_eq!(search(&second, "shared_standalone").matches.len(), 1);
+    drop(second);
+    assert!(first.try_retire_directory());
+    let next = open();
+    assert!(!std::sync::Arc::ptr_eq(&first.process, &next.process));
+    drop(first);
+    assert_eq!(search(&next, "shared_standalone").matches.len(), 1);
 }

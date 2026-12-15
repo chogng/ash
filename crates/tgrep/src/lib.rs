@@ -18,15 +18,22 @@ use std::io::SeekFrom;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-pub const VERSION: &str = "1.3.0-ash.2cae6ca.1";
+pub const VERSION: &str = "1.3.0-ash.2cae6ca.2";
 const TIMEOUT: Duration = Duration::from_secs(30);
 const INDEX_TIMEOUT: Duration = Duration::from_secs(600);
+
+// Warm servers publish discovery and reconcile in a few milliseconds. Limit
+// polling for a long cold build without adding a full tick to the warm path.
+fn startup_poll(attempt: u32) -> Duration {
+    Duration::from_millis((1 << (attempt / 5).min(5)).min(25))
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -71,8 +78,14 @@ fn check(cancellation: &CancellationToken, deadline: Instant) -> Result<(), Erro
 }
 
 /// A validated, absolute identity of the bundled search executable.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Executable(PathBuf);
+#[derive(Clone, Debug)]
+pub struct Executable(PathBuf, Arc<Mutex<Option<process::VerifiedBinary>>>);
+impl PartialEq for Executable {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+impl Eq for Executable {}
 impl Executable {
     pub fn resolve(installation: &InstallContext) -> Result<Self, Error> {
         match installation.executable_candidates(ManagedExecutable::Tgrep) {
@@ -96,7 +109,7 @@ impl Executable {
                 return Err(failed("tgrep executable is not executable"));
             }
         }
-        Ok(Self(path))
+        Ok(Self(path, Arc::default()))
     }
     /// Search-engine identity used to share storage and serving across linked worktrees.
     pub fn directory_identity(
@@ -106,11 +119,36 @@ impl Executable {
     ) -> Result<PathBuf, Error> {
         Ok(self.identity(root, cancellation)?.directory)
     }
+    /// Resolve this opening's storage and revision together. Never cache a worktree HEAD
+    /// across openings, even when they share a long-lived repository daemon.
+    pub fn prepare_directory(
+        &self,
+        root: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<PreparedDirectory, Error> {
+        let root = dunce::canonicalize(root)?;
+        let identity = self.identity(&root, cancellation)?;
+        Ok(PreparedDirectory {
+            executable: self.clone(),
+            root,
+            identity,
+        })
+    }
     fn identity(
         &self,
         root: &Path,
         cancellation: &CancellationToken,
     ) -> Result<DirectoryIdentity, Error> {
+        check(cancellation, Instant::now() + TIMEOUT)?;
+        // Same plain-directory fast path as tgrep identity. Let the runtime handle
+        // all Git discovery, including subdirectories and unborn worktrees.
+        let directory = std::fs::canonicalize(root)?;
+        if !directory.ancestors().any(|p| p.join(".git").exists()) {
+            return Ok(DirectoryIdentity {
+                directory,
+                revision: None,
+            });
+        }
         let mut command = std::process::Command::new(&self.0);
         command.arg("identity").arg(root);
         let lines = process::capture(command, cancellation, Instant::now() + TIMEOUT, 1)?;
@@ -120,6 +158,32 @@ impl Executable {
                 .ok_or_else(|| failed("missing search identity"))?,
         )
         .map_err(Into::into)
+    }
+}
+
+pub struct PreparedDirectory {
+    executable: Executable,
+    root: PathBuf,
+    identity: DirectoryIdentity,
+}
+impl PreparedDirectory {
+    pub fn storage_root(&self) -> &Path {
+        &self.identity.directory
+    }
+
+    pub fn open(
+        self,
+        index: &Path,
+        cancellation: &CancellationToken,
+        lifetime: impl Send + 'static,
+    ) -> Result<Session, Error> {
+        Session::open_runtime(
+            self,
+            index,
+            cancellation,
+            lifetime,
+            process::Runtime::Managed,
+        )
     }
 }
 
@@ -335,14 +399,9 @@ impl Session {
         cancellation: &CancellationToken,
         lifetime: impl Send + 'static,
     ) -> Result<Self, Error> {
-        Self::open_runtime(
-            executable,
-            root,
-            index,
-            cancellation,
-            lifetime,
-            process::Runtime::Managed,
-        )
+        executable
+            .prepare_directory(root, cancellation)?
+            .open(index, cancellation, lifetime)
     }
 
     #[cfg(test)]
@@ -353,8 +412,7 @@ impl Session {
         cancellation: &CancellationToken,
     ) -> Result<Self, Error> {
         Self::open_runtime(
-            executable,
-            root,
+            executable.prepare_directory(root, cancellation)?,
             index,
             cancellation,
             (),
@@ -362,18 +420,20 @@ impl Session {
         )
     }
     fn open_runtime(
-        executable: Executable,
-        root: &Path,
+        prepared: PreparedDirectory,
         index: &Path,
         cancellation: &CancellationToken,
         lifetime: impl Send + 'static,
         runtime: process::Runtime,
     ) -> Result<Self, Error> {
-        let root = dunce::canonicalize(root)?;
-        let process = process::Server::shared(&executable, &root, index, cancellation, runtime)?;
+        let process = process::Server::shared(&prepared, index, cancellation, runtime)?;
+        let PreparedDirectory {
+            executable,
+            root,
+            identity,
+        } = prepared;
         let deadline = Instant::now() + TIMEOUT;
         let registration = if process.is_managed() {
-            let identity = executable.identity(&root, cancellation)?;
             Registration::Managed(managed::Session::open(
                 std::sync::Arc::clone(&process),
                 &executable,
@@ -385,7 +445,6 @@ impl Session {
                 lifetime,
             )?)
         } else if process.is_shared() {
-            let identity = executable.identity(&root, cancellation)?;
             static NEXT_LEASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             let number = NEXT_LEASE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let time = std::time::SystemTime::now()
@@ -437,17 +496,31 @@ impl Session {
         if let Registration::Managed(session) = &self.registration {
             return session.wait_ready(cancellation, deadline);
         }
+        let mut attempt = 0;
         loop {
             check(cancellation, deadline)?;
-            if self.status(cancellation)?.ready {
+            if self.read_status(cancellation, true)?.ready {
                 return Ok(());
             }
-            // Ask the lifecycle worker to prepare content so permanent build failures are
-            // returned to this caller instead of waiting on background retries until timeout.
-            self.refresh(&[], cancellation, deadline)?;
-            std::thread::sleep(Duration::from_millis(25));
+            // Standalone serve already builds or reconciles at startup. An empty
+            // refresh there means a full rebuild, even for an unchanged warm index.
+            if matches!(self.registration, Registration::Shared { .. }) {
+                self.refresh(&[], cancellation, deadline)?;
+            }
+            std::thread::sleep(startup_poll(attempt));
+            attempt += 1;
         }
     }
+    /// Stop an exclusive standalone watcher now. The caller retains this
+    /// session and its storage until dropping it finishes process cleanup.
+    pub fn try_retire_directory(&mut self) -> bool {
+        if matches!(self.registration, Registration::Directory) && self.process.try_retire() {
+            self.registration = Registration::Released;
+            return true;
+        }
+        false
+    }
+
     /// Release after in-flight callers finish. A failed detach retains the lease for cleanup retries.
     pub fn close(&mut self, cancellation: &CancellationToken) -> Result<(), Error> {
         check(cancellation, Instant::now() + INDEX_TIMEOUT)?;
@@ -478,6 +551,14 @@ impl Session {
         Ok(())
     }
     pub fn status(&self, cancellation: &CancellationToken) -> Result<Status, Error> {
+        self.read_status(cancellation, false)
+    }
+
+    fn read_status(
+        &self,
+        cancellation: &CancellationToken,
+        waiting: bool,
+    ) -> Result<Status, Error> {
         if let Registration::Managed(session) = &self.registration {
             let status = session.status(cancellation)?;
             if status.ready {
@@ -509,6 +590,14 @@ impl Session {
                     Some(value) if value.is_u64() => true,
                     _ => return Err(failed("invalid initial reconciliation status")),
                 };
+                if waiting
+                    && !reconciled
+                    && let Some(error) = value["index_build_error"]
+                        .as_str()
+                        .or_else(|| value["last_reconcile_error"].as_str())
+                {
+                    return Err(failed(error));
+                }
                 (
                     value["indexing"]
                         .as_bool()

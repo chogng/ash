@@ -148,17 +148,18 @@ check-workspace *args:
 rust-warnings *args:
     {{ python }} -B scripts/cargo.py --deny-warnings check -p {{ recipe_args }} --all-targets
 
-# Discover and compile every direct consumer of grep and file-search, and their tests.
+# Discover and compile every direct consumer of search and file-search, and their tests.
 check-search *args:
     {{ python }} -B scripts/check_search.py {{ recipe_args }}
 
 # Run the Rust search capability and host integration tests.
 test-search-rust:
-    just test ash-grep -p ash-grep-contract -p ash-tgrep -p ash-file-search -p ash-codebase
+    just test ash-search -p ash-search-contract -p ash-tgrep -p ash-file-search -p ash-codebase
     just test ash-app-server-runtime --lib codebase_
     just test ash-app-server-runtime --lib local_tools
     just test ash-app-server-runtime --lib server::environment_runtime::tests
     just test ash-app-server-runtime --lib server::search_operations::tests
+    just test ash-app-server-runtime --lib input_completions
 
 # Validate search consumers, backend behavior, renderer lifecycle, and compiler warnings.
 test-search: check-search test-search-rust

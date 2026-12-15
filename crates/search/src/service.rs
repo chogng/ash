@@ -3,7 +3,6 @@ use crate::CaseSensitivity;
 use crate::DocumentContent;
 use crate::Error;
 use crate::Freshness;
-use crate::FuzzyFileMatch;
 use crate::FuzzyFileMatches;
 use crate::IndexStatus;
 use crate::Match;
@@ -12,6 +11,7 @@ use crate::Pattern;
 use crate::Query;
 use crate::Search;
 use crate::SearchResult;
+use crate::TextSearchMode;
 use ash_async_utils::CancellationToken;
 use ash_file_access::Dir;
 use ash_file_access::DirId;
@@ -23,6 +23,7 @@ use ash_state::DirIndexKind;
 use ash_state::DirIndexLease;
 use ash_state::StateRuntime;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Condvar;
@@ -80,11 +81,6 @@ enum IndexPhase {
     Opening,
     Ready(Arc<Index>),
 }
-#[derive(Clone, Copy)]
-enum IndexAdmission {
-    Wait,
-    ScanWhilePreparing,
-}
 struct DirectoryUse {
     directory: Arc<DirectoryIndex>,
 }
@@ -93,6 +89,44 @@ struct IndexUse {
     index: Arc<Index>,
     _directory: DirectoryUse,
 }
+// Reuse the opening gate while a signalled standalone process is being
+// reaped. The same drop path runs synchronously if the worker cannot start.
+struct Retirement {
+    index: Option<Arc<Index>>,
+    directory: Arc<DirectoryIndex>,
+    id: DirId,
+    service: Arc<Service>,
+}
+
+impl Drop for Retirement {
+    fn drop(&mut self) {
+        // Release the process and storage before admitting a new opener.
+        drop(self.index.take());
+        let mut service = self
+            .service
+            .state
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut entry = self
+            .directory
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        entry.index = IndexPhase::Vacant;
+        entry.active -= 1;
+        if entry.active == 0
+            && entry.admission == Admission::Open
+            && service
+                .indexes
+                .get(&self.id)
+                .is_some_and(|current| Arc::ptr_eq(current, &self.directory))
+        {
+            service.indexes.remove(&self.id);
+        }
+        self.directory.changed.notify_all();
+    }
+}
+
 struct OpeningLifetime {
     _storage: Arc<IndexStorage>,
     _directory: DirectoryUse,
@@ -371,7 +405,7 @@ impl Service {
     }
 
     /// Keeps this directory registration alive while its engine scores the canonical catalog.
-    pub fn indexed_fuzzy(
+    pub(crate) fn indexed_fuzzy(
         &self,
         dir: &Dir,
         query: &str,
@@ -393,10 +427,11 @@ impl Service {
             .file_fuzzy(query, max_results, cancellation)
             .map_err(index_error)?;
         Ok(Some(FuzzyFileMatches {
+            freshness: Freshness::Indexed,
             matches: found
                 .matches
                 .into_iter()
-                .map(|matched| FuzzyFileMatch {
+                .map(|matched| crate::PathMatch {
                     score: matched.score,
                     path: matched.path,
                     indices: matched.indices,
@@ -435,6 +470,65 @@ impl Service {
         result
     }
 
+    /// Called after the host revokes the last workspace grant. Stop idle
+    /// standalone watchers inline, then reap the batch off the RPC thread.
+    /// Active and shared registrations still require a synchronous drain.
+    pub fn retire_directories(self: &Arc<Self>, roots: BTreeSet<PathBuf>) {
+        let mut cleanup = Vec::new();
+        let token = ash_async_utils::CancellationSource::new().token();
+        for root in roots {
+            if let Some(retirement) = self.begin_retirement(&root) {
+                cleanup.push(retirement);
+            } else if let Err(error) = self.release_directory(&root, &token) {
+                log::warn!("failed to release search index for a retired directory: {error}");
+            }
+        }
+        if !cleanup.is_empty() {
+            let _ = std::thread::Builder::new()
+                .name("search-reap".into())
+                .spawn(move || drop(cleanup));
+        }
+    }
+
+    fn begin_retirement(self: &Arc<Self>, root: &std::path::Path) -> Option<Retirement> {
+        let (id, directory) = self.registration(root)?;
+        let mut entry = directory.state.lock().unwrap_or_else(|e| e.into_inner());
+        if entry.admission != Admission::Open || entry.active != 0 {
+            return None;
+        }
+        let IndexPhase::Ready(index) = &mut entry.index else {
+            return None;
+        };
+        if !Arc::get_mut(index)?.search.try_retire_directory() {
+            return None;
+        }
+        let IndexPhase::Ready(index) = std::mem::replace(&mut entry.index, IndexPhase::Opening)
+        else {
+            unreachable!("exclusive idle registration")
+        };
+        entry.active += 1;
+        drop(entry);
+        Some(Retirement {
+            index: Some(index),
+            directory,
+            id,
+            service: Arc::clone(self),
+        })
+    }
+
+    fn registration(
+        &self,
+        canonical_root: &std::path::Path,
+    ) -> Option<(DirId, Arc<DirectoryIndex>)> {
+        self.state
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .indexes
+            .iter()
+            .find(|(_, index)| index.root == dunce::simplified(canonical_root))
+            .map(|(id, index)| (id.clone(), Arc::clone(index)))
+    }
+
     /// Drains only this canonical directory before filesystem removal, observing cancellation.
     /// Its retained identity permits cleanup retries after the checkout has been removed.
     pub fn release_directory(
@@ -443,15 +537,7 @@ impl Service {
         cancellation: &CancellationToken,
     ) -> Result<(), Error> {
         cancelled(cancellation)?;
-        let registered = {
-            let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-            state
-                .indexes
-                .iter()
-                .find(|(_, index)| index.root == dunce::simplified(canonical_root))
-                .map(|(id, index)| (id.clone(), Arc::clone(index)))
-        };
-        if let Some((id, index)) = registered {
+        if let Some((id, index)) = self.registration(canonical_root) {
             index.close(cancellation)?;
             let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
             if state
@@ -539,6 +625,21 @@ impl Service {
     /// Attaches the directory so the indexed backend can prepare its content in the background.
     /// Searches share this registration and wait for readiness when they need the content.
     pub fn prepare_index(&self, root: &Dir, cancellation: &CancellationToken) -> Result<(), Error> {
+        cancelled(cancellation)?;
+        // Rescheduling another root must not extend this session's idle deadline.
+        // Still join an opening: the previous warmup may have just been cancelled.
+        {
+            let state = self.state.read().unwrap_or_else(|e| e.into_inner());
+            if !state.changing
+                && let Some(directory) = state.indexes.get(&root.id())
+            {
+                let entry = directory.state.lock().unwrap_or_else(|e| e.into_inner());
+                if entry.admission == Admission::Open && matches!(entry.index, IndexPhase::Ready(_))
+                {
+                    return Ok(());
+                }
+            }
+        }
         self.index_for(root, cancellation).map(|_| ())
     }
 
@@ -633,15 +734,16 @@ impl Service {
         cancellation: &CancellationToken,
         usage: &DirectoryUse,
     ) -> Result<Arc<Index>, Error> {
-        let identity = executable
-            .directory_identity(root.canonical_path(), cancellation)
+        let prepared = executable
+            .prepare_directory(root.canonical_path(), cancellation)
             .map_err(index_error)?;
+        let identity = prepared.storage_root();
         let mut repositories = self.repositories.lock().unwrap_or_else(|e| e.into_inner());
         repositories.retain(|_, storage| storage.strong_count() != 0);
-        let storage = if let Some(storage) = repositories.get(&identity).and_then(Weak::upgrade) {
+        let storage = if let Some(storage) = repositories.get(identity).and_then(Weak::upgrade) {
             storage
         } else {
-            let directory = Dir::open_local(&identity).map_err(|e| Error::Failed(e.to_string()))?;
+            let directory = Dir::open_local(identity).map_err(|e| Error::Failed(e.to_string()))?;
             let lease = self
                 .storage
                 .as_ref()
@@ -658,7 +760,7 @@ impl Service {
                 rebuild: Mutex::new(()),
             });
             // Registrations own leases; this lookup must not keep an unused repository in use.
-            repositories.insert(identity, Arc::downgrade(&storage));
+            repositories.insert(identity.to_owned(), Arc::downgrade(&storage));
             storage
         };
         drop(repositories);
@@ -668,17 +770,16 @@ impl Service {
             .map(|l| l.directory())
             .or_else(|| storage._temporary.as_ref().map(|t| t.path()))
             .expect("index storage");
-        let search = tgrep::Session::open_with_lifetime(
-            executable.clone(),
-            root.canonical_path(),
-            &base.join(format!("tgrep-{}", tgrep::VERSION)),
-            cancellation,
-            OpeningLifetime {
-                _storage: Arc::clone(&storage),
-                _directory: usage.retain(),
-            },
-        )
-        .map_err(index_error)?;
+        let search = prepared
+            .open(
+                &base.join(format!("tgrep-{}", tgrep::VERSION)),
+                cancellation,
+                OpeningLifetime {
+                    _storage: Arc::clone(&storage),
+                    _directory: usage.retain(),
+                },
+            )
+            .map_err(index_error)?;
         Ok(Arc::new(Index { search, storage }))
     }
 }
@@ -689,52 +790,29 @@ impl Search for Service {
         query: &Query,
         cancellation: &CancellationToken,
     ) -> Result<SearchResult, Error> {
-        cancellation
-            .check()
-            .map_err(|s| Error::Cancelled(s.reason().to_string()))?;
-        let regex = validate(query)?;
-        self.search_disk(dir, query, &regex, IndexAdmission::Wait, cancellation)
+        self.text(dir, query, &[], cancellation)
     }
 }
 
 impl Service {
-    /// Serves interactive Agent searches while the directory index is preparing.
-    pub fn search_for_agent(
+    /// Searches a single view of the directory. Supplied editor snapshots shadow
+    /// the corresponding disk files and never enter the shared index.
+    pub fn text(
         &self,
         dir: &Dir,
         query: &Query,
         documents: &[DocumentContent],
         cancellation: &CancellationToken,
     ) -> Result<SearchResult, Error> {
-        if !documents.is_empty() {
-            return self.search_with_documents(dir, query, documents, cancellation);
-        }
-        let regex = validate(query)?;
-        self.search_disk(
-            dir,
-            query,
-            &regex,
-            IndexAdmission::ScanWhilePreparing,
-            cancellation,
-        )
-    }
-
-    /// Searches one coherent task view without putting unsaved text into the shared index.
-    pub fn search_with_documents(
-        &self,
-        dir: &Dir,
-        query: &Query,
-        documents: &[DocumentContent],
-        cancellation: &CancellationToken,
-    ) -> Result<SearchResult, Error> {
+        cancelled(cancellation)?;
         let regex = validate(query)?;
         if documents.is_empty() {
-            return self.search_disk(dir, query, &regex, IndexAdmission::Wait, cancellation);
+            return self.search_disk(dir, query, &regex, cancellation);
         }
         let includes = document_globs(&query.include_patterns)?;
         let excludes = document_globs(&query.exclude_patterns)?;
         let mut disk_query = query.clone();
-        disk_query.freshness = Freshness::Current;
+        disk_query.mode = TextSearchMode::Current;
         let mut matches: Vec<Match> = Vec::new();
         let mut limit_hit = false;
         let mut replaced_scope = false;
@@ -805,8 +883,7 @@ impl Service {
         // Engines search an explicitly named file even when a glob excludes it.
         // A scope supplied by the editor has no disk contribution, including no matches.
         if !replaced_scope {
-            let disk =
-                self.search_disk(dir, &disk_query, &regex, IndexAdmission::Wait, cancellation)?;
+            let disk = self.search_disk(dir, &disk_query, &regex, cancellation)?;
             limit_hit |= disk.limit_hit;
             matches.extend(disk.matches);
         }
@@ -828,7 +905,6 @@ impl Service {
         dir: &Dir,
         query: &Query,
         regex: &regex::Regex,
-        admission: IndexAdmission,
         cancellation: &CancellationToken,
     ) -> Result<SearchResult, Error> {
         let scope = if query.scope.as_os_str().is_empty() {
@@ -864,9 +940,14 @@ impl Service {
                 crate::ripgrep::search(&self.ripgrep, dir, query, regex.as_str(), cancellation)
             }
         };
-        if query.freshness == Freshness::Current || scope.is_file() {
+        if scope.is_file() {
             return scan();
         }
+        let wait_for_index = match query.mode {
+            TextSearchMode::Current => return scan(),
+            TextSearchMode::PreferIndexed => false,
+            TextSearchMode::WaitForIndex => true,
+        };
         match self.index_for(dir, cancellation)? {
             None => scan(),
             Some(index) => {
@@ -887,23 +968,22 @@ impl Service {
                     max_results: query.max_results,
                     current: false,
                 };
-                let result = match admission {
-                    IndexAdmission::Wait => index
+                let result = if wait_for_index {
+                    index
                         .index
                         .search
                         .search(&request, cancellation)
-                        .map_err(index_error)?,
-                    IndexAdmission::ScanWhilePreparing => {
-                        let Some(result) = index
-                            .index
-                            .search
-                            .search_if_ready(&request, cancellation)
-                            .map_err(index_error)?
-                        else {
-                            return scan();
-                        };
-                        result
-                    }
+                        .map_err(index_error)?
+                } else {
+                    let Some(result) = index
+                        .index
+                        .search
+                        .search_if_ready(&request, cancellation)
+                        .map_err(index_error)?
+                    else {
+                        return scan();
+                    };
+                    result
                 };
                 Ok(SearchResult {
                     matches: result

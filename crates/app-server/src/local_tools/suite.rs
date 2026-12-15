@@ -201,8 +201,7 @@ pub(crate) trait CommandTerminalService: Send + Sync {
 pub(crate) struct LocalToolSuite<B> {
     shell: LocalShellSessions<B>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
-    grep: Arc<grep::Service>,
-    file_search: Arc<file_search::Service>,
+    search: Arc<search::Service>,
     authorization: Authorization,
     grant: ash_file_access::Grant,
     dir_grants: Arc<DirGrants>,
@@ -235,8 +234,7 @@ pub(super) struct ResolvedFilePath {
 impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
     pub(super) fn new(
         shell: LocalShellSessions<B>,
-        grep: Arc<grep::Service>,
-        file_search: Arc<file_search::Service>,
+        search: Arc<search::Service>,
         dir_grants: Arc<DirGrants>,
         grant: ash_file_access::Grant,
     ) -> Self {
@@ -262,8 +260,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
         Self {
             shell,
             session_environments: Arc::default(),
-            grep,
-            file_search,
+            search,
             authorization,
             grant,
             dir_grants,
@@ -722,7 +719,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             Err(error) => return Ok(ToolExecutionOutput::Failure(error.to_string())),
         }
         self.remember_read(key, &text);
-        self.grep
+        self.search
             .paths_changed(&resolved.root, &[resolved.absolute]);
         Ok(ToolExecutionOutput::Success(output))
     }
@@ -1053,14 +1050,14 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             .map(|documents| {
                 documents
                     .into_iter()
-                    .map(|document| grep::DocumentContent {
+                    .map(|document| search::DocumentContent {
                         path: document.path,
                         text: document.text,
                     })
                     .collect::<Vec<_>>()
             });
         super::grep_output::execute(
-            self.grep.as_ref(),
+            self.search.as_ref(),
             documents.as_deref(),
             pattern,
             &resolved,
@@ -1103,9 +1100,9 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             Some(exclude) => exclude_patterns.push(exclude.to_owned()),
             None => include_patterns.push(pattern.clone()),
         }
-        let result = match self.file_search.glob(
+        let result = match self.search.glob(
             &resolved.root,
-            &file_search::GlobQuery {
+            &search::GlobQuery {
                 scope: resolved.relative,
                 include_patterns,
                 exclude_patterns,
@@ -1115,7 +1112,7 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
             cancellation,
         ) {
             Ok(result) => result,
-            Err(file_search::Error::Cancelled(reason)) => return Err(CoreError::Cancelled(reason)),
+            Err(search::Error::Cancelled(reason)) => return Err(CoreError::Cancelled(reason)),
             Err(error) => return Ok(ToolExecutionOutput::Failure(error.to_string())),
         };
         let total = result.total_matches;

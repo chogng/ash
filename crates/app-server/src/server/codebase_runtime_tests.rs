@@ -3,31 +3,31 @@ use ash_state::StateRuntime;
 use std::fs;
 use tempfile::TempDir;
 
-struct GrepCandidates(Mutex<Vec<grep::Match>>);
+struct GrepCandidates(Mutex<Vec<search::Match>>);
 
-impl grep::Search for GrepCandidates {
+impl search::Search for GrepCandidates {
     fn search(
         &self,
         _: &Dir,
-        query: &grep::Query,
+        query: &search::Query,
         _: &ash_async_utils::CancellationToken,
-    ) -> Result<grep::SearchResult, grep::Error> {
-        assert_eq!(query.pattern, grep::Pattern::Literal);
-        Ok(grep::SearchResult {
+    ) -> Result<search::SearchResult, search::Error> {
+        assert_eq!(query.pattern, search::Pattern::Literal);
+        Ok(search::SearchResult {
             matches: self.0.lock().unwrap().clone(),
             limit_hit: false,
-            freshness: grep::Freshness::Indexed,
+            freshness: search::Freshness::Indexed,
             index_stats: None,
         })
     }
 }
 
-fn grep_candidate() -> grep::Match {
-    grep::Match {
+fn grep_candidate() -> search::Match {
+    search::Match {
         path: "lib.rs".into(),
         line_number: 1,
         content: "untrusted needle backend text".into(),
-        ranges: vec![grep::MatchRange { start: 10, end: 16 }],
+        ranges: vec![search::MatchRange { start: 10, end: 16 }],
     }
 }
 
@@ -54,26 +54,26 @@ fn retrieval_uses_grep_candidates_when_sqlite_fts_cannot_match_the_substring() {
 
     let valid = grep_candidate();
     for invalid in [
-        grep::Match {
+        search::Match {
             ranges: Vec::new(),
             ..valid.clone()
         },
-        grep::Match {
-            ranges: vec![grep::MatchRange {
+        search::Match {
+            ranges: vec![search::MatchRange {
                 start: 500,
                 end: 506,
             }],
             ..valid.clone()
         },
-        grep::Match {
+        search::Match {
             content: "untrusted absent backend text".into(),
             ..valid.clone()
         },
-        grep::Match {
+        search::Match {
             path: "../outside.rs".into(),
             ..valid.clone()
         },
-        grep::Match {
+        search::Match {
             line_number: 999,
             ..valid
         },

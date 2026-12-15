@@ -1,9 +1,11 @@
 use super::Error;
 use super::Executable;
+use super::PreparedDirectory;
 use super::TIMEOUT;
 use super::VERSION;
 use super::check;
 use super::failed;
+use super::startup_poll;
 use ash_async_utils::CancellationToken;
 use serde::Deserialize;
 use serde_json::Value;
@@ -38,6 +40,7 @@ const MAX_RESPONSE: usize = 64 * 1024 * 1024;
 // be reused while cleanup still treats it as an owned session identity.
 struct OwnedChild {
     child: ash_utils_process::OwnedChild,
+    retiring: bool,
     diagnostics: Option<thread::JoinHandle<String>>,
     stderr: String,
 }
@@ -45,6 +48,7 @@ impl OwnedChild {
     fn spawn(command: Command) -> std::io::Result<Self> {
         Ok(Self {
             child: ash_utils_process::OwnedChild::spawn(command)?,
+            retiring: false,
             diagnostics: None,
             stderr: String::new(),
         })
@@ -173,14 +177,68 @@ struct DirectoryDiscovery {
     pid: u32,
     port: u16,
 }
+/// Successful version checks are shared by clones of one executable. Never cache
+/// failures or hold the cache lock across subprocess I/O for another repository.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct VerifiedBinary {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    identity: (u64, u64, i64, i64),
+    #[cfg(not(unix))]
+    created: std::time::SystemTime,
+}
+impl VerifiedBinary {
+    fn read(path: &Path) -> std::io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(path)?;
+        Ok(Self {
+            len: metadata.len(),
+            modified: metadata.modified()?,
+            #[cfg(unix)]
+            identity: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
+            #[cfg(not(unix))]
+            created: metadata.created()?,
+        })
+    }
+}
+impl Executable {
+    fn verify_version(
+        &self,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<(), Error> {
+        let stamp = VerifiedBinary::read(&self.0).ok();
+        if stamp.is_some() && *self.1.lock().unwrap_or_else(|e| e.into_inner()) == stamp {
+            return Ok(());
+        }
+        let mut version = Command::new(&self.0);
+        version.arg("--version");
+        let lines = capture(version, cancellation, deadline, 1)?;
+        if lines.first().map(String::as_str) != Some(&format!("tgrep {VERSION}")) {
+            return Err(failed(format!("expected packaged tgrep {VERSION}")));
+        }
+        if stamp.is_some() && stamp == VerifiedBinary::read(&self.0).ok() {
+            *self.1.lock().unwrap_or_else(|e| e.into_inner()) = stamp;
+        }
+        Ok(())
+    }
+}
+
 impl Server {
     pub(super) fn shared(
-        executable: &Executable,
-        root: &Path,
+        prepared: &PreparedDirectory,
         index: &Path,
         cancellation: &CancellationToken,
         runtime: Runtime,
     ) -> Result<Arc<Self>, Error> {
+        let executable = &prepared.executable;
         type Slot = Arc<Mutex<Weak<Server>>>;
         type Pool = std::collections::BTreeMap<(PathBuf, PathBuf, Runtime), Slot>;
         static SERVERS: OnceLock<Mutex<Pool>> = OnceLock::new();
@@ -218,15 +276,16 @@ impl Server {
             }
         };
         if let Some(server) = pooled.upgrade() {
-            return Ok(server);
+            // Pair the strong reference with the retirement check. A new
+            // registration must never attach to a signalled process.
+            let mut child = server.child.lock().unwrap_or_else(|e| e.into_inner());
+            if !child.retiring {
+                drop(child);
+                return Ok(server);
+            }
+            child.stop()?;
         }
-        let server = Arc::new(Self::start_runtime(
-            executable,
-            root,
-            index,
-            cancellation,
-            runtime,
-        )?);
+        let server = Arc::new(Self::start_runtime(prepared, index, cancellation, runtime)?);
         *pooled = Arc::downgrade(&server);
         Ok(server)
     }
@@ -237,23 +296,26 @@ impl Server {
         index: &Path,
         cancellation: &CancellationToken,
     ) -> Result<Self, Error> {
-        Self::start_runtime(executable, root, index, cancellation, Runtime::Managed)
+        Self::start_runtime(
+            &executable.prepare_directory(root, cancellation)?,
+            index,
+            cancellation,
+            Runtime::Managed,
+        )
     }
     fn start_runtime(
-        executable: &Executable,
-        root: &Path,
+        prepared: &PreparedDirectory,
         index: &Path,
         cancellation: &CancellationToken,
         runtime: Runtime,
     ) -> Result<Self, Error> {
         let deadline = Instant::now() + TIMEOUT;
-        let mut version = Command::new(&executable.0);
-        version.arg("--version");
-        let lines = capture(version, cancellation, deadline, 1)?;
-        if lines.first().map(String::as_str) != Some(&format!("tgrep {VERSION}")) {
-            return Err(failed(format!("expected packaged tgrep {VERSION}")));
-        }
-        let identity = executable.identity(root, cancellation)?;
+        let PreparedDirectory {
+            executable,
+            root,
+            identity,
+        } = prepared;
+        executable.verify_version(cancellation, deadline)?;
         std::fs::create_dir_all(index)?;
         let mut command = Command::new(&executable.0);
         command.arg("serve").arg(root);
@@ -296,6 +358,7 @@ impl Server {
         process.capture_diagnostics();
         let child = Arc::new(Mutex::new(process));
         register(&child);
+        let mut attempt = 0;
         let (address, protocol) = loop {
             check(cancellation, deadline)?;
             let mut process = child.lock().unwrap_or_else(|e| e.into_inner());
@@ -367,7 +430,8 @@ impl Server {
                     }
                 }
             }
-            thread::sleep(POLL);
+            thread::sleep(startup_poll(attempt));
+            attempt += 1;
         };
         let server = Self {
             child,
@@ -437,6 +501,17 @@ impl Server {
     pub(super) fn index(&self) -> &Path {
         &self.index
     }
+    pub(super) fn try_retire(self: &Arc<Self>) -> bool {
+        let Ok(mut child) = self.child.try_lock() else {
+            return false;
+        };
+        if Arc::strong_count(self) != 1 || child.child.start_kill().is_err() {
+            return false;
+        }
+        child.retiring = true;
+        true
+    }
+
     pub(super) fn is_stopped(&self) -> Result<bool, Error> {
         Ok(self
             .child

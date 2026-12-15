@@ -187,13 +187,9 @@ Windows 的后台进程生命周期集成测试使用 `just test-processes ash-a
 - Agents 网关先按本地持久 ID 查找 Session/Thread；已导入的 SSH 历史由本地后端读取。
   导入回执中的宿主退出旧远端 Agent 目录发现，已验证的 runtime 配置继续供执行服务使用。
 
-## grep
+## 搜索
 
-- 宿主持有公共搜索配置并创建 [`grep`](../grep/README.md) 与 [`file-search`](../file-search/README.md)，分别注入使用者；依赖关系见[搜索架构](../../docs/search.md#目标依赖关系)。
-- Agent 工具只负责授权和模型输出（100 行、每行 500 字符）；编辑器使用分页任务与 UTF-16 高亮适配。
-- Codebase 检索服务消费文字匹配候选；源码与 chunk 管理不持有搜索引擎。
-- 搜索及索引管理使用 `grep/search/*`、`grep/index/*`；查询支持索引或当前磁盘模式，分页返回实际模式。
-- 验证命令：`just test ash-app-server-runtime --lib grep`。
+宿主为工作区创建一个 `ash-search` 实例，供[各调用方](../../docs/search.md#搜索入口)共享。[搜索请求处理器](src/server/request_processors/search.rs) 校验目录授权，处理 `grep/search/*`、`file/search/*` 和索引状态与重建请求。内容查询的任务归创建它的连接所有，详见[分页与取消](../../docs/search.md#分页与取消)。
 
 ## 远端 Agent 消息板
 

@@ -304,8 +304,7 @@ pub(crate) fn compose_local_tools_with_config(
     grant: ash_file_access::Grant,
     config: &LocalToolConfig,
     dir_grants: Arc<DirGrants>,
-    grep: Arc<grep::Service>,
-    file_search: Arc<file_search::Service>,
+    search: Arc<search::Service>,
     documents: Option<Arc<crate::text_document_host::TextDocumentHost>>,
     threads: Arc<ash_core::ThreadController>,
     session_environments: Arc<crate::session_environment::SessionEnvironments>,
@@ -379,7 +378,7 @@ pub(crate) fn compose_local_tools_with_config(
         enabled: config.permissions.approval_prompts.permission_requests,
         revision: action_policy_revision.clone(),
     };
-    let mut service = LocalToolSuite::new(shell, grep, file_search, dir_grants, grant)
+    let mut service = LocalToolSuite::new(shell, search, dir_grants, grant)
         .with_permission_requests(requests)
         .with_session_environments(session_environments);
     if let Some(documents) = documents {

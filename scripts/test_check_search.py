@@ -10,8 +10,8 @@ class SearchConsumerTests(unittest.TestCase):
         self,
     ):
         packages = [
-            {"id": "contract", "name": "ash-grep-contract", "dependencies": []},
-            {"id": "grep", "name": "ash-grep", "dependencies": []},
+            {"id": "contract", "name": "ash-search-contract", "dependencies": []},
+            {"id": "search", "name": "ash-search", "dependencies": []},
             {"id": "paths", "name": "ash-file-search", "dependencies": []},
             {
                 "id": "files",
@@ -24,14 +24,14 @@ class SearchConsumerTests(unittest.TestCase):
                 "id": "new",
                 "name": "new-consumer",
                 "dependencies": [
-                    {"name": "ash-grep-contract", "kind": "dev"},
+                    {"name": "ash-search-contract", "kind": "dev"},
                 ],
             },
             {"id": "unrelated", "name": "unrelated", "dependencies": []},
             {
                 "id": "foreign",
                 "name": "foreign",
-                "dependencies": [{"name": "ash-grep"}],
+                "dependencies": [{"name": "ash-search"}],
             },
         ]
         metadata = {
@@ -43,8 +43,8 @@ class SearchConsumerTests(unittest.TestCase):
             [
                 "ash-file-search",
                 "ash-files",
-                "ash-grep",
-                "ash-grep-contract",
+                "ash-search",
+                "ash-search-contract",
                 "new-consumer",
             ],
         )
