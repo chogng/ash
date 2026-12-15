@@ -11,7 +11,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { INativeChatModelPreferencesService } from '../../chat/browser/nativeChatModelPreferencesService.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, readLastCodeConversationModel, resolveCodeConversationModel, type CodeConversationDefaults } from '../../../common/codeConversationDefaults.js';
 import { IProjectService } from '../../../../platform/projects/common/projectService.js';
-import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
+import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -41,6 +41,7 @@ export class AutomationDialog extends Disposable {
 	private readonly conversation?: SelectBox;
 	private model: ModelRef | undefined;
 	private initialModel: ModelRef | undefined;
+	private reasoningEffort: ModelReasoningEffort | undefined;
 	private readonly project?: SelectBox;
 	private readonly schedule: SelectBox;
 	private readonly selectors: SelectBox[] = [];
@@ -124,6 +125,7 @@ export class AutomationDialog extends Disposable {
 				toolbar.hidden = value !== LOCAL_AGENT_HOST_PROVIDER_ID;
 			}));
 		}
+		this.reasoningEffort = initial?.target?.reasoningEffort;
 		if (this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID || !options.existing && providers.some(provider => provider.id === LOCAL_AGENT_HOST_PROVIDER_ID)) {
 			this.initialModel = this.model = initial?.target?.model;
 			this.renderModelPicker(toolbar, instantiation, primary.models, !initial?.target);
@@ -241,7 +243,8 @@ export class AutomationDialog extends Disposable {
 			closeOnBackdropClick: true,
 			disableDefaultAction: true,
 			canClose: () => !this.busy,
-			shouldConfirmDiscard: () => !sameModel(this.model, this.initialModel) || values().some((value, index) => value !== initialValues[index]),
+			shouldConfirmDiscard: () => !sameModel(this.model, this.initialModel) || this.reasoningEffort !== initial?.target?.reasoningEffort
+				|| values().some((value, index) => value !== initialValues[index]),
 			renderBody: body => body.append(this.form),
 			renderFooter: footer => footer.append(actions),
 		});
@@ -343,6 +346,7 @@ export class AutomationDialog extends Disposable {
 		const model = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID
 			? this.model
 			: previous?.providerId === this.providerId ? previous.model : undefined;
+		const reasoningEffort = this.providerId === LOCAL_AGENT_HOST_PROVIDER_ID ? this.reasoningEffort : previous?.reasoningEffort;
 		const projectId = this.project?.value;
 		const session: AutomationTarget['session'] = !this.conversation ? { type: 'newChat' }
 			: this.conversation.value === 'new' ? { type: 'new' } : JSON.parse(this.conversation.value!);
@@ -354,6 +358,7 @@ export class AutomationDialog extends Disposable {
 			target: {
 				providerId: this.providerId,
 				...(model && { model }),
+				...(model && reasoningEffort && { reasoningEffort }),
 				...(projectId && { projectId }),
 				directory: this.directory?.value.trim() ?? '',
 				session,
@@ -411,34 +416,28 @@ export class AutomationDialog extends Disposable {
 		if (this.directory) this._register(addDisposableListener(this.directory, 'input', applyDefault));
 		if (this.conversation) this._register(this.conversation.onDidSelect(applyDefault));
 		if (this.provider) this._register(this.provider.onDidSelect(applyDefault));
-		const select = (model: ModelRef | undefined) => {
+		const select = (model: ModelRef | undefined, effort: ModelReasoningEffort | undefined) => {
 			preferred = undefined;
 			useDefaults = false;
 			this.model = model;
+			this.reasoningEffort = effort;
 			changed.fire();
+			if (!model && !catalog.some(isTaskModel)) this.prompt.focus();
 		};
 		const picker = this._register(instantiation.createInstance(ModelPickerWidget, {
 			menuOnly: true,
+			noModelLabel: localize('automations.noModel', 'None'),
 			onDidChangePresentation: changed.event,
-			canSelectModel: () => catalog.some(isTaskModel),
+			canSelectModel: () => !!this.model || catalog.some(isTaskModel),
 			getModels: () => catalog.filter(isTaskModel),
 			getSelectedModel: () => this.model,
 			getSelectedModelEntry: () => findModelForChatInput(catalog, this.model),
+			getSelectedReasoningEffort: () => this.reasoningEffort,
 			isAutomaticModel: () => false,
-			selectModel: async (model: ModelRef) => select(model),
+			selectModel: async (model: ModelRef | undefined) => select(model, sameModel(model, this.model) ? this.reasoningEffort : undefined),
+			selectReasoningEffort: async (effort: ModelReasoningEffort | undefined) => select(this.model, effort),
 		}));
 		picker.render(toolbar);
-		const clearLabel = localize('automations.clearModel', 'Clear model selection');
-		const clear = this._register(new Button(toolbar, {
-			...defaultButtonStyles, label: clearLabel, title: clearLabel, icon: Lxicon.close, iconOnly: true,
-			onClick: () => {
-				select(undefined);
-				if (catalog.some(isTaskModel)) picker.focus();
-				else this.prompt.focus();
-			},
-		}));
-		clear.hidden = !this.model;
-		this._register(changed.event(() => clear.hidden = !this.model));
 		let revision = 0;
 		const loadError = localize('automations.catalogFailed', 'Could not load {0}.', localize('automations.model', 'Model'));
 		const refresh = async () => {

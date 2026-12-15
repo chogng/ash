@@ -17,6 +17,7 @@ fn request(directory: &Path) -> AutomationWrite {
             directory: directory.to_string_lossy().into_owned(),
             session: AutomationSession::New,
             model: None,
+            reasoning_effort: None,
             project_id: None,
             condition: None,
             schedule: AutomationSchedule::Interval {
@@ -26,6 +27,32 @@ fn request(directory: &Path) -> AutomationWrite {
             },
         },
     }
+}
+
+#[test]
+fn scheduled_effort_requires_a_model_and_survives_reopening_in_the_run_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state.db");
+    let store = AutomationStore::open(&path).unwrap();
+    let mut plan = request(dir.path());
+    plan.definition.reasoning_effort = Some(ash_protocol::ReasoningEffort::ExtraHigh);
+    assert!(matches!(
+        store.write(&plan, time(0)),
+        Err(AutomationError::Invalid(_))
+    ));
+    plan.definition.model = Some(ash_protocol::ModelRef::new(
+        ash_protocol::ProviderId::new("fixture").unwrap(),
+        ash_protocol::ModelId::new("review").unwrap(),
+    ));
+    store.write(&plan, time(0)).unwrap();
+    assert!(store.poll(time(59_000), time(60_000)).unwrap());
+    drop(store);
+    let reopened = AutomationStore::open(&path).unwrap();
+    assert_eq!(reopened.list().unwrap()[0].definition, plan.definition);
+    assert_eq!(
+        reopened.active_runs().unwrap()[0].definition,
+        plan.definition
+    );
 }
 
 #[test]

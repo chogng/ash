@@ -13,7 +13,7 @@ import type { ModelRef } from '../../../../../../services/chat/common/chatServic
 import type { IModelMenuDelegate, IModelPickerDelegate } from './modelPickerActionItem.js';
 import { renderModelConfigurationButton } from './modelPickerConfiguration.js';
 import { getModelPickerLabel } from './modelPickerPresentation.js';
-import { getModelConfigEffortLabel, modelPickerEffortOptions } from './modelPickerModelConfig.js';
+import { canAdjustTaskEffort, getModelConfigEffortLabel, modelPickerEffortOptions } from './modelPickerModelConfig.js';
 import { TabbedModelPicker } from './modelPickerTabbedWidget.js';
 import { OpenModelPickerAction } from '../../../actions/chatExecuteActions.js';
 import { ChatModelSliderWidget, type ChatModelSliderFocus } from './chatModelSliderWidget.js';
@@ -47,7 +47,9 @@ export class ModelPickerWidget extends Disposable {
 		control.className = 'ash-chat-model-picker-control';
 		container.append(control);
 		this._register(toDisposable(() => control.remove()));
-		const { primaryButton: name, secondaryButton: options } = renderChatInputPickerSplit(control);
+		// Form dialogs style anchors as links and submit on untyped buttons.
+		const formButton = () => this.delegate.menuOnly ? h(container.ownerDocument, 'button', { attributes: { type: 'button' } }) : undefined;
+		const { primaryButton: name, secondaryButton: options } = renderChatInputPickerSplit(control, formButton(), formButton());
 		this._register(trackChatInputPickerFocus(control));
 		this.nameButton = name;
 		this.configurationButton = options;
@@ -60,6 +62,11 @@ export class ModelPickerWidget extends Disposable {
 			});
 			labelGroup.append(name.querySelector('.ash-chat-input-picker-label')!, this.effortLabel);
 			name.append(labelGroup);
+		}
+		if (this.delegate.menuOnly) {
+			const indicator = h(container.ownerDocument, 'span', { className: 'ash-dropdown-indicator' });
+			appendIcon(Lxicon.chevronDownCompact, indicator);
+			name.append(indicator);
 		}
 		options.classList.add('ash-chat-input-configuration-action');
 		name.setAttribute('aria-haspopup', 'dialog');
@@ -123,7 +130,7 @@ export class ModelPickerWidget extends Disposable {
 		const selected = this.delegate.getSelectedModel();
 		const model = this.delegate.getSelectedModelEntry();
 		const automatic = this.delegate.isAutomaticModel();
-		const selectedEffort = this.delegate.menuOnly ? undefined : this.delegate.getSelectedReasoningEffort();
+		const selectedEffort = this.delegate.getSelectedReasoningEffort();
 		const selectedPresetId = this.delegate.getSelectedPreset?.();
 		const selectedPreset = model?.presets?.find(p => p.id === selectedPresetId);
 		const label = sliderOpen ? localize('chat.modelPicker.selectModel', 'Select model')
@@ -132,7 +139,7 @@ export class ModelPickerWidget extends Disposable {
 		const displayedEffort = this.delegate.chatModelSlider && this.delegate.useWorkbenchModelManagement !== false
 			? model?.reasoningEffortOverride ?? selectedEffort
 			: selectedEffort;
-		const effort = this.effortLabel && !this.delegate.menuOnly && !sliderOpen && !automatic && model
+		const effort = this.effortLabel && !sliderOpen && !automatic && model && (!this.delegate.menuOnly || canAdjustTaskEffort(model))
 			? (showPreset ? selectedPreset.label : getModelConfigEffortLabel(model, displayedEffort))
 			: undefined;
 		this.nameButton!.querySelector('.ash-chat-input-picker-label')!.textContent = label;

@@ -73,6 +73,27 @@ test('Automation results read only the recorded Turn in a continued conversation
 	} finally { service.dispose(); }
 });
 
+test('Scheduled effort reaches the host only when supported and stays optional for older tasks', async () => {
+	const writes: unknown[] = [];
+	const client = {
+		capabilities: { contracts: {} as Record<string, { version: number; }> },
+		onStateChange: Event.None, onNotification: Event.None,
+		async request(_method: unknown, params: { definition: unknown; }) { writes.push(params.definition); return {}; },
+	};
+	using service = new AppServerAutomationService(client as unknown as AppServerProtocolClient);
+	const plan = {
+		title: 'Review', prompt: 'Review changes', directory: '/workspace', session: { type: 'new' as const },
+		model: { provider: 'fixture', model: 'review' }, schedule: { type: 'once' as const, at: 1 },
+	};
+	await service.save('review', 0, plan, 'enabled');
+	const withEffort = { ...plan, reasoningEffort: 'high' as const };
+	await assert.rejects(service.save('review', 1, withEffort, 'enabled'), /Update the connected host/);
+	assert.deepEqual(writes, [plan]);
+	client.capabilities.contracts.automationReasoningEffort = { version: 1 };
+	await service.save('review', 1, withEffort, 'enabled');
+	assert.deepEqual(writes, [plan, withEffort]);
+});
+
 test('PR follow-up refuses an older backend before sending a conditional plan', async () => {
 	let writes = 0;
 	const client = {

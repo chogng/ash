@@ -46,6 +46,9 @@ export class AppServerAutomationService extends Disposable implements IAutomatio
 	}
 
 	public async save(id: string, revision: number, definition: AutomationDefinition, status: AutomationStatus): Promise<Automation> {
+		if (definition.reasoningEffort !== undefined && this.client.capabilities?.contracts?.automationReasoningEffort?.version !== 1) {
+			throw new Error(localize('automations.effortUnavailable', 'Update the connected host to set reasoning effort for scheduled tasks.'));
+		}
 		if (definition.session.type === 'newChat' && !this.supportsChatSchedules) {
 			return Promise.reject(new Error(localize('automations.chatHostUnavailable', 'Chat schedules require a connected host that supports them.')));
 		}

@@ -110,6 +110,10 @@ pub struct AutomationDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub model: Option<crate::ModelRef>,
+    /// Optional effort for this plan's explicit model. Omission preserves normal Turn defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reasoning_effort: Option<crate::ReasoningEffort>,
     /// Each new Chat joins this profile project before its first turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

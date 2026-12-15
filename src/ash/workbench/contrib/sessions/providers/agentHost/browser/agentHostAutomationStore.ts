@@ -353,8 +353,8 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 	}
 }
 
-function target(providerId: string, { directory, session, model, projectId }: AutomationDefinition): AutomationTarget {
-	return { providerId, directory, session, ...(model && { model }), ...(projectId && { projectId }) };
+function target(providerId: string, { directory, session, model, reasoningEffort, projectId }: AutomationDefinition): AutomationTarget {
+	return { providerId, directory, session, ...(model && { model }), ...(reasoningEffort && { reasoningEffort }), ...(projectId && { projectId }) };
 }
 
 function definition(options: ICreateAutomationOptions): AutomationDefinition {
@@ -364,6 +364,7 @@ function definition(options: ICreateAutomationOptions): AutomationDefinition {
 		directory: options.target.directory,
 		session: options.target.session,
 		...(options.target.model && { model: options.target.model }),
+		...(options.target.reasoningEffort && { reasoningEffort: options.target.reasoningEffort }),
 		...(options.target.projectId && { projectId: options.target.projectId }),
 		schedule: options.schedule
 	};

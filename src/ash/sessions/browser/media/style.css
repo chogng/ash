@@ -489,6 +489,7 @@
 }
 
 .ash-sessions-window .ash-select-box-list,
+.ash-sessions-window .ash-chat-model-slider-widget.menu-only,
 .ash-sessions-window .ash-menu {
 	--ash-menu-min-width: 160px;
 	--ash-menu-item-padding-inline: var(--ash-spacing-size100);

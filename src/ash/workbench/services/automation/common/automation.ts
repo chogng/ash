@@ -1,4 +1,4 @@
-import type { ModelRef } from '../../../../platform/models/common/agentModels.js';
+import type { ModelReasoningEffort, ModelRef } from '../../../../platform/models/common/agentModels.js';
 import type { URI } from '../../../../base/common/uri.js';
 
 import type { AutomationSchedule as IAutomationSchedule } from '../../../../platform/automations/common/automation.js';
@@ -11,6 +11,7 @@ export function localAutomationTimeZone(): string {
 
 export interface AutomationTarget {
 	readonly model?: ModelRef;
+	readonly reasoningEffort?: ModelReasoningEffort;
 	readonly projectId?: string;
 	readonly providerId: string;
 	readonly directory: string;

@@ -1,4 +1,4 @@
-import type { ModelRef } from '../../models/common/agentModels.js';
+import type { ModelReasoningEffort, ModelRef } from '../../models/common/agentModels.js';
 import type { Event } from '../../../base/common/event.js';
 
 export interface AutomationDateRange {
@@ -51,6 +51,7 @@ export interface PullRequestCreationCondition {
 
 export interface AutomationDefinition {
 	readonly model?: ModelRef;
+	readonly reasoningEffort?: ModelReasoningEffort;
 	readonly projectId?: string;
 	readonly title: string;
 	readonly prompt: string;

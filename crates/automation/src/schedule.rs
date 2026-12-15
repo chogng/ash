@@ -15,6 +15,11 @@ use tz::datetime::FoundDateTimeKind;
 mod tests;
 
 pub fn validate_definition(definition: &AutomationDefinition) -> Result<(), AutomationError> {
+    if definition.reasoning_effort.is_some() && definition.model.is_none() {
+        return Err(AutomationError::Invalid(
+            "reasoning effort requires an explicit model".into(),
+        ));
+    }
     for (label, value, max) in [
         ("title", definition.title.as_str(), 200),
         ("prompt", definition.prompt.as_str(), 100_000),

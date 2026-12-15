@@ -384,7 +384,8 @@ fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
     let request = json!({"jsonrpc":"2.0", "id":3, "method":"automation/write","params":{
         "commandId":"create-chat", "id":"chat", "expectedRevision":0, "status":"paused",
         "definition":{"title":"Brief","prompt":"Summarize","directory":"","session":{"type":"newChat"},
-            "projectId":"brief","model":model,"schedule":{"type":"interval","anchor":0,"minutes":60}}
+            "projectId":"brief","model":model,"reasoningEffort":"high",
+            "schedule":{"type":"interval","anchor":0,"minutes":60}}
     }});
     let mut client = server.connection();
     initialize(&server, &mut client);
@@ -394,6 +395,7 @@ fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
     );
     let created = call(&server, &mut host, request);
     assert_eq!(created["result"]["definition"]["model"], model, "{created}");
+    assert_eq!(created["result"]["definition"]["reasoningEffort"], "high");
     let now = ash_automation::now().unwrap();
     let run = store.run_now("chat", "run-chat", now).unwrap();
     let started = server.advance_automation_run(&run, now).unwrap();
@@ -416,6 +418,10 @@ fn scheduled_chat_links_the_project_and_dispatches_the_selected_model_once() {
         .read_thread(started.thread_id.as_ref().unwrap())
         .unwrap();
     assert_eq!(serde_json::to_value(&thread.turns[0].model).unwrap(), model);
+    assert_eq!(
+        thread.turns[0].reasoning_effort,
+        Some(ash_protocol::ReasoningEffort::High)
+    );
 }
 
 #[test]

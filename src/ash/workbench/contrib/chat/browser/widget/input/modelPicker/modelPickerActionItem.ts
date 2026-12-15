@@ -31,10 +31,12 @@ export interface IModelPickerDelegate {
 	openSettings(): Promise<void>;
 }
 
-/** Hosts that persist only a model reference use the same catalog without preference controls. */
-export interface IModelMenuDelegate extends Omit<IModelPickerDelegate, 'menuOnly' | 'chatModelSlider' | 'getSelectedReasoningEffort' | 'getModelsError' | 'selectReasoningEffort' | 'openSettings'> {
+/** A searchable list and task-local effort slider without global preference controls. */
+export interface IModelMenuDelegate extends Omit<IModelPickerDelegate, 'menuOnly' | 'chatModelSlider' | 'getModelsError' | 'openSettings'> {
 	readonly menuOnly: true;
 	readonly chatModelSlider?: false;
+	readonly noModelLabel: string;
+	selectModel(model: ModelRef | undefined): Promise<void>;
 }
 
 /** Adapts the combined picker to the input toolbar's focus contract. */

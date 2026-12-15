@@ -17,6 +17,7 @@
 	height: var(--ash-toolbar-actionSize);
 	min-height: var(--ash-toolbar-actionSize);
 	padding: 0 var(--ash-spacing-size80);
+	border: 0;
 	border-radius: var(--ash-cornerRadius-circle);
 	font-size: var(--ash-fontSize-body1);
 }
@@ -27,6 +28,12 @@
 
 .ash-chat-input-model-action > .ash-chat-input-model-action-icon {
 	display: none;
+}
+
+.ash-chat-input-model-action > .ash-dropdown-indicator {
+	--ash-icon-font-size: var(--ash-lxiconFontSize-compact);
+	margin-inline-start: var(--ash-spacing-size40);
+	color: var(--ash-foreground);
 }
 
 .ash-chat-model-picker-control > .ash-chat-input-model-action.icon-only {
@@ -359,13 +366,46 @@
 }
 
 .ash-chat-model-slider-widget.menu-only {
-	padding-block-start: var(--ash-spacing-size60);
+	padding-block-start: var(--ash-menu-padding);
+	overflow: hidden;
+
+	& .ash-chat-slider-model-drawer,
+	& .ash-scrollbar:not([hidden]) {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+
+	& .ash-scrollbar {
+		margin-block: var(--ash-menu-padding);
+	}
+
+	& .ash-scrollbar-viewport {
+		position: relative;
+		max-height: calc(8 * var(--ash-list-rowHeight));
+	}
 
 	& .ash-chat-slider-model-menu {
-		max-height: calc(
-			8 * var(--ash-list-rowHeight) + 2 * var(--ash-menu-padding)
+		max-height: none;
+		overflow: visible;
+		padding-block: 0;
+		padding-inline-end: max(
+			var(--ash-menu-padding),
+			var(--ash-scrollbar-vertical-size)
 		);
-		scroll-padding-block: var(--ash-menu-padding);
+	}
+
+	& .ash-chat-slider-effort-card {
+		flex-shrink: 0;
+		margin-inline: var(--ash-menu-padding);
+		padding: var(--ash-spacing-size100);
+		border-block-start: var(--ash-action-widget-divider);
+	}
+
+	& .ash-chat-slider-model-summary {
+		flex-direction: row;
+		justify-content: space-between;
+		gap: var(--ash-spacing-size80);
 	}
 }
 

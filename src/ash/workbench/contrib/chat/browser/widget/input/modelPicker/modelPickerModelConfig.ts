@@ -1,7 +1,12 @@
 import { localize } from '../../../../../../../nls.js';
-import type { ModelCatalogEntry, ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
+import { isTaskModel, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
 import { resolveModelReasoningEffort } from '../chatModelConfigurationLogic.js';
 import { modelPickerAccelerationOptions } from './modelPickerVariants.js';
+
+/** An automation cannot release a connection-wide Ultra override. */
+export function canAdjustTaskEffort(entry: ModelCatalogEntry): boolean {
+	return isTaskModel(entry) && entry.reasoningEffortOverride === undefined && (entry.supportedReasoningEfforts?.length ?? 0) > 1;
+}
 
 /** The toolbar shows effort and an explicitly selected acceleration mode. */
 export function getModelConfigSummary(entry: ModelCatalogEntry, selectedEffort: ModelReasoningEffort | undefined): string {

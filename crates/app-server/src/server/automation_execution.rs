@@ -342,7 +342,7 @@ impl AppServer {
                             .model
                             .clone()
                             .map_or(TurnModelSelection::Current, TurnModelSelection::Explicit),
-                        None,
+                        run.definition.reasoning_effort,
                         None,
                         ash_protocol::CommandInterpretation::Product,
                         vec![InputItem::Text {
