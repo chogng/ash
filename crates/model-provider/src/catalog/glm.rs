@@ -16,7 +16,6 @@ use ash_models_manager::ModelCatalogSource;
 use ash_models_manager::ModelMetadataPatch;
 use ash_protocol::ModelAccess;
 use ash_protocol::ModelId;
-use ash_protocol::ProviderId;
 use sha2::Digest;
 use sha2::Sha256;
 use std::sync::Arc;
@@ -35,7 +34,7 @@ pub(crate) fn glm_catalog_binding(
     };
     let digest = Sha256::digest(format!("{config:?}:{identity}").as_bytes());
     let scope = CatalogScopeKey::new(
-        ProviderId::new("glm").expect("constant provider ID"),
+        config.provider.clone(),
         CatalogSourceScopeId::new(format!("glm-subscription:{digest:x}"))
             .map_err(|error| ModelProviderError::Unavailable(error.to_string()))?,
     );

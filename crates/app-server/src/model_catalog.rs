@@ -21,7 +21,7 @@ pub(crate) fn automatic_short_text_model<'a>(
         "anthropic" => &["claude-haiku-4-5-20251001"],
         "google" => &["gemini-3.8-flash", "gemini-3.7-flash"],
         "deepseek" => &["deepseek-flash"],
-        "glm" => &["glm-5.3-flash"],
+        "bigmodel" | "zai" => &["glm-5.3-flash"],
         _ => return None,
     };
     candidates.iter().find_map(|id| {

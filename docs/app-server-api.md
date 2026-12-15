@@ -979,7 +979,7 @@ App Server 在创建 Turn 时读取执行配置，并把实际 model、approval 
 
 `model/preferences/update` 接收 `command_id`、`expected_revision`、模型身份以及可选的 `acceleration`、`context_window`；至少包含一项更新。`acceleration` 缺省保留原值，`null` 清除选择，字符串选择目录中的准确 ID。后端选择当前接入，只修改该模型的偏好，保留其他模型及自动压缩设置。不可选的加速档位、目录未声明的容量返回 `InvalidParams`；配置版本变化返回 `ConfigRevisionConflict`。成功返回配置写入回执，并发出已有的配置变更通知。
 
-接入定义和凭据由后端分别管理。GLM 的模型厂商为 `glm`，四个服务 ID 是独立接入。每轮调用前从已就绪连接中选择，订阅优先于 API；GLM 按 BigModel 订阅、Z.AI 订阅、BigModel API、Z.AI API 排序。凭据变化只影响后续调用。
+接入定义和凭据由后端分别管理。BigModel 和 Z.AI 各自选择已就绪的连接，订阅优先于 API。凭据变化只影响后续调用。
 
 每轮开始保存模型、当前接入和参数。远端目录缺项不阻止内置模型请求；认证、权限、限流和模型拒绝均直接返回，不更换模型或接入。已开始轮次及其顾问调用保留原配置，新轮次读取最新选择。
 
@@ -1229,7 +1229,7 @@ Context 内容，句柄不进入历史或队列。连接关闭立即终止等待
 
 ### Coding Plan 连接规范
 
-BigModel 与 Z.AI 的六条连接使用精确 ID 隔离配置、凭据和请求地址，模型引用统一使用 `glm`。Coding Plan 登录走 Account RPC；开发者 API 密钥走 Provider RPC：
+BigModel 与 Z.AI 的六条连接使用精确 ID 隔离配置、凭据和请求地址，模型引用分别使用 `bigmodel` 和 `zai`。Coding Plan 登录走 Account RPC；开发者 API 密钥走 Provider RPC：
 
 | 连接                 | Provider ID            | 默认或连接地址                                   | 退出登录                                 |
 | -------------------- | ---------------------- | ------------------------------------------------ | ---------------------------------------- |

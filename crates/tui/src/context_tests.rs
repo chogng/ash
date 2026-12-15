@@ -181,7 +181,7 @@ fn context_loads_the_inspected_models_display_name_from_its_provider() {
     use ash_protocol::ProviderId;
 
     let model = ModelRef::new(
-        ProviderId::new("glm").unwrap(),
+        ProviderId::new("bigmodel").unwrap(),
         ModelId::new("glm-5.3-flash").unwrap(),
     );
     let other = ModelRef::new(ProviderId::new("other").unwrap(), model.model.clone());

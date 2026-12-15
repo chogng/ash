@@ -2007,6 +2007,9 @@ pub fn open_app_server_with_codebase_providers(
         )
         .map_err(|error| OpenAppServerError(error.to_string()))?,
     };
+    let catalog_cache = options.profile_root.join("cache/models");
+    // The retired shared catalog cannot be attributed to either provider.
+    let _ = std::fs::remove_file(catalog_cache.join("glm.json"));
     let mut model_provider = match model_operation_client {
         Some(client) => ModelProviderRuntime::with_client_and_secrets(
             provider_configs.clone(),
@@ -2018,7 +2021,7 @@ pub fn open_app_server_with_codebase_providers(
             Arc::clone(&profile_secrets),
         ),
     }
-    .with_catalog_cache(options.profile_root.join("cache/models"))
+    .with_catalog_cache(catalog_cache)
     .with_response_diagnostics(Arc::new(diagnostics.clone()))
     .with_local_tokenizers(local_tokenizers)
     .with_chatgpt_oauth(Arc::clone(&chatgpt_oauth))

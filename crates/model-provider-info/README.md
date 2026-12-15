@@ -238,9 +238,9 @@ Core 在现有工具说明之后加入模型专用 `description`，保留工具�
 
 `ash-models-manager` 按准确身份选择正文，在新 Turn 接受前冻结所选基础提示词及分组指导；没有登记的模型使用 [`base_prompt.md`](../prompts/templates/agent/base_prompt.md)。权限、Role、任务命令、项目指令与工具由运行时另行加入。目录自身不含凭据、执行适配器或端点；订阅和 API 共享同一个厂商＋模型身份。JSON 通过 `include_str!` 编译嵌入，Bazel 收集 `models/*.json` 和 `model-messages.json`，行尾规则在根 `.gitattributes`。修改后需重编译并重启；不存在运行时文件扫描或额外生成的合并 JSON。新增厂商目录时创建 `models/<provider>.json`，并在 `src/model_catalog.rs` 的 `BUNDLED_CATALOGS` 登记厂商与文件入口；为同厂商新型号补充静态资料时，编辑对应文件。
 
-`connection.rs` 维护 `ModelConnectionDefinition`，包含独立 `ModelConnectionId`、所属厂商、订阅/API 类型和执行声明。端点、协议、认证、计数能力和限制属于接入的 transport 定义。GLM 四个服务 ID 共享 `glm` 厂商的唯一模型目录，凭据仍各自独立。`NormalizedModelProviderConfig::upstream_model` 显式处理上游 ID 差异。
+`connection.rs` 维护 `ModelConnectionDefinition`，包含独立 `ModelConnectionId`、所属厂商、订阅/API 类型和执行声明。端点、协议、认证、计数能力和限制属于接入的 transport 定义。BigModel 和 Z.AI 分别维护 [bigmodel.json](models/bigmodel.json) 和 [zai.json](models/zai.json)。同名型号的模型身份和凭据各自独立。`NormalizedModelProviderConfig::upstream_model` 显式处理上游 ID 差异。
 
-后端 profile 以 `connections` 保存所有接入；每次模型绑定时按就绪凭据选择订阅优先的连接。GLM 的顺序为 BigModel Coding Plan、Z.AI Coding Plan、BigModel API、Z.AI API。模型列表固定可选，远端目录缺项不能阻止内置模型请求。请求错误不触发本次模型或接入替换。
+后端 profile 以 `connections` 保存所有接入；每次模型绑定时按就绪凭据选择订阅优先的连接。BigModel 和 Z.AI 各自在本供应商内选择连接。模型列表固定可选，远端目录缺项不能阻止内置模型请求。请求错误不触发本次模型或接入替换。
 
 `InputTokenCountTarget::InvocationBase` 会跟随显式 endpoint override，适合 count 与 invocation 同一
 service surface 的 provider。`ProviderDefault` 只在 invocation 也使用 provider 默认 endpoint 时启用；

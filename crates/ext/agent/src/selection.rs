@@ -394,6 +394,11 @@ fn parse_model_ref(reference: &str) -> Result<ModelRef, CoreError> {
         ProviderId::new(provider).map_err(|error| CoreError::InvalidInput(error.to_string()))?;
     // Directory definitions are read-only input. Migrate their identity before the role is
     // frozen; never let a former service ID select a connection during execution.
+    if provider.as_str() == "glm" {
+        return Err(CoreError::InvalidInput(format!(
+            "Agent model '{reference}' requires an explicit bigmodel or zai provider"
+        )));
+    }
     let provider = model_provider_info::legacy_model_providers()
         .remove(&provider)
         .unwrap_or(provider);

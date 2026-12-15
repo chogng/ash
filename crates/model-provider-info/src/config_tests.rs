@@ -428,7 +428,8 @@ fn builtin_provider_api_key_policies_are_explicit() {
             .name,
         "BigModel"
     );
-    assert_eq!(registry.get(&provider_id("glm")).unwrap().name, "GLM");
+    assert!(registry.get(&provider_id("glm")).is_none());
+    assert_eq!(registry.get(&provider_id("zai")).unwrap().name, "Z.AI");
 
     assert_eq!(
         registry.get(&provider_id("ollama")).unwrap().api_key_policy,
@@ -603,7 +604,7 @@ fn registry_merge_has_explicit_conflict_semantics() {
 #[test]
 fn builtins_are_valid_and_include_all_supported_adapters() {
     let registry = ProviderConfigRegistry::builtin();
-    assert_eq!(registry.providers().count(), 12);
+    assert_eq!(registry.providers().count(), 13);
     assert_eq!(registry.connections().len(), 21);
     assert_eq!(
         registry.get(&provider_id("openai")).unwrap().adapter,
@@ -754,7 +755,7 @@ fn static_catalog_exposes_only_model_specific_reasoning_efforts() {
             ],
         ),
         (
-            "glm",
+            "bigmodel",
             "glm-5.2",
             &[
                 ReasoningEffort::None,
@@ -863,8 +864,8 @@ fn builtin_catalog_includes_current_chat_model_families() {
         ("xai", "grok-4.7"),
         ("kimi", "kimi-k3"),
         ("deepseek", "deepseek-flash"),
-        ("glm", "glm-5.3"),
-        ("glm", "glm-5.2"),
+        ("bigmodel", "glm-5.3"),
+        ("bigmodel", "glm-5.2"),
     ] {
         assert!(
             registry
@@ -904,7 +905,7 @@ fn connections_own_endpoints_credentials_and_counting() {
     let connections = builtin_connections();
     let glm = connections
         .iter()
-        .filter(|connection| connection.provider.as_str() == "glm")
+        .filter(|connection| matches!(connection.provider.as_str(), "bigmodel" | "zai"))
         .collect::<Vec<_>>();
     assert_eq!(glm.len(), 6);
     let ids = glm
@@ -929,7 +930,10 @@ fn connections_own_endpoints_credentials_and_counting() {
             .unwrap();
         let normalized = registry.normalize(&config).unwrap();
         assert_eq!(normalized.connection, connection.id);
-        assert_eq!(normalized.provider.as_str(), "glm");
+        assert_eq!(
+            normalized.provider.as_str(),
+            connection.id.as_str().split('-').next().unwrap()
+        );
         if connection.id.as_str().ends_with("start-plan") {
             assert_eq!(config.access_mode(), ProviderAccessMode::Subscription);
             assert_eq!(normalized.api_profile, ApiProfile::AnthropicMessages);
@@ -1207,7 +1211,7 @@ fn fast_preferences_preserve_connection_aliases_and_use_declared_model_support()
         ("anthropic", "claude-sonnet-5-5"),
         ("anthropic", "claude-sonnet-5"),
         ("deepseek", "deepseek-v4-pro"),
-        ("glm", "glm-5.3"),
+        ("bigmodel", "glm-5.3"),
     ] {
         let mut config =
             ModelProviderConfig::for_connection(ModelConnectionId::new(connection).unwrap());
@@ -1241,10 +1245,10 @@ fn one_million_context_models_include_other_vendors_without_widening_smaller_mod
         ("xai", "grok-4.6", 500_000),
         ("xai", "grok-4.5", 500_000),
         ("deepseek", "deepseek-v4-pro", 1_000_000),
-        ("glm", "glm-5.3", 1_000_000),
-        ("glm", "glm-5.3-flash", 1_000_000),
-        ("glm", "glm-5.3-flashx", 1_000_000),
-        ("glm", "glm-5.2", 1_000_000),
+        ("bigmodel", "glm-5.3", 1_000_000),
+        ("bigmodel", "glm-5.3-flash", 1_000_000),
+        ("bigmodel", "glm-5.3-flashx", 1_000_000),
+        ("bigmodel", "glm-5.2", 1_000_000),
     ] {
         assert_eq!(
             crate::find_static_model(&model_ref(provider, model))

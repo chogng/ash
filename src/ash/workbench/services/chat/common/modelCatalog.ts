@@ -1,3 +1,4 @@
+import { localize } from '../../../../nls.js';
 import type { ModelRef, ModelCatalogEntry } from '../../../../platform/models/common/agentModels.js';
 export type {
 	ModelReasoningEffort,
@@ -7,6 +8,12 @@ export type {
 	ModelCatalogEntry,
 	ModelCatalogStatus,
 } from '../../../../platform/models/common/agentModels.js';
+
+export function glmProviderLabel(provider: string): string | undefined {
+	if (provider === 'bigmodel') { return localize('chat.modelPicker.bigmodel', 'BigModel'); }
+	if (provider === 'zai') { return 'Z.AI'; }
+	return undefined;
+}
 
 export function modelRefIdentity(model: ModelRef): string {
 	return `${model.provider}\0${model.model}`;

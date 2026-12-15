@@ -2044,14 +2044,10 @@ fn model_options_save_for_other_providers_and_refresh_their_context_budgets() {
         ("xai", "grok-4.7", true, false),
         ("kimi", "kimi-k3", false, false),
         ("deepseek", "deepseek-v4-pro", false, false),
-        ("glm", "glm-5.3", false, false),
+        ("bigmodel", "glm-5.3", false, false),
         ("meta", "muse-spark-1.3", false, false),
     ] {
-        let connection = if provider == "glm" {
-            "bigmodel"
-        } else {
-            provider
-        };
+        let connection = provider;
         let config = client.read_config().unwrap();
         client
             .configure_provider(ProviderConfigureParams {

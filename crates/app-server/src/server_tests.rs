@@ -775,27 +775,19 @@ fn provider_list_explains_the_same_default_connection_as_config_read() {
         &mut connection,
         serde_json::json!({"jsonrpc":"2.0","id":3,"method":"provider/list","params":{}}),
     );
-    let selected = config["result"]["activeConnections"]["glm"]
-        .as_str()
-        .unwrap();
     let result = &list["result"];
-    for entry in result["providers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|entry| matches!(entry["connection"].as_str(), Some("bigmodel" | "zai")))
-    {
-        let id = entry["connection"].as_str().unwrap();
+    for id in ["bigmodel", "zai"] {
+        assert_eq!(config["result"]["activeConnections"][id], id);
+        let entry = result["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["connection"] == id)
+            .unwrap();
+        assert_eq!(entry["provider"], id);
         assert_eq!(entry["ready"], true);
-        assert_eq!(entry["active"], id == selected);
-        assert_eq!(
-            result["connectionSelection"][id],
-            if id == selected {
-                serde_json::json!({"type":"selected"})
-            } else {
-                serde_json::json!({"type":"lowerPriority","selectedConnection":selected})
-            }
-        );
+        assert_eq!(entry["active"], true);
+        assert_eq!(result["connectionSelection"][id]["type"], "selected");
     }
     assert_eq!(
         result["connectionSelection"]["openai"]["type"],

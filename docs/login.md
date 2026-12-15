@@ -54,7 +54,7 @@ reauthentication-required 状态；它不把不同 Provider 的 credential 协�
 
 每个厂商可保存多条独立连接和凭据。每轮模型调用前，后端从已就绪连接中自动选择订阅，其次选择 API。登录、登出或保存密钥后，下一轮按当前凭据重新选择；执行中的调用保持原连接。
 
-GLM 的六个连接共享 `glm` 模型厂商身份，顺序为 BigModel Coding Plan > Z.AI Coding Plan > BigModel Start Plan > Z.AI Start Plan > BigModel API > Z.AI API。四个订阅分别产生独立的 `ash-login` 账户；Start Plan 保存 ZCode JWT，不创建 Coding Plan 请求密钥。
+BigModel 与 Z.AI 分别在各自已就绪的连接中按 Coding Plan、Start Plan、API 的顺序选择。四个订阅分别产生独立的 `ash-login` 账户；Start Plan 保存 ZCode JWT，不创建 Coding Plan 请求密钥。
 
 四个 GLM 订阅均支持只在 Ash 断开，包括只读复用的 ZCode 账号。断开状态按连接保存在 Ash 的 SecretStore，屏蔽外部复用和内部凭据，刷新或重启不会自动恢复；再次登录该连接才清除状态。这样只开通 Start Plan 的用户可以断开留有密钥但未开通的 Coding Plan，保留 ZCode 登录和其他接入。
 

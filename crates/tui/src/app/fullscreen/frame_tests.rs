@@ -2413,7 +2413,7 @@ fn config_providers_show_subscription_and_api_sections() {
                         active: false,
                         configured: false,
                         ready: false,
-                        provider: "glm".into(),
+                        provider: "zai".into(),
                         display_name: "Z.ai API".into(),
                         api_key_policy: ProviderApiKeyPolicyDto::Required,
                         api_key_configured: false,

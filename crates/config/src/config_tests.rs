@@ -2300,7 +2300,7 @@ fn external_migration_waits_for_the_config_writer_even_if_the_values_match() {
     let store = ConfigStore::open(&path).unwrap();
     let configured = configure_provider(&store, 0, "openai");
     let current = persisted_config_document(&path);
-    let legacy = current.replacen("schemaVersion = 13", "schemaVersion = 12", 1);
+    let legacy = current.replacen("schemaVersion = 14", "schemaVersion = 12", 1);
     assert_ne!(legacy, current);
 
     let mut writer = rusqlite::Connection::open(&path).unwrap();
@@ -3504,7 +3504,11 @@ fn saved_connections_survive_restarting() {
         snapshot.values.active_connections,
         BTreeMap::from([
             (provider_id("openai"), connection_id("chatgpt-subscription")),
-            (provider_id("glm"), connection_id("bigmodel-coding-plan")),
+            (
+                provider_id("bigmodel"),
+                connection_id("bigmodel-coding-plan")
+            ),
+            (provider_id("zai"), connection_id("zai-coding-plan")),
         ])
     );
     remove_config_files(&path);
@@ -3519,20 +3523,20 @@ fn migration_preserves_four_glm_connections_without_a_saved_choice() {
     let ambiguous = crate::document_migration::decode(&legacy).unwrap().document;
     assert_eq!(ambiguous.connections.len(), 4);
     assert_eq!(
-        ResolvedConfig::from(&ambiguous).active_connections[&provider_id("glm")],
+        ResolvedConfig::from(&ambiguous).active_connections[&provider_id("bigmodel")],
         connection_id("bigmodel-coding-plan")
     );
     legacy.push_str("[agent.model]\nprovider = \"bigmodel-coding-plan\"\nmodel = \"glm-5.1\"\n[[tui.pinnedModels]]\nprovider = \"bigmodel\"\nmodel = \"glm-5.1\"\n");
     legacy.push_str("[[tui.pinnedModels]]\nprovider = \"zai\"\nmodel = \"glm-5.1\"\n");
     let migrated = crate::document_migration::decode(&legacy).unwrap().document;
-    assert_eq!(migrated.agent.model, Some(model_ref("glm", "glm-5.1")));
+    assert_eq!(migrated.agent.model, Some(model_ref("bigmodel", "glm-5.1")));
     assert_eq!(
-        ResolvedConfig::from(&migrated).active_connections[&provider_id("glm")],
+        ResolvedConfig::from(&migrated).active_connections[&provider_id("bigmodel")],
         connection_id("bigmodel-coding-plan")
     );
     assert_eq!(migrated.connections, ambiguous.connections);
-    assert_eq!(migrated.tui["pinnedModels"][0]["provider"], "glm");
-    assert_eq!(migrated.tui["pinnedModels"].as_array().unwrap().len(), 1);
+    assert_eq!(migrated.tui["pinnedModels"][0]["provider"], "bigmodel");
+    assert_eq!(migrated.tui["pinnedModels"].as_array().unwrap().len(), 2);
     let encoded = crate::document_migration::encode(&migrated).unwrap();
     let reopened = crate::document_migration::decode(&encoded).unwrap();
     assert!(!reopened.rewrite_required);
@@ -3562,17 +3566,17 @@ model = "glm-5.1"
     assert!(migrated.rewrite_required);
     assert_eq!(
         migrated.document.agent.model,
-        Some(model_ref("glm", "glm-5.1"))
+        Some(model_ref("zai", "glm-5.1"))
     );
     assert_eq!(
         migrated.document.connections[&connection_id("bigmodel")].provider,
-        provider_id("glm")
+        provider_id("bigmodel")
     );
     assert_eq!(
-        ResolvedConfig::from(&migrated.document).active_connections[&provider_id("glm")],
+        ResolvedConfig::from(&migrated.document).active_connections[&provider_id("zai")],
         connection_id("zai-coding-plan")
     );
-    assert_eq!(migrated.document.tui["pinnedModels"][0]["provider"], "glm");
+    assert_eq!(migrated.document.tui["pinnedModels"][0]["provider"], "zai");
     let encoded = crate::document_migration::encode(&migrated.document).unwrap();
     assert!(encoded.contains(&format!("schemaVersion = {CONFIG_FILE_SCHEMA_VERSION}")));
     assert!(!encoded.contains("activeConnections"));
@@ -3600,7 +3604,7 @@ fn imported_directory_model_migrates_without_rewriting_or_selecting_a_connection
     for _ in 0..2 {
         assert_eq!(
             store.read_document().unwrap().agent.model,
-            Some(model_ref("glm", "glm-5.1"))
+            Some(model_ref("bigmodel", "glm-5.1"))
         );
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
@@ -4258,4 +4262,114 @@ fn cancelling_a_listener_disconnects_only_its_own_waiter() {
     );
     drop(store);
     remove_config_files(&path);
+}
+
+#[test]
+fn shared_glm_selections_are_dropped_without_reassigning_the_model() {
+    let source = r#"
+schemaVersion = 13
+[agent]
+modelReasoningEffort = "high"
+autoModelCandidates = [{provider = "glm", model = "glm-5.1"}, {provider = "zai", model = "glm-5.1"}]
+[agent.otherModelReasoningEfforts.glm]
+"glm-5.1" = "high"
+[[tui.pinnedModels]]
+provider = "glm"
+model = "glm-5.1"
+[[tui.pinnedModels]]
+provider = "bigmodel"
+model = "glm-5.1"
+[agent.model]
+provider = "glm"
+model = "glm-5.1"
+[agent.approvalReviewModel]
+type = "explicit"
+connection = "bigmodel"
+[agent.approvalReviewModel.model]
+provider = "glm"
+model = "glm-5.1"
+[connections.zai-start-plan]
+provider = "glm"
+connection = "zai-start-plan"
+[connections.bigmodel]
+provider = "glm"
+connection = "bigmodel"
+"#;
+    let migrated = crate::document_migration::decode(source).unwrap().document;
+    assert!(migrated.agent.model.is_none());
+    assert!(migrated.agent.model_reasoning_effort.is_none());
+    assert!(migrated.agent.other_model_reasoning_efforts.is_empty());
+    assert!(
+        migrated
+            .agent
+            .approval_review_model
+            .explicit_model()
+            .is_none()
+    );
+    assert_eq!(
+        migrated.agent.auto_model_candidates,
+        [model_ref("zai", "glm-5.1")]
+    );
+    assert_eq!(
+        migrated.tui["pinnedModels"],
+        serde_json::json!([{"provider":"bigmodel","model":"glm-5.1"}])
+    );
+    let encoded = crate::document_migration::encode(&migrated).unwrap();
+    assert_eq!(
+        crate::document_migration::decode(&encoded)
+            .unwrap()
+            .document,
+        migrated
+    );
+    assert_eq!(
+        migrated.connections[&connection_id("zai-start-plan")].provider,
+        provider_id("zai")
+    );
+    assert_eq!(
+        migrated.connections[&connection_id("bigmodel")].provider,
+        provider_id("bigmodel")
+    );
+}
+
+#[test]
+fn shared_glm_directory_override_is_ignored_without_rewriting_the_source() {
+    let path = dir_config_path("retired-glm");
+    let source = r#"
+[agent]
+modelReasoningEffort = "high"
+[agent.model]
+provider = "glm"
+model = "glm-5.1"
+"#;
+    std::fs::write(&path, source).unwrap();
+    let document = DirConfigStore::open(&path, dir_scope())
+        .read_document()
+        .unwrap();
+    assert!(document.agent.model.is_none());
+    assert!(document.agent.model_reasoning_effort.is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn shared_glm_model_does_not_select_the_only_configured_provider() {
+    for connection in ["bigmodel", "zai"] {
+        let source = format!(
+            r#"
+schemaVersion = 13
+[agent.model]
+provider = "glm"
+model = "glm-5.1"
+[connections.{connection}]
+provider = "glm"
+connection = "{connection}"
+"#
+        );
+        let migrated = crate::document_migration::decode(&source).unwrap().document;
+        assert!(migrated.agent.model.is_none());
+        assert_eq!(
+            migrated.connections[&connection_id(connection)].provider,
+            provider_id(connection)
+        );
+    }
 }

@@ -490,6 +490,11 @@ fn legacy_goal_failure_does_not_block_startup_or_other_goal_recovery() {
 #[test]
 fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
     let profile = tempfile::tempdir().unwrap();
+    let cache = profile.path().join("cache/models");
+    std::fs::create_dir_all(&cache).unwrap();
+    for provider in ["glm", "bigmodel", "zai"] {
+        std::fs::write(cache.join(format!("{provider}.json")), "{}").unwrap();
+    }
     let first_dir = tempfile::tempdir().unwrap();
     let second_dir = tempfile::tempdir().unwrap();
     let runtime = LocalProfileRuntime::open(profile.path()).unwrap();
@@ -522,6 +527,9 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
         .unwrap();
         assert!(server.threads().list_loaded_threads().unwrap().is_empty());
     }
+    assert!(!cache.join("glm.json").exists());
+    assert!(cache.join("bigmodel.json").exists());
+    assert!(cache.join("zai.json").exists());
     // A shared profile can receive older history after its first Directory has opened.
     let id = ash_protocol::ThreadId::new("idle-0").unwrap();
     runtime
@@ -532,7 +540,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
             SequenceExpectation::Any,
             ash_protocol::AdvisorSelection::Model {
                 config: ash_protocol::AdvisorConfig::new(ModelRef::new(
-                    ProviderId::new("bigmodel").unwrap(),
+                    ProviderId::new("bigmodel-coding-plan").unwrap(),
                     ModelId::new("model").unwrap(),
                 )),
             },
@@ -550,7 +558,7 @@ fn model_provider_migration_keeps_idle_history_lazy_across_directory_hosts() {
     assert_eq!(loaded.len(), 1);
     assert!(
         matches!(&loaded[0].advisor, ash_protocol::AdvisorSelection::Model { config }
-        if config.model.as_ref().is_some_and(|model| model.provider.as_str() == "glm"))
+        if config.model.as_ref().is_some_and(|model| model.provider.as_str() == "bigmodel"))
     );
 }
 

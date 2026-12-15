@@ -204,7 +204,7 @@ fn built_in_guidance_does_not_guess_aliases_or_apply_to_another_provider() {
         model("custom-openai", "gpt-6-astra"),
         model("anthropic", "claude-sonnet-4-latest"),
         model("plugin", "unknown-model"),
-        model("zai", "glm-5.3"),
+        model("custom-zai", "glm-5.3"),
         model("anthropic", "claude-sonnet-4-20250514"),
     ] {
         assert_eq!(

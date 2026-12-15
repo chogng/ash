@@ -623,7 +623,7 @@ fn other_provider_controls_follow_capabilities_and_saved_preferences() {
             false,
             Some(1_000_000),
         ),
-        ("glm", "glm-5.3", "GLM-5.3", false, Some(1_000_000)),
+        ("bigmodel", "glm-5.3", "GLM-5.3", false, Some(1_000_000)),
     ];
     let catalog = ModelListResult {
         catalog_statuses: Vec::new(),

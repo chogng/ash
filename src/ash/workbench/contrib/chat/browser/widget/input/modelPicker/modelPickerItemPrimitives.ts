@@ -1,7 +1,7 @@
 import { localize } from '../../../../../../../nls.js';
 import { ActionListItemKind, type IActionListItem } from '../../../../../../../platform/actionWidget/browser/actionList.js';
 import type { ModelRef } from '../../../../../../services/chat/common/chatService.js';
-import type { ModelCatalogEntry } from '../../../../../../services/chat/common/modelCatalog.js';
+import { glmProviderLabel, type ModelCatalogEntry } from '../../../../../../services/chat/common/modelCatalog.js';
 import { modelPickerEffortLabel } from './modelPickerModelConfig.js';
 import { getModelBadge } from './modelPickerBadges.js';
 
@@ -23,6 +23,7 @@ export function createModelItem(
 		id: `${entry.model.provider}/${entry.model.model}`,
 		kind: ActionListItemKind.Action,
 		label: entry.displayName,
+		description: glmProviderLabel(entry.model.provider),
 		detail: details.join(' · '),
 		checked: isSelected,
 		item: entry,

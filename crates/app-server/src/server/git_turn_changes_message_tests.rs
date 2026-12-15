@@ -46,7 +46,15 @@ fn start(
 
 #[test]
 fn commit_message_inherits_the_originating_turn_across_model_changes_and_reload() {
-    for provider in ["openai", "anthropic", "gemini", "glm", "kimi", "xai"] {
+    for provider in [
+        "openai",
+        "anthropic",
+        "gemini",
+        "bigmodel",
+        "zai",
+        "kimi",
+        "xai",
+    ] {
         let store = Arc::new(InMemoryThreadStore::default());
         let threads = ThreadController::with_store(store.clone());
         let thread_id = ThreadId::new("source-thread").unwrap();

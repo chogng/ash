@@ -591,8 +591,16 @@ fn imported_role_migrates_service_identity_before_freezing_without_rewriting_sou
             resolve_agent_selection(&exact("reviewer"), None, vec![], &[], &[catalog], &[])
                 .unwrap();
         let model = selected.role.unwrap().model.unwrap();
-        assert_eq!(model.provider.as_str(), "glm");
+        assert_eq!(
+            model.provider.as_str(),
+            provider.trim_end_matches("-coding-plan")
+        );
         assert_eq!(model.model.as_str(), "glm-5.1");
         assert_eq!(fs::read_to_string(path).unwrap(), source);
     }
+}
+
+#[test]
+fn shared_glm_provider_requires_an_explicit_choice() {
+    assert!(super::parse_model_ref("glm/glm-5.1").is_err());
 }

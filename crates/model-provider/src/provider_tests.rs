@@ -197,17 +197,16 @@ fn glm_connection_priority_follows_ready_credentials() {
     let resolution = runtime
         .resolve_connection_selection(&BTreeMap::new())
         .unwrap();
-    let chosen = &resolution.preferred[&ProviderId::new("glm").unwrap()].connection;
     for id in ["bigmodel", "zai"] {
         let connection = ash_protocol::ModelConnectionId::new(id).unwrap();
-        let expected = if &connection == chosen {
+        assert_eq!(
+            resolution.preferred[&ProviderId::new(id).unwrap()].connection,
+            connection
+        );
+        assert_eq!(
+            resolution.reasons[&connection],
             ProviderConnectionSelection::Selected
-        } else {
-            ProviderConnectionSelection::LowerPriority {
-                selected_connection: chosen.clone(),
-            }
-        };
-        assert_eq!(resolution.reasons[&connection], expected);
+        );
     }
     for (id, expected) in [
         ("openai", ProviderConnectionSelection::CredentialsNotReady),
@@ -222,13 +221,13 @@ fn glm_connection_priority_follows_ready_credentials() {
             expected
         );
     }
-    let selected = || {
+    let selected = |provider: &str| {
         let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
-        selected[&ProviderId::new("glm").unwrap()]
+        selected[&ProviderId::new(provider).unwrap()]
             .connection
             .to_string()
     };
-    assert_eq!(selected(), "bigmodel");
+    assert_eq!(selected("bigmodel"), "bigmodel");
     let store_plan = |provider: &str| {
         secrets
             .store(
@@ -247,17 +246,19 @@ fn glm_connection_priority_follows_ready_credentials() {
             .unwrap();
     };
     store_plan("zai");
-    assert_eq!(selected(), "zai-coding-plan");
+    assert_eq!(selected("zai"), "zai-coding-plan");
+    assert_eq!(selected("bigmodel"), "bigmodel");
     store_plan("bigmodel");
-    assert_eq!(selected(), "bigmodel-coding-plan");
+    assert_eq!(selected("bigmodel"), "bigmodel-coding-plan");
     secrets
         .delete(&SecretKey::new("provider/bigmodel/current/oauth").unwrap())
         .unwrap();
-    assert_eq!(selected(), "zai-coding-plan");
+    assert_eq!(selected("zai"), "zai-coding-plan");
+    assert_eq!(selected("bigmodel"), "bigmodel");
     secrets
         .delete(&SecretKey::new("provider/zai/current/oauth").unwrap())
         .unwrap();
-    assert_eq!(selected(), "bigmodel");
+    assert_eq!(selected("bigmodel"), "bigmodel");
 }
 
 #[test]
@@ -285,7 +286,7 @@ fn unreadable_glm_login_does_not_block_other_connections() {
         !runtime
             .preferred_connections(&BTreeMap::new())
             .unwrap()
-            .contains_key(&ProviderId::new("glm").unwrap())
+            .contains_key(&ProviderId::new("bigmodel").unwrap())
     );
 
     ProviderCredentialService::new(ProviderConfigRegistry::builtin(), secrets)
@@ -296,7 +297,7 @@ fn unreadable_glm_login_does_not_block_other_connections() {
         .unwrap();
     let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
     assert_eq!(
-        selected[&ProviderId::new("glm").unwrap()]
+        selected[&ProviderId::new("bigmodel").unwrap()]
             .connection
             .as_str(),
         "bigmodel"

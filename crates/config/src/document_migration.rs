@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
-pub(crate) const CURRENT_FILE_SCHEMA_VERSION: i64 = 13;
+pub(crate) const CURRENT_FILE_SCHEMA_VERSION: i64 = 14;
 // Raise this only when the product support window no longer includes the removed versions.
 const MIN_SUPPORTED_FILE_SCHEMA_VERSION: i64 = 1;
 
@@ -75,7 +75,7 @@ pub(crate) fn decode(source: &str) -> Result<DecodedDocument, ConfigError> {
     let version = root.remove("schemaVersion");
     let migrate_subscription =
         !matches!(version.as_ref(), Some(toml::Value::Integer(v)) if *v >= 6);
-    let migrate_glm = !matches!(version.as_ref(), Some(toml::Value::Integer(v)) if *v >= 8);
+    let migrate_glm = !matches!(version.as_ref(), Some(toml::Value::Integer(v)) if *v >= 14);
     let migrate_acceleration =
         !matches!(version.as_ref(), Some(toml::Value::Integer(v)) if *v >= 9);
     let migrate_context = !matches!(version.as_ref(), Some(toml::Value::Integer(v)) if *v >= 10);
@@ -117,8 +117,9 @@ pub(crate) fn decode(source: &str) -> Result<DecodedDocument, ConfigError> {
     if rewrite_required {
         migrate_connections(root)?;
         if migrate_glm {
-            migrate_glm_identity(root)?;
+            clean_up_shared_glm_provider(root);
         }
+        let providers = model_provider_info::legacy_model_providers();
         for key in [
             "agent",
             "gui",
@@ -129,7 +130,7 @@ pub(crate) fn decode(source: &str) -> Result<DecodedDocument, ConfigError> {
             "commitMessages",
         ] {
             if let Some(value) = root.get_mut(key) {
-                migrate_model_references(value);
+                migrate_model_references(value, &providers);
             }
         }
     }
@@ -313,18 +314,65 @@ fn migrate_long_context(root: &mut toml::map::Map<String, toml::Value>) -> Resul
     Ok(())
 }
 
-fn migrate_glm_identity(root: &mut toml::map::Map<String, toml::Value>) -> Result<(), ConfigError> {
+fn clean_up_shared_glm_provider(root: &mut toml::map::Map<String, toml::Value>) {
+    if let Some(agent) = root.get_mut("agent").and_then(toml::Value::as_table_mut) {
+        if agent.get("model").is_some_and(is_shared_glm_model) {
+            agent.remove("modelReasoningEffort");
+        }
+        if let Some(efforts) = agent
+            .get_mut("otherModelReasoningEfforts")
+            .and_then(toml::Value::as_table_mut)
+        {
+            efforts.remove("glm");
+        }
+        for key in [
+            "approvalReviewModel",
+            "threadTitleModel",
+            "threadRecapModel",
+            "codeReviewModel",
+            "advisor",
+        ] {
+            if agent
+                .get(key)
+                .and_then(|selection| selection.get("model"))
+                .is_some_and(is_shared_glm_model)
+            {
+                agent.remove(key);
+            }
+        }
+    }
+    if let Some(codebase) = root.get_mut("codebase").and_then(toml::Value::as_table_mut)
+        && codebase
+            .get("models")
+            .and_then(|models| models.get("embeddingModel"))
+            .is_some_and(is_shared_glm_model)
+    {
+        codebase.remove("models");
+    }
+    if let Some(grants) = root
+        .get_mut("commitMessages")
+        .and_then(|section| section.get_mut("sourceEgressGrants"))
+        .and_then(toml::Value::as_table_mut)
+    {
+        grants.retain(|_, grant| !grant.get("model").is_some_and(is_shared_glm_model));
+    }
     if let Some(connections) = root
         .get_mut("connections")
         .and_then(toml::Value::as_table_mut)
     {
-        for id in ["bigmodel", "bigmodel-coding-plan", "zai", "zai-coding-plan"] {
-            if let Some(config) = connections.get_mut(id).and_then(toml::Value::as_table_mut) {
-                config.insert("provider".into(), toml::Value::String("glm".into()));
+        connections.remove("glm");
+        for (id, value) in connections {
+            let Ok(connection) = ash_protocol::ModelConnectionId::new(id.clone()) else {
+                continue;
+            };
+            let provider = model_provider_info::connection_provider(&connection);
+            if matches!(provider.as_str(), "bigmodel" | "zai") {
+                if let Some(config) = value.as_table_mut() {
+                    config.insert("provider".into(), toml::Value::String(provider.to_string()));
+                }
             }
         }
     }
-    Ok(())
 }
 
 pub(crate) fn encode(document: &UserConfigDocument) -> Result<String, ConfigError> {
@@ -367,20 +415,20 @@ fn migrate_connections(root: &mut toml::map::Map<String, toml::Value>) -> Result
         config.insert("provider".into(), toml::Value::String(provider.to_string()));
     }
     root.insert("connections".into(), toml::Value::Table(connections));
-    for key in ["agent", "gui", "tui", "desktop"] {
-        if let Some(value) = root.get_mut(key) {
-            migrate_model_references(value);
-        }
-    }
     Ok(())
 }
 
-fn migrate_model_references(value: &mut toml::Value) {
+fn is_shared_glm_model(value: &toml::Value) -> bool {
+    value.get("provider").and_then(toml::Value::as_str) == Some("glm")
+        && value.get("model").is_some_and(toml::Value::is_str)
+}
+
+fn migrate_model_references(value: &mut toml::Value, providers: &BTreeMap<ProviderId, ProviderId>) {
     match value {
         toml::Value::Table(table) => {
             if table.get("model").is_some_and(toml::Value::is_str) {
                 if let Some(toml::Value::String(provider)) = table.get_mut("provider") {
-                    if let Some(current) = model_provider_info::legacy_model_providers()
+                    if let Some(current) = providers
                         .iter()
                         .find_map(|(old, current)| (old.as_str() == provider).then_some(current))
                     {
@@ -388,13 +436,15 @@ fn migrate_model_references(value: &mut toml::Value) {
                     }
                 }
             }
+            table.retain(|_, value| !is_shared_glm_model(value));
             for (_, value) in table.iter_mut() {
-                migrate_model_references(value);
+                migrate_model_references(value, providers);
             }
         }
         toml::Value::Array(values) => {
+            values.retain(|value| !is_shared_glm_model(value));
             for value in values.iter_mut() {
-                migrate_model_references(value);
+                migrate_model_references(value, providers);
             }
             // Favorites can contain the same model through several former GLM service IDs.
             // Keep the first position, without removing duplicates from unrelated user arrays.

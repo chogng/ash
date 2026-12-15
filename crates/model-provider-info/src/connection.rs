@@ -31,12 +31,8 @@ pub fn connection_provider(connection: &ModelConnectionId) -> ProviderId {
         "chatgpt-subscription" | "chatgpt-plan" => "openai",
         "kimi-subscription" => "kimi",
         "xai-subscription" => "xai",
-        "bigmodel"
-        | "bigmodel-coding-plan"
-        | "zai"
-        | "zai-coding-plan"
-        | "bigmodel-start-plan"
-        | "zai-start-plan" => "glm",
+        "bigmodel-coding-plan" | "bigmodel-start-plan" => "bigmodel",
+        "zai-coding-plan" | "zai-start-plan" => "zai",
         id => id,
     };
     ProviderId::new(provider).expect("connection identity is non-empty")
@@ -45,12 +41,9 @@ pub fn connection_provider(connection: &ModelConnectionId) -> ProviderId {
 /// Lower ranks win among ready connections for the same model vendor.
 pub fn connection_priority(connection: &ModelConnectionId) -> u8 {
     match connection.as_str() {
-        "bigmodel-coding-plan" => 0,
-        "zai-coding-plan" => 1,
-        "bigmodel-start-plan" => 2,
-        "zai-start-plan" => 3,
-        "bigmodel" => 4,
-        "zai" => 5,
+        "bigmodel-coding-plan" | "zai-coding-plan" => 0,
+        "bigmodel-start-plan" | "zai-start-plan" => 1,
+        "bigmodel" | "zai" => 2,
         "chatgpt-subscription" => 0,
         "chatgpt-plan" => 1,
         "openai" => 2,
@@ -62,10 +55,10 @@ pub fn connection_priority(connection: &ModelConnectionId) -> u8 {
 /// One-time migration of former model identities. Connection and billing identities stay intact.
 pub fn legacy_model_providers() -> std::collections::BTreeMap<ProviderId, ProviderId> {
     [
-        ("bigmodel", "glm"),
-        ("bigmodel-coding-plan", "glm"),
-        ("zai", "glm"),
-        ("zai-coding-plan", "glm"),
+        ("bigmodel-coding-plan", "bigmodel"),
+        ("bigmodel-start-plan", "bigmodel"),
+        ("zai-coding-plan", "zai"),
+        ("zai-start-plan", "zai"),
         ("xai-subscription", "xai"),
     ]
     .into_iter()

@@ -3269,7 +3269,7 @@ fn remove_config_files(path: &Path) {
 
 fn model_ref(model: &str) -> ModelRef {
     ModelRef::new(
-        ProviderId::new("glm").unwrap(),
+        ProviderId::new("openai-compatible").unwrap(),
         ModelId::new(model).unwrap(),
     )
 }
@@ -3536,13 +3536,11 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
                 DiscoveryCoverage::CompleteAgentCatalog,
                 SystemTime::now(),
             )
-            .with_models([DiscoveredModel::new(
-                ModelId::new("before-update").unwrap(),
-            )
-            .with_metadata(ModelMetadataPatch {
-                lifecycle: Some(ModelLifecycle::Retired),
-                ..Default::default()
-            })]);
+            .with_models([DiscoveredModel::new(ModelId::new("gpt-6.1-sol").unwrap())
+                .with_metadata(ModelMetadataPatch {
+                    lifecycle: Some(ModelLifecycle::Retired),
+                    ..Default::default()
+                })]);
             Box::pin(std::future::ready(Ok(CatalogDiscoveryOutcome::Modified(
                 catalog,
             ))))
@@ -3551,8 +3549,8 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
 
     let profile = tempfile::tempdir().unwrap();
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
-    configure_test_provider(&config, ConfigRevision::INITIAL);
-    let registry = test_provider_registry();
+    configure_openai_fixture(&config);
+    let registry = ProviderConfigRegistry::builtin();
     let runtime = Arc::new(ModelProviderRuntime::new(registry.clone()));
     let service = ConfigBackedModelService {
         config,
@@ -3568,7 +3566,7 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
     let config = service.resolved_config().unwrap();
     let binding = service
         .catalog_provider
-        .catalog_binding(&config.providers[&ProviderId::new("glm").unwrap()])
+        .catalog_binding(&config.providers[&ProviderId::new("openai").unwrap()])
         .unwrap()
         .unwrap();
     service
@@ -3580,7 +3578,10 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
         )
         .unwrap();
 
-    let retired = model_ref("before-update");
+    let retired = ModelRef::new(
+        ProviderId::new("openai").unwrap(),
+        ModelId::new("gpt-6.1-sol").unwrap(),
+    );
     let frozen = service
         .snapshot(ModelSelection::Session(&retired))
         .unwrap()
@@ -3601,7 +3602,10 @@ fn catalog_retirement_survives_without_a_model_availability_preflight() {
     // A provider's discovery response may omit a configured model that still works.
     assert!(
         service
-            .context_budget(ModelSelection::Session(&model_ref("after-update")))
+            .context_budget(ModelSelection::Session(&ModelRef::new(
+                ProviderId::new("openai").unwrap(),
+                ModelId::new("gpt-5.6").unwrap()
+            )))
             .is_ok()
     );
 }
@@ -3612,7 +3616,7 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
     let config = Arc::new(ConfigStore::open(profile.path().join("config.json")).unwrap());
     let revision = configure_test_provider(&config, ConfigRevision::INITIAL);
     let revision = select_model(&config, "select-unknown", revision, "unknown-model");
-    let registry = test_provider_registry();
+    let registry = ProviderConfigRegistry::builtin();
     let runtime = Arc::new(ModelProviderRuntime::new(registry.clone()));
     let gate = Arc::new(ResponseGate::default());
     let service = ConfigBackedModelService {
@@ -3735,7 +3739,7 @@ fn missing_context_blocks_execution_until_the_exact_model_is_configured() {
     );
     assert!(!gate.state.lock().unwrap().entered);
 
-    let mut connection = ModelProviderConfig::new(ProviderId::new("glm").unwrap());
+    let mut connection = ModelProviderConfig::new(ProviderId::new("openai-compatible").unwrap());
     connection.base_url = Some("https://example.test/v1".into());
     connection.max_output_tokens = Some(2_048);
     connection.model_context.insert(
@@ -4037,21 +4041,45 @@ fn config_backed_model_service_resolves_model_reasoning_effort() {
     );
 }
 
+fn configure_openai_fixture(config: &ConfigStore) {
+    let provider = ModelProviderConfig::new(ProviderId::new("openai").unwrap());
+    config
+        .apply(ConfigCommandRequest {
+            command_id: CommandId::new("configure-openai").unwrap(),
+            expected_revision: ConfigRevision::INITIAL,
+            command: UserConfigCommand::ConfigureConnection {
+                connection: provider.connection.clone(),
+                config: provider,
+            },
+        })
+        .unwrap();
+}
+
 fn configure_test_provider(config: &ConfigStore, revision: ConfigRevision) -> ConfigRevision {
+    let mut provider = ModelProviderConfig::new(ProviderId::new("openai-compatible").unwrap());
+    provider.base_url = Some("https://example.test/v1".into());
+    for (id, window) in [
+        ("before-update", 128_000),
+        ("after-update", 256_000),
+        ("user-model", 128_000),
+        ("dir-model", 128_000),
+    ] {
+        provider.model_context.insert(
+            ModelId::new(id).unwrap(),
+            ModelContextConfig {
+                context_window: Some(window),
+                long_context: None,
+                auto_compact_token_limit: None,
+            },
+        );
+    }
     config
         .apply(ConfigCommandRequest {
             command_id: CommandId::new(format!("configure-test-{}", revision.get())).unwrap(),
             expected_revision: revision,
             command: UserConfigCommand::ConfigureConnection {
-                connection: ash_protocol::ModelConnectionId::new(
-                    ProviderId::new("glm").unwrap().as_str(),
-                )
-                .unwrap(),
-                config: {
-                    let mut provider = ModelProviderConfig::new(ProviderId::new("glm").unwrap());
-                    provider.base_url = Some("https://example.test/v1".into());
-                    provider
-                },
+                connection: provider.connection.clone(),
+                config: provider,
             },
         })
         .unwrap()
@@ -4332,7 +4360,7 @@ fn model_invocations_and_image_limits_keep_an_in_flight_snapshot() {
     let configured = configure_test_provider(&config, ConfigRevision::INITIAL);
     let before_update = select_model(&config, "select-before", configured, "before-update");
     let gate = Arc::new(ResponseGate::default());
-    let provider_configs = test_provider_registry();
+    let provider_configs = ProviderConfigRegistry::builtin();
     let catalog_provider = Arc::new(ModelProviderRuntime::new(provider_configs.clone()));
     let model = Arc::new(ConfigBackedModelService {
         config: config.clone(),
@@ -4410,7 +4438,7 @@ fn local_model_resolution_applies_dir_model_at_the_next_safe_point() {
         &path,
         r#"
 [agent.model]
-provider = "glm"
+provider = "openai-compatible"
 model = "dir-model"
 "#,
     )
@@ -4422,7 +4450,7 @@ model = "dir-model"
         ),
         InitialDirGrantPolicy::HostConfiguration,
     ));
-    let provider_configs = test_provider_registry();
+    let provider_configs = ProviderConfigRegistry::builtin();
     let catalog_provider = Arc::new(ModelProviderRuntime::new(provider_configs.clone()));
     let model = ConfigBackedModelService {
         config: config.clone(),
@@ -4452,7 +4480,7 @@ model = "dir-model"
     std::fs::create_dir(&checkout_config).unwrap();
     std::fs::write(
         checkout_config.join("config.toml"),
-        "[agent.model]\nprovider = 'glm'\nmodel = 'checkout-model'\n",
+        "[agent.model]\nprovider = 'openai-compatible'\nmodel = 'checkout-model'\n",
     )
     .unwrap();
     let directory = ash_protocol::SessionExecutionTarget::Local {
@@ -4496,11 +4524,11 @@ fn local_model_resolution_rechecks_directory_config_permissions() {
     let path = root.path().join("config.toml");
     std::fs::write(
         &path,
-        "[agent.model]\nprovider = 'glm'\nmodel = 'dir-model'\n",
+        "[agent.model]\nprovider = 'openai-compatible'\nmodel = 'dir-model'\n",
     )
     .unwrap();
     let dir_id = Dir::open_local(root.path()).unwrap().id();
-    let provider_configs = test_provider_registry();
+    let provider_configs = ProviderConfigRegistry::builtin();
     let model = ConfigBackedModelService {
         config: config.clone(),
         dir_config: Some(Arc::new(DirConfigTracker::new(
@@ -4742,7 +4770,7 @@ fn built_in_catalog_excludes_configured_custom_models() {
     let config = Arc::new(ConfigStore::open(&path).unwrap());
     let configured = configure_test_provider(&config, ConfigRevision::INITIAL);
     select_model(&config, "select-custom", configured, "custom-model");
-    let provider_configs = test_provider_registry();
+    let provider_configs = ProviderConfigRegistry::builtin();
     let catalog_provider = Arc::new(ModelProviderRuntime::new(provider_configs.clone()));
     let model = ConfigBackedModelService {
         config,
@@ -4776,17 +4804,19 @@ fn built_in_catalog_excludes_configured_custom_models() {
             .iter()
             .all(|entry| entry.model != model_ref("custom-model"))
     );
-    assert_eq!(
-        models
-            .iter()
-            .filter(|entry| entry.model.provider.as_str() == "glm"
-                && entry.model.model.as_str() == "glm-5.1")
-            .count(),
-        1
-    );
+    for provider in ["bigmodel", "zai"] {
+        assert_eq!(
+            models
+                .iter()
+                .filter(|entry| entry.model.provider.as_str() == provider
+                    && entry.model.model.as_str() == "glm-5.1")
+                .count(),
+            1
+        );
+    }
     assert!(!models.iter().any(|entry| matches!(
         entry.model.provider.as_str(),
-        "bigmodel" | "bigmodel-coding-plan" | "zai" | "zai-coding-plan"
+        "glm" | "bigmodel-coding-plan" | "zai-coding-plan"
     )));
     let openai = models
         .iter()
@@ -5081,18 +5111,12 @@ fn invoke_text(model: &dyn ModelService, prompt: &str) -> String {
         .text()
 }
 
-fn test_provider_registry() -> ProviderConfigRegistry {
-    test_provider_registry_for(ApiProfile::OpenAiChatCompletions)
-}
-
-fn test_provider_registry_for(api: ApiProfile) -> ProviderConfigRegistry {
-    // ConfigStore accepts registered vendor identities. GLM has no same-named built-in
-    // connection, so capturing config preserves this isolated synthetic catalog.
+fn test_provider_registry_for(id: &str, api: ApiProfile) -> ProviderConfigRegistry {
     let mut registry = ProviderConfigRegistry::new();
     registry
         .register(
             ProviderDefinition::new(
-                ProviderId::new("glm").unwrap(),
+                ProviderId::new(id).unwrap(),
                 "Test",
                 ProviderAdapter::OpenAiCompatible,
                 api,
@@ -5172,10 +5196,10 @@ fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
         ApiProfile::OpenAiChatCompletions,
     ] {
         let runtime = ModelProviderRuntime::with_client(
-            test_provider_registry_for(api),
+            test_provider_registry_for("test-protocol", api),
             Arc::new(CatalogClient),
         );
-        let provider = ProviderId::new("glm").unwrap();
+        let provider = ProviderId::new("test-protocol").unwrap();
         let mut config = ModelProviderConfig::new(provider.clone());
         config.base_url = Some("https://example.test/v1".into());
         let model = runtime
@@ -5747,19 +5771,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
         }),
     };
     let mut catalog = service.list().unwrap();
-    for entry in &mut catalog {
-        if entry.model.provider.as_str() == "glm" && entry.model.model.as_str() == "glm-5.1" {
-            entry.context_window = Some(1_000_000);
-            entry.auto_compact_token_limit = Some(900_000);
-            entry.available_context_window = Some(900_000 - 4_096 - 1_024);
-            entry.usable_context_window = Some(1_000_000 - 4_096 - 1_024);
-        }
-    }
-    let model = ModelRef::new(
-        ProviderId::new("glm").unwrap(),
-        ModelId::new("glm-5.1").unwrap(),
-    );
-    let mut previous: Option<Arc<dyn ModelService>> = None;
+    let mut previous: Option<(Arc<dyn ModelService>, ModelRef)> = None;
     let routes = [
         (
             "zai",
@@ -5784,6 +5796,8 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
     ];
     for (index, (id, endpoint, billing)) in routes.iter().enumerate() {
         let connection = ModelConnectionId::new(*id).unwrap();
+        let provider = model_provider_info::connection_provider(&connection);
+        let model = ModelRef::new(provider.clone(), ModelId::new("glm-5.1").unwrap());
         if let Some(provider) = id.strip_suffix("-coding-plan") {
             secrets
                 .store(
@@ -5839,7 +5853,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
         assert_eq!(latest.0, *endpoint);
         assert_eq!(latest.1, format!("Bearer key-{id}"));
         assert_eq!(latest.2["model"], "glm-5.1");
-        if let Some(old) = previous {
+        if let Some((old, old_model)) = previous {
             let (_, review) = old.approval_review_model().unwrap().unwrap();
             assert_eq!(
                 invoke_text(review.as_ref(), "review in the running turn"),
@@ -5850,7 +5864,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
                 routes[index - 1].1
             );
             let related = old
-                .snapshot(ModelSelection::Session(&model))
+                .snapshot(ModelSelection::Session(&old_model))
                 .unwrap()
                 .unwrap();
             assert_eq!(
@@ -5867,14 +5881,19 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
                 routes[index - 1].1
             );
         }
-        previous = Some(frozen);
-        let mut expected_catalog = catalog.clone();
-        for entry in &mut expected_catalog {
-            if entry.model.provider.as_str() == "glm" {
+        previous = Some((frozen, model.clone()));
+        for entry in &mut catalog {
+            if entry.model == model {
+                entry.context_window = Some(1_000_000);
+                entry.auto_compact_token_limit = Some(900_000);
+                entry.available_context_window = Some(900_000 - 4_096 - 1_024);
+                entry.usable_context_window = Some(1_000_000 - 4_096 - 1_024);
+            }
+            if entry.model.provider == provider {
                 entry.source.as_mut().unwrap().connection_id = ModelConnectionId::new(*id).unwrap();
             }
         }
-        assert_eq!(service.list().unwrap(), expected_catalog);
+        assert_eq!(service.list().unwrap(), catalog);
         assert_eq!(
             config
                 .read_snapshot()
@@ -5882,7 +5901,7 @@ fn glm_connections_use_distinct_endpoints_keys_and_billing_without_changing_the_
                 .values
                 .active_connections
                 .len(),
-            1
+            (index + 1).min(2)
         );
     }
     assert_eq!(config.read_snapshot().unwrap().values.connections.len(), 4);
@@ -6248,36 +6267,13 @@ fn remote_message_board_configuration_requires_host_credential() {
 fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
     let path = config_path("model-settings-snapshot");
     let config = Arc::new(ConfigStore::open(&path).unwrap());
-    let revision = configure_test_provider(&config, ConfigRevision::INITIAL);
-    select_model(&config, "select-settings", revision, "before-update");
-    let mut info = ash_protocol::ModelInfo::new(ModelId::new("before-update").unwrap(), "Before");
-    info.context_window = ash_protocol::ContextWindow::Known(128000);
-    info.settings.verbosity = ash_protocol::CapabilitySupport::Supported;
-    info.settings.default_verbosity = Some(ash_protocol::ModelVerbosity::Low);
-    info.settings.service_tiers = Some(vec![ash_protocol::ModelServiceTier {
-        id: "priority".into(),
-        name: "Fast".into(),
-        description: "Priority processing".into(),
-    }]);
-    info.settings.default_service_tier = Some("priority".into());
-    info.settings.acceleration = Some(ash_protocol::ModelAcceleration::ServiceTier {
-        service_tier: "priority".into(),
-    });
-    let mut registry = ProviderConfigRegistry::new();
-    registry
-        .register(
-            ProviderDefinition::new(
-                ProviderId::new("glm").unwrap(),
-                "Test",
-                ProviderAdapter::OpenAiCompatible,
-                ApiProfile::OpenAiResponses,
-                EndpointPolicy::ConfiguredOnly,
-                ModelCatalogPolicy::AllowUnlisted,
-            )
-            .with_api_key_policy(model_provider_info::ApiKeyPolicy::Unsupported)
-            .with_models([info.clone()]),
-        )
-        .unwrap();
+    configure_openai_fixture(&config);
+    let model = ModelRef::new(
+        ProviderId::new("openai").unwrap(),
+        ModelId::new("gpt-6.1-sol").unwrap(),
+    );
+    let spec = model_provider_info::find_static_model(&model).unwrap();
+    let registry = ProviderConfigRegistry::builtin();
     let provider = Arc::new(RecordingModelProvider::default());
     let service = ConfigBackedModelService {
         config,
@@ -6291,7 +6287,7 @@ fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
         }),
     };
     let frozen = service
-        .snapshot(ModelSelection::ConfiguredDefault)
+        .snapshot(ModelSelection::Session(&model))
         .unwrap()
         .unwrap();
     frozen
@@ -6299,10 +6295,10 @@ fn model_settings_snapshot_passes_effective_catalog_metadata_to_the_provider() {
         .unwrap();
     let captured = provider.request.lock().unwrap().clone().unwrap();
     let captured_info = captured.info.unwrap();
-    assert_eq!(captured_info.id, info.id);
-    assert_eq!(captured_info.settings, info.settings);
-    assert_eq!(captured_info.context_window, info.context_window);
-    assert_eq!(captured_info.auto_compact_token_limit, Some(115200));
+    assert_eq!(captured_info.id, model.model);
+    assert_eq!(captured_info.settings, spec.model().settings);
+    assert_eq!(captured_info.context_window, spec.context_window);
+    assert_eq!(captured_info.auto_compact_token_limit, Some(450_000));
 }
 
 #[test]

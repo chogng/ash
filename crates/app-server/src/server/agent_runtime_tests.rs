@@ -795,7 +795,14 @@ fn built_in_model_guidance_reaches_rpc_roots_and_default_workers_through_tool_ex
             ".cursorrules",
             "directory",
         ),
-        ("glm", "glm-5.3", "codex", "AGENTS.override.md", "directory"),
+        (
+            "bigmodel",
+            "glm-5.3",
+            "codex",
+            "AGENTS.override.md",
+            "directory",
+        ),
+        ("zai", "glm-5.3", "codex", "AGENTS.override.md", "directory"),
         (
             "openai",
             "unregistered-model",

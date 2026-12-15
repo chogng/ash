@@ -236,6 +236,7 @@
     "chat.modelPicker.effortHigh": "高",
     "chat.modelPicker.effortExtraHigh": "极高",
     "chat.modelPicker.effortMax": "最高",
+    "chat.modelPicker.bigmodel": "智谱 BigModel",
     "chat.modelPicker.current": "当前选项",
     "chat.modelPicker.reasoningNone": "不增加额外推理",
     "chat.modelPicker.reasoningMinimal": "适用于简单任务的最少推理",

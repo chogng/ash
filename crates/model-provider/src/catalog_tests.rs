@@ -254,7 +254,7 @@ fn coding_plans_use_the_shared_catalog_without_a_second_discovery_list() {
         assert!(runtime.catalog_binding(&config).unwrap().is_none());
         let manager = runtime.models_manager_for_config(&config).unwrap();
         let model = ash_protocol::ModelRef::new(
-            ProviderId::new("glm").unwrap(),
+            config.provider.clone(),
             ash_protocol::ModelId::new("glm-5.3").unwrap(),
         );
         assert!(

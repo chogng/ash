@@ -191,7 +191,15 @@ impl DirConfigDocument {
         let mut document: Self =
             toml::from_str(source).map_err(|error| ConfigError(error.to_string()))?;
         // Loading a legacy model identity does not authorize rewriting the file.
-        if let Some(model) = &mut document.agent.model
+        if document
+            .agent
+            .model
+            .as_ref()
+            .is_some_and(|model| model.provider.as_str() == "glm")
+        {
+            document.agent.model = None;
+            document.agent.model_reasoning_effort = None;
+        } else if let Some(model) = &mut document.agent.model
             && let Some(provider) =
                 model_provider_info::legacy_model_providers().remove(&model.provider)
         {

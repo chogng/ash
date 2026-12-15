@@ -125,7 +125,7 @@ fn disconnecting_coding_plan_selects_start_plan_for_the_next_invocation() {
         secrets.clone(),
     )
     .with_glm_accounts([coding, start]);
-    let model_ref = model_ref("glm", "glm-5.3-flash");
+    let model_ref = model_ref("bigmodel", "glm-5.3-flash");
     let selected = runtime.preferred_connections(&BTreeMap::new()).unwrap();
     assert_eq!(
         selected[&model_ref.provider].connection.as_str(),
@@ -182,7 +182,7 @@ fn start_plan_invokes_an_entitled_model_through_anthropic_for_both_regions() {
         let model = runtime
             .build_model(
                 &provider_config(connection),
-                &model_ref("glm", "glm-5.3-flash"),
+                &model_ref(connection.trim_end_matches("-start-plan"), "glm-5.3-flash"),
             )
             .unwrap();
         assert_eq!(
@@ -235,7 +235,7 @@ fn start_plan_does_not_send_prompts_when_expired_or_verification_is_required() {
         let model = runtime
             .build_model(
                 &provider_config("bigmodel-start-plan"),
-                &model_ref("glm", "glm-5.3-flash"),
+                &model_ref("bigmodel", "glm-5.3-flash"),
             )
             .unwrap();
         assert!(model.invoke(&ModelRequest::text("hello")).is_err());
@@ -254,7 +254,7 @@ fn start_plan_preserves_ash_instructions_and_tool_continuations() {
     let model = runtime
         .build_model(
             &provider_config("bigmodel-start-plan"),
-            &model_ref("glm", "glm-5.3-flash"),
+            &model_ref("bigmodel", "glm-5.3-flash"),
         )
         .unwrap();
     let mut request =
@@ -367,7 +367,7 @@ struct StartPlanTokenizer {
 
 impl LocalTokenizerService for StartPlanTokenizer {
     fn supports(&self, model: &ModelRef) -> bool {
-        model.provider.as_str() == "glm"
+        model.provider.as_str() == "bigmodel"
     }
 
     fn count_input_tokens(
@@ -398,7 +398,7 @@ fn start_plan_local_input_accounting_includes_the_required_prelude() {
     let model = runtime
         .build_model(
             &provider_config("bigmodel-start-plan"),
-            &model_ref("glm", "glm-5.3-flash"),
+            &model_ref("bigmodel", "glm-5.3-flash"),
         )
         .unwrap();
     let mut request = ModelRequest::text("hello");
@@ -441,7 +441,7 @@ fn live_bigmodel_start_plan_ash_login_streams_and_continues_tools() {
     let model = runtime
         .build_model(
             &provider_config("bigmodel-start-plan"),
-            &model_ref("glm", "glm-5.3-flash"),
+            &model_ref("bigmodel", "glm-5.3-flash"),
         )
         .unwrap();
     let invoke = |request: &ModelRequest| {
@@ -527,7 +527,7 @@ fn live_bigmodel_start_plan_uses_the_ash_model_pipeline() {
     let model = runtime
         .build_model(
             &provider_config("bigmodel-start-plan"),
-            &model_ref("glm", "glm-5.3-flash"),
+            &model_ref("bigmodel", "glm-5.3-flash"),
         )
         .unwrap();
     let mut request = ModelRequest::text("Reply with OK.");

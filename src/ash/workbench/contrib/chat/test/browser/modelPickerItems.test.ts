@@ -35,3 +35,11 @@ test('Model menu icons use the catalog provider for built-in and named connectio
 	]);
 	assert.ok(buildModelPickerItems(models, selected).every(item => item.group?.icon === undefined));
 });
+
+test('GLM rows identify the provider and select only the requested route', () => {
+	const models = ['bigmodel', 'zai'].map(provider => ({
+		model: { provider, model: 'glm-5.3' }, displayName: 'GLM-5.3', longContext: null,
+	}));
+	const items = buildModelPickerItems(models, models[1].model);
+	assert.deepEqual(items.map(item => [item.description, item.checked]), [['BigModel', false], ['Z.AI', true]]);
+});

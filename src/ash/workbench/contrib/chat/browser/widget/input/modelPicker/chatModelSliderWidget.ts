@@ -20,7 +20,7 @@ import { defaultButtonStyles, defaultInputBoxStyles, defaultMenuStyles, defaultT
 import { Lxicon } from '../../../../../../../base/common/lxicons.js';
 import { ILanguageModelsService } from '../../../../common/languageModels.js';
 import type { IModelMenuDelegate, IModelPickerDelegate } from './modelPickerActionItem.js';
-import { modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
+import { glmProviderLabel, modelRefIdentity, type ModelCatalogEntry, type ModelReasoningEffort } from '../../../../../../services/chat/common/modelCatalog.js';
 import { modelPickerEffortOptions } from './modelPickerModelConfig.js';
 import { getFastModelVariant, modelPickerAccelerationOptions, renderModelSpeedMenu } from './modelPickerVariants.js';
 import { applyModelReasoningEffort } from '../chatModelConfigurationLogic.js';
@@ -281,7 +281,7 @@ export class ChatModelSliderWidget extends Disposable {
 			const actions = entries.map((entry): IAction => ({
 				id: entry ? modelRefIdentity(entry.model) : 'chat.modelPicker.auto',
 				label: entry?.displayName ?? (delegate.menuOnly ? delegate.defaultModelLabel : localize('chat.modelPicker.auto', 'Auto')),
-				labelDescription: delegate.menuOnly ? entry?.model.provider : undefined,
+				labelDescription: entry && (glmProviderLabel(entry.model.provider) ?? (delegate.menuOnly ? entry.model.provider : undefined)),
 				icon: entry && getModelProviderIcon(entry),
 				tooltip: '',
 				checked: entry ? !automatic && sameModel(entry.model, activeSelectedRef) : automatic,

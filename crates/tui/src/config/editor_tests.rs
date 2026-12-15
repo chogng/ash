@@ -92,7 +92,7 @@ fn provider_rows_use_section_names_and_distinct_connection_actions() {
         active: false,
         configured: false,
         ready: false,
-        provider: "glm".into(),
+        provider: "zai".into(),
         display_name: "Z.ai API".into(),
         api_key_policy: ProviderApiKeyPolicyDto::Required,
         api_key_configured: false,

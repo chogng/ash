@@ -299,6 +299,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 				{ connection: 'chatgpt-subscription', provider: 'openai', displayName: 'ChatGPT Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false, selection: { type: 'selected' } },
 				{ connection: 'chatgpt-plan', provider: 'openai', displayName: 'ChatGPT Plan (Ash)', access: 'subscription', active: false, configured: false, ready: false, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
 				{ connection: 'kimi', provider: 'kimi', displayName: 'Kimi', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
+				{ connection: 'bigmodel', provider: 'bigmodel', displayName: 'BigModel', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
+				{ connection: 'zai', provider: 'zai', displayName: 'Z.AI', access: 'apiKey', active: false, configured: false, ready: false, apiKeyPolicy: 'required', apiKeyConfigured: false },
 				{ connection: 'kimi-subscription', provider: 'kimi', displayName: 'Kimi Subscription', access: 'subscription', active: true, configured: true, ready: true, apiKeyPolicy: 'unsupported', apiKeyConfigured: false },
 				{ connection: 'kimi-desktop', provider: 'kimi-desktop', displayName: 'Kimi Desktop', access: 'subscription', active: desktopReady && desktopReuse, configured: desktopReady, ready: desktopReady && desktopReuse, apiKeyPolicy: 'unsupported', apiKeyConfigured: false, ...(!desktopReuse && desktopReady ? { selection: { type: 'disconnected' } } : {}) },
 				...[...customProviders.values()].map(({ id, name }) => ({
@@ -870,7 +872,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(categoryButton('api-keys').getAttribute('aria-current'), 'page');
 	const addProvider = () => settingsPage()!.querySelector<HTMLButtonElement>('[data-settings-tree-group-id="api-keys.providers.group"] button[aria-haspopup="menu"]')!;
-	const providerIcons = new Map([['OpenAI API', 'openai'], ['Anthropic API', 'claude'], ['Kimi', 'model'], ['Custom', 'gear']]);
+	const providerIcons = new Map([['OpenAI API', 'openai'], ['Anthropic API', 'claude'], ['Kimi', 'model'], ['BigModel', 'model'], ['Z.AI', 'model'], ['Custom', 'gear'], ['智谱 BigModel', 'model'], ['自定义', 'gear']]);
 	const chooseProvider = async (labels: string[], label: string) => {
 		addProvider().focus();
 		addProvider().click();
@@ -883,7 +885,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	assert.equal(settingsToolbar.querySelector('[aria-label="New provider"]'), null);
 	assert.equal(addProvider().textContent, 'New provider');
 	assert.equal(settingsPage()!.querySelector('input[type="password"]'), null);
-	const availableProviders = ['OpenAI API', 'Anthropic API', 'Kimi', 'Custom'];
+	const availableProviders = ['OpenAI API', 'Anthropic API', 'Kimi', 'BigModel', 'Z.AI', 'Custom'];
 	await chooseProvider(availableProviders, 'OpenAI API');
 	const keyInputs = settingsPage()!.querySelectorAll<HTMLInputElement>('input[type="password"]');
 	assert.deepEqual(Array.from(keyInputs, input => input.getAttribute('aria-label')), ['API key for OpenAI API']);
@@ -1399,7 +1401,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.match(keyRow.textContent ?? '', /Authentication failed/u);
 	connectionProbes.length = 0;
-	await chooseProvider(['Anthropic API', 'Kimi', 'Custom'], 'Custom');
+	await chooseProvider(['Anthropic API', 'Kimi', 'BigModel', 'Z.AI', 'Custom'], 'Custom');
 	const dialog = window.document.querySelector<HTMLDialogElement>('.ash-settings-form-dialog[open]')!;
 	assert.ok(dialog);
 	const enter = (label: string, value: string) => {
@@ -1758,6 +1760,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		await preferences.open({ section: 'api-keys' });
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(addProvider().textContent, '新增供应商');
+		await chooseProvider(['Anthropic API', 'Kimi', '智谱 BigModel', 'Z.AI', '自定义'], '智谱 BigModel');
+		assert.ok(connection('api-keys.key.bigmodel'));
 		assert.equal(categoryButton('api-keys').textContent, 'API 密钥');
 		assert.equal(connection('api-keys.key.openai')?.querySelector('input[type="password"]')?.getAttribute('aria-label'), 'OpenAI API 的 API 密钥');
 		assert.equal(connection(`api-keys.key.${created.id}`)?.querySelector<HTMLInputElement>('input[type="password"]')?.value, '••••••••');

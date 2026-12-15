@@ -231,12 +231,12 @@ test('Provider selection reasons are attached by connection ID', async () => {
 	const api = createAppServerAgentModelsService({
 		isReady: true,
 		request: async () => ({
-			providers: [{ connection: 'bigmodel', provider: 'glm', active: false }, { connection: 'zai', provider: 'glm', active: true }],
-			connectionSelection: { bigmodel: { type: 'lowerPriority', selectedConnection: 'zai' }, zai: { type: 'selected' } },
+			providers: [{ connection: 'zai', provider: 'zai', active: false }, { connection: 'zai-coding-plan', provider: 'zai', active: true }],
+			connectionSelection: { zai: { type: 'lowerPriority', selectedConnection: 'zai-coding-plan' }, 'zai-coding-plan': { type: 'selected' } },
 		}),
 	} as unknown as AppServerProtocolClient);
 	assert.deepEqual((await api.listProviders()).providers.map(provider => provider.selection), [
-		{ type: 'lowerPriority', selectedConnection: 'zai' }, { type: 'selected' },
+		{ type: 'lowerPriority', selectedConnection: 'zai-coding-plan' }, { type: 'selected' },
 	]);
 });
 

@@ -18,7 +18,7 @@ import { LanguageServerEnablementSettingsModel } from '../../../../workbench/con
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
 import { agentHostSessionWorkspaceKey } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
-import { modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
+import { glmProviderLabel, modelRefIdentity, type ModelCatalogEntry } from '../../../../workbench/services/chat/common/modelCatalog.js';
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { ISecretStorageStatusService, secretStorageStateMessage } from '../../../../platform/secrets/common/secrets.js';
 import { LanguageModelSettings, ModelProviderForm, ProviderSettingsModel, providerSecretField } from '../../../../workbench/contrib/chat/browser/chatManagement/chatManagement.contribution.js';
@@ -2767,11 +2767,12 @@ class ApiKeySettings extends Disposable implements SettingsCompositionModel {
 					const id = 'key.' + provider.connection;
 					targets.set(id, { connection: provider.connection, provider: provider.provider });
 					if (provider.apiKeyConfigured) this.drafts.delete(id);
+					const label = glmProviderLabel(provider.connection) ?? provider.displayName;
 					const secret = providerSecretField(this.models, this.notifications, {
-						id: provider.connection, name: provider.displayName, configured: provider.apiKeyConfigured, enabled: true,
+						id: provider.connection, name: label, configured: provider.apiKeyConfigured, enabled: true,
 					});
 					fields.push({
-						...secret, id, label: provider.displayName,
+						...secret, id, label,
 						afterSave: async () => {
 							this.drafts.delete(id);
 							try { await secret.afterSave?.(); }

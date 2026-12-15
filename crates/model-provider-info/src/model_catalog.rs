@@ -16,14 +16,15 @@ pub static STATIC_MODEL_CATALOG: LazyLock<Vec<StaticModelSpec>> =
     LazyLock::new(|| parse_catalogs(&BUNDLED_CATALOGS).expect("bundled model catalog is valid"));
 
 // Keep presentation order explicit: filesystem enumeration must not reorder the product catalog.
-const BUNDLED_CATALOGS: [(&str, &str); 8] = [
+const BUNDLED_CATALOGS: [(&str, &str); 9] = [
     ("openai", include_str!("../models/openai.json")),
     ("anthropic", include_str!("../models/anthropic.json")),
     ("google", include_str!("../models/google.json")),
     ("xai", include_str!("../models/xai.json")),
     ("kimi", include_str!("../models/kimi.json")),
     ("deepseek", include_str!("../models/deepseek.json")),
-    ("glm", include_str!("../models/glm.json")),
+    ("bigmodel", include_str!("../models/bigmodel.json")),
+    ("zai", include_str!("../models/zai.json")),
     ("meta", include_str!("../models/meta.json")),
 ];
 
