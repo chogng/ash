@@ -72,6 +72,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         registry as Arc<dyn ash_core_plugins::ExtensionSource>,
     )])?;
     let manager = ExtensionPackageManager::open(state_root.join("manager"), providers)?;
+    for (name, kind) in [
+        ("css", CapabilityKind::Language),
+        ("aurora-theme", CapabilityKind::Theme),
+        ("ash-language-fr", CapabilityKind::Localization),
+        ("keymap-sublime", CapabilityKind::EditorExtension),
+    ] {
+        let found = manager.search(SearchPackagesRequest {
+            query: name.into(),
+            package_type: Some("plugin".into()),
+            capability_kind: Some(kind),
+            ..Default::default()
+        })?;
+        let id = format!("ash.{name}@local");
+        let package = found
+            .packages
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| io::Error::other(format!("missing {id}")))?;
+        let installed = manager.install(InstallPackageRequest {
+            package_id: id.clone(),
+            version: Some(package.version.clone()),
+        })?;
+        assert!(
+            manager
+                .local_capability_sources(kind)?
+                .iter()
+                .any(|source| source.package() == &installed.package)
+        );
+        println!("Verified {kind:?} plugin {id}");
+    }
+    if env::var_os("ASH_SMOKE_ASSETS_ONLY").is_some() {
+        return Ok(());
+    }
     let home = state_root.canonicalize()?;
     let python = prepare_interpreter(&home, "python")?;
     let node = prepare_interpreter(&home, "node")?;
@@ -101,9 +134,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("skill", "ash/playwright-interactive"),
         ("skill", "ash/plugin-starter"),
         ("skill", "ash/xai-cloudflare-workers"),
-        ("language", "ash/css"),
-        ("mcp", "marketplace/playwright-mcp"),
-        ("theme", "ash/aurora-theme"),
+        ("plugin", "marketplace/playwright-browser"),
     ] {
         let source_id = format!("{}@local", package_id.replace('/', "."));
         let search = manager.search(SearchPackagesRequest {
@@ -169,7 +200,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         let icon = manager.icon(&package.id, &package.version)?;
         if package.has_icon != icon.is_some()
-            || (matches!(package_type, "plugin" | "skill") && icon.is_none())
+            || icon.is_none()
             || icon.as_ref().is_some_and(|image| {
                 image.media_type != "image/svg+xml" || image.data_base64.is_empty()
             })

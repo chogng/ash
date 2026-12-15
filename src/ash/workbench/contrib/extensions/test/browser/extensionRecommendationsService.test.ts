@@ -30,7 +30,7 @@ test('recommendations index open language support once and keep it scoped to eac
 		listInstalled: async () => [],
 		search: async (_query: string, { languageId }: { readonly languageId: string; }) => {
 			searches.push(languageId);
-			return [{ id: 'test.typescript', packageType: 'language', uiTargets: [ExtensionUiTarget.IDE] }];
+			return [{ id: 'test.typescript', packageType: 'plugin', uiTargets: [ExtensionUiTarget.IDE] }];
 		},
 		get: async (id: string) => {
 			if (id !== syntaxPackage) throw new Error('No other product recommendation in this fixture');

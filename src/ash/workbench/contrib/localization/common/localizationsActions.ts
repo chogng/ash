@@ -76,7 +76,7 @@ export class ConfigureDisplayLanguageAction extends Action2 {
 			}
 			try {
 				const [packages, installations] = await Promise.all([
-					extensionManagement.search(query.trim(), { packageType: 'localization', limit: 30 }),
+					extensionManagement.search(query.trim(), { capabilityKind: 'localization', limit: 30 }),
 					extensionManagement.listInstalled(),
 				]);
 				if (closed || revision !== searchRevision) {

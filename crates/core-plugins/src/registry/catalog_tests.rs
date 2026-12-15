@@ -372,3 +372,40 @@ fn package_search_preserves_package_metadata_and_matches_bundled_capabilities() 
         ..Default::default()
     }));
 }
+
+#[test]
+fn plugin_asset_roots_determine_search_and_installation_kinds() {
+    use crate::CapabilityKind;
+    let mut manifest: CatalogManifest = serde_json::from_value(serde_json::json!({
+        "schemaVersion":2,"packageType":"plugin","source":"official","id":"ash/mixed",
+        "version":"1.0.0","displayName":"Mixed","description":"Editor resources",
+        "languages":[{"id":"demo","displayName":"Demo"}],
+        "localizations":[{"locale":"fr","languageName":"French","localizedLanguageName":"Français"}],
+        "capabilities":[{"kind":"asset","id":"palette","path":"theme"},
+                        {"kind":"asset","id":"grammar","path":"language"},
+                        {"kind":"asset","id":"keys","path":"editor"},
+                        {"kind":"asset","id":"fr","path":"localization"}]
+    })).unwrap();
+    validate_manifest(&manifest).unwrap();
+    let installed = manifest.install_capabilities();
+    for (index, kind) in [
+        CapabilityKind::Theme,
+        CapabilityKind::Language,
+        CapabilityKind::EditorExtension,
+        CapabilityKind::Localization,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(manifest.matches_filters(&crate::SearchPackagesRequest {
+            capability_kind: Some(kind),
+            ..Default::default()
+        }));
+        assert_eq!(installed[index].kind, kind);
+    }
+    manifest.capabilities.pop();
+    assert!(validate_manifest(&manifest).is_err());
+    manifest.localizations.clear();
+    manifest.languages.clear();
+    assert!(validate_manifest(&manifest).is_err());
+}

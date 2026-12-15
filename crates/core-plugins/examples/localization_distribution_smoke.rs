@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert!(manager.list_installed(ListInstalledRequest {})?.is_empty());
     let found = manager.search(SearchPackagesRequest {
         query: "ash-language-fr".into(),
-        package_type: Some("localization".into()),
+        capability_kind: Some(CapabilityKind::Localization),
         ..SearchPackagesRequest::default()
     })?;
     let package = found

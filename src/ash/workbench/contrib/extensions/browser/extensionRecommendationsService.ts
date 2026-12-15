@@ -217,7 +217,7 @@ export class ExtensionRecommendationsService extends Disposable implements IExte
 				// Language packages publish file extensions in their searchable catalog metadata, even before installation.
 				const key = `file:${extension}`;
 				let query = languageQueries.get(key);
-				if (!query) { query = this.packages.search(extension, { packageType: 'language', limit: 5 }); languageQueries.set(key, query); }
+				if (!query) { query = this.packages.search(extension, { capabilityKind: 'language', limit: 5 }); languageQueries.set(key, query); }
 				work.push(query.then(candidates => {
 					for (const candidate of candidates) {
 						add({ extensionId: candidate.id, uiTargets: candidate.uiTargets, reason: { reasonId: ExtensionRecommendationReason.File, reasonText: localize({ bundle: 'ash.extensions', key: 'fileRecommendationReason' }, 'Recommended for {0} files', extension) }, ...(candidate.uiTargets?.includes(this.target) ? { context: { source: RecommendationSource.FILE, name: extension, searchValue: extension } } : {}) });

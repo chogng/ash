@@ -74,7 +74,7 @@ test('display language command installs a Extensions catalog before selecting it
 		picker.chooseItem(packageItem);
 		await changed;
 		assert.deepEqual(environment.installs, [['fr-pack', '1']]);
-		assert.deepEqual(environment.searches, [['French', { packageType: 'localization', limit: 30 }]]);
+		assert.deepEqual(environment.searches, [['French', { capabilityKind: 'localization', limit: 30 }]]);
 		assert.equal(environment.configuration.getValue(LocalizationConfiguration.locale), 'fr');
 		assert.equal(environment.locale.locale, 'fr');
 		assert.equal(environment.localization.translate('ash.settings', 'displayLanguage.title', 'Display Language'), 'Langue d’affichage');
@@ -103,7 +103,7 @@ test('display language search excludes installed package versions through Extens
 	picker.setQuery('French');
 	await searched;
 	assert.equal(picker.items.some(item => item.label === 'French pack'), false);
-	assert.deepEqual(environment.searches, [['French', { packageType: 'localization', limit: 30 }]]);
+	assert.deepEqual(environment.searches, [['French', { capabilityKind: 'localization', limit: 30 }]]);
 	assert.deepEqual(environment.errors, []);
 	picker.hide();
 });
@@ -127,7 +127,7 @@ class LanguageActionEnvironment extends Disposable {
 		services.registerInstance(IExtensionManagementService, {
 			search: async (query: string, options?: ExtensionsSearchOptions) => {
 				this.searches.push([query, options]);
-				return [{ id: 'fr-pack', version: '1', packageType: 'localization', displayName: 'French pack', description: '' }];
+				return [{ id: 'fr-pack', version: '1', packageType: 'plugin', displayName: 'French pack', description: '' }];
 			},
 			listInstalled: async () => this.installedPackages,
 			install: async (id: string, version?: string) => {

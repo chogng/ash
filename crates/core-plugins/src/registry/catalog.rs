@@ -255,6 +255,13 @@ pub(crate) enum CatalogCapabilityKind {
 impl CatalogCapability {
     fn public_kind(&self, package_type: PackageType) -> CapabilityKind {
         match (self.kind, package_type) {
+            (CatalogCapabilityKind::Asset, PackageType::Plugin) => match self.path.as_str() {
+                "language" => CapabilityKind::Language,
+                "theme" => CapabilityKind::Theme,
+                "editor" => CapabilityKind::EditorExtension,
+                "localization" => CapabilityKind::Localization,
+                _ => CapabilityKind::Asset,
+            },
             (CatalogCapabilityKind::Asset, PackageType::Theme) => CapabilityKind::Theme,
             (CatalogCapabilityKind::Asset, PackageType::Language) => CapabilityKind::Language,
             (CatalogCapabilityKind::Asset, PackageType::Editor) => CapabilityKind::EditorExtension,
@@ -643,7 +650,16 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
             matches!(manifest.package_type, PackageType::Mcp),
         )?;
     }
-    if matches!(manifest.package_type, PackageType::Language) != !manifest.languages.is_empty()
+    let provides = |legacy, kind| {
+        manifest.package_type == legacy
+            || (manifest.schema_version == 2
+                && manifest.package_type == PackageType::Plugin
+                && manifest
+                    .capabilities
+                    .iter()
+                    .any(|cap| cap.public_kind(PackageType::Plugin) == kind))
+    };
+    if provides(PackageType::Language, CapabilityKind::Language) == manifest.languages.is_empty()
         || manifest.languages.iter().any(|language| {
             language.id.trim().is_empty()
                 || language.display_name.trim().is_empty()
@@ -658,10 +674,11 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
     {
         return Err(ExtensionsClientError::package_untrusted());
     }
-    if (matches!(manifest.package_type, PackageType::Localization)
-        && manifest.localizations.len() != 1)
-        || (!matches!(manifest.package_type, PackageType::Localization)
-            && !manifest.localizations.is_empty())
+    let locales = usize::from(provides(
+        PackageType::Localization,
+        CapabilityKind::Localization,
+    ));
+    if manifest.localizations.len() != locales
         || manifest.localizations.iter().any(|localization| {
             !valid_locale(&localization.locale)
                 || localization.language_name.trim().is_empty()
