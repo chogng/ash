@@ -198,6 +198,7 @@ fn resource_ref(value: ResourceRef) -> ExtensionsResourceRefDto {
 fn capability_kind(value: CapabilityKind) -> ExtensionsCapabilityKindDto {
     match value {
         CapabilityKind::Skill => ExtensionsCapabilityKindDto::Skill,
+        CapabilityKind::Cli => ExtensionsCapabilityKindDto::Cli,
         CapabilityKind::Mcp => ExtensionsCapabilityKindDto::Mcp,
         CapabilityKind::Connector => ExtensionsCapabilityKindDto::Connector,
         CapabilityKind::Theme => ExtensionsCapabilityKindDto::Theme,
@@ -212,6 +213,7 @@ fn capability_kind(value: CapabilityKind) -> ExtensionsCapabilityKindDto {
 pub(super) fn domain_capability_kind(value: ExtensionsCapabilityKindDto) -> CapabilityKind {
     match value {
         ExtensionsCapabilityKindDto::Skill => CapabilityKind::Skill,
+        ExtensionsCapabilityKindDto::Cli => CapabilityKind::Cli,
         ExtensionsCapabilityKindDto::Mcp => CapabilityKind::Mcp,
         ExtensionsCapabilityKindDto::Connector => CapabilityKind::Connector,
         ExtensionsCapabilityKindDto::Theme => CapabilityKind::Theme,
@@ -265,6 +267,9 @@ fn activation_spec(value: ActivationSpec) -> ExtensionsActivationSpecDto {
         }
         ActivationSpec::Localization(value) => {
             ExtensionsActivationSpecDto::Localization(localization_activation(value))
+        }
+        ActivationSpec::Cli(value) => {
+            ExtensionsActivationSpecDto::Cli(executable_activation(value))
         }
         ActivationSpec::Executable(value) => {
             ExtensionsActivationSpecDto::Executable(executable_activation(value))

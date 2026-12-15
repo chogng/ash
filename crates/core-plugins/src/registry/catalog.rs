@@ -59,10 +59,12 @@ impl OfflineRelease {
         {
             validate_manifest(&manifest)?;
             if manifest.package_type != PackageType::Plugin
-                || manifest
-                    .capabilities
-                    .iter()
-                    .any(|cap| cap.kind == CatalogCapabilityKind::Executable)
+                || manifest.capabilities.iter().any(|cap| {
+                    matches!(
+                        cap.kind,
+                        CatalogCapabilityKind::Executable | CatalogCapabilityKind::Cli
+                    )
+                })
             {
                 return Err(ExtensionsClientError::package_untrusted());
             }
@@ -247,6 +249,7 @@ pub(crate) struct CatalogLocalization {
 pub(crate) enum CatalogCapabilityKind {
     Skill,
     Mcp,
+    Cli,
     Connector,
     Executable,
     Asset,
@@ -270,6 +273,7 @@ impl CatalogCapability {
             }
             (CatalogCapabilityKind::Skill, _) => CapabilityKind::Skill,
             (CatalogCapabilityKind::Mcp, _) => CapabilityKind::Mcp,
+            (CatalogCapabilityKind::Cli, _) => CapabilityKind::Cli,
             (CatalogCapabilityKind::Connector, _) => CapabilityKind::Connector,
             (CatalogCapabilityKind::Executable, _) => CapabilityKind::Executable,
             (CatalogCapabilityKind::Asset, _) => CapabilityKind::Asset,
@@ -572,7 +576,11 @@ impl CatalogManifest {
                 kind: capability.public_kind(self.package_type),
                 id: capability.id.clone(),
                 contract_version: "1".into(),
-                permissions: Vec::new(),
+                permissions: if capability.kind == CatalogCapabilityKind::Cli {
+                    vec!["process".into()]
+                } else {
+                    Vec::new()
+                },
                 authentication_provider: None,
             })
             .collect()
@@ -608,6 +616,37 @@ fn language_ids_for(manifest: &CatalogManifest, capability: &CatalogCapability) 
         .collect()
 }
 
+/// Strict v1 manifests carry CLI entrypoints as executables plus signed target metadata.
+pub(super) fn apply_cli_metadata(
+    manifest: &mut CatalogManifest,
+    value: &serde_json::Value,
+) -> Result<(), ExtensionsClientError> {
+    let ids = value
+        .as_array()
+        .filter(|ids| !ids.is_empty() && ids.len() <= manifest.capabilities.len())
+        .ok_or_else(ExtensionsClientError::package_untrusted)?;
+    for id in ids {
+        let id = id
+            .as_str()
+            .ok_or_else(ExtensionsClientError::package_untrusted)?;
+        let mut matching = manifest.capabilities.iter_mut().filter(|c| {
+            c.id == id
+                && matches!(
+                    c.kind,
+                    CatalogCapabilityKind::Executable | CatalogCapabilityKind::Cli
+                )
+        });
+        let cli = matching
+            .next()
+            .ok_or_else(ExtensionsClientError::package_untrusted)?;
+        if matching.next().is_some() || cli.kind != CatalogCapabilityKind::Executable {
+            return Err(ExtensionsClientError::package_untrusted());
+        }
+        cli.kind = CatalogCapabilityKind::Cli;
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), ExtensionsClientError> {
     if manifest.ui_targets.as_ref().is_some_and(|targets| {
         targets.is_empty() || targets.len() > 2 || (targets.len() == 2 && targets[0] == targets[1])
@@ -636,6 +675,18 @@ pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), Extens
         return Err(ExtensionsClientError::package_untrusted());
     }
     if manifest.capabilities.iter().any(|capability| {
+        if capability.kind == CatalogCapabilityKind::Cli {
+            return manifest.schema_version != 2
+                || manifest.package_type != PackageType::Plugin
+                || !valid_identifier_segment(&capability.id)
+                || !matches!(capability.runtime.as_deref(), Some("node" | "direct"))
+                || !capability.path.starts_with("cli/")
+                || capability.path.contains([':', '\\', '\0'])
+                || capability
+                    .path
+                    .split('/')
+                    .any(|part| matches!(part, "" | "." | ".."));
+        }
         (manifest.schema_version == 2
             && capability.kind == CatalogCapabilityKind::Executable
             && capability.runtime.is_none())

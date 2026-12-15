@@ -63,6 +63,15 @@ pub(crate) fn descriptor(
             };
             (host, None)
         }
+        CapabilityKind::Cli => {
+            if !matches!(record.runtime.as_deref(), Some("direct" | "node"))
+                || !record.path.starts_with("cli/")
+            {
+                return Err(unsupported());
+            }
+            store.read_package_file(package, &record.path)?;
+            (vec!["process".into()], None)
+        }
         CapabilityKind::Connector => {
             let connector = parse_connector(store, package, &record.path)?;
             let provider = (connector.authentication.as_deref() == Some("oauth")).then(|| {
@@ -173,17 +182,25 @@ pub(crate) fn acquire_spec(
                 catalog: resource_ref(&capability.descriptor.reference.id),
             }))
         }
-        CapabilityKind::Executable => {
+        CapabilityKind::Executable | CapabilityKind::Cli => {
             let runtime = match capability.runtime.as_deref() {
                 Some("direct") => ExecutableRuntime::Direct,
-                Some("node") | None => ExecutableRuntime::Node,
-                Some(_) => return Err(unsupported()),
+                Some("node") => ExecutableRuntime::Node,
+                None if capability.descriptor.kind == CapabilityKind::Executable => {
+                    ExecutableRuntime::Node
+                }
+                _ => return Err(unsupported()),
             };
-            Ok(ActivationSpec::Executable(ExecutableActivationSpec {
+            let spec = ExecutableActivationSpec {
                 contract_version: "1".into(),
                 runtime,
                 entrypoint: resource_ref(&capability.descriptor.reference.id),
-            }))
+            };
+            Ok(if capability.descriptor.kind == CapabilityKind::Cli {
+                ActivationSpec::Cli(spec)
+            } else {
+                ActivationSpec::Executable(spec)
+            })
         }
         // Editor packages are consumed by the catalog; installation never grants script execution.
         CapabilityKind::EditorExtension | CapabilityKind::Asset => Err(unsupported()),
@@ -221,7 +238,7 @@ pub(crate) fn open_resource(
                 "application/json; charset=utf-8",
             )
         }
-        CapabilityKind::Executable
+        CapabilityKind::Executable | CapabilityKind::Cli
             if &resource_ref(&capability.descriptor.reference.id) == requested =>
         {
             (capability.path.clone(), "application/octet-stream")

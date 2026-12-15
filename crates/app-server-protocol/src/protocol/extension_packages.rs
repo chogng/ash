@@ -36,6 +36,7 @@ pub struct ExtensionsResourceRefDto {
 pub enum ExtensionsCapabilityKindDto {
     Skill,
     Mcp,
+    Cli,
     Connector,
     Theme,
     Language,
@@ -546,6 +547,7 @@ pub enum ExtensionsActivationSpecDto {
     Theme(ExtensionsThemeActivationSpecDto),
     Language(ExtensionsLanguageActivationSpecDto),
     Localization(ExtensionsLocalizationActivationSpecDto),
+    Cli(ExtensionsExecutableActivationSpecDto),
     Executable(ExtensionsExecutableActivationSpecDto),
 }
 

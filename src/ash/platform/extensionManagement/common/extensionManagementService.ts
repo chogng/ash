@@ -2,7 +2,7 @@ import type { Event } from '../../../base/common/event.js';
 import { isRecord } from '../../../base/common/types.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
-export type ExtensionsCapabilityKind = 'skill' | 'mcp' | 'connector' | 'theme' | 'language' | 'localization' | 'executable' | 'editorExtension' | 'asset';
+export type ExtensionsCapabilityKind = 'skill' | 'mcp' | 'cli' | 'connector' | 'theme' | 'language' | 'localization' | 'executable' | 'editorExtension' | 'asset';
 
 /** Product windows declared by a package manifest, separate from execution platforms. */
 export enum ExtensionUiTarget { IDE = 'ide', Agents = 'agents' }
@@ -42,7 +42,7 @@ export function validateExtensionsOpenOptions(value: unknown): ExtensionsOpenOpt
 		|| (value.view !== undefined && value.view !== 'extensions' && value.view !== 'plugins' && value.view !== 'skills' && value.view !== 'mcp' && value.view !== 'recommended')
 		|| (value.query !== undefined && (typeof value.query !== 'string' || value.query.length > 2048))
 		|| (value.languageId !== undefined && (typeof value.languageId !== 'string' || value.languageId.length > 256))
-		|| (value.capabilityKind !== undefined && !['skill', 'mcp', 'connector', 'theme', 'language', 'localization', 'executable', 'editorExtension', 'asset'].some(kind => kind === value.capabilityKind))) {
+		|| (value.capabilityKind !== undefined && !['skill', 'mcp', 'cli', 'connector', 'theme', 'language', 'localization', 'executable', 'editorExtension', 'asset'].some(kind => kind === value.capabilityKind))) {
 		throw new TypeError('Invalid Extensions navigation options');
 	}
 	return value as ExtensionsOpenOptions;
@@ -192,7 +192,7 @@ export type ExtensionsActivationSpec =
 	| { readonly kind: 'theme'; readonly contractVersion: string; readonly manifest: { readonly id: string; }; }
 	| { readonly kind: 'language'; readonly contractVersion: string; readonly manifest: { readonly id: string; }; }
 	| { readonly kind: 'localization'; readonly contractVersion: string; readonly catalog: { readonly id: string; }; }
-	| { readonly kind: 'executable'; readonly contractVersion: string; readonly runtime: 'direct' | 'node'; readonly entrypoint: { readonly id: string; }; };
+	| { readonly kind: 'executable' | 'cli'; readonly contractVersion: string; readonly runtime: 'direct' | 'node'; readonly entrypoint: { readonly id: string; }; };
 
 export interface ExtensionsAcquiredCapability {
 	readonly lease: { readonly id: string; readonly capability: { readonly id: string; }; readonly installationId: string; };

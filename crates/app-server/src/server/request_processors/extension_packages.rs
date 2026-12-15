@@ -610,6 +610,7 @@ impl<'a> ExtensionPackagesRequestProcessor<'a> {
             ash_core_plugins::CapabilityKind::EditorExtension,
             ash_core_plugins::CapabilityKind::Language,
             ash_core_plugins::CapabilityKind::Theme,
+            ash_core_plugins::CapabilityKind::Cli,
             ash_core_plugins::CapabilityKind::Mcp,
             ash_core_plugins::CapabilityKind::Connector,
         ] {

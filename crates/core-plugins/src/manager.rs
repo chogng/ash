@@ -1576,6 +1576,7 @@ fn capability_kind_tag(kind: CapabilityKind) -> &'static str {
         CapabilityKind::Skill => "skill",
         CapabilityKind::Mcp => "mcp",
         CapabilityKind::Connector => "connector",
+        CapabilityKind::Cli => "cli",
         CapabilityKind::Theme => "theme",
         CapabilityKind::Language => "language",
         CapabilityKind::Localization => "localization",

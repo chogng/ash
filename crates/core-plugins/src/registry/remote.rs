@@ -685,7 +685,7 @@ fn collect_delegated_targets(
                 .ok_or_else(ExtensionsClientError::package_untrusted)?;
             let package: PackageTargetMetadata = serde_json::from_value(package_value)
                 .map_err(|_| ExtensionsClientError::package_untrusted())?;
-            let catalog: CatalogTargetMetadata = serde_json::from_value(catalog_value)
+            let mut catalog: CatalogTargetMetadata = serde_json::from_value(catalog_value)
                 .map_err(|_| ExtensionsClientError::package_untrusted())?;
             let publisher = package_publisher(&package.id)?;
             if package.schema_version != 1
@@ -703,6 +703,9 @@ fn collect_delegated_targets(
                 catalog.package_file_count,
                 catalog.package_size_bytes,
             )?;
+            if let Some(cli) = target.custom.get("marketplaceCli") {
+                crate::registry::catalog::apply_cli_metadata(&mut catalog.manifest, cli)?;
+            }
             crate::registry::catalog::validate_manifest(&catalog.manifest)
                 .map_err(|_| ExtensionsClientError::package_untrusted())?;
             let _ = catalog.consumer_metadata;

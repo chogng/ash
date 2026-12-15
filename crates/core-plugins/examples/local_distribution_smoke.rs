@@ -43,6 +43,65 @@ fn prepare_interpreter(home: &Path, name: &str) -> Result<tools::Tool, Box<dyn E
     Ok(tool)
 }
 
+fn check_cli(manager: &ExtensionPackageManager) -> Result<(), Box<dyn Error>> {
+    let result = manager.search(SearchPackagesRequest {
+        query: "playwright".into(),
+        ..Default::default()
+    })?;
+    for retired in ["ash.playwright@local", "ash.playwright-interactive@local"] {
+        assert!(!result.packages.iter().any(|p| p.id == retired));
+    }
+    let cli = manager.search(SearchPackagesRequest {
+        query: "playwright-cli".into(),
+        package_type: Some("plugin".into()),
+        capability_kind: Some(CapabilityKind::Cli),
+        ..Default::default()
+    })?;
+    let package = cli
+        .packages
+        .iter()
+        .find(|p| p.id == "ash.playwright-cli@local")
+        .ok_or_else(|| io::Error::other("CLI plugin missing"))?;
+    let installed = manager.install(InstallPackageRequest {
+        package_id: package.id.clone(),
+        version: Some(package.version.clone()),
+    })?;
+    let commands = manager.local_capability_sources(CapabilityKind::Cli)?;
+    let command = commands
+        .iter()
+        .find(|c| c.package() == &installed.package)
+        .unwrap();
+    assert_eq!(command.runtime(), Some("node"));
+    assert_eq!(command.id(), "playwright-cli");
+    let skills = manager.local_capability_sources(CapabilityKind::Skill)?;
+    assert!(
+        skills
+            .iter()
+            .any(|s| s.package() == command.package() && s.id() == "playwright")
+    );
+    let activation = manager.acquire_capability(ash_core_plugins::AcquireCapabilityRequest {
+        capability: command.capability().clone(),
+    })?;
+    let ash_core_plugins::ActivationSpec::Cli(spec) = activation.spec else {
+        return Err(io::Error::other("expected a CLI activation").into());
+    };
+    assert_eq!(spec.runtime, ash_core_plugins::ExecutableRuntime::Node);
+    let request = ash_core_plugins::OpenResourceRequest {
+        lease_id: activation.lease.id.clone(),
+        resource: spec.entrypoint,
+    };
+    manager.open_resource(request.clone())?;
+    manager.release_capability(ash_core_plugins::ReleaseCapabilityRequest {
+        lease_id: activation.lease.id,
+    })?;
+    assert!(manager.open_resource(request).is_err());
+    println!(
+        "Verified CLI discovery, installation, Skill and lease for {}",
+        package.id
+    );
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments = env::args_os()
         .skip(1)
@@ -72,6 +131,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         registry as Arc<dyn ash_core_plugins::ExtensionSource>,
     )])?;
     let manager = ExtensionPackageManager::open(state_root.join("manager"), providers)?;
+    if env::var_os("ASH_SMOKE_CLI_ONLY").is_some() {
+        return check_cli(&manager);
+    }
     for (name, kind) in [
         ("css", CapabilityKind::Language),
         ("aurora-theme", CapabilityKind::Theme),
@@ -105,6 +167,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     if env::var_os("ASH_SMOKE_ASSETS_ONLY").is_some() {
         return Ok(());
     }
+    check_cli(&manager)?;
     let home = state_root.canonicalize()?;
     let python = prepare_interpreter(&home, "python")?;
     let node = prepare_interpreter(&home, "node")?;
@@ -130,8 +193,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("skill", "ash/code-review"),
         ("skill", "ash/codex-superpowers-verification"),
         ("skill", "ash/commit"),
-        ("skill", "ash/playwright"),
-        ("skill", "ash/playwright-interactive"),
         ("skill", "ash/plugin-starter"),
         ("skill", "ash/xai-cloudflare-workers"),
         ("plugin", "marketplace/playwright-browser"),

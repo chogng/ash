@@ -3,12 +3,19 @@
 > 类型：canonical 跨仓架构文档。
 > 当前状态：`ash-core-plugins` 通过具名 provider 聚合来源，现有 registry adapter 消费
 > HTTPS/TUF 静态分发；旧 JSONL compatibility adapter、独立 Core Plugins 进程和 Desktop packaging 已删除。
-> App Server package RPC、Web/Electron Extensions 页面及 `/skills`、`/lsp` 领域入口已接通。Skill、MCP、Connector、Theme、Language、
+> App Server package RPC、Web/Electron Extensions 页面及 `/skills`、`/lsp` 领域入口已接通。Skill、MCP、CLI、Connector、Theme、Language、
 > Localization
 > 和可选 executable Editor Extension 都从同一个 ExtensionPackageManager artifact/installation 入口进入各自领域；
 > 旧 Plugin/Language 专用远端分发与安装链路均已删除。
 > Embedded/stdio client 的发行配置发现细节见
 > [`ash-app-server-client` README](../app-server-client/README.md)。
+
+## CLI 插件
+
+Manager 从同一份已验签的目标元数据中读取 `marketplaceCli` 和目录清单，将列出的插件可执行入口识别为 `cli`。
+每个入口必须位于 `cli/` 下，并明确声明 `node` 或 `direct`。CLI 可与 Skill 一起安装，独立于 MCP 和语言服务器。
+客户端可按 `capabilityKind: "cli"` 搜索。获取能力后，RPC 只返回运行时和受租约约束的资源引用。
+安装和获取资源都不执行命令。Playwright CLI 的配套 Skill 通过宿主现有终端执行命令，沿用该终端的权限和审批流程。
 
 ## 快速理解
 

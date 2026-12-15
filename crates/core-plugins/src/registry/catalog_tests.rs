@@ -5,6 +5,46 @@ use super::language_ids_for;
 use super::validate_manifest;
 
 #[test]
+fn signed_cli_projection_only_promotes_named_plugin_commands() {
+    let value = serde_json::json!({
+        "schemaVersion":2,"packageType":"plugin","source":"thirdParty","id":"ash/tool",
+        "version":"1.0.0","displayName":"Tool","description":"A CLI",
+        "capabilities":[{"kind":"executable","id":"cmd","path":"cli/main.cjs","runtime":"node"},
+                         {"kind":"skill","id":"demo","path":"skills/demo"}]
+    });
+    let mut manifest: CatalogManifest = serde_json::from_value(value).unwrap();
+    validate_manifest(&manifest).unwrap();
+    for invalid in [
+        serde_json::json!(["missing"]),
+        serde_json::json!(["demo"]),
+        serde_json::json!(["cmd", "cmd"]),
+    ] {
+        assert!(super::apply_cli_metadata(&mut manifest.clone(), &invalid).is_err());
+    }
+    super::apply_cli_metadata(&mut manifest, &serde_json::json!(["cmd"])).unwrap();
+    validate_manifest(&manifest).unwrap();
+    assert_eq!(
+        manifest.available_capabilities()[0].permissions,
+        ["process"]
+    );
+    assert_eq!(
+        manifest.install_capabilities()[0].kind,
+        crate::CapabilityKind::Cli
+    );
+    assert_eq!(
+        manifest.install_capabilities()[1].kind,
+        crate::CapabilityKind::Skill
+    );
+    for path in ["server/main", "cli/../main", "cli/", "cli/C:/main"] {
+        let mut invalid = manifest.clone();
+        invalid.capabilities[0].path = path.into();
+        assert!(validate_manifest(&invalid).is_err());
+    }
+    manifest.capabilities[0].runtime = None;
+    assert!(validate_manifest(&manifest).is_err());
+}
+
+#[test]
 fn only_v2_can_omit_the_catalog_license_label() {
     let mut value = serde_json::json!({
         "schemaVersion": 2, "packageType": "skill", "source": "official",

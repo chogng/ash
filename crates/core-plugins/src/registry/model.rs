@@ -33,6 +33,7 @@ pub struct ResourceRef {
 pub enum CapabilityKind {
     Skill,
     Mcp,
+    Cli,
     Connector,
     Theme,
     Language,
@@ -176,7 +177,7 @@ impl SearchPackagesRequest {
         self.package_type.as_deref() == Some("plugin")
             || matches!(
                 self.capability_kind,
-                Some(CapabilityKind::Skill | CapabilityKind::Mcp)
+                Some(CapabilityKind::Skill | CapabilityKind::Mcp | CapabilityKind::Cli)
             )
     }
 
@@ -354,6 +355,7 @@ pub enum ActivationSpec {
     Theme(ThemeActivationSpec),
     Language(LanguageActivationSpec),
     Localization(LocalizationActivationSpec),
+    Cli(ExecutableActivationSpec),
     Executable(ExecutableActivationSpec),
 }
 

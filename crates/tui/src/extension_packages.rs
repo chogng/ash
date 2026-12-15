@@ -774,6 +774,7 @@ fn package_details(id: &str, description: &str, version: &str) -> Text {
 fn kind_label(kind: Kind) -> &'static str {
     match kind {
         Kind::Skill => "Skills",
+        Kind::Cli => "CLI",
         Kind::Mcp => "MCP",
         Kind::Connector => "Connectors",
         Kind::Theme => "Themes",
@@ -790,6 +791,7 @@ enum Category {
     Skills,
     Plugins,
     Mcp,
+    Cli,
     Connectors,
     Executables,
     Languages,
@@ -799,10 +801,11 @@ enum Category {
 }
 
 impl Category {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Skills,
         Self::Plugins,
         Self::Mcp,
+        Self::Cli,
         Self::Connectors,
         Self::Executables,
         Self::Languages,
@@ -817,6 +820,7 @@ impl Category {
         match self {
             Self::Plugins => None,
             Self::Skills => Some(Kind::Skill),
+            Self::Cli => Some(Kind::Cli),
             Self::Mcp => Some(Kind::Mcp),
             Self::Connectors => Some(Kind::Connector),
             Self::Executables => Some(Kind::Executable),
@@ -841,6 +845,7 @@ impl Category {
     fn from_package_type(package_type: &str) -> Self {
         match package_type {
             "skill" => Self::Skills,
+            "cli" => Self::Cli,
             "mcp" => Self::Mcp,
             "connector" => Self::Connectors,
             "executable" => Self::Executables,
