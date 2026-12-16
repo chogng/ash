@@ -300,11 +300,14 @@
 	white-space: pre-line;
 }
 
-.ash-settings-card > .ash-settings-section-list {
+.ash-settings-card > .ash-settings-section-list:not(.ash-settings-item-list) {
 	padding-inline: var(--ash-spacing-size160);
 }
 
-.ash-settings-card > .ash-settings-section-list > li + li {
+.ash-settings-card
+	> .ash-settings-section-list:not(.ash-settings-item-list)
+	> li
+	+ li {
 	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
 }
 
@@ -538,6 +541,7 @@
 .ash-settings-section .ash-button[hidden],
 .ash-settings-section .ash-switch[hidden],
 .ash-settings-section-actions[hidden],
+.ash-configuration-setting[hidden],
 .ash-settings-action-row[hidden],
 .ash-settings-field-row[hidden],
 .ash-settings-section-list-title[hidden],

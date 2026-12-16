@@ -1544,6 +1544,8 @@ suite('sessions browser component', () => {
 		await expect(shortcutTools).toHaveCSS('opacity', '0');
 		const column = (await keycap.boundingBox())!.x;
 		const bounds = (await shortcutRow.boundingBox())!;
+		await expect(shortcutRow).toHaveClass(/\bash-configuration-setting\b/);
+		expect(bounds.height).toBe(52);
 		expect(Math.abs(column - (bounds.x + bounds.width / 2))).toBeLessThan(1);
 		expect((await rows.first().locator('kbd').first().boundingBox())!.x).toBe(column);
 		await page.screenshot({ path: info.outputPath('sessions-shortcut-settings.png') });
@@ -1607,7 +1609,8 @@ suite('sessions browser component', () => {
 			await expect(rows.filter({ hasText: modelPickerTitle }).locator('kbd')).toHaveCount(3);
 		}
 		await searchSettings.fill('@id:sessions.shortcuts.conversations.cancelDictation');
-		const fixed = settings.locator('.ash-settings-field-row').filter({ hasText: chinese ? '取消当前聊天听写' : 'Cancel active chat dictation' });
+		const fixed = rows.filter({ hasText: chinese ? '取消当前聊天听写' : 'Cancel active chat dictation' });
+		await expect(fixed).toHaveCSS('height', `${bounds.height}px`);
 		await expect(fixed.locator('kbd')).toHaveCount(1);
 		await expect(fixed.getByRole('button')).toHaveCount(0);
 		await expect(edit).toHaveCount(0);
@@ -2268,6 +2271,30 @@ suite('sessions browser component', () => {
 			await expect(track).toHaveCSS('border-style', 'none');
 		});
 
+		test('model rows follow single-line settings height and switch alignment', async () => {
+			const { page } = browserTests;
+			const settings = page.getByRole('region', { name: 'Settings', exact: true });
+			const navigation = sessionsSettingsNavigation(settings);
+			const language = settings.getByRole('group', { name: 'Interface language', exact: true });
+			const tips = settings.locator('[data-settings-item-id="chat.tips.enabled"]');
+			const model = settings.locator('[data-settings-tree-item-id="models.catalog.fixture/layout-model"]');
+			const right = (row: Locator) => row.locator('.ash-switch-track').evaluate(track => track.getBoundingClientRect().right);
+			const height = (await language.boundingBox())!.height;
+			for (const width of [1440, 540]) {
+				await page.setViewportSize({ width, height: 900 });
+				await navigation.getByRole('button', { name: 'General', exact: true }).click();
+				const switchRight = await right(tips);
+				await navigation.getByRole('button', { name: 'Models', exact: true }).click();
+				await expect(model.getByRole('button', { name: 'Context size for Layout fixture' })).toBeVisible();
+				await expect(model).toHaveCSS('height', `${height}px`);
+				expect(await right(model)).toBeCloseTo(switchRight, 0);
+				const title = (await model.locator('.ash-configuration-setting-title').boundingBox())!;
+				const track = (await model.locator('.ash-switch-track').boundingBox())!;
+				expect(Math.abs(title.y + title.height / 2 - track.y - track.height / 2)).toBeLessThan(1);
+				await expect(model.getByRole('switch')).toHaveAccessibleName('Show Layout fixture in model picker');
+			}
+		});
+
 		test('settings single-line controls share the same outer height across sections', async function () {
 			const { page, info } = browserTests;
 			const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -2280,6 +2307,7 @@ suite('sessions browser component', () => {
 			await expect(model).toHaveCSS('height', '28px');
 			await navigation.getByRole('button', { name: 'Connections', exact: true }).click();
 			const connect = settings.getByRole('button', { name: 'Connect: GitHub', exact: true });
+			await expect(settings.getByRole('group', { name: 'GitHub', exact: true })).toHaveCSS('height', '52px');
 			await expect(connect).toHaveCSS('height', '28px');
 			await connect.focus();
 			await expect(connect).toBeFocused();

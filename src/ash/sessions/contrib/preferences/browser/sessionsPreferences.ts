@@ -607,7 +607,6 @@ export class SessionsPreferences extends Disposable {
 					if (!tree.revealItem(request.itemId)) notifications.warn(request.unavailableMessage);
 				},
 				hideInnerTitle: categoryId === 'execution-trace' ? true : undefined,
-				rowPresentation: ['symphony', 'agents', 'browser', 'code-intelligence', 'worktrees', 'archived-chats', 'computer-use'].includes(categoryId) && section.id !== 'browser-data' ? 'general' : undefined,
 			};
 		});
 		const categoryContents = (category: SettingsCategory) => contributed.filter(section => section.categoryId === category.id);
@@ -1266,7 +1265,7 @@ export class ConnectionsSettings extends Disposable implements SettingsCompositi
 		if (!form) {
 			const settings = this;
 			form = {
-				itemId: id, categoryId: connectionCategory, focusable: true,
+				itemId: id, categoryId: connectionCategory, focusable: true, presentation: 'row',
 				get title() { return settings.rows.get(id)!.title; },
 				get description() { return settings.rows.get(id)!.address; },
 				get help() { return connectionsHelp(); },
@@ -1741,7 +1740,7 @@ class SessionsChatToolsSettingsModel extends ChatToolsSettingsModel {
 		@IConfigurationService configuration: IConfigurationService,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 	) {
-		super(document, configuration);
+		super(document, configuration, 'sessions');
 		this._register(scopes.onDidChange(() => this.bind()));
 		this._register(scopes.onDidChangeScopes(() => this.bind()));
 	}
@@ -2186,6 +2185,7 @@ function accountAction(entry: AccountEntry, operation: AccountOperation | undefi
 
 class AccountSettingsModel extends Disposable implements ManagementFormModel {
 	readonly categoryId = connectionCategory;
+	readonly presentation = 'row';
 	readonly groupId = null;
 	readonly showDescription = true;
 	private readonly changed = this._register(new Emitter<void>());

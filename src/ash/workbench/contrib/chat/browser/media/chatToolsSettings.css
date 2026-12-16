@@ -4,15 +4,15 @@
 	min-inline-size: 0;
 }
 
-.ash-tools-heading,
-.ash-tools-row {
+.ash-tools-heading:where(:not(.ash-configuration-setting)),
+.ash-tools-row:where(:not(.ash-configuration-setting)) {
 	display: flex;
 	align-items: center;
 	gap: var(--ash-spacing-size80);
 	padding-inline-end: var(--ash-spacing-size160);
 }
 
-.ash-tools-heading > .ash-button {
+.ash-tools-heading .ash-button {
 	justify-content: flex-start;
 	min-inline-size: 0;
 	block-size: auto;
@@ -29,18 +29,28 @@
 }
 
 .ash-tools-group + .ash-tools-group,
-.ash-tools-row + .ash-tools-row {
+.ash-tools-row + .ash-tools-row:where(:not(.ash-configuration-setting)) {
 	border-block-start: var(--ash-strokeThickness) solid
 		var(--ash-settings-itemSeparator);
 }
 
-.ash-tools-group > .ash-tools-heading > .ash-button {
+.ash-tools-group > .ash-tools-heading .ash-button {
 	display: grid;
 	flex: 1;
 	grid-template-columns: minmax(0, 1fr);
 	justify-items: start;
 	gap: var(--ash-spacing-size20);
 	text-align: start;
+}
+
+.ash-tools-heading > .ash-configuration-setting-copy {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-tools-heading > .ash-configuration-setting-copy > .ash-button {
+	padding-block: 0;
 }
 
 .ash-tools-description,
@@ -83,6 +93,9 @@
 	margin-inline-start: calc(
 		var(--ash-spacing-size360) + var(--ash-spacing-size200)
 	);
+}
+
+.ash-tools-row:where(:not(.ash-configuration-setting)) {
 	padding-block: var(--ash-spacing-size80);
 }
 
@@ -95,6 +108,11 @@
 	cursor: pointer;
 	list-style: none;
 	border-radius: var(--ash-cornerRadius-small);
+}
+
+.ash-tools-row .ash-configuration-setting-copy summary {
+	display: grid;
+	gap: var(--ash-spacing-size40);
 }
 
 .ash-tools-row summary:focus-visible {

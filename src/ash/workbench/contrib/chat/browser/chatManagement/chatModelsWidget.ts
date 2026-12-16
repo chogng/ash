@@ -15,6 +15,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { SecretStorageError } from '../../../../../platform/secrets/common/secrets.js';
 import { defaultButtonStyles, defaultInputBoxStyles, defaultToggleStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { createSettingRow, setSettingRowTitle } from '../../../../browser/settingRow.js';
 import type { SettingsCompositionItem } from '../../../preferences/browser/settingsTree.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { MarkdownString } from '../../../../../base/common/htmlContent.js';
@@ -33,7 +34,6 @@ import './media/chatModelsWidget.css';
 interface ModelRow {
 	entry: ILanguageModelEntry;
 	readonly element: HTMLElement;
-	readonly name: HTMLElement;
 	readonly toggle: Switch;
 	readonly nameLabel: IconLabel;
 	readonly content: HTMLElement;
@@ -395,7 +395,7 @@ export class ChatModelsWidget extends Disposable {
 			if (row.details.hidden !== (actions.length === 0)) { row.details.hidden = actions.length === 0; }
 			this.updateModelOptions(row, actions);
 			if (restoreFocus) { row.toggle.focus(); }
-			if (row.element.title !== entry.model.displayName) { row.element.title = entry.model.displayName; }
+			if (!this.host.sessions && row.element.title !== entry.model.displayName) { row.element.title = entry.model.displayName; }
 			const label = localize('sessions.settings.modelVisibility', 'Show {0} in model picker', entry.model.displayName);
 			if (row.toggle.input.getAttribute('aria-label') !== label) { row.toggle.setAriaLabel(label); }
 			row.toggle.checked = !entry.model.hidden;
@@ -601,18 +601,16 @@ export class ChatModelsWidget extends Disposable {
 		const resources = new DisposableStore();
 		this.resources.set(id, resources);
 		const document = this.element.ownerDocument;
-		const element = h(document, 'div');
-		element.className = 'ash-models-settings-model-row ash-model-context-inline';
-		element.title = entry.model.displayName;
-		const copy = h(document, 'span');
-		copy.className = 'ash-models-settings-model-copy';
-		const name = h(document, 'span');
+		const setting = this.host.sessions ? createSettingRow(document, { toggle: true }) : undefined;
+		const element = setting?.element ?? h(document, 'div', { className: 'ash-models-editor-row' });
+		element.classList.add('ash-models-settings-model-row');
+		const content = setting?.copy ?? h(document, 'div');
+		content.classList.add('ash-models-settings-model-content');
+		if (!setting) element.append(content);
+		const name = h(document, 'span', { className: 'ash-models-settings-model-copy' });
+		if (setting) setSettingRowTitle(element, name);
+		content.append(name);
 		const nameLabel = resources.add(new IconLabel(name, { label: entry.model.displayName }));
-		copy.append(name);
-		const content = h(document, 'div');
-		content.className = 'ash-models-settings-model-content';
-		content.append(copy);
-		element.append(content);
 		const toggle = resources.add(new Switch(element, {
 			...defaultToggleStyles,
 			ariaLabel: localize('sessions.settings.modelVisibility', 'Show {0} in model picker', entry.model.displayName),
@@ -624,7 +622,7 @@ export class ChatModelsWidget extends Disposable {
 		details.hidden = true;
 		element.append(details);
 		const row: ModelRow = {
-			entry, element, name, nameLabel, toggle, content, details,
+			entry, element, nameLabel, toggle, content, details,
 			contextButton: resources.add(new MutableDisposable<Button>()),
 			commands: resources.add(new DisposableMap<string, Button>()),
 		};

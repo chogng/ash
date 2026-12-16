@@ -1121,7 +1121,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	categoryButton('chat-tools').click();
 	await new Promise<void>(resolve => setImmediate(resolve));
 	const tool = (name: string) => settingsPage()!.querySelector(`[data-settings-tree-item-id="chat.tools.catalog.${name}"]`);
-	assert.ok(tool('read_file'));
+	assert.ok(tool('read_file')?.matches('.ash-configuration-setting.ash-configuration-toggle-setting'));
+	assert.ok(tool('read_file')?.querySelector('.ash-configuration-setting-copy summary'));
+	assert.ok(tool('read_file')?.closest('.ash-tools-group')?.querySelector('.ash-configuration-setting.ash-tools-heading > .ash-switch'));
 	assert.ok(settingsPage()!.querySelector('[data-configuration-key="chat.tools.autoExpandFailures"]'));
 	const pendingTools = new DeferredPromise<void>();
 	using remoteTools = createTestLanguageModelToolsService({
@@ -1383,6 +1385,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const keyRow = connection('api-keys.key.openai')!;
 	const testSaved = keyRow.querySelector<HTMLButtonElement>('button[aria-label="Test connection to OpenAI API"]')!;
 	const key = keyRow.querySelector<HTMLInputElement>('input[type="password"]')!;
+	assert.ok(key.closest('.ash-configuration-setting')?.contains(testSaved));
 	const write = new DeferredPromise<void>();
 	saveApiKey = () => write.p;
 	key.focus();
@@ -1704,6 +1707,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	await preferences.open({ section: 'code-review' });
 	await Promise.resolve();
 	const reviewSelector = window.document.querySelector<HTMLButtonElement>('.ash-settings-section[data-settings-item-id="chat.codeReview"] button[aria-haspopup="menu"]')!;
+	assert.ok(reviewSelector.closest('.ash-configuration-setting'));
 	assert.equal(reviewSelector.textContent?.trim(), 'Claude Test');
 	reviewSelector.click();
 	const followCurrent = [...window.document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(option => option.textContent === 'Follow Current Model')!;
@@ -2002,9 +2006,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton('memory').textContent, '你的 Ash');
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const memory = window.document.querySelector('.ash-sessions-settings-page .ash-memories')!;
-		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理指令"]'));
-		assert.ok(memory.querySelector('.ash-settings-card > .ash-settings-field-row > button[aria-label="管理 AGENTS.md"]'));
-		assert.ok(memory.querySelector('.ash-settings-field-row .ash-select-box-field [role="combobox"][aria-label="聊天上下文"]'));
+		assert.equal(memory.querySelectorAll('.ash-configuration-toggle-setting > .ash-switch').length, 2);
+		assert.ok(memory.querySelector('.ash-settings-card > .ash-configuration-setting > button[aria-label="管理指令"]'));
+		assert.ok(memory.querySelector('.ash-settings-card > .ash-configuration-setting > button[aria-label="管理 AGENTS.md"]'));
+		assert.ok(memory.querySelector('.ash-configuration-setting .ash-select-box-field [role="combobox"][aria-label="聊天上下文"]'));
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.chat.enabled"] input[aria-label="聊天记忆"]')?.getAttribute('aria-checked'), 'true');
 		assert.equal(settingsPage()?.querySelector('[data-settings-tree-item-id="memory.code.enabled"] input[aria-label="代码记忆"]')?.getAttribute('aria-checked'), 'false');
 		settingsPage()?.querySelector<HTMLInputElement>('[data-settings-tree-item-id="memory.code.enabled"] input')!.click();

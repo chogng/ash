@@ -9,8 +9,8 @@ export interface ManagementFormModel {
 	/** Null renders a standalone section with its title above the card. */
 	readonly groupId?: string | null;
 	readonly groupTitle?: string;
-	/** Compact searchable catalog with expandable groups and independently operable entries. */
-	readonly presentation?: 'catalog' | 'catalog-group' | 'catalog-entry' | 'catalog-template';
+	/** A single record with actions, or a searchable catalog with expandable groups and entries. */
+	readonly presentation?: 'row' | 'catalog' | 'catalog-group' | 'catalog-entry' | 'catalog-template';
 	/** Omit the grouped card's inner heading when its enclosing group already supplies the title. */
 	readonly hideInnerTitle?: boolean;
 	readonly itemId?: string;

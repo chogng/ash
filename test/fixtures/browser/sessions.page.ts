@@ -294,7 +294,7 @@ if (new URL(location.href).searchParams.has('artifacts') || new URL(location.hre
 		model: {
 			...disconnectedApi.model,
 			listModels: async () => ({ models: [{
-				model, displayName: 'Layout fixture', longContext: null,
+				model, displayName: 'Layout fixture', longContext: false, usableContextWindow: 266900,
 				defaultReasoningEffort: 'low',
 				supportedReasoningEfforts: [{ effort: 'low' }, { effort: 'high' }],
 			}] }),

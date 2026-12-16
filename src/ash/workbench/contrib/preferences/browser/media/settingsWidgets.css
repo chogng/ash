@@ -465,7 +465,7 @@
 }
 
 @media (max-width: 720px) {
-	.ash-configuration-settings .ash-configuration-setting {
+	.ash-settings-editor .ash-configuration-setting {
 		align-items: start;
 		grid-template-columns: minmax(0, 1fr);
 	}

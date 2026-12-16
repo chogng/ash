@@ -266,6 +266,7 @@ test('Agent Window shows all connected providers together without tabs or expans
 	await nextTurn();
 
 	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 8);
+	assert.equal(widget.list.querySelector('.ash-models-settings-model-row[title]'), null, 'Hovering a model row should not repeat its name');
 	assert.equal(root.querySelector('.ash-models-settings-expand, [role="tablist"]'), null);
 	widget.search('missing-model');
 	assert.equal(widget.list.querySelectorAll('.ash-models-settings-model-row').length, 0);

@@ -12,10 +12,11 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { defaultButtonStyles, defaultCountBadgeStyles, defaultToggleStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { createSettingRow, setSettingRowTitle } from '../../../browser/settingRow.js';
 import { disabledChatTools } from '../../../services/chat/common/chatToolScope.js';
 import type { ManagementFormField, ManagementFormModel } from '../../../services/management/common/managementForms.js';
 import type { SettingsCompositionItem, SettingsCompositionModel } from '../../preferences/browser/settingsTree.js';
-import type { SettingsSearchQuery } from '../../preferences/browser/settingsTreeModels.js';
+import type { SettingsHost, SettingsSearchQuery } from '../../preferences/browser/settingsTreeModels.js';
 import { ILanguageModelToolsService, type ILanguageModelToolCatalog, type IToolData, type ToolAuthority, type ToolExposure } from '../common/tools/languageModelToolsService.js';
 import { chatToolDescription } from './tools/chatToolDescriptions.js';
 import { groupChatTools, toolSourceLabel } from './tools/chatToolGroups.js';
@@ -36,7 +37,7 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 	private loading = false;
 	private error = '';
 
-	protected constructor(private readonly document: Document, private readonly configuration: IConfigurationService) {
+	protected constructor(private readonly document: Document, private readonly configuration: IConfigurationService, private readonly host: SettingsHost) {
 		super();
 		const settings = this;
 		this.header = {
@@ -149,7 +150,7 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 		const disabled = this.disabled;
 		const branch = (id: string, source: boolean, expanded: boolean) => {
 			stale.delete(id);
-			return this.branches.get(id) ?? this.branches.set(id, new ToolBranch(this.document, source, expanded, (ids, value) => this.setEnabled(ids, value)));
+			return this.branches.get(id) ?? this.branches.set(id, new ToolBranch(this.document, this.host, source, expanded, (ids, value) => this.setEnabled(ids, value)));
 		};
 		if (this.catalog) {
 			const exposure: Record<ToolExposure, string> = {
@@ -191,9 +192,9 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 						if (!query.matches(target)) continue;
 						staleRows.delete(id);
 						const name = tool.id;
-						const row = this.rows.get(id) ?? this.rows.set(id, new ToolRow(this.document, value => this.setEnabled([name], value)));
+						const row = this.rows.get(id) ?? this.rows.set(id, new ToolRow(this.document, this.host, value => this.setEnabled([name], value)));
 						row.update(tool, target.description, metadata, !disabled.has(tool.id), this.saving);
-						rows.push({ kind: 'control', ...target, element: row.element, layout: 'section' });
+						rows.push({ kind: 'control', ...target, element: row.element, layout: this.host === 'sessions' ? undefined : 'section' });
 						if (tool.exposure !== 'hidden') selectable.push(tool.id);
 					}
 					if (!rows.length) continue;
@@ -221,7 +222,7 @@ export class WorkbenchChatToolsSettingsModel extends ChatToolsSettingsModel {
 		@IConfigurationService configuration: IConfigurationService,
 		@ILanguageModelToolsService private readonly tools: ILanguageModelToolsService,
 		@ICommandService private readonly commands: ICommandService,
-	) { super(document, configuration); }
+	) { super(document, configuration, 'workbench'); }
 
 	protected currentService(): ILanguageModelToolsService { return this.tools; }
 
@@ -246,12 +247,15 @@ class ToolBranch extends Disposable {
 	private query = '';
 	private searchExpanded = true;
 
-	constructor(document: Document, source: boolean, private expanded: boolean, setEnabled: (ids: readonly string[], enabled: boolean) => void) {
+	constructor(document: Document, host: SettingsHost, source: boolean, private expanded: boolean, setEnabled: (ids: readonly string[], enabled: boolean) => void) {
 		super();
-		const header = h(document, 'div', { className: 'ash-tools-heading ash-configuration-toggle-setting' });
+		const row = !source && host === 'sessions' ? createSettingRow(document, { toggle: true }) : undefined;
+		const header = row?.element ?? h(document, 'div', { className: 'ash-configuration-toggle-setting' });
+		header.classList.add('ash-tools-heading');
 		this.items = h(document, 'div', { attributes: { id: generateUuid() } });
+		if (row) this.items.classList.add('ash-settings-item-list');
 		this.outer = h(document, 'section', { className: source ? 'ash-tools-source' : 'ash-tools-group' }, header, this.items);
-		this.button = this._register(new Button(header, {
+		this.button = this._register(new Button(row?.copy ?? header, {
 			...defaultButtonStyles, presentation: 'quiet', label: '', icon: Lxicon.chevronRight,
 			onClick: () => {
 				if (this.query) this.searchExpanded = !this.searchExpanded;
@@ -267,7 +271,8 @@ class ToolBranch extends Disposable {
 			this.button.element.append(this.count);
 			this.badge = this._register(new CountBadge(this.count, { size: 'small' }, defaultCountBadgeStyles));
 		} else {
-			header.append(this.count);
+			if (row) setSettingRowTitle(header, this.button.element);
+			(row?.copy ?? header).append(this.count);
 			this.toggle = this._register(new Switch(header, { ...defaultToggleStyles, onChange: value => setEnabled(this.ids, value) }));
 		}
 	}
@@ -308,14 +313,25 @@ class ToolRow extends Disposable {
 	private readonly toggle: Switch;
 	private readonly visibility: HTMLElement;
 
-	constructor(document: Document, onChange: (enabled: boolean) => void) {
+	constructor(document: Document, host: SettingsHost, onChange: (enabled: boolean) => void) {
 		super();
 		this.title = h(document, 'span', { className: 'ash-tools-name' });
 		this.description = h(document, 'span', { className: 'ash-tools-description' });
 		this.metadata = h(document, 'div', { className: 'ash-tools-metadata' });
 		this.visibility = h(document, 'span', { className: 'ash-tools-count' });
 		const summary = h(document, 'summary', {}, this.title, this.description);
-		this.element = h(document, 'div', { className: 'ash-tools-row ash-configuration-toggle-setting' }, h(document, 'details', {}, summary, this.metadata), this.visibility);
+		const details = h(document, 'details', {}, summary, this.metadata);
+		if (host === 'sessions') {
+			const { element, copy } = createSettingRow(document, { toggle: true });
+			setSettingRowTitle(element, this.title);
+			this.description.classList.add('ash-configuration-setting-description');
+			copy.append(details);
+			this.element = element;
+		} else {
+			this.element = h(document, 'div', { className: 'ash-configuration-toggle-setting' }, details);
+		}
+		this.element.classList.add('ash-tools-row');
+		this.element.append(this.visibility);
 		this.toggle = this._register(new Switch(this.element, { ...defaultToggleStyles, onChange }));
 	}
 

@@ -46,6 +46,7 @@ import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, typ
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { isWindows } from '../../../../base/common/platform.js';
 import { Link } from '../../../../platform/opener/browser/link.js';
+import { createSettingRow } from '../../../browser/settingRow.js';
 
 export interface SettingWidgetOptions {
 	readonly configurationOverrides?: IConfigurationOverrides;
@@ -197,8 +198,7 @@ class SettingActions extends Disposable {
 }
 
 abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue> extends Disposable implements SettingWidget {
-	public readonly domNode: HTMLDivElement;
-	protected readonly copyDomNode: HTMLSpanElement;
+	public readonly domNode: HTMLElement;
 	protected readonly model: SettingModel<TValue>;
 	protected readonly presentation: SettingsPresentation;
 	protected descriptor: TSetting;
@@ -216,15 +216,13 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 		const document = container.ownerDocument;
 		this.descriptor = descriptor;
 		this.presentation = settingPresentation(descriptor);
-		this.domNode = h(document, 'div');
-		this.domNode.className = `ash-configuration-setting ash-${this.presentation}-setting`;
-		this.domNode.setAttribute('role', 'group');
+		const { element, copy } = createSettingRow(document, { toggle: kind === 'toggle' });
+		this.domNode = element;
+		this.domNode.classList.add(`ash-${this.presentation}-setting`);
 		if (kind === 'select' && this.presentation === 'editor') this.domNode.classList.add('ash-editor-setting-select-row');
-		if (kind === 'toggle') this.domNode.classList.add('ash-configuration-toggle-setting');
 		this._register(toDisposable(() => this.domNode.remove()));
 
-		this.copyDomNode = h(document, 'span');
-		this.copyDomNode.className = `ash-configuration-setting-copy ash-${this.presentation}-setting-copy`;
+		copy.classList.add(`ash-${this.presentation}-setting-copy`);
 		this.titleDomNode = h(document, 'span');
 		this.titleDomNode.className = `ash-configuration-setting-title ash-${this.presentation}-setting-title`;
 		this.descriptionDomNode = h(document, 'span');
@@ -233,8 +231,8 @@ abstract class AbstractSettingWidget<TSetting extends IConfiguredSetting, TValue
 			? localize({ bundle: 'ash.settings', key: 'status.configuredLanguage' }, 'Configured for {0} in the selected target.', options.configurationOverrides.overrideIdentifier)
 			: options.configurationTarget === ConfigurationTarget.WORKSPACE || options.configurationTarget === ConfigurationTarget.WORKSPACE_FOLDER
 				? localize({ bundle: 'ash.settings', key: 'status.configuredTarget' }, 'Configured in the selected target.') : undefined;
-		this.indicators = this._register(instantiationService.createInstance(SettingsTreeIndicatorsLabel, this.copyDomNode, configuredText));
-		this.copyDomNode.prepend(this.titleDomNode, this.descriptionDomNode);
+		copy.append(this.titleDomNode, this.descriptionDomNode);
+		this.indicators = this._register(instantiationService.createInstance(SettingsTreeIndicatorsLabel, copy, configuredText));
 		this.updateCopy(descriptor);
 
 		this.model = this._register(new SettingModel(binding));
@@ -399,7 +397,6 @@ class BooleanSettingWidget extends AbstractSettingWidget<IBooleanSetting, boolea
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {
 		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService, 'toggle');
-		this.domNode.append(this.copyDomNode);
 		this.toggle = this._register(new Switch(this.domNode, {
 			...defaultToggleStyles,
 			ariaLabel: descriptor.title,
@@ -434,7 +431,6 @@ class NumberSettingWidget extends AbstractSettingWidget<INumberSetting, number> 
 		this.fontSize = descriptor.id === CodeEditorConfiguration.lineHeight
 			? configurationSettingBinding(configurationService, Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).getConfiguration(CodeEditorConfiguration.fontSize) as IRegisteredConfiguration<number>, options.configurationOverrides, options.configurationTarget)
 			: undefined;
-		this.domNode.append(this.copyDomNode);
 		if (descriptor.control === 'percentageSlider') {
 			this.inputBox = undefined;
 			const document = this.domNode.ownerDocument;
@@ -525,7 +521,7 @@ class NumberWithOptionsSettingWidget extends AbstractSettingWidget<INumberWithOp
 		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configurationService, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configurationService, instantiationService);
 		const controls = h(this.domNode.ownerDocument, 'div');
 		controls.className = 'ash-setting-number-controls';
-		this.domNode.append(this.copyDomNode, controls);
+		this.domNode.append(controls);
 		this.inputBox = this._register(new InputBox(controls, {
 			inputBoxStyles: defaultInputBoxStyles, type: 'number', ariaLabel: descriptor.title, presentation: 'compact',
 		}));
@@ -615,7 +611,6 @@ class SelectSettingWidget extends AbstractSettingWidget<ISelectSetting, string |
 		}, defaultSelectBoxStyles));
 		this.select.element.classList.add(this.presentation === 'general' ? 'ash-general-setting-control' : 'ash-editor-setting-select');
 		this.select.element.dataset.configurationKey = descriptor.id;
-		this.domNode.append(this.copyDomNode, this.select.element);
 		this.bindState(state => this.renderState(state));
 		this._register(this.select.onDidSelect(({ value }) => void this.handleSelection(value)));
 	}
@@ -671,7 +666,6 @@ class TextSettingWidget extends AbstractSettingWidget<ITextSetting, string> {
 		this.input.className = `ash-${this.presentation}-setting-text`;
 		this.input.type = 'text';
 		this.input.dataset.configurationKey = descriptor.configuration.key;
-		this.domNode.append(this.copyDomNode);
 		if (descriptor.configuration.schema?.format === 'font-family') {
 			const controls = h(this.domNode.ownerDocument, 'div');
 			controls.className = 'ash-setting-font-controls';
@@ -897,7 +891,7 @@ class ExcludeSettingWidget extends AbstractSettingWidget<IStringMapSetting, Reco
 			size: 'small',
 			onClick: () => this.editRule(),
 		}));
-		this.domNode.append(this.copyDomNode, this.rows, actions);
+		this.domNode.append(this.rows, actions);
 		this.bindState(state => {
 			if (!state.isPending && !sameStringMap(this.renderedValue, state.value)) this.renderRows();
 			this.addButton.enabled = !state.isPending;
@@ -1125,7 +1119,7 @@ class ThemeColorSettingWidget extends AbstractSettingWidget<IStringMapSetting, R
 				},
 			},
 		}));
-		this.domNode.append(this.copyDomNode, this.picker.domNode);
+		this.domNode.append(this.picker.domNode);
 		this.updateControl(descriptor);
 		const selectedColor = (colors: Record<string, unknown>) => {
 			const value = colors[colorId];
@@ -1193,7 +1187,7 @@ class StringMapSettingWidget extends AbstractSettingWidget<IStringMapSetting, Re
 				},
 			}));
 		}
-		this.domNode.append(this.copyDomNode, this.rows, actions);
+		this.domNode.append(this.rows, actions);
 		this.bindState(state => {
 			if (!sameStringMap(this.renderedValue, state.value)) {
 				this.renderRows(state.value);
@@ -1339,7 +1333,6 @@ class StringArraySettingWidget extends AbstractSettingWidget<IConfiguredStringAr
 		super(container, descriptor, descriptor.binding ?? configurationSettingBinding(configuration, descriptor.configuration, options.configurationOverrides, options.configurationTarget), options, configuration, instantiation);
 		this.domNode.classList.add('ash-string-array-setting');
 		this.domNode.dataset.configurationKey = descriptor.configuration.key;
-		this.domNode.append(this.copyDomNode);
 		this.list = this._register(new StringArrayTable(this.domNode, descriptor, !options.actionsOnContextMenuOnly, async edit => {
 			const values = [...this.model.state.value];
 			if (edit.kind === 'add') values.push(edit.value);
@@ -1745,7 +1738,6 @@ class ComplexSettingWidget extends AbstractSettingWidget<IComplexSetting, unknow
 				void options.onOpenSettings?.(descriptor.id).catch(error => options.onStatus(settingErrorMessage(error, localize({ bundle: 'ash.settings', key: 'json.openFailed' }, 'Unable to open settings.json.')), true));
 			},
 		}));
-		this.domNode.prepend(this.copyDomNode);
 		this.bindState(state => { button.enabled = !state.isPending && options.onOpenSettings !== undefined; });
 	}
 

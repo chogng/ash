@@ -15,6 +15,7 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { FileKind, FileSystemProviderErrorCode, IFileService, toFileSystemProviderErrorCode, type IFileEntry } from '../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
+import { createSettingRow, setSettingRowTitle } from '../../../browser/settingRow.js';
 import { IChatSessionNavigationService } from '../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
@@ -25,7 +26,7 @@ import { defaultButtonStyles, defaultSelectBoxStyles, defaultToggleStyles } from
 import { Emitter, Event } from '../../../../base/common/event.js';
 import type { SettingsCompositionItem, SettingsCompositionModel } from '../../preferences/browser/settingsTree.js';
 import type { ManagementFormField } from '../../../services/management/common/managementForms.js';
-import type { SettingsSectionContribution } from '../../preferences/browser/settingsTreeModels.js';
+import type { SettingsHost, SettingsSectionContribution } from '../../preferences/browser/settingsTreeModels.js';
 import { IMemorySettingsNavigation, MEMORIES_FOCUS_CONTEXT, MEMORY_SETTINGS_CATEGORY, memorySettingsTitle, type MemorySettingsNavigation } from './memorySettings.js';
 import './memories.css';
 
@@ -33,7 +34,7 @@ export const memorySettingsSection: SettingsSectionContribution = {
 	id: 'memory.manage', categoryId: MEMORY_SETTINGS_CATEGORY,
 	accessibleViewProviderId: AccessibleViewProviderId.Memories,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.Memories,
-	createModel: (instantiation, { mode, closeSettings, showEditor }) => {
+	createModel: (instantiation, { host, mode, closeSettings, showEditor }) => {
 		const memories = instantiation.invokeFunction(accessor => accessor.getOptional(IMemoriesService));
 		const manager: SettingsCompositionItem = {
 			kind: 'widget', id: 'memory.manage', title: memorySettingsTitle.value,
@@ -44,7 +45,7 @@ export const memorySettingsSection: SettingsSectionContribution = {
 					return undefined;
 				}
 				element.replaceChildren();
-				return instantiation.createInstance(MemoriesEditor, mode?.() ?? 'code', element, closeSettings ?? (async () => true), showEditor);
+				return instantiation.createInstance(MemoriesEditor, host, mode?.() ?? 'code', element, closeSettings ?? (async () => true), showEditor);
 			},
 		};
 		return memories
@@ -173,7 +174,7 @@ class MemoriesEditor extends Disposable {
 	private contextId = '';
 	private mutationId = generateUuid();
 
-	constructor(private readonly namespace: MemoryNamespace, container: HTMLElement, private readonly closeSettings: () => Promise<boolean | void>, private readonly revealEditor: (() => void | Promise<void>) | undefined,
+	constructor(private readonly host: SettingsHost, private readonly namespace: MemoryNamespace, container: HTMLElement, private readonly closeSettings: () => Promise<boolean | void>, private readonly revealEditor: (() => void | Promise<void>) | undefined,
 		@IMemoriesService private readonly memories: IMemoriesService,
 		@IChatSessionNavigationService private readonly sessions: IChatSessionNavigationService,
 		@IDialogService private readonly dialogs: IDialogService,
@@ -807,18 +808,18 @@ class MemoriesEditor extends Disposable {
 		this.field(container, label, input);
 		return input;
 	}
-	private row(container: HTMLElement, title: string, description?: string): HTMLElement {
+	private row(container: HTMLElement, title: string, description?: string, toggle = false): HTMLElement {
 		const document = container.ownerDocument;
-		const row = h(document, 'div', { className: 'ash-settings-field-row' });
-		const copy = h(document, 'div', { className: 'ash-settings-field-copy ash-configuration-setting-copy' });
-		copy.append(h(document, 'div', { className: 'ash-configuration-setting-title' }, title));
-		if (description) { copy.append(h(document, 'p', { className: 'ash-configuration-setting-description' }, description)); }
-		row.append(copy);
-		container.append(row);
-		return row;
+		const { element, copy } = createSettingRow(document, { presentation: this.host === 'sessions' ? 'general' : 'field', toggle });
+		const label = h(document, 'span', {}, title);
+		if (this.host === 'sessions') setSettingRowTitle(element, label);
+		copy.append(label);
+		if (description) copy.append(h(document, 'span', { className: 'ash-configuration-setting-description' }, description));
+		container.append(element);
+		return element;
 	}
 	private switchRow(container: HTMLElement, title: string, description: string): Switch {
-		const row = this.row(container, title, description);
+		const row = this.row(container, title, description, true);
 		const toggle = this._register(new Switch(row, { ...defaultToggleStyles, ariaLabel: title, disabled: true }));
 		const hint = row.querySelector('.ash-configuration-setting-description')!;
 		hint.id = `memory-description-${generateUuid()}`;

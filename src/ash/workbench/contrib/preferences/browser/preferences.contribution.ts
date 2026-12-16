@@ -277,7 +277,7 @@ class LocalDictationModelsSettings extends Disposable implements SettingsComposi
 		return {
 			kind: 'form', transient: true,
 			model: {
-				itemId: `dictation.model.${encodeURIComponent(id)}`, categoryId: 'voice-input', groupId: 'dictation.models', title: id,
+				itemId: `dictation.model.${encodeURIComponent(id)}`, categoryId: 'voice-input', groupId: 'dictation.models', title: id, presentation: 'row',
 				get description() { return owner.details(current()); },
 				get help() { return localDictationHelp(); },
 				get fields() { return owner.modelFields(current()); },

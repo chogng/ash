@@ -1,5 +1,6 @@
 import './media/settingsTree.css';
 import '../../../browser/media/settingsCard.css';
+import { createSettingRow, setSettingRowTitle } from '../../../browser/settingRow.js';
 import type { ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
 import { Disposable, toDisposable, DisposableMap, type IDisposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import {
@@ -565,7 +566,6 @@ interface SettingsSectionPlacement extends Pick<SettingWidgetOptions, 'compactSe
 	readonly requestItemReveal?: (request: SettingsItemRevealRequest) => void;
 	readonly runAfterClose?: (operation: () => Promise<void>, showEditor?: boolean) => Promise<void>;
 	readonly categoryId?: string;
-	readonly rowPresentation?: 'general';
 	readonly projectSettings?: boolean;
 	readonly loadOnMount?: boolean;
 	readonly openResource?: (resource: URI) => Promise<void>;
@@ -625,7 +625,7 @@ export function createContributedSettingsSection(instantiation: IInstantiationSe
 	};
 	if ('createModel' in section) {
 		const model = resources.add(section.createModel(instantiation, context));
-		return resources.add(new SettingsCompositionRenderer(instantiation, context, host, placement?.categoryId ?? section.categoryId, model, provider, verbosity));
+		return resources.add(new SettingsCompositionRenderer(instantiation, context, placement?.categoryId ?? section.categoryId, model, provider, verbosity));
 	}
 	const model = 'createForm' in section ? section.createForm(instantiation, context, resources) : resources.add(instantiation.createInstance(section.model));
 	return resources.add(instantiation.createInstance(ManagementFormRenderer, {
@@ -751,8 +751,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 
 	constructor(
 		private readonly instantiation: IInstantiationService,
-		private readonly options: SettingsSectionPlacement & { readonly container: HTMLElement; },
-		private readonly host: SettingsHost,
+		private readonly options: SettingsSectionContext,
 		public readonly categoryId: string,
 		private readonly model: SettingsCompositionModel,
 		private readonly provider: AccessibleViewProviderId,
@@ -783,7 +782,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 			if (item.kind === 'group') {
 				const children = this.projectItems(item.children, [...keywords, ...item.group.keywords ?? []]);
 				if (item.visible === false) continue;
-				if (item.headingHost && item.headingHost !== this.host) {
+				if (item.headingHost && item.headingHost !== this.options.host) {
 					nodes.push(...children);
 				} else {
 					const { id } = item.group;
@@ -812,7 +811,7 @@ class SettingsCompositionRenderer extends SettingsPageRenderer {
 				section = item.kind === 'form'
 					? this.instantiation.createInstance(ManagementFormRenderer, {
 						...this.options, projectSettings: false, nested: item.children !== undefined,
-						editorToolbar: this.host === 'sessions' ? item.editorToolbar : undefined,
+						editorToolbar: this.options.host === 'sessions' ? item.editorToolbar : undefined,
 					}, item.model, this.provider, this.verbosity)
 					: this.createWidgetSection(item);
 				this.sections.set(id, section);
@@ -952,7 +951,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly projectSettings: boolean;
 	private readonly projectFields: boolean;
 
-	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly nested?: boolean; readonly editorToolbar?: SettingsEditorToolbar; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
+	constructor(host: HTMLElement | (SettingsSectionPlacement & { readonly container: HTMLElement; readonly host?: SettingsHost; readonly nested?: boolean; readonly editorToolbar?: SettingsEditorToolbar; }), private readonly model: ManagementFormModel, providerId: AccessibleViewProviderId, verbosity: AccessibilityVerbositySettingId,
 		@IContextViewService private readonly contextView: IContextViewService,
 		@IContextMenuService private readonly contextMenu: IContextMenuService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -960,12 +959,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		@IAccessibleViewService accessibleView: IAccessibleViewService,
 	) {
 		super();
-		const { container, categoryId, rowPresentation, compactSelectIndicator, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
+		const { container, categoryId, host: settingsHost, compactSelectIndicator, hideInnerTitle, loadOnMount, projectSettings, openResource, nested, editorToolbar } = isHTMLElement(host) ? { container: host } : host;
 		this.onDidRequestReveal = model.onDidRequestReveal;
 		this.toolbarTabPanel = typeof editorToolbar === 'object' && 'tabPanel' in editorToolbar ? editorToolbar.tabPanel : undefined;
 		this.categoryId = categoryId ?? model.categoryId;
 		this.openResource = openResource;
-		this.generalRows = rowPresentation === 'general';
+		this.generalRows = settingsHost === 'sessions' && !model.presentation;
 		this.compactSelectIndicator = compactSelectIndicator ?? false;
 		this.loadOnMount = loadOnMount ?? false;
 		const hasRecords = model.records !== undefined;
@@ -977,10 +976,26 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 		const disclosure = model.disclosure && !nested ? h(document, 'details', { className: 'ash-settings-section-disclosure' }) : undefined;
 		this.domNode = disclosure ?? h(document, 'div');
 		this.domNode.classList.add('ash-settings-section');
-		if (model.presentation) this.domNode.classList.add(`ash-settings-${model.presentation}`);
+		const catalog = model.presentation && model.presentation !== 'row';
+		if (catalog) this.domNode.classList.add(`ash-settings-${model.presentation}`);
 		if (model.focusable) this.domNode.tabIndex = 0;
 		if (model.itemId && !nested && !this.projectSettings && !this.projectFields && !hasRecords) { this.domNode.dataset.settingsItemId = model.itemId; }
-		if (model.groupId === null || hasRecords) {
+		this.actionsDomNode = h(document, 'div', { className: 'ash-settings-section-actions' });
+		if (settingsHost === 'sessions' && (model.presentation === 'row' || model.presentation === 'catalog-entry')) {
+			const { element, copy } = createSettingRow(document);
+			element.classList.add('ash-settings-list-row');
+			this.domNode.classList.add('ash-settings-card-section');
+			this.titleDomNode = h(document, 'h4');
+			setSettingRowTitle(element, this.titleDomNode);
+			this.descriptionDomNode = h(document, 'span', { className: 'ash-configuration-setting-description' });
+			copy.append(this.titleDomNode, this.descriptionDomNode);
+			this.headingActions = this.actionsDomNode;
+			element.append(this.actionsDomNode);
+			this.domNode.append(element);
+			// Catalog details expand below the row. A record's status and progress belong with its label.
+			this.fieldsDomNode = catalog ? h(document, 'div', { className: 'ash-settings-catalog-fields' }) : copy;
+			if (catalog) this.domNode.append(this.fieldsDomNode);
+		} else if (model.groupId === null || hasRecords) {
 			this.domNode.classList.add('ash-settings-card-section');
 			this.titleDomNode = h(document, 'h4');
 			this.titleDomNode.className = 'ash-settings-card-title';
@@ -988,7 +1003,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			if (!disclosure && !hasRecords && (hideInnerTitle || model.hideInnerTitle)) this.titleDomNode.hidden = true;
 			if (!disclosure) this.domNode.setAttribute('role', hasRecords ? 'region' : 'group');
 			this.domNode.setAttribute('aria-labelledby', this.titleDomNode.id);
-			const card = h(document, 'div', { className: model.presentation ? 'ash-settings-catalog-fields' : 'ash-settings-card ash-settings-item-list' });
+			const card = h(document, 'div', { className: catalog ? 'ash-settings-catalog-fields' : 'ash-settings-card ash-settings-item-list' });
 			this.fieldsDomNode = this.projectSettings || this.projectFields ? h(document, 'div', { className: 'ash-settings-item-list' }) : card;
 			if (this.projectSettings || this.projectFields) card.append(this.fieldsDomNode);
 			if (model.showDescription) {
@@ -1088,7 +1103,6 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				this.fieldsDomNode = this.domNode;
 			}
 		}
-		this.actionsDomNode = h(document, 'div'); this.actionsDomNode.className = 'ash-settings-section-actions';
 		if (model.sectionQuery) {
 			const query = model.sectionQuery;
 			this.sectionSearch = { search: query.apply, focus: () => this.focusField(query.fieldId) };
@@ -1396,26 +1410,23 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			this.fields.set(field.id, field);
 			let control = this.controls.get(field.id);
 			if (!control) {
-				const standalone = this.model.groupId === null;
+				const separateLabel = this.model.groupId === null || this.generalRows;
 				const projectsField = this.projectFields && !!field.nodeId && !field.parent;
 				const settingAction = field.kind === 'action' && field.presentation === 'setting';
-				const generalRow = settingAction || this.generalRows && standalone;
+				const generalRow = settingAction || this.generalRows;
 				const headingToggle = field.kind === 'boolean' && field.presentation === 'heading' && this.headingActions;
 				const headingSearch = field.kind === 'text' && field.headingSearch && this.headingActions;
 				const parent = headingSearch || headingToggle || (field.parent && this.fieldContainers.get(field.parent)) || this.fieldsDomNode;
 				let container = parent;
 				let copy = container;
-				if (settingAction || field.kind === 'secret' && !field.draft || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' && !headingSearch || field.kind === 'select' || field.kind === 'menu')) {
-					container = h(this.domNode.ownerDocument, 'div');
-					container.className = generalRow ? 'ash-configuration-setting' : 'ash-settings-field-row';
+				if (settingAction || field.kind === 'secret' && !field.draft || separateLabel && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' && !headingSearch || field.kind === 'select' || field.kind === 'menu')) {
+					({ element: container, copy } = createSettingRow(parent.ownerDocument, {
+						presentation: generalRow ? 'general' : 'field', toggle: field.kind === 'boolean',
+					}));
+					if (!generalRow && field.description) container.setAttribute('role', 'group');
 					if (settingAction) container.classList.add('ash-settings-action-row');
-					if (generalRow && field.kind === 'boolean') container.classList.add('ash-configuration-toggle-setting');
-					copy = h(this.domNode.ownerDocument, 'div');
-					copy.className = generalRow ? 'ash-configuration-setting-copy' : 'ash-settings-field-copy';
-					container.append(copy);
 					parent.append(container);
 					if (this.projectSettings && field.settingId || projectsField) this.settingRows.set(field.id, container);
-					if (generalRow || field.description) container.setAttribute('role', 'group');
 					if (field.description || settingAction) {
 						const description = h(this.domNode.ownerDocument, generalRow ? 'span' : 'p');
 						description.className = generalRow ? 'ash-configuration-setting-description' : 'ash-settings-field-description';
@@ -1452,6 +1463,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'checkboxList') {
 					control = this._register(new SettingsCheckboxList(parent, field));
 				} else if (field.kind === 'secret') {
+					if (generalRow && !field.draft) container.classList.add('ash-settings-secret-row');
 					const label = h(copy.ownerDocument, field.draft ? 'label' : 'span', {}, field.label);
 					if (field.draft) copy.append(label);
 					else copy.prepend(label);
@@ -1470,7 +1482,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 							?? this.domNode.querySelector<HTMLElement>('.ash-settings-content-tabs [role="tab"][aria-selected="true"]')
 							?? this.editorToolbar?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
 						fallback?.focus();
-					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false, this.contextMenu));
+					}, this.projectFields && !field.parent && !!field.projectRows, field.showTitle ?? false, this.generalRows, this.contextMenu));
 				} else if (field.kind === 'details') {
 					control = h(this.domNode.ownerDocument, 'details', { className: 'ash-settings-section-details' },
 						h(this.domNode.ownerDocument, 'summary', {}, field.label), h(this.domNode.ownerDocument, 'div'));
@@ -1621,10 +1633,10 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'boolean') {
 					const toggle = this._register(new Switch(container, {
 						...defaultToggleStyles,
-						label: standalone ? undefined : field.label,
+						label: separateLabel ? undefined : field.label,
 						ariaLabel: field.label,
 					}));
-					if (standalone && !headingToggle) {
+					if (separateLabel && !headingToggle) {
 						const label = h(this.domNode.ownerDocument, 'label');
 						label.textContent = field.label;
 						toggle.input.id = `settingsField-${generateUuid()}`;
@@ -1685,10 +1697,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					}
 					this._register(button.onDidClick(() => { const current = this.fields.get(field.id); if (current?.kind === 'action' && current.enabled) { void this.runAction(current); } })); control = button;
 				}
-				if (copy !== container && copy.firstElementChild) {
-					if (generalRow) copy.firstElementChild.classList.add('ash-configuration-setting-title');
-					copy.firstElementChild.id = `settingsFieldLabel-${generateUuid()}`;
-					container.setAttribute('aria-labelledby', copy.firstElementChild.id);
+				if (copy !== parent && copy.firstElementChild) {
+					if (generalRow) setSettingRowTitle(container, copy.firstElementChild);
+					else {
+						copy.firstElementChild.id = `settingsFieldLabel-${generateUuid()}`;
+						container.setAttribute('aria-labelledby', copy.firstElementChild.id);
+					}
 				}
 				this.controls.set(field.id, control);
 			}
@@ -2233,9 +2247,10 @@ class SettingsSectionList extends Disposable {
 	private orderedRows: readonly SettingsSectionListRow[] = [];
 	private disabledFocus: Element | null = null;
 
-	constructor(private readonly container: HTMLElement, private readonly restoreFocus: () => void, private readonly projectRows: boolean, showTitle: boolean, private readonly contextMenu: IContextMenuService) {
+	constructor(private readonly container: HTMLElement, private readonly restoreFocus: () => void, private readonly projectRows: boolean, showTitle: boolean, private readonly generalRows: boolean, private readonly contextMenu: IContextMenuService) {
 		super();
 		this.element = h(container.ownerDocument, 'ul', { className: 'ash-settings-section-list', attributes: { role: 'list' } });
+		if (generalRows) this.element.classList.add('ash-settings-item-list');
 		if (!projectRows) {
 			if (showTitle) {
 				this.heading = h(container.ownerDocument, 'h5', { className: 'ash-settings-section-list-title' });
@@ -2269,7 +2284,7 @@ class SettingsSectionList extends Disposable {
 			keys.add(id);
 			let row = this.rows.get(id);
 			if (!row) {
-				row = new SettingsSectionListRow(document, data, this.projectRows, this.contextMenu);
+				row = new SettingsSectionListRow(document, data, this.projectRows, this.generalRows, this.contextMenu);
 				this.rows.set(id, row);
 			}
 			row.update(data, actionsEnabled);
@@ -2302,15 +2317,19 @@ class SettingsSectionListRow extends Disposable {
 	private more: DropdownMenuActionViewItem | undefined;
 	private enabled: boolean | undefined;
 
-	constructor(document: Document, public data: ManagementFormListRow, projected: boolean, private readonly contextMenu: IContextMenuService) {
+	constructor(document: Document, public data: ManagementFormListRow, projected: boolean, general: boolean, private readonly contextMenu: IContextMenuService) {
 		super();
-		this.element = h(document, projected ? 'div' : 'li', { className: 'ash-settings-field-row' });
-		const copy = h(document, 'div', { className: 'ash-settings-field-copy' });
+		const { element, copy } = createSettingRow(document, { presentation: general ? 'general' : 'field', listItem: !projected });
+		this.element = element;
 		this.title = h(document, 'span');
-		this.description = h(document, 'span', { className: 'ash-settings-field-description' });
+		this.description = h(document, 'span', { className: general ? 'ash-configuration-setting-description' : 'ash-settings-field-description' });
+		if (general) {
+			element.classList.add('ash-settings-list-row');
+			setSettingRowTitle(element, this.title);
+		}
 		copy.append(this.title, this.description);
 		this.actions = h(document, 'div', { className: 'ash-settings-section-actions' });
-		this.element.append(copy, this.actions);
+		this.element.append(this.actions);
 		this._register(toDisposable(() => this.element.remove()));
 	}
 
