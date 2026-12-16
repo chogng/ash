@@ -142,6 +142,7 @@ fn oauth_pkce_callback_publishes_only_provider_validated_account_and_secret_refe
 
     oauth
         .complete(ConnectorOAuthCompleteRequest {
+            issuer: None,
             flow_id: authorization.flow_id,
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
@@ -297,6 +298,7 @@ fn complete_oauth(oauth: &ConnectorOAuthService, connector_id: &ConnectorId) {
         .into_owned();
     oauth
         .complete(ConnectorOAuthCompleteRequest {
+            issuer: None,
             flow_id: authorization.flow_id,
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
@@ -319,6 +321,7 @@ fn oauth_state_mismatch_consumes_attempt_and_revokes_readiness() {
 
     let error = oauth
         .complete(ConnectorOAuthCompleteRequest {
+            issuer: None,
             flow_id: authorization.flow_id,
             state: SecretValue::new(b"wrong-state".to_vec()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),
@@ -407,6 +410,7 @@ fn oauth_callback_rejects_a_changed_connector_definition_before_exchange() {
 
     let error = oauth
         .complete(ConnectorOAuthCompleteRequest {
+            issuer: None,
             flow_id: authorization.flow_id,
             state: SecretValue::new(state.into_bytes()),
             authorization_code: SecretValue::new(b"authorization-code".to_vec()),

@@ -84,3 +84,41 @@ test('a changed catalog never replays an operation bound to the previous documen
 		assert.deepEqual(generations, [1]);
 	}
 });
+
+test('connector OAuth forwards the issuer and releases the callback when the browser declines to open', async () => {
+	const connectorId = 'marketplace:ash.openalex@ash:connector:openalex';
+	for (const opened of [false, true]) {
+		const events: string[] = [];
+		const client = {
+			request: async ({ method }: { method: string; }, params: Record<string, string>) => {
+				events.push(method);
+				if (method === 'connector/list') { return { connectors: [{ id: connectorId, oauthMethods: ['browser'] }] }; }
+				if (method.endsWith('/start')) { return { flowId: 'test', authorizationUrl: 'https://example.org/login' }; }
+				if (method.endsWith('/complete')) { assert.equal(params.issuer, 'https://example.org'); }
+				return {};
+			},
+		} as unknown as AppServerProtocolClient;
+		const api = createAppServerConnectorApi(client, {
+			externalOpener: { openExternal: async () => opened },
+			clipboardService: {} as BrowserConnectorHostServices['clipboardService'],
+			callbackHost: {
+				listen: async () => ({ id: '1', redirectUri: 'http://127.0.0.1:9000/connector-oauth/test' }),
+				wait: async () => ({ state: 'state', code: 'test', issuer: 'https://example.org' }),
+				close: async () => { events.push('close'); },
+			},
+		} as BrowserConnectorHostServices);
+		const result = api.connectOAuth({ commandId: 'start', connectorId, expectedGeneration: 0, connectionGeneration: 1 });
+		if (opened) { await result; } else { await assert.rejects(result); }
+		assert.deepEqual(events, ['connector/list', 'connector/connect/oauth/start', ...(opened
+			? ['connector/connect/oauth/complete', 'close']
+			: ['close', 'connector/connect/oauth/cancel'])]);
+	}
+});
+
+test('a window without a callback listener does not offer browser sign-in', async () => {
+	const client = {
+		request: async () => ({ connectors: [{ oauthMethods: ['browser', 'device'] }] }),
+	} as unknown as AppServerProtocolClient;
+	const api = createAppServerConnectorApi(client, {} as BrowserConnectorHostServices);
+	assert.deepEqual((await api.list()).connectors[0].oauthMethods, ['device']);
+});

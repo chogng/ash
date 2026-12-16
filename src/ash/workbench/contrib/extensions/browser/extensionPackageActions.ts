@@ -1,3 +1,7 @@
+import { timeout, promiseWithResolvers } from '../../../../base/common/async.js';
+import { IConnectorService, type ConnectorCatalogView } from '../../../../platform/connectors/common/connectorService.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { getMarketplaceConnectorId, getMarketplaceMcpServerId } from './extensionsActions.js';
 import { getPluginToolPreviews } from './agentPluginEditor/pluginToolPreview.js';
 import { localize } from '../../../../nls.js';
 import type { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -5,7 +9,7 @@ import { ExtensionUiTarget, type IExtensionManagementService, type ExtensionsIns
 import { type INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 
 /** Rows and details update directly after checking the target package and version. */
-export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: IDialogService, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage, target = ExtensionUiTarget.IDE): Promise<ExtensionsInstalledPackage | null | undefined> {
+export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: IDialogService, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage, target = ExtensionUiTarget.IDE, instantiation?: IInstantiationService): Promise<ExtensionsInstalledPackage | null | undefined> {
 	if (operation === 'uninstall' && installation) {
 		const review = await dialogs.confirm({
 			title: localize({ bundle: 'ash.extensions', key: 'uninstallTitle' }, 'Uninstall extension'),
@@ -47,7 +51,53 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 			message: localize({ bundle: 'ash.extensions', key: 'skillInstalled' }, '{0} is installed and ready to use.', details.displayName),
 		});
 	}
+	if (instantiation && result.state === 'installed' && result.package.id === details.package.id && details.source === 'official'
+		&& result.capabilities.some(capability => capability.kind === 'connector')) {
+		offerPackageSignIn(result.package.id, 'marketplace', instantiation, dialogs, notifications);
+	}
 	return result;
+}
+
+/** Installation and public lookups never depend on completing the browser flow. */
+export function offerPackageSignIn(id: string, source: 'marketplace' | 'local', instantiation: IInstantiationService, dialogs: IDialogService, notifications: INotificationService): void {
+	if (id !== (source === 'marketplace' ? 'ash.openalex@ash' : 'ash/openalex')) { return; }
+	const connector = source === 'marketplace' ? getMarketplaceConnectorId(id, 'openalex') : `${id}:connector:openalex`;
+	const server = source === 'marketplace' ? getMarketplaceMcpServerId(id, 'openalex') : `plugin:${id}:mcp:openalex`;
+	const connections = instantiation.get(IConnectorService);
+	void offerOptionalSignIn(connections, dialogs, connector, server).catch(() => {
+		notifications.info(localize({ bundle: 'ash.extensions', key: 'optionalLoginIncomplete' }, 'Sign-in did not finish. Public search is still available. Sign in later from Connections.'));
+	});
+}
+
+export async function offerOptionalSignIn(connections: Pick<IConnectorService, 'list' | 'connectOAuth' | 'onDidChange'>, dialogs: Pick<IDialogService, 'confirm'>, connectorId: string, serverId: string): Promise<void> {
+	// Activation publishes the connector after installation. Subscribe before the
+	// first read so the first catalog update cannot fall between read and wait.
+	const ready = promiseWithResolvers<void>();
+	const listener = connections.onDidChange(() => ready.resolve());
+	let catalog: ConnectorCatalogView;
+	try {
+		catalog = await connections.list();
+		if (!catalog.connectors.some(item => item.id === connectorId)) {
+			const deadline = timeout(3000);
+			try { await Promise.race([ready.promise, deadline]); }
+			finally { deadline.cancel(); }
+			catalog = await connections.list();
+		}
+	} finally {
+		listener.dispose();
+	}
+	const connector = catalog.connectors.find(item => item.id === connectorId && item.mcpDeclarationId === serverId);
+	if (!connector?.canConnectOAuth || !connector.oauthMethods.includes('browser') || connector.state.status !== 'disconnected') { return; }
+	const choice = await dialogs.confirm({
+		title: connector.displayName,
+		message: localize({ bundle: 'ash.extensions', key: 'optionalLoginQuestion' }, 'Sign in to {0}?', connector.displayName),
+		detail: localize({ bundle: 'ash.extensions', key: 'optionalLoginDetail' }, 'Sign in through the browser to use the account’s own allowance. Public search uses a shared network allowance. Sign-in is also available later from Connections.'),
+		primaryButton: localize({ bundle: 'ash.extensions', key: 'optionalLoginAction' }, 'Sign in to {0}', connector.displayName),
+		cancelButton: localize({ bundle: 'ash.extensions', key: 'optionalLoginLater' }, 'Not now'),
+	});
+	if (choice.confirmed) {
+		await connections.connectOAuth(connector, catalog.generation);
+	}
 }
 
 export function describeExtensionCapabilities(details: ExtensionsPackageDetails | ExtensionsInstalledPackage): string {

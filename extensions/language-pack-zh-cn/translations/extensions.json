@@ -34,6 +34,11 @@
     "extensionDevelopment.error": "扩展开发失败。{0}"
   },
   "ash.extensions": {
+    "optionalLoginQuestion": "登录 {0} 吗？",
+    "optionalLoginDetail": "通过浏览器登录后可使用账号额度。免登录检索使用当前网络的共享额度。稍后也可在“连接”中登录。",
+    "optionalLoginAction": "登录 {0}",
+    "optionalLoginLater": "暂不登录",
+    "optionalLoginIncomplete": "登录未完成。免登录检索仍可用，稍后可在“连接”中登录。",
     "skillInstalled": "{0} 已安装，可以使用。",
     "agentRecommendationsEmpty": "此窗口暂无推荐。可浏览扩展市场，发现技能、连接器和其他扩展。",
     "keymapRecommendationReason": "推荐 {0} 键位方案",

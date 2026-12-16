@@ -103,7 +103,7 @@ class ExtensionsContent extends Disposable {
 		@IGlobalExtensionEnablementService private readonly enablement: IGlobalExtensionEnablementService,
 		@IPluginManagementService private readonly plugins: IPluginManagementService,
 		@IExtensionApi private readonly extensionCatalog: IExtensionApi,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
 		this.localization = instantiation.createInstance(MainThreadLocalization);
@@ -229,7 +229,7 @@ class ExtensionsContent extends Disposable {
 				event.stopPropagation(); void this.run(async () => {
 					if (this.working) { return; }
 					this.working = true; install.enabled = false;
-					try { const details = await this.extensionManagement.get(item.summary.id, item.summary.version); await changeExtensionPackage(this.extensionManagement, this.dialogs, this.notifications, current ? 'update' : 'install', details, current); }
+					try { const details = await this.extensionManagement.get(item.summary.id, item.summary.version); await changeExtensionPackage(this.extensionManagement, this.dialogs, this.notifications, current ? 'update' : 'install', details, current, ExtensionUiTarget.IDE, this.instantiation); }
 					finally { this.working = false; if (!this.isDisposed) { await this.load(); } }
 				});
 			}));

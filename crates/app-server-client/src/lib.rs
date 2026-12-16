@@ -322,6 +322,7 @@ impl Serialize for ConnectorApiTokenConnectRequest {
 /// Client-owned OAuth callback whose state, code, and encoded wire buffer are one-shot.
 pub struct ConnectorOAuthCompleteRequest {
     pub flow_id: String,
+    pub issuer: Option<String>,
     state: Zeroizing<String>,
     authorization_code: Zeroizing<String>,
 }
@@ -330,6 +331,7 @@ impl ConnectorOAuthCompleteRequest {
     pub fn new(flow_id: String, state: String, authorization_code: String) -> Self {
         Self {
             flow_id,
+            issuer: None,
             state: Zeroizing::new(state),
             authorization_code: Zeroizing::new(authorization_code),
         }
@@ -352,7 +354,13 @@ impl Serialize for ConnectorOAuthCompleteRequest {
     where
         S: Serializer,
     {
-        let mut request = serializer.serialize_struct("ConnectorOAuthCompleteRequest", 3)?;
+        let mut request = serializer.serialize_struct(
+            "ConnectorOAuthCompleteRequest",
+            3 + usize::from(self.issuer.is_some()),
+        )?;
+        if let Some(issuer) = &self.issuer {
+            request.serialize_field("issuer", issuer)?;
+        }
         request.serialize_field("flowId", &self.flow_id)?;
         request.serialize_field("state", self.state.as_str())?;
         request.serialize_field("authorizationCode", self.authorization_code.as_str())?;

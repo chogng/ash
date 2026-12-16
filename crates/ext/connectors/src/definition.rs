@@ -88,6 +88,7 @@ pub struct ConnectorDefinition {
     description: String,
     runtime_binding: ConnectorRuntimeBinding,
     authorization_revision: String,
+    mcp_oauth_resource: Option<url::Url>,
 }
 
 impl ConnectorDefinition {
@@ -119,6 +120,7 @@ impl ConnectorDefinition {
             description,
             runtime_binding,
             authorization_revision,
+            mcp_oauth_resource: None,
         })
     }
 
@@ -139,6 +141,27 @@ impl ConnectorDefinition {
         )?;
         self.authorization_revision = revision;
         Ok(self)
+    }
+
+    /// Binds browser sign-in to the same verified HTTPS service that receives the bearer.
+    pub fn with_mcp_oauth_resource(mut self, resource: url::Url) -> Result<Self, ConnectorError> {
+        if self.runtime_binding.mcp_server_id().is_none()
+            || resource.scheme() != "https"
+            || !resource.username().is_empty()
+            || resource.password().is_some()
+            || resource.fragment().is_some()
+        {
+            return Err(ConnectorError::new(
+                ConnectorErrorKind::InvalidDefinition,
+                "Connector OAuth requires a credential-free HTTPS MCP resource",
+            ));
+        }
+        self.mcp_oauth_resource = Some(resource);
+        Ok(self)
+    }
+
+    pub fn mcp_oauth_resource(&self) -> Option<&url::Url> {
+        self.mcp_oauth_resource.as_ref()
     }
 
     pub fn id(&self) -> &ConnectorId {
@@ -173,6 +196,9 @@ impl ConnectorDefinition {
                 update_digest_field(&mut digest, "mcp-server");
                 update_digest_field(&mut digest, server_id);
             }
+        }
+        if let Some(resource) = &self.mcp_oauth_resource {
+            update_digest_field(&mut digest, resource.as_str());
         }
         let mut value = String::with_capacity("sha256:".len() + 64);
         value.push_str("sha256:");

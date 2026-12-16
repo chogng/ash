@@ -148,11 +148,11 @@ impl HttpOAuthProvider {
 
     fn discover(
         &self,
-        target: &McpOAuthTarget,
+        target: &Url,
     ) -> Result<(ResourceMetadata, Metadata, Option<String>), McpOAuthError> {
         // Initialize is protocol discovery, never a tool invocation. Probe POST because an MCP
         // server may disable GET/SSE and publish its protected-resource metadata only in a 401.
-        let response = self.request(HttpMethod::Post, target.endpoint().as_str(), "application/json", serde_json::to_vec(&serde_json::json!({
+        let response = self.request(HttpMethod::Post, target.as_str(), "application/json", serde_json::to_vec(&serde_json::json!({
             "jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
                 "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"Ash","version":"1"}
             }
@@ -164,19 +164,17 @@ impl HttpOAuthProvider {
             .map(|h| h.value());
         let metadata_url = challenge.and_then(|h| challenge_value(h, "resource_metadata"));
         let scope = challenge.and_then(|h| challenge_value(h, "scope"));
-        let base = target.endpoint().origin().ascii_serialization();
+        let base = target.origin().ascii_serialization();
         let resource: ResourceMetadata = if let Some(url) = metadata_url {
             self.json(&url)?
         } else {
             self.json(&format!(
                 "{base}/.well-known/oauth-protected-resource{}",
-                target.endpoint().path().trim_end_matches('/')
+                target.path().trim_end_matches('/')
             ))
             .or_else(|_| self.json(&format!("{base}/.well-known/oauth-protected-resource")))?
         };
-        if resource.resource.trim_end_matches('/')
-            != target.endpoint().as_str().trim_end_matches('/')
-        {
+        if resource.resource.trim_end_matches('/') != target.as_str().trim_end_matches('/') {
             return Err(failure());
         }
         let issuer = resource.authorization_servers.first().ok_or_else(failure)?;
@@ -283,15 +281,77 @@ impl McpOAuthProvider for HttpOAuthProvider {
 
     fn authorization_url(
         &self,
-        target: &McpOAuthTarget,
+        _: &McpOAuthTarget,
         challenge: McpOAuthChallenge<'_>,
     ) -> Result<String, McpOAuthError> {
-        let (resource, metadata, challenged_scope) = self.discover(target)?;
+        self.authorization_url_for_resource(challenge)
+    }
+
+    fn exchange(
+        &self,
+        _: &McpOAuthTarget,
+        request: McpOAuthExchangeRequest<'_>,
+    ) -> Result<McpOAuthCredential, McpOAuthError> {
+        self.exchange_for_resource(request)
+    }
+
+    fn validate_credential(
+        &self,
+        target: &McpOAuthTarget,
+        credential: &SecretValue,
+    ) -> Result<(), McpOAuthError> {
+        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
+        if tokens.registration.resource != target.endpoint().as_str() {
+            return Err(oauth_error(
+                McpOAuthErrorKind::ReauthenticationRequired,
+                "MCP OAuth endpoint changed; sign-in required",
+            ));
+        }
+        endpoint_url(&tokens.registration.issuer)?;
+        endpoint_url(&tokens.registration.token_endpoint)?;
+        Ok(())
+    }
+
+    fn needs_refresh(&self, credential: &SecretValue) -> Result<bool, McpOAuthError> {
+        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
+        Ok(tokens
+            .expires_at
+            .is_some_and(|expiry| expiry <= now().saturating_add(30)))
+    }
+
+    fn access_is_usable(&self, credential: &SecretValue) -> Result<bool, McpOAuthError> {
+        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
+        Ok(tokens.expires_at.is_none_or(|expiry| expiry > now()))
+    }
+
+    fn refresh(
+        &self,
+        _: &McpOAuthTarget,
+        request: McpOAuthRefreshRequest<'_>,
+    ) -> Result<McpOAuthCredentialReplacement, McpOAuthError> {
+        self.refresh_for_resource(request)
+    }
+
+    fn revoke(
+        &self,
+        _: &McpOAuthTarget,
+        request: McpOAuthRevokeRequest<'_>,
+    ) -> Result<(), McpOAuthError> {
+        self.revoke_for_resource(request)
+    }
+}
+
+impl HttpOAuthProvider {
+    pub(super) fn authorization_url_for_resource(
+        &self,
+        challenge: McpOAuthChallenge<'_>,
+    ) -> Result<String, McpOAuthError> {
+        let (resource, metadata, challenged_scope) = self.discover(challenge.resource)?;
         if !metadata.authorization_response_iss_parameter_supported {
             use sha2::Digest;
             let expected_path = format!(
                 "/mcp-oauth/{:x}/callback",
-                sha2::Sha256::digest(target.endpoint().as_str().as_bytes())
+                sha2::Sha256::digest(challenge.resource.as_str().as_bytes())
             );
             if Url::parse(challenge.redirect_uri)
                 .map_err(|_| failure())?
@@ -392,9 +452,8 @@ impl McpOAuthProvider for HttpOAuthProvider {
         Ok(url.to_string())
     }
 
-    fn exchange(
+    pub(super) fn exchange_for_resource(
         &self,
-        _: &McpOAuthTarget,
         request: McpOAuthExchangeRequest<'_>,
     ) -> Result<McpOAuthCredential, McpOAuthError> {
         let (_, registration) = self
@@ -425,38 +484,8 @@ impl McpOAuthProvider for HttpOAuthProvider {
         )
     }
 
-    fn validate_credential(
+    pub(super) fn refresh_for_resource(
         &self,
-        target: &McpOAuthTarget,
-        credential: &SecretValue,
-    ) -> Result<(), McpOAuthError> {
-        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
-        if tokens.registration.resource != target.endpoint().as_str() {
-            return Err(oauth_error(
-                McpOAuthErrorKind::ReauthenticationRequired,
-                "MCP OAuth endpoint changed; sign-in required",
-            ));
-        }
-        endpoint_url(&tokens.registration.issuer)?;
-        endpoint_url(&tokens.registration.token_endpoint)?;
-        Ok(())
-    }
-
-    fn needs_refresh(&self, credential: &SecretValue) -> Result<bool, McpOAuthError> {
-        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
-        Ok(tokens
-            .expires_at
-            .is_some_and(|expiry| expiry <= now().saturating_add(30)))
-    }
-
-    fn access_is_usable(&self, credential: &SecretValue) -> Result<bool, McpOAuthError> {
-        let tokens: Tokens = serde_json::from_slice(credential.expose()).map_err(|_| failure())?;
-        Ok(tokens.expires_at.is_none_or(|expiry| expiry > now()))
-    }
-
-    fn refresh(
-        &self,
-        _: &McpOAuthTarget,
         request: McpOAuthRefreshRequest<'_>,
     ) -> Result<McpOAuthCredentialReplacement, McpOAuthError> {
         let mut tokens: Tokens =
@@ -489,9 +518,8 @@ impl McpOAuthProvider for HttpOAuthProvider {
         })
     }
 
-    fn revoke(
+    pub(super) fn revoke_for_resource(
         &self,
-        _: &McpOAuthTarget,
         request: McpOAuthRevokeRequest<'_>,
     ) -> Result<(), McpOAuthError> {
         let tokens: Tokens =

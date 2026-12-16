@@ -170,6 +170,7 @@ impl ConnectorRequestProcessor {
         let outcome = oauth
             .complete(ConnectorOAuthCompleteRequest {
                 flow_id: ConnectorOAuthFlowId::new(params.flow_id).map_err(|_| invalid_params())?,
+                issuer: params.issuer,
                 state: SecretValue::new(state.into_bytes()),
                 authorization_code: SecretValue::new(authorization_code.into_bytes()),
             })
@@ -245,7 +246,7 @@ impl ConnectorRequestProcessor {
         if self
             .connector_oauth
             .as_deref()
-            .is_some_and(|oauth| oauth.supports(&connector_id))
+            .is_some_and(|oauth| oauth.supports_connection(&connector_id))
         {
             self.connector_oauth_service()?
                 .refresh(&connector_id)
@@ -267,7 +268,7 @@ impl ConnectorRequestProcessor {
         let outcome = if self
             .connector_oauth
             .as_deref()
-            .is_some_and(|oauth| oauth.supports(&connector_id))
+            .is_some_and(|oauth| oauth.supports_connection(&connector_id))
         {
             self.connector_oauth_service()?.revoke_and_disconnect(
                 command_id,
@@ -397,6 +398,7 @@ struct ConnectorApiTokenConnectMetadata {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ConnectorOAuthCompleteMetadata {
     flow_id: String,
+    issuer: Option<String>,
 }
 
 fn connector_dto(
@@ -406,7 +408,7 @@ fn connector_dto(
     device_oauth: Option<&connectors::ConnectorDeviceOAuthService>,
 ) -> ConnectorDto {
     let browser_oauth_supported =
-        oauth.is_some_and(|oauth| oauth.supports(entry.definition().id()));
+        oauth.is_some_and(|oauth| oauth.supports_definition(entry.definition()));
     let device_oauth_supported =
         device_oauth.is_some_and(|oauth| oauth.supports(entry.definition().id()));
     let oauth_supported = browser_oauth_supported || device_oauth_supported;

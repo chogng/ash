@@ -260,16 +260,22 @@ impl PackageContributions {
             {
                 return Err(ConnectorPackageIssue::UnsupportedConnection);
             }
+            let mut resource = None;
             let binding = match descriptor.mcp_server {
                 Some(local_id) => {
                     let server_id = local_servers
                         .get(local_id.as_str())
                         .ok_or(ConnectorPackageIssue::MissingService)?;
-                    if matches!(
-                        package.servers[server_id].transport,
-                        ExtensionsMcpTransport::Stdio { .. }
-                    ) {
+                    let ExtensionsMcpTransport::StreamableHttp { url } =
+                        &package.servers[server_id].transport
+                    else {
                         return Err(ConnectorPackageIssue::UnsupportedConnection);
+                    };
+                    if descriptor.authentication.as_deref() == Some("oauth") && !has_provider(&id) {
+                        resource = Some(
+                            url::Url::parse(url)
+                                .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?,
+                        );
                     }
                     package
                         .connector_servers
@@ -289,6 +295,13 @@ impl PackageContributions {
                         definition.with_authorization_revision(source.package().digest.clone())
                     })
                     .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
+            let definition = if let Some(resource) = resource {
+                definition
+                    .with_mcp_oauth_resource(resource)
+                    .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?
+            } else {
+                definition
+            };
             crate::connector_mcp_server_id(&definition)
                 .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
             package.definitions.insert(id, definition);

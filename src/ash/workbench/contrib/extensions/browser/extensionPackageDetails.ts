@@ -26,7 +26,7 @@ import { AgentPluginEditorInput } from '../common/agentPluginEditorInput.js';
 import { getExtensionAttribution } from '../common/extensionAttribution.js';
 import { ExtensionsInput, ExtensionsInputSource, getPackageDisplayIdentity } from '../common/extensionsInput.js';
 import { packageFacts, releaseMetadata } from './extensionReleaseFacts.js';
-import { changeExtensionPackage } from './extensionPackageActions.js';
+import { changeExtensionPackage, offerPackageSignIn } from './extensionPackageActions.js';
 import { exportPluginArchive, installPluginArchive, pickPluginArchive } from './pluginArchive.js';
 import { builtInPluginRegistry } from './agentPluginEditor/builtInPluginRegistry.js';
 import { reviewLocalExtensionPermissions, uninstallAgentPlugin } from './agentPluginActions.js';
@@ -226,6 +226,13 @@ class PackageDetailsProviders {
 		if (!plugin) { throw new Error(localize({ bundle: 'ash.extensions', key: 'extensionMissing' }, 'This extension is no longer installed. Refresh Extensions.')); }
 		const sections = packageSections(context.target, plugin.digest);
 		const canUninstall = !plugin.enabled && !plugin.granted;
+		const offerSignIn = async () => {
+			if (plugin.effective || !plugin.mcpServers?.some(server => server.connectors.length)) { return; }
+			const current = (await this.plugins.list()).packages.find(item => item.id === plugin.id && item.digest === plugin.digest);
+			if (current?.effective) {
+				offerPackageSignIn(current.id, 'local', this.instantiation, this.dialogs, this.notifications);
+			}
+		};
 		const uninstall = async () => {
 			if (await uninstallAgentPlugin(plugin, this.plugins, this.dialogs)) {
 				context.dismiss(localize({ bundle: 'ash.extensions', key: 'uninstalled' }, 'Uninstalled'));
@@ -234,7 +241,7 @@ class PackageDetailsProviders {
 		const actions: ExtensionDetailAction[] = [{
 			label: plugin.granted ? localize({ bundle: 'ash.extensions', key: 'revokeLocalExtension' }, 'Revoke permissions') : localize({ bundle: 'ash.extensions', key: 'grantLocalExtension' }, 'Grant permissions'),
 			enabled: plugin.granted || !plugin.revoked,
-			run: async () => { await reviewLocalExtensionPermissions(plugin, this.plugins, this.dialogs); await context.refresh(); },
+			run: async () => { await reviewLocalExtensionPermissions(plugin, this.plugins, this.dialogs); await offerSignIn(); await context.refresh(); },
 		}];
 		if (context.target === ExtensionUiTarget.IDE) {
 			actions.push({ label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), enabled: canUninstall, run: uninstall });
@@ -249,6 +256,7 @@ class PackageDetailsProviders {
 				change: async checked => {
 					using target = new AgentPluginEditorInput(this.input.summary, plugin.digest);
 					await this.setEnabled(target, checked);
+					if (checked) { await offerSignIn(); }
 				},
 			},
 			actions,
@@ -292,7 +300,7 @@ class PackageDetailsProviders {
 		const actions: ExtensionDetailAction[] = [];
 		let secondaryActions: IAction[] | undefined;
 		const mutate = async (operation: 'install' | 'update' | 'uninstall') => {
-			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation ?? upgrade, context.target);
+			const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, operation, details, installation ?? upgrade, context.target, this.instantiation);
 			if (result !== undefined && context.isCurrent()) {
 				if (result) {
 					await context.refresh(new ExtensionsInput(result.summary ?? { ...input.summary, id: result.package.id, version: result.package.version }, result.installationId));

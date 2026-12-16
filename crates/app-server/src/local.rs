@@ -2534,6 +2534,17 @@ pub fn open_app_server_with_codebase_providers(
     let oauth_http: Arc<dyn ash_http_client::HttpClient> = Arc::new(
         ash_http_client::ReqwestHttpClient::with_network(oauth_network).map_err(open_error)?,
     );
+    let browser_oauth = connector_runtime.oauth.get_or_insert_with(|| {
+        Arc::new(connectors::ConnectorOAuthService::new(
+            Arc::clone(&connector_runtime.service),
+            [],
+        ))
+    });
+    if let Some(service) = Arc::get_mut(browser_oauth) {
+        service.set_mcp_provider(Arc::new(ash_mcp_extension::McpConnectorOAuth::new(
+            Arc::clone(&oauth_http),
+        )));
+    }
     let mcp_oauth = Arc::new(
         McpOAuthService::new(Arc::clone(&profile_secrets), mcp_oauth_providers)
             .with_transports(

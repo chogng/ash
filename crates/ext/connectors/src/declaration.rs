@@ -33,8 +33,12 @@ pub fn load_connector_declaration(
     let bytes = files
         .read_file(path, 64 * 1024)
         .map_err(|e| e.to_string())?;
+    parse_connector_declaration(&bytes)
+}
+
+pub(crate) fn parse_connector_declaration(bytes: &[u8]) -> Result<ConnectorDeclaration, String> {
     let definition: ConnectorDeclaration =
-        serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     if definition.schema_version != 1
         || definition.id.trim().is_empty()
         || definition.id.len() > 256

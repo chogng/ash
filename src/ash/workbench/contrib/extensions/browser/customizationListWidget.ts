@@ -156,7 +156,7 @@ export class CustomizationListWidget extends Disposable {
 			const hint = () => localize({ bundle: 'ash.extensions', key: 'verifiedPublisherHint' }, 'This badge confirms that Ash is the publisher.');
 			const badge = appendIcon(Lxicon.verified, title);
 			badge.classList.add('ash-customize-row-verified');
-			resources.add(getHoverDelegate().setupDelayedHover(badge, () => ({ content: hint() })));
+			resources.add(getHoverDelegate().setupDelayedHover(badge, () => ({ content: hint() }), { appearance: { compact: true } }));
 			updateHint = () => main.setAttribute('aria-description', [description, hint()].filter(Boolean).join(' · '));
 			updateHint();
 		};

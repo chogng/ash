@@ -14,6 +14,8 @@ use ash_secrets::SecretValue;
 use url::Url;
 use zeroize::Zeroize;
 
+mod connector;
+pub use connector::McpConnectorOAuth;
 mod credential;
 mod provider;
 pub use provider::HttpOAuthProvider;

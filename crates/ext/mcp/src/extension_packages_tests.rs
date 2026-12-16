@@ -105,6 +105,10 @@ fn installed_extension_packages_plugin_projects_connector_and_mcp_with_live_leas
         panic!("expected Streamable HTTP MCP transport");
     };
     assert_eq!(endpoint.uri(), "https://example.com/mcp");
+    assert_eq!(
+        connector.mcp_oauth_resource().unwrap().as_str(),
+        endpoint.uri()
+    );
 
     let fence = provider.invocation_fence(connector).unwrap();
     assert!(fence.authorizes());

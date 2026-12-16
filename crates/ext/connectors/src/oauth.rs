@@ -42,6 +42,7 @@ pub struct ConnectorOAuthAuthorization {
 
 /// Secret-bearing one-shot exchange input owned by an exact provider adapter.
 pub struct ConnectorOAuthExchangeRequest<'a> {
+    pub issuer: Option<&'a str>,
     pub authorization_code: SecretValue,
     pub pkce_verifier: &'a str,
     pub redirect_uri: &'a str,
@@ -76,6 +77,9 @@ pub struct ConnectorOAuthCredentialReplacement {
 /// Implementations own provider endpoints, client identity, scopes, token response parsing,
 /// refresh/revoke semantics, and account lookup. Errors must be sanitized.
 pub trait ConnectorOAuthProvider: Send + Sync {
+    /// Release any pending dynamic client registration without contacting the provider.
+    fn cancel(&self, _code_challenge: &str) {}
+
     fn authorization_url(
         &self,
         connector: &ConnectorDefinition,
@@ -112,6 +116,7 @@ pub struct ConnectorOAuthStartRequest {
 
 /// Callback values for exactly one previously started OAuth attempt.
 pub struct ConnectorOAuthCompleteRequest {
+    pub issuer: Option<String>,
     pub flow_id: ConnectorOAuthFlowId,
     pub state: SecretValue,
     pub authorization_code: SecretValue,
@@ -146,6 +151,7 @@ impl ConnectorOAuthFlowId {
 pub struct ConnectorOAuthService {
     credentials: Arc<ConnectorCredentialService>,
     providers: BTreeMap<ConnectorId, Arc<dyn ConnectorOAuthProvider>>,
+    mcp_provider: Option<Arc<dyn ConnectorOAuthProvider>>,
     pending: Mutex<BTreeMap<ConnectorOAuthFlowId, PendingOAuthAttempt>>,
 }
 
@@ -157,6 +163,7 @@ impl ConnectorOAuthService {
         Self {
             credentials,
             providers: providers.into_iter().collect(),
+            mcp_provider: None,
             pending: Mutex::new(BTreeMap::new()),
         }
     }
@@ -164,6 +171,33 @@ impl ConnectorOAuthService {
     /// Returns whether an exact Connector has a product-owned OAuth adapter.
     pub fn supports(&self, connector_id: &ConnectorId) -> bool {
         self.providers.contains_key(connector_id)
+    }
+
+    /// Install the HTTP discovery adapter before serving browser requests.
+    pub fn set_mcp_provider(&mut self, provider: Arc<dyn ConnectorOAuthProvider>) {
+        self.mcp_provider = Some(provider);
+    }
+
+    fn provider(
+        &self,
+        definition: &ConnectorDefinition,
+    ) -> Option<&Arc<dyn ConnectorOAuthProvider>> {
+        self.providers.get(definition.id()).or_else(|| {
+            definition.mcp_oauth_resource()?;
+            self.mcp_provider.as_ref()
+        })
+    }
+
+    pub fn supports_definition(&self, definition: &ConnectorDefinition) -> bool {
+        self.provider(definition).is_some()
+    }
+
+    pub fn supports_connection(&self, id: &ConnectorId) -> bool {
+        self.credentials
+            .authority()
+            .snapshot()
+            .entry(id)
+            .is_some_and(|entry| self.supports_definition(entry.definition()))
     }
 
     pub fn start(
@@ -179,8 +213,7 @@ impl ConnectorOAuthService {
             .definition()
             .clone();
         let provider = self
-            .providers
-            .get(&request.connector_id)
+            .provider(&definition)
             .ok_or_else(provider_unavailable)?;
         let flow_id = ConnectorOAuthFlowId::new(random_base64url()?)?;
         let state = random_base64url()?;
@@ -194,6 +227,10 @@ impl ConnectorOAuthService {
                 redirect_uri: &request.redirect_uri,
             },
         )?;
+        let registration = PendingRegistration {
+            provider: Arc::clone(provider),
+            challenge: challenge.clone(),
+        };
         validate_authorization_url(
             &authorization_url,
             &state,
@@ -207,6 +244,7 @@ impl ConnectorOAuthService {
             request.connection_generation,
         )?;
         let attempt = PendingOAuthAttempt {
+            _registration: registration,
             started_at: Instant::now(),
             command_id: request.command_id,
             expected_generation: request.expected_generation,
@@ -274,7 +312,7 @@ impl ConnectorOAuthService {
                 ));
             }
         };
-        let provider = match self.providers.get(&attempt.connector_id) {
+        let provider = match self.provider(&definition) {
             Some(provider) => provider,
             None => {
                 self.fail_attempt(&attempt);
@@ -284,6 +322,7 @@ impl ConnectorOAuthService {
         let credential = match provider.exchange(
             &definition,
             ConnectorOAuthExchangeRequest {
+                issuer: request.issuer.as_deref(),
                 authorization_code: request.authorization_code,
                 pkce_verifier: &attempt.verifier,
                 redirect_uri: &attempt.redirect_uri,
@@ -350,8 +389,7 @@ impl ConnectorOAuthService {
         let definition = entry.definition().clone();
         let connection_generation = entry.connection().generation();
         let provider = self
-            .providers
-            .get(connector_id)
+            .provider(&definition)
             .ok_or_else(provider_unavailable)?;
         self.credentials
             .with_connected_oauth_credential(
@@ -402,8 +440,7 @@ impl ConnectorOAuthService {
         let definition = entry.definition().clone();
         let connection_generation = entry.connection().generation();
         let provider = self
-            .providers
-            .get(&connector_id)
+            .provider(&definition)
             .ok_or_else(provider_unavailable)?;
         self.credentials
             .with_connected_oauth_credential(
@@ -459,7 +496,19 @@ impl ConnectorOAuthService {
     }
 }
 
+struct PendingRegistration {
+    provider: Arc<dyn ConnectorOAuthProvider>,
+    challenge: String,
+}
+
+impl Drop for PendingRegistration {
+    fn drop(&mut self) {
+        self.provider.cancel(&self.challenge);
+    }
+}
+
 struct PendingOAuthAttempt {
+    _registration: PendingRegistration,
     started_at: Instant,
     command_id: ConnectorCommandId,
     expected_generation: ConnectorSnapshotGeneration,

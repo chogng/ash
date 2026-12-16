@@ -33,7 +33,15 @@ export function createDisconnectedConnectorApi(unavailable: UnavailableOperation
 
 export function createAppServerConnectorApi(connection: AppServerProtocolClient, hostServices: BrowserConnectorHostServices): IConnectorApi {
 	return {
-		list: () => appServerRequest(connection, 'connector/list', {}),
+		async list() {
+			const catalog = await appServerRequest(connection, 'connector/list', {});
+			if (hostServices.callbackHost) { return catalog; }
+			return {
+				...catalog, connectors: catalog.connectors.map(item => ({
+					...item, oauthMethods: item.oauthMethods.filter(method => method !== 'browser'),
+				}))
+			};
+		},
 		async requestChatSession(serverId, input, signal) {
 			const inputJson = JSON.stringify(input);
 			const status = async () => {
@@ -121,13 +129,14 @@ async function connectBrowserOAuth(connection: AppServerProtocolClient, params: 
 	try {
 		const started = await appServerRequest(connection, 'connector/connect/oauth/start', { ...params, redirectUri: callback.redirectUri });
 		flowId = started.flowId;
-		await host.externalOpener.openExternal(started.authorizationUrl, { sourceUri: URI.parse(started.authorizationUrl) }, CancellationToken.None);
+		const opened = await host.externalOpener.openExternal(started.authorizationUrl, { sourceUri: URI.parse(started.authorizationUrl) }, CancellationToken.None);
+		if (!opened) { throw new Error('Could not open the sign-in page'); }
 		const values = await callbacks.wait(callback.id);
-		const result = await appServerRequest(connection, 'connector/connect/oauth/complete', { flowId, state: values.state, authorizationCode: values.code });
+		const result = await appServerRequest(connection, 'connector/connect/oauth/complete', { flowId, state: values.state, authorizationCode: values.code, issuer: values.issuer });
 		completed = true;
 		return result;
 	} finally {
-		await callbacks.close(callback.id);
+		await callbacks.close(callback.id).catch(() => undefined);
 		if (flowId && !completed) { await appServerRequest(connection, 'connector/connect/oauth/cancel', { flowId }).catch(() => undefined); }
 	}
 }

@@ -211,3 +211,99 @@ fn changing_the_endpoint_never_exposes_an_unexpired_token_to_the_new_server() {
         McpOAuthErrorKind::ReauthenticationRequired
     );
 }
+
+#[test]
+fn connector_oauth_binds_issuer_and_resource_and_cleans_up_cancelled_flows() {
+    use connectors::ConnectorDefinition;
+    use connectors::ConnectorId;
+    use connectors::ConnectorOAuthChallenge;
+    use connectors::ConnectorOAuthExchangeRequest;
+    use connectors::ConnectorOAuthProvider;
+    use connectors::ConnectorOAuthRefreshRequest;
+    use connectors::ConnectorOAuthRevokeRequest;
+    use connectors::ConnectorRuntimeBinding;
+
+    let http = Arc::new(FixtureHttp::default());
+    let adapter = McpConnectorOAuth::new(http.clone());
+    let definition = ConnectorDefinition::new(
+        ConnectorId::new("ash/database:connector:account").unwrap(),
+        "Database",
+        "Test service",
+        ConnectorRuntimeBinding::mcp_server("plugin:ash/database:mcp:database").unwrap(),
+    )
+    .unwrap();
+    let challenge = pkce_challenge("verifier");
+    let redirect_uri = "http://127.0.0.1:1234/connector-oauth/test";
+    let start = |definition: &ConnectorDefinition| {
+        adapter.authorization_url(
+            definition,
+            ConnectorOAuthChallenge {
+                state: "state",
+                code_challenge: &challenge,
+                redirect_uri,
+            },
+        )
+    };
+    assert!(start(&definition).is_err());
+    assert!(http.calls.lock().unwrap().is_empty());
+    let account = definition
+        .clone()
+        .with_mcp_oauth_resource(target().endpoint().clone())
+        .unwrap();
+    assert_ne!(account.digest(), definition.digest());
+    let exchange = |issuer| {
+        adapter.exchange(
+            &account,
+            ConnectorOAuthExchangeRequest {
+                issuer,
+                authorization_code: SecretValue::new(b"code".to_vec()),
+                pkce_verifier: "verifier",
+                redirect_uri,
+            },
+        )
+    };
+    let issuer = Some("https://issuer.example.test");
+    assert!(start(&account).unwrap().contains("scope=read"));
+    adapter.cancel(&challenge);
+    assert!(exchange(issuer).is_err());
+    for bad in [None, Some("https://other.example.test")] {
+        start(&account).unwrap();
+        assert!(exchange(bad).is_err());
+    }
+    assert!(
+        http.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(url, _)| !url.ends_with("/token"))
+    );
+    start(&account).unwrap();
+    let tokens = exchange(issuer).unwrap();
+    assert_eq!(tokens.runtime_secret.expose(), b"access");
+    let rotated = adapter
+        .refresh(
+            &account,
+            ConnectorOAuthRefreshRequest {
+                credential: tokens.secret,
+            },
+        )
+        .unwrap();
+    assert_eq!(rotated.runtime_secret.expose(), b"fresh");
+    adapter
+        .revoke(
+            &account,
+            ConnectorOAuthRevokeRequest {
+                credential: rotated.secret,
+            },
+        )
+        .unwrap();
+    assert!(
+        http.calls
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .1
+            .contains("token=rotated")
+    );
+}

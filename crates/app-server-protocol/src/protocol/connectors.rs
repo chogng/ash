@@ -231,6 +231,9 @@ pub enum ConnectorDeviceOAuthPollResult {
 #[serde(rename_all = "camelCase")]
 pub struct ConnectorOAuthCompleteParams {
     pub flow_id: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub issuer: Option<String>,
     pub state: ConnectorSecretDto,
     pub authorization_code: ConnectorSecretDto,
 }

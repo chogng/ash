@@ -10,6 +10,7 @@ use crate::ConnectorId;
 use crate::ConnectorRuntimeBinding;
 use crate::ConnectorSnapshot;
 use crate::ConnectorSnapshotGeneration;
+use ash_core_plugins::InstalledPluginPackage;
 use ash_core_plugins::LocalPluginPackage;
 use ash_core_plugins::PluginActivationSnapshot;
 use ash_plugin::PluginManifest;
@@ -28,18 +29,40 @@ pub struct ConnectorCatalog {
     provider_plugins: BTreeMap<ConnectorId, PluginPackageId>,
 }
 
+// A local HTTP connector can also take a manually supplied token. Only the
+// package's matching OAuth declaration opts it in to browser discovery.
+fn declares_oauth(
+    package: &InstalledPluginPackage,
+    connector: &ash_plugin::ConnectorContribution,
+) -> bool {
+    let Ok(path) = ash_plugin::PluginPath::new(format!("connectors/{}.json", connector.id)) else {
+        return false;
+    };
+    let Ok(data) = package.read_utf8_file(&path, 64 * 1024) else {
+        return false;
+    };
+    crate::declaration::parse_connector_declaration(data.as_bytes()).is_ok_and(|descriptor| {
+        descriptor.id == connector.id.as_str()
+            && descriptor.authentication.as_deref() == Some("oauth")
+            && descriptor.mcp_server.as_deref() == Some(connector.mcp_server.as_str())
+    })
+}
+
 impl ConnectorCatalog {
     /// Projects exact packages selected by one immutable Plugin activation generation.
     pub fn from_activation(
         activation: &PluginActivationSnapshot,
     ) -> Result<Self, ConnectorCatalogError> {
         let generation = ConnectorSnapshotGeneration::new(activation.generation());
-        Self::from_packages(
+        Self::from_manifest_revisions(
             generation,
-            activation
-                .packages()
-                .iter()
-                .map(|package| package.package()),
+            activation.packages().iter().map(|package| {
+                (
+                    package.manifest(),
+                    package.package_digest().as_str().to_owned(),
+                    Some(package),
+                )
+            }),
         )
     }
 
@@ -54,6 +77,7 @@ impl ConnectorCatalog {
                 (
                     manifest,
                     format!("manifest:{}@{}", manifest.id, manifest.version),
+                    None,
                 )
             }),
         )
@@ -70,6 +94,7 @@ impl ConnectorCatalog {
                 (
                     package.manifest(),
                     package.package_digest().as_str().to_string(),
+                    None,
                 )
             }),
         )
@@ -77,11 +102,33 @@ impl ConnectorCatalog {
 
     fn from_manifest_revisions<'a>(
         generation: ConnectorSnapshotGeneration,
-        sources: impl IntoIterator<Item = (&'a PluginManifest, String)>,
+        sources: impl IntoIterator<
+            Item = (
+                &'a PluginManifest,
+                String,
+                Option<&'a InstalledPluginPackage>,
+            ),
+        >,
     ) -> Result<Self, ConnectorCatalogError> {
         let mut definitions = Vec::new();
         let mut provider_plugins = BTreeMap::new();
-        for (manifest, authorization_revision) in sources {
+        for (manifest, authorization_revision, package) in sources {
+            if manifest.contributions.connectors.is_empty() {
+                continue;
+            }
+            let mut servers = BTreeMap::new();
+            if let Some(package) = package
+                && let Some(server) = manifest
+                    .contributions
+                    .mcp_servers
+                    .iter()
+                    .find(|server| server.definition.as_str() == ash_plugin::AGENT_MCP_PATH)
+            {
+                let config = package
+                    .read_utf8_file(&server.definition, ash_plugin::MAX_MCP_DEFINITION_BYTES)
+                    .map_err(|error| ConnectorCatalogError(error.to_string()))?;
+                servers = ash_plugin::agent_mcp_servers(config.as_bytes());
+            }
             for connector in &manifest.contributions.connectors {
                 let id = ConnectorId::new(format!("{}:connector:{}", manifest.id, connector.id))?;
                 let definition = ConnectorDefinition::new(
@@ -96,6 +143,14 @@ impl ConnectorCatalog {
                     )?,
                 )?
                 .with_authorization_revision(authorization_revision.clone())?;
+                let definition = match servers.get(&connector.mcp_server) {
+                    Some(ash_plugin::AgentMcpServer::Http(resource))
+                        if package.is_some_and(|package| declares_oauth(package, connector)) =>
+                    {
+                        definition.with_mcp_oauth_resource(resource.clone())?
+                    }
+                    _ => definition,
+                };
                 definitions.push(definition);
                 if provider_plugins.insert(id, manifest.id.clone()).is_some() {
                     return Err(ConnectorCatalogError(

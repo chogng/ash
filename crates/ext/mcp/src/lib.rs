@@ -12,6 +12,7 @@ mod runtime;
 mod status;
 mod updates;
 
+pub use auth::McpConnectorOAuth;
 pub use auth::McpOAuthAuthorization;
 pub use auth::McpOAuthChallenge;
 pub use auth::McpOAuthCompleteRequest;

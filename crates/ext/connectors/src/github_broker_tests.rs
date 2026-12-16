@@ -77,6 +77,7 @@ fn brokered_pkce_keeps_confidential_secret_out_of_client_and_returns_account() {
         .exchange(
             &definition(),
             ConnectorOAuthExchangeRequest {
+                issuer: None,
                 authorization_code: SecretValue::new(b"one-shot-code".to_vec()),
                 pkce_verifier: "verifier",
                 redirect_uri: "http://127.0.0.1:49152/callback",

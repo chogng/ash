@@ -103,6 +103,7 @@ fn authorization_and_exchange_use_pkce_and_publish_provider_account_identity() {
         .exchange(
             &definition(),
             ConnectorOAuthExchangeRequest {
+                issuer: None,
                 authorization_code: SecretValue::new(b"code".to_vec()),
                 pkce_verifier: "verifier",
                 redirect_uri: "http://127.0.0.1:49152/callback",

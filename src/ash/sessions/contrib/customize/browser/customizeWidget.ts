@@ -622,7 +622,7 @@ export class CustomizeWidget extends Disposable {
 		const location = this.location;
 		const details = await this.extensions.get(target.id, target.version);
 		if (token.isCancellationRequested || !this.shown || this.location !== location) return;
-		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update, ExtensionUiTarget.Agents);
+		const result = await changeExtensionPackage(this.extensions, this.dialogs, this.notifications, target.update ? 'update' : 'install', details, target.update, ExtensionUiTarget.Agents, this.instantiationService);
 		if (result && this.shown && !this.isDisposed) {
 			await this.load();
 		}
