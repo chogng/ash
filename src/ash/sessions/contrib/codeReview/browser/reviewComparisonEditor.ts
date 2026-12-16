@@ -21,7 +21,7 @@ import { multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditor
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { createTurnMultiDiffEditorInput } from '../../../browser/turnMultiDiffSource.js';
+import { readTurnChangesComparison } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ICodeReviewService, type CodeReviewComment, type CodeReviewTarget, type CodeReviewService } from './codeReviewService.js';
 import { readReviewComparisonTarget, reviewComparisonFilePath, reviewComparisonResource } from './reviewComparisonInput.js';
@@ -208,8 +208,8 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 			} else if (scope === 'lastTurn') {
 				const result = await this.readLastTurn(target, loadingSignal);
 				comparison = result?.input;
-				statistics = result?.statistics;
-				turnRepositories = result?.repositories;
+				statistics = result?.summary.statistics;
+				if (result) turnRepositories = new Map(result.summary.captures.map(capture => [capture.changeSetId, capture.repositoryId]));
 			} else {
 				const result = await readThreadChangesComparison(this.chat, target.sessionId, target.threadId, undefined, loadingSignal);
 				comparison = result.input;
@@ -315,20 +315,10 @@ export class ReviewComparisonEditor extends EditorPane implements IEditorPaneWit
 	}
 
 	private async readLastTurn(target: CodeReviewTarget, signal: AbortSignal) {
-		const read = <T>(promise: Promise<T>) => raceCancellationError(promise, signal);
-		const { thread } = await read(this.chat.readThread(target.sessionId, target.threadId));
+		const { thread } = await raceCancellationError(this.chat.readThread(target.sessionId, target.threadId), signal);
 		const turnId = thread.turns.at(-1)?.turnId;
 		if (!turnId) return undefined;
-		const captures = (await read(this.chat.listTurnChanges(target.sessionId, target.threadId)))
-			.filter(capture => capture.turnId === turnId && capture.captureState === 'sealed' && capture.statistics.files > 0);
-		if (!captures.length) return undefined;
-		const input = await createTurnMultiDiffEditorInput(this.chat, { session: { sessionId: target.sessionId }, threadId: target.threadId }, { turnId }, undefined, signal);
-		const statistics = captures.reduce((total, capture) => ({
-			additions: total.additions + capture.statistics.additions,
-			deletions: total.deletions + capture.statistics.deletions,
-		}), { additions: 0, deletions: 0 });
-		const repositories = new Map(captures.map(capture => [capture.changeSetId, capture.repositoryId]));
-		return { input, statistics, repositories };
+		return readTurnChangesComparison(this.chat, { sessionId: target.sessionId, threadId: target.threadId, turnId }, signal);
 	}
 
 	private updateFilePicker(comparison: MultiDiffEditorInput): void {

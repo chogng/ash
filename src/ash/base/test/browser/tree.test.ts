@@ -1655,6 +1655,34 @@ test('ObjectTree find filters with ancestors and supports dynamic heights and st
 	dom.window.close();
 });
 
+test('Sticky Scroll keeps the outer ancestors and their updated indexes after a sibling splice', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using tree = new ObjectTree<string>(dom.window.document.body, {
+			enableStickyScroll: true, stickyScrollMaxItemCount: 2,
+			scrolling: 'managed', getHeight: () => 20,
+			modelOptions: { identityProvider: { getId: item => item } },
+			renderElement: item => h(dom.window.document, 'span', {}, item),
+		});
+		const viewport = tree.domNode.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
+		Object.defineProperties(viewport, { clientHeight: { value: 120 }, clientWidth: { value: 200 }, scrollHeight: { value: 1400 } });
+		const leaves = Array.from({ length: 50 }, (_, index) => ({ element: 'child-' + index }));
+		tree.setChildren([
+			{ element: 'prefix', collapsed: true, children: [{ element: 'sibling' }] },
+			{ element: 'outer', children: [{ element: 'middle', children: [{ element: 'inner', children: leaves }] }] },
+		]);
+		tree.layout(120);
+		tree.scrollTop = 600;
+		const sticky = () => [...tree.element.querySelectorAll<HTMLElement>('.ash-tree-sticky-row')];
+		assert.deepEqual(sticky().map(row => row.dataset.treeId), ['outer', 'middle']);
+		tree.expand('prefix');
+		assert.deepEqual(sticky().map(row => row.dataset.treeId), ['outer', 'middle']);
+		sticky()[0]!.click();
+		assert.equal(tree.scrollTop, 40);
+		assert.deepEqual(tree.selection, ['outer']);
+	} finally { dom.window.close(); }
+});
+
 test('Sticky Scroll renders and reveals ancestors outside the virtual row range', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

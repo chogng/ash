@@ -18,7 +18,7 @@ import {
 	createSessionFileChange, matchesSessionFileChange, SessionChangesetOperationScope, SessionChangesetOperationStatus,
 	type ISessionChangeset, type ISessionFileChange,
 } from '../../../../workbench/services/sessions/common/session.js';
-import { createTurnCommitPreviewInput } from '../../../browser/turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 import { getCapturedTurnIds } from '../../../../workbench/contrib/sessions/common/changes.js';
 import type { ISessionChangesEditorOptions, ISessionChangesService, SessionCommitCandidate } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';

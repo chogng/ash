@@ -119,6 +119,7 @@ export class SplitView extends Disposable {
 	private size = 0;
 	private orthogonalSize = 0;
 	private didLayout = false;
+	private distributeOnLayout = true;
 	private _startSnappingEnabled: boolean;
 	private _endSnappingEnabled: boolean;
 	private _orthogonalStartSash: Sash | undefined;
@@ -282,9 +283,15 @@ export class SplitView extends Disposable {
 				this.render();
 			});
 		}
-		if (this.didLayout) {
+		const distribute = typeof sizing !== 'number' && sizing.type === 'distribute';
+		if (!this.didLayout) {
+			// A mixed initial layout must honor explicit sizes, such as a saved sidebar width.
+			if (resolved.visible && !distribute) this.distributeOnLayout = false;
+		} else if (distribute) {
+			this.distributeSizes();
+		} else {
 			this.restorePreferredSizes();
-			this.fitToSize(typeof sizing === 'number' ? new Set([item]) : undefined, typeof sizing === 'number');
+			this.fitToSize(typeof sizing === 'number' ? item : undefined, typeof sizing === 'number');
 		}
 		this.rebuildSashes();
 		if (this.didLayout) this.render();
@@ -336,9 +343,14 @@ export class SplitView extends Disposable {
 		this.size = size;
 		this.orthogonalSize = orthogonalSize;
 		this.didLayout = true;
-		this.restorePreferredSizes();
-		this.fitToSize();
-		if (this.didLayout) this.render();
+		if (this.distributeOnLayout) {
+			this.distributeOnLayout = false;
+			this.distributeSizes();
+		} else {
+			this.restorePreferredSizes();
+			this.fitToSize();
+		}
+		this.render();
 	}
 
 	getViewSize(index: number): number {
@@ -378,7 +390,7 @@ export class SplitView extends Disposable {
 		item.view.setVisible?.(visible);
 		if (this.didLayout) {
 			this.restorePreferredSizes();
-			this.fitToSize(visible && item.preferredSize === undefined ? new Set([item]) : undefined);
+			this.fitToSize(visible && item.preferredSize === undefined ? item : undefined);
 			this.render();
 		}
 		this._onDidChangeViewSizes.fire();
@@ -397,41 +409,53 @@ export class SplitView extends Disposable {
 			);
 			return;
 		}
+		this.distributeOnLayout = false;
 		this.restorePreferredSizes();
 		item.size = clamp(
 			requestedSize,
 			item.view.minimumSize,
 			item.view.maximumSize,
 		);
-		if (this.didLayout) this.fitToSize(new Set([item]), true);
+		if (this.didLayout) this.fitToSize(item, true);
 		this.saveSplitWeights();
 		if (this.didLayout) this.render();
 		this._onDidChangeViewSizes.fire();
 	}
 
 	distributeViewSizes(): void {
-		if (!this.didLayout) return;
-		const flexible = this.visibleItems().filter(isResizable);
-		if (flexible.length === 0) return;
-		const fixedSize = this.visibleItems()
-			.filter((item) => !isResizable(item))
-			.reduce((total, item) => total + item.size, 0);
-		const target = Math.max(0, this.size - fixedSize);
-		const share = target / flexible.length;
-		for (const item of flexible) {
-			item.size = clamp(
-				share,
-				item.view.minimumSize,
-				item.view.maximumSize,
-			);
+		if (!this.didLayout) {
+			this.distributeOnLayout = true;
+			return;
 		}
-		this.fitToSize();
+		if (!this.distributeSizes()) return;
+		this.render();
+		this._onDidChangeViewSizes.fire();
+	}
+
+	private distributeSizes(): boolean {
+		const flexible: ViewItem[] = [];
+		let remaining = this.size;
+		for (const item of this.items) {
+			if (!item.visible) continue;
+			validateViewConstraints(item.view);
+			if (isResizable(item)) flexible.push(item);
+			else {
+				item.size = item.view.minimumSize;
+				remaining -= item.size;
+			}
+		}
+		if (!flexible.length) return false;
+		const share = Math.max(0, remaining) / flexible.length;
+		for (const item of flexible) {
+			item.size = clamp(share, item.view.minimumSize, item.view.maximumSize);
+			remaining -= item.size;
+		}
+		distributeByPriority(flexible, remaining, 'distribute');
 		for (const item of flexible) {
 			if (item.preferredSize !== undefined) item.preferredSize = item.size;
 		}
 		this.saveSplitWeights();
-		this.render();
-		this._onDidChangeViewSizes.fire();
+		return true;
 	}
 
 	/**
@@ -494,8 +518,9 @@ export class SplitView extends Disposable {
 		}
 	}
 
-	private fitToSize(protectedItems: ReadonlySet<ViewItem> = new Set(), preferTrailing = false): void {
+	private fitToSize(protectedItem?: ViewItem, preferTrailing = false): void {
 		const visible = this.visibleItems();
+		let total = 0;
 		for (const item of visible) {
 			validateViewConstraints(item.view);
 			item.size = clamp(
@@ -503,21 +528,16 @@ export class SplitView extends Disposable {
 				item.view.minimumSize,
 				item.view.maximumSize,
 			);
+			total += item.size;
 		}
-		let delta = this.size -
-			visible.reduce((total, item) => total + item.size, 0);
+		const delta = this.size - total;
+		if (Math.abs(delta) <= 0.001) return;
 		// An explicit size request preserves earlier siblings. Window layout can
 		// still share free space, while the requested pane stays protected here.
 		const allocate = preferTrailing ? distributeInOrder : distributeByPriority;
-		delta = allocate(
-			visible.filter((item) => !protectedItems.has(item)),
-			delta,
-		);
-		if (Math.abs(delta) > 0.001) {
-			allocate(
-				visible.filter((item) => protectedItems.has(item)),
-				delta,
-			);
+		const remaining = allocate(protectedItem ? visible.filter(item => item !== protectedItem) : visible, delta);
+		if (protectedItem && Math.abs(remaining) > 0.001) {
+			protectedItem.size = clamp(protectedItem.size + remaining, protectedItem.view.minimumSize, protectedItem.view.maximumSize);
 		}
 	}
 
@@ -796,45 +816,38 @@ export class SplitView extends Disposable {
 	}
 }
 
-function distributeDelta(items: readonly ViewItem[], delta: number): number {
-	let candidates = items.filter((item) =>
-		delta > 0
-			? item.size < item.view.maximumSize
-			: item.size > item.view.minimumSize
-	);
-	while (candidates.length > 0 && Math.abs(delta) > 0.001) {
-		const share = delta / candidates.length;
-		let applied = 0;
-		for (const item of candidates) {
-			const next = clamp(
-				item.size + share,
-				item.view.minimumSize,
-				item.view.maximumSize,
-			);
-			applied += next - item.size;
-			item.size = next;
-		}
-		if (Math.abs(applied) < 0.001) break;
-		delta -= applied;
-		candidates = candidates.filter((item) =>
-			delta > 0
-				? item.size < item.view.maximumSize
-				: item.size > item.view.minimumSize
-		);
+function distributeByPriority(
+	items: readonly ViewItem[],
+	delta: number,
+	mode: 'resize' | 'distribute' = 'resize',
+): number {
+	for (const priority of [LayoutPriority.High, LayoutPriority.Normal, LayoutPriority.Low] as const) {
+		if (Math.abs(delta) <= 0.001) break;
+		const peers = items.filter(item => (item.view.priority ?? LayoutPriority.Normal) === priority);
+		delta = distributeDelta(peers, delta, mode);
 	}
 	return delta;
 }
 
-function distributeByPriority(
-	items: readonly ViewItem[],
-	delta: number,
-): number {
-	for (const priority of [LayoutPriority.High, LayoutPriority.Normal, LayoutPriority.Low] as const) {
-		delta = distributeDelta(
-			items.filter((item) => (item.view.priority ?? LayoutPriority.Normal) === priority),
-			delta,
-		);
-		if (Math.abs(delta) <= 0.001) break;
+function distributeDelta(items: ViewItem[], delta: number, mode: 'resize' | 'distribute'): number {
+	// Distribution shares the full budget. Keep it intact until a pane reaches
+	// a limit so intermediate fractional sizes don't accumulate rounding errors.
+	let budget = mode === 'distribute' ? items.reduce((sum, item) => sum + item.size, delta) : delta;
+	while (Math.abs(delta) > 0.001) {
+		items = items.filter(item => {
+			if (delta > 0 ? item.size < item.view.maximumSize : item.size > item.view.minimumSize) return true;
+			if (mode === 'distribute') budget -= item.size;
+			return false;
+		});
+		if (!items.length) break;
+		const share = budget / items.length;
+		delta = 0;
+		for (const item of items) {
+			const requested = mode === 'distribute' ? share : item.size + share;
+			item.size = clamp(requested, item.view.minimumSize, item.view.maximumSize);
+			delta += requested - item.size;
+		}
+		if (mode === 'resize') budget = delta;
 	}
 	return delta;
 }

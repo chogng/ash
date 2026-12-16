@@ -77,7 +77,7 @@ export class ListView<T> extends Disposable {
 	private readonly heightOverrides = new Map<string, number>();
 	private readonly renderedRows = new Map<string, ListRow<T>>();
 	private readonly retainedRows = new Map<string, ListRow<T>>();
-	private readonly itemIdSet = new Set<string>();
+	private readonly itemIndexes = new Map<string, number>();
 	private _items: readonly T[] = [];
 	private itemIds: readonly string[] = [];
 	private readonly rangeMap = new RangeMap();
@@ -95,10 +95,18 @@ export class ListView<T> extends Disposable {
 		this.spliceable = new CombinedSpliceable([
 			{
 				splice: (start, deleteCount, inserted) => {
+					if (!deleteCount && !inserted.length) return;
 					this._items = [...this._items.slice(0, start), ...inserted.map(entry => entry.item), ...this._items.slice(start + deleteCount)];
-					this.itemIds = options.getId
-						? [...this.itemIds.slice(0, start), ...inserted.map(entry => entry.id), ...this.itemIds.slice(start + deleteCount)]
-						: this._items.map((_item, index) => String(index));
+					if (!options.getId) {
+						this.itemIds = this._items.map((_item, index) => String(index));
+						return;
+					}
+					if (deleteCount === this.itemIds.length) this.itemIndexes.clear();
+					else for (let i = start; i < start + deleteCount; i++) this.itemIndexes.delete(this.itemIds[i]!);
+					this.itemIds = [...this.itemIds.slice(0, start), ...inserted.map(entry => entry.id), ...this.itemIds.slice(start + deleteCount)];
+					// Replacements keep the suffix in place. Insertions and removals shift it.
+					const end = inserted.length === deleteCount ? start + inserted.length : this.itemIds.length;
+					for (let i = start; i < end; i++) this.itemIndexes.set(this.itemIds[i]!, i);
 				},
 			},
 			{
@@ -175,6 +183,9 @@ export class ListView<T> extends Disposable {
 	}
 
 	get items(): readonly T[] { return this._items; }
+	indexOfId(id: string): number {
+		return this.options.getId ? this.itemIndexes.get(id) ?? -1 : this.itemIds.indexOf(id);
+	}
 	clearRetainedRows(): void {
 		for (const retained of this.retainedRows.values()) this.releaseRow(retained.row, retained.item, retained.index);
 		this.retainedRows.clear();
@@ -202,34 +213,15 @@ export class ListView<T> extends Disposable {
 		const deleteEnd = start + boundedDeleteCount;
 		const deleted = this._items.slice(start, start + boundedDeleteCount);
 		const getId = this.options.getId;
-		const insertedIds = getId ? elements.map(getId) : [];
-		const nextIds = getId
-			? [...this.itemIds.slice(0, start), ...insertedIds, ...this.itemIds.slice(deleteEnd)]
-			: [];
-
-		if (getId) {
-			if (insertedIds.length > 0) {
-				const removedIds = new Set(this.itemIds.slice(start, deleteEnd));
-				const inserted = new Set<string>();
-				for (const id of insertedIds) {
-					if (inserted.has(id) || (this.itemIdSet.has(id) && !removedIds.has(id))) {
-						throw new TypeError(`Duplicate List item ID: ${id}`);
-					}
-					inserted.add(id);
+		const inserted = elements.map((item, index) => ({ item, id: this.itemId(item, start + index) }));
+		if (getId && inserted.length) {
+			const seen = new Set<string>();
+			for (const { id } of inserted) {
+				const index = this.itemIndexes.get(id);
+				if (seen.has(id) || (index !== undefined && (index < start || index >= deleteEnd))) {
+					throw new TypeError(`Duplicate List item ID: ${id}`);
 				}
-			}
-			if (boundedDeleteCount >= nextIds.length) {
-				this.itemIdSet.clear();
-				for (const id of nextIds) {
-					this.itemIdSet.add(id);
-				}
-			} else {
-				for (let index = start; index < deleteEnd; index += 1) {
-					this.itemIdSet.delete(this.itemIds[index]!);
-				}
-				for (const id of insertedIds) {
-					this.itemIdSet.add(id);
-				}
+				seen.add(id);
 			}
 		}
 
@@ -241,7 +233,7 @@ export class ListView<T> extends Disposable {
 				if (replaced || shifted) this.removeRenderedRow(itemId, rendered);
 			}
 		}
-		this.spliceable.splice(start, boundedDeleteCount, elements.map((item, index) => ({ item, id: getId ? insertedIds[index]! : String(start + index) })));
+		this.spliceable.splice(start, boundedDeleteCount, inserted);
 
 		if (this.isVirtualized) {
 			this.element.style.height = `${this.rangeMap.size}px`;

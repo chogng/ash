@@ -624,7 +624,7 @@ export class GridView extends Disposable {
 				priority: parent.priority,
 			});
 		}
-		this.rebuild(descriptor);
+		this.rebuild(descriptor, typeof sizing !== 'number' && sizing.type === 'distribute' ? view : undefined);
 		if (typeof sizing === 'number' && this.didLayout) {
 			const added = this.leaf(view);
 			const wasLayingOut = this.layingOut;
@@ -841,7 +841,7 @@ export class GridView extends Disposable {
 		return serializeGridNode(this.root, this.didLayout);
 	}
 
-	private rebuild(descriptor: GridViewDescriptor<IView>): void {
+	private rebuild(descriptor: GridViewDescriptor<IView>, distributeFor?: IView): void {
 		validateDescriptor(descriptor, new Set(), undefined);
 		const focused = this.element.ownerDocument.activeElement as HTMLElement | null;
 		const restoreFocus = focused && this.element.contains(focused);
@@ -878,6 +878,8 @@ export class GridView extends Disposable {
 				throw new TypeError('GridView root must be a branch');
 			}
 			this.root = root;
+			// The branch knows its available size only during layout. Avoid painting an intermediate split.
+			if (distributeFor) this.leaf(distributeFor).parent!.branch.splitView.distributeViewSizes();
 			this.root.setEdgeSnapping(this._edgeSnapping);
 			this.element.append(root.element);
 		} finally {

@@ -158,6 +158,41 @@ class TestView {
 	}
 }
 
+test('SplitView recomputes equal shares when a minimum releases another pane from its maximum', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using split = new SplitView(dom.window.document.body);
+		const views = [[500, Infinity], [310, Infinity], [100, 280], [100, Infinity]].map(
+			([min, max]) => new TestView(dom.window.document, min, max),
+		);
+		split.layout(1300, 400);
+		for (const view of views) split.addView(view);
+		const sizes = () => views.map((_, index) => split.getViewSize(index));
+		assert.deepEqual(sizes(), [500, 310, 245, 245]);
+		assert.deepEqual(views.map(view => view.layouts.length), [4, 3, 2, 1]);
+		split.resizeView(3, 180);
+		split.distributeViewSizes();
+		assert.deepEqual(sizes(), [500, 310, 245, 245]);
+	} finally { dom.window.close(); }
+});
+
+test('SplitView distributes fractional space by priority and leaves fixed and hidden panes alone', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		using split = new SplitView(dom.window.document.body, { orientation: Orientation.HORIZONTAL });
+		const view = (min: number, priority = LayoutPriority.Normal) => Object.assign(new TestView(dom.window.document, min, Infinity), { priority });
+		split.addView(new TestView(dom.window.document, 40, 40), 40);
+		split.addView(view(100), { type: 'invisible', cachedVisibleSize: 180 });
+		for (const pane of [view(500), view(250, LayoutPriority.High), view(100), view(100), view(100, LayoutPriority.Low)]) {
+			split.addView(pane, 300);
+		}
+		split.layout(1542.5, 400);
+		split.distributeViewSizes();
+		assert.deepEqual(Array.from({ length: split.viewCount }, (_, index) => split.getViewSize(index)), [40, 0, 500, 250, 226, 226, 300.5]);
+		assert.equal(split.getViewCachedVisibleSize(1), 180);
+	} finally { dom.window.close(); }
+});
+
 test('SplitView options default to vertical proportional layout', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	try {

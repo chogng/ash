@@ -149,6 +149,30 @@ suite('List splice lifecycle', () => {
 		} finally { dom.window.close(); }
 	});
 
+	test('List restores selection after a splice without rereading unrelated identities', () => {
+		const dom = new JSDOM('<!doctype html><body></body>');
+		try {
+			const reads = new Set<string>();
+			using list = new List<string>(dom.window.document.body, {
+				getId: item => { reads.add(item); return item; },
+				renderItem: item => h(dom.window.document, 'span', {}, item),
+			});
+			list.items = ['prefix', 'a', 'b', 'c', 'tail'];
+			list.setActiveIndex(4);
+			list.setSelection([1, 3, 4]);
+			reads.clear();
+			list.splice(1, 3, ['c', 'a']);
+			assert.equal(reads.has('prefix'), false);
+			assert.deepEqual(list.selection, ['a', 'c', 'tail']);
+			assert.equal(list.activeIndex, 3);
+			assert.throws(() => list.splice(1, 1, ['tail']), /Duplicate List item ID/);
+			assert.throws(() => list.splice(1, 2, ['c', 'c']), /Duplicate List item ID/);
+			list.splice(1, 2, ['a', 'b']);
+			assert.deepEqual(list.selection, ['a', 'tail']);
+			assert.equal(list.activeItem, 'tail');
+		} finally { dom.window.close(); }
+	});
+
 	test('ListView splice refreshes shifted index-dependent renderers and retains the untouched prefix', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {

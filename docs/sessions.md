@@ -152,7 +152,7 @@ Provider 缺失时 probe 返回不可用，操作失败，不创建本地执行�
 | `changes/browser/media/changesView.css`               | 变更列表本地 DOM 的排版、路径省略和状态文本样式                                                     | 保留                                                                           |
 | `changes/browser/media/sessionChangesEditor.css`      | Changes 比较宿主的尺寸及溢出边界                                                                    | 保留                                                                           |
 
-账本和提交操作继续通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。列表快照、编辑器显示内容各自属于 UI 生命周期，不成为另一份业务账本。`browser/turnMultiDiffSource.ts` 及其 contribution 同时供 Code、Cowork 和共享多文件比较消费，继续留在 Sessions core；将其移到 Changes contribution 会造成 core 反向导入 contribution。
+账本和提交操作通过 `workbench/services/chat/common/chatService.ts` 的领域契约执行。列表快照和编辑器显示内容由各自的 UI 管理。Agent Window 和 IDE 共用 `workbench/contrib/sessionChanges/browser/turnMultiDiffSource.ts` 读取和校验回合变更，各自注册命令和比较源。
 
 ### 已接通的 Changes 能力
 

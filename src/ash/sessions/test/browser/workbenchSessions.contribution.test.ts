@@ -52,7 +52,7 @@ import { IEditorService } from '../../../workbench/services/editor/common/editor
 import { EditorInputSerializers } from '../../../workbench/services/editor/common/editorInputSerializer.js';
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
-import { createTurnMultiDiffEditorInput } from '../../browser/turnMultiDiffSource.js';
+import { createTurnMultiDiffEditorInput, readTurnChangesComparison } from '../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 import { createThreadMultiDiffEditorInput, registerChatChangesActions } from '../../../workbench/contrib/chat/browser/chatEditing/chatEditingActions.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
@@ -481,7 +481,12 @@ test('Reply turn changes include every sealed repository of that turn and reject
 		statistics: { files: 1, additions: 1, deletions: 1 }, revision: 1, messageState: 'unconfigured', commitState: 'idle',
 		committedPaths: [], dependencies: [], externalDependencyPaths: [], warnings: [], conflictPaths: [],
 	});
-	const captures = [summary('one', 'reply', 'sealed'), summary('two', 'reply', 'sealed'), summary('discarded', 'reply', 'discarded'), summary('later', 'later', 'sealed')];
+	const captures = [
+		summary('one', 'reply', 'sealed'),
+		{ ...summary('two', 'reply', 'sealed'), statistics: { files: 1, additions: 0, deletions: 0 } },
+		{ ...summary('empty', 'reply', 'sealed'), statistics: { files: 0, additions: 0, deletions: 0 } },
+		summary('open', 'reply', 'open'), summary('discarded', 'reply', 'discarded'), summary('later', 'later', 'sealed'),
+	];
 	const chat = {
 		listTurnChanges: async () => captures,
 		readTurnChange: async (_session: string, _thread: string, id: string) => ({
@@ -490,6 +495,10 @@ test('Reply turn changes include every sealed repository of that turn and reject
 		readTurnChangeFile: async (_session: string, _thread: string, id: string) => ({ path: 'same.txt', binary: false, truncated: false, before: 'before', after: id }),
 	} as unknown as IChatService;
 	const source = { session: { sessionId: 'session' }, threadId: 'thread' };
+	const target = { sessionId: 'session', threadId: 'thread', turnId: 'reply' };
+	const review = await readTurnChangesComparison(chat, target);
+	assert.deepEqual(review?.summary, { captures: captures.slice(0, 2), statistics: { files: 2, additions: 1, deletions: 1 } });
+	assert.equal(await readTurnChangesComparison(chat, { ...target, turnId: 'missing' }), undefined);
 	const input = await createTurnMultiDiffEditorInput(chat, source, { turnId: 'reply' });
 	assert.deepEqual(input.items.map(item => [item.label, item.modified.initialText, item.modified.readOnly]), [
 		['one: same.txt', 'one', true], ['two: same.txt', 'two', true],

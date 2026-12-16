@@ -179,6 +179,35 @@ test('GridView adds and removes leaves by GridLocation', () => {
 	dom.window.close();
 });
 
+test('GridView distributes only the insertion branch and lays out its final sizes once', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const sidebar = new TestView(dom.window.document, 'sidebar');
+		const first = new TestView(dom.window.document, 'first', 0, Infinity, 100);
+		const second = new TestView(dom.window.document, 'second', 0, Infinity, 100);
+		const capped = new TestView(dom.window.document, 'capped', 0, Infinity, 100, 200);
+		using grid = new GridView(dom.window.document.body, {
+			type: 'branch', orientation: Orientation.HORIZONTAL, size: 900,
+			children: [
+				{ type: 'leaf', view: sidebar, size: 300 },
+				{
+					type: 'branch', orientation: Orientation.VERTICAL, size: 600, children: [
+						{ type: 'leaf', view: first, size: 300 },
+						{ type: 'leaf', view: second, size: 701.5 },
+					]
+				},
+			],
+		}, { preserveSplitWeights: true });
+		grid.layout(900, 1001.5);
+		grid.addView(capped, { type: 'distribute' }, [1, 1]);
+		assert.deepEqual([first, capped, second].map(view => view.layouts.at(-1)?.height), [400.75, 200, 400.75]);
+		assert.deepEqual([first, capped, second].map(view => view.layouts.length), [2, 1, 2]);
+		assert.equal(grid.getViewSize([0]).width, 300);
+		grid.layout(900, 1001.5);
+		assert.deepEqual([first, capped, second].map(view => view.layouts.at(-1)?.height), [400.75, 200, 400.75]);
+	} finally { dom.window.close(); }
+});
+
 test('GridView moves siblings while preserving their sizes', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const left = new TestView(dom.window.document, 'left');

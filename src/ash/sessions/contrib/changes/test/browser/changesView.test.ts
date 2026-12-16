@@ -939,6 +939,8 @@ suite('session Code Review', () => {
 			await page.locator('body[data-ready="true"]').waitFor();
 			await page.evaluate(() => window.ashChangesIntegration.openCodeReview({ multipleRepositories: true }));
 			const review = page.locator('#code-review');
+			const lists = () => page.evaluate(() => window.ashChangesIntegration.changesReads().filter(read => read === 'list').length);
+			const before = await lists();
 			await review.getByRole('combobox', { name: 'Comparison' }).selectOption(scope);
 			const composer = review.getByRole('textbox', { name: 'Comment for the agent' });
 			for (const repository of ['repository', 'nested-repository']) {
@@ -950,6 +952,7 @@ suite('session Code Review', () => {
 				await composer.fill('Same feedback');
 				await review.getByRole('button', { name: 'Save Draft' }).click();
 			}
+			if (scope === 'lastTurn') expect(await lists() - before).toBe(2);
 			await review.getByRole('button', { name: 'Send to Code Review' }).click();
 			await expect.poll(() => page.evaluate(() => window.ashChangesIntegration.agentRequests().length)).toBe(1);
 			const [entry] = await page.evaluate(() => window.ashChangesIntegration.agentRequests()) as [{ request: { contexts: { content: string; }[]; }; }];

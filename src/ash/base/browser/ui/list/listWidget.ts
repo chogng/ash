@@ -217,6 +217,7 @@ export class List<T> extends Disposable {
 	updateOptions(options: Pick<ListOptions<T>, 'smoothScrolling'>): void { this.view.updateOptions(options); }
 
 	get items(): readonly T[] { return this.view.items; }
+	indexOfId(id: string): number { return this.view.indexOfId(id); }
 	clearRetainedRows(): void { this.view.clearRetainedRows(); }
 	layout(height: number): void { this.view.layout(height); }
 
@@ -518,5 +519,4 @@ export class List<T> extends Disposable {
 	}
 
 	private itemId(item: T | undefined, index: number): string { return item === undefined ? String(index) : this.options.getId?.(item) ?? String(index); }
-	private indexOfId(id: string): number { return this.items.findIndex((item, index) => this.itemId(item, index) === id); }
 }

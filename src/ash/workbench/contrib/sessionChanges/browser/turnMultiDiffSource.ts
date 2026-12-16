@@ -7,6 +7,7 @@ import { canPreviewTurnChange, type IChatService } from '../../../services/chat/
 import type { TurnChangeFile, TurnChangeFileContents, TurnChangeSetSummary, TurnCommitPreview } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { type IActiveSessionThread, type ISessionFileChange, createSessionFileChange } from '../../../services/sessions/common/session.js';
+import { getTurnChangesSummary } from '../../sessions/common/changes.js';
 
 export type TurnMultiDiffScope = 'currentTurn' | 'throughCurrentTurn' | 'previousTurn';
 
@@ -18,25 +19,73 @@ export async function createTurnMultiDiffEditorInput(
 	changeSetIds?: readonly string[],
 	signal?: AbortSignal,
 ): Promise<MultiDiffEditorInput> {
-	const checkCancelled = (): void => { if (signal) { throwIfCancelled(signal); } };
-	const read = <T>(promise: Promise<T>): Promise<T> => signal ? raceCancellationError(promise, signal) : promise;
-	checkCancelled();
-	const changeSets = await read(chatService.listTurnChanges(active.session.sessionId, active.threadId));
-	checkCancelled();
-	const exactTurn = typeof scope === 'string' ? undefined : scope.turnId;
-	const selected = typeof scope !== 'string' ? sealedTurnChanges(changeSets, scope.turnId)
-		: changeSetIds === undefined ? selectChangeSets(changeSets, scope) : changeSetIds.map(id => {
-			const changeSet = changeSets.find(candidate => candidate.changeSetId === id);
-			if (!changeSet) throw new Error(`Turn change set '${id}' is no longer available.`);
-			return changeSet;
-		});
+	const { session: { sessionId }, threadId } = active;
+	if (typeof scope !== 'string') {
+		const result = await readTurnChangesComparison(chatService, { sessionId, threadId, turnId: scope.turnId }, signal);
+		if (!result) throw new Error(localize('chat.turnChanges.unavailable', 'This turn’s file changes are no longer available.'));
+		return result.input;
+	}
+	const changeSets = await listTurnChanges(chatService, sessionId, threadId, signal);
+	const selected = changeSetIds === undefined ? selectChangeSets(changeSets, scope) : changeSetIds.map(id => {
+		const changeSet = changeSets.find(candidate => candidate.changeSetId === id);
+		if (!changeSet) throw new Error(`Turn change set '${id}' is no longer available.`);
+		return changeSet;
+	});
 	const latest = selected.at(-1);
-	if (!latest) throw new Error(exactTurn === undefined ? 'No Turn changes are available for this selection.' : localize('chat.turnChanges.unavailable', 'This turn’s file changes are no longer available.'));
-	const repositoryChangeSets = exactTurn === undefined ? selected.filter(changeSet => changeSet.repositoryId === latest.repositoryId) : selected;
+	if (!latest) throw new Error('No Turn changes are available for this selection.');
+	const repositoryChangeSets = selected.filter(changeSet => changeSet.repositoryId === latest.repositoryId);
+	const composed = await readComposedTurnFiles(chatService, repositoryChangeSets, signal);
+	const items = composed.map(turnFileInput);
+	const ids = repositoryChangeSets.map(changeSet => changeSet.changeSetId);
+	const source = URI.parse(`ash-multi-diff:/turn/${scope}?session=${encodeURIComponent(sessionId)}&thread=${encodeURIComponent(threadId)}&changes=${encodeURIComponent(ids.join(','))}`);
+	return createMultiDiffEditorInput(source, items, turnScopeLabel(scope), {
+		kind: 'external',
+		providerId: 'sessions.turn',
+		label: turnScopeLabel(scope),
+		repositoryId: latest.repositoryId,
+		branchName: latest.targetBranch,
+	});
+}
+
+async function listTurnChanges(chat: IChatService, sessionId: string, threadId: string, signal?: AbortSignal) {
+	if (signal) throwIfCancelled(signal);
+	const pending = chat.listTurnChanges(sessionId, threadId);
+	const changes = await (signal ? raceCancellationError(pending, signal) : pending);
+	if (signal) throwIfCancelled(signal);
+	return changes;
+}
+
+/** Keep the review counts and repository identities paired with the validated file snapshots. */
+export async function readTurnChangesComparison(chat: IChatService, target: TurnCaptureTarget, signal?: AbortSignal) {
+	const { sessionId, threadId, turnId } = target;
+	const summary = getTurnChangesSummary(await listTurnChanges(chat, sessionId, threadId, signal), turnId, true);
+	if (!summary) return undefined;
+	const composed = await readComposedTurnFiles(chat, summary.captures, signal);
+	const current = getTurnChangesSummary(await listTurnChanges(chat, sessionId, threadId, signal), turnId, true);
+	assertCaptureRevisions(summary.captures, current?.captures ?? []);
+	const label = localize('chat.turnChanges.title', 'Turn File Changes');
+	const source = URI.from({
+		scheme: 'ash-multi-diff', path: `/turn/${turnId}`, query: new URLSearchParams({
+			session: sessionId, thread: threadId, captures: JSON.stringify(summary.captures.map(({ changeSetId, revision }) => [changeSetId, revision])),
+		}).toString()
+	});
+	const repositories = [...new Set(summary.captures.map(changeSet => changeSet.repositoryId))];
+	const items = composed.map(file => {
+		const item = turnFileInput(file);
+		const repositoryId = file.latestSummary.repositoryId;
+		return {
+			...item, label: repositories.length > 1 ? `${repositoryId}: ${item.label}` : item.label, contextKeys: undefined,
+			fileList: { ...item.fileList!, group: turnFileListGroup(repositories, repositoryId) },
+		};
+	});
+	return { input: createMultiDiffEditorInput(source, items, label, { kind: 'snapshot', label }), summary };
+}
+
+async function readComposedTurnFiles(chatService: IChatService, captures: readonly TurnChangeSetSummary[], signal?: AbortSignal) {
 	const composed = new Map<string, ComposedTurnFile>();
-	for (const changeSet of repositoryChangeSets) {
+	for (const changeSet of captures) {
 		const snapshot = await readTurnChangeSnapshot(chatService, changeSet, { signal });
-		checkCancelled();
+		if (signal) throwIfCancelled(signal);
 		for (const { change, contents } of snapshot.files) {
 			const identity = JSON.stringify([changeSet.repositoryId, change.file.path]);
 			const existing = composed.get(identity);
@@ -58,37 +107,7 @@ export async function createTurnMultiDiffEditorInput(
 		}
 		await assertTurnCaptureCurrent(chatService, snapshot.summary, signal);
 	}
-	if (typeof scope !== 'string') {
-		const current = await read(chatService.listTurnChanges(active.session.sessionId, active.threadId));
-		checkCancelled();
-		assertCaptureRevisions(selected, sealedTurnChanges(current, scope.turnId));
-		const label = localize('chat.turnChanges.title', 'Turn File Changes');
-		const source = URI.from({
-			scheme: 'ash-multi-diff', path: `/turn/${scope.turnId}`, query: new URLSearchParams({
-				session: active.session.sessionId, thread: active.threadId, captures: JSON.stringify(selected.map(({ changeSetId, revision }) => [changeSetId, revision])),
-			}).toString()
-		});
-		const repositories = [...new Set(selected.map(changeSet => changeSet.repositoryId))];
-		const items = [...composed.values()].map(file => {
-			const item = turnFileInput(file);
-			const repositoryId = file.latestSummary.repositoryId;
-			return {
-				...item, label: repositories.length > 1 ? `${repositoryId}: ${item.label}` : item.label, contextKeys: undefined,
-				fileList: { ...item.fileList!, group: turnFileListGroup(repositories, repositoryId) },
-			};
-		});
-		return createMultiDiffEditorInput(source, items, label, { kind: 'snapshot', label });
-	}
-	const items = [...composed.values()].map(turnFileInput);
-	const ids = repositoryChangeSets.map(changeSet => changeSet.changeSetId);
-	const source = URI.parse(`ash-multi-diff:/turn/${scope}?session=${encodeURIComponent(active.session.sessionId)}&thread=${encodeURIComponent(active.threadId)}&changes=${encodeURIComponent(ids.join(','))}`);
-	return createMultiDiffEditorInput(source, items, turnScopeLabel(scope), {
-		kind: 'external',
-		providerId: 'sessions.turn',
-		label: turnScopeLabel(scope),
-		repositoryId: latest.repositoryId,
-		branchName: latest.targetBranch,
-	});
+	return [...composed.values()];
 }
 
 /** Opens a selection from the Changes editor with that selection's review capabilities. */
@@ -122,10 +141,6 @@ export async function createTurnChangesSelectionInput(
 function turnFileListGroup(repositories: readonly string[], repositoryId: string) {
 	if (repositories.length <= 1) return undefined;
 	return { id: JSON.stringify([repositoryId]), label: localize('sessions.changes.repository', 'Repository {0}', repositories.indexOf(repositoryId) + 1) };
-}
-
-function sealedTurnChanges(changeSets: readonly TurnChangeSetSummary[], turnId: string): readonly TurnChangeSetSummary[] {
-	return changeSets.filter(changeSet => changeSet.turnId === turnId && changeSet.captureState === 'sealed' && changeSet.statistics.files > 0);
 }
 
 async function readTurnChangeSnapshot(

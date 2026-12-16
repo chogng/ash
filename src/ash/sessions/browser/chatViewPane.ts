@@ -50,7 +50,7 @@ import { IEditorGroupsService } from '../../workbench/services/editor/common/edi
 import { IViewsService } from '../../workbench/services/views/common/viewsService.js';
 import { CHAT_VIEW_CONTAINER_ID } from '../../workbench/contrib/chat/common/chat.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
-import { createTurnMultiDiffEditorInput } from './turnMultiDiffSource.js';
+import { createTurnMultiDiffEditorInput } from '../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chatPresentation.js';
 import { SessionArtifacts } from '../../workbench/contrib/sessions/browser/chat/sessionArtifacts.js';
 

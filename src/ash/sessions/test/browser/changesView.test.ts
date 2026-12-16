@@ -52,7 +52,7 @@ import { ChangesViewPane } from '../../contrib/changes/browser/changesView.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../services/sessions/browser/sessionGitActionsService.js';
 import { localize, setNlsMessages, resetNlsResolver } from '../../../nls.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
-import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../browser/turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput } from '../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { CHANGES_VIEW_ID } from '../../../workbench/contrib/sessions/common/changes.js';
 import '../../contrib/changes/browser/changes.contribution.js';

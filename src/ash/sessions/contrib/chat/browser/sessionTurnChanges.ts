@@ -8,7 +8,8 @@ import type { ChatPromptChangeDetail, ChatTurnChanges, ChatTurnChangeSource, Cha
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import type { ChatWidgetModel } from '../../../browser/chatWidgetModel.js';
-import { readCapturedTurnFile } from '../../../browser/turnMultiDiffSource.js';
+import { readCapturedTurnFile } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
+import { getTurnChangesSummary } from '../../../../workbench/contrib/sessions/common/changes.js';
 import { createSessionFileChange } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionChangesService, type ISessionChangesEditorOptions } from '../../../../workbench/services/sessions/common/sessionChangesService.js';
 
@@ -58,9 +59,9 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 	private readChanges(source: ChatTurnChangeSource, sealedOnly: boolean) {
 		const generation = this.model.composerGeneration;
 		if (this.model.isDisposed || source.sessionId !== this.model.sessionId || source.threadId !== this.model.threadId) return undefined;
-		const captures = this.model.changeSets.filter(summary => summary.turnId === source.turnId
-			&& (sealedOnly ? summary.captureState === 'sealed' : summary.captureState !== 'discarded') && summary.statistics.files > 0);
-		if (!captures.length) return undefined;
+		const summary = getTurnChangesSummary(this.model.changeSets, source.turnId, sealedOnly);
+		if (!summary) return undefined;
+		const { captures, statistics } = summary;
 
 		const isCurrent = () => !this.model.isDisposed && this.model.composerGeneration === generation
 			&& this.model.sessionId === source.sessionId && this.model.threadId === source.threadId;
@@ -74,11 +75,7 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 		};
 
 		return {
-			statistics: {
-				files: captures.reduce((count, capture) => count + capture.statistics.files, 0),
-				insertions: captures.reduce((count, capture) => count + capture.statistics.additions, 0),
-				deletions: captures.reduce((count, capture) => count + capture.statistics.deletions, 0),
-			},
+			statistics: { files: statistics.files, insertions: statistics.additions, deletions: statistics.deletions },
 			review: () => isCurrent() ? open({ changesetSelection: { kind: 'turn', turnId: source.turnId } }) : undefined,
 			readFiles: () => captures.flatMap((summary): CapturedFileDiff[] => {
 				const details = this.model.requestTurnChangeDetails(summary);

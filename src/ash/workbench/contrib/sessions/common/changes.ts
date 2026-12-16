@@ -28,6 +28,21 @@ export function getCapturedTurnIds(captures: readonly TurnChangeSetSummary[]): s
 	return [...new Set(captures.filter(capture => capture.captureState !== 'discarded' && capture.statistics.files > 0).map(capture => capture.turnId))];
 }
 
+/** File actions and their counts must refer to the same captures across repositories. */
+export function getTurnChangesSummary(changes: readonly TurnChangeSetSummary[], turnId: string, sealedOnly: boolean) {
+	const captures: TurnChangeSetSummary[] = [];
+	let files = 0, additions = 0, deletions = 0;
+	for (const change of changes) {
+		if (change.turnId !== turnId || change.statistics.files <= 0) continue;
+		if (sealedOnly ? change.captureState !== 'sealed' : change.captureState === 'discarded') continue;
+		captures.push(change);
+		files += change.statistics.files;
+		additions += change.statistics.additions;
+		deletions += change.statistics.deletions;
+	}
+	return captures.length ? { captures, statistics: { files, additions, deletions } } : undefined;
+}
+
 /** Backend checkpoint files have no single Turn capture or commit selection. */
 export interface IChangesThreadFileItem extends Pick<ISessionFileChange, 'uri' | 'originalUri' | 'modifiedUri' | 'insertions' | 'deletions'> {
 	readonly type: 'file';

@@ -12,7 +12,7 @@ import { IChatService as ChatServiceId, canPreviewTurnChange, type IChatService 
 import type { TurnCommitSelection } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IEditorService, type IEditorService as IEditorServiceContract } from '../../../../workbench/services/editor/common/editorService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from '../../../browser/turnMultiDiffSource.js';
+import { createTurnCommitPreviewInput, createTurnMultiDiffEditorInput, type TurnMultiDiffScope } from '../../../../workbench/contrib/sessionChanges/browser/turnMultiDiffSource.js';
 
 export class ChangesMultiDiffSourceResolver implements IMultiDiffSourceResolver {
 

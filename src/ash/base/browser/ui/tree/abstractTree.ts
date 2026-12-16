@@ -248,7 +248,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		if (id === undefined) {
 			this.items.forEach((_node, index) => rerenderRow(index));
 		} else {
-			const index = this.items.findIndex(node => node.id === id);
+			const index = this.list.indexOfId(id);
 			if (index < 0) return;
 			rerenderRow(index);
 		}
@@ -308,24 +308,24 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	setFocus(id: string, browserEvent?: UIEvent): void {
-		const index = this.items.findIndex((node) => node.id === id);
+		const index = this.list.indexOfId(id);
 		if (index >= 0) this.list.setActiveIndex(index, browserEvent, { reveal: browserEvent !== undefined });
 	}
 
 	get scrollTop(): number { return this.list.scrollTop; }
 	set scrollTop(top: number) { this.list.scrollTop = top; }
 	reveal(id: string, relativeTop?: number): void {
-		const index = this.items.findIndex(node => node.id === id);
+		const index = this.list.indexOfId(id);
 		if (index >= 0) this.list.reveal(index, relativeTop);
 	}
 	getRelativeTop(id: string): number | null {
-		const index = this.items.findIndex(node => node.id === id);
+		const index = this.list.indexOfId(id);
 		return index < 0 ? null : this.list.getRelativeTop(index);
 	}
 
 	setSelection(ids: readonly string[], browserEvent?: UIEvent): void {
-		const selected = new Set(ids);
-		this.list.setSelection(this.items.flatMap((node, index) => selected.has(node.id) ? [index] : []), browserEvent);
+		const indexes = ids.map(id => this.list.indexOfId(id)).sort((a, b) => a - b);
+		this.list.setSelection(indexes, browserEvent);
 	}
 
 	setFindPattern(pattern: string): void {
@@ -348,13 +348,13 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	clearFind(): void { this.setFindPattern(''); }
 
 	updateElementHeight(id: string, height: number | undefined): void {
-		const index = this.items.findIndex((node) => node.id === id);
+		const index = this.list.indexOfId(id);
 		if (index >= 0) this.list.updateElementHeight(index, height);
 		this.updateStickyScroll();
 	}
 
 	getElementTop(id: string): number | undefined {
-		const index = this.items.findIndex((node) => node.id === id);
+		const index = this.list.indexOfId(id);
 		return index < 0 ? undefined : this.list.getElementTop(index);
 	}
 
@@ -391,7 +391,8 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 
 	private renderIndentGuides(node: TNode, indent: HTMLSpanElement): void {
 		const ancestors: AbstractTreeNode<T>[] = [];
-		for (let parent = node.parent; parent && parent.depth > 0; parent = parent.parent) ancestors.unshift(parent);
+		for (let parent = node.parent; parent && parent.depth > 0; parent = parent.parent) ancestors.push(parent);
+		ancestors.reverse();
 		// Retained rows can move between parents without changing element identity or depth.
 		if (indent.childElementCount !== ancestors.length || !ancestors.every((ancestor, index) => (indent.children[index] as HTMLElement).dataset.treeParentId === ancestor.id)) {
 			indent.replaceChildren(...ancestors.map(ancestor => {
@@ -601,11 +602,11 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 				let normalized: TreeDragOverReaction = typeof reaction === 'boolean' ? { accept: reaction } : reaction;
 				while (normalized.bubble === 'up' && resolved?.parent) {
 					resolved = resolved.parent as TNode;
-					reaction = dnd.onDragOver(mapData(data), resolved, this.items.indexOf(resolved), sector, event);
+					reaction = dnd.onDragOver(mapData(data), resolved, this.list.indexOfId(resolved.id), sector, event);
 					normalized = typeof reaction === 'boolean' ? { accept: reaction } : reaction;
 				}
 				this.scheduleAutoExpand(normalized.accept && normalized.autoExpand ? resolved : undefined, event);
-				const feedback = normalized.bubble === 'down' && resolved ? this.subtreeIndexes(resolved) : resolved ? [this.items.indexOf(resolved)] : [];
+				const feedback = normalized.bubble === 'down' && resolved ? this.subtreeIndexes(resolved) : resolved ? [this.list.indexOfId(resolved.id)] : [];
 				return { accept: normalized.accept, effect: normalized.effect, position: normalized.position, feedback };
 			},
 			onDragLeave: (data, target, index, event) => {
@@ -624,7 +625,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 	}
 
 	private subtreeIndexes(node: TNode): readonly number[] {
-		const start = this.items.indexOf(node);
+		const start = this.list.indexOfId(node.id);
 		if (start < 0) return [];
 		let end = start + 1;
 		while (end < this.items.length && this.items[end]!.depth > node.depth) end += 1;
@@ -662,20 +663,22 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		container.style.transform = `translateY(${scrollTop}px)`;
 		const firstIndex = this.list.indexAt(scrollTop);
 		const first = this.items[firstIndex];
-		const ancestors: { node: TNode; index: number; }[] = [];
-		for (let node: TNode | undefined = first; node; node = node.parent as TNode | undefined) {
-			if (!node.collapsible || !this.isExpanded(node) || !node.children.length) continue;
-			const index = node === first ? firstIndex : this.items.indexOf(node);
-			if (index >= 0 && this.list.getElementTop(index) < scrollTop) ancestors.unshift({ node, index });
+		const ancestors: TNode[] = [];
+		for (let node: TNode | undefined = first; node && node.depth > 0; node = node.parent as TNode | undefined) {
+			if (node.collapsible && this.isExpanded(node) && node.children.length) ancestors.push(node);
 		}
 		const max = Math.max(1, this.options.stickyScrollMaxItemCount ?? 7);
-		const sticky: typeof ancestors = [];
+		const sticky: { node: TNode; index: number; }[] = [];
 		const availableHeight = this.list.renderHeight / 2;
 		let height = 0;
-		for (const ancestor of ancestors) {
-			const nextHeight = height + this.list.getElementHeight(ancestor.index);
-			if (sticky.length === max || sticky.length && availableHeight > 0 && nextHeight > availableHeight) break;
-			sticky.push(ancestor);
+		// Visible parents precede the first row. Only that row can be partially scrolled away.
+		for (let i = ancestors.length - 1; i >= 0 && sticky.length < max; i--) {
+			const node = ancestors[i]!;
+			const index = node === first ? firstIndex : this.list.indexOfId(node.id);
+			if (index < 0 || (index === firstIndex && this.list.getElementTop(index) >= scrollTop)) continue;
+			const nextHeight = height + this.list.getElementHeight(index);
+			if (sticky.length && availableHeight > 0 && nextHeight > availableHeight) break;
+			sticky.push({ node, index });
 			height = nextHeight;
 		}
 		for (const [node, row] of this.stickyRows) {
@@ -708,7 +711,7 @@ export class AbstractTree<T, TNode extends AbstractTreeNode<T>> extends Disposab
 		if (!row) return;
 		const node = [...this.stickyRows].find(([, entry]) => entry === row)?.[0];
 		if (!node) return;
-		const index = this.items.indexOf(node);
+		const index = this.list.indexOfId(node.id);
 		if (index < 0) return;
 		const twistie = this.pointerTarget(event) === 'twistie';
 		const top = this.list.getElementTop(index) - row.offsetTop;
