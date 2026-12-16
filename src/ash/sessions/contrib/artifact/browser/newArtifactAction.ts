@@ -1,15 +1,15 @@
-import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { basename } from '../../../../base/common/resources.js';
 import { localize } from '../../../../nls.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
-import { writePendingCreationKind } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { isChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import { saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
+import { isChatCreationKind, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { getArtifactSessionBinding, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import type { URI } from '../../../../base/common/uri.js';
@@ -22,38 +22,49 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 	if (!isChatCreationKind(kind)) throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.'));
 	if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) === 'code') return;
 	const commands = accessor.get(ICommandService);
-	const instantiation = accessor.get(IInstantiationService);
+	const view = accessor.get(ISessionsService);
 	const sessions = accessor.get(ISessionsManagementService);
+	const select = (id: string) => sessions.setUntitledSessionCreationKind(id, kind);
+	if (CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
+		view.openChatDraft(undefined, select);
+		await commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
+	} else {
+		const draft = view.openNewSession(undefined, { workspace: { type: 'current' }, providerId: LOCAL_AGENT_HOST_PROVIDER_ID });
+		select(draft.untitledSessionId);
+		await commands.executeCommand('sessions.open.chat');
+	}
+}
+
+/** Bind before the first turn chooses its tools. Open only after Chat accepts the turn. */
+export async function prepareChatArtifact(accessor: ServicesAccessor, kind: ChatCreationKind, sessionId: string, threadId: string): Promise<() => Promise<unknown>> {
+	const commands = accessor.get(ICommandService);
 	const storage = accessor.get(IStorageService);
+	const existing = getArtifactSessionBinding(storage, sessionId, threadId);
 	const title = localize('sessions.artifacts.untitled', 'Untitled {0}', getArtifactTitle(kind));
-	const artifact = await instantiation.invokeFunction(async accessor => {
-		switch (kind) {
-			case 'docs': {
-				const resource = await commands.executeCommand<URI>(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID);
-				return { resource, open: () => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title) };
-			}
-			case 'sheet':
-			case 'data': {
-				const tables = accessor.get(IArtifactTableService);
-				const draft = await tables.create(kind);
-				const resource = tables.resource(draft);
-				return { resource, open: () => commands.executeCommand(openArtifactCommands.table, resource.toString()) };
-			}
-			default: {
+	let resource: URI;
+	let open: () => Promise<unknown>;
+	switch (kind) {
+		case 'docs':
+			resource = existing?.resource ?? await commands.executeCommand<URI>(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID);
+			open = () => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title);
+			break;
+		case 'sheet':
+		case 'data': {
+			const tables = accessor.get(IArtifactTableService);
+			resource = existing?.resource ?? tables.resource(await tables.create(kind));
+			open = () => commands.executeCommand(openArtifactCommands.table, resource.toString());
+			break;
+		}
+		default: {
+			if (existing) resource = existing.resource;
+			else {
 				const document = accessor.get(IArtifactCanvasEditorService).createArtifactDocument(kind, []);
 				if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
-				return { resource: document.resource, open: () => commands.executeCommand(openArtifactCommands.canvas, document.model.value.documentId) };
+				resource = document.resource;
 			}
+			open = () => commands.executeCommand(openArtifactCommands.canvas, basename(resource));
 		}
-	});
-	const active = await sessions.startNewSession(title, {
-		workspace: { type: 'current' },
-		providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
-		creation: { kind: 'chat', catalogOnly: true, token: CancellationToken.None },
-	});
-	// Seed the first message before opening the editor mounts the conversation.
-	// Removing the draft choice leaves the editor's thread binding intact.
-	writePendingCreationKind(storage, active, kind);
-	await saveArtifactSessionBinding(storage, { resource: artifact.resource, kind, sessionId: active.session.sessionId, threadId: active.threadId });
-	await artifact.open();
+	}
+	if (!existing) await saveArtifactSessionBinding(storage, { resource, kind, sessionId, threadId });
+	return open;
 }

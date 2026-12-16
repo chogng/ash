@@ -1,8 +1,9 @@
 import { observeSessionsChatInputExpanded } from '../../../common/configuration.js';
+import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
-import type { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -32,6 +33,7 @@ export interface ReplyChatDraftPicker extends ChatInputCompactControls {
 }
 
 interface ReplyChatInputOptions {
+	readonly creationModel?: IChatWidgetModel & ChatCreationModel;
 	readonly placeholder?: string;
 	readonly inputLabel?: string;
 	readonly explicitModelSelection?: true;
@@ -54,6 +56,7 @@ export class ReplyChatInputFactory {
 	) { }
 
 	create(container: HTMLElement, delegate: ChatInputDelegate, model: IChatWidgetModel, options: ReplyChatInputOptions): ChatInputPart {
+		let creation: ChatInputArtifactPill | undefined;
 		let draftPicker: ReplyChatDraftPicker | undefined;
 		const createDraftPicker = options.createDraftPicker;
 		const input = this.createInput(container, {
@@ -68,11 +71,18 @@ export class ReplyChatInputFactory {
 			stageImages: !delegate.draft,
 			useWorkbenchModelManagement: options.useWorkbenchModelManagement === true,
 			chatModelSlider: true,
-			renderCompactControls: createDraftPicker && (hosts => draftPicker = createDraftPicker(hosts)),
+			renderCompactControls: hosts => {
+				draftPicker = createDraftPicker?.(hosts);
+				if (options.creationModel) creation = new ChatInputArtifactPill(hosts.contextKeyService, options.creationModel);
+				const actionViewItemProvider: ActionViewItemProvider = (action, presentation) => creation?.actionViewItemProvider(action, presentation)
+					?? draftPicker?.actionViewItemProvider?.(action, presentation);
+				return Object.assign(toDisposable(() => { creation?.dispose(); draftPicker?.dispose(); }), { actionViewItemProvider });
+			},
 			attachMenuHost: { getProjectActions: () => draftPicker?.getAttachMenuProjectActions?.() },
 			get inputLabel() { return options.inputLabel; },
 			accessibilityHelp: options.accessibilityHelp,
 		});
+		creation?.bind(input);
 		const draftScope = options.persistentDraftScope;
 		if (draftScope) {
 			this.bindDraft(input, model, identity => `${draftScope}:${identity}`);
@@ -83,6 +93,7 @@ export class ReplyChatInputFactory {
 	}
 
 	createSessionInput(container: HTMLElement, delegate: ChatInputDelegate, model: IChatWidgetModel & Partial<ChatCreationModel>, owner: DisposableStore): ChatInputPart {
+		let creation: ChatInputArtifactPill | undefined;
 		let submitted = false;
 		const input = this.createInput(container, {
 			...delegate,
@@ -100,13 +111,14 @@ export class ReplyChatInputFactory {
 		}, () => '', {
 			replyOnly: true,
 			replySideChat: true,
+			renderCompactControls: hosts => creation = new ChatInputArtifactPill(hosts.contextKeyService, model),
 			accessibilityHelp: () => `${getNativeChatAccessibilityHelp()}\n${getChatCreationHelp()}`,
 			statusText: (state, _contexts, text) => !state.aiDisabled && model.untitledSessionId !== undefined && state.phase === 'loading' && !state.error ? '' : text,
 		});
 		const parent = input.element;
 		parent.classList.add('ash-sessions-native-chat-input', 'native-chat-composer');
 		input.composerForm.classList.add('ash-sessions-chat-input-card', 'floating-card');
-		owner.add(new ChatInputArtifactPill(input, model));
+		creation?.bind(input);
 		const heading = h(parent.ownerDocument, 'h2', { className: 'ash-sessions-page-title ash-sessions-native-chat-welcome-heading' });
 		const updateHeading = () => { heading.textContent = localize('sessions.chat.welcome', 'What can we work on?'); };
 		updateHeading();

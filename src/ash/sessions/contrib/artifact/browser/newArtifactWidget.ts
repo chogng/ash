@@ -1,27 +1,14 @@
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { getArtifactTitle } from './artifactKindPresentation.js';
+import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
 import './newArtifactWidget.css';
-
-// At 40px the Agent Window font selects the creation artwork for these glyphs.
-const creationIcons: Record<ChatCreationKind, Icon> = {
-	docs: Lxicon.file,
-	slides: Lxicon.slides,
-	design: Lxicon.design,
-	sheet: Lxicon.sheets,
-	whiteboard: Lxicon.whiteboard,
-	data: Lxicon.database,
-	motion: Lxicon.motion,
-};
 
 /** Artifact creation shortcuts that start a chat with the selected artifact context. */
 export class NewArtifactWidget extends Disposable {

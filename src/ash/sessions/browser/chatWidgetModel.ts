@@ -16,7 +16,7 @@ import { IPromptsService } from '../../workbench/contrib/chat/common/promptSynta
 import { toSkillSelectors } from '../../workbench/contrib/chat/common/skillSelectors.js';
 import { ILanguageModelsService } from '../../workbench/contrib/chat/common/languageModels.js';
 import { Emitter, Event } from '../../base/common/event.js';
-import { canceled, isCancellationError } from '../../base/common/errors.js';
+import { canceled, isCancellationError, onUnexpectedError } from '../../base/common/errors.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import type { AgentInteractionDecision, ChatAgent, ChatSubmissionOptions, IChatService, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TaskSlashCommandName, Thread, ThreadGoal, ThreadTranscriptEntry, ThreadTranscriptUpdateEnvelope, ThreadUpdateEnvelope, Turn, TurnInteraction } from '../../workbench/services/chat/common/chatService.js';
 import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../platform/agentHost/common/agentTurnChanges.js';
@@ -1056,6 +1056,9 @@ export class ChatWidgetModel extends Disposable {
 				skills = await this.awaitOperationPreparation(this.delegationSkills(active, addressed.requiredSkills, skills), operation);
 			}
 			const turn = activeTurn(thread);
+			const openArtifact = creationKind && thread.turns.length === 0 && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID
+				? await this.prepareChatArtifact?.(creationKind, active.session.sessionId, active.threadId) : undefined;
+			this.requireCurrentOperation(operation);
 			const { boundArtifact, toolScope } = this.captureToolScope(active);
 			if (!boundArtifact && (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID) {
 				const preparation = this.prepareLocalChat?.(active.session.sessionId, active.threadId);
@@ -1105,6 +1108,9 @@ export class ChatWidgetModel extends Disposable {
 					writePendingCreationKind(this.storage, active, undefined);
 					writePendingTaskCommand(this.storage, active, undefined);
 				}
+				if (openArtifact && !this.isDisposed && this.activeSession?.threadId === active.threadId && !operation.signal?.aborted) {
+					await openArtifact().catch(onUnexpectedError);
+				}
 				// The host may accept a dispatched request before Stop can take effect.
 				if (preparation?.cancellation.signal.aborted && operation.generation === this.composerGeneration) await this.interrupt();
 				return;
@@ -1133,6 +1139,7 @@ export class ChatWidgetModel extends Disposable {
 			}
 			if (!this.isCurrentOperation(operation)) { this.recoverCancelledSubmission(operation, stateRequest); return; }
 			await this.refreshThread();
+			if (openArtifact && this.isCurrentOperation(operation)) await openArtifact().catch(onUnexpectedError);
 
 		} catch (error) {
 			if (modelBlock && error === modelBlock) throw error;
@@ -2120,6 +2127,7 @@ export class ChatWidgetModel extends Disposable {
 		return this.selection.kind === 'session' ? this.selection.active : undefined;
 	}
 
+	protected prepareChatArtifact?: (kind: ChatCreationKind, sessionId: string, threadId: string) => Promise<() => Promise<unknown>>;
 	protected prepareLocalChat?: (sessionId: string, threadId: string) => Promise<void> | undefined;
 
 	private captureToolScope({ session, threadId }: IActiveSessionThread) {

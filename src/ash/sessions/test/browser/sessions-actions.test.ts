@@ -15,9 +15,8 @@ import '../../browser/actions/sessionsChatActions.js';
 import '../../contrib/sessions/browser/sessionDetailsAction.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { NEW_SESSION_ACTION_ID } from '../../../workbench/contrib/sessions/common/chatConstants.js';
-import { readPendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IArtifactCanvasEditorService } from '../../contrib/artifact/browser/artifactCanvasEditorService.js';
-import { createArtifactSession } from '../../contrib/artifact/browser/newArtifactAction.js';
+import { createArtifactSession, prepareChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactTableService } from '../../contrib/artifact/common/artifactTableService.js';
 import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
 import { readArtifactSessionBindings } from '../../common/artifactSessionBinding.js';
@@ -145,18 +144,14 @@ test('navigation New uses the active entry owner before the default Chat entry',
 	assert.deepEqual(calls, ['native', 'defaultChat']);
 });
 
-for (const kind of chatCreationKinds) test(`artifact creation saves its blank ${kind} and selects the Chat draft type before opening`, async () => {
+for (const kind of chatCreationKinds) test(`${kind} starts in New Chat and binds only on submission`, async () => {
 	using services = new InstantiationService();
 	const values = new Map<string, string>();
 	const storage = { get: values.get.bind(values), store: values.set.bind(values), keys: () => [...values.keys()], flush: async () => { } } as unknown as IStorageService;
 	const calls: string[] = [];
 	let mode = 'chat';
 	const table = kind === 'sheet' || kind === 'data';
-	const resource = URI.file(`/artifacts/${kind}`);
-	const active = {
-		session: { sessionId: 'session', kind: 'chat', title: 'Artifact', status: 'active', nextApprovalMode: 'manual', chats: [] },
-		threadId: 'thread',
-	} as const;
+	const resource = URI.from({ scheme: 'ash-artifacts', path: `/${kind}/canvas-id` });
 	services.registerInstance(IContextKeyService, { getValue: () => mode } as unknown as IContextKeyService);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IArtifactTableService, {
@@ -172,14 +167,16 @@ for (const kind of chatCreationKinds) test(`artifact creation saves its blank ${
 		},
 	} as unknown as IArtifactCanvasEditorService);
 	services.registerInstance(ISessionsManagementService, {
-		async startNewSession(_title: string, options: { providerId: string; creation: { kind: string; }; }) {
-			assert.equal(options.providerId, 'local-agent-host');
-			assert.equal(options.creation.kind, 'chat');
-			assert.deepEqual([...calls], [kind]);
-			calls.push('chat');
-			return active;
+		setUntitledSessionCreationKind(id: string, selected: string) {
+			assert.equal(id, 'draft');
+			assert.equal(selected, kind);
+			calls.push('select');
 		},
 	} as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, {
+		openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare('draft'); },
+	} as unknown as ISessionsService);
+	using show = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => { calls.push('chat'); });
 	using createDocs = CommandsRegistry.register(CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, () => {
 		calls.push('docs');
 		return resource;
@@ -187,8 +184,6 @@ for (const kind of chatCreationKinds) test(`artifact creation saves its blank ${
 	const command = kind === 'docs' ? OPEN_DOCS_ARTIFACT_COMMAND_ID : table ? openArtifactCommands.table : openArtifactCommands.canvas;
 	using open = CommandsRegistry.register(command, (_accessor, target) => {
 		assert.equal(target, command === openArtifactCommands.canvas ? 'canvas-id' : resource.toString());
-		assert.equal(readPendingCreationKind(storage, active), kind);
-		assert.equal(readPendingCreationKind(storage, { ...active, threadId: 'other' }), undefined);
 		assert.deepEqual(readArtifactSessionBindings(storage), [{ resource, sessionId: 'session', threadId: 'thread', kind }]);
 		calls.push('editor');
 	});
@@ -197,7 +192,14 @@ for (const kind of chatCreationKinds) test(`artifact creation saves its blank ${
 	await services.invokeFunction(createArtifactSession, kind);
 	mode = 'code';
 	await services.invokeFunction(createArtifactSession, 'data');
-	assert.deepEqual(calls, [kind, 'chat', 'editor']);
+	assert.deepEqual(calls, ['select', 'chat']);
+	assert.deepEqual(readArtifactSessionBindings(storage), []);
+	mode = 'chat';
+	await services.invokeFunction(prepareChatArtifact, kind, 'session', 'thread');
+	const retry = await services.invokeFunction(prepareChatArtifact, kind, 'session', 'thread');
+	assert.deepEqual(calls, ['select', 'chat', kind]);
+	await retry();
+	assert.deepEqual(calls, ['select', 'chat', kind, 'editor']);
 });
 
 test('Code navigation New creates a Session and opens its workspace without the shared Chat view', async () => {

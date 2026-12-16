@@ -23,7 +23,7 @@ import { ChatPromptStarters, getChatPromptStartersHelp } from './chatPromptStart
 import { IChatParagraphSources } from './chatParagraphSources.js';
 import type { IChatWidgetViewOptions } from '../../../../workbench/contrib/chat/browser/chat.js';
 import { ReplyChatInputFactory, type ReplyChatDraftPicker } from './replyChatInput.js';
-import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
+import { getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { ChatView } from '../../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import { NewChatView } from './chatView.js';
 import { normalizeBrowserViewUrl, BrowserOpenLinksSettingId, BrowserOpenLocalhostLinksSettingId } from '../../../../platform/browserView/common/browserView.js';
@@ -161,9 +161,9 @@ class CompactChatWidgetFactory {
 							useWorkbenchModelManagement: options.useWorkbenchModelManagement,
 							persistentDraftScope: options.persistentDraftScope,
 							createDraftPicker: createDraftPicker && (hosts => createDraftPicker(instantiation, hosts, shown, model)),
+							creationModel: options.textOnly ? undefined : model,
 							accessibilityHelp: options.textOnly ? getChatPromptStartersHelp : () => `${getChatPromptStartersHelp()}\n${getChatCreationHelp()}`,
 						});
-						if (!options.textOnly) owner.add(new ChatInputArtifactPill(input, model));
 						input.element.classList.add('chat-composer');
 						return input;
 					}, {

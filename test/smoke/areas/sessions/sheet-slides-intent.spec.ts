@@ -39,7 +39,7 @@ async function chooseFixtureModel(page: Page, chat: ReturnType<Page['locator']>,
 	}
 }
 
-test('Sheet and Slides keep their bound tools when switching drafts or removing the pill', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
+test('Sheet and Slides open only on send and removing the type keeps Chat unbound', { tag: ['@electron-app-server', '@browser-app-server'] }, async ({ target, application, workbench, webAppServer, testWorkspace }, testInfo) => {
 	test.setTimeout(120_000);
 	const model = { provider: 'custom-creation-intent-fixture', model: 'creation-intent-model' };
 	const posts: string[] = [];
@@ -103,6 +103,7 @@ test('Sheet and Slides keep their bound tools when switching drafts or removing 
 		await send('Create a plan for the launch');
 		await expect.poll(() => posts[0]).toContain('ash.boundArtifact');
 		await expect(pill).toHaveCount(0);
+		await expect(page.locator('.ash-sessions-design-stage:visible')).toBeVisible();
 		expect(posts[0]).toContain('editable Ash slides artifact');
 		expect(posts[0]).toContain('edit_bound_canvas');
 		expect(posts[0]).toContain('Create a plan for the launch');
@@ -117,6 +118,7 @@ test('Sheet and Slides keep their bound tools when switching drafts or removing 
 		await send('Create a budget for the launch');
 		await expect.poll(() => posts[1]).toContain('ash.boundArtifact');
 		await expect(pill).toHaveCount(0);
+		await expect(page.locator('.ash-artifact-table-editor[data-artifact-mode="sheet"]:visible')).toBeVisible();
 		expect(posts[1]).toContain('editable Ash sheet artifact');
 		expect(posts[1]).toContain('edit_bound_table');
 		expect(posts[1]).toContain('Create a budget for the launch');
@@ -130,8 +132,7 @@ test('Sheet and Slides keep their bound tools when switching drafts or removing 
 		await chooseFixtureModel(page, chat, model.model);
 		await send('Discuss the launch');
 		await expect.poll(() => posts[2]).toContain('Discuss the launch');
-		expect(posts[2]).toContain('editable Ash slides artifact');
-		expect(posts[2]).toContain('edit_bound_canvas');
+		expect(posts[2]).not.toContain('ash.boundArtifact');
 		expect(posts[2]).not.toMatch(/ash\.creation\.|edit_bound_table/u);
 	} catch (error) {
 		if (!page.isClosed()) await testInfo.attach('creation-intent-sessions', { body: await page.screenshot(), contentType: 'image/png' });

@@ -342,7 +342,7 @@ test('Sessions restores the Projects entry and its pane visibility through entry
 	await chatEditor().waitForEditorContents(text => text === draft);
 });
 
-test('Artifacts creation cards select the draft type in each bound Chat', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
+test('Artifacts creation cards select a toolbar icon without saving a blank artifact', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const home = page.locator('.ash-artifacts-home');
@@ -352,10 +352,25 @@ test('Artifacts creation cards select the draft type in each bound Chat', { tag:
 	for (const kind of ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion']) {
 		await artifacts.click();
 		const card = home.locator(`.ash-new-artifact-button[data-creation-kind="${kind}"]`);
+		const glyph = await card.locator('.ash-new-artifact-illustration > .ash-icon').getAttribute('data-ash-icon-id');
 		if (kind === 'docs') await card.click();
 		else await card.press('Enter');
 		await expect(home).toBeHidden();
-		await expect(page.locator('[data-part="editor"]')).toBeVisible();
+		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
+		await expect(pill.locator('button')).toHaveText('');
+		const icon = pill.locator('button .ash-button-content .ash-icon');
+		await expect(icon).toHaveCSS('font-size', '20px');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', glyph!);
+		await pill.screenshot({ path: testInfo.outputPath(`${kind}-icon.png`) });
+		await expect(sessions.locator('[data-action-id="ash.chat.input.attach"] ~ .ash-chat-input-artifact-pill:visible')).toHaveCount(1);
+		if (target.kind === 'electron' && kind === 'design') {
+			await expect(sessions.locator('[data-action-id="sessions.chat.projectPicker"] + .ash-chat-input-artifact-pill:visible')).toHaveCount(1);
+			await page.screenshot({ path: testInfo.outputPath('design-toolbar.png') });
+			await pill.hover();
+			await expect(pill.locator('.ash-icon-close')).toBeVisible();
+			await expect(pill.locator('.ash-button-content')).toBeHidden();
+			await page.mouse.move(0, 0);
+		}
 		await expect(conversation.input).toBeFocused();
 		await expect(pill).toHaveAttribute('data-artifact-kind', kind);
 	}
@@ -366,20 +381,7 @@ test('Artifacts creation cards select the draft type in each bound Chat', { tag:
 	await conversation.waitForEditorContents(text => text === 'Animate this draft');
 	await artifacts.click();
 	await home.getByRole('tab', { name: 'Yours', exact: true }).press('Enter');
-	await expect(home.locator('.ash-artifacts-card')).toHaveCount(7);
-	await home.locator('.ash-artifacts-card.docs').press('Enter');
-	await expect(pill).toHaveAttribute('data-artifact-kind', 'docs');
-	const mode = page.locator('.ash-window-mode-control');
-	await mode.getByRole('button', { name: 'Code', exact: true }).click();
-	const code = sessions.locator('.ash-sessions-chat-slot.active:visible .chat-composer');
-	await expect(code.locator('.ash-chat-input-model-action')).toBeVisible();
-	await expect(code.locator('.ash-chat-input-artifact-pill')).toHaveCount(0);
-	await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
-	await expect(pill).toHaveAttribute('data-artifact-kind', 'docs');
-	await artifacts.click();
-	await home.locator('.ash-artifacts-card.motion').press('Enter');
-	await conversation.waitForEditorContents(text => text === 'Animate this draft');
-	await expect(pill).toHaveCount(0);
+	await expect(home.locator('.ash-artifacts-card')).toHaveCount(0);
 });
 
 test('Artifacts creation cards show Chinese keyboard help and the selected Chat pill', { tag: ['@electron-app-server'] }, async ({ target, workbench }, testInfo) => {
@@ -394,15 +396,15 @@ test('Artifacts creation cards show Chinese keyboard help and the selected Chat 
 	await expect(cards.locator('.ash-new-artifact-button')).toHaveText(['文档', '幻灯片', '设计', '电子表格', '白板', '数据', '动效']);
 	const motion = cards.getByRole('button', { name: '动效', exact: true });
 	await motion.press('Alt+F1');
-	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/创建空白作品，并打开与之关联的 Ash 会话/u);
+	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/发送首条消息后创建并打开作品/u);
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/返回创建它的聊天/u);
 	await page.keyboard.press('Escape');
 	await expect(motion).toBeFocused();
 	await motion.press('Enter');
 	const pill = page.locator('[data-part="sessions"] .ash-chat-input-artifact-pill:visible');
-	await expect(pill).toHaveText('Ash 动效');
+	await expect(pill).toHaveText('');
 	await expect(pill.getByRole('button', { name: '移除 Ash 动效', exact: true })).toBeVisible();
-	await expect(page.locator('[data-part="editor"]')).toBeVisible();
+	await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
 	await page.screenshot({ path: testInfo.outputPath('artifact-pill-zh-CN.png') });
 });
 

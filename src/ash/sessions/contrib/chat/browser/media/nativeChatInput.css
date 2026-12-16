@@ -49,11 +49,6 @@
 	position: relative;
 }
 
-.ash-sessions-native-chat-input > .ash-chat-input-artifact-pill {
-	align-self: flex-start;
-	margin-block-start: var(--ash-spacing-size80);
-}
-
 .ash-sessions-native-chat-input .ash-native-chat-drop-overlay {
 	position: absolute;
 	inset: 0;
