@@ -3,15 +3,15 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../bas
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { URI } from '../../../../base/common/uri.js';
+import { isRecord } from '../../../../base/common/types.js';
 import { getNLSLanguage, onDidChangeLanguage } from '../../../../nls.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import type { SkillDescriptor } from '../../../../platform/agentHost/common/appServerApi.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsInstalledPackage } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { IPluginManagementService, type PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
+import { ExtensionUiTarget, IExtensionManagementService, type ExtensionsBuiltInProvider } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -22,31 +22,32 @@ import type { SkillSelectorDefinition } from '../../../../workbench/services/cha
 import { Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { pointerNavigation } from '../../../services/agentWindow/common/agentWindowService.js';
-import { parseWorkbench, PluginWorkbenchPage, type WorkbenchOwner, type WorkbenchSpec } from './pluginWorkbenchPage.js';
+import { PluginWorkbenchPage, type WorkbenchSpec } from './pluginWorkbenchPage.js';
 
 export type WorkbenchSelectors = IObservable<readonly SkillSelectorDefinition[]>;
 
-function isWorkbenchSkill(skill: SkillDescriptor): boolean {
-	return skill.enabled && skill.compatible && skill.metadata?.['ash-workbench'] === '1'
-		&& (skill.sourceKind === 'plugin' || skill.sourceKind === 'extensions');
-}
-
-// Bind to the host-issued source and the actual installation, never to an author-supplied package ID.
-export function workbenchOwner(skill: SkillDescriptor, local: readonly PluginPackageView[], installed: readonly ExtensionsInstalledPackage[]): WorkbenchOwner | undefined {
-	if (!isWorkbenchSkill(skill)) return;
-	const { name, source } = skill.id;
-	if (skill.sourceKind === 'plugin') {
-		const item = local.find(p => source === `plugin-${p.id}:skill-source:${name}`);
-		if (!item?.effective || !item.granted || !item.enabled || item.revoked || !item.uiTargets?.includes(ExtensionUiTarget.Agents)) return;
-		return { id: item.id, title: item.displayName, version: item.version, digest: item.digest, local: true, servers: item.mcpServers?.map(server => server.id) ?? [] };
-	}
-	if (skill.sourceKind === 'extensions') {
-		const item = installed.find(p => p.state === 'installed' && source === `extension_packages-${p.package.id}:skill-source:${name}`);
-		if (item?.summary?.packageType !== 'plugin' || !item.summary.uiTargets?.includes(ExtensionUiTarget.Agents)
-			|| !item.capabilities.some(c => c.kind === 'skill' && c.id === name)) return;
-		return { ...item.package, title: item.summary.displayName, local: false, servers: item.capabilities.filter(c => c.kind === 'mcp').map(c => c.id) };
-	}
-	return undefined;
+/** Only bundled, host-enabled providers can supply executable workbench resources. */
+export function workbenchSpec(
+	extension: ExtensionDescriptor, generation: number, providers: readonly ExtensionsBuiltInProvider[], skills: readonly SkillDescriptor[],
+): WorkbenchSpec | undefined {
+	if (extension.sourceKind !== 'builtIn' || !providers.some(p => p.id === extension.id && p.enabled)) return;
+	const manifest: unknown = JSON.parse(extension.manifestJson);
+	if (!isRecord(manifest) || !Array.isArray(manifest.ashUiTargets) || !manifest.ashUiTargets.includes(ExtensionUiTarget.Agents)) return;
+	const plugin = manifest.ashAgentPlugin;
+	if (!isRecord(plugin) || !isRecord(plugin.workbench)) return;
+	const { version, skill: name, script, style, related = [] } = plugin.workbench;
+	if (version !== 1 || !Array.isArray(plugin.skills) || !plugin.skills.includes(name)) return;
+	const skill = skills.find(s => s.sourceKind === 'builtIn' && s.id.source === 'builtin:skill-source:ash-release'
+		&& s.id.name === name && s.enabled && s.compatible);
+	if (!skill || typeof plugin.icon !== 'string' || typeof script !== 'string' || !/^dist\/[a-z0-9-]+\.js$/i.test(script)
+		|| typeof style !== 'string' || !/^dist\/[a-z0-9-]+\.css$/i.test(style)) return;
+	const servers = plugin.mcpServers ?? [];
+	if (!Array.isArray(servers) || !servers.every(id => typeof id === 'string' && /^[a-z0-9-]+$/.test(id))
+		|| !Array.isArray(related) || !related.every(id => typeof id === 'string' && /^[a-z0-9-]+\.[a-z0-9.-]+@[a-z0-9.-]+$/.test(id))) return;
+	return {
+		id: 'sessions.workbench.' + encodeURIComponent(extension.id), extensionId: extension.id, generation,
+		title: extension.displayName, version: extension.version, icon: plugin.icon, script, style, skill, servers, related,
+	};
 }
 
 class Registration extends DisposableStore {
@@ -64,7 +65,7 @@ export class PluginWorkbenches extends Disposable {
 
 	constructor(
 		@ISessionPrimaryProviderServices private readonly primary: SessionProviderServices,
-		@IPluginManagementService private readonly plugins: IPluginManagementService,
+		@IExtensionApi private readonly catalog: IExtensionApi,
 		@IExtensionManagementService private readonly extensions: IExtensionManagementService,
 		@ICustomViewService private readonly views: ICustomViewService,
 		@IContextKeyService contexts: IContextKeyService,
@@ -87,48 +88,24 @@ export class PluginWorkbenches extends Disposable {
 			});
 		};
 		this._register(primary.prompts.onDidChangeSkills(refresh));
-		this._register(plugins.onDidChange(refresh));
+		if (catalog.onDidChange) this._register(catalog.onDidChange(refresh));
 		this._register(extensions.onDidChangeInstalled(refresh));
 		this._register(onDidChangeLanguage(refresh));
 		refresh();
 	}
 
 	private async discover(token: CancellationToken): Promise<void> {
-		const prompts = this.primary.prompts;
-		const skills = (await prompts.findAgentSkills(token)).filter(isWorkbenchSkill);
-		if (token.isCancellationRequested) return;
-		const [local, installed] = await Promise.all([
-			skills.some(s => s.sourceKind === 'plugin') ? this.plugins.list().then(c => c.packages) : [],
-			skills.some(s => s.sourceKind === 'extensions') ? this.extensions.listInstalled() : [],
+		const [catalog, providers, skills] = await Promise.all([
+			this.catalog.list('cached'), this.extensions.listBuiltInProviders(), this.primary.prompts.findAgentSkills(token),
 		]);
 		if (token.isCancellationRequested) return;
-		const ids = new Map<string, number>();
-		const names = new Map<string, number>();
-		const candidates = skills.flatMap(skill => {
-			const owner = workbenchOwner(skill, local, installed);
-			if (!owner) return [];
-			const id = 'sessions.workbench.' + encodeURIComponent(owner.id);
-			ids.set(id, (ids.get(id) ?? 0) + 1);
-			names.set(skill.id.name, (names.get(skill.id.name) ?? 0) + 1);
-			const revision = JSON.stringify([owner.digest, skill.id, skill.contentDigest, getNLSLanguage()]);
-			return [{ skill, owner, id, revision }];
+		const pages = catalog.extensions.flatMap(extension => {
+			const spec = workbenchSpec(extension, catalog.generation, providers.providers, skills);
+			if (!spec) return [];
+			const revision = JSON.stringify([catalog.generation, extension.packageSha256, spec.skill.contentDigest, getNLSLanguage()]);
+			return [{ revision, spec }];
 		});
-		const pages = await Promise.all(candidates.map(async ({ skill, owner, id, revision }) => {
-			// Neither a sidebar command nor a draft selector may have two owners.
-			if (ids.get(id) !== 1 || names.get(skill.id.name) !== 1) return;
-			const previous = this.pages.get(id);
-			if (previous?.revision === revision) return { revision, spec: previous.spec };
-			try {
-				const resource = URI.joinPath(skill.uri, '..', 'assets', 'workbench.json');
-				const { content } = await prompts.parseNew(resource, token);
-				return { revision, spec: parseWorkbench(content, id, owner, skill) };
-			} catch (error) {
-				if (!token.isCancellationRequested) this.log.warn('Invalid plugin workbench', owner.id, error);
-				return undefined;
-			}
-		}));
-		if (token.isCancellationRequested) return;
-		this.reconcile(pages.filter(page => page !== undefined));
+		this.reconcile(pages.filter(({ spec }) => pages.filter(entry => entry.spec.skill.id.name === spec.skill.id.name).length === 1));
 	}
 
 	private reconcile(entries: readonly Pick<Registration, 'spec' | 'revision'>[]): void {
@@ -145,7 +122,7 @@ export class PluginWorkbenches extends Disposable {
 				const page = store.add(new MutableDisposable<IDisposable>());
 				store.add(autorun(reader => {
 					if (this.mode.read(reader) === 'chat') {
-						page.value ??= this.views.registerCustomView({ id: spec.id, ctor: new SyncDescriptor(PluginWorkbenchPage, [spec]), layout: 'catalog' });
+						page.value ??= this.views.registerCustomView({ id: spec.id, ctor: new SyncDescriptor(PluginWorkbenchPage, [spec]), layout: 'embedded' });
 					} else {
 						if (this.views.activeCustomView.get()?.id === spec.id) this.views.hideCustomView();
 						page.clear();
@@ -156,13 +133,13 @@ export class PluginWorkbenches extends Disposable {
 				}));
 				const icon = getRegisteredIcon(spec.icon, this.layout.mainContainer.ownerDocument) ?? Lxicon.extensions;
 				store.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-					command: { id: spec.id, title: spec.owner.title, icon, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
+					command: { id: spec.id, title: spec.title, icon, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
 					group: 'navigation', order: 46, when: AgentWindowModeContext.isEqualTo('chat'),
 				}));
 				this.pages.set(spec.id, store);
 			} catch (error) {
 				store.dispose();
-				this.log.warn('Cannot register plugin workbench', spec.owner.id, error);
+				this.log.warn('Cannot register plugin workbench', spec.extensionId, error);
 			}
 		}
 		this.selectors.set(toSkillSelectors([...this.pages].map(([, page]) => page.spec.skill)), undefined);

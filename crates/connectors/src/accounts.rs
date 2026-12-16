@@ -22,7 +22,7 @@ impl<R> AppRegistry<R> {
                 .into_iter()
                 .filter(|source| {
                     self.get(source.app_id())
-                        .is_some_and(|app| app.remote().is_none())
+                        .is_some_and(|app| matches!(app.sign_in, crate::SignIn::ProductAccount))
                 })
                 .collect(),
         )

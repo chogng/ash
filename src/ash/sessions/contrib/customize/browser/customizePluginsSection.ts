@@ -230,7 +230,8 @@ class CustomizePluginsSection extends Disposable implements CustomizeSection {
 				icon: plugin.icon,
 				verified: extension.id.startsWith('ash.'),
 				// Only the full official identity is superseded by the bundled integration.
-				registryIds: builtInPluginRegistry.get(extension.id)?.registryIds,
+				registryIds: builtInPluginRegistry.get(extension.id)?.registryIds
+					?? (manifest.ashAgentPlugin?.workbench && extension.publisher === 'ash' ? [extension.id + '@ash'] : undefined),
 				skillOwners: skillOwners(builtInSkillOwner(plugin)),
 				name: summary.displayName,
 				description: summary.description,

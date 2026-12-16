@@ -1379,43 +1379,49 @@ for (const surface of ['chat', 'cowork'] as const) test(`Sessions ${surface} rec
 	assert.deepEqual(restored.contexts, captured.contexts);
 });
 
-test('Workbenches bind only to active Agent Window packages with a matching skill source', async () => {
-	const { workbenchOwner } = await import('../../contrib/chat/browser/pluginWorkbenches.js');
-	const { parseWorkbench } = await import('../../contrib/chat/browser/pluginWorkbenchPage.js');
-	const { ExtensionUiTarget } = await import('../../../platform/extensionManagement/common/extensionManagementService.js');
-	const id = { name: 'atlas', source: 'plugin-ash/atlas:skill-source:atlas' };
-	const skill = { id, metadata: { 'ash-workbench': '1' }, sourceKind: 'plugin' as const, description: 'Read data', contentDigest: 'sha256:atlas', compatible: true, enabled: true };
-	const local = {
-		id: 'ash/atlas', version: '1.0.0', digest: 'abc', displayName: 'Atlas', uiTargets: [ExtensionUiTarget.Agents], effective: true,
-		granted: true, enabled: true, revoked: false, hasEditorExtensions: false, permissions: [],
+test('Only active bundled providers may contribute a Chat workbench for their own built-in skill', async () => {
+	const { workbenchSpec } = await import('../../contrib/chat/browser/pluginWorkbenches.js');
+	const skill = {
+		id: { name: 'atlas', source: 'builtin:skill-source:ash-release' }, sourceKind: 'builtIn' as const,
+		enabled: true, compatible: true, description: 'Read data', contentDigest: 'sha256:atlas',
 	};
-	for (const change of [{ granted: false }, { enabled: false }, { revoked: true }, { effective: false }, { uiTargets: [ExtensionUiTarget.IDE] }, { id: 'local/atlas' }]) {
-		assert.equal(workbenchOwner(skill, [{ ...local, ...change }], []), undefined);
+	const workbench = { version: 1, skill: 'atlas', script: 'dist/view.js', style: 'dist/view.css' };
+	const manifest = (change = {}, target = 'agents') => JSON.stringify({
+		ashUiTargets: [target], ashAgentPlugin: { skills: ['atlas'], icon: 'book', workbench: { ...workbench, ...change } },
+	});
+	const extension = {
+		id: 'ash.atlas', publisher: 'ash', name: 'atlas', displayName: 'Atlas', version: '1.0.0', sourceKind: 'builtIn' as const,
+		manifestSha256: 'm', packageSha256: 'p', manifestJson: manifest(),
+	};
+	const provider = { id: extension.id, enabled: true, running: false };
+	const parse = (item: Parameters<typeof workbenchSpec>[0]) => workbenchSpec(item, 7, [provider], [skill]);
+	assert.deepEqual(parse(extension), {
+		id: 'sessions.workbench.ash.atlas', extensionId: 'ash.atlas', generation: 7, title: 'Atlas', version: '1.0.0',
+		icon: 'book', script: 'dist/view.js', style: 'dist/view.css', skill, servers: [], related: [],
+	});
+	for (const sourceKind of ['registry', 'user', 'plugin'] as const) assert.equal(parse({ ...extension, sourceKind }), undefined);
+	for (const change of [{ script: '../evil.js' }, { style: 'https://example.org/view.css' }, { version: 2 }, { skill: 'other' }]) {
+		assert.equal(parse({ ...extension, manifestJson: manifest(change) }), undefined);
 	}
-	assert.equal(workbenchOwner({ ...skill, sourceKind: 'directory' }, [local], []), undefined);
-	assert.equal(workbenchOwner({ ...skill, enabled: false }, [local], []), undefined);
-	assert.equal(workbenchOwner({ ...skill, metadata: {} }, [local], []), undefined);
-	const owner = workbenchOwner(skill, [local], [])!;
-	assert.equal(owner.id, local.id);
-	const managed = { ...skill, sourceKind: 'extensions' as const, id: { ...id, source: 'extension_packages-ash.atlas@ash:skill-source:atlas' } };
-	const pkg = { id: 'ash.atlas@ash', version: '1.0.0', digest: 'def' };
-	const installed = {
-		installationId: 'test', state: 'installed' as const, package: pkg,
-		summary: { ...pkg, packageType: 'plugin', displayName: 'Atlas', description: '', uiTargets: local.uiTargets },
-		capabilities: [{ reference: { id: 'test' }, kind: 'skill' as const, id: 'atlas', contractVersion: '1', permissions: [], authenticationProvider: null }],
-	};
-	assert.equal(workbenchOwner(managed, [], [installed])?.id, pkg.id);
-	assert.equal(workbenchOwner(managed, [], [{ ...installed, capabilities: [] }]), undefined);
-	assert.equal(workbenchOwner(managed, [], [{ ...installed, state: 'pendingRemoval' }]), undefined);
-	const task = { label: 'Open file', hint: 'Select CSV', prompt: 'Review the data.' };
-	const parse = (options: object) => parseWorkbench(JSON.stringify({
-		version: 1, icon: 'book', headline: { en: 'Test' }, description: 'Test', tasks: [{ ...task, ...options }],
-	}), 'view', owner, skill);
-	assert.equal(parse({}).tasks[0].label, task.label);
-	assert.throws(() => parse({ drawing: 'M0 0<script>' }));
-	assert.throws(() => parse({ prompt: '$other read data' }));
-	assert.throws(() => parse({ picks: [{ kind: 'file', label: 'File', extensions: ['*'] }] }));
-	assert.throws(() => parse({ query: 'Topic', picks: [{ kind: 'folder', label: 'Output' }] }));
+	assert.equal(parse({ ...extension, manifestJson: manifest({}, 'ide') }), undefined);
+	for (const change of [{ enabled: false }, { id: 'ash.other' }]) {
+		assert.equal(workbenchSpec(extension, 7, [{ ...provider, ...change }], [skill]), undefined);
+	}
+	for (const change of [{ sourceKind: 'directory' as const }, { enabled: false }, { compatible: false }, { id: { ...skill.id, source: 'other' } }]) {
+		assert.equal(workbenchSpec(extension, 7, [provider], [{ ...skill, ...change }]), undefined);
+	}
+});
+
+test('Workbench requests accept only bounded drafts, approved plugin navigation and status reads', async () => {
+	const { isWorkbenchRequest } = await import('../../contrib/chat/browser/pluginWorkbenchPage.js');
+	const valid = (request: unknown) => isWorkbenchRequest(request, { extensionId: 'ash.atlas', related: ['ash.docs@ash'] });
+	const draft = { type: 'draft', prompt: 'Review the data.' };
+	const file = { kind: 'file', label: 'File', extensions: ['csv'] };
+	for (const request of [draft, { ...draft, picks: [file] }, { ...draft, query: 'Topic' }, { type: 'refresh' },
+		{ type: 'manage', id: 'ash.atlas', name: 'Atlas' }, { type: 'manage', id: 'ash.docs@ash', name: 'Word' }]) assert.ok(valid(request));
+	for (const request of [null, { type: 'command' }, { type: 'send' }, { type: 'manage', id: 'unknown', name: 'Unknown' }, { type: 'manage', id: 'ash.atlas' }, { ...draft, prompt: '$other read data' },
+		{ ...draft, picks: [{ ...file, extensions: ['*'] }] }, { ...draft, query: 'Topic', picks: [file] },
+		{ ...draft, picks: [file, file, file] }, { ...draft, query: 'x'.repeat(301) }]) assert.ok(!valid(request));
 });
 
 test('Workbench drafts bind the enabled package revision in the compact composer', async () => {

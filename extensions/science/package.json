@@ -1,0 +1,39 @@
+{
+  "name": "science",
+  "publisher": "ash",
+  "author": "Ash",
+  "displayName": "Science",
+  "version": "0.4.0",
+  "description": "%description%",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "ash": "*"
+  },
+  "ashUiTargets": [
+    "agents"
+  ],
+  "ashAgentPlugin": {
+    "icon": "telescope",
+    "overview": "%overview%",
+    "updatedAt": "2026-12-16",
+    "skills": [
+      "science"
+    ],
+    "mcpServers": [
+      "science",
+      "literature"
+    ],
+    "workbench": {
+      "version": 1,
+      "skill": "science",
+      "entry": "browser/sciencePage.ts",
+      "script": "dist/page.js",
+      "style": "dist/page.css",
+      "related": [
+        "ash.docs@ash"
+      ]
+    }
+  }
+}

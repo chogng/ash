@@ -120,9 +120,11 @@ async function preparePackages(): Promise<boolean> {
 			snapshotBytes += size;
 			return bytes;
 		}
+		const workbench = index < builtInCount ? manifest.ashAgentPlugin?.workbench : undefined;
 		async function collect(resourceDirectory: string): Promise<void> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
+				if (workbench && (entry.name === '__pycache__' || (resourceDirectory === packageRoot && entry.name === 'browser'))) { continue; }
 				if (manifest.ashRuntime?.kind === 'rust' && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
 				if (manifest.ashRuntime?.kind === 'rust' && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
 				const path = resolve(resourceDirectory, entry.name);
@@ -147,8 +149,9 @@ async function preparePackages(): Promise<boolean> {
 				packageResources[path] = bytes.toString('base64');
 			}
 		}
-		if (manifest.ashRuntime?.kind === 'rust') {
-			const views = await compileExtensionWebviews(packageRoot, manifest.ashRuntime.webviews);
+		if (manifest.ashRuntime?.kind === 'rust' || workbench) {
+			const declarations = manifest.ashRuntime?.webviews ?? [];
+			const views = await compileExtensionWebviews(packageRoot, workbench ? [...declarations, workbench] : declarations);
 			if (views.files.length) await writeJsonCache(resolve(root, '.build/browser-extensions', digest(packageRoot).slice(7) + '-views.json'), { bundle: { files: views.files } });
 			for (const [path, content] of Object.entries(views.resources)) {
 				const bytes = Buffer.from(content);

@@ -291,6 +291,34 @@ def copy_builtin_skills(source_root: Path, destination: Path) -> None:
         copy_regular_tree(entry, destination / entry.name, "Skill")
 
 
+def copy_workbench_skills(extensions: Path, destination: Path) -> None:
+    """Check compiled workbenches and publish their Skills in the release source."""
+    for package in extensions.iterdir():
+        manifest = json.loads((package / "package.json").read_bytes())
+        plugin = manifest.get("ashAgentPlugin", {})
+        if "workbench" not in plugin:
+            continue
+        view = plugin["workbench"]
+        for field, suffix in (("script", "js"), ("style", "css")):
+            asset = view[field]
+            if (
+                not re.fullmatch(rf"dist/[a-zA-Z0-9-]+[.]{suffix}", asset)
+                or not (package / asset).is_file()
+            ):
+                raise RuntimeError(
+                    f"Missing or invalid built-in workbench asset: {package.name}/{asset}"
+                )
+        if view["skill"] not in plugin["skills"]:
+            raise RuntimeError(f"Undeclared workbench Skill in {package.name}")
+        for name in plugin["skills"]:
+            if not isinstance(name, str) or SKILL_NAME.fullmatch(name) is None:
+                raise RuntimeError(f"Invalid extension Skill name in {package.name}")
+            source = package / "skills" / name
+            if not (source / "SKILL.md").is_file() or (destination / name).exists():
+                raise RuntimeError(f"Missing or duplicate extension Skill: {name}")
+            copy_regular_tree(source, destination / name, "Skill")
+
+
 def copy_executable(source: Path, destination: Path, is_windows: bool) -> None:
     shutil.copyfile(source, destination)
     if not is_windows:
@@ -319,6 +347,7 @@ def assemble_package(staging: Path, inputs: dict) -> None:
 
     copy_pdfium(source_root, target, resources)
     _copy_builtin_extensions(source_root, resources / "extensions")
+    copy_workbench_skills(resources / "extensions", resources / "skills")
     if "javascriptDebugExtension" in inputs["executables"]:
         from build.lib.js_debug import copy_runtime
 

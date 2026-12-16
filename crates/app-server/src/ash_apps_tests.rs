@@ -4,9 +4,9 @@ use super::*;
 fn host_chooses_one_github_sign_in_route_and_reserves_only_its_package() {
     let root = tempfile::tempdir().unwrap();
     let policy = Arc::new(EditorExtensionPolicy::open(root.path().join("policy.json")).unwrap());
-    let product = register(Some(SignIn::ProductAccount)).unwrap();
+    let product = register(Some(SignIn::ProductAccount), &[]).unwrap();
     let connector = github_extension::mcp_connector(policy.clone()).unwrap();
-    let remote = register(Some(SignIn::RemoteMcp(connector))).unwrap();
+    let remote = register(Some(SignIn::RemoteMcp(connector)), &[]).unwrap();
     assert!(!product.same_hosts(&remote));
     let native = product.get(github_extension::ID).unwrap();
     assert!(native.remote().is_none());
@@ -18,11 +18,15 @@ fn host_chooses_one_github_sign_in_route_and_reserves_only_its_package() {
         "builtin:ash.github:connector:github"
     );
     assert!(
-        register(None)
+        register(None, &[])
             .unwrap()
             .accepts_package("marketplace.github@ash")
     );
-    assert!(register(None).unwrap().accepts_package("ash.github@ash"));
+    assert!(
+        register(None, &[])
+            .unwrap()
+            .accepts_package("ash.github@ash")
+    );
     for apps in [&product, &remote] {
         assert!(!apps.accepts_package("ash.github@ash"));
         assert!(apps.accepts_package("ash.github@example"));

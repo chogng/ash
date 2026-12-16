@@ -623,37 +623,26 @@ invocation；新版本只在下一个 safe point 生效。
 
 ### 11.1 Agent Window 的插件工作台
 
-Agent Window 在 Chat 模式下为已启用的插件注册独立页面和侧栏入口。用户可以在“自定义侧边栏”中固定、隐藏或调整入口顺序。Code 模式和 IDE 不注册页面。这个限制只控制界面，工具权限仍由插件和 MCP 的授权机制管理。
+Agent Window 在 Chat 模式下为已启用的内置扩展注册侧栏入口。用户可以固定、隐藏或调整入口顺序。切换到 Code 模式或停用扩展时，宿主卸载页面。IDE 不注册该入口。
 
-插件须声明 `uiTargets` 包含 `agents`。本地包需要授权并启用，市场包需要来自已安装的插件，且该包声明了对应的 Skill。宿主按后端提供的来源和安装记录核对身份。工作区目录和用户自行编写的独立 Skill 无法注册入口。
+[Science 的清单](../extensions/science/package.json)展示了完整声明。扩展的 `ashUiTargets` 需包含 `agents`，`ashAgentPlugin.workbench` 声明以下字段。
 
-插件在 `skills/<name>/SKILL.md` 的 frontmatter 中声明版本。
+| 字段              | 用途                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `version`         | 当前消息协议版本为 `1`。                                                                                           |
+| `skill`           | 选择本包 `skills` 中的一个名称。对应的内置 Skill 必须已启用且兼容。多个工作台声明同名 Skill 时，宿主隐藏相关入口。 |
+| `entry`           | 构建时编译的页面入口，页面负责布局、样式、文案和所有交互。                                                         |
+| `script`、`style` | 同一包的 `dist/` 下生成的脚本和样式。宿主按扩展目录的当前版本读取资源。                                            |
+| `related`         | 允许查询安装状态和打开管理页的市场插件 ID 列表，可省略。                                                           |
 
-```yaml
-metadata:
-  ash-workbench: '1'
-```
+构建时，打包器将声明的 Skill 从扩展目录复制到只读的内置 Skill 来源，拒绝缺失的页面资源和重名的 Skill。只有产品注册的内置提供方可以加载工作台。市场包、本地导入包和独立 Skill 均不能向该 Webview 提供脚本。旧的 `ash-workbench` 标记和 `assets/workbench.json` 不再注册页面。
 
-宿主按当前 Skill 的内容摘要读取同目录下的 `assets/workbench.json`。下面是一个最小任务示例。
+[消息类型](../sdk/browser/agentWorkbench.ts)约定了以下交互。
 
-```json
-{
-  "version": 1,
-  "icon": "book",
-  "headline": { "en": "Explore the archive", "zh-CN": "查阅档案" },
-  "description": "Search a public catalog.",
-  "tasks": [
-    { "label": "Find papers", "hint": "Enter a topic.", "query": "Topic", "prompt": "Find papers about this topic." }
-  ]
-}
-```
-
-- 每个插件最多一个工作台。多个工作台声明相同的 Skill 名称时，宿主隐藏相关入口，避免将草稿送到错误的插件。
-- 标题和版本来自插件安装记录。`icon` 使用宿主已有图标，`badge` 可选。可本地化的文案接受字符串或包含 `en` 默认值的语言映射。
-- 页面描述最多 32,768 个字符，最多 12 项任务。`drawing` 可提供 96 × 80 坐标系内的 SVG 路径数据。宿主绘制图形，不加载插件的脚本、HTML 或外部资源。
-- 任务可选一个 `query` 输入框或最多两个 `picks` 选择器。文件选择器示例为 `{"kind":"file","label":"Dataset","extensions":["csv","tsv"]}`，目录选择器使用 `{"kind":"folder","label":"Report"}`。取消任一步都不会创建草稿。
-- “开始聊天”和任务卡片只生成包含 `$<name>` 的可编辑草稿。文件选择器写入本地路径。用户发送时，Chat 将选择器绑定到启用的 Skill 及其内容摘要。
-- `services` 中的 `id` 和 `label` 显示本插件已声明的 MCP 服务状态。`related` 中的 `id`、`name` 和 `description` 关联市场插件，例如 `ash.docs@ash`。点击关联项打开插件管理或搜索，安装和授权仍需用户操作。
+- 宿主提供扩展名称、版本、语言和主题，按清单返回关联插件安装状态和本扩展 MCP 服务状态。
+- 页面可以请求刷新状态，或打开本扩展和关联插件的管理页。安装和授权仍需用户操作。
+- 页面只能请求创建带有本包 Skill 选择器的可编辑草稿。草稿可以附带查询文本或最多两个文件、目录选择请求。宿主打开本地选择器，将路径写入草稿。取消任何一步都不生成草稿，页面不会收到路径。
+- 用户发送草稿时，Chat 绑定已启用的 Skill 及其内容摘要。工具执行仍受宿主的 MCP 权限控制。
 
 ## 12. 更新、回滚与卸载
 

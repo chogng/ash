@@ -1740,7 +1740,9 @@ pub fn open_app_server_with_codebase_providers(
                 .map_err(open_error)?,
         )),
     };
-    let apps = Arc::new(crate::ash_apps::register(github).map_err(open_error)?);
+    let bundled =
+        crate::ash_apps::bundled_plugins(state_runtime.profile_root(), &editor_extension_policy);
+    let apps = Arc::new(crate::ash_apps::register(github, &bundled).map_err(open_error)?);
     let injected = options.connector_runtime.take();
     let product_connector_ids = product_services
         .as_ref()
@@ -2085,6 +2087,7 @@ pub fn open_app_server_with_codebase_providers(
         ))
     });
     let skill_config = Arc::new(LocalSkillConfigProvider {
+        bundled: bundled.clone(),
         config: Arc::clone(&config),
     });
     let built_in_skill_root = resolve_built_in_skill_root(options.built_in_skills);
@@ -2342,6 +2345,9 @@ pub fn open_app_server_with_codebase_providers(
         server = server.with_prepared_extension_sources(root);
     }
     server.apps = apps.clone();
+    for plugin in &bundled {
+        server = server.with_built_in_extension_runtime(plugin.clone());
+    }
     if let Some(runtime) = github_extension {
         server = server.with_built_in_extension_runtime(runtime);
     }
@@ -2564,7 +2570,7 @@ pub fn open_app_server_with_codebase_providers(
         ash_mcp_extension::McpAuthentication {
             secrets: Arc::clone(&connector_runtime.secrets),
             oauth: Arc::clone(&mcp_oauth),
-            account_servers: Vec::new(),
+            product_servers: bundled.iter().flat_map(|plugin| plugin.servers()).collect(),
         },
         Arc::clone(&connector_runtime.mcp),
         mcp_updates.clone(),
@@ -2700,6 +2706,7 @@ pub fn open_app_server_with_codebase_providers(
         .environment_runtime_control()
         .ok_or_else(|| OpenAppServerError("local Directory runtime is unavailable".into()))?;
     let built_in_tools = built_in_tool_changes.map(|changes| BuiltInToolUpdates {
+        bundled,
         accounts,
         policy: editor_extension_policy,
         changes,
@@ -2759,6 +2766,7 @@ pub(crate) struct ToolConfigWatcher {
 }
 
 struct BuiltInToolUpdates {
+    bundled: Vec<Arc<crate::ash_apps::BundledPlugin>>,
     accounts: Accounts,
     policy: Arc<ash_core_plugins::EditorExtensionPolicy>,
     changes: std::sync::mpsc::Receiver<u64>,
@@ -2875,6 +2883,7 @@ impl ToolConfigWatcher {
                     {
                         while updates.changes.try_recv().is_ok() {}
                         extension_packages_dirty |= extension_packages_changes.is_some();
+                        catalog_dirty |= !updates.bundled.is_empty();
                         let enabled = apps.enabled(&updates.policy);
                         if enabled != enabled_apps {
                             plugin_dirty |= apps.remotes().next().is_some();
@@ -3068,9 +3077,17 @@ impl ToolConfigWatcher {
                                 ash_mcp_extension::McpAuthentication {
                                     secrets,
                                     oauth: Arc::clone(&mcp_oauth),
-                                    account_servers: accounts
+                                    product_servers: accounts
                                         .map(|accounts| accounts.servers(&account_revisions))
-                                        .unwrap_or_default(),
+                                        .unwrap_or_default()
+                                        .into_iter()
+                                        .chain(
+                                            built_in_tools
+                                                .iter()
+                                                .flat_map(|updates| &updates.bundled)
+                                                .flat_map(|plugin| plugin.servers()),
+                                        )
+                                        .collect(),
                                 },
                                 provider,
                                 mcp_updates.clone(),
@@ -3142,15 +3159,22 @@ impl ToolConfigWatcher {
 }
 
 struct LocalSkillConfigProvider {
+    bundled: Vec<Arc<crate::ash_apps::BundledPlugin>>,
     config: Arc<ConfigStore>,
 }
 
 impl SkillConfigSnapshotProvider for LocalSkillConfigProvider {
     fn snapshot(&self) -> Result<ash_config::SkillsConfig, String> {
-        self.config
+        let mut skills = self
+            .config
             .read_snapshot()
-            .map(|snapshot| snapshot.values.skills)
-            .map_err(|error| error.0)
+            .map_err(|error| error.0)?
+            .values
+            .skills;
+        for plugin in &self.bundled {
+            plugin.project_skills(&mut skills)?;
+        }
+        Ok(skills)
     }
 
     fn config_changes(

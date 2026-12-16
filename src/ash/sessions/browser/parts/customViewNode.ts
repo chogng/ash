@@ -14,10 +14,10 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyles.js';
 import type { AbstractCustomView, ICustomViewPageDescriptor } from '../../../workbench/contrib/sessions/browser/customView.js';
 
-/** Owns one contributed page and keeps its header visible while the body scrolls. */
+/** Embedded views render into the whole page. Other views share a fixed header and scrolling body. */
 export class CustomViewNode extends Disposable {
 	private readonly element: HTMLElement;
-	private readonly scrolling: ScrollableElement;
+	private readonly scrolling?: ScrollableElement;
 	private readonly view: AbstractCustomView;
 
 	constructor(
@@ -36,11 +36,18 @@ export class CustomViewNode extends Disposable {
 		const iconOnly = actionOptions?.style === 'toolbar';
 
 		this.view = this._register(instantiation.createInstance(descriptor.ctor));
-		const titleId = defaultGenerator.nextId();
 		this.element = h(document, 'section', {
 			className: 'ash-custom-view-page',
-			attributes: { 'aria-labelledby': titleId, 'data-custom-view-id': descriptor.id },
+			attributes: { 'data-custom-view-id': descriptor.id },
 		});
+		this._register(toDisposable(() => this.element.remove()));
+		if (descriptor.layout === 'embedded') {
+			this._register(autorun(reader => this.element.setAttribute('aria-label', this.view.title.read(reader))));
+			this.mount(container, this.element);
+			return;
+		}
+		const titleId = defaultGenerator.nextId();
+		this.element.setAttribute('aria-labelledby', titleId);
 		const catalog = descriptor.layout === 'catalog' ? createCatalogPage(this.element, '', 'fixed') : undefined;
 		const title = catalog?.title ?? h(document, 'h1');
 		title.id = titleId;
@@ -55,8 +62,6 @@ export class CustomViewNode extends Disposable {
 			this.element.append(header);
 		}
 		header.classList.toggle('has-toolbar', iconOnly);
-
-		this._register(toDisposable(() => this.element.remove()));
 
 		this.scrolling = this._register(catalog?.scroll ?? new ScrollableElement(this.element, { direction: 'vertical', tabIndex: -1 }));
 		this.scrolling.contentElement.classList.toggle('ash-custom-view-fill', fill);
@@ -115,6 +120,10 @@ export class CustomViewNode extends Disposable {
 			update();
 		}
 
+		this.mount(container, content);
+	}
+
+	private mount(container: HTMLElement, content: HTMLElement): void {
 		container.append(this.element);
 		try {
 			this.view.render(content);
@@ -123,7 +132,7 @@ export class CustomViewNode extends Disposable {
 			throw error;
 		}
 		// Header changes can resize the body without changing the Grid allocation.
-		this._register(observeElementSize(this.scrolling.scrollableElement, size => {
+		this._register(observeElementSize(this.scrolling?.scrollableElement ?? this.element, size => {
 			this.view.layout(content.clientWidth, size.height);
 		}));
 	}
@@ -131,7 +140,7 @@ export class CustomViewNode extends Disposable {
 	focus(): void {
 		this.view.focus();
 		if (!this.element.contains(getActiveElement(this.element.ownerDocument))) {
-			this.scrolling.element.focus({ preventScroll: true });
+			this.scrolling?.element.focus({ preventScroll: true });
 		}
 	}
 }

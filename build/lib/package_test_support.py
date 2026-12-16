@@ -53,10 +53,18 @@ def prepare_builtin_fixture(root: Path) -> dict[str, Path]:
                     "browser",
                 ]
             )
+        workbench = manifest.get("ashAgentPlugin", {}).get("workbench")
+        if workbench:
+            excluded.extend(["browser", "test"])
         browser = manifest.get("browser")
         if browser and browser.removeprefix("./").startswith("browser/"):
             excluded.append("browser")
         shutil.copytree(package, destination, ignore=shutil.ignore_patterns(*excluded))
+        if workbench:
+            for field in ("script", "style"):
+                asset = destination / workbench[field]
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.write_text("/* fixture */", encoding="utf-8")
         if browser:
             entry = destination / browser.removeprefix("./")
             entry.parent.mkdir(parents=True, exist_ok=True)

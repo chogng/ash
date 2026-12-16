@@ -383,8 +383,9 @@ Development and release resolvers share `build/download/artifacts.py`. Downloads
 files from unique temporary paths, so failed requests cannot remove a concurrent result. Official Node.js
 releases do not contain musl builds, so musl release jobs must supply an exact
 `--node-bin`; the lock still supplies the verified upstream license. For Linux, `bubblewrap.py` validates [`crates/vendor/bubblewrap`](../crates/vendor/bubblewrap/README.md), then builds the `ash-bwrap` binary with the target C compiler and `libcap`; `--bwrap-bin` accepts an already built or signed helper. Microsoft MXC is linked into the Rust runtime. Windows packages include `bin/ash-windows-sandbox.exe` and `bin/ash-windows-sandbox-service.exe`, both owned, checked and signed with the shared runtime. `--windows-sandbox-service-bin` accepts a prebuilt service. The SDK license is copied to `ash-resources/licenses/mxc/LICENSE.md`.
-Repository-owned built-in Skills come from
-`crates/skills/assets/`; `lib/package.py` rejects linked or malformed Skill trees,
+Built-in Skills come from `crates/skills/assets/` and from the `skills/` directories
+of [bundled workbench extensions](../docs/plugins.md#111-agent-window-的插件工作台).
+`lib/package.py` rejects duplicate names and linked or malformed Skill trees,
 stages them under `ash-resources/skills/`, validates the complete package in a
 sibling temporary directory, and renames it into place. It never replaces an
 existing output directory. Repository-owned declarative Editor Extensions come from the root

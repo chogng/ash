@@ -1,0 +1,294 @@
+{
+  "badge": "Beta",
+  "headline": {
+    "en": "From raw data to reproducible results",
+    "zh-CN": "从原始数据到可复现的结果"
+  },
+  "description": {
+    "en": "Explore local data, check papers and trace each figure back to its source. Every task starts with a draft you can review.",
+    "zh-CN": "分析本地数据，查找文献，追溯图表的计算过程。每项任务都会先生成可编辑的聊天草稿。"
+  },
+  "tasks": [
+    {
+      "label": {
+        "en": "Analyze a dataset",
+        "zh-CN": "分析数据集"
+      },
+      "hint": {
+        "en": "Select a CSV or TSV. Statistics are computed locally.",
+        "zh-CN": "选择 CSV 或 TSV 文件，统计计算在本机完成。"
+      },
+      "prompt": {
+        "en": "Inspect the dataset, check missing values and choose a useful plot. Save a reproducible report.",
+        "zh-CN": "检查数据集的列和缺失值，选择合适的图表，生成可复现的中文报告。"
+      },
+      "drawing": "M16 10V65H82M23 56C31 55 33 39 44 40S62 21 77 20M25 42a2 2 0 1 0 4 0a2 2 0 1 0-4 0M32 54a2 2 0 1 0 4 0a2 2 0 1 0-4 0M39 30a2 2 0 1 0 4 0a2 2 0 1 0-4 0M51 46a2 2 0 1 0 4 0a2 2 0 1 0-4 0M58 23a2 2 0 1 0 4 0a2 2 0 1 0-4 0M70 31a2 2 0 1 0 4 0a2 2 0 1 0-4 0M73 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Find papers or a DOI",
+        "zh-CN": "查论文或 DOI"
+      },
+      "hint": {
+        "en": "Only public keywords or a DOI should be sent to Crossref.",
+        "zh-CN": "文献检索会将关键词或 DOI 发送给 Crossref，请仅填写公开信息。"
+      },
+      "prompt": {
+        "en": "Look up the following topic or DOI on Crossref. Cite sources and distinguish preprints from published papers.",
+        "zh-CN": "在 Crossref 中检索以下主题或 DOI，列出来源，区分预印本和正式发表的论文。"
+      },
+      "drawing": "M49 63H24Q20 63 20 59V13Q20 9 24 9H51L64 22V30M51 9V22H64M28 25H44M28 33H48M28 41H38M28 49H37M72 47A14 14 0 1 1 44 47A14 14 0 1 1 72 47M68 57L80 69M51 47Q51 41 57 40",
+      "query": {
+        "en": "Research topic or DOI",
+        "zh-CN": "研究主题或 DOI"
+      }
+    },
+    {
+      "label": {
+        "en": "Explore in 3D",
+        "zh-CN": "三维可视化"
+      },
+      "hint": {
+        "en": "Plot three numeric columns in a rotatable scatter plot.",
+        "zh-CN": "用三个数值列生成可旋转的三维散点图。"
+      },
+      "prompt": {
+        "en": "Inspect the dataset and help me choose three numeric axes. Create an interactive 3D scatter plot and link its local HTML file.",
+        "zh-CN": "检查数据集并协助选择三个数值列，生成可交互的中文三维散点图，提供本地 HTML 链接。"
+      },
+      "drawing": "M48 7L78 23V56L48 73L18 56V23ZM18 23L48 40L78 23M48 40V73M48 7V13M48 20V24M18 56L24 53M78 56L72 53M26 36a2 2 0 1 0 4 0a2 2 0 1 0-4 0M36 48a2 2 0 1 0 4 0a2 2 0 1 0-4 0M55 51a2 2 0 1 0 4 0a2 2 0 1 0-4 0M64 41a2 2 0 1 0 4 0a2 2 0 1 0-4 0M55 23a2 2 0 1 0 4 0a2 2 0 1 0-4 0M38 21a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Verify a report",
+        "zh-CN": "复核报告"
+      },
+      "hint": {
+        "en": "Select a report folder, then the original CSV or TSV.",
+        "zh-CN": "先选择报告文件夹，再选择原始数据集。"
+      },
+      "prompt": {
+        "en": "Recompute the saved statistics and figure from the original data. Explain any differences.",
+        "zh-CN": "使用原始数据重新计算报告中的统计量和图表，说明是否一致及差异。"
+      },
+      "drawing": "M64 32V15Q64 12 61 12H51M34 12H23Q20 12 20 15V62Q20 66 24 66H47M34 9H51V18H34ZM28 31H35V45H28ZM40 26H47V45H40ZM28 54H41M80 52A16 16 0 1 1 48 52A16 16 0 1 1 80 52M56 52L62 58L73 46",
+      "picks": [
+        {
+          "kind": "folder",
+          "label": {
+            "en": "Report folder",
+            "zh-CN": "报告文件夹"
+          }
+        },
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Compare groups",
+        "zh-CN": "比较分组"
+      },
+      "hint": {
+        "en": "Compare sample sizes, means and ranges by group.",
+        "zh-CN": "比较各组样本量、均值和极差。"
+      },
+      "prompt": {
+        "en": "Compare a measurement by group. Check sample sizes and exclusions and prepare a mean and range plot.",
+        "zh-CN": "比较分组测量值，核对样本量和排除项，绘制均值与范围图，保存中文报告。"
+      },
+      "drawing": "M15 11V65H83M24 26H36M30 26V39M24 55H36M30 45V55M27 42a3 3 0 1 0 6 0a3 3 0 1 0-6 0M44 12H56M50 12V23M44 40H56M50 29V40M47 26a3 3 0 1 0 6 0a3 3 0 1 0-6 0M64 25H76M70 25V32M64 51H76M70 38V51M67 35a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Plot a distribution",
+        "zh-CN": "查看分布"
+      },
+      "hint": {
+        "en": "Check missing values and make a histogram.",
+        "zh-CN": "检查缺失值并绘制直方图。"
+      },
+      "prompt": {
+        "en": "Choose a numeric column and make a histogram. Report the median, spread and excluded rows.",
+        "zh-CN": "选择数值列并绘制直方图，说明中位数、离散程度和排除的数据行，保存中文报告。"
+      },
+      "drawing": "M12 64H84M18 64V54H28V42H38V24H48V21H58V35H68V50H78V64M28 54V64M38 42V64M48 24V64M58 35V64M68 50V64M12 48C29 46 30 11 49 11S68 42 83 43",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Check a correlation",
+        "zh-CN": "检查相关性"
+      },
+      "hint": {
+        "en": "Use paired numeric values and report the Pearson coefficient.",
+        "zh-CN": "使用成对的数值，计算皮尔逊相关系数。"
+      },
+      "prompt": {
+        "en": "Choose two numeric columns, plot paired measurements and explain the Pearson correlation, without inferring causation.",
+        "zh-CN": "选择两个数值列，绘制散点图并解释皮尔逊相关系数，区分相关性和因果关系。"
+      },
+      "drawing": "M16 12V65H82M24 55L75 16M20 43L61 12M40 58L80 28M32 42a3 3 0 1 0 6 0a3 3 0 1 0-6 0M50 41a3 3 0 1 0 6 0a3 3 0 1 0-6 0M57 22a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    },
+    {
+      "label": {
+        "en": "Inspect columns",
+        "zh-CN": "检查数据质量"
+      },
+      "hint": {
+        "en": "Review available columns, blank cells and numeric counts.",
+        "zh-CN": "检查列名、空值和数值数量。"
+      },
+      "prompt": {
+        "en": "Inspect the dataset and summarize the quality of each column. Do not create a report yet.",
+        "zh-CN": "检查数据集的每一列，汇总缺失值与非数值情况，暂不生成报告。"
+      },
+      "drawing": "M16 16Q16 12 20 12H73Q77 12 77 16V42M16 16V59Q16 63 20 63H46M16 25H77M16 38H77M16 51H43M33 12V63M52 12V38M56 55L64 63L82 44",
+      "picks": [
+        {
+          "kind": "file",
+          "label": {
+            "en": "Dataset",
+            "zh-CN": "数据集"
+          },
+          "extensions": ["csv", "tsv"]
+        }
+      ]
+    }
+  ],
+  "related": [
+    {
+      "id": "ash.docs@ash",
+      "name": "Word",
+      "description": {
+        "en": "Read and edit research manuscripts in DOCX.",
+        "zh-CN": "阅读和编辑 DOCX 格式的研究文稿。"
+      }
+    }
+  ],
+  "services": [
+    {
+      "id": "science",
+      "label": {
+        "en": "Local analysis · Python",
+        "zh-CN": "本地计算 · Python"
+      }
+    },
+    {
+      "id": "literature",
+      "label": {
+        "en": "Literature search · Crossref",
+        "zh-CN": "文献检索 · Crossref"
+      }
+    }
+  ],
+  "messages": {
+    "start": {
+      "en": "Start chat",
+      "zh-CN": "开始聊天"
+    },
+    "tasks": {
+      "en": "Tasks",
+      "zh-CN": "任务"
+    },
+    "page": {
+      "en": "{0} / {1}",
+      "zh-CN": "{0} / {1}"
+    },
+    "previous": {
+      "en": "Previous tasks",
+      "zh-CN": "上一组任务"
+    },
+    "next": {
+      "en": "Next tasks",
+      "zh-CN": "下一组任务"
+    },
+    "draft": {
+      "en": "Create draft",
+      "zh-CN": "创建草稿"
+    },
+    "close": {
+      "en": "Close",
+      "zh-CN": "关闭"
+    },
+    "plugins": {
+      "en": "Plugins",
+      "zh-CN": "插件"
+    },
+    "on": {
+      "en": "Enabled",
+      "zh-CN": "已启用"
+    },
+    "installed": {
+      "en": "Installed",
+      "zh-CN": "已安装"
+    },
+    "browse": {
+      "en": "Discover",
+      "zh-CN": "查找插件"
+    },
+    "noStatus": {
+      "en": "No status reported",
+      "zh-CN": "尚未报告状态"
+    },
+    "refresh": {
+      "en": "Refresh status",
+      "zh-CN": "刷新状态"
+    }
+  }
+}

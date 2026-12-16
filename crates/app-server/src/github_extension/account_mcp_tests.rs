@@ -118,7 +118,8 @@ for line in sys.stdin:
     if let Some(program) = std::env::var_os("ASH_TEST_GITHUB_MCP_BINARY") {
         std::fs::copy(program, &source.program).unwrap();
     }
-    let registry = crate::ash_apps::register(Some(ash_connectors::SignIn::ProductAccount)).unwrap();
+    let registry =
+        crate::ash_apps::register(Some(ash_connectors::SignIn::ProductAccount), &[]).unwrap();
     let accounts = registry.accounts([
         Box::new(source.clone()) as Box<dyn AccountServer<Server = StandaloneMcpServer>>
     ]);
@@ -136,7 +137,7 @@ for line in sys.stdin:
         McpAuthentication {
             secrets: secrets.clone(),
             oauth: Arc::new(McpOAuthService::new(secrets, [])),
-            account_servers: vec![server],
+            product_servers: vec![server],
         },
         Arc::new(
             PluginConnectorMcpRuntimeProvider::from_activation(

@@ -109,6 +109,28 @@ impl StandaloneMcpServer {
         }
     }
 
+    /// A bundled Python entry runs in isolated mode without inheriting host credentials.
+    pub fn bundled_python(
+        id: McpServerId,
+        name: &str,
+        python: &std::path::Path,
+        script: &std::path::Path,
+        fence: Arc<dyn RuntimeInvocationFence>,
+    ) -> Result<Self, ConnectorMcpRuntimeError> {
+        let root = script
+            .parent()
+            .filter(|_| script.is_absolute() && python.is_absolute())
+            .ok_or_else(|| ConnectorMcpRuntimeError::new("Invalid bundled server path"))?;
+        let command = StdioServerCommand::new(python)
+            .with_clean_environment()
+            .with_current_dir(root)
+            .with_args(["-I", "-B", "-X", "utf8"])
+            .with_arg(script);
+        let definition = McpServerDefinition::new(id, name, McpServerTransport::Stdio(command))
+            .map_err(|error| ConnectorMcpRuntimeError::new(error.to_string()))?;
+        Ok(Self::new(definition).with_invocation_fence(fence))
+    }
+
     /// Only the host selects the executable and credential binding. Marketplace
     /// commands cannot opt into the product account by declaring a server name.
     pub fn account_stdio(
