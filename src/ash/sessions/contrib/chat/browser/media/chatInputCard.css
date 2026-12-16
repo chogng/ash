@@ -15,23 +15,6 @@
 	--ash-chat-input-padding: var(--ash-spacing-size160);
 }
 
-.ash-sessions-chat-input-card.ash-chat-input-adaptive.floating-card {
-	box-shadow: none;
-}
-
-.ash-sessions-chat-input-card.ash-chat-input-adaptive.floating-card:is(
-		:hover,
-		:focus-within,
-		.focused
-	) {
-	box-shadow: var(--ash-sessions-soft-shadow);
-}
-
-.ash-workbench:is([data-color-scheme="hcDark"], [data-color-scheme="hcLight"])
-	.ash-sessions-chat-input-card.ash-chat-input-adaptive.floating-card {
-	box-shadow: none;
-}
-
 .ash-sessions-chat-input > .ash-chat-input-footer {
 	padding-top: var(--ash-spacing-size80);
 	gap: var(--ash-actionBar-gap);

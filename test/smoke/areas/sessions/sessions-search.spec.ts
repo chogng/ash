@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
+import { connectProfile } from './sessionProfileFixture.js';
 import { expect, test } from '../../../automation/test.js';
 import { seedNativeChatShare } from './nativeChatShareFixture.js';
 
@@ -16,7 +19,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				const recent = sidebar.locator('[data-section="recent"] > h3 button');
 				await recent.click();
 				await expect(recent).toHaveAttribute('aria-expanded', 'false');
-				const search = page.locator('.ash-sessions-titlebar').getByRole('button', { name: locale === 'en' ? 'Global Search' : '全局搜索', exact: true });
+				const search = page.locator('[data-action-id="sessions.search"] button:visible');
 				await search.click();
 				const dialog = page.getByRole('dialog', { name: locale === 'en' ? 'Search' : '搜索', exact: true });
 				await expect(dialog.locator('.ash-sessions-search-body > h2')).toHaveCount(0);
@@ -39,10 +42,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
 					await expect(button).toHaveCSS('font-size', '14px');
 				}
 				await categories.getByRole('tab', { name: locale === 'en' ? 'Sessions' : '会话', exact: true }).click();
+				await expect(dialog.getByRole('option')).toHaveCount(0);
+				await categories.getByRole('tab', { name: locale === 'en' ? 'Chats' : '聊天', exact: true }).click();
 				await expect(
-					categories.getByRole('tab', { name: locale === 'en' ? 'Sessions' : '会话', exact: true }),
+					categories.getByRole('tab', { name: locale === 'en' ? 'Chats' : '聊天', exact: true }),
 				).toHaveAttribute('aria-selected', 'true');
 				await expect(dialog.getByRole('option')).toContainText(chat.title);
+				await expect(dialog.getByRole('option').locator('time')).toBeVisible();
 				await expect(recent).toHaveAttribute('aria-expanded', 'false');
 				await categories.evaluate(element =>
 					Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)),
@@ -53,11 +59,12 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				});
 				await page.keyboard.press('Escape');
 				await expect(search).toBeFocused();
-				await page.locator('[data-action-id="sessions.open.projects"] button').click();
+				await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 				await expect(page.locator('.ash-native-chat-widget')).toBeHidden();
 				await search.click();
 				const input = dialog.getByRole('combobox');
-				await input.fill(chat.title);
+				await input.fill(chat.request);
+				await expect(dialog.getByRole('option')).toContainText(chat.title);
 				await input.press('Enter');
 				await expect(dialog).toBeHidden();
 				await expect(page.locator('.ash-native-chat-widget')).toContainText(chat.reply);
@@ -71,3 +78,45 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		);
 	});
 }
+
+test('opens chats and Code sessions from the same project by project name', { tag: '@electron-app-server' }, async ({ application, workbench, target, testWorkspace }, testInfo) => {
+	const { client, close } = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
+	const name = 'Atlas';
+	try {
+		const { project } = await client.request(APP_SERVER_METHODS['project/create'], {
+			commandId: randomUUID(), projectId: randomUUID(), name, description: '', materials: [],
+		});
+		for (const kind of ['chat', 'code'] as const) {
+			const { session } = await client.request(APP_SERVER_METHODS['session/create'], {
+				commandId: randomUUID(), kind, title: kind === 'chat' ? 'Review search behavior' : 'Implement search filters',
+				agent: { type: 'default' }, executionTarget: kind === 'chat' ? null : { type: 'local', root: testWorkspace.directory },
+			});
+			const { projectId } = project;
+			const { project: current } = await client.request(APP_SERVER_METHODS['project/read'], { projectId });
+			await client.request(APP_SERVER_METHODS['project/session/link'], {
+				commandId: randomUUID(), projectId, expectedRevision: current.revision, sessionId: session.sessionId,
+			});
+		}
+	} finally {
+		await close();
+	}
+
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const dialog = page.locator('.ash-sessions-search-dialog');
+	const input = dialog.getByRole('combobox');
+	for (const [category, title, mode] of [['Sessions', 'Implement search filters', 'code'], ['Chats', 'Review search behavior', 'chat']]) {
+		await page.locator('[data-action-id="sessions.search"] button:visible').click();
+		await input.fill(name);
+		await expect(dialog.getByRole('option').locator('time')).toHaveCount(2);
+		await expect(dialog.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false');
+		await expect(dialog.getByRole('status')).toBeHidden();
+		await dialog.screenshot({ path: testInfo.outputPath('search-from-' + (mode === 'code' ? 'chat' : 'code') + '.png') });
+		await dialog.getByRole('tab', { name: category, exact: true }).click();
+		const option = dialog.getByRole('option');
+		await expect(option).toHaveCount(1);
+		await expect(option).toContainText(title + '· ' + name);
+		await input.press('Enter');
+		await expect(dialog).toBeHidden();
+		await expect(page.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', mode);
+	}
+});

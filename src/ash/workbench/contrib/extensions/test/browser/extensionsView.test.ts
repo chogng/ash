@@ -1608,7 +1608,7 @@ suite('extensions browser component', () => {
 			await page.evaluate(() => window.ashExtensionsIntegration.executeCommand('ash.extensions.open'));
 			const view = page.locator('[data-view-id="ash.extensions.plugins"] .ash-extensions');
 			const languagePack = view.locator('[data-package-id="ash.language-pack-zh-cn"]');
-			await expect(languagePack.locator('.extension-metadata')).toHaveCount(0);
+			await expect(languagePack.locator('.extension-metadata')).toHaveText('Ash');
 			await expect(languagePack.locator('.extension-description')).not.toBeEmpty();
 			await expect(languagePack.getByRole('button')).toHaveCount(0);
 			await languagePack.click();
@@ -2188,7 +2188,8 @@ suite('extensions browser component', () => {
 				const list = pane.getByRole('listbox');
 				const name = list.getByRole('option').first().locator('.extension-name.ash-icon-label');
 				await expect(name).toHaveCount(1);
-				await expect(name).toHaveAttribute('title', (await name.locator('.ash-icon-label-text').textContent())!);
+				await expect(name).toHaveAttribute('aria-label', (await name.locator('.ash-icon-label-text').textContent())!);
+				await expect(name).not.toHaveAttribute('title');
 				await expect(name.locator('.ash-icon-label-text')).toHaveCSS('text-overflow', 'ellipsis');
 				if (view === 'plugins') {
 					const row = list.getByRole('option').filter({ hasText: 'The Rust Programming Language' });

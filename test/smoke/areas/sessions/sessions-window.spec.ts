@@ -170,6 +170,7 @@ test('Sessions Search opens categorized results and creates a new session', asyn
 	await expect(input).toBeFocused();
 	await expect(picker.getByRole('tablist', { name: 'Search categories', exact: true }).getByRole('tab')).toHaveText([
 		'All',
+		'Chats',
 		'Sessions',
 		'Projects',
 		'Tasks',
@@ -400,18 +401,26 @@ async function readComposerShadow(
 async function openSessionsComposer(page: Page, presentation: 'Chat' | 'Code'): Promise<Locator> {
 	const mode = presentation === 'Chat' ? 'Chat / Agents' : 'Code';
 	await page.locator('.ash-window-mode-control').getByRole('button', { name: mode, exact: true }).click();
-	const chat = page
-		.locator(`.ash-sessions-chat-slot .${presentation === 'Chat' ? 'ash-native-chat' : 'ash-chat'}:visible`)
-		.first();
+	await expect(page.locator('.ash-sessions-window')).toHaveAttribute('data-agent-window-mode', presentation.toLowerCase());
+	const chat = page.locator('.ash-sessions-chat-slot :is(.ash-chat,.ash-native-chat):visible').first();
 	await expect(chat).toBeVisible();
 	return chat;
+}
+
+async function closeComposerWindow(page: Page, application: PlaywrightApplication): Promise<void> {
+	if (!('windows' in application)) return returnFromSessions(page, application);
+	const window = await application.browserWindow(page);
+	try {
+		await Promise.all([page.waitForEvent('close'), window.evaluate(window => window.close())]);
+	} finally {
+		await window.dispose();
+	}
 }
 
 async function expectFloatingComposerHover(
 	card: Locator,
 	input: Locator,
 	blurTarget: Locator,
-	presentation: 'Chat' | 'Code',
 ): Promise<void> {
 	await blurTarget.hover();
 	await blurTarget.focus();
@@ -426,21 +435,14 @@ async function expectFloatingComposerHover(
 		return { resting, hovered };
 	});
 	await expect(card).toHaveCSS('border-top-color', colors.resting);
-	const adaptive = await card.evaluate(element => element.classList.contains('ash-chat-input-adaptive'));
-	const flatResting = adaptive || presentation === 'Code';
-	if (flatResting) {
-		await expect(card).toHaveCSS('box-shadow', 'none');
-	} else {
-		await expect(card).not.toHaveCSS('box-shadow', 'none');
-	}
+	await expect(card).not.toHaveCSS('box-shadow', 'none');
 	await expect(card).toHaveCSS('transition-property', 'border-color, box-shadow');
 	await expect(card).toHaveCSS('transition-duration', '0.2s, 0.2s');
 	await expect.poll(() => card.evaluate(element => element.getAnimations().length)).toBe(0);
 	const resting = await readComposerShadow(card);
 	const restingShadow = resting.shadow;
-	// Adaptive cards share the window's single soft shadow during interaction.
 	expect(resting.themeOpacity).toBeGreaterThan(0.05);
-	expect(resting.layerOpacities).toHaveLength(flatResting ? 0 : 2);
+	expect(resting.layerOpacities).toHaveLength(2);
 	for (const [index, opacity] of resting.layerOpacities.entries()) {
 		expect(opacity).toBeGreaterThan(0);
 		expect(opacity).toBeCloseTo(resting.themeOpacity * [0.2, 0.12][index], 2);
@@ -452,7 +454,7 @@ async function expectFloatingComposerHover(
 	await expect(card).not.toHaveCSS('box-shadow', restingShadow);
 	const raised = await readComposerShadow(card);
 	const raisedShadow = raised.shadow;
-	const raisedMix = flatResting ? [0.3] : [0.28, 0.18];
+	const raisedMix = [0.28, 0.18];
 	expect(raised.layerOpacities).toHaveLength(raisedMix.length);
 	for (const [index, opacity] of raised.layerOpacities.entries()) {
 		expect(opacity).toBeGreaterThan(resting.layerOpacities[index] ?? 0);
@@ -1735,7 +1737,7 @@ test('Sessions composer configuration leaves Workbench input defaults unchanged'
 	await expect(parent.locator(':is(.ash-sessions-chat-input,.ash-sessions-native-chat-input)')).toHaveCount(0);
 });
 
-focusTest(
+test(
 	'Sessions input shadow has its own theme color when general widget shadows are transparent',
 	async ({ application, target, workbench }) => {
 		const parent = workbench.page;
@@ -1772,14 +1774,11 @@ focusTest(
 				.toEqual(['rgba(0, 0, 0, 0)', 'rgba(18, 52, 86, 0.4)']);
 			await expectFloatingComposerHover(
 				card,
-				card.getByRole('textbox', { name: 'Chat message' }),
+				new Editor(card).input,
 				page.getByRole('button', { name: 'Hide sidebar', exact: true }),
-				presentation,
 			);
 		}
-		const closed = target.kind === 'electron' ? page.waitForEvent('close') : undefined;
-		await returnFromSessions(page, application);
-		await closed;
+		await closeComposerWindow(page, application);
 		await workbench.waitForReady();
 		await workbench.quickaccess.runCommand('workbench.action.openSettings');
 		await settings.locator('[data-settings-group-id="workbench"]').click();
@@ -1919,7 +1918,6 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 			card,
 			input,
 			page.getByRole('button', { name: 'Hide sidebar', exact: true }),
-			'Chat',
 		);
 		await editor.waitForEditorContents(contents => contents === 'Keep this draft');
 		await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
@@ -1945,7 +1943,6 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 			card,
 			input,
 			page.getByRole('button', { name: 'Hide sidebar', exact: true }),
-			'Code',
 		);
 	}
 	await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -1967,7 +1964,7 @@ test('Sessions empty chat centers a growing input card and keeps the draft acros
 	await editor.waitForEditorContents(contents => contents === 'Keep this draft\n');
 });
 
-focusTest(
+test(
 	'Sessions input card keeps a visible border without shadow or focus outline in high contrast',
 	{ tag: ['@browser-app-server', '@electron-app-server'] },
 	async ({ application, target, workbench }) => {
@@ -1995,15 +1992,13 @@ focusTest(
 				await expect(card).toHaveCSS('box-shadow', 'none');
 				await expectComposerFocusWithoutOutline(
 					card,
-					card.getByRole('textbox', { name: 'Chat message' }),
+					new Editor(card).input,
 					page.getByRole('button', { name: 'Hide sidebar', exact: true }),
 				);
 				await card.hover();
 				await expect(card).toHaveCSS('box-shadow', 'none');
 			}
-			const closed = target.kind === 'electron' ? page.waitForEvent('close') : undefined;
-			await returnFromSessions(page, application);
-			await closed;
+			await closeComposerWindow(page, application);
 			await workbench.waitForReady();
 		}
 	},

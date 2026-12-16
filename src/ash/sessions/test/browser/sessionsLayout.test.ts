@@ -852,6 +852,8 @@ suite('sessions browser component', () => {
 
 	test('API Keys opens its settings page from Accounts', async () => {
 		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&apiKeys');
+		await page.locator('body[data-ready="true"]').waitFor();
 		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'API Keys', exact: true }).click();
 		const settings = page.getByRole('region', { name: 'Settings', exact: true });
@@ -859,6 +861,7 @@ suite('sessions browser component', () => {
 		await expect(settings.locator('[data-settings-tree-item-id^="models.subscriptions."]')).toHaveCount(0);
 		const add = page.getByRole('button', { name: 'New provider', exact: true });
 		await add.click();
+		await page.getByRole('menuitem', { name: 'Custom', exact: true }).click();
 		const dialog = page.locator('.ash-settings-form-dialog[open]');
 		await expect(dialog.getByRole('button', { name: 'Test connection' })).toBeDisabled();
 		await dialog.getByRole('button', { name: 'Cancel' }).click();

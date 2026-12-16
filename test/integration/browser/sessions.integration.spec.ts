@@ -140,7 +140,7 @@ for (const locale of ['en', 'zh-CN'])
 		}
 		await input.focus();
 		await expect(categories.getByRole('tab')).toHaveText(
-			locale === 'en' ? ['All', 'Sessions', 'Projects', tasksLabel, 'Bots'] : ['全部', '会话', '项目', tasksLabel, '机器人'],
+			locale === 'en' ? ['All', 'Chats', 'Sessions', 'Projects', tasksLabel, 'Bots'] : ['全部', '聊天', '会话', '项目', tasksLabel, '机器人'],
 		);
 		await expect(picker.getByRole('option', { name: /Search project fixture/ })).toBeVisible();
 		await page.screenshot({ path: testInfo.outputPath(`sessions-search-full-${locale}.png`) });

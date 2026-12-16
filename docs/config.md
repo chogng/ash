@@ -135,7 +135,7 @@ directory = "/absolute/path/to/recordings"
 
 桌面端 Code 和 Chat 分别按主机、厂商和型号记住在输入框选择的档位。新建 Code 对话时，显式工作区和个人默认设置仍然优先。输入框的选择随本次请求发送，不修改后端的默认模型配置。
 
-会话标题、会话回顾和代码审查分别使用可选的 `[agent.threadTitleModel]`、`[agent.threadRecapModel]` 和 `[agent.codeReviewModel]`。每项包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定档位时，标题和回顾优先使用低成本档，代码审查按所选模型解析默认档。未指定任务模型时，标题和回顾使用对话提供商的推荐模型，代码审查跟随当前 Thread 的模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
+会话标题、会话回顾和代码审查分别使用可选的 `[agent.threadTitleModel]`、`[agent.threadRecapModel]` 和 `[agent.codeReviewModel]`。每项包含 `provider`、`model` 和可选的 `reasoningEffort`。未指定档位时，标题和回顾优先使用低成本档，代码审查按所选模型解析默认档。未指定任务模型时，标题和回顾从对话提供商的低成本型号中选择可用模型，代码审查跟随当前 Thread 的模型。审批审查和提交说明分别使用独立的 `approvalReviewModel`、`commitMessageModel`。
 
 在 Code 和原生 Chat 的会话视图选择「自动」时，可以在用户配置中按优先顺序填写候选模型。
 

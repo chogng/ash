@@ -892,8 +892,8 @@ test('Chat title and history switching retain conversations and drafts', async (
 	assert.equal(menuService.getMenuActions(MenuId.ChatNewMenu).flatMap(([, actions]) => actions)[0]?.id, NEW_CHAT_COMMAND_ID);
 	assert.deepEqual(
 		[...toolbar?.querySelectorAll<HTMLButtonElement>('button') ?? []]
-			.map((button) => button.title),
-		['New Chat', '', 'Show Chat History', 'More Actions'],
+			.map((button) => [button.getAttribute('aria-label'), button.title]),
+		[['New Chat', ''], ['New Chat', ''], ['Show Chat History', ''], ['More Actions', 'More Actions']],
 	);
 	for (const button of toolbar?.querySelectorAll('button') ?? []) assert.ok(button.querySelector('.ash-icon'));
 	const historyButton = toolbar?.querySelector<HTMLButtonElement>(`[data-action-id="${SHOW_CHAT_HISTORY_COMMAND_ID}"] button`);

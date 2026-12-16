@@ -9,7 +9,8 @@ import { Disposable, DisposableMap, DisposableStore } from '../../../../base/com
 import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { Keybinding, logicalKey, resolveKeybinding, ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
-import { localize } from '../../../../nls.js';
+import { formatTimeAgo } from '../../../../base/common/date.js';
+import { getNLSLanguage, localize } from '../../../../nls.js';
 import {
 	defaultListStyles,
 	defaultKeybindingLabelStyles,
@@ -55,6 +56,11 @@ export class SessionsSearchPicker extends Disposable {
 		super();
 		const document = container.ownerDocument;
 		const archived = localize('chatSession.archived', 'Archived');
+		const relativeTime = new Intl.RelativeTimeFormat(getNLSLanguage(), { numeric: 'auto' });
+		const fullTime = new Intl.DateTimeFormat(getNLSLanguage(), { dateStyle: 'long', timeStyle: 'short' });
+		const timeLabel = (result: SearchResult) => result.updatedAt !== undefined && Number.isFinite(new Date(result.updatedAt).getTime())
+			? formatTimeAgo(result.updatedAt, Date.now(), relativeTime) ?? relativeTime.format(0, 'second')
+			: undefined;
 		this.model = this._register(instantiation.createInstance(SessionsSearchModel, sourceResults));
 		const content = h(document, 'div', { className: 'ash-sessions-search' });
 		const title = localize('sessions.search.title', 'Search');
@@ -94,7 +100,7 @@ export class SessionsSearchPicker extends Disposable {
 				getId: result => result.id,
 				getHeight: result => (result.category === 'actions' || result.startsArchivedSection ? 68 : 36),
 				accessibilityProvider: {
-					getAriaLabel: result => [result.title, result.description, result.target.kind === 'archivedSession' ? archived : undefined].filter(Boolean).join(', '),
+					getAriaLabel: result => [result.title, result.description, timeLabel(result), result.target.kind === 'archivedSession' ? archived : undefined].filter(Boolean).join(', '),
 				},
 				onDidRemoveRow: row => this.rowHovers.deleteAndDispose(row),
 				renderItem: (result, _index, listRow) => {
@@ -114,6 +120,8 @@ export class SessionsSearchPicker extends Disposable {
 						);
 					}
 					const line = h(document, 'div', { className: 'ash-sessions-search-result-line' });
+					const conversation = result.category === 'chats' || result.category === 'sessions';
+					line.classList.toggle('ash-sessions-search-conversation', conversation);
 					appendIcon(result.icon, line);
 					const title = h(document, 'span', { className: 'ash-sessions-search-result-title' }, result.title);
 					hovers.add(hoverService.setupDelayedHover(title, { content: result.title }));
@@ -123,19 +131,20 @@ export class SessionsSearchPicker extends Disposable {
 							document,
 							'span',
 							{ className: 'ash-sessions-search-result-description' },
-							result.description,
+							conversation ? `· ${result.description}` : result.description,
 						);
 						hovers.add(hoverService.setupDelayedHover(description, { content: result.description }));
 						line.append(description);
 					}
-					line.append(
-						h(
-							document,
-							'span',
-							{ className: 'ash-sessions-search-result-open', attributes: { 'aria-hidden': 'true' } },
-							'↵',
-						),
-					);
+					const label = timeLabel(result);
+					if (label && result.updatedAt !== undefined) {
+						const date = new Date(result.updatedAt);
+						const time = h(document, 'time', { className: 'ash-sessions-search-result-time', attributes: { datetime: date.toISOString() } }, label);
+						hovers.add(hoverService.setupDelayedHover(time, { content: fullTime.format(date) }));
+						line.append(time);
+					} else {
+						line.append(h(document, 'span', { className: 'ash-sessions-search-result-open', attributes: { 'aria-hidden': 'true' } }, '↵'));
+					}
 					row.append(line);
 					return row;
 				},
@@ -146,6 +155,7 @@ export class SessionsSearchPicker extends Disposable {
 		body.setAttribute('role', 'tabpanel');
 		const categoryTabs: readonly TabListItem<SearchCategory>[] = [
 			{ id: 'all', label: localize('sessions.search.all', 'All') },
+			{ id: 'chats', label: localize('sessions.list.chats', 'Chats') },
 			{ id: 'sessions', label: localize('sessions.search.sessions', 'Sessions') },
 			{ id: 'projects', label: localize('sessions.search.projects', 'Projects') },
 			{ id: 'scheduled', label: localize('sessions.search.scheduled', 'Tasks') },

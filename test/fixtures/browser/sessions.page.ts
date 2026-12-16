@@ -303,6 +303,14 @@ if (new URL(location.href).searchParams.has('artifacts') || new URL(location.hre
 		},
 	} };
 }
+if (new URL(location.href).searchParams.has('apiKeys')) {
+	const { api } = globalThis.ashWebWorkbenchHost;
+	globalThis.ashWebWorkbenchHost = { api: {
+		...api,
+		secretStorage: { ...api.secretStorage, readState: async () => ({ status: 'available' }) },
+		model: { ...api.model, listProviders: async () => ({ providers: [] }), listCustomProviders: async () => [] },
+	} };
+}
 const projectChanges = new Emitter<void>();
 window.addEventListener('pagehide', () => projectChanges.dispose(), { once: true });
 if (new URL(location.href).searchParams.has('projectCreation')) {

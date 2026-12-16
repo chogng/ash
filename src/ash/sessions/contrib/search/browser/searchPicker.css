@@ -80,7 +80,19 @@
 	white-space: nowrap;
 }
 
-.ash-sessions-search-result-description {
+.ash-sessions-search-conversation .ash-sessions-search-result-description {
+	max-width: 45%;
+	margin-inline-start: calc(0px - var(--ash-spacing-size80));
+}
+
+.ash-sessions-search-result-time {
+	flex: none;
+	margin-inline-start: auto;
+	white-space: nowrap;
+}
+
+.ash-sessions-search-result-description,
+.ash-sessions-search-result-time {
 	color: var(--ash-description-foreground);
 	font-size: var(--ash-fontSize-label1);
 }

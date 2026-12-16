@@ -9,8 +9,6 @@ import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession, type 
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { ISessionsSearchService } from '../../search/browser/searchService.js';
-import type { SearchResult } from '../../search/browser/searchModel.js';
 import type { Event } from '../../../../base/common/event.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
@@ -313,7 +311,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 		@ICommandService commands: ICommandService,
 		@IAgentWindowService agentWindow: IAgentWindowService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@ISessionsSearchService search: ISessionsSearchService,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionsService view: ISessionsService,
 	) {
@@ -438,10 +435,6 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 			}
 			return { entries: rows, forkEntries, groups: groups.getGroups().filter(group => group.kind !== 'comparison') };
 		});
-		this._register(search.registerSource(this.snapshot.map(snapshot => snapshot.entries.map(entry => ({
-			id: entry.id, category: 'sessions', title: entry.title, icon: entry.defaultIcon,
-			target: { kind: 'contributed', open: () => entry.open(new AbortController().signal) },
-		} satisfies SearchResult)))));
 	}
 }
 

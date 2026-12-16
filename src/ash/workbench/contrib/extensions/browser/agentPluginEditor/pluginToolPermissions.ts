@@ -111,7 +111,7 @@ export class PluginToolPermissions extends Disposable {
 		}));
 		this.controls.set(tool.name, control);
 		const details = this._register(new Button(row, {
-			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronRight,
+			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronRightCompact,
 			label: localize({ bundle: 'ash.extensions', key: 'toolDetails' }, 'Details for {0}', label),
 		}));
 		const fields = h(doc, 'dl', { className: 'plugin-tool-fields' });
@@ -149,7 +149,7 @@ export class PluginToolPermissions extends Disposable {
 			const expanded = fields.hasAttribute('hidden');
 			fields.hidden = !expanded;
 			row.classList.toggle('expanded', expanded);
-			details.icon = expanded ? Lxicon.chevronDown : Lxicon.chevronRight;
+			details.icon = expanded ? Lxicon.chevronDownCompact : Lxicon.chevronRightCompact;
 			details.element.setAttribute('aria-expanded', String(expanded));
 			if (expanded) { void load(); }
 		};
