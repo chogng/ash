@@ -360,6 +360,8 @@
     "automations.done": "完成",
     "automations.startsOn": "开始日期",
     "automations.endsOn": "结束日期",
+    "automations.rangeHelp": "日期范围说明",
+    "automations.rangeHint": "上方计划仅在指定的日期范围内执行。\n开始或结束日期留空，即不限制该日期。",
     "automations.rangeLabel": "{0} · {1} 至 {2}",
     "automations.endLabel": "{0} · 截至 {1}",
     "automations.startLabel": "{0} · 自 {1} 起",

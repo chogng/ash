@@ -7,6 +7,8 @@ import { IDialogService } from '../../../../../../platform/dialogs/common/dialog
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { createLabelKeybindingService } from '../../../../../../platform/keybinding/test/common/keybindingTestUtils.js';
 import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { setHoverDelegate } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
+import { HoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { createContributedSettingsSection, SettingsTree } from '../../../../../../workbench/contrib/preferences/browser/settingsTree.js';
@@ -420,6 +422,8 @@ services.registerInstance(IKeybindingService, createLabelKeybindingService());
 services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root, undefined, 'leading-with-trailing-check')));
 services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+const hover = resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), services.get(IContextMenuService)));
+resources.add(setHoverDelegate(hover));
 
 if (parameters.has('hosts')) {
 	services.registerInstance(IFileService, resources.add(new FileService()));

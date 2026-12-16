@@ -95,17 +95,6 @@
 	grid-column: 2;
 	grid-row: 1 / span 2;
 	align-self: center;
-	color: var(--ash-description-foreground);
-}
-
-.ash-settings-field-with-help > .ash-button:hover {
-	background: transparent;
-}
-
-.ash-settings-field-hint {
-	display: block;
-	white-space: pre-line;
-	text-align: center;
 }
 
 /* Service form controls share the same compact field height. */

@@ -32,12 +32,12 @@ import { CountBadge } from '../../../../base/browser/ui/countBadge/countBadge.js
 import { KeybindingLabel } from '../../../../base/browser/ui/keybindinglabel/keybindinglabel.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { AnchorAlignment, ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -1491,21 +1491,9 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					}
 					const descriptions = [container.getAttribute('aria-describedby')];
 					if (field.help) {
-						const { label, content } = field.help;
-						const hint = h(copy.ownerDocument, 'span', { attributes: { id: generateUuid() }, properties: { hidden: true } }, content);
-						copy.append(hint);
-						descriptions.push(hint.id);
 						if (copy !== container) copy.classList.add('ash-settings-field-with-help');
-						const help = this._register(new Button(copy, {
-							...defaultButtonStyles, label, icon: Lxicon.question, iconOnly: true, presentation: 'quiet',
-							onClick: () => hover.show(),
-						}));
-						help.element.setAttribute('aria-describedby', hint.id);
-						const hover = this._register(getHoverDelegate().setupHover({
-							target: help.element, delay: 'instant', gap: 2,
-							appearance: { compact: true },
-							content: h(copy.ownerDocument, 'span', { className: 'ash-settings-field-hint' }, content),
-						}));
+						const help = this._register(new HelpIcon(copy, field.help.label, field.help.content));
+						descriptions.push(help.descriptionId);
 					}
 					if (field.multiline) container.classList.add('ash-settings-multiline-field');
 					const input = this._register(new InputBox<boolean>(container, {

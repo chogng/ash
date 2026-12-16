@@ -1,0 +1,14 @@
+.ash-button.ash-help-icon {
+	color: var(--ash-description-foreground);
+}
+
+.ash-button.ash-help-icon:hover {
+	color: var(--ash-foreground);
+	background: transparent;
+}
+
+.ash-help-icon-hint {
+	display: block;
+	white-space: pre-line;
+	text-align: center;
+}

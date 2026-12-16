@@ -1274,6 +1274,14 @@ suite('automations browser component', () => {
 			await page.evaluate(() => window.ashAutomations.newChatTask());
 			const dates = page.locator('.ash-automation-range input');
 			await expect(dates).toHaveCount(2);
+			const help = page.getByRole('button', { name: locale === 'en' ? 'About the date range' : '日期范围说明' });
+			const idleColor = await help.evaluate(node => getComputedStyle(node).color);
+			await help.hover();
+			await expect(help).not.toHaveCSS('color', idleColor);
+			await expect(help).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			const tooltip = page.getByText(locale === 'en' ? 'The schedule above runs only' : '上方计划仅在指定的日期范围内执行').filter({ visible: true });
+			await expect(tooltip).toHaveCSS('text-align', 'center');
+			await dates.first().hover();
 			for (const input of await dates.all()) {
 				await expect(input).toHaveAttribute('placeholder', hint);
 				expect(await input.evaluate((node: HTMLInputElement) => {
@@ -1394,7 +1402,7 @@ suite('automations browser component', () => {
 		await expect(end).toBeVisible();
 		await expect(start).toHaveValue('');
 		await expect(end).toHaveValue('');
-		await expect(dialog.getByRole('button', { name: /date range/i })).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: 'About the date range' })).toBeVisible();
 		for (const field of [
 			dialog.getByLabel('Title', { exact: true }), dialog.getByLabel('Time', { exact: true }).locator('..'), start.locator('..'), end.locator('..'),
 			dialog.getByRole('combobox', { name: 'Schedule' }), dialog.getByRole('combobox', { name: 'Project' }),

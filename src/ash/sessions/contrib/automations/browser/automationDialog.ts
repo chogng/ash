@@ -1,4 +1,5 @@
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
+import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Action } from '../../../../base/common/actions.js';
@@ -226,6 +227,10 @@ export class AutomationDialog extends Disposable {
 		};
 		this.startsOn = dateField(localize('automations.startsOn', 'Start'), range?.startsOn);
 		this.endsOn = dateField(localize('automations.endsOn', 'End'), range?.endsOn);
+		this._register(new HelpIcon(this.rangeRow,
+			localize('automations.rangeHelp', 'About the date range'),
+			localize('automations.rangeHint', 'The schedule above runs only within this date range.\nLeave either date blank to omit that limit.'),
+		));
 		const updateMinimum = () => this.endsOn.setMinimum(this.startsOn.value);
 		updateMinimum();
 		this._register(addDisposableListener(this.startsOn.input, 'input', updateMinimum));
