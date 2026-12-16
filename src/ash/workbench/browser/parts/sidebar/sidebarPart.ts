@@ -114,7 +114,12 @@ export class SidebarPart extends PaneCompositePart {
 		const sash = this.layoutService.getSideBarPosition() === Position.LEFT ? sashes.right : sashes.left;
 		if (!sash) return;
 		sash.element.classList.add('ash-primary-sidebar-sash');
-		this.boundarySashPresentation.value = toDisposable(() => sash.element.classList.remove('ash-primary-sidebar-sash'));
+		const previous = sash.coalescePointerMoves;
+		sash.coalescePointerMoves = true;
+		this.boundarySashPresentation.value = toDisposable(() => {
+			sash.coalescePointerMoves = previous;
+			sash.element.classList.remove('ash-primary-sidebar-sash');
+		});
 	}
 
 	public setActivityBarLocation(location: ActivityBarPosition): void {

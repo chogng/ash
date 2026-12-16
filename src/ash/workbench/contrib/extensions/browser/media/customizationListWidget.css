@@ -71,8 +71,8 @@
 }
 
 .ash-customize-row-text {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
+	display: flex;
+	flex-direction: column;
 	flex: 1;
 	min-width: 0;
 	gap: var(--ash-spacing-size40);
@@ -150,6 +150,8 @@
 }
 
 .ash-customize-skeleton .ash-customize-row-text {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	grid-auto-rows: 1lh;
 	align-items: center;
 }

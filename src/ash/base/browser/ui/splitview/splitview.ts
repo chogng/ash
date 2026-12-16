@@ -525,14 +525,14 @@ export class SplitView extends Disposable {
 		const animated = this.element.classList.contains('animated') && !isReducedMotion(this.element) && typeof this.element.animate === 'function';
 		const axis = this.orientation === Orientation.HORIZONTAL ? 'left' : 'top';
 		const extent = this.orientation === Orientation.HORIZONTAL ? 'width' : 'height';
-		const nodes = [...this.items.filter(item => item.visible).map(item => item.container), ...this.sashItems.map(item => item.sash.element)];
+		const nodes = animated ? [...this.items.filter(item => item.visible).map(item => item.container), ...this.sashItems.map(item => item.sash.element)] : [];
 		const interrupted = animated && this.geometryAnimations.some(animation =>
 			animation.playState === 'running' || animation.playState === 'paused',
 		);
 		// Settled boundaries already have exact inline allocations. Only an interruption
 		// needs the painted position before cancelling its animation; avoid flushing layout otherwise.
 		const origin = interrupted ? this.element.getBoundingClientRect()[axis] : 0;
-		const previousGeometry = animated ? nodes.map(node => {
+		const previousGeometry = nodes.map(node => {
 			if (interrupted) {
 				const bounds = node.getBoundingClientRect();
 				return {
@@ -544,7 +544,7 @@ export class SplitView extends Disposable {
 				position: Number.parseFloat(node.style[axis]),
 				size: Number.parseFloat(node.style[extent]),
 			};
-		}) : [];
+		});
 		this.cancelGeometryAnimations();
 		let offset = 0;
 		for (const item of this.items) {
@@ -649,8 +649,7 @@ export class SplitView extends Disposable {
 				dragState.baseline = delta;
 			}
 			if (event.input === 'pointer') dragState.altKey = event.altKey;
-			dragState.resized = true;
-			this.resizeAtBoundary(boundaryIndex, dragState.snapshot, {
+			this.resizeAtBoundary(boundaryIndex, dragState, {
 				...event,
 				delta: event.input === 'pointer' ? delta - dragState.baseline : delta,
 			});
@@ -668,8 +667,8 @@ export class SplitView extends Disposable {
 		this.element.insertBefore(sash.element, this.sashItems[index + 1]?.sash.element ?? null);
 	}
 
-	private resizeAtBoundary(boundaryIndex: number, snapshot: readonly SplitViewResizeItem[], event: Pick<SplitViewResizeOptions, 'delta' | 'input' | 'altKey'>): void {
-		const resizedItems = solveSashResize(snapshot, {
+	private resizeAtBoundary(boundaryIndex: number, drag: SashDragState, event: Pick<SplitViewResizeOptions, 'delta' | 'input' | 'altKey'>): void {
+		const resizedItems = solveSashResize(drag.snapshot, {
 			boundaryIndex,
 			delta: event.delta,
 			input: event.input,
@@ -678,8 +677,10 @@ export class SplitView extends Disposable {
 			endSnappingEnabled: this.endSnappingEnabled,
 		});
 		const visibilityChanges: Array<{ readonly item: ViewItem; readonly visible: boolean; }> = [];
+		let sizeChanged = false;
 		for (const [index, resized] of resizedItems.entries()) {
 			const item = this.item(index);
+			if (item.size !== resized.size) sizeChanged = true;
 			if (item.visible !== resized.visible) {
 				item.visible = resized.visible;
 				item.container.hidden = !resized.visible;
@@ -688,6 +689,9 @@ export class SplitView extends Disposable {
 			item.size = resized.size;
 			item.cachedVisibleSize = resized.cachedVisibleSize;
 		}
+		// The first move also refreshes constraints that changed between drags.
+		if (drag.resized && !sizeChanged && visibilityChanges.length === 0) return;
+		drag.resized = true;
 		for (const { item, visible } of visibilityChanges) {
 			item.view.setVisible?.(visible);
 		}

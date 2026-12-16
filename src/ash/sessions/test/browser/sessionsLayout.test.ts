@@ -241,6 +241,42 @@ suite('sessions browser component', () => {
 		}
 	});
 
+	test('sidebar drag only promotes the content and centered catalog while the sash is active', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?customize');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Customize', exact: true }).click();
+		const column = page.locator('.ash-catalog-column:visible');
+		const frame = page.locator('.ash-sessions-content-frame').filter({ has: column });
+		await expect(column).toHaveCSS('will-change', 'auto');
+		await expect(frame).toHaveCSS('will-change', 'auto');
+		const before = (await column.boundingBox())!;
+		const sash = (await page.locator('.ash-primary-sidebar-sash').boundingBox())!;
+		const x = sash.x + sash.width / 2;
+		const y = sash.y + sash.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(x + 80, y);
+			await expect(frame).toHaveCSS('will-change', 'transform');
+			await expect(column).toHaveCSS('will-change', 'transform');
+			await expect.poll(async () => (await column.boundingBox())!.x).toBeCloseTo(before.x + 40, 1);
+			expect((await column.boundingBox())!.width).toBe(before.width);
+			await page.mouse.move(640, y);
+			await expect.poll(async () => (await column.boundingBox())!.width).toBeLessThan(before.width);
+			await page.mouse.move(800, y);
+			await expect(page.locator('.ash-customize:visible')).toHaveClass(/narrow/);
+			await page.mouse.move(x + 80, y);
+			await expect(page.locator('.ash-customize:visible')).not.toHaveClass(/narrow/);
+		} finally {
+			await page.mouse.up();
+		}
+		await expect(column).toHaveCSS('will-change', 'auto');
+		await expect(frame).toHaveCSS('will-change', 'auto');
+		expect((await column.boundingBox())!.x).toBeCloseTo(before.x + 40, 1);
+	});
+
 	test('Chat and Code drafts share the slot viewport and recover their layout after overflow', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&catalog&search&projectPicker&environmentSetup&locale=en');
@@ -3296,11 +3332,17 @@ suite('sessions browser component', () => {
 				const sidebar = document.querySelector<HTMLElement>('[data-part="sidebar"]')!;
 				const frame = titlebar.closest('.ash-sessions-titlebar-frame')!;
 				const divider = getComputedStyle(frame, '::after');
+				const content = sidebar.querySelector<HTMLElement>(':scope > .ash-workbench-part-content')!;
+				const pane = content.querySelector<HTMLElement>('.ash-view-pane-container:not([hidden])')!;
+				const mode = titlebar.querySelector<HTMLElement>('.ash-window-mode-control')!;
 				const editor = document.querySelector<HTMLElement>('[data-part="editor"]')!;
 				const sash = document.querySelector<HTMLElement>('.ash-primary-sidebar-sash')!;
 				const feedback = getComputedStyle(sash, '::after');
 				const transform = new DOMMatrix(feedback.transform);
 				return {
+					extraPaneHeight: content.clientHeight - pane.clientHeight,
+					inheritedWidths: ['--ash-sessions-sidebar-width', '--ash-titlebar-trailing-region-width']
+						.filter(name => [editor, mode].some(node => getComputedStyle(node).getPropertyValue(name))),
 					dividerColor: divider.borderLeftColor,
 					sidebarColor: getComputedStyle(sidebar).borderRightColor,
 					dividerOffset: frame.getBoundingClientRect().left + parseFloat(divider.left) + parseFloat(divider.borderLeftWidth) - sidebar.getBoundingClientRect().right,
@@ -3313,6 +3355,8 @@ suite('sessions browser component', () => {
 					}),
 				};
 			});
+			expect(boundary.extraPaneHeight, 'Sidebar layout and ResizeObserver must agree on the available pane height').toBe(0);
+			expect(boundary.inheritedWidths, 'Editor content and mode buttons must not inherit live sash widths').toEqual([]);
 			expect(boundary.dividerColor).toBe(boundary.sidebarColor);
 			expect(boundary.dividerOffset).toBeCloseTo(0, 3);
 			expect(boundary.frameGap).toBe(0);
@@ -3364,7 +3408,7 @@ suite('sessions browser component', () => {
 		try {
 			for (const delta of [12, 48, 24, 72]) {
 				await page.mouse.move(x + delta, y);
-				expect((await sidebar.boundingBox())!.width).toBeCloseTo(dragWidth + delta, 1);
+				await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeCloseTo(dragWidth + delta, 1);
 				await expectContentBoundary();
 			}
 		} finally {

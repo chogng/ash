@@ -1,7 +1,7 @@
 import './sash.css';
 import { addDisposableListener, getWindow, h } from '../../dom.js';
 import { ManagedStyleSheet } from '../../domStylesheets.js';
-import { disposableWindowTimeout } from '../../scheduler.js';
+import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { type IDisposable, MutableDisposable, Disposable, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
 import { isFiniteNumber } from '../../../common/numbers.js';
 
@@ -142,6 +142,8 @@ export class Sash extends Disposable {
 	private _presentation: SashPresentation;
 	private feedbackOffset = 0;
 	readonly orientation: Orientation;
+	/** Coalesce pointer samples for boundaries that relayout a large view on every move. */
+	coalescePointerMoves = false;
 
 	constructor(
 		container: HTMLElement,
@@ -336,7 +338,31 @@ export class Sash extends Disposable {
 			};
 			for (const listener of this.changeListeners) listener(dragEvent);
 		};
+		const targetWindow = getWindow(this.element);
+		const coalesce = this.coalescePointerMoves && !fromLinkedSash && !this._linkedSash;
+		const frame = this.dragListeners.add(new MutableDisposable<IDisposable>());
+		let pending: PointerEvent | undefined;
+		let altKey = event.altKey;
+		const flush = () => {
+			frame.clear();
+			const last = pending;
+			pending = undefined;
+			if (last) move(last);
+		};
+		const queueMove = (next: PointerEvent) => {
+			// SplitView takes a new resize snapshot at each modifier transition.
+			if (next.altKey !== altKey) {
+				flush();
+				altKey = next.altKey;
+				move(next);
+				return;
+			}
+			pending = next;
+			if (!frame.value) frame.value = scheduleAtNextAnimationFrame(targetWindow, flush);
+		};
 		const stop = () => {
+			// Commit the last sample even if the pointer was released before the next frame.
+			flush();
 			this.dragListeners.clear();
 			this.element.classList.remove('ash-sash-active');
 			if (
@@ -349,11 +375,10 @@ export class Sash extends Disposable {
 			}
 			this.fire(this.endListeners);
 		};
-		const targetWindow = getWindow(this.element);
 		this.dragListeners.add(addDisposableListener(
 			targetWindow,
 			'pointermove',
-			move,
+			coalesce ? queueMove : move,
 		));
 		this.dragListeners.add(addDisposableListener(
 			targetWindow,

@@ -49,6 +49,41 @@ test('Sash projects owner geometry and reports pointer coordinates without losin
 	} finally { dom.window.close(); }
 });
 
+test('a frame-coalesced Sash preserves modifier boundaries and commits the last move before drag end', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const frames: FrameRequestCallback[] = [];
+		dom.window.requestAnimationFrame = callback => frames.push(callback);
+		using sash = new Sash(dom.window.document.body, { getVerticalSashLeft: () => 0 }, { orientation: Orientation.VERTICAL });
+		sash.coalescePointerMoves = true;
+		const events: (number | string)[] = [];
+		sash.onDidChange(event => events.push(event.currentX));
+		sash.onDidEnd(() => events.push('end'));
+		const move = (clientX: number, altKey = false) => dom.window.dispatchEvent(new dom.window.MouseEvent('pointermove', { clientX, altKey }));
+		sash.element.dispatchEvent(new dom.window.MouseEvent('pointerdown'));
+		move(10);
+		move(20);
+		assert.equal(frames.length, 1);
+		assert.equal(events.length, 0);
+		frames.shift()!(0);
+		assert.deepEqual(events, [20]);
+		move(30);
+		move(31, true);
+		move(40, true);
+		move(45, true);
+		dom.window.dispatchEvent(new dom.window.MouseEvent('pointerup'));
+		assert.deepEqual(events, [20, 30, 31, 45, 'end']);
+		frames.shift()!(16);
+		assert.equal(events.length, 5);
+
+		sash.element.dispatchEvent(new dom.window.MouseEvent('pointerdown'));
+		move(50);
+		sash.dispose();
+		frames.shift()!(32);
+		assert.equal(events.length, 5, 'disposal cancels the scheduled move');
+	} finally { dom.window.close(); }
+});
+
 test('Sash settings are scoped to a subtree and clean up their projection', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	const root = dom.window.document.querySelector('main');

@@ -91,7 +91,11 @@ suite('SidebarPart boundary sashes', () => {
 		const right = resources.add(new Sash(container, { getVerticalSashLeft: () => 0 }, { orientation: Orientation.VERTICAL }));
 		const replacement = resources.add(new Sash(container, { getVerticalSashLeft: () => 0 }, { orientation: Orientation.VERTICAL }));
 		const states: boolean[][] = [];
-		const record = () => states.push([left, right, replacement].map(sash => sash.element.classList.contains('ash-primary-sidebar-sash')));
+		const record = () => states.push([left, right, replacement].map(sash => {
+			const marked = sash.element.classList.contains('ash-primary-sidebar-sash');
+			assert.equal(sash.coalescePointerMoves, marked);
+			return marked;
+		}));
 		sidebar.setBoundarySashes({ left, right });
 		record();
 		position = Position.RIGHT;

@@ -570,6 +570,36 @@ test('opening a Code tool keeps the hidden active tool hidden', async () => {
 	assert.equal(created, 2);
 });
 
+test('Sessions sidebar publishes live widths but stores only the completed drag', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	const parts = createParts(dom.window.document);
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: dom.window.document.defaultView!, workspaceId: 'sessions', flushInterval: 0 });
+		const initialDimension = new Dimension(1_200, 800);
+		using layout = createLayout(dom.window.document.body, parts, { initialDimension, storageService: storage });
+		layout.layout(initialDimension);
+		const width = layout.getPartSize('sidebar').width;
+		const writes: string[] = [];
+		const store = storage.store.bind(storage);
+		storage.store = (...args) => {
+			writes.push(args[0]);
+			store(...args);
+		};
+		const sash = parts.get('sidebar')!.domNode.parentElement!.parentElement!.parentElement!.querySelector<HTMLElement>(':scope > .ash-sash')!;
+		sash.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, clientX: width }));
+		for (const delta of [20, 50, 30]) {
+			dom.window.dispatchEvent(new dom.window.MouseEvent('pointermove', { clientX: width + delta }));
+			assert.equal(layout.getPartSize('sidebar').width, width + delta);
+		}
+		assert.deepEqual(writes, []);
+		dom.window.dispatchEvent(new dom.window.MouseEvent('pointerup', { clientX: width + 30 }));
+		assert.equal(storage.getNumber('sessions.layout.sidebar.width', StorageScope.PROFILE), width + 30);
+	} finally {
+		for (const part of parts.values()) part.dispose();
+		dom.window.close();
+	}
+});
+
 test('Sessions sidebar clamps at its minimum, snaps closed and restores from the window edge', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const parts = createParts(dom.window.document);

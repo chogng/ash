@@ -29,8 +29,6 @@ import { Menus } from '../menus.js';
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {
 	readonly topActivityBarHost: HTMLDivElement;
-	private readonly updateStatus: HTMLDivElement;
-	private readonly footer: HTMLDivElement;
 	override get minimumWidth(): number { return isWeb ? 270 : 170; }
 	override get maximumWidth(): number { return Number.POSITIVE_INFINITY; }
 	override get preferredWidth(): number {
@@ -68,23 +66,23 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		this.topActivityBarHost = h(container.ownerDocument, 'div');
 		this.topActivityBarHost.className = 'ash-sessions-activity-host top';
 		this.domNode.insertBefore(this.topActivityBarHost, this.titleDomNode);
-		this.footer = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-footer' });
-		const footerContext = this._register(contextKeys.createScoped(this.footer));
+		const footer = h(container.ownerDocument, 'div', { className: 'ash-sessions-sidebar-footer' });
+		const footerContext = this._register(contextKeys.createScoped(footer));
 		footerContext.createKey('sessionsActivityBarFocused', true);
-		const footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, this.footer, Menus.SidebarFooter, {
+		const footerToolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, footer, Menus.SidebarFooter, {
 			ariaLabel: localize('sessions.sidebarFooter', 'Sidebar actions'),
 			tabNavigation: 'each-action',
 			contextKeyService: footerContext,
 			menuOptions: { renderShortTitle: true },
 			toolbarOptions: { primaryGroup: () => true },
 		}));
-		const updateFooterVisibility = (): void => { this.footer.hidden = footerToolbar.getItemsLength() === 0; };
+		const updateFooterVisibility = (): void => { footer.hidden = footerToolbar.getItemsLength() === 0; };
 		this._register(footerToolbar.onDidChangeMenuItems(updateFooterVisibility));
 		updateFooterVisibility();
-		this.updateStatus = h(container.ownerDocument, 'div');
-		this.updateStatus.className = 'ash-sessions-update-status';
-		this.updateStatus.setAttribute('role', 'status');
-		this._register(contextKeys.createScoped(this.updateStatus)).createKey('sessionsActivityBarFocused', true);
+		const status = h(container.ownerDocument, 'div');
+		status.className = 'ash-sessions-update-status';
+		status.setAttribute('role', 'status');
+		this._register(contextKeys.createScoped(status)).createKey('sessionsActivityBarFocused', true);
 		const row = h(container.ownerDocument, 'div');
 		row.className = 'ash-sessions-update-row';
 		const spinner = createLoadingSpinner(container.ownerDocument, 'large');
@@ -92,16 +90,16 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		label.className = 'ash-sessions-update-label';
 		const message = localize('sessions.update.downloading', 'Downloading update...');
 		row.append(spinner, label);
-		this.updateStatus.append(row);
+		status.append(row);
 		this._register(hoverService.setupDelayedHover(row, { content: message }));
 		const restartLabel = localize('sessions.update.restart', 'Restart to Update');
-		const restart = this._register(new Button(this.updateStatus, {
+		const restart = this._register(new Button(status, {
 			...defaultButtonStyles, presentation: 'secondary', label: restartLabel, icon: Lxicon.refresh, title: restartLabel,
 		}));
 		restart.element.classList.add('ash-sessions-update-restart');
 		const updateStatus = (): void => {
 			const state = updateService.state;
-			this.updateStatus.hidden = state === 'idle';
+			status.hidden = state === 'idle';
 			row.hidden = state !== 'downloading';
 			label.textContent = state === 'downloading' ? message : '';
 			restart.hidden = state !== 'ready' && state !== 'installing';
@@ -125,13 +123,11 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		}));
 		this._register(updateService.onDidChangeState(updateStatus));
 		updateStatus();
-		this.contentDomNode.append(this.updateStatus, this.footer);
+		// CompositePart measures the content slot synchronously. Keep fixed rows outside
+		// it so that measurement agrees with the pane's ResizeObserver.
+		this.domNode.append(status, footer);
 	}
 	public override getPaneCompositeOptions(): ReturnType<WorkbenchSidebarPart['getPaneCompositeOptions']> {
 		return { paneLayout: 'fill', mergeViewWithContainerWhenSingleView: true };
-	}
-	public override showComposite(id: string, focus = false): void {
-		super.showComposite(id, focus);
-		this.contentDomNode.insertBefore(this.getComposite(id)!.element, this.updateStatus);
 	}
 }

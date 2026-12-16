@@ -274,17 +274,24 @@ test('SplitView separates completed user resizing from code, visibility and rese
 test('SplitView clamps absolute sash drag deltas without boundary jumps', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const split = new SplitView(dom.window.document.body, { proportionalLayout: false, orientation: Orientation.HORIZONTAL });
-	split.addView(new TestView(dom.window.document, 100, 260), 200);
+	const first = new TestView(dom.window.document, 100, 260);
+	split.addView(first, 200);
 	split.addView(new TestView(dom.window.document, 100, Infinity), 200);
 	split.layout(400, 100);
 	const sash = split.element.querySelector<HTMLElement>('.ash-sash');
 	assert.ok(sash);
 
+	const initialLayouts = first.layouts.length;
+	let changes = 0;
+	split.onDidChangeViewSizes(() => changes++);
 	sash.dispatchEvent(pointerEvent(dom.window, 'pointerdown', 0));
+	dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 150));
 	dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 150));
 	dom.window.dispatchEvent(pointerEvent(dom.window, 'pointermove', 140));
 	dom.window.dispatchEvent(pointerEvent(dom.window, 'pointerup', 140));
 
+	assert.equal(first.layouts.length - initialLayouts, 1);
+	assert.equal(changes, 1);
 	assert.deepEqual(
 		[split.getViewSize(0), split.getViewSize(1)],
 		[260, 140],

@@ -193,9 +193,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 				this.notifyConstraintsChanged();
 			}
 		};
-		// Publishing the constraint relays out the window, including this title bar.
+		// The left region follows the sash. Only the controls and the titlebar's
+		// available space can change the minimum, independent of that allocation.
 		const updateSidebarConstraint = this._register(new AnimationFrameScheduler(ownerWindow, updateSidebarMinimumWidth));
-		this._register(observeResize([this.contentDomNode, left, menubar.domNode, modeHost], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
+		this._register(observeResize([this.contentDomNode, menubar.domNode, modeHost], () => updateSidebarConstraint.schedule(), { box: 'border-box' }));
 		updateSidebarMinimumWidth();
 		this.centerLeft = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-center-left' });
 		this.sessionContent = h(container.ownerDocument, 'div', { className: 'ash-sessions-titlebar-session-content' });
@@ -259,7 +260,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this._register(layoutActions.onDidChangeMenuItems(() => this.updateRightControlsVisibility()));
 		this.updateRightControlsVisibility();
 
-		this.relayoutActions = this._register(new AnimationFrameScheduler(ownerWindow, () => layoutActions.relayout()));
+		this.relayoutActions = this._register(new AnimationFrameScheduler(ownerWindow, () => {
+			// An empty toolbar would mount and discard the overflow button on every resize.
+			if (!layoutActions.element.hidden) layoutActions.relayout();
+		}));
 		this._register(observeResize([this.contentDomNode, left, right, this.centerLeft, this.sessionContent, this.editorRegion, this.sidePaneActions.element], () => {
 			this.editorRegionSpaceChanged.fire();
 			this.relayoutActions.schedule();
@@ -272,33 +276,41 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	animateSidebarReveal(): Animation | undefined { return animateSidebarReveal(this.sidebarBand); }
 
-	public layoutEditorRegion(left: number | undefined, page: HTMLElement | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
+	private measureEditorRegion(left: number, page: boolean, conversationVisible: boolean): number {
 		const row = this.contentDomNode;
 		const ownerWindow = row.ownerDocument.defaultView!;
+		const navigationEnd = this.leftControls.getBoundingClientRect().right;
+		const rightControlsWidth = this.rightControls.getBoundingClientRect().width;
+		if (!page && conversationVisible) {
+			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
+			if (left < navigationEnd + centerMinimum + rightControlsWidth) return 0;
+		}
+		const start = Math.max(left, navigationEnd + (page ? rightControlsWidth : 0));
+		const rowInset = parseFloat(ownerWindow.getComputedStyle(row).paddingRight) || 0;
+		const trailingWidth = this.sidePaneActions.element.getBoundingClientRect().width;
+		return Math.max(0, row.getBoundingClientRect().right - start - rowInset - trailingWidth);
+	}
+
+	public layoutEditorRegion(left: number | undefined, page: HTMLElement | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
 		this.domNode.classList.toggle('conversation-hidden', !conversationVisible);
 		this.domNode.classList.toggle('has-editor-region', left !== undefined && !page);
 
-		const navigationEnd = this.leftControls.getBoundingClientRect().right;
-		const rightControlsWidth = this.rightControls.getBoundingClientRect().width;
-		const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
-		const canFitBesideConversation = left !== undefined && left >= navigationEnd + centerMinimum + rightControlsWidth;
-		const start = left !== undefined && (page || !conversationVisible || canFitBesideConversation)
-			? Math.max(left, navigationEnd + (page ? rightControlsWidth : 0)) : undefined;
-		const rowInset = parseFloat(ownerWindow.getComputedStyle(row).paddingRight) || 0;
-		const trailingWidth = this.sidePaneActions.element.getBoundingClientRect().width;
-		const width = start === undefined ? 0 : Math.max(0, row.getBoundingClientRect().right - start - rowInset - trailingWidth);
+		const width = left === undefined ? 0 : this.measureEditorRegion(left, !!page, conversationVisible);
 		this.domNode.classList.toggle('has-editor-region', width > 0 && !page);
 		this.editorRegion.style.flexBasis = `${width}px`;
 
 		const showRegion = width > 0 && (conversationVisible || !!page || !!tabs);
 		if (showRegion) this.editorRegion.hidden = false;
 
-		// Flex layout accounts for the actual window controls and any competing actions.
-		const regionStyle = ownerWindow.getComputedStyle(this.editorRegion);
-		const padding = (parseFloat(regionStyle.paddingLeft) || 0) + (parseFloat(regionStyle.paddingRight) || 0);
-		const bounds = this.editorRegion.getBoundingClientRect();
-		const tabWidth = tabs ? tabs.width + padding : 0;
-		const hostTabs = !!tabs && !page && showRegion && tabWidth <= bounds.width && tabs.height <= bounds.height;
+		let hostedTabWidth: number | undefined;
+		if (tabs && !page && showRegion) {
+			// Only a candidate tab strip needs the final flex allocation.
+			const style = this.editorRegion.ownerDocument.defaultView!.getComputedStyle(this.editorRegion);
+			const tabWidth = tabs.width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+			const bounds = this.editorRegion.getBoundingClientRect();
+			if (tabWidth <= bounds.width && tabs.height <= bounds.height) hostedTabWidth = tabWidth;
+		}
+		const hostTabs = hostedTabWidth !== undefined;
 		// Return focused tabs to the group before hiding or replacing their old host.
 		if (!hostTabs) setTabsHost(undefined);
 		if (page && this.editorRegion.firstElementChild !== page) this.editorRegion.replaceChildren(page);
@@ -307,9 +319,8 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		this.domNode.classList.toggle('has-editor-page-header', !!page);
 		if (hostTabs) setTabsHost(this.editorRegion);
 
-		const hostedTabWidth = hostTabs ? tabWidth : 0;
-		if (hostedTabWidth !== this.hostedTabWidth) {
-			this.hostedTabWidth = hostedTabWidth;
+		if ((hostedTabWidth ?? 0) !== this.hostedTabWidth) {
+			this.hostedTabWidth = hostedTabWidth ?? 0;
 			this.relayoutActions.schedule();
 		}
 	}

@@ -661,13 +661,15 @@ export class DesktopWorkbenchLayout
 		}), this.grid.onDidChange(() => {
 			if (this.partUpdateDepth === 0) {
 				// Sash snapping changes Grid visibility directly; retain it across page changes and reloads.
+				const wasSidebarVisible = this.desiredVisibility.sidebar;
 				if (!this.compactTools && !this.sidebarSuppressed && !this.unavailableParts.has('sidebar')) {
 					if (this.customEditorSidebar) this.customEditorSidebar.visible = this.isViewVisible(this.view('sidebar'));
 					else this.desiredVisibility.sidebar = this.isViewVisible(this.view('sidebar'));
 				}
 				this.updateLayoutChrome();
 				this.publishPartVisibility();
-				this.saveState();
+				// Requested widths only change onDidSashChange, at the end of the drag.
+				if (this.desiredVisibility.sidebar !== wasSidebarVisible) this.saveState();
 				// Publish completed sash geometry to overlays and the shared startup cache.
 				super.layout(new Dimension(this.grid.width, this.grid.height));
 			}
@@ -1182,9 +1184,7 @@ export class DesktopWorkbenchLayout
 		this.layoutSidebarOverlay();
 		const sidebar = this.view('sidebar');
 		const sidebarWidth = this.isViewVisible(sidebar) ? this.getViewSize(sidebar).width : 0;
-		const leadingWidth = sidebarWidth;
 		this.mainContainer.style.setProperty('--ash-sessions-sidebar-width', `${sidebarWidth}px`);
-		this.mainContainer.style.setProperty('--ash-sessions-leading-region-width', `${leadingWidth}px`);
 		const trailingWidth = this.trailingWidth;
 		this.mainContainer.style.setProperty('--ash-titlebar-trailing-region-width', `${trailingWidth}px`);
 		this.view('editor').frame.classList.toggle('beside-sessions', this.isPartVisible('sessions'));

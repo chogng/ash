@@ -65,7 +65,7 @@
 	/* The intrinsic minimum keeps collapsed controls usable; padding matches sidebar navigation. */
 	padding-right: calc(var(--ash-spacing-size80) + var(--ash-strokeThickness));
 	width: calc(
-		var(--ash-sessions-leading-region-width, 0px) -
+		var(--ash-sessions-sidebar-width, 0px) -
 			var(--ash-sessions-titlebar-leading-padding) -
 			var(--ash-titlebar-controls-leftInset, 0px)
 	);

@@ -84,18 +84,14 @@
 .ash-sessions-sidebar-footer {
 	flex: 0 0 auto;
 	padding: var(--ash-spacing-size80) var(--ash-sessions-sidebar-row-inset);
+	border-top: var(--ash-strokeThickness) solid
+		var(--ash-sessions-sidebar-divider);
 }
 
 .ash-sessions-sidebar-footer > .ash-toolbar {
 	--ash-actionBar-gap: var(--ash-spacing-size40);
 	--ash-toolbar-actionSize: var(--ash-spacing-size280);
 	justify-content: flex-end;
-}
-
-.ash-workbench-part-content > .ash-sessions-sidebar-footer {
-	margin-top: auto;
-	border-top: var(--ash-strokeThickness) solid
-		var(--ash-sessions-sidebar-divider);
 }
 
 .ash-sessions-sidebar-links {
@@ -114,7 +110,6 @@
 
 .ash-sessions-update-status {
 	flex: 0 0 auto;
-	margin-top: auto;
 	padding: var(--ash-spacing-size80);
 	border-top: var(--ash-strokeThickness) solid
 		var(--ash-sessions-sidebar-divider);
@@ -122,10 +117,6 @@
 
 .ash-sessions-update-status[hidden] {
 	display: none;
-}
-
-.ash-sessions-update-status:not([hidden]) + .ash-sessions-sidebar-footer {
-	margin-top: 0;
 }
 
 .ash-sessions-update-row {

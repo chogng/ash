@@ -188,6 +188,12 @@
 	--ash-actionBar-gap: var(--ash-spacing-size80);
 }
 
+/* The centered column moves as a unit during sidebar resize. Leave room for focus rings. */
+.ash-customize .ash-catalog-column {
+	contain: paint;
+	overflow-clip-margin: var(--ash-spacing-size80);
+}
+
 .ash-customize-panel {
 	min-width: 0;
 }
@@ -248,8 +254,13 @@
 	--ash-border: var(--ash-sessions-page-separator);
 }
 
-.ash-customize.narrow {
+.ash-customize.narrow .ash-customize-grid {
 	--ash-customize-columns: 1;
+}
+
+/* Only the grid and its item dividers depend on the column count. */
+.ash-customize .ash-customize-item > * {
+	--ash-customize-columns: initial;
 }
 
 .ash-customize.narrow .ash-customize-detail-navigation {

@@ -30,7 +30,7 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 			color-mix(in srgb, var(--mica-surface) 60%, transparent) 84%,
 			var(--mica-surface)
 		)
-		left / var(--ash-sessions-leading-region-width, 0px) 100% no-repeat;
+		left / var(--ash-sessions-sidebar-width, 0px) 100% no-repeat;
 }
 
 .ash-sessions-mica
@@ -85,6 +85,15 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	overflow: hidden;
 }
 
+/* SplitView sizes the panes and flex positions the titlebar controls. Stop
+   live widths here so dragging doesn't restyle their rows, tabs and icons. */
+.ash-sessions-workbench-layout > .ash-grid,
+.ash-sessions-titlebar-left > *,
+.ash-sessions-titlebar-left ~ * {
+	--ash-sessions-sidebar-width: initial;
+	--ash-titlebar-trailing-region-width: initial;
+}
+
 .ash-sessions-workbench-layout > .ash-grid {
 	position: absolute;
 	inset: 0;
@@ -102,8 +111,7 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 	position: absolute;
 	inset-block: 0;
 	left: calc(
-		var(--ash-sessions-leading-region-width, 0px) -
-			var(--ash-strokeThickness)
+		var(--ash-sessions-sidebar-width, 0px) - var(--ash-strokeThickness)
 	);
 	border-left: var(--ash-strokeThickness) solid
 		var(--ash-sessions-sidebar-divider);
@@ -119,6 +127,13 @@ html.ash-sessions-mica .ash-sessions-workbench-layout {
 .ash-sessions-content-frame {
 	position: relative;
 	overflow: clip;
+}
+
+/* Keep the moving surface out of the window's raster tiles. A centered
+   catalog can reuse its own tiles until the column itself changes width. */
+.ash-split-view:has(> .ash-primary-sidebar-sash.ash-sash-active)
+	:is(.ash-sessions-content-frame, .ash-catalog-column) {
+	will-change: transform;
 }
 
 .ash-sessions-content-frame > .ash-workbench-part {
