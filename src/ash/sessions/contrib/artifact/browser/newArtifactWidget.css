@@ -5,6 +5,7 @@
 }
 .ash-new-artifact > .ash-button.ash-new-artifact-button {
 	--ash-button-secondaryBackground: transparent;
+	--ash-button-activeBackground: transparent;
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
