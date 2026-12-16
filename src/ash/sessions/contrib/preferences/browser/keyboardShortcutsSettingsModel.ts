@@ -24,7 +24,7 @@ import { registerSettingsSection } from '../../../../workbench/contrib/preferenc
 import { ScreenshotCommandId } from '../../../../workbench/contrib/screenshotTool/common/constants.js';
 import { IKeybindingEditingService } from '../../../../workbench/services/keybinding/common/keybindingEditing.js';
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
-import { getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
+import { createShortcutMatcher, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
 
 export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Keyboard Shortcuts');
 const categoryId = 'keyboard-shortcuts';
@@ -43,7 +43,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	readonly groupId = null;
 	readonly hideInnerTitle = true;
 	readonly description = '';
-	readonly help = localize('sessions.shortcuts.settingsHelp', 'Search by action or record a shortcut. Press Shift+F10 on Edit to add another shortcut, show matching commands or remove a binding. Reset restores the default. Screen Snapshot changes apply to all windows. Other shared user shortcuts are read-only.');
+	readonly help = localize('sessions.shortcuts.settingsHelp', 'Search by action or key combination. Press Shift+F10 on Edit to add another shortcut, show matching commands or remove a binding. Reset restores the default. Screen Snapshot changes apply to all windows. Other shared user shortcuts are read-only.');
 	readonly loadForSearch = true;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -51,9 +51,12 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	readonly onDidRequestReveal = this.reveal.event;
 	private readonly refresh = this._register(new RunOnceScheduler(() => this.updateRows(), 0));
 	private rows: ShortcutRow[] = [];
-	private modifiedOnly = false;
+	private filteredRows: readonly ShortcutRow[] = [];
+	private query = '';
+	private filter: 'modified' | 'conflicts' | 'unassigned' | undefined;
+	private readonly expanded = new Set<string>();
+	private readonly conflicts = new Set<string>();
 	private exactKey: ResolvedKeybinding | undefined;
-	private details = false;
 	private visible = false;
 	private busy = false;
 
@@ -76,50 +79,74 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	}
 
 	get fields(): readonly ManagementFormField[] {
-		const exact = this.exactKey && keyLabel(this.exactKey);
-		const rows = this.rows.filter(row => (!this.modifiedOnly || row.item?.userBinding)
-			&& (!exact || row.shortcut?.bindings.some(binding => keyLabel(binding) === exact)));
-		if (!rows.length) {
-			rows.push({ nodeId: 'sessions.shortcuts.empty', label: localize('sessions.shortcuts.noMatches', 'No Agent Window shortcuts match your search.'), actions: [] });
-		}
+		const filters = [
+			{ id: 'modified', label: localize('sessions.shortcuts.modified', 'Modified') },
+			{ id: 'conflicts', label: localize('sessions.shortcuts.conflicts', 'Possible Conflicts') },
+			{ id: 'unassigned', label: localize('sessions.shortcuts.unassigned', 'Unassigned') },
+		] as const;
+		const active = this.exactKey ? getKeybindingLabel(this.exactKey) : filters.find(option => option.id === this.filter)?.label;
+		const rows = this.filteredRows.length ? this.filteredRows : [
+			{ nodeId: 'sessions.shortcuts.empty', label: localize('sessions.shortcuts.noMatches', 'No Agent Window shortcuts match your search.'), actions: [] },
+		];
 		return [
 			{
-				kind: 'tabs', id: 'scope', label: localize('sessions.shortcuts.filter', 'Filter shortcuts'),
-				options: [
-					{ id: 'all', label: localize('sessions.shortcuts.filterAll', 'All') },
-					{ id: 'modified', label: localize('sessions.shortcuts.modified', 'Modified') },
-				],
-				value: this.modifiedOnly ? 'modified' : 'all',
-				setValue: value => { this.modifiedOnly = value === 'modified'; this.changed.fire(); },
-			},
-			{
-				kind: 'action', id: 'clear', presentation: 'heading', enabled: true, collapseToIcon: true, hidden: !this.exactKey,
-				label: localize('sessions.shortcuts.clearFilter', 'Clear {0}', this.exactKey ? getKeybindingLabel(this.exactKey) : ''), icon: Lxicon.close,
-				run: async () => { this.exactKey = undefined; this.updateRows(); },
-			},
-			{
-				kind: 'action', id: 'record', presentation: 'heading', enabled: true, collapseToIcon: true, hasPopup: 'dialog',
-				label: localize('sessions.shortcuts.recordKeys', 'Record Keys'), icon: Lxicon.recordKeys,
-				run: async () => {
-					const key = await this.record();
-					const binding = key && this.keybindings.resolveUserBinding(key);
-					if (binding && !this.isDisposed) this.showSame(binding);
+				kind: 'text', inputType: 'search', id: 'search', enabled: true,
+				label: localize('sessions.shortcuts.search', 'Search Agent Window shortcuts'),
+				placeholder: localize('sessions.shortcuts.searchPlaceholder', 'Search by feature or key combination'),
+				value: this.query, setValue: value => { this.query = value; this.refreshResults(); },
+				headingSearch: {
+					filter: active, clearLabel: localize('sessions.shortcuts.clearSearch', 'Clear search and filters'),
+					clear: () => {
+						this.query = '';
+						this.exactKey = undefined;
+						this.filter = undefined;
+						this.refreshResults();
+					},
 				},
 			},
 			{
-				kind: 'action', id: 'details', presentation: 'heading', enabled: true, collapseToIcon: true, icon: this.details ? Lxicon.eyeFilled : Lxicon.eye,
-				label: this.details ? localize('sessions.shortcuts.hideDetails', 'Hide Details') : localize('sessions.shortcuts.details', 'Show Details'),
-				run: async () => { this.details = !this.details; this.updateRows(); },
+				kind: 'headingMenu', id: 'filter', label: localize('sessions.shortcuts.filter', 'Filter shortcuts'), icon: Lxicon.listFilter,
+				actions: filters.map(({ id, label }) => ({
+					id, label, tooltip: '', enabled: true, checked: this.filter === id,
+					run: () => {
+						this.exactKey = undefined;
+						this.filter = this.filter === id ? undefined : id;
+						this.refreshResults();
+					},
+				})),
 			},
 			{ id: 'shortcuts', kind: 'list', projectRows: true, label: this.title, rows, searchRows: this.rows },
 		];
 	}
 
+	private refreshResults(): void {
+		this.filteredRows = this.filterRows();
+		this.changed.fire();
+	}
+
+	private filterRows(): ShortcutRow[] {
+		const exact = this.exactKey && keyLabel(this.exactKey);
+		const modified = /(?:^|\s)@modified(?=\s|$)/i;
+		const modifiedOnly = this.filter === 'modified' || modified.test(this.query);
+		const query = this.query.replace(modified, ' ').trim();
+		if (!query && !this.filter && !exact && !modifiedOnly) return this.rows;
+		const matches = query && createShortcutMatcher(query, this.keybindings);
+		return this.rows.filter(row => {
+			const bindings = row.shortcut!.bindings;
+			if (modifiedOnly && !row.item?.userBinding) return false;
+			if (this.filter === 'unassigned' && bindings.length) return false;
+			if (this.filter === 'conflicts' && !bindings.some(binding => this.conflicts.has(keyLabel(binding)))) return false;
+			if (exact && !bindings.some(binding => keyLabel(binding) === exact)) return false;
+			return !matches || matches([row.group!.label, row.label, row.item?.command ?? '', ...row.keywords ?? []], bindings);
+		});
+	}
+
 	private showSame(binding: ResolvedKeybinding): void {
 		this.reveal.fire();
 		this.exactKey = binding;
-		this.modifiedOnly = false;
-		this.updateRows();
+		this.filter = undefined;
+		this.query = '';
+		this.refreshResults();
 	}
 
 	private updateRows(): void {
@@ -131,7 +158,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				if (!rules) {
 					rows.push({
 						group, nodeId, label: title, shortcut: { bindings }, actions: [],
-						description: this.details ? localize('sessions.shortcuts.fixed', 'Built-in · Read-only') : undefined
+						keywords: [id, ...keywords ?? []],
 					});
 					continue;
 				}
@@ -140,8 +167,18 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				}
 			}
 		}
+		this.conflicts.clear();
+		const owners = new Map<string, string>();
+		for (const row of rows) {
+			for (const binding of row.shortcut!.bindings) {
+				const key = keyLabel(binding);
+				const owner = row.item?.command ?? row.nodeId!;
+				if (owners.has(key) && owners.get(key) !== owner) this.conflicts.add(key);
+				owners.set(key, owner);
+			}
+		}
 		this.rows = rows;
-		this.changed.fire();
+		this.refreshResults();
 	}
 
 	private row(group: ShortcutRow['group'], nodeId: string, title: string, keywords: readonly string[] | undefined, item: ResolvedKeybindingItem, removal?: ResolvedKeybindingItem): ShortcutRow {
@@ -152,6 +189,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		const editable = item.isDefault || !entry?.systemWide && (item.when
 			? ContextKeyExpr.requiresTruthyKeyFrom(item.when, windowKeys)
 			: item.command === ScreenshotCommandId);
+		const details = this.expanded.has(nodeId);
 		const primary: IAction[] = [];
 		const menu: IAction[] = [];
 		const action = (id: EditOperation, label: string, icon: Icon, inlineLabel?: string) => {
@@ -160,7 +198,12 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				run: () => this.change(item, title, id, removal),
 			};
 			menu.push(action);
-			if (inlineLabel) primary.push({ ...action, label: inlineLabel, tooltip: label });
+			if (inlineLabel) {
+				const original = id === 'reset' ? (removal ?? item).userBinding?.entry : undefined;
+				const key = original?.command?.startsWith('-') && original.key && this.keybindings.resolveUserBinding(original.key);
+				const tooltip = key ? localize('sessions.shortcuts.resetDefault', 'Reset to Default ({0})', getKeybindingLabel(key)) : label;
+				primary.push({ ...action, label: inlineLabel, tooltip });
+			}
 		};
 		if (editable) {
 			action('edit', localize('sessions.shortcuts.edit', 'Edit'), Lxicon.edit,
@@ -169,9 +212,18 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				action('add', localize('sessions.shortcuts.add', 'Add Keybinding'), Lxicon.add);
 				menu.push({
 					id: 'shortcuts.same', label: localize('sessions.shortcuts.same', 'Show Same Keybindings'), icon: Lxicon.search, tooltip: '', enabled: true,
-					run: () => { this.details = true; this.showSame(binding); },
+					run: () => this.showSame(binding),
 				}, new Separator());
 			}
+			menu.push({
+				id: 'shortcuts.details', enabled: true, tooltip: '', icon: details ? Lxicon.eyeFilled : Lxicon.eye,
+				label: details ? localize('sessions.shortcuts.hideDetails', 'Hide Details') : localize('sessions.shortcuts.details', 'Show Details'),
+				run: () => {
+					if (details) this.expanded.delete(nodeId);
+					else this.expanded.add(nodeId);
+					this.updateRows();
+				},
+			});
 			if (entry) action('reset', localize('sessions.shortcuts.reset', 'Reset'), Lxicon.discard,
 				localize('sessions.shortcuts.resetLabel', 'Reset shortcut for {0}, {1}', title, label));
 			if (binding) action('remove', localize('sessions.shortcuts.remove', 'Remove'), Lxicon.trash);
@@ -179,9 +231,9 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		const source = entry ? localize('sessions.shortcuts.user', 'User') : localize('sessions.shortcuts.default', 'Default');
 		const description = [
 			!editable && localize('sessions.shortcuts.readOnly', 'Read-only'),
-			this.details && source,
-			this.details && item.command,
-			this.details && (entry?.when ?? item.when?.serialize()),
+			details && source,
+			details && item.command,
+			details && (entry?.when ?? item.when?.serialize()),
 		].filter(Boolean).join(' · ');
 		return {
 			group, nodeId, item, label: title, keywords, actions: [], description,
@@ -213,10 +265,9 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		}
 	}
 
-	private checkRecording(item: ResolvedKeybindingItem | undefined, key: string | undefined): { enabled: boolean; warning: string; } {
+	private checkRecording(item: ResolvedKeybindingItem, key: string | undefined): { enabled: boolean; warning: string; } {
 		const binding = key && this.keybindings.resolveUserBinding(key);
 		if (!binding) return { enabled: false, warning: '' };
-		if (!item) return { enabled: true, warning: '' };
 		const label = keyLabel(binding);
 		const matches = this.rows.filter(row => row.shortcut?.bindings.some(other => keyLabel(other) === label));
 		const names = [...new Set(matches.filter(row => row.item?.command !== item.command).map(row => row.label))];
@@ -226,22 +277,20 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 		};
 	}
 
-	private async record(item?: ResolvedKeybindingItem, title?: string, add = false): Promise<string | undefined> {
+	private async record(item: ResolvedKeybindingItem, title: string, add = false): Promise<string | undefined> {
 		const resources = this._register(new DisposableStore());
 		try {
 			let input: DefineKeybindingWidget | undefined;
 			let save: Button | undefined;
-			const heading = !title ? localize('sessions.shortcuts.recordKeys', 'Record Keys')
-				: add ? localize('sessions.shortcuts.recordAdd', 'Add shortcut for {0}', title) : localize('sessions.shortcuts.record', 'Edit shortcut for {0}', title);
+			const heading = add ? localize('sessions.shortcuts.recordAdd', 'Add shortcut for {0}', title) : localize('sessions.shortcuts.record', 'Edit shortcut for {0}', title);
 			const dialog = resources.add(new Dialog(this.container, heading, [
-				item ? localize('sessions.shortcuts.save', 'Save') : localize('sessions.shortcuts.find', 'Search'), localize('sessions.shortcuts.cancel', 'Cancel'),
+				localize('sessions.shortcuts.save', 'Save'), localize('sessions.shortcuts.cancel', 'Cancel'),
 			], createWorkbenchDialogOptions({
 				layout: 'form', cancelId: 1, closeOnBackdropClick: true,
 				buttonOptions: [{ styleButton: button => { save = button; button.enabled = false; } }],
 				renderBody: body => {
 					const help = h(body.ownerDocument, 'p', { attributes: { id: 'sessions-shortcut-record-help' } },
-						item ? localize('sessions.shortcuts.recordHelp', 'Press the new shortcut, then Enter to save. Escape clears the keys or cancels an empty recording.')
-							: localize('sessions.shortcuts.findHelp', 'Press a shortcut, then Enter to show all matching commands. Escape clears the keys or cancels an empty recording.'));
+						localize('sessions.shortcuts.recordHelp', 'Press the new shortcut, then Enter to save. Escape clears the keys or cancels an empty recording.'));
 					body.append(help);
 					const widget = input = resources.add(this.instantiation.createInstance(DefineKeybindingWidget, body, { useArrowSymbols: true }));
 					widget.setAriaDescribedBy(help.id);
@@ -266,7 +315,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 }
 
 registerSettingsSection({
-	id: categoryId, categoryId, host: 'sessions', editorToolbar: true,
+	id: categoryId, categoryId, host: 'sessions',
 	createForm: (instantiation, context, owner) => owner.add(instantiation.createInstance(KeyboardShortcutsSettingsModel, context.overlayContainer ?? context.container)),
 	accessibleViewProviderId: AccessibleViewProviderId.SessionsSettings,
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.SessionsSettings,

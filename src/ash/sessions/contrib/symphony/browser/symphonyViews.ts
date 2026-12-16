@@ -397,7 +397,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			}));
 			this._register(autorun(reader => { button.checked = this.issueView.read(reader).scope === scope; }));
 		}
-		const filter = this._register(new SessionsSearchBox(toolbar, localize('symphony.filterIssues', 'Filter issues'), { leadingIcon: Lxicon.filter }));
+		const filter = this._register(new SessionsSearchBox(toolbar, localize('symphony.filterIssues', 'Filter issues'), { leadingIcon: Lxicon.listFilter }));
 		this._register(filter.onDidChange(value => this.query.set(value.trim().toLocaleLowerCase())));
 		const dialogs = this.dialogs;
 		const host = () => this.projectDialogHost();

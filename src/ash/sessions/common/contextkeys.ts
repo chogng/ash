@@ -8,6 +8,7 @@ export const ArtifactKindContext = new RawContextKey<ChatCreationKind | undefine
 /** The desktop window's fixed role, or the active role in an embedded Workbench. */
 export const AgentWindowModeContext = new RawContextKey<AgentWindowMode>('sessions.agentWindowMode', 'chat');
 
+export const SessionsSettingsVisibleContext = new RawContextKey<boolean>('sessionsSettingsVisible', false);
 export const SessionsEntryDetailsContext = new RawContextKey<string | undefined>('sessions.entryDetails', undefined);
 /** The active product editor entry supports a conversation beside it. */
 export const SessionsEditorPageHasConversationContext = new RawContextKey<boolean>('sessions.editorPageHasConversation', false);

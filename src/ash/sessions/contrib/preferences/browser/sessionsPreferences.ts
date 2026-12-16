@@ -104,7 +104,7 @@ import { IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsO
 import { SESSIONS_DIFF_VIEW_MODE, SESSIONS_DIFF_WORD_WRAP, SESSIONS_EDITOR_WORD_WRAP } from '../../../services/configuration/common/editorConfiguration.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
 import { BROWSER_FOLLOWS_SESSION_SETTING } from '../../browserView/common/sessionBrowserConfiguration.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -164,7 +164,6 @@ const settingsViewId = 'settings';
 const settingsNavigationContainer = 'sessions.settings.navigation';
 const settingsEditorId = 'sessions.editor.settings';
 const settingsResource = URI.from({ scheme: 'ash-sessions-settings', path: '/page' });
-const settingsVisibleContext = 'sessionsSettingsVisible';
 const storageSettingsTitle = localize2({ bundle: 'ash.sessions', key: 'sessions.storage.deviceTitle' }, 'Device Storage');
 const settingsTitle = () => localize('sessions.settings.title', 'Settings');
 const settingsCategories = () => localize('sessions.settings.categories', 'Settings categories');
@@ -236,7 +235,7 @@ SessionsViewRegistry.registerViewContainer({
 SessionsViewRegistry.registerViews(settingsNavigationContainer, [{
 	id: settingsNavigationContainer + '.view', get title() { return settingsCategories(); },
 	ctorDescriptor: new SyncDescriptor(SessionsSettingsNavigationView), canToggleVisibility: false,
-	when: ContextKeyExpr.has(settingsVisibleContext),
+	when: SessionsSettingsVisibleContext.isEqualTo(true),
 }]);
 registerEditorPane({
 	id: settingsEditorId, get name() { return settingsTitle(); },
@@ -315,7 +314,7 @@ export class SessionsPreferences extends Disposable {
 			confirmLeave: () => this.page.value?.canClose() ?? true,
 		}, { restore: false }));
 
-		const settingsVisible = contextKeys.createKey<boolean>(settingsVisibleContext, false);
+		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
 		this._register(autorun(reader => {
 			settingsVisible.set(this.customViews.activeCustomView.read(reader)?.id === settingsViewId);
 		}));
@@ -678,37 +677,51 @@ export class SessionsPreferences extends Disposable {
 				buttons.push(button);
 			}
 		}
-		const render = (): void => {
+		const categoryChildren = (category: SettingsCategory, query: SettingsSearchQuery): readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] => {
+			const id = `sessions.category.${category.id}`;
+			const contents = categoryContents(category);
+			const controlled = new Set(contents.flatMap(page => page.settingIds ?? []));
+			const categoryNodes = contents.flatMap(content => content.getNodes(query));
+			return groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
+				...category.settings.filter(setting => !controlled.has(setting.id)).map(settingsLayoutItem),
+				...categoryNodes.flatMap(node => {
+					const group = node.element;
+					// The category heading already labels these rows, including in search results.
+					return group.kind === 'group' && group.title === category.title && !group.header && !group.frame && !group.description
+						? node.children ?? []
+						: [node];
+				}),
+				...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
+			]);
+		};
+		const render = (changedIndex?: number): void => {
 			const query = new SettingsSearchQuery(searchInput.value);
-			const nodes: readonly SettingsTreeNode<ISetting | SettingsSectionReference>[] = categories.map(category => {
-				const id = `sessions.category.${category.id}`;
-				const contents = categoryContents(category);
-				const controlled = new Set(contents.flatMap(page => page.settingIds ?? []));
-				const categoryNodes = contents.flatMap(content => content.getNodes(query));
-				const children = groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
-					...category.settings.filter(setting => !controlled.has(setting.id)).map(settingsLayoutItem),
-					...categoryNodes.flatMap(node => {
-						const group = node.element;
-						// The category heading already labels these rows, including in search results.
-						return group.kind === 'group' && group.title === category.title && !group.header && !group.frame && !group.description
-							? node.children ?? []
-							: [node];
-					}),
-					...category.settingGroups ? new SettingsLayout(id, category.settingGroups).nodes : [],
-				]);
-				return { element: { kind: 'group', id, title: category.title, description: '' }, children };
-			});
-			treeModel.setChildren(nodes);
-			tree.setNavigationTarget(query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined);
-			treeModel.setQuery(query);
+			const target = query.isEmpty ? `sessions.category.${categories[activeCategory].id}` : undefined;
+			// A local change (such as typing in the shortcuts list) leaves the
+			// other categories and the navigation target intact.
+			const local = changedIndex === activeCategory && target !== undefined && treeModel.navigationTarget === target;
+			if (local) {
+				treeModel.setNodeChildren(target, categoryChildren(categories[activeCategory], query));
+			} else {
+				treeModel.setChildren(categories.map(category => ({
+					element: { kind: 'group', id: `sessions.category.${category.id}`, title: category.title, description: '' },
+					children: categoryChildren(category, query),
+				})));
+				tree.setNavigationTarget(target);
+				treeModel.setQuery(query);
+			}
 			const activePages = categoryContents(categories[activeCategory]);
 			renderer.updatePageVisibility(treeModel, content.isConnected, page => !query.isEmpty || activePages.includes(page));
 			for (const page of contributed) {
 				page.setEditorToolbarHost(query.isEmpty && activePages.includes(page) ? editorToolbar : undefined);
 			}
+			const hasItems = treeModel.visibleItems.length > 0;
+			heading.hidden = !hasItems || (query.isEmpty && categories[activeCategory].hidePageTitle === true);
+			// The scrollable observes content size changes. Local input needs neither
+			// a navigation update nor a synchronous layout read.
+			if (local) return;
 			heading.textContent = query.isEmpty ? categories[activeCategory].title : localize('sessions.settings.results', 'Search results');
-			heading.hidden = treeModel.visibleItems.length === 0 || (query.isEmpty && categories[activeCategory].hidePageTitle === true);
-			empty.hidden = treeModel.visibleItems.length !== 0 || query.isEmpty;
+			empty.hidden = hasItems || query.isEmpty;
 			for (const [index, button] of buttons.entries()) {
 				const isCurrent = query.isEmpty && index === activeCategory;
 				button.toggleClassName('is-current', isCurrent);
@@ -719,7 +732,7 @@ export class SessionsPreferences extends Disposable {
 		};
 		for (const [index, category] of categories.entries()) {
 			for (const content of categoryContents(category)) {
-				resources.add(content.onDidChange(render));
+				resources.add(content.onDidChange(() => render(index)));
 				if (content.onDidRequestReveal) resources.add(content.onDidRequestReveal(id => {
 					activeCategory = index;
 					searchInput.value = '';
@@ -752,7 +765,7 @@ export class SessionsPreferences extends Disposable {
 			render();
 			navigationScrollable.layout();
 		}));
-		resources.add(this.languagePackService.onDidChange(render));
+		resources.add(this.languagePackService.onDidChange(() => render()));
 		resources.add(this.configurationService.onDidChangeConfiguration(() => {
 			if (new SettingsSearchQuery(searchInput.value).hasModifiedFilter) render();
 		}));

@@ -22,7 +22,7 @@ import { runSessionsListMove } from '../../../../workbench/contrib/sessions/brow
 import { Menus } from '../../../browser/menus.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
-import { AgentWindowModeContext, BotsPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext } from '../../../common/contextkeys.js';
+import { AgentWindowModeContext, BotsPageContext, NewSessionHasUsableWorkspaceContext, SessionsEditorToolContext, SessionsMenuCanMoveConversationContext, SessionsSettingsVisibleContext } from '../../../common/contextkeys.js';
 
 /** Binds history commands and draft-dependent tool availability to the window selection. */
 export function registerSessionSelectionActions(
@@ -87,7 +87,7 @@ export function registerSessionSelectionActions(
 		const command = { id, title, icon, precondition };
 		disposables.add(
 			MenusRegistry.appendMenuItems([
-				{ id: Menus.TitleBarLeftLayout, item: { command, group: 'navigation', order } },
+				{ id: Menus.TitleBarLeftLayout, item: { command, when: ContextKeyExpr.not(SessionsSettingsVisibleContext.key), group: 'navigation', order } },
 				{ id: MenuId.MenubarGoMenu, item: { command, group: 'navigation', order } },
 			]),
 		);

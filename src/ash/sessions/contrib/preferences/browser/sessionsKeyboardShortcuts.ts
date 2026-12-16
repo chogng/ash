@@ -48,6 +48,15 @@ export function filterSessionsKeyboardShortcutGroups(groups: readonly ShortcutGr
 	const query = search.trim().toLocaleLowerCase();
 	if (!query) return groups;
 
+	const matches = createShortcutMatcher(query, keybindings);
+	return groups.map(group => ({
+		...group,
+		shortcuts: group.shortcuts.filter(shortcut => matches([group.title, shortcut.title, shortcut.id, ...shortcut.keywords ?? []], shortcut.bindings)),
+	})).filter(group => group.shortcuts.length > 0);
+}
+
+export function createShortcutMatcher(search: string, keybindings: IKeybindingService) {
+	const query = search.trim().toLocaleLowerCase();
 	const terms = query.split(/\s+/u);
 	const keyQuery = query
 		.replace(/([⌃⇧⌥⌘])\s*\+?\s*(?=\S)/gu, (_match, symbol: string) => modifierSymbols[symbol] + '+')
@@ -65,13 +74,10 @@ export function filterSessionsKeyboardShortcutGroups(groups: readonly ShortcutGr
 			getKeybindingLabel(binding, style).toLocaleLowerCase().includes(keyQuery));
 	};
 
-	return groups.map(group => ({
-		...group,
-		shortcuts: group.shortcuts.filter(shortcut => {
-			const name = [group.title, shortcut.title, shortcut.id, ...shortcut.keywords ?? []].join(' ').toLocaleLowerCase();
-			return terms.every(term => name.includes(term)) || shortcut.bindings.some(matchesKeys);
-		}),
-	})).filter(group => group.shortcuts.length > 0);
+	return (labels: readonly string[], bindings: readonly ResolvedKeybinding[]): boolean => {
+		const name = labels.join(' ').toLocaleLowerCase();
+		return terms.every(term => name.includes(term)) || bindings.some(matchesKeys);
+	};
 }
 
 function chordLabels(binding: ResolvedKeybinding): readonly string[] {

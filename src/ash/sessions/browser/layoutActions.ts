@@ -17,7 +17,7 @@ import { IAgentWorkbenchLayoutService } from './workbench.js';
 import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { Menus } from './menus.js';
-import { ChatConversationPageContext, ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
+import { ChatConversationPageContext, ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSettingsVisibleContext } from '../common/contextkeys.js';
 
 const codeTools = SessionsCodeEditorContext.isEqualTo(true);
 const sidePanePage = ContextKeyExpr.or(ChatConversationPageContext.isEqualTo(true), codeTools);
@@ -43,7 +43,7 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 				icon: Lxicon.layoutSidebarLeft,
 			},
 			menu: [
-				{ id: Menus.TitleBarLeftLayout, group: 'navigation', order: 0 },
+				{ id: Menus.TitleBarLeftLayout, when: ContextKeyExpr.not(SessionsSettingsVisibleContext.key), group: 'navigation', order: 0 },
 				{ id: Menus.TitleBarContext, group: 'navigation', order: 0 },
 			],
 		});

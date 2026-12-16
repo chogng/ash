@@ -161,6 +161,7 @@ export type ManagementFormField = {
 			readonly multiline?: boolean;
 			readonly validationMessage?: string;
 			readonly inputType?: 'number' | 'search';
+			readonly headingSearch?: { readonly filter?: string; readonly clearLabel: string; readonly clear: () => void; };
 			readonly help?: { readonly label: string; readonly content: string; };
 			readonly onEdit?: (value: string) => void;
 			/** Commit when leaving a modified field, or on Enter in a single-line field. */

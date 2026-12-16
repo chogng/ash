@@ -39,7 +39,7 @@ import { registerSessionsTerminalContribution } from '../../contrib/terminal/bro
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../browser/menus.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext } from '../../common/contextkeys.js';
+import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext, SessionsSettingsVisibleContext } from '../../common/contextkeys.js';
 import { AppServerAvailableContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -210,6 +210,12 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.deepEqual(navigationState(), [true, false]);
 		assert.equal(terminalAction()?.enabled, true);
 		assert.deepEqual(state(), [['Hide sidebar', 'Hide sidebar', true, true], ['Back', 'Back', true, undefined], ['Forward', 'Forward', false, undefined]]);
+		const settingsVisible = SessionsSettingsVisibleContext.bindTo(contextKeys);
+		const beforeSettings = state();
+		settingsVisible.set(true);
+		assert.deepEqual(state(), []);
+		settingsVisible.reset();
+		assert.deepEqual(state(), beforeSettings);
 		using goMenu = new MenuService(commands, contextKeys).createMenu(MenuId.MenubarGoMenu);
 		assert.deepEqual(goMenu.getActions().flatMap(([, actions]) => actions).filter(action => action.id.startsWith('ash.sessions.')).map(action => [action.id, action.enabled]), [
 			['ash.sessions.back', true], ['ash.sessions.forward', false],

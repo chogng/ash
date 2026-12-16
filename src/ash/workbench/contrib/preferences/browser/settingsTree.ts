@@ -214,7 +214,7 @@ export class SettingsTree<T> extends Disposable {
 			if (group.header && this.options.renderReference) {
 				const header = this.options.renderReference(group.header);
 				if (rendered.heading.firstChild !== header) rendered.heading.replaceChildren(header);
-			} else {
+			} else if (rendered.heading.childElementCount || rendered.heading.textContent !== group.title) {
 				rendered.heading.textContent = group.title;
 			}
 		}
@@ -273,6 +273,14 @@ function settingsRootId<T>(node: ObjectTreeNode<SettingsTreeElement<T>>): string
 }
 
 function reconcileSettingsChildren(container: HTMLElement, children: readonly HTMLElement[]): void {
+	// Remove filtered rows before matching the remaining siblings. Otherwise a
+	// single removal can move every following row, including the focused one.
+	if (children.length < container.childElementCount) {
+		const retained = new Set<Element>(children);
+		for (const child of [...container.children]) {
+			if (!retained.has(child)) child.remove();
+		}
+	}
 	let current = container.firstChild;
 	for (const child of children) {
 		if (child === current) {
@@ -1045,7 +1053,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				this.recordStatus = h(document, 'p', { className: 'ash-settings-section-status', attributes: { role: 'status' } });
 				card.append(this.recordStatus);
 				this.domNode.append(this.titleDomNode, this.recordItems);
-			} else if (editorToolbar || model.fields.some(field => field.kind === 'headingMenu' || field.kind === 'action' && field.presentation === 'heading')) {
+			} else if (editorToolbar || model.fields.some(field => field.kind === 'headingMenu' || field.kind === 'action' && field.presentation === 'heading' || field.kind === 'text' && field.headingSearch)) {
 				this.headingActions = h(document, 'div', { className: 'ash-settings-section-actions' });
 				const heading = h(document, 'div', { className: 'ash-settings-section-heading' }, this.titleDomNode);
 				if (model.presentation === 'catalog-entry' && this.descriptionDomNode) heading.append(this.descriptionDomNode);
@@ -1390,10 +1398,11 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				const settingAction = field.kind === 'action' && field.presentation === 'setting';
 				const generalRow = settingAction || this.generalRows && standalone;
 				const headingToggle = field.kind === 'boolean' && field.presentation === 'heading' && this.headingActions;
-				const parent = headingToggle || (field.parent && this.fieldContainers.get(field.parent)) || this.fieldsDomNode;
+				const headingSearch = field.kind === 'text' && field.headingSearch && this.headingActions;
+				const parent = headingSearch || headingToggle || (field.parent && this.fieldContainers.get(field.parent)) || this.fieldsDomNode;
 				let container = parent;
 				let copy = container;
-				if (settingAction || field.kind === 'secret' && !field.draft || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' || field.kind === 'select' || field.kind === 'menu')) {
+				if (settingAction || field.kind === 'secret' && !field.draft || standalone && (field.kind === 'boolean' && !headingToggle || field.kind === 'text' && !headingSearch || field.kind === 'select' || field.kind === 'menu')) {
 					container = h(this.domNode.ownerDocument, 'div');
 					container.className = generalRow ? 'ash-configuration-setting' : 'ash-settings-field-row';
 					if (settingAction) container.classList.add('ash-settings-action-row');
@@ -1454,6 +1463,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'list') {
 					control = this._register(new SettingsSectionList(parent, () => {
 						const fallback = this.fieldsDomNode.querySelector<HTMLElement>('input:not(:disabled), button[role="combobox"]:not(:disabled)')
+							?? this.headingActions?.querySelector<HTMLElement>('input[type="search"]')
 							?? this.domNode.querySelector<HTMLElement>('.ash-settings-content-tabs [role="tab"][aria-selected="true"]')
 							?? this.editorToolbar?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
 						fallback?.focus();
@@ -1482,8 +1492,10 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				} else if (field.kind === 'text') {
 					const label = h(this.domNode.ownerDocument, 'label');
 					label.textContent = field.label;
-					const search = field.inputType === 'search' && this.model.presentation === 'catalog';
-					if (search) copy.hidden = true;
+					const search = field.inputType === 'search' && (headingSearch || this.model.presentation === 'catalog');
+					if (headingSearch) headingSearch.classList.add('ash-settings-heading-search');
+					else if (search) copy.hidden = true;
+					if (headingSearch) label.hidden = true;
 					if (copy === container) {
 						copy.append(label);
 					} else {
@@ -1496,7 +1508,16 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						descriptions.push(help.descriptionId);
 					}
 					if (field.multiline) container.classList.add('ash-settings-multiline-field');
+					const clearSearch = () => {
+						const current = this.fields.get(field.id);
+						if (current?.kind === 'text') current.headingSearch?.clear();
+						input.focus();
+					};
 					const input = this._register(new InputBox<boolean>(container, {
+						actions: field.headingSearch ? [{
+							id: 'search.clear', label: field.headingSearch.clearLabel, tooltip: field.headingSearch.clearLabel,
+							icon: Lxicon.close, enabled: true, run: clearSearch,
+						}] : undefined,
 						flexibleHeight: field.multiline,
 						type: field.inputType,
 						flexibleMaxHeight: 176,
@@ -1505,6 +1526,16 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						placeholder: field.placeholder,
 						...(search ? searchBoxOptions() : { presentation: 'field' as const }),
 					}));
+					if (headingSearch) {
+						const filter = h(container.ownerDocument, 'span', { className: 'ash-settings-search-filter' });
+						input.element.append(filter);
+						this._register(input.onKeyDown(event => {
+							if (event.key !== 'Escape' || event.isComposing || (!input.value && !filter.textContent)) return;
+							event.preventDefault();
+							event.stopPropagation();
+							clearSearch();
+						}));
+					}
 					input.inputElement.id = `settingsField-${generateUuid()}`;
 					label.htmlFor = input.inputElement.id;
 					const descriptionIds = descriptions.filter(Boolean).join(' ');
@@ -1668,7 +1699,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			}
 			else if (field.kind === 'list' && control instanceof SettingsSectionList) {
 				const rows = this.searching && field.searchRows ? field.searchRows : field.rows;
-				control.update(field.label, rows, field.actionsEnabled ?? true);
+				control.update(field.label, rows, field.actionsEnabled ?? true, field.searchRows);
 			}
 			else if (field.kind === 'details' && isHTMLElement(control)) {
 				control.hidden = !field.lines.length;
@@ -1682,6 +1713,12 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				this.renderBreakdown(control, field);
 			}
 			else if (field.kind === 'text' && control instanceof InputBox) {
+				if (field.headingSearch && this.headingActions) {
+					this.headingActions.hidden = this.searching;
+					const filter = control.element.querySelector<HTMLElement>('.ash-settings-search-filter')!;
+					filter.textContent = field.headingSearch.filter ?? '';
+					control.element.classList.toggle('has-search-value', !!(field.value || field.headingSearch.filter));
+				}
 				control.placeholder = field.placeholder;
 				// Status and unrelated setting updates should leave uncommitted text alone.
 				if (!field.commitOnChange || !field.enabled || previous?.kind !== 'text' || previous.value !== field.value) {
@@ -1769,7 +1806,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			if (this.actionsDomNode.lastElementChild !== this.helpButton.element) this.actionsDomNode.append(this.helpButton.element);
 		}
 		const focused = this.domNode.ownerDocument.activeElement;
-		if (this.pendingFocus?.isConnected && !this.pendingFocus.matches(':disabled') && this.pendingFocus.getClientRects().length) {
+		if (this.pendingFocus !== focused && this.pendingFocus?.isConnected && !this.pendingFocus.matches(':disabled') && this.pendingFocus.getClientRects().length) {
 			if (focused === this.domNode.ownerDocument.body) this.pendingFocus.focus();
 			this.pendingFocus = undefined;
 		} else if (focused !== this.domNode.ownerDocument.body && focused !== this.pendingFocus) {
@@ -2147,7 +2184,7 @@ class SettingsSectionList extends Disposable {
 
 	getRows(): readonly SettingsSectionListRow[] { return this.orderedRows; }
 
-	update(label: string, rows: readonly ManagementFormListRow[], actionsEnabled: boolean): void {
+	update(label: string, rows: readonly ManagementFormListRow[], actionsEnabled: boolean, searchRows?: readonly ManagementFormListRow[]): void {
 		this.element.setAttribute('aria-label', label);
 		if (this.heading) {
 			if (this.heading.textContent !== label) this.heading.textContent = label;
@@ -2158,7 +2195,12 @@ class SettingsSectionList extends Disposable {
 		const active = document.activeElement;
 		const focusedRow = this.orderedRows.find(row => row.element.contains(active) || row.element.contains(this.disabledFocus));
 		if (!actionsEnabled && focusedRow && active !== document.body) this.disabledFocus = active;
+		// The full searchable list owns the lifetime of projected rows, even
+		// while a local filter temporarily excludes them from the tree.
 		const keys = new Set<string>();
+		if (searchRows) {
+			for (const row of searchRows) if (row.nodeId) keys.add(row.nodeId);
+		}
 		this.orderedRows = rows.map((data, index) => {
 			const id = data.nodeId ?? data.id ?? String(index);
 			keys.add(id);
@@ -2195,7 +2237,7 @@ class SettingsSectionListRow extends Disposable {
 
 	private toolbar: WorkbenchToolBar | undefined;
 	private more: DropdownMenuActionViewItem | undefined;
-	private enabled = true;
+	private enabled: boolean | undefined;
 
 	constructor(document: Document, public data: ManagementFormListRow, projected: boolean, private readonly contextMenu: IContextMenuService) {
 		super();
@@ -2246,6 +2288,7 @@ class SettingsSectionListRow extends Disposable {
 	}
 
 	update(data: ManagementFormListRow, enabled: boolean): void {
+		if (this.data === data && this.enabled === enabled) return;
 		const rebuild = this.buttons.length !== data.actions.length || !!this.toolbar !== !!data.toolbar;
 		const toolbarChanged = rebuild || this.data.toolbar !== data.toolbar || this.enabled !== enabled;
 		this.data = data;
@@ -2278,7 +2321,7 @@ class SettingsSectionListRow extends Disposable {
 			const keys = h(this.element.ownerDocument, 'div', { className: 'ash-settings-shortcut-keys' });
 			this.actions.before(keys);
 			this.labels.add(toDisposable(() => keys.remove()));
-			if (modifiedLabel) {
+			if (modifiedLabel && !data.toolbar) {
 				const marker = h(this.element.ownerDocument, 'span', {
 					className: 'ash-settings-shortcut-modified', attributes: { role: 'img', 'aria-label': modifiedLabel },
 				});

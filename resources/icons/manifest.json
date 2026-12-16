@@ -649,8 +649,7 @@
     {
       "id": "filter",
       "files": {
-        "16": "16/filter.svg",
-        "20": "20/filter.svg"
+        "16": "16/filter.svg"
       },
       "rendering": "symbolic"
     },
