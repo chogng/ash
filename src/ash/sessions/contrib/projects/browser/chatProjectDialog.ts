@@ -31,7 +31,7 @@ import { IChatListCatalog, IChatWorkspaceListModel } from '../../chat/browser/ch
 import type { CatalogProjectCreator, CatalogProjectMemoryMode } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { ProjectMemoryDialog } from './projectMemoryDialog.js';
 import { ProjectAppearancePicker } from './projectAppearancePicker.js';
-import type { ChatProjectEdit } from './projectsActions.js';
+import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
 import { IProjectsViewService } from './projectsViewService.js';
 import { maxProjectNameLength, projectNameLabel } from './projectName.js';
 import { createProjectFormDialog } from './projectFormDialog.js';
@@ -129,7 +129,7 @@ export class ChatProjectDialog {
 		return project;
 	}
 
-	async show(container: HTMLElement, store: DisposableStore, edit?: ChatProjectEdit, creator?: CatalogProjectCreator): Promise<boolean> {
+	async show(container: HTMLElement, store: DisposableStore, edit?: ChatProjectEdit, creator?: CatalogProjectCreator, isSelectionCurrent?: () => boolean): Promise<{ didSave: boolean; created?: CreatedLocalProject; }> {
 		const document = container.ownerDocument;
 		const project = edit && 'project' in edit ? edit.project : undefined;
 		const conversation = edit && 'conversation' in edit ? edit.conversation : undefined;
@@ -237,7 +237,7 @@ export class ChatProjectDialog {
 		);
 		const projectMemory = edit && !instructionsOnly ? this.createProjectMemoryButton(container, locationRow, edit, store) : undefined;
 		if (conversation || appearanceEdit) folderRow.hidden = true;
-		const catalogCreators = edit ? [] : creator ? [creator] : this.catalog.sources.flatMap(source => {
+		const catalogCreators = edit || isSelectionCurrent ? [] : creator ? [creator] : this.catalog.sources.flatMap(source => {
 			const available = source.snapshot.get().projectCreator;
 			return available ? [available] : [];
 		});
@@ -556,6 +556,7 @@ export class ChatProjectDialog {
 		store.add(
 			addDisposableListener(form, 'submit', event => {
 				event.preventDefault();
+				if (isSelectionCurrent && !isSelectionCurrent()) { dialog.dispose(); return; }
 				if (appearanceEdit && appearance) {
 					try {
 						appearanceEdit.appearance.save(appearance.appearance);
@@ -606,7 +607,7 @@ export class ChatProjectDialog {
 							creationWarning = warning;
 							return true;
 						}
-						if (!base) return this.chatProjects.create(id, details.name, details.description, materials, appearance?.appearance);
+						if (!base) return this.chatProjects.create(id, details.name, details.description, materials, appearance?.appearance, !isSelectionCurrent);
 						if ((details.name !== base.name || details.description !== base.description || chosenFolder)
 							&& !await this.chatProjects.update(base, details.name, details.description, materials)) return false;
 						if (appearance && appearanceChanged()) {
@@ -650,6 +651,6 @@ export class ChatProjectDialog {
 		if (appearanceEdit) appearance?.focus();
 		else focusDraft();
 		await closed;
-		return didSave;
+		return { didSave, created: didSave && isSelectionCurrent ? { projectId: id } : undefined };
 	}
 }

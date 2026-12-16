@@ -37,7 +37,7 @@ export interface IProjectsViewService {
 	openConversationProject(id: string): void;
 	showProjects(): void;
 	reload(): Promise<void>;
-	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance): Promise<boolean>;
+	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean): Promise<boolean>;
 	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean>;
 	readProject(id: string): Promise<Project | undefined>;
 	archive(project: ProjectSummary): Promise<boolean>;
@@ -135,8 +135,8 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 		}
 	}
 
-	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance): Promise<boolean> {
-		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance), true);
+	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open = true): Promise<boolean> {
+		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance), open);
 	}
 	public update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean> {
 		return this.mutate(() => this.projects.update(project, name, description, materials));

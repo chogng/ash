@@ -18,7 +18,7 @@ import { ChatSessionArchiveActionWordingSettingId } from '../../../../../platfor
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IProgressService } from '../../../../../platform/progress/common/progress.js';
 import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -124,6 +124,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	services.registerInstance(INotificationService, { notify(notice: typeof notices[number]) { notices.push(notice); return { close() { } }; }, error(message: string) { errors.push(message); } } as unknown as INotificationService);
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	const commands = resources.add(new CommandService(services));
+	services.registerInstance(ICommandService, commands);
 	const actionsDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionActionsService)![1];
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerSingleton(IAgentSessionActionsService, () => catalog
@@ -136,7 +137,6 @@ async function historyFixture(wording: 'archive' | 'done', archived = true) {
 	const descriptor = getSingletonServiceDescriptors().find(([id]) => id === IAgentSessionsService)![1];
 	current.services.registerSingleton(IAgentSessionsService, () => current.services.createInstance(descriptor));
 
-	current.services.registerInstance(ICommandService, current.commands);
 	current.services.registerInstance(IViewsService, { focusView: async () => true } as unknown as IViewsService);
 	return current;
 }
@@ -528,7 +528,10 @@ test('a conversation can create a folderless project with an empty catalog', asy
 		read: async () => created!,
 		addSession: async (value, id) => { added.push(id); return value; },
 	});
-	current.quickInput.input = async () => '  Research  ';
+	using create = CommandsRegistry.register('sessions.createProject', async accessor => {
+		const project = await accessor.get(IProjectService).create('research', 'Research', '', []);
+		return { projectId: project.id };
+	});
 	const action = current.commands.executeCommand('agentSession.addToProject', 'second');
 	const picker = await pickerFor(current.quickInput);
 	assert.equal((picker.items[0] as IQuickPickItem).label, 'New project');

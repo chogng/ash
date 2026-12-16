@@ -4,7 +4,9 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
+import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { CommandsRegistry, type ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
@@ -22,6 +24,22 @@ import { menuDeleteKey, Menus } from '../../../browser/menus.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export const CREATE_PROJECT_COMMAND = 'sessions.createProject';
+
+export interface CreatedLocalProject {
+	readonly projectId: string;
+	readonly workspace?: SessionWorkspaceSelection;
+}
+
+export interface ProjectSelectionOptions {
+	readonly behavior: 'select';
+	readonly mode?: AgentWindowMode;
+	readonly isCurrent: () => boolean;
+}
+
+export function createProjectForSelection(commands: ICommandService, isCurrent: () => boolean, mode?: AgentWindowMode): Promise<CreatedLocalProject | undefined> {
+	return commands.executeCommand<CreatedLocalProject | undefined>(CREATE_PROJECT_COMMAND, { behavior: 'select', mode, isCurrent } satisfies ProjectSelectionOptions);
+}
+
 export const NEW_CODE_SESSION_IN_PROJECT_COMMAND = 'sessionsView.sectionNewSession';
 export const ARCHIVE_PROJECT_COMMAND = 'projects.archive';
 export const REMOVE_CODE_PROJECT_COMMAND = 'projects.removeCode';

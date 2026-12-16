@@ -11,14 +11,12 @@ import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/re
 import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { FormDialogButton } from '../../../../workbench/browser/parts/dialogs/dialog.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionFolderAuthorizationService } from '../../../services/workspace/common/sessionFolderAuthorizationService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
@@ -28,18 +26,23 @@ import { createProjectFormDialog } from './projectFormDialog.js';
 
 export const CodeProjectEditingFocused = new RawContextKey<boolean>('sessionsCodeProjectEditingFocused', false);
 
+export interface CreatedCodeProject {
+	readonly projectId: string;
+	readonly workspace: SessionWorkspaceSelection;
+	readonly navigationRevision: number;
+}
+
 /** Owns the Code project form and its folder selection. */
 export class CodeProjectDialog {
 	constructor(
 		@IProjectService private readonly projects: IProjectService,
 		@IFileDialogService private readonly files: IFileDialogService,
-		@ICommandService private readonly commands: ICommandService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsService private readonly sessions: ISessionsService,
 		@ISessionFolderAuthorizationService private readonly folderAuthorization: ISessionFolderAuthorizationService,
 	) { }
 
-	async show(container: HTMLElement, store: DisposableStore, editProjectId?: string, prepareFocus?: () => void): Promise<(() => Promise<void>) | undefined> {
+	async show(container: HTMLElement, store: DisposableStore, editProjectId?: string, prepareFocus?: () => void, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined> {
 		const editing = editProjectId !== undefined;
 		let base: Project | undefined;
 		if (editing) {
@@ -80,7 +83,7 @@ export class CodeProjectDialog {
 			h(document, 'legend', sourceLabel), panel);
 		form.append(source, feedback);
 		let picking = false;
-		let created: { readonly projectId: string; readonly workspace: SessionWorkspaceSelection; readonly navigationRevision: number; } | undefined;
+		let created: CreatedCodeProject | undefined;
 		const add = store.add(new Button(panel, {
 			...defaultButtonStyles,
 			label: localize('projects.code.addFolder', 'Add folder'),
@@ -246,6 +249,7 @@ export class CodeProjectDialog {
 						}
 						workspace = { type: 'local', root: firstFolder };
 					}
+					if (isCurrent && !isCurrent()) { dialog.dispose(); return; }
 					const project = await this.projects.create(id, title, '', [...materials.values()], 'code', appearance.appearance);
 					if (!store.isDisposed) created = { projectId: project.id, workspace, navigationRevision };
 				}
@@ -267,12 +271,6 @@ export class CodeProjectDialog {
 		const closed = dialog.show();
 		name.focus();
 		await closed;
-		if (!created) return;
-		const { projectId, workspace, navigationRevision } = created;
-		return async () => {
-			if (this.sessions.navigationRevision !== navigationRevision) return;
-			this.sessions.openNewSession(undefined, { providerId: LOCAL_AGENT_HOST_PROVIDER_ID, projectId, workspace });
-			await this.commands.executeCommand('sessions.open.code', 'conversation');
-		};
+		return created;
 	}
 }

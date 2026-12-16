@@ -7,7 +7,7 @@ import { Disposable, DisposableStore, MutableDisposable } from '../../../../../.
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../../nls.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
 import { IConnectorService } from '../../../../../../platform/connectors/common/connectorService.js';
@@ -301,11 +301,12 @@ export class ChatInputAttachMenu extends Disposable {
 			});
 		}
 
+		const createCommand = CommandsRegistry.hasCommand('sessions.createProject') ? 'sessions.createProject' : 'sessions.open.projects';
 		items.push({
 			id: 'new-project',
 			label: localize('chat.attach.newProject', 'New project…'),
 			icon: Lxicon.newFolder,
-			run: () => void this.commandService.executeCommand('sessions.open.projects').catch(() => undefined),
+			run: () => void this.commandService.executeCommand(createCommand).catch(() => undefined),
 		});
 
 		return items;

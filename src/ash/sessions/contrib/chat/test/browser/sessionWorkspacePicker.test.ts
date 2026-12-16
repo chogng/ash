@@ -1,3 +1,4 @@
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../../platform/registry/common/platform.js';
@@ -174,6 +175,14 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 	services.registerInstance(IQuickInputService, {
 		input: (options: IInputOptions) => { inputOptions = options; return branch.p; },
 	} as unknown as IQuickInputService);
+	services.registerInstance(ICommandService, {
+		onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
+		async executeCommand<T>(id: string, options?: unknown) {
+			assert.equal(id, 'sessions.createProject');
+			assert.partialDeepStrictEqual(options, { behavior: 'select', mode: 'code' });
+			return { projectId: 'new-id', workspace: { type: 'local', root: '/new' } } as T;
+		},
+	});
 	const control = lifetime.add(services.createInstance(SessionWorkspacePicker, dom.window.document.body, model as unknown as IChatWidgetModel));
 	const button = dom.window.document.querySelector('button')!;
 	return {
@@ -233,6 +242,16 @@ test('Code setup shows recent projects in open order and selects a project for t
 	assert.equal(f.drafts[1]!.projectId, undefined);
 	assert.deepEqual(buttons().map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
 	assert.equal(document.activeElement, buttons()[0]);
+});
+
+test('New project uses the Agent Window command and keeps the Code draft', async () => {
+	const project: Project = { id: 'saved', name: 'Saved', description: '', archived: false, revision: 1, sessionIds: [], sessionCount: 0, materials: [] };
+	using f = fixture(undefined, [], [], undefined, undefined, undefined, undefined, undefined, project);
+	await f.open();
+	await f.choose('New project');
+	assert.equal(f.drafts[0]!.projectId, 'new-id');
+	assert.deepEqual(f.drafts[0]!.workspace, { type: 'local', root: '/new' });
+	assert.equal(f.drafts[1]!.projectId, undefined);
 });
 
 test('Choose project authorizes its folder and binds only the current Code draft', async () => {

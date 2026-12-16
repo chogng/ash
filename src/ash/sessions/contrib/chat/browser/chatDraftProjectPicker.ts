@@ -12,7 +12,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -102,7 +102,7 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 		private readonly source: ChatDraftProjectPickerSource,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IInstantiationService instantiation: IInstantiationService,
-		@IQuickInputService private readonly input: IQuickInputService,
+		@ICommandService private readonly commands: ICommandService,
 		@IFileDialogService private readonly files: IFileDialogService,
 		@IProjectService private readonly localProjects: IProjectService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -220,8 +220,8 @@ class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem
 				run: async () => {
 					if (!isCurrent()) return;
 					try {
-						const result = await promptForLocalProject(choice, this.localProjects, this.input, this.files, isCurrent);
-						if (result && isCurrent()) this.choose({ source: 'ash', id: result.project.id });
+						const result = await promptForLocalProject(choice, this.localProjects, this.commands, this.files, isCurrent, 'chat');
+						if (result && isCurrent()) this.choose({ source: 'ash', id: result.projectId });
 					} catch (error) {
 						if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
 					}

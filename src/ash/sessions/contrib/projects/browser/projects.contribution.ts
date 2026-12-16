@@ -11,24 +11,20 @@ import {
 	Extensions,
 	type IConfigurationRegistry,
 } from '../../../../platform/configuration/common/configurationRegistry.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
-import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { CREATE_PROJECT_COMMAND } from './projectsActions.js';
 import { ProjectsEditor } from './projectsEditor.js';
 import { IProjectsViewService, ProjectsViewService } from './projectsViewService.js';
 import { IProjectMaterialFileService, ProjectMaterialFileService } from './projectMaterialFileService.js';
-import { IProjectDialogService } from './projectDialogService.js';
 import { CodeProjectEditingFocused } from './codeProjectDialog.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { revealProjectsEditor, revealCodeProjectCreationTarget } from './projectsViewActions.js';
+import { createProject } from './createProjectAction.js';
 import './projectsRepairActions.js';
 
 registerSingleton(IProjectsViewService, ProjectsViewService, InstantiationType.Delayed);
@@ -41,19 +37,7 @@ registerEditorPane({
 	create: options => options.instantiationService!.createInstance(ProjectsEditor),
 });
 
-CommandsRegistry.register(CREATE_PROJECT_COMMAND, async accessor => {
-	const contextKeys = accessor.get(IContextKeyService);
-	const views = accessor.get(IViewsService);
-	const inCode = () => contextKeys.getValue(AgentWindowModeContext.key) === 'code';
-	if (inCode()) {
-		const dialogs = accessor.get(IProjectDialogService);
-		const target = await revealCodeProjectCreationTarget(views);
-		if (target && inCode()) await dialogs.showCodeProjectDialog(target.element);
-		return;
-	}
-	const target = await revealProjectsEditor(accessor.get(IEditorPart), accessor.get(ICommandService));
-	if (!inCode()) target?.createProject();
-});
+CommandsRegistry.register(CREATE_PROJECT_COMMAND, createProject);
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
 	key: AccessibilityVerbositySettingId.Projects,

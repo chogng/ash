@@ -3482,7 +3482,11 @@ suite('sessions browser component', () => {
 		expect(emptyPanel.width - emptyAdd.width - panelInset).toBeCloseTo(panelInset);
 		expect(emptyAdd.y - emptyPanel.y).toBeCloseTo(panelInset);
 		expect(emptyPanel.y + emptyPanel.height - emptyAdd.y - emptyAdd.height).toBeCloseTo(panelInset);
-		expect(dialogBounds.y + dialogBounds.height - submitBounds.y - submitBounds.height).toBeLessThan(24);
+		const bottomInset = await dialog.evaluate(element => {
+			const style = getComputedStyle(element);
+			return parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth);
+		});
+		expect(dialogBounds.y + dialogBounds.height - submitBounds.y - submitBounds.height).toBeCloseTo(bottomInset);
 		await dialog.screenshot({ path: testInfo.outputPath(`code-project-${locale}.png`) });
 		await name.press('Escape');
 		await expect(dialog).toHaveCount(0);

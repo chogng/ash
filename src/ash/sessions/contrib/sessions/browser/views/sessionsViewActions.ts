@@ -137,6 +137,7 @@ registerAction2(class AddSessionToProjectAction extends Action2 {
 		const sessions = accessor.get(ISessionsManagementService);
 		const projects = accessor.get(IProjectService);
 		const input = accessor.get(IQuickInputService);
+		const commands = accessor.get(ICommandService);
 		const files = accessor.getOptional(IFileDialogService);
 		const id = isRecord(argument) && 'untitledSessionId' in argument ? undefined : getAgentSessionId(argument);
 		const current = () => !id || sessions.sessions.some(item => item.sessionId === id && item.status === 'active' && !item.backendSessionId);
@@ -156,8 +157,8 @@ registerAction2(class AddSessionToProjectAction extends Action2 {
 			else destination = selected.id;
 		}
 		const created = choice === 'new' || choice === 'folder'
-			? await promptForLocalProject(choice, projects, input, files, current) : undefined;
-		destination ??= created?.project.id;
+			? await promptForLocalProject(choice, projects, commands, files, current) : undefined;
+		destination ??= created?.projectId;
 		if (!destination || !current()) return;
 		const session = await target.resolve();
 		if (session.backendSessionId) throw new Error(localize('sessions.list.projectHost', 'Projects can only include chats from this host.'));

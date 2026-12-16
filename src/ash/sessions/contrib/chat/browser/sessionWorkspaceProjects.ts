@@ -1,11 +1,12 @@
 import { localize } from '../../../../nls.js';
 import type { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
+import type { ICommandService } from '../../../../platform/commands/common/commands.js';
+import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { projectFolders, type IProjectService, type Project } from '../../../../platform/projects/common/projectService.js';
-import { projectNameLabel, validateProjectName } from '../../projects/browser/projectName.js';
+import { createProjectForSelection, type CreatedLocalProject } from '../../projects/browser/projectsActions.js';
 import { sessionWorkspaceUri, type ISession } from '../../../../workbench/services/sessions/common/session.js';
 
 export async function readLocalProjects(projects: IProjectService): Promise<readonly Project[]> {
@@ -45,24 +46,18 @@ export async function projectForFolder(service: IProjectService, projects: reado
 export const newProjectLabel = () => localize('sessions.list.newProject', 'New project');
 export const projectFromFolderLabel = () => localize('sessions.list.projectFromFolder', 'Create project from folder…');
 
-/** A folder choice reuses an existing project. Neither choice grants directory access. */
 export async function promptForLocalProject(
-	choice: 'new' | 'folder', projects: IProjectService, input: IQuickInputService, files: IFileDialogService | undefined,
-	isCurrent: () => boolean,
-): Promise<{ project: Project; folder?: URI; } | undefined> {
-	if (choice === 'folder') {
-		const [folder] = await files?.showOpenDialog({
-			title: projectFromFolderLabel(), canSelectFolders: true, canSelectFiles: false,
-			canSelectMany: false, availableFileSystems: ['file'],
-		}) ?? [];
-		if (!folder || folder.scheme !== 'file' || folder.authority || !isCurrent()) return;
-		const available = await readLocalProjects(projects);
-		if (isCurrent()) return { project: await projectForFolder(projects, available, folder), folder };
-		return;
+	choice: 'new' | 'folder', projects: IProjectService, commands: ICommandService, files: IFileDialogService | undefined,
+	isCurrent: () => boolean, mode?: AgentWindowMode,
+): Promise<(CreatedLocalProject & { folder?: URI; }) | undefined> {
+	if (choice === 'new') {
+		return createProjectForSelection(commands, isCurrent, mode);
 	}
-	const name = await input.input({
-		title: newProjectLabel(), placeHolder: projectNameLabel(),
-		validateInput: async value => validateProjectName(value.trim()),
-	});
-	if (name?.trim() && isCurrent()) return { project: await projects.create(createUuid(), name.trim(), '', []) };
+	const [folder] = await files?.showOpenDialog({
+		title: projectFromFolderLabel(), canSelectFolders: true, canSelectFiles: false,
+		canSelectMany: false, availableFileSystems: ['file'],
+	}) ?? [];
+	if (!folder || folder.scheme !== 'file' || folder.authority || !isCurrent()) return;
+	const available = await readLocalProjects(projects);
+	if (isCurrent()) return { projectId: (await projectForFolder(projects, available, folder)).id, folder };
 }

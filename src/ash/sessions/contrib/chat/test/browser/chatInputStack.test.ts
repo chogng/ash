@@ -7,6 +7,45 @@ import type { } from '../../../github/test/browser/fixtures/sessionGitHub.page.j
 suite('Sessions input stack browser layout', () => {
 	const browserTests = useBrowserTests();
 
+	test('New project in the draft picker runs the Agent Window creation command', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
+		await page.getByRole('button', { name: 'Project', exact: true }).click();
+		await page.getByText('New project', { exact: true }).click();
+		await expect.poll(async () => JSON.parse(await page.getByLabel('Opened sources').innerText())).toContainEqual({
+			command: 'sessions.createProject', resource: { behavior: 'select', mode: 'chat' },
+		});
+	});
+
+	test('New project in the attachment submenu opens the Chat project form', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&projectCreation&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
+		await page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Add to project' }).hover();
+		await page.getByRole('menuitem', { name: 'New project…' }).click();
+		const dialog = page.getByRole('dialog', { name: 'Create a project' });
+		await expect(dialog.getByRole('textbox', { name: 'What are you working on?' })).toBeFocused();
+	});
+
+	test('New project in the Code picker opens the project form and keeps the draft', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?projectCreation&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Session', exact: true }).click();
+		const chat = page.locator('.ash-sessions-chat-slot.active');
+		const picker = chat.locator('.ash-sessions-workspace-picker');
+		await picker.click();
+		await page.getByText('New project', { exact: true }).filter({ visible: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Create a project' });
+		await dialog.getByRole('textbox', { name: 'What are you working on?' }).fill('Research');
+		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+		await expect(dialog).toBeHidden();
+		await expect(picker).toContainText('Research');
+	});
+
 	test('the upload shortcut keeps its full width and ends at the submenu arrow slot', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog');

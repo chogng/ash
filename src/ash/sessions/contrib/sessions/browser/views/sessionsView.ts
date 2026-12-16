@@ -106,7 +106,7 @@ export class SessionsView extends ViewPane {
 		} else if (presentation === 'code') {
 			presentation = {
 				createProject: () => commands.executeCommand<void>(CREATE_PROJECT_COMMAND),
-				editProject: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectDialog(this.element, { id, restoreFocus }),
+				editProject: async (id: string, restoreFocus: () => void) => { await this.projectDialogs.showCodeProjectDialog(this.element, { id, restoreFocus }); },
 				manageProjectBots: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectBotsDialog(this.element, { id, restoreFocus }),
 			};
 		}

@@ -9,10 +9,10 @@ import { IProjectService } from '../../../../platform/projects/common/projectSer
 import { ProjectBotsDialog } from '../../projectRoster/browser/projectBotsDialog.js';
 import type { CatalogProjectCreator } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { ChatProjectDialog } from './chatProjectDialog.js';
-import { CodeProjectDialog } from './codeProjectDialog.js';
+import { CodeProjectDialog, type CreatedCodeProject } from './codeProjectDialog.js';
 import { ProjectMaterialTextDialog } from './projectMaterialTextDialog.js';
 import { ProjectMemoryDialog, type ProjectMemoryTarget } from './projectMemoryDialog.js';
-import type { ChatProjectEdit } from './projectsActions.js';
+import type { ChatProjectEdit, CreatedLocalProject } from './projectsActions.js';
 
 interface CodeProjectEdit {
 	readonly id: string;
@@ -20,11 +20,12 @@ interface CodeProjectEdit {
 }
 
 export interface IProjectDialogService {
+	showLocalChatProjectDialog(owner: HTMLElement, isCurrent: () => boolean): Promise<CreatedLocalProject | undefined>;
 	showChatProjectDialog(owner: HTMLElement, restoreFocus: () => void, edit?: ChatProjectEdit, creator?: CatalogProjectCreator): void;
 	showProjectMemories(owner: HTMLElement, target: ProjectMemoryTarget, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void;
 	showAddTextDialog(owner: HTMLElement, restoreFocus: () => void, save: (title: string, content: string) => Promise<void>): void;
 	showTextPreview(owner: HTMLElement, title: string, read: (signal: AbortSignal) => Promise<string>, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void;
-	showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit): Promise<void>;
+	showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined>;
 	showCodeProjectBotsDialog(owner: HTMLElement, target: CodeProjectEdit): Promise<void>;
 	close(owner: HTMLElement): void;
 }
@@ -46,6 +47,12 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 		@IProjectService private readonly projects: IProjectService,
 	) { super(); }
 
+	async showLocalChatProjectDialog(owner: HTMLElement, isCurrent: () => boolean): Promise<CreatedLocalProject | undefined> {
+		const result = await this.open(owner, store => this.instantiation.createInstance(ChatProjectDialog, this.memoryHost?.readEnabled, this.memoryHost?.records)
+			.show(owner, store, undefined, undefined, isCurrent));
+		return result?.created;
+	}
+
 	close(owner: HTMLElement): void {
 		if (this.active.value?.owner === owner) this.active.clear();
 	}
@@ -54,7 +61,7 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 		const previousFocus = getActiveElement(owner.ownerDocument);
 		void this.open(owner,
 			store => this.instantiation.createInstance(ChatProjectDialog, this.memoryHost?.readEnabled, this.memoryHost?.records).show(owner, store, edit, creator),
-			didSave => {
+			({ didSave }) => {
 				// A save attempt can replace the trigger. A resize can hide its sidebar.
 				if (didSave || !previousFocus?.isConnected || !previousFocus.getClientRects().length) restoreFocus();
 			},
@@ -76,9 +83,8 @@ export class ProjectDialogService extends Disposable implements IProjectDialogSe
 			restoreFocus, isCurrent).catch(onUnexpectedError);
 	}
 
-	async showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit): Promise<void> {
-		const afterClose = await this.open(owner, store => this.instantiation.createInstance(CodeProjectDialog).show(owner, store, edit?.id, edit?.restoreFocus));
-		if (!this.isDisposed && !this.active.value) await afterClose?.();
+	showCodeProjectDialog(owner: HTMLElement, edit?: CodeProjectEdit, isCurrent?: () => boolean): Promise<CreatedCodeProject | undefined> {
+		return this.open(owner, store => this.instantiation.createInstance(CodeProjectDialog).show(owner, store, edit?.id, edit?.restoreFocus, isCurrent));
 	}
 
 	async showCodeProjectBotsDialog(owner: HTMLElement, { id, restoreFocus }: CodeProjectEdit): Promise<void> {

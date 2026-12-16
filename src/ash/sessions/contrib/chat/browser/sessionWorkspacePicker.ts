@@ -1,3 +1,4 @@
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { trackChatInputPickerFocus } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPickerActionItem.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -5,7 +6,8 @@ import { worktreeBranchPrefix } from '../../../common/configuration.js';
 import { SessionWorkspaceFolderPicker } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 import { ISessionsRecentWorkspacesService } from '../../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionWorkspaceFallback } from '../../../../workbench/contrib/sessions/browser/chat/sessionWorkspaceFallback.js';
-import { newProjectLabel, projectForFolder, projectFromFolderLabel, promptForLocalProject, readLocalProjects } from './sessionWorkspaceProjects.js';
+import { createProjectForSelection } from '../../projects/browser/projectsActions.js';
+import { newProjectLabel, projectForFolder, projectFromFolderLabel, readLocalProjects } from './sessionWorkspaceProjects.js';
 import { URI } from '../../../../base/common/uri.js';
 import { createUuid } from '../../../../base/common/uuid.js';
 import { basename, extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
@@ -129,6 +131,7 @@ export class SessionWorkspacePicker extends Disposable {
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
 		@ISessionsProvidersService private readonly providers: ISessionsProvidersService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
+		@ICommandService private readonly commands: ICommandService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IFileDialogService private readonly fileDialogs: IFileDialogService,
@@ -651,8 +654,8 @@ export class SessionWorkspacePicker extends Disposable {
 			run: async () => {
 				if (!isCurrent()) return;
 				try {
-					const result = await promptForLocalProject('new', this.projects, this.quickInput, this.fileDialogs, isCurrent);
-					if (result && isCurrent()) this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, { type: 'current' }, { projectId: result.project.id });
+					const result = await createProjectForSelection(this.commands, isCurrent, 'code');
+					if (result && isCurrent()) this.sessions.setUntitledSessionWorkspace(draft.untitledSessionId, result.workspace ?? { type: 'current' }, { projectId: result.projectId });
 				} catch (error) {
 					if (!isCancellationError(error)) this.notifications.error(getErrorMessage(error));
 				}
