@@ -150,8 +150,9 @@
 }
 
 /* Keep the category as the accessible page heading when the first group
- * already has a title. Search results have no navigation target. */
+ * already has a title or a search field. Search results have no navigation target. */
 .ash-sessions-settings-page-content:has(
+		.is-navigation-target .ash-settings-heading-search,
 		.is-navigation-target
 			> .ash-settings-item-list
 			> .ash-settings-card-section:first-child
@@ -488,12 +489,33 @@
 	}
 }
 
+/* Keep the top inset inside the sticky header so it stays fixed from the first scroll pixel. */
+.ash-sessions-settings-page-content:has(
+	.is-navigation-target .ash-settings-heading-search:not([hidden])
+) {
+	padding-block-start: 0;
+}
+
 .ash-settings-section-heading:has(> .ash-settings-heading-search) {
+	container-type: scroll-state;
 	position: sticky;
 	inset-block-start: 0;
 	z-index: 1;
 	background: var(--ash-editor-background);
-	padding-block: var(--ash-spacing-size80);
+	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size80);
+}
+
+@container scroll-state(stuck: top) {
+	.ash-settings-heading-search::after {
+		content: "";
+		position: absolute;
+		inset-block-end: 0;
+		/* Span the settings pane beyond the centered shortcut list. */
+		inset-inline: calc(50% - 50cqi);
+		border-block-end: var(--ash-strokeThickness) solid
+			var(--ash-settings-itemSeparator);
+		pointer-events: none;
+	}
 }
 
 .ash-settings-section-heading:has(> .ash-settings-heading-search[hidden]) {
@@ -508,21 +530,43 @@
 .ash-settings-heading-search > .ash-input-box {
 	flex: 1 1 140px;
 	min-width: 0;
-	grid-template-columns: auto minmax(0, 1fr) auto auto;
 
-	> .ash-input-box-trailing {
-		grid-column: 4;
+	&:has(> .ash-settings-search-token:not([hidden])) {
+		grid-template-columns: fit-content(55%) minmax(0, 1fr);
+
+		> input {
+			grid-column: 2;
+			min-width: 0;
+			padding-inline-start: var(--ash-spacing-size60);
+		}
 	}
 
-	&:not(.has-search-value) > .ash-input-box-trailing,
+	> .ash-settings-search-token:not([hidden]) {
+		grid-area: 1 / 1;
+		align-self: center;
+		min-width: 0;
+		margin-inline-start: calc(
+			var(--ash-icon-font-size) + 2 * var(--ash-spacing-size80)
+		);
+		padding: var(--ash-spacing-size20) var(--ash-spacing-size60);
+		border: 0;
+		border-radius: var(--ash-cornerRadius-small);
+		background: var(--ash-toolbar-hoverBackground);
+		color: inherit;
+		font: inherit;
+		font-size: var(--ash-fontSize-body2);
+		cursor: pointer;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+
+		&:hover {
+			background: var(--ash-sessions-selectionBackground);
+		}
+	}
+
 	> input::-webkit-search-cancel-button {
 		display: none;
-	}
-
-	> .ash-settings-search-filter {
-		grid-area: 1 / 3;
-		color: var(--ash-description-foreground);
-		font-size: var(--ash-fontSize-body2);
 	}
 }
 

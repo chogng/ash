@@ -916,7 +916,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(categoryButton(id).closest('[role="group"]')?.getAttribute('aria-label'), 'Tools');
 	}
 	assert.equal(categoryButton('projects'), null);
-	assert.equal(categoryButton('keyboard-shortcuts').textContent, 'Keyboard Shortcuts');
+	assert.equal(categoryButton('keyboard-shortcuts').textContent, 'Shortcuts');
 	assert.ok(categoryButton('storage'));
 	assert.equal(categoryButton('desktop-app'), null);
 	assert.equal(categoryButton('tab'), null);

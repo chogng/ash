@@ -26,8 +26,15 @@ import { IKeybindingEditingService } from '../../../../workbench/services/keybin
 import type { ManagementFormField, ManagementFormListRow, ManagementFormModel } from '../../../../workbench/services/management/common/managementForms.js';
 import { createShortcutMatcher, getSessionsKeyboardShortcutGroups, onDidChangeSessionsShortcuts } from './sessionsKeyboardShortcuts.js';
 
-export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Keyboard Shortcuts');
+export const keyboardShortcutsSettingsTitle = localize2('sessions.shortcuts.settings', 'Shortcuts');
 const categoryId = 'keyboard-shortcuts';
+const filterMenuId = 'filter';
+const shortcutFilters = [
+	{ id: 'modified', label: localize('sessions.shortcuts.modified', 'Modified') },
+	{ id: 'conflicts', label: localize('sessions.shortcuts.conflicts', 'Possible Conflicts') },
+	{ id: 'unassigned', label: localize('sessions.shortcuts.unassigned', 'Unassigned') },
+] as const;
+type ShortcutFilter = typeof shortcutFilters[number]['id'];
 const windowKeys = new Set([IsSessionsWindowContext.key]);
 
 type ShortcutRow = ManagementFormListRow & { readonly item?: ResolvedKeybindingItem; };
@@ -53,7 +60,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	private rows: ShortcutRow[] = [];
 	private filteredRows: readonly ShortcutRow[] = [];
 	private query = '';
-	private filter: 'modified' | 'conflicts' | 'unassigned' | undefined;
+	private filter: ShortcutFilter | undefined;
 	private readonly expanded = new Set<string>();
 	private readonly conflicts = new Set<string>();
 	private exactKey: ResolvedKeybinding | undefined;
@@ -79,12 +86,7 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 	}
 
 	get fields(): readonly ManagementFormField[] {
-		const filters = [
-			{ id: 'modified', label: localize('sessions.shortcuts.modified', 'Modified') },
-			{ id: 'conflicts', label: localize('sessions.shortcuts.conflicts', 'Possible Conflicts') },
-			{ id: 'unassigned', label: localize('sessions.shortcuts.unassigned', 'Unassigned') },
-		] as const;
-		const active = this.exactKey ? getKeybindingLabel(this.exactKey) : filters.find(option => option.id === this.filter)?.label;
+		const token = this.filter ? '@' + this.filter : this.exactKey && getKeybindingLabel(this.exactKey);
 		const rows = this.filteredRows.length ? this.filteredRows : [
 			{ nodeId: 'sessions.shortcuts.empty', label: localize('sessions.shortcuts.noMatches', 'No Agent Window shortcuts match your search.'), actions: [] },
 		];
@@ -93,30 +95,52 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 				kind: 'text', inputType: 'search', id: 'search', enabled: true,
 				label: localize('sessions.shortcuts.search', 'Search Agent Window shortcuts'),
 				placeholder: localize('sessions.shortcuts.searchPlaceholder', 'Search by feature or key combination'),
-				value: this.query, setValue: value => { this.query = value; this.refreshResults(); },
+				value: this.query, setValue: value => this.setQuery(value),
 				headingSearch: {
-					filter: active, clearLabel: localize('sessions.shortcuts.clearSearch', 'Clear search and filters'),
+					atMenuId: filterMenuId,
+					token: token ? {
+						label: token,
+						removeLabel: localize('sessions.shortcuts.removeFilter', 'Remove filter {0}', token),
+						remove: () => this.setFilter(undefined),
+					} : undefined,
 					clear: () => {
 						this.query = '';
-						this.exactKey = undefined;
-						this.filter = undefined;
-						this.refreshResults();
+						this.setFilter(undefined);
 					},
 				},
 			},
 			{
-				kind: 'headingMenu', id: 'filter', label: localize('sessions.shortcuts.filter', 'Filter shortcuts'), icon: Lxicon.listFilter,
-				actions: filters.map(({ id, label }) => ({
-					id, label, tooltip: '', enabled: true, checked: this.filter === id,
-					run: () => {
-						this.exactKey = undefined;
-						this.filter = this.filter === id ? undefined : id;
-						this.refreshResults();
-					},
+				kind: 'headingMenu', id: filterMenuId, textOnly: true, checked: !!token, label: localize('sessions.shortcuts.filter', 'Filter shortcuts'), icon: Lxicon.listFilter,
+				actions: [{ id: 'all', label: localize('sessions.search.all', 'All') } as const, ...shortcutFilters].map(({ id, label }) => ({
+					id, label, tooltip: '', enabled: true, checked: id === 'all' ? !token : this.filter === id,
+					run: () => this.setFilter(id === 'all' ? undefined : id),
 				})),
 			},
 			{ id: 'shortcuts', kind: 'list', projectRows: true, label: this.title, rows, searchRows: this.rows },
 		];
+	}
+
+	private setFilter(filter: ShortcutFilter | undefined): void {
+		this.exactKey = undefined;
+		this.filter = filter;
+		this.refreshResults();
+	}
+
+	private setQuery(value: string): void {
+		let selected: ShortcutFilter | undefined;
+		const query = value.replace(/(?<!\S)@(\w+)(?=\s|$)/g, (match, name: string) => {
+			const filter = shortcutFilters.find(option => option.id === name.toLowerCase());
+			if (!filter) return match;
+			selected = filter.id;
+			return '';
+		});
+		if (selected) {
+			this.query = query.trim();
+			this.setFilter(selected);
+		} else {
+			this.query = value;
+			this.refreshResults();
+		}
 	}
 
 	private refreshResults(): void {
@@ -126,14 +150,12 @@ class KeyboardShortcutsSettingsModel extends Disposable implements ManagementFor
 
 	private filterRows(): ShortcutRow[] {
 		const exact = this.exactKey && keyLabel(this.exactKey);
-		const modified = /(?:^|\s)@modified(?=\s|$)/i;
-		const modifiedOnly = this.filter === 'modified' || modified.test(this.query);
-		const query = this.query.replace(modified, ' ').trim();
-		if (!query && !this.filter && !exact && !modifiedOnly) return this.rows;
+		const query = this.query.replace(/(?<!\S)@(?=\s|$)/g, '').trim();
+		if (!query && !this.filter && !exact) return this.rows;
 		const matches = query && createShortcutMatcher(query, this.keybindings);
 		return this.rows.filter(row => {
 			const bindings = row.shortcut!.bindings;
-			if (modifiedOnly && !row.item?.userBinding) return false;
+			if (this.filter === 'modified' && !row.item?.userBinding) return false;
 			if (this.filter === 'unassigned' && bindings.length) return false;
 			if (this.filter === 'conflicts' && !bindings.some(binding => this.conflicts.has(keyLabel(binding)))) return false;
 			if (exact && !bindings.some(binding => keyLabel(binding) === exact)) return false;

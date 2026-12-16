@@ -1277,7 +1277,7 @@ suite('sessions browser component', () => {
 		await accounts.click();
 		await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
 		const navigation = sessionsSettingsNavigation(page.locator('.ash-sessions-settings'));
-		await navigation.getByRole('button', { name: 'Keyboard Shortcuts', exact: true }).click();
+		await navigation.getByRole('button', { name: 'Shortcuts', exact: true }).click();
 		await navigation.getByRole('searchbox').fill(command);
 		const setting = page.locator('.ash-settings-shortcut-row').filter({ hasText: 'Unclassified Shortcut' });
 		await expect(setting).toHaveCount(0);
@@ -1316,7 +1316,7 @@ suite('sessions browser component', () => {
 		await toggleSidebar.click();
 		await expect(sidebar).toBeVisible();
 		const accounts = page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true });
-		const label = chinese ? '快捷键' : 'Keyboard Shortcuts';
+		const label = chinese ? '快捷键' : 'Shortcuts';
 		await accounts.press('Enter');
 		const footer = page.locator('.ash-sessions-sidebar-footer');
 		const menu = page.locator('.ash-sessions-sidebar-account-menu');
@@ -1492,6 +1492,22 @@ suite('sessions browser component', () => {
 		await expect(edit).toBeVisible();
 		await expect(settings.getByRole('heading', { name: label, level: 1, exact: true })).toHaveCSS('clip-path', 'inset(50%)');
 		await expect(settings.locator('.ash-sessions-settings-page')).toHaveAccessibleName(label);
+		const scrollViewport = settings.locator('.ash-sessions-settings-page-scrollable > .ash-scrollbar-viewport');
+		const searchBar = settings.locator('.ash-settings-heading-search');
+		const initialY = (await searchBar.boundingBox())!.y;
+		const divider = () => searchBar.evaluate(node => getComputedStyle(node, '::after').borderBottomStyle);
+		const checkDividerWidth = async () => {
+			const width = await scrollViewport.evaluate(node => node.clientWidth);
+			expect(await searchBar.evaluate(node => parseFloat(getComputedStyle(node, '::after').width))).toBeCloseTo(width, 0);
+			expect(await scrollViewport.evaluate(node => node.scrollWidth)).toBe(width);
+		};
+		expect(await divider()).toBe('none');
+		for (const top of [1, 12, 160, 0]) {
+			await scrollViewport.evaluate((node, y) => { node.scrollTop = y; }, top);
+			await expect.poll(divider).toBe(top ? 'solid' : 'none');
+			if (top === 160) await checkDividerWidth();
+			expect((await searchBar.boundingBox())!.y).toBe(initialY);
+		}
 		const shortcutTools = settings.getByRole('toolbar', { name: chinese ? '全局搜索' : 'Global Search', exact: true });
 		const more = shortcutTools.getByRole('button', { name: chinese ? /全局搜索.*更多操作/ : /More actions for Global Search/ });
 		await expect(shortcutTools.getByRole('button')).toHaveCount(2);
@@ -1633,6 +1649,8 @@ suite('sessions browser component', () => {
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await expect(reset).toBeVisible();
 		await shortcutRow.scrollIntoViewIfNeeded();
+		await expect.poll(divider).toBe('solid');
+		await checkDividerWidth();
 		await checkKeycaps();
 		const localSearch = settings.getByRole('searchbox', { name: chinese ? '搜索 Agent 窗口快捷键' : 'Search Agent Window shortcuts' });
 		const filter = settings.getByRole('button', { name: chinese ? '筛选快捷键' : 'Filter shortcuts' });
@@ -1665,12 +1683,16 @@ suite('sessions browser component', () => {
 		await expect(reset).toHaveCount(0);
 		await expect(edit).toBeFocused();
 
-		const clear = settings.locator('.ash-settings-heading-search .ash-input-box').getByRole('button', { name: chinese ? '清除搜索和筛选条件' : 'Clear search and filters' });
 		await expect(filter.locator('[data-ash-icon-id="list-filter"]')).toBeVisible();
-		await expect(clear).toBeHidden();
 		// Narrowing and clearing the search should preserve controls and keycaps,
 		// including rows temporarily filtered out of the list.
 		const retained = await settings.evaluateHandle(element => Array.from(element.querySelectorAll('.ash-settings-shortcut-row kbd, .ash-settings-shortcut-row button')));
+		await localSearch.fill('no-matching-shortcut-12345');
+		await expect(rows).toHaveCount(0);
+		await expect(settings.getByRole('heading', { name: label, level: 1, exact: true })).toHaveCSS('clip-path', 'inset(50%)');
+		const inputBox = settings.locator('.ash-settings-heading-search .ash-input-box');
+		await expect(inputBox.getByRole('button')).toHaveCount(0);
+		expect((await inputBox.boundingBox())!.width - (await localSearch.boundingBox())!.width).toBeLessThan(4);
 		await localSearch.fill(chinese ? '全局' : 'Glob');
 		await expect(edit).toBeVisible();
 		await localSearch.fill(chinese ? '全局搜索' : 'Global Search');
@@ -1682,7 +1704,6 @@ suite('sessions browser component', () => {
 		await expect(fixed).toHaveCount(0);
 		await localSearch.press('Escape');
 		await expect(localSearch).toHaveValue('');
-		await expect(clear).toBeHidden();
 		await expect(fixed).toBeVisible();
 		await expect(localSearch).toBeFocused();
 		expect(await retained.evaluate(nodes => nodes.length > 0 && nodes.every(node => node.isConnected))).toBe(true);
@@ -1694,15 +1715,26 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Enter');
 		await expect(edit).toHaveCount(2);
 		await filter.click();
-		await page.getByText(chinese ? '已修改' : 'Modified', { exact: true }).last().click();
+		const filterMenu = page.locator('.ash-menu-no-icons').filter({ hasText: chinese ? '已修改' : 'Modified' });
+		const allFilters = filterMenu.getByRole('menuitemcheckbox').first();
+		await expect(allFilters).toHaveAccessibleName(chinese ? '全部' : 'All');
+		await expect(allFilters).toBeChecked();
+		await expect(filterMenu.locator('.ash-menu-leading-slot')).toHaveCount(0);
+		await filterMenu.getByText(chinese ? '已修改' : 'Modified', { exact: true }).click();
 		await expect(edit).toHaveCount(1);
+		await expect(filter).toHaveAttribute('aria-pressed', 'true');
+		const token = inputBox.getByRole('button');
+		await expect(token).toHaveText('@modified');
+		await expect(token.locator('.ash-icon')).toHaveCount(0);
+		expect((await token.boundingBox())!.x + (await token.boundingBox())!.width).toBeLessThanOrEqual((await localSearch.boundingBox())!.x);
 		await expect(reset).toBeVisible();
 		await shortcutRow.hover();
 		await edit.click({ button: 'right' });
 		await expectShortcutMenuIcons(true);
 		await removeShortcut.click();
 		await expect(edit).toHaveCount(0);
-		await clear.click();
+		await localSearch.press('Escape');
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
 		await edit.press('Shift+F10');
 		await expect(page.getByRole('menuitem').first()).toBeVisible();
 		await page.getByRole('menuitem', { name: chinese ? '移除' : 'Remove', exact: true }).click();
@@ -1712,7 +1744,7 @@ suite('sessions browser component', () => {
 		await expect(reset).toHaveCount(0);
 		await edit.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '显示相同快捷键' : 'Show Same Keybindings' }).click();
-		await expect(clear).toBeVisible();
+		await expect(filter).toHaveAttribute('aria-pressed', 'true');
 		await expect(fixed).toHaveCount(0);
 		await more.click();
 		await page.getByRole('menuitem', { name: chinese ? '显示详情' : 'Show Details', exact: true }).click();
@@ -1721,6 +1753,52 @@ suite('sessions browser component', () => {
 		await more.click();
 		await page.getByRole('menuitem', { name: chinese ? '隐藏详情' : 'Hide Details', exact: true }).click();
 		await expect(shortcutRow).not.toContainText('isSessionsWindow');
+		const query = chinese ? '全局搜索' : 'Global Search';
+		await localSearch.fill(query);
+		await filter.click();
+		await expect(allFilters).not.toBeChecked();
+		await allFilters.click();
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
+		await expect(localSearch).toHaveValue(query);
+		await expect(token).toHaveCount(0);
+		await localSearch.fill(query + ' @');
+		await expect(allFilters).toBeVisible();
+		await expect(localSearch).toBeFocused();
+		await filterMenu.getByText(chinese ? '已修改' : 'Modified', { exact: true }).click();
+		await expect(token).toHaveText('@modified');
+		await expect(localSearch).toHaveValue(query);
+		await expect(localSearch).toBeFocused();
+		await localSearch.fill('@');
+		await expect(allFilters).toBeVisible();
+		await localSearch.press('Escape');
+		await expect(filterMenu).toHaveCount(0);
+		await expect(localSearch).toHaveValue('');
+		await expect(token).toHaveText('@modified');
+		await localSearch.fill('@');
+		await localSearch.press('ArrowUp');
+		await page.keyboard.press('Enter');
+		await expect(token).toHaveText('@unassigned');
+		await expect(localSearch).toBeFocused();
+		await localSearch.fill('@conflicts ' + query);
+		await expect(token).toHaveText('@conflicts');
+		await expect(localSearch).toHaveValue(query);
+		await filter.click();
+		await expect(filterMenu.getByRole('menuitemcheckbox').nth(2)).toBeChecked();
+		await filterMenu.getByRole('menuitemcheckbox').last().click();
+		await expect(token).toHaveText('@unassigned');
+		await page.setViewportSize({ width: 660, height: viewport.height });
+		expect((await localSearch.boundingBox())!.width).toBeGreaterThan((await inputBox.boundingBox())!.width * 0.4);
+		await expect(inputBox).toHaveJSProperty('scrollWidth', await inputBox.evaluate(box => box.clientWidth));
+		await token.click();
+		await page.setViewportSize(viewport);
+		await expect(localSearch).toBeFocused();
+		await expect(localSearch).toHaveValue(query);
+		await localSearch.fill('');
+		await localSearch.pressSequentially('@modified');
+		await expect(token).toHaveText('@modified');
+		await localSearch.press('Backspace');
+		await expect(token).toHaveCount(0);
+		await expect(fixed).toBeVisible();
 	});
 
 	test('Profile token activity shows measured days, switches periods, and fits a narrow window', async function () {
@@ -2339,7 +2417,7 @@ suite('sessions browser component', () => {
 				await expect(settings.getByRole('heading', { name: 'Settings', exact: true })).toHaveCount(0);
 			}
 			for (const [section, categories] of [
-				['Basics', ['General', 'Appearance', 'Keyboard Shortcuts', 'Voice']],
+				['Basics', ['General', 'Appearance', 'Shortcuts', 'Voice']],
 				['Assistant', ['Models', 'API Keys', 'Subscriptions', 'Agents']],
 				['Tools', ['Tool catalog', 'Design', 'Browser']],
 				['Coding', ['Hooks', 'Connections', 'Git', 'Code Review', 'Code Intelligence', 'Environment']],

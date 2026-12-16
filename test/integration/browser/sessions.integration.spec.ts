@@ -1610,7 +1610,7 @@ test.describe('Sessions settings components', () => {
 		await expect(general).toHaveAttribute('aria-current', 'page');
 		await page.setViewportSize(viewport);
 		await search.fill('keyboard shortcuts');
-		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Keyboard Shortcuts', exact: true })).toBeVisible();
+		await expect(sessionsSettingsNavigation(settings).getByRole('button', { name: 'Shortcuts', exact: true })).toBeVisible();
 		await expect(settings.getByRole('button', { name: /Edit shortcut for Global Search/ })).toBeVisible();
 		await search.press('Escape');
 		await search.press('Escape');

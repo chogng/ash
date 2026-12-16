@@ -23,6 +23,7 @@ import {
 	defaultCheckboxStyles,
 	defaultCountBadgeStyles,
 	defaultInputBoxStyles,
+	defaultMenuStyles,
 	defaultProgressBarStyles,
 	defaultSelectBoxStyles,
 	defaultToggleStyles,
@@ -36,7 +37,9 @@ import { HelpIcon } from '../../../../base/browser/ui/button/helpIcon.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { AnchorAlignment, ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
+import { Menu } from '../../../../base/browser/ui/menu/menu.js';
+import { AnchorAlignment, ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { InputBox, searchBoxOptions } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
@@ -1508,16 +1511,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						descriptions.push(help.descriptionId);
 					}
 					if (field.multiline) container.classList.add('ash-settings-multiline-field');
-					const clearSearch = () => {
-						const current = this.fields.get(field.id);
-						if (current?.kind === 'text') current.headingSearch?.clear();
-						input.focus();
-					};
 					const input = this._register(new InputBox<boolean>(container, {
-						actions: field.headingSearch ? [{
-							id: 'search.clear', label: field.headingSearch.clearLabel, tooltip: field.headingSearch.clearLabel,
-							icon: Lxicon.close, enabled: true, run: clearSearch,
-						}] : undefined,
 						flexibleHeight: field.multiline,
 						type: field.inputType,
 						flexibleMaxHeight: 176,
@@ -1527,13 +1521,29 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						...(search ? searchBoxOptions() : { presentation: 'field' as const }),
 					}));
 					if (headingSearch) {
-						const filter = h(container.ownerDocument, 'span', { className: 'ash-settings-search-filter' });
-						input.element.append(filter);
+						const currentSearch = () => {
+							const current = this.fields.get(field.id);
+							return current?.kind === 'text' ? current.headingSearch : undefined;
+						};
+						const token = h(container.ownerDocument, 'button', { className: 'ash-settings-search-token', attributes: { type: 'button' } });
+						input.element.prepend(token);
+						this._register(addDisposableListener(token, 'click', () => {
+							currentSearch()?.token?.remove();
+							input.focus();
+						}));
 						this._register(input.onKeyDown(event => {
-							if (event.key !== 'Escape' || event.isComposing || (!input.value && !filter.textContent)) return;
-							event.preventDefault();
-							event.stopPropagation();
-							clearSearch();
+							if (event.isComposing || event.keyCode === 229) return;
+							const current = currentSearch();
+							if (!current) return;
+							if (event.key === 'Escape' && (input.value || current.token)) {
+								event.preventDefault();
+								event.stopPropagation();
+								current.clear();
+							} else if (event.key === 'Backspace' && current.token && input.inputElement.selectionEnd === 0) {
+								event.preventDefault();
+								event.stopPropagation();
+								current.token.remove();
+							}
 						}));
 					}
 					input.inputElement.id = `settingsField-${generateUuid()}`;
@@ -1575,6 +1585,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 						}
 					} else {
 						this._register(input.onDidChange(acceptValue));
+						if (field.headingSearch?.atMenuId) this.registerSearchMenu(input, field.headingSearch.atMenuId);
 					}
 					control = input;
 				} else if (field.kind === 'tabs') {
@@ -1600,7 +1611,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					const menu = new DropdownMenuActionViewItem(action, () => {
 						const current = this.fields.get(field.id);
 						return current?.kind === 'headingMenu' ? current.actions : [];
-					}, this.contextMenu, { buttonStyles: defaultButtonStyles, iconOnly: !!field.icon, buttonPresentation: field.icon ? 'quiet' : 'secondary' }, () => ({ anchorAlignment: AnchorAlignment.Right }));
+					}, field.textOnly ? textMenuProvider(this.contextMenu) : this.contextMenu, { buttonStyles: defaultButtonStyles, iconOnly: !!field.icon, buttonPresentation: field.icon ? 'quiet' : 'secondary' }, () => ({ anchorAlignment: AnchorAlignment.Right }));
 					const toolbar = this._register(new WorkbenchToolBar(this.headingActions ?? parent, this.contextMenu, {
 						actionViewItemProvider: () => menu,
 					}));
@@ -1715,9 +1726,16 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			else if (field.kind === 'text' && control instanceof InputBox) {
 				if (field.headingSearch && this.headingActions) {
 					this.headingActions.hidden = this.searching;
-					const filter = control.element.querySelector<HTMLElement>('.ash-settings-search-filter')!;
-					filter.textContent = field.headingSearch.filter ?? '';
-					control.element.classList.toggle('has-search-value', !!(field.value || field.headingSearch.filter));
+					const token = field.headingSearch.token;
+					const button = control.element.querySelector<HTMLButtonElement>('.ash-settings-search-token')!;
+					button.hidden = !token;
+					if (token) {
+						button.textContent = token.label;
+						button.setAttribute('aria-label', token.removeLabel);
+						control.inputElement.setAttribute('aria-description', token.label);
+					} else {
+						control.inputElement.removeAttribute('aria-description');
+					}
 				}
 				control.placeholder = field.placeholder;
 				// Status and unrelated setting updates should leave uncommitted text alone.
@@ -1760,6 +1778,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 				control.action.label = field.label;
 				control.action.tooltip = field.label;
 				control.action.enabled = field.actions.length > 0;
+				control.action.checked = field.checked;
 				this.fieldContainers.get(field.id)!.hidden = field.hidden ?? false;
 			}
 			else if (field.kind === 'select' && control instanceof SelectBox) { if (JSON.stringify(control.options) !== JSON.stringify(field.options)) { control.setOptions(field.options); } control.value = field.value; control.enabled = field.enabled; }
@@ -1859,6 +1878,50 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 
 	private breakdownValue(entry: { readonly label: string; readonly value: string; }): string {
 		return localize({ bundle: 'ash.settings', key: 'section.breakdownValue' }, '{0} · {1}', entry.label, entry.value);
+	}
+
+	private registerSearchMenu(input: InputBox<boolean>, menuId: string): void {
+		const element = input.inputElement;
+		let popup: Menu | undefined;
+		const hide = () => { if (popup) this.contextView.hide(); };
+		this._register(toDisposable(hide));
+		this._register(addDisposableListener(element, 'input', event => {
+			hide();
+			const value = input.value;
+			const end = element.selectionStart ?? value.length;
+			if (event.isComposing || !/(?:^|\s)@$/.test(value.slice(0, end)) || /\S/.test(value.charAt(end))) return;
+			const field = this.fields.get(menuId);
+			if (field?.kind !== 'headingMenu' || field.hidden || !field.actions.length) return;
+
+			// Leave focus in the search field until the user navigates into the menu.
+			const menu = popup = new Menu(h(element.ownerDocument, 'div'), field.actions, {
+				ariaLabel: field.label, iconPlacement: field.textOnly ? 'none' : undefined,
+				buttonStyles: defaultButtonStyles, onDidSelect: hide,
+			}, defaultMenuStyles);
+			const content = menu.getContainer();
+			content.id = generateUuid();
+			element.setAttribute('aria-controls', content.id);
+			const blur = menu.onDidBlur(hide);
+			this.contextView.show({
+				anchor: element, content, presentation: 'menu', focusRestore: ContextViewFocusRestore.Previous,
+				onHide: () => {
+					popup = undefined;
+					blur.dispose();
+					menu.dispose();
+					element.removeAttribute('aria-controls');
+					if (input.value === value) input.value = (value.slice(0, end - 1) + value.slice(end)).trim();
+				},
+			});
+		}));
+		this._register(input.onKeyDown(event => {
+			if (!popup || event.isComposing) return;
+			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+				stopEvent(event);
+				popup.focus(event.key === 'ArrowDown' ? 0 : popup.length() - 1);
+			} else if (event.key === 'Tab') {
+				hide();
+			}
+		}));
 	}
 
 	private createMenu(container: HTMLElement, fieldId: string): DropdownMenuActionViewItem {
