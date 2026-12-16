@@ -1214,33 +1214,135 @@ suite('automations browser component', () => {
 		}))).toEqual({ title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
 	});
 
-	test('Schedule icons open the corresponding native time and date pickers', async function () {
+	test('Schedule icons open themed pickers and Escape restores the input', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html?chat=1');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.evaluate(() => window.ashAutomations.newChatTask());
 		const dialog = page.getByRole('dialog');
 		const checkPicker = async (input: typeof dialog, iconId: string) => {
-			const icon = input.locator('+ .ash-icon');
+			const trigger = input.locator('+ .ash-action-bar .ash-button-secondary');
+			const icon = trigger.locator('.ash-icon');
 			await expect(icon).toHaveAttribute('data-ash-icon-id', iconId);
 			await expect(icon).toHaveAttribute('aria-hidden', 'true');
-			const field = (await input.boundingBox())!;
+			await trigger.focus();
+			const field = (await input.locator('..').boundingBox())!;
+			const button = (await trigger.boundingBox())!;
+			expect(field.height).toBe(28);
+			expect({
+				top: button.y - field.y,
+				bottom: field.y + field.height - button.y - button.height,
+				right: field.x + field.width - button.x - button.width,
+			}).toEqual({ top: 2, bottom: 2, right: 2 });
+			if (await input.getAttribute('aria-label') === 'Start') {
+				await input.locator('..').screenshot({ path: browserTests.info.outputPath('schedule-date-focus.png') });
+			}
 			const glyph = (await icon.boundingBox())!;
-			expect(glyph).toEqual({ x: field.x + field.width - 24, y: field.y + (field.height - 16) / 2, width: 16, height: 16 });
+			expect(glyph).toEqual({ x: button.x + 4, y: button.y + 4, width: 16, height: 16 });
 			await page.mouse.click(glyph.x + glyph.width / 2, glyph.y + glyph.height / 2);
-			const isOpen = () => input.evaluate(element => element.matches(':open'));
-			await expect.poll(isOpen).toBe(true);
+			const panel = page.locator('.ash-schedule-picker');
+			await expect(panel).toBeVisible();
+			await expect(page.locator('.ash-automation-date-time input:open')).toHaveCount(0);
+			await expect(panel.locator(':focus')).toHaveCount(1);
 			await page.keyboard.press('Escape');
-			await expect.poll(isOpen).toBe(false);
+			await expect(panel).toHaveCount(0);
 			await expect(input).toBeFocused();
 		};
 		await checkPicker(dialog.getByLabel('Time', { exact: true }), 'clockface');
-		for (const date of await dialog.locator('input[type="date"]').all()) {
+		for (const date of await dialog.locator('.ash-automation-range input').all()) {
 			await checkPicker(date, 'calendar');
 		}
 		await dialog.getByRole('combobox', { name: 'Schedule' }).click();
 		await page.locator('.ash-select-box-list').getByText('Once', { exact: true }).click();
-		await checkPicker(dialog.getByLabel('Date and time'), 'calendar');
+		await checkPicker(dialog.getByLabel('Date and time', { exact: true }), 'calendar');
+		const once = dialog.getByLabel('Date and time', { exact: true });
+		await expect(once).toHaveAttribute('placeholder', 'MM/DD/YYYY HH:mm');
+		await once.locator('..').screenshot({ path: browserTests.info.outputPath('schedule-once.png') });
+		await once.fill('12/31/2032 23:59');
+		await once.press('Space');
+		await page.keyboard.press('ArrowRight');
+		await page.keyboard.press('Enter');
+		await page.locator('.ash-schedule-picker').getByText('Done').click();
+		await expect(once).toHaveValue('01/01/2033 23:59');
+	});
+
+	test('Date hints follow the window language and invalid typed dates cannot be submitted', async function () {
+		const { page } = browserTests;
+		for (const [locale, hint] of [['en', 'MM/DD/YYYY'], ['zh-CN', '年/月/日']]) {
+			await page.goto('/automations.html?chat=1&locale=' + locale);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.evaluate(() => window.ashAutomations.newChatTask());
+			const dates = page.locator('.ash-automation-range input');
+			await expect(dates).toHaveCount(2);
+			for (const input of await dates.all()) {
+				await expect(input).toHaveAttribute('placeholder', hint);
+				expect(await input.evaluate((node: HTMLInputElement) => {
+					const style = getComputedStyle(node);
+					const context = document.createElement('canvas').getContext('2d')!;
+					context.font = style.font;
+					return context.measureText(node.placeholder).width <= node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+				})).toBe(true);
+			}
+			await dates.first().focus();
+			await page.locator('.ash-automation-range').screenshot({ path: browserTests.info.outputPath('schedule-dates-' + locale + '.png') });
+			await dates.first().fill(locale === 'en' ? '02/29/2027' : '2027/02/29');
+			await expect(dates.first()).toHaveJSProperty('validationMessage', locale === 'en' ? 'Use the format MM/DD/YYYY.' : '请使用年/月/日格式。');
+			await dates.last().fill(locale === 'en' ? '02/28/2028' : '2028/02/28');
+			await dates.first().fill(locale === 'en' ? '02/29/2028' : '2028/02/29');
+			expect(await dates.last().evaluate(element => (element as HTMLInputElement).checkValidity())).toBe(false);
+			await dates.first().press('Space');
+			await page.locator('.ash-schedule-picker [value="2028-03-02"]').click();
+			await expect(dates.first()).toHaveValue(locale === 'en' ? '03/02/2028' : '2028/03/02');
+			await dates.first().clear();
+			expect(await dates.last().evaluate(element => (element as HTMLInputElement).checkValidity())).toBe(true);
+		}
+	});
+
+	test('Schedule pickers commit time, respect the start date and clear the range', async function () {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 400, height: 610 });
+		await page.goto('/automations.html?chat=1');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.evaluate(() => window.ashAutomations.newChatTask());
+		const picker = page.locator('.ash-schedule-picker');
+		const time = page.locator('input[type=time]');
+		await time.press('Alt+ArrowDown');
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('Escape');
+		await expect(time).toHaveValue('09:00');
+		await page.getByRole('button', { name: 'Choose Time' }).click();
+		await picker.getByRole('group', { name: 'Hour' }).getByText('11').click();
+		await picker.getByRole('group', { name: 'Minute' }).getByText('37').click();
+		await picker.screenshot({ path: browserTests.info.outputPath('schedule-time.png') });
+		await picker.getByText('Done').click();
+		await expect(time).toHaveValue('11:37');
+		const start = page.getByLabel('Start', { exact: true });
+		const end = page.getByLabel('End', { exact: true });
+		await start.fill('02/28/2028');
+		await end.fill('02/29/2028');
+		await end.press('Space');
+		await expect(picker.locator('[value="2028-02-27"]')).toBeDisabled();
+		await picker.screenshot({ path: browserTests.info.outputPath('schedule-calendar.png') });
+		const bounds = (await picker.boundingBox())!;
+		expect(bounds.x + bounds.width).toBeLessThanOrEqual(400);
+		expect(bounds.y + bounds.height).toBeLessThanOrEqual(610);
+		await page.keyboard.press('ArrowRight');
+		await page.keyboard.press('Enter');
+		await expect(end).toHaveValue('03/01/2028');
+		await start.press('Space');
+		await picker.getByText('Clear').click();
+		await expect(start).toHaveValue('');
+		await expect(end).toHaveAttribute('min', '');
+		for (const theme of ['dark', 'hcDark']) {
+			await page.goto('/automations.html?chat=1&theme=' + theme);
+			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+			await page.evaluate(() => window.ashAutomations.newChatTask());
+			await start.press('Space');
+			await picker.getByRole('button', { name: 'Next month' }).click();
+			await page.screenshot({ path: browserTests.info.outputPath('schedule-' + theme + '.png') });
+			await page.keyboard.press('Escape');
+			await expect(start).toBeFocused();
+		}
 	});
 
 	test('Only the text label and its control focus a task field', async function () {
@@ -1294,7 +1396,7 @@ suite('automations browser component', () => {
 		await expect(end).toHaveValue('');
 		await expect(dialog.getByRole('button', { name: /date range/i })).toHaveCount(0);
 		for (const field of [
-			dialog.getByLabel('Title', { exact: true }), dialog.getByLabel('Time', { exact: true }), start, end,
+			dialog.getByLabel('Title', { exact: true }), dialog.getByLabel('Time', { exact: true }).locator('..'), start.locator('..'), end.locator('..'),
 			dialog.getByRole('combobox', { name: 'Schedule' }), dialog.getByRole('combobox', { name: 'Project' }),
 			dialog.getByRole('button', { name: 'Create' }), dialog.getByRole('button', { name: 'Cancel' }),
 		]) {
@@ -1303,7 +1405,7 @@ suite('automations browser component', () => {
 		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-dates.png') });
 		await dialog.getByLabel('Title', { exact: true }).fill('Daily check');
 		await dialog.getByLabel('Instructions').fill('Review changes');
-		await end.fill('2030-03-31');
+		await end.fill('03/31/2030');
 		await dialog.getByRole('button', { name: 'Create', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		const endOnly = await page.evaluate(() => window.ashAutomations.saved[0]?.schedule);
@@ -1311,16 +1413,16 @@ suite('automations browser component', () => {
 		expect(endOnly).not.toHaveProperty('range.startsOn');
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(start).toHaveValue('');
-		await expect(end).toHaveValue('2030-03-31');
+		await expect(end).toHaveValue('03/31/2030');
 		await end.clear();
-		await start.fill('2030-01-01');
+		await start.fill('01/01/2030');
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);
 		const startOnly = await page.evaluate(() => window.ashAutomations.saved[1]?.schedule);
 		expect(startOnly).toMatchObject({ range: { startsOn: '2030-01-01' } });
 		expect(startOnly).not.toHaveProperty('range.endsOn');
 		await page.evaluate(() => window.ashAutomations.editChatTask());
-		await expect(start).toHaveValue('2030-01-01');
+		await expect(start).toHaveValue('01/01/2030');
 		await expect(end).toHaveValue('');
 	});
 
@@ -1343,16 +1445,35 @@ suite('automations browser component', () => {
 		await expect(options).toHaveText(['Minutely', 'Hourly', 'Daily', 'Weekdays', 'Weekly', 'Monthly', 'Once', 'Manual']);
 		await options.getByText('Minutely').click();
 		await expect(dialog.getByLabel('Interval in minutes')).toHaveValue('15');
-		await expect(dialog.getByLabel('Interval in minutes')).toHaveCSS('height', '28px');
+		await expect(dialog.getByLabel('Interval in minutes').locator('..')).toHaveCSS('height', '28px');
+		const minutes = dialog.getByLabel('Interval in minutes');
+		const decrease = dialog.getByRole('button', { name: 'Decrease', exact: true });
+		const increase = dialog.getByRole('button', { name: 'Increase', exact: true });
+		const stepper = (await minutes.locator('..').boundingBox())!;
+		const minus = (await decrease.boundingBox())!;
+		const plus = (await increase.boundingBox())!;
+		expect(minus.x - stepper.x).toBe(2);
+		expect(stepper.x + stepper.width - plus.x - plus.width).toBe(2);
+		await decrease.click();
+		await expect(minutes).toHaveValue('14');
+		await minutes.press('ArrowUp');
+		await expect(minutes).toHaveValue('15');
+		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-minutes.png') });
+		await minutes.fill('525600');
+		await expect(increase).toBeDisabled();
+		expect(await minutes.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 		const start = dialog.getByLabel('Start', { exact: true });
 		const end = dialog.getByLabel('End', { exact: true });
-		await start.fill('2030-01-01');
-		await end.fill('2029-12-31');
+		await start.fill('01/01/2030');
+		await end.fill('12/31/2029');
 		expect(await end.evaluate(node => (node as HTMLInputElement).checkValidity())).toBe(false);
-		await end.fill('2030-03-31');
+		await end.fill('03/31/2030');
 		await choose('Hourly');
 		await expect(dialog.getByLabel('Interval in hours')).toHaveValue('1');
-		await expect(start).toHaveValue('2030-01-01');
+		await expect(decrease).toBeDisabled();
+		await increase.click();
+		await expect(dialog.locator('.ash-automation-number:visible')).toContainText('hours');
+		await expect(start).toHaveValue('01/01/2030');
 		await choose('Manual');
 		await expect(start).toBeHidden();
 		await expect(end).toBeHidden();
@@ -1360,10 +1481,10 @@ suite('automations browser component', () => {
 		await choose('Once');
 		await expect(start).toBeHidden();
 		await expect(end).toBeHidden();
-		await expect(dialog.getByLabel('Date and time')).toHaveCSS('height', '28px');
+		await expect(dialog.getByLabel('Date and time', { exact: true }).locator('..')).toHaveCSS('height', '28px');
 		await choose('Monthly');
 		await dialog.getByLabel('Day', { exact: true }).fill('31');
-		await expect(end).toHaveValue('2030-03-31');
+		await expect(end).toHaveValue('03/31/2030');
 		await dialog.screenshot({ path: browserTests.info.outputPath('scheduled-range.png') });
 		await dialog.getByRole('button', { name: 'Create' }).click();
 		await expect(dialog).toHaveCount(0);
@@ -1372,8 +1493,8 @@ suite('automations browser component', () => {
 		});
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(dialog.getByLabel('Day', { exact: true })).toHaveValue('31');
-		await expect(start).toHaveValue('2030-01-01');
-		await expect(end).toHaveValue('2030-03-31');
+		await expect(start).toHaveValue('01/01/2030');
+		await expect(end).toHaveValue('03/31/2030');
 		await start.clear();
 		await end.clear();
 		await choose('Hourly');
@@ -1385,7 +1506,7 @@ suite('automations browser component', () => {
 		expect(interval).not.toHaveProperty('range');
 		await page.evaluate(() => window.ashAutomations.editChatTask());
 		await expect(dialog.getByLabel('Interval in hours')).toHaveValue('2');
-		await end.fill('2030-03-31');
+		await end.fill('03/31/2030');
 		await choose('Manual');
 		await dialog.getByRole('button', { name: 'Save', exact: true }).click();
 		await expect(dialog).toHaveCount(0);

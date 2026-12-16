@@ -1,9 +1,11 @@
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
 import type { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
-import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
+import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { Action } from '../../../../base/common/actions.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { SchedulePicker } from './schedulePicker.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SelectBox, type SelectOption } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -47,11 +49,11 @@ export class AutomationDialog extends Disposable {
 	private readonly hours: HTMLInputElement;
 	private readonly monthDay: HTMLInputElement;
 	private readonly rangeRow: HTMLElement;
-	private readonly startsOn: HTMLInputElement;
-	private readonly endsOn: HTMLInputElement;
+	private readonly startsOn: SchedulePicker;
+	private readonly endsOn: SchedulePicker;
 	private readonly timezone: string;
-	private readonly once: HTMLInputElement;
-	private readonly time: HTMLInputElement;
+	private readonly once: SchedulePicker;
+	private readonly time: SchedulePicker;
 	private readonly weekdays: HTMLInputElement[];
 	private readonly days: HTMLElement;
 	private readonly message: HTMLElement;
@@ -137,14 +139,39 @@ export class AutomationDialog extends Disposable {
 			{ value: 'once', label: localize('automations.once', 'Once'), separatorBefore: true },
 			{ value: 'manual', label: localize('automations.manual', 'Manual') },
 		], 'daily');
+		const numberRefreshers: (() => void)[] = [];
 		const numberField = (name: string, max: number, initial: number, prefix: string) => {
-			const field = h(document, 'label', { className: 'ash-automation-number' });
+			const field = h(document, 'div', { className: 'ash-automation-number' });
+			const label = h(document, 'label', {}, prefix);
+			field.append(label);
 			timing.append(field);
-			field.append(prefix);
-			const input = this.input(field, name, 'number');
+			const step = (direction: number) => {
+				input.stepUp(direction);
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+				input.dispatchEvent(new Event('change', { bubbles: true }));
+			};
+			const decrease = this._register(new Action('automations.decrease', localize('automations.decrease', 'Decrease'), '', true, () => step(-1)));
+			const increase = this._register(new Action('automations.increase', localize('automations.increase', 'Increase'), '', true, () => step(1)));
+			decrease.icon = Lxicon.remove;
+			increase.icon = Lxicon.add;
+			const box = this._register(new InputBox(field, {
+				type: 'number', presentation: 'field', ariaLabel: name,
+				leadingActions: [decrease], actions: [increase],
+			}));
+			box.element.classList.add('ash-automation-stepper');
+			const input = box.inputElement;
+			label.htmlFor = input.id = generateUuid();
+			input.setAttribute('aria-required', 'true');
 			input.min = '1';
 			input.max = String(max);
 			input.value = String(initial);
+			const refresh = () => {
+				const value = input.valueAsNumber;
+				decrease.enabled = Number.isNaN(value) || value > 1;
+				increase.enabled = Number.isNaN(value) || value < max;
+			};
+			this._register(addDisposableListener(input, 'input', refresh));
+			numberRefreshers.push(refresh);
 			return input;
 		};
 		const every = localize('automations.every', 'Every');
@@ -152,16 +179,16 @@ export class AutomationDialog extends Disposable {
 		this.hours = numberField(localize('automations.intervalHours', 'Interval in hours'), 8760, 1, every);
 		const addUnit = (input: HTMLInputElement, singular: string, plural: string) => {
 			const unit = document.createTextNode('');
-			input.after(unit);
+			input.parentElement!.after(unit);
 			const refresh = () => unit.data = input.valueAsNumber === 1 ? singular : plural;
 			this._register(addDisposableListener(input, 'input', refresh));
-			return refresh;
+			numberRefreshers.push(refresh);
 		};
-		const refreshMinutes = addUnit(this.minutes, localize('automations.minute', 'minute'), localize('automations.minutes', 'minutes'));
-		const refreshHours = addUnit(this.hours, localize('automations.hour', 'hour'), localize('automations.hours', 'hours'));
+		addUnit(this.minutes, localize('automations.minute', 'minute'), localize('automations.minutes', 'minutes'));
+		addUnit(this.hours, localize('automations.hour', 'hour'), localize('automations.hours', 'hours'));
 		const dayLabel = localize('automations.monthDay', 'Day');
 		this.monthDay = numberField(dayLabel, 31, 1, dayLabel);
-		this.once = this.input(timing, localize('automations.dateTime', 'Date and time'), 'datetime-local');
+		this.once = this._register(new SchedulePicker(timing, 'datetime-local', localize('automations.dateTime', 'Date and time')));
 		this.days = h(document, 'div', { className: 'ash-automation-days', attributes: { role: 'group', 'aria-label': localize('automations.runOn', 'Run on') } });
 		timing.append(this.days);
 		const narrow = new Intl.DateTimeFormat(getNLSLanguage(), { weekday: 'narrow', timeZone: 'UTC' });
@@ -178,7 +205,7 @@ export class AutomationDialog extends Disposable {
 			this.days.append(label);
 			return input;
 		});
-		this.time = this.input(timing, localize('automations.time', 'Time'), 'time');
+		this.time = this._register(new SchedulePicker(timing, 'time', localize('automations.time', 'Time')));
 		this.time.value = '09:00';
 		this.name.value = initial?.name ?? '';
 		this.prompt.value = initial?.prompt ?? '';
@@ -188,18 +215,20 @@ export class AutomationDialog extends Disposable {
 		this.rangeRow = h(document, 'div', { className: 'ash-automation-range' });
 		section.append(this.rangeRow);
 		const dateField = (label: string, value?: string) => {
-			const field = h(document, 'label');
-			field.append(label);
+			const field = h(document, 'div', { className: 'ash-automation-text-field' });
+			const caption = h(document, 'label', {}, label);
+			field.append(caption);
 			this.rangeRow.append(field);
-			const input = this.input(field, label, 'date');
-			input.max = '9999-12-31';
-			input.value = value ?? '';
-			return input;
+			const picker = this._register(new SchedulePicker(field, 'date', label));
+			caption.htmlFor = picker.input.id = generateUuid();
+			picker.value = value ?? '';
+			return picker;
 		};
 		this.startsOn = dateField(localize('automations.startsOn', 'Start'), range?.startsOn);
 		this.endsOn = dateField(localize('automations.endsOn', 'End'), range?.endsOn);
-		this.endsOn.min = this.startsOn.value;
-		this._register(addDisposableListener(this.startsOn, 'input', () => this.endsOn.min = this.startsOn.value));
+		const updateMinimum = () => this.endsOn.setMinimum(this.startsOn.value);
+		updateMinimum();
+		this._register(addDisposableListener(this.startsOn.input, 'input', updateMinimum));
 		this.schedule.value = schedule?.type ?? 'daily';
 		if (schedule?.type === 'interval') {
 			if (schedule.minutes % 60 === 0) {
@@ -209,9 +238,8 @@ export class AutomationDialog extends Disposable {
 				this.minutes.value = String(schedule.minutes);
 			}
 		}
-		refreshHours();
-		refreshMinutes();
 		if (schedule?.type === 'monthly') this.monthDay.value = String(schedule.day);
+		for (const refresh of numberRefreshers) refresh();
 		if (schedule?.type === 'monthly' || schedule?.type === 'weekly') {
 			this.time.value = [schedule.hour, schedule.minute].map(value => String(value).padStart(2, '0')).join(':');
 		}
@@ -342,12 +370,12 @@ export class AutomationDialog extends Disposable {
 	private updateSections(): void {
 		const type = this.schedule.value;
 		for (const [input, mode] of [[this.minutes, 'interval'], [this.hours, 'hourly'], [this.monthDay, 'monthly']] as const) {
-			input.parentElement!.hidden = input.disabled = type !== mode;
+			input.closest<HTMLElement>('.ash-automation-number')!.hidden = input.disabled = type !== mode;
 		}
 		const recurring = type !== 'once' && type !== 'manual';
-		this.rangeRow.hidden = this.startsOn.disabled = this.endsOn.disabled = !recurring;
-		this.once.parentElement!.hidden = this.once.disabled = type !== 'once';
-		this.time.parentElement!.hidden = this.time.disabled = !recurring || type === 'interval' || type === 'hourly';
+		this.rangeRow.hidden = this.startsOn.input.disabled = this.endsOn.input.disabled = !recurring;
+		this.once.input.parentElement!.hidden = this.once.input.disabled = type !== 'once';
+		this.time.input.parentElement!.hidden = this.time.input.disabled = !recurring || type === 'interval' || type === 'hourly';
 		this.days.hidden = type !== 'weekly';
 	}
 
@@ -358,19 +386,9 @@ export class AutomationDialog extends Disposable {
 		return h(document, 'div', { className: 'ash-automation-text-field' }, label, control);
 	}
 
-	private input(parent: HTMLElement, label: string, type = 'text'): HTMLInputElement {
-		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label } });
-		input.type = type;
-		if (type !== 'date') input.setAttribute('aria-required', 'true');
-		if (type === 'text') {
-			parent.append(this.textField(label, input));
-		} else if (type === 'date' || type === 'time' || type === 'datetime-local') {
-			const field = h(parent.ownerDocument, 'span', { className: 'ash-automation-date-time' }, input);
-			appendIcon(type === 'time' ? Lxicon.clockface : Lxicon.calendar, field);
-			parent.append(field);
-		} else {
-			parent.append(input);
-		}
+	private input(parent: HTMLElement, label: string): HTMLInputElement {
+		const input = h(parent.ownerDocument, 'input', { className: 'ash-sessions-text-field', attributes: { 'aria-label': label, 'aria-required': 'true' } });
+		parent.append(this.textField(label, input));
 		return input;
 	}
 

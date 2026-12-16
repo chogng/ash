@@ -789,6 +789,28 @@
 			var(--ash-spacing-size120) - var(--ash-strokeThickness)
 		);
 	}
+
+	&.ash-input-box-with-actions {
+		/* Match the vertical clearance of a centered 24px action inside the field border. */
+		--ash-input-box-action-inset: calc(
+			(var(--ash-sessions-control-height) - var(--ash-spacing-size240)) /
+				2 - var(--ash-strokeThickness)
+		);
+
+		&:has(> .ash-input-box-leading) > input {
+			padding-inline-start: var(--ash-spacing-size40);
+		}
+
+		&:has(> .ash-input-box-trailing) > input {
+			padding-inline-end: var(--ash-spacing-size40);
+		}
+
+		& .ash-button .ash-icon-label-icon > .ash-icon {
+			width: var(--ash-lxiconFontSize);
+			height: var(--ash-lxiconFontSize);
+			font-size: var(--ash-lxiconFontSize);
+		}
+	}
 }
 
 .ash-sessions-window .ash-simple-find-query > .ash-input-box {

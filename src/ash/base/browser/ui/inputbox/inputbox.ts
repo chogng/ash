@@ -1,4 +1,6 @@
 import './inputbox.css';
+import { ActionBar } from '../actionbar/actionbar.js';
+import type { IAction } from '../../../common/actions.js';
 import { addDisposableListener, h, scheduleAtNextAnimationFrame } from '../../dom.js';
 import { SmoothScrollableElement } from '../scrollbar/scrollableElement.js';
 import { Scrollable, ScrollbarVisibility } from '../../../common/scrollable.js';
@@ -31,7 +33,11 @@ export interface InputBoxOptions<Flexible extends boolean = false> {
 	readonly flexibleHeight?: Flexible;
 	readonly flexibleMaxHeight?: number;
 	readonly placeholder?: string;
-	readonly type?: 'text' | 'number' | 'password' | 'search';
+	readonly type?: 'text' | 'number' | 'password' | 'search' | 'date' | 'time' | 'datetime-local';
+	/** Caller-owned icon actions following a single-line input. */
+	readonly actions?: Flexible extends true ? never : readonly IAction[];
+	/** Caller-owned icon actions preceding a single-line input. */
+	readonly leadingActions?: Flexible extends true ? never : readonly IAction[];
 	/** Decorative icon inside a single-line input. */
 	readonly leadingIcon?: Flexible extends true ? never : Icon;
 	/** Form fields have additional room for text. Filters share their containing surface and keep a boundary only in high contrast. */
@@ -68,6 +74,7 @@ type InputElement<Flexible extends boolean> = Flexible extends true ? HTMLTextAr
 export class InputBox<Flexible extends boolean = false> extends Disposable {
 	readonly element: HTMLDivElement;
 	readonly inputElement: InputElement<Flexible>;
+	private readonly actionBars: ActionBar[] = [];
 	private readonly measureInput: HTMLTextAreaElement | undefined;
 	private readonly scrollable: Scrollable | undefined;
 	private readonly maxHeight: number;
@@ -183,7 +190,10 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 				this._register(toDisposable(() => observer.disconnect()));
 			}
 		} else {
-			this.element.append(this.inputElement, this.message);
+			this.addActions(options.leadingActions, 'leading');
+			this.element.append(this.inputElement);
+			this.addActions(options.actions, 'trailing');
+			this.element.append(this.message);
 			if (options.leadingIcon) {
 				this.element.classList.add('ash-input-box-with-leading-icon');
 				appendIcon(options.leadingIcon, this.element).classList.add('ash-input-box-leading-icon');
@@ -267,6 +277,19 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 		this.syncReadOnly();
 	}
 
+	private addActions(actions: readonly IAction[] | undefined, side: 'leading' | 'trailing'): void {
+		if (!actions?.length) return;
+		this.element.classList.add('ash-input-box-with-actions');
+		const bar = this._register(new ActionBar(this.element, {
+			actions,
+			ariaLabel: actions.map(action => action.label).join(', '),
+			actionViewItemOptions: { iconOnly: true, buttonPresentation: 'secondary' },
+		}));
+		bar.domNode.classList.add('ash-input-box-' + side);
+		bar.domNode.inert = !this.enabled;
+		this.actionBars.push(bar);
+	}
+
 	get enabled(): boolean {
 		return !this.inputElement.disabled;
 	}
@@ -274,6 +297,7 @@ export class InputBox<Flexible extends boolean = false> extends Disposable {
 	set enabled(value: boolean) {
 		this.inputElement.disabled = !value;
 		this.element.classList.toggle('is-disabled', !value);
+		for (const bar of this.actionBars) bar.domNode.inert = !value;
 	}
 
 	get ariaActiveDescendant(): string | undefined {

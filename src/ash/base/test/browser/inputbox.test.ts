@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { setup, suite, test } from 'mocha';
 import { expect } from '@playwright/test';
 import { JSDOM } from 'jsdom';
+import { Action } from '../../common/actions.js';
+import { Lxicon } from '../../common/lxicons.js';
 import { HistoryInputBox, InputBox } from '../../browser/ui/inputbox/inputbox.js';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
@@ -88,6 +90,27 @@ suite('InputBox focus selection in the browser', () => {
 		await page.keyboard.insertText('new\nvalue');
 		await expect(multiline).toHaveValue('new\nvalue');
 	});
+});
+
+test('InputBox hosts caller-owned actions on either side and preserves their enabled state', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using previous = new Action('previous', 'Previous');
+	using next = new Action('next', 'Next');
+	previous.icon = Lxicon.chevronLeft;
+	next.icon = Lxicon.chevronRight;
+	using box = new InputBox(dom.window.document.body, {
+		presentation: 'field', enabled: false, leadingActions: [previous], actions: [next],
+	});
+	const bars = [...box.element.querySelectorAll<HTMLElement>('.ash-action-bar')];
+	assert.deepEqual(bars, [box.inputElement.previousElementSibling, box.inputElement.nextElementSibling]);
+	assert.ok(bars.every(bar => bar.inert));
+	previous.enabled = false;
+	box.enabled = true;
+	assert.ok(bars.every(bar => !bar.inert));
+	assert.deepEqual(bars.map(bar => bar.querySelector<HTMLButtonElement>('.ash-button-secondary')?.disabled), [true, false]);
+	box.dispose();
+	assert.equal(dom.window.document.body.childElementCount, 0);
+	dom.window.close();
 });
 
 test('Flexible InputBox preserves multiline editing, selection and validation without changing default numeric inputs', () => {
