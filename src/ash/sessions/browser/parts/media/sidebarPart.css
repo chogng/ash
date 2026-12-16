@@ -66,6 +66,21 @@
 	scrollbar-width: thin;
 }
 
+.ash-sessions-activity-host.top .ash-sessions-activity-item,
+.ash-sessions-settings-sidebar
+	.ash-button.ash-sessions-settings-navigation-item {
+	--ash-icon-label-icon-slot-size: var(--ash-toolbar-actionSize);
+	display: flex;
+	min-width: 0;
+	min-height: var(--ash-sessions-sidebar-row-height);
+	justify-content: flex-start;
+	padding: 0 var(--ash-sessions-sidebar-item-inset);
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-large);
+	font-size: var(--ash-fontSize-body1);
+}
+
 .ash-sessions-sidebar-footer {
 	flex: 0 0 auto;
 	padding: var(--ash-spacing-size80) var(--ash-sessions-sidebar-row-inset);

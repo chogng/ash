@@ -178,7 +178,10 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
 		const add = buttons[2]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
 		assert.equal(add.getAttribute('aria-label'), 'New project');
-		assert.equal(bar.domNode.querySelectorAll('.ash-sessions-activity-actions button').length, 1);
+		const newArtifact = buttons[3]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
+		assert.equal(newArtifact.getAttribute('aria-label'), 'New artifact');
+		assert.equal(newArtifact.getAttribute('aria-haspopup'), 'menu');
+		assert.equal(bar.domNode.querySelectorAll('.ash-sessions-activity-actions button').length, 2);
 		add.click();
 		assert.equal(created, 1);
 		assert.equal(buttons[0]!.getAttribute('aria-current'), 'page');

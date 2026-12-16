@@ -3,7 +3,7 @@ import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
-import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { entryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
@@ -22,7 +22,9 @@ import { Menus } from '../../../browser/menus.js';
 import { ArtifactEditorView, ArtifactEditorPane } from './artifactEditor.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
+import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
+import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { openArtifacts } from './artifactWorkspaceOpener.js';
 import { ArtifactPins, IArtifactPins } from './artifactPins.js';
@@ -51,10 +53,32 @@ CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {
 	if (typeof value !== 'string' || !getArtifactWorkspace(value)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
 	return openArtifacts(accessor, page => page.openMode(value as ArtifactWorkspaceId), { restoreCommand: 'sessions.restore.artifacts' });
 });
+const openArtifactsCommand = 'sessions.open.artifacts';
+const newArtifactMenu = new MenuId('SessionsNewArtifact');
+for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
+	MenusRegistry.appendMenuItem(menu, {
+		submenu: newArtifactMenu,
+		title: localize2('sessions.artifacts.new', 'New artifact'),
+		icon: Lxicon.add,
+		group: 'navigation',
+		when: ActivityBarItemContext.isEqualTo(openArtifactsCommand),
+	});
+}
+
+for (const [order, kind] of chatCreationKinds.entries()) {
+	const id = `${CREATE_ARTIFACT_SESSION_COMMAND_ID}.${kind}`;
+	CommandsRegistry.register(id, accessor => accessor.get(ICommandService).executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind));
+	MenusRegistry.appendMenuItem(newArtifactMenu, {
+		command: { id, title: getArtifactTitle(kind), icon: creationIcons[kind] },
+		group: 'navigation',
+		order,
+	});
+}
+
 registerAction2(class OpenArtifacts extends Action2 {
 	constructor() {
 		super({
-			id: 'sessions.open.artifacts',
+			id: openArtifactsCommand,
 			title: localize2('sessions.artifacts.title', 'Artifacts'),
 			icon: Lxicon.artifacts,
 			toggled: { condition: ContextKeyExpr.has('sessions.activity.artifactsSelected'), icon: Lxicon.artifactsFilled },

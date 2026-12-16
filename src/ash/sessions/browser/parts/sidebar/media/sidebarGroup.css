@@ -10,7 +10,8 @@
 	font: inherit;
 }
 
-.ash-sidebar-group-control {
+.ash-sidebar-group-control,
+.ash-sessions-settings-navigation-group-title {
 	box-sizing: border-box;
 	display: flex;
 	align-items: center;

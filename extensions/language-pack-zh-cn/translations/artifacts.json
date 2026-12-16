@@ -1,6 +1,7 @@
 {
   "ash": {
     "library.refresh": "刷新",
+    "sessions.artifacts.new": "新建作品",
     "sessions.artifacts.title": "Artifacts",
     "sessions.artifacts.noBoundArtifact": "此会话没有关联的作品。",
     "sessions.artifacts.invalidDocumentEditAnchor": "每次替换都必须匹配文档中唯一一处完全相同的段落。",

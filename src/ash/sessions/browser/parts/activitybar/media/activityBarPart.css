@@ -15,15 +15,8 @@
 }
 
 .ash-sessions-activity-host.top .ash-sessions-activity-item {
-	--ash-icon-label-icon-slot-size: var(--ash-toolbar-actionSize);
-	display: flex;
 	width: 100%;
-	min-width: 0;
 	height: var(--ash-sessions-sidebar-row-height);
-	justify-content: flex-start;
-	padding: 0 var(--ash-sessions-sidebar-item-inset);
-	border-radius: var(--ash-cornerRadius-large);
-	font-size: var(--ash-fontSize-body1);
 }
 
 .ash-sessions-activity-shortcut {
@@ -40,10 +33,11 @@
 }
 
 .ash-sessions-navigation
-	> .ash-composite-bar-navigation-item:has(
-		> .ash-sessions-activity-actions:not([hidden])
-	) {
+	> .ash-action-row:has(> .ash-sessions-activity-actions:not([hidden])) {
 	position: relative;
+	--ash-actionRow-hoverBackground: var(
+		--ash-sessions-sidebar-hover-background
+	);
 
 	> .ash-sessions-activity-item {
 		padding-inline-end: calc(
@@ -56,11 +50,6 @@
 		position: absolute;
 		align-self: center;
 		inset-inline-end: var(--ash-sessions-sidebar-item-inset);
-	}
-
-	&:not(:hover) > .ash-sessions-activity-actions:not(:has(:focus-visible)) {
-		opacity: 0;
-		pointer-events: none;
 	}
 }
 
@@ -83,11 +72,9 @@
 	background: var(--ash-sessions-sidebar-hover-background);
 }
 
-.ash-sessions-activity-item:is(.selected, .active):not(:disabled) {
+.ash-sessions-window
+	.ash-button.ash-sessions-activity-item:is(.selected, .active):enabled {
 	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
-}
-
-.ash-sessions-activity-item:is(.selected, .active):not(:disabled) {
 	background: var(--ash-sessions-selectionBackground);
 }
 

@@ -329,6 +329,67 @@ suite('sessions browser component', () => {
 		await expect(title).toHaveCSS('font-family', '"Ash Serif", "Ash Serif SC", serif');
 	});
 
+	test('sidebar add buttons keep the row highlighted and have their own hover feedback', async () => {
+		const { page, info } = browserTests;
+		const navigation = page.locator('.ash-sessions-navigation');
+		const button = (name: string) => navigation.getByRole('button', { name, exact: true });
+		const background = (target: Locator) => target.evaluate(element => getComputedStyle(element).backgroundColor);
+		const search = button('Search');
+		await search.hover();
+		const hover = await background(search);
+		expect(hover).not.toBe('rgba(0, 0, 0, 0)');
+		const selected = await background(button('New Chat'));
+		for (const [label, action] of [['Projects', 'New project'], ['Artifacts', 'New artifact']]) {
+			const row = button(label);
+			const add = button(action);
+			await row.hover();
+			await expect(row).toHaveCSS('background-color', hover);
+			await expect(add).toHaveCSS('background-color', /, 0\.05\)$/);
+			await navigation.screenshot({ path: info.outputPath(`${label}-row.png`) });
+			await add.hover();
+			await expect(row).toHaveCSS('background-color', hover);
+			await expect(add).toHaveCSS('background-color', /, 0\.08\)$/);
+			await navigation.screenshot({ path: info.outputPath(`${label}-add.png`) });
+			await row.click();
+			await expect(row).toHaveAttribute('aria-current', 'page');
+			await add.hover();
+			await expect(row).toHaveCSS('background-color', selected);
+		}
+	});
+
+	test('Artifacts sidebar menu starts a typed draft without opening the library', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const navigation = page.locator('.ash-sessions-navigation');
+		const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
+		await artifacts.hover();
+		const hover = await artifacts.evaluate(element => getComputedStyle(element).backgroundColor);
+		const add = navigation.getByRole('button', { name: 'New artifact', exact: true });
+		await add.hover();
+		await page.mouse.down();
+		try {
+			await expect(artifacts).toHaveCSS('background-color', hover);
+			await expect(add).toHaveCSS('background-color', /, 0\.12\)$/);
+		} finally {
+			await page.mouse.up();
+		}
+		const items = page.locator('.ash-menu').getByRole('menuitem');
+		await expect(items).toHaveCount(chatCreationKinds.length);
+		await items.first().hover();
+		await expect(artifacts).toHaveCSS('background-color', hover);
+		await expect(add).toHaveCSS('background-color', /, 0\.08\)$/);
+		await expect(navigation.getByRole('toolbar', { name: 'Artifacts' })).toHaveCSS('opacity', '1');
+		expect(await items.locator('[data-ash-icon-id]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
+			.toEqual(['file', 'slides', 'design', 'sheets', 'whiteboard', 'database', 'motion']);
+		await page.keyboard.press('Escape');
+		await expect(add).toBeFocused();
+		await add.press('Enter');
+		await page.getByRole('menuitem', { name: 'Motion', exact: true }).click();
+		await expect(page.locator('.ash-chat-input-artifact-pill[data-artifact-kind="motion"]')).toBeVisible();
+		await expect(page.locator('.ash-artifacts')).toBeHidden();
+	});
+
 	test('Artifacts ownership uses navigation tabs and updates the localized results panel', async function () {
 		const { page, info } = browserTests;
 		await page.goto('/sessions.html?artifacts&locale=zh-CN');
@@ -1098,6 +1159,10 @@ suite('sessions browser component', () => {
 			await expect(chat).toHaveCSS('background-color', selectedBackground);
 			await projects.hover();
 			await expect(projects).not.toHaveAttribute('aria-current');
+			const rowHover = await projects.evaluate(element => getComputedStyle(element).backgroundColor);
+			const add = activityNavigation.getByRole('button', { name: 'New project', exact: true });
+			await add.hover();
+			await expect(projects).toHaveCSS('background-color', rowHover);
 			await chat.press('ArrowDown');
 			const search = activityNavigation.getByRole('button', { name: 'Search', exact: true });
 			await expect(search).toBeFocused();
@@ -1110,6 +1175,8 @@ suite('sessions browser component', () => {
 			await projects.click();
 			await expect(page.locator('.ash-projects')).toBeVisible();
 			await expect(projects).toHaveAttribute('aria-current', 'page');
+			await add.hover();
+			await expect(projects).toHaveCSS('background-color', selectedBackground);
 			await expect(activityNavigation).toBeVisible();
 		}
 	});

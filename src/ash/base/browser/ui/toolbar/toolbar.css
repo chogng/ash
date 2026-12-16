@@ -34,32 +34,36 @@
 	background: transparent;
 }
 
-.ash-action-row:hover > .ash-button-quiet:enabled {
-	background: var(--ash-actionRow-hoverBackground);
-}
-
 @media (hover: hover) and (pointer: fine) {
 	.ash-action-row:not(:hover, :has(:focus-visible))
-		> .ash-toolbar-inline-action {
+		> .ash-toolbar-inline-action:not(:has([aria-expanded="true"])) {
 		opacity: 0;
 		pointer-events: none;
 	}
 }
 
-.ash-action-row:hover
-	> .ash-toolbar-inline-action
-	> .ash-action-view-item
+.ash-action-row:is(
+	:hover,
+	:has(> :where(.ash-toolbar-inline-action) [aria-expanded="true"])
+) {
 	> .ash-button-quiet:enabled {
-	background: var(--ash-actionRow-actionBackground);
-	box-shadow: inset 0 0 0 var(--ash-strokeThickness)
-		var(--ash-contrastBorder, transparent);
-
-	&:hover {
-		background: var(--ash-actionRow-actionHoverBackground);
+		background: var(--ash-actionRow-hoverBackground);
 	}
 
-	&:active {
-		background: var(--ash-actionRow-pressedBackground);
+	> .ash-toolbar-inline-action
+		> .ash-action-view-item
+		> .ash-button-quiet:enabled {
+		background: var(--ash-actionRow-actionBackground);
+		box-shadow: inset 0 0 0 var(--ash-strokeThickness)
+			var(--ash-contrastBorder, transparent);
+
+		&:is(:hover, [aria-expanded="true"]) {
+			background: var(--ash-actionRow-actionHoverBackground);
+		}
+
+		&:active {
+			background: var(--ash-actionRow-pressedBackground);
+		}
 	}
 }
 

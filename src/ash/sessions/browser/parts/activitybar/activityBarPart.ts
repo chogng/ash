@@ -347,8 +347,9 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		button.append(hint);
 		this._register(bindSidebarShortcut(button, hint, this.action.id, this.keybindings, context, (this.action as ActivityAction).current.onDidChange));
 		if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, undefined, context).length) return;
+		container.classList.add('ash-action-row');
 		const toolbar = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, container, Menus.ActivityBarItemToolbar, {
-			ariaLabel: this.action.label, contextKeyService: context,
+			ariaLabel: this.action.label, contextKeyService: context, presentation: 'inline-action',
 		}));
 		toolbar.element.classList.add('ash-sessions-activity-actions');
 	}
