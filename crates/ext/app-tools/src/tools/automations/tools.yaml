@@ -3,12 +3,12 @@ tools:
   automation_list:
     input_schema: empty
     description: >-
-      List Ash Code automations, including their IDs, status and revisions. Use automation_view to inspect one
+      List Ash scheduled tasks, including their IDs, status and revisions. Use automation_view to inspect one
       plan or automation_runs to check its recent activity.
   automation_view:
     input_schema: automation_id
     description: >-
-      Read one Ash Code automation by ID. Check the saved definition and revision before changing or deleting it.
+      Read one Ash scheduled task by ID. Check the saved definition and revision before changing or deleting it.
   automation_runs:
     input_schema: automation_id
     description: >-
@@ -16,18 +16,19 @@ tools:
   automation_save:
     input_schema: automation_save
     description: >-
-      Create or replace an Ash Code automation when requested. Use a fresh ID and expected_revision 0 to create,
+      Create or replace an Ash scheduled task when requested. Use a fresh ID and expected_revision 0 to create,
       or preserve unchanged fields from automation_view and supply the saved revision. An enabled plan can run
-      on schedule. A new session creates a task per run, while continue targets an existing task.
+      on schedule. Use session.type newChat with an empty directory for Chat tasks. For Code tasks use
+      new or continue with an authorized absolute directory. Preserve the target when editing.
   automation_delete:
     input_schema: automation_revision
     description: >-
-      Delete the requested Ash Code automation by ID and saved revision. Read automation_view first.
+      Delete the requested Ash scheduled task by ID and saved revision. Read automation_view first.
       To stop an individual run, use automation_stop.
   automation_run:
     input_schema: automation_id
     description: >-
-      Start one immediate run of the requested Ash Code automation. This schedules work even for a paused plan.
+      Start one immediate run of the requested Ash scheduled task. This schedules work even for a paused plan.
       Check automation_runs before starting another run.
   automation_stop:
     input_schema: automation_run_id

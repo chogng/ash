@@ -315,15 +315,15 @@ ToolSet：`automations`（目标）。
 
 [App Tools](../../crates/ext/app-tools/src/tools/automations/tools.yaml) 按名称选择操作。[共享自动化服务](../../crates/app-server/src/server/request_processors/automation.rs) 管理计划和运行记录。只读范围在 `scope.tools` 中选择下表前三项。选择整个 `app.automations` 集合会包含全部七项。
 
-| 工具                | 用途                   | ToolSet（目标） | 执行条件                                                                    |
-| ------------------- | ---------------------- | --------------- | --------------------------------------------------------------------------- |
-| `automation_list`   | 列出计划               | `automations`   | 限 Code 范围                                                                |
-| `automation_view`   | 按 ID 读取计划和版本   | `automations`   | 校验计划所属范围                                                            |
-| `automation_runs`   | 查询最近 20 条运行记录 | `automations`   | 按每次运行保存的定义过滤                                                    |
-| `automation_save`   | 创建或替换完整计划     | `automations`   | 创建时 `expected_revision` 为 0，替换时提供当前版本。检查目录授权和续接会话 |
-| `automation_delete` | 删除计划               | `automations`   | 提供当前版本，仍有活动运行时拒绝                                            |
-| `automation_run`    | 立即触发一次运行       | `automations`   | 使用计划 ID，同一调用重试沿用原结果                                         |
-| `automation_stop`   | 请求停止一次运行       | `automations`   | 使用运行 ID，最终状态通过运行记录确认                                       |
+| 工具                | 用途                   | ToolSet（目标） | 执行条件                                                                                          |
+| ------------------- | ---------------------- | --------------- | ------------------------------------------------------------------------------------------------- |
+| `automation_list`   | 列出计划               | `automations`   | 按发起连接的范围列出 Chat 和 Code 计划                                                            |
+| `automation_view`   | 按 ID 读取计划和版本   | `automations`   | 校验计划所属范围                                                                                  |
+| `automation_runs`   | 查询最近 20 条运行记录 | `automations`   | 按每次运行保存的定义过滤                                                                          |
+| `automation_save`   | 创建或替换完整计划     | `automations`   | 创建时 `expected_revision` 为 0，替换时提供当前版本。Chat 使用空目录，Code 校验目录授权和续接会话 |
+| `automation_delete` | 删除计划               | `automations`   | 提供当前版本，仍有活动运行时拒绝                                                                  |
+| `automation_run`    | 立即触发一次运行       | `automations`   | 使用计划 ID，同一调用重试沿用原结果                                                               |
+| `automation_stop`   | 请求停止一次运行       | `automations`   | 使用运行 ID，最终状态通过运行记录确认                                                             |
 
 ### 21. 工作台展示（1）
 

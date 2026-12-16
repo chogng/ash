@@ -131,7 +131,9 @@ services.registerInstance(IStorageService, resources.add(new BrowserStorageServi
 
 services.registerInstance(ILogService, new NullLoggerService());
 
-services.registerInstance(ILayoutService, parameters.has('hosts') ? resources.add(new BrowserLayoutService({ root })) : { activeContainer: root } as ILayoutService);
+const hiddenParts: string[] = [];
+const layout = Object.assign({ activeContainer: root } as ILayoutService, { hidePart(id: string) { hiddenParts.push(id); } });
+services.registerInstance(ILayoutService, parameters.has('hosts') ? resources.add(new BrowserLayoutService({ root })) : layout);
 
 const contexts = resources.add(new ContextKeyService());
 contexts.setContext('sessions.agentWindowMode', 'code');
@@ -504,7 +506,7 @@ declare global {
 			setCodeDefaults(value: CodeConversationDefaults): Promise<void>;
 			setLocalModels(models: readonly ModelCatalogEntry[] | undefined): void;
 			manageHosts(): Promise<unknown>; connectedHosts(): readonly string[]; hostChanges: readonly string[];
-			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; prompts: string[]; errors: string[];
+			registered: boolean; workbenchRegistered: boolean; saved: AutomationDefinition[]; opened: string[][]; prompts: string[]; hiddenParts: string[]; errors: string[];
 			notifications(): { message: string; closed: boolean; }[]; openNotification(): Promise<void>; refresh(): Promise<void>; rename(): Promise<void>;
 			selectDirectory(value: string): void; help(): { help: string; view: string; }; rejectSave(): void;
 			remoteEdit(): Promise<void>; disconnect(): void; reopen(): Promise<unknown>; stops(): number; finish(): Promise<void>;
@@ -515,6 +517,7 @@ declare global {
 }
 
 window.ashAutomations = {
+	hiddenParts,
 	rememberChatModel: model => services.get(INativeChatModelPreferencesService).rememberSelectedModel(model),
 	setChatDefault: value => services.get(IConfigurationService).updateValue(NativeChatModelPreferences.defaultModelSetting, value),
 	rememberCodeModel: model => services.get(IStorageService).store(lastCodeConversationModelKey(LOCAL_AGENT_HOST_PROVIDER_ID), JSON.stringify({ model }), StorageScope.PROFILE, StorageTarget.MACHINE),

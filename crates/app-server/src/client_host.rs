@@ -41,8 +41,24 @@ pub(crate) enum TextDocumentMode {
     FileSystem,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct AutomationAccess {
+    pub(crate) scope: ash_automation::AutomationScope,
+    pub(crate) allow_projects: bool,
+}
+
+impl Default for AutomationAccess {
+    fn default() -> Self {
+        Self {
+            scope: ash_automation::AutomationScope::CodeOnly,
+            allow_projects: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct TurnHostBinding {
+    pub(crate) automations: AutomationAccess,
     pub(crate) ide: Option<crate::ide_registry::IdeTarget>,
     pub(crate) connection_id: u64,
     pub(crate) text_documents: bool,
@@ -58,6 +74,7 @@ struct ClientHostState {
 }
 
 struct ClientHostOwner {
+    automations: AutomationAccess,
     app_tools: Option<ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
     outbound: NotificationQueue,
     text_documents: bool,
@@ -146,6 +163,7 @@ impl ClientHost {
             .insert(
                 connection_id,
                 ClientHostOwner {
+                    automations: AutomationAccess::default(),
                     app_tools: None,
                     outbound,
                     text_documents,
@@ -158,6 +176,7 @@ impl ClientHost {
         &self,
         connection_id: u64,
         capability: Option<ash_app_server_protocol::protocol::app_tools::AppToolsCapability>,
+        automations: AutomationAccess,
     ) {
         if let Some(owner) = self
             .state
@@ -167,6 +186,7 @@ impl ClientHost {
             .get_mut(&connection_id)
         {
             owner.app_tools = capability;
+            owner.automations = automations;
         }
     }
 
@@ -424,14 +444,18 @@ impl ClientHost {
             .map_err(|_| CoreError::Execution("client Turn binding lock poisoned".into()))?;
         let binding = connection
             .map(|connection_id| -> Result<TurnHostBinding, CoreError> {
-                let (attachment, text_documents) = {
+                let (attachment, text_documents, automations) = {
                     let state = self.state.lock().map_err(|_| {
                         CoreError::Execution("client host state lock poisoned".into())
                     })?;
                     let owner = state.owners.get(&connection_id).ok_or_else(|| {
                         CoreError::Execution("initiating client is unavailable".into())
                     })?;
-                    (Arc::clone(&owner.ide_attachment), owner.text_documents)
+                    (
+                        Arc::clone(&owner.ide_attachment),
+                        owner.text_documents,
+                        owner.automations,
+                    )
                 };
                 let ide = attachment
                     .state
@@ -453,6 +477,7 @@ impl ClientHost {
                     }
                 }
                 Ok(TurnHostBinding {
+                    automations,
                     ide,
                     connection_id,
                     text_documents: text_documents && document_mode == TextDocumentMode::Client,

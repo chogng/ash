@@ -1,5 +1,8 @@
 import { codeConversationWorkspaceKey } from '../../../../common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
+import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { readNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { Event } from '../../../../../base/common/event.js';
 import { ISessionsListModelService, SessionsListModelService } from '../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
@@ -728,6 +731,43 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 	} finally { value.resources.dispose(); }
 });
 
+test('Create with Ash in Chat prepares the native Chat draft and stays in Chat', async () => {
+	const value = fixture();
+	try {
+		const contexts = value.resources.add(new ContextKeyService());
+		contexts.setContext('sessions.agentWindowMode', 'chat');
+		value.services.registerInstance(IContextKeyService, contexts);
+		const dom = new JSDOM('', { url: 'https://scheduled-chat.test' });
+		value.resources.add(toDisposable(() => dom.window.close()));
+		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'scheduled-chat', flushInterval: 0 }));
+		value.services.registerInstance(IStorageService, storage);
+		const custom = value.resources.add(new CustomViewService(undefined, new NullLoggerService(), storage));
+		value.services.registerInstance(ICustomViewService, custom);
+		const commands = value.resources.add(new CommandService(value.services));
+		value.services.registerInstance(ICommandService, commands);
+		const calls: string[] = [];
+		value.services.registerInstance(ILayoutService, { hidePart: (id: string) => calls.push(id) } as unknown as ILayoutService);
+		const draft = { kind: 'draft', id: 'task-chat' };
+		value.services.registerInstance(ISessionsService, {
+			openChatDraft(_model: unknown, prepare: (id: string) => void) { prepare(draft.id); },
+			chatSelection: { get: () => draft },
+		} as unknown as ISessionsService);
+		using show = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => {
+			calls.push('chat');
+			assert.equal(readNewChatDraftState(storage, 'ash-chat:untitled:task-chat')?.text, 'Help me create a scheduled task. Ask what it should do and when it should run.');
+			custom.hideCustomView();
+		});
+		value.host(LOCAL_AGENT_HOST_PROVIDER_ID);
+		await value.facade.refresh();
+		value.resources.add(value.services.createInstance(AutomationsCustomViewContribution));
+		await commands.executeCommand('sessionsView.manageScheduledTasks');
+		await commands.executeCommand('sessionsView.createScheduledTaskWithAsh');
+		assert.deepEqual(calls, ['chat', 'editor']);
+		assert.equal(custom.activeCustomView.get(), undefined);
+		assert.equal(contexts.getValue('sessions.agentWindowMode'), 'chat');
+	} finally { value.resources.dispose(); }
+});
+
 test('An offline automation host does not suppress another host failure or duplicate it on refresh', async () => {
 	const value = fixture();
 	try {
@@ -1201,7 +1241,7 @@ suite('automations browser component', () => {
 		await expect(title).toBeFocused();
 	});
 
-	test('Create with Ash opens a separate task draft without saving or submitting it', async function () {
+	test('Create with Ash hides the side pane and opens a separate unsent task draft', async function () {
 		const { page } = browserTests;
 		await page.goto('/automations.html');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1210,8 +1250,9 @@ suite('automations browser component', () => {
 		await expect(page.locator('[data-part="customview"]')).toBeHidden();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		expect(await page.evaluate(() => ({
+			hiddenParts: window.ashAutomations.hiddenParts,
 			title: window.ashAutomations.selectedTitle(), prompts: window.ashAutomations.prompts, saved: window.ashAutomations.saved,
-		}))).toEqual({ title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
+		}))).toEqual({ hiddenParts: ['editor'], title: 'New task', prompts: ['Help me create a scheduled task. Ask what it should do and when it should run.'], saved: [] });
 	});
 
 	test('Schedule icons open themed pickers and Escape restores the input', async function () {

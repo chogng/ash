@@ -312,7 +312,7 @@ aggregate, editing-dialog service and manual-run coordinator. The UI contributio
 in `contrib/sessions/browser/views/automationsView.ts` is registered by
 `sessions.contribution.ts` at `BlockRestore`. The Activity Bar navigation
 in Chat and Code invokes `sessionsView.manageScheduledTasks` to open Scheduled. Task type filters apply to plans and run history. The New task menu offers two paths.
-Create with Ash opens a fresh, unsent Code draft because the scheduling tool is scoped to Code.
+Create with Ash opens a fresh, unsent draft in the current mode with the side pane closed.
 Set up manually opens the task dialog in the current mode. Editing retains the reviewed revision.
 Startup restores the covered entry and session without closing the Custom View
 or stealing focus. Explicit navigation closes it; Back and Forward visit both.

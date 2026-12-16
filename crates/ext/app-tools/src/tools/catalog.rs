@@ -293,11 +293,6 @@ fn automation_definition_schema() -> Value {
             "number":{"type":"integer","minimum":1},"accountId":string,"credentialRevision":string},
         "required":["type","host","owner","repository","number","accountId","credentialRevision"]
     },{"type":"null"}]});
-    // App tools run in the Code scope. Chat schedules belong to the profile host.
-    definition_schema["properties"]["session"] = json!({"anyOf":[
-        {"type":"object","properties":{"type":{"const":"new"}}},
-        {"type":"object","properties":{"type":{"const":"continue"},"sessionId":string,"threadId":string}}
-    ]});
     definition_schema
 }
 

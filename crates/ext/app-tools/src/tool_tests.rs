@@ -239,14 +239,27 @@ fn automation_save_only_advertises_model_callable_conditions() {
         AppToolOperation::AutomationSave { .. }
     ));
     args["definition"]["session"] = json!({"type":"newChat"});
-    assert!(AppToolService::operation(&call("automation_save", args)).is_err());
+    args["definition"]["directory"] = json!("");
+    assert!(matches!(
+        AppToolService::operation(&call("automation_save", args)).unwrap(),
+        AppToolOperation::AutomationSave { definition, .. }
+            if definition.session == ash_protocol::AutomationSession::NewChat
+    ));
     let definition = definitions()
         .into_iter()
         .find(|definition| definition.name.as_str() == "automation_save")
         .unwrap();
     let properties = &definition.parameters["properties"]["definition"]["properties"];
     assert!(properties["session"]["anyOf"].is_array());
-    assert!(!properties["session"].to_string().contains("newChat"));
+    for target in ["newChat", "new", "continue"] {
+        assert!(
+            properties["session"]["anyOf"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|variant| variant["properties"]["type"]["enum"][0] == target)
+        );
+    }
     let condition = properties["condition"].to_string();
     assert!(condition.contains("gitHubChecks"));
     assert!(

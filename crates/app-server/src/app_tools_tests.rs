@@ -49,6 +49,9 @@ impl ModelService for ApplicationModel {
         }
         let index = self.calls.fetch_add(1, Ordering::Relaxed);
         let output = if let Some((name, arguments)) = self.tools.get(index) {
+            if name.starts_with("automation_") {
+                assert!(names.contains(name), "{name} unavailable in {names:?}");
+            }
             vec![ResponseItem::ToolCall(ToolCall {
                 id: ash_protocol::ToolCallId::new(format!("app-call-{index}")).unwrap(),
                 name: ash_protocol::ToolName::new(*name).unwrap(),
@@ -70,15 +73,23 @@ impl ModelService for ApplicationModel {
     }
 }
 fn start(server: &AppServer, owner: &mut ConnectionState) -> (String, String) {
-    start_with_scope(server, owner, None)
+    start_with_scope(server, owner, None, ash_protocol::SessionKind::Code)
 }
 
 fn start_with_scope(
     server: &AppServer,
     owner: &mut ConnectionState,
     scope: Option<&[&str]>,
+    kind: ash_protocol::SessionKind,
 ) -> (String, String) {
-    let session = super::create_session(server, owner, 2, "app-test-session");
+    let session = super::call(
+        server,
+        owner,
+        json!({
+            "jsonrpc":"2.0","id":2,"method":"session/create",
+            "params":{"commandId":"app-test-session","title":"task","kind":kind,"executionTarget":null}
+        }),
+    );
     let session_id = session["result"]["session"]["sessionId"]
         .as_str()
         .unwrap()
@@ -117,6 +128,94 @@ fn scoped_model(
 }
 
 #[test]
+fn chat_and_code_models_can_save_and_manage_chat_schedules() {
+    for kind in [
+        ash_protocol::SessionKind::Chat,
+        ash_protocol::SessionKind::Code,
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let store =
+            Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+        let save = json!({
+            "id":"digest","expected_revision":0,"status":"paused",
+            "definition":{"title":"Digest","prompt":"Summarize the week","directory":"",
+                "session":{"type":"newChat"},"schedule":{"type":"interval","anchor":0,"minutes":60}}
+        });
+        let mut edit = save.clone();
+        edit["expected_revision"] = json!(1);
+        edit["definition"]["title"] = json!("Weekly digest");
+        let model = model(vec![
+            ("automation_save", save),
+            ("automation_list", json!({})),
+            ("automation_save", edit),
+            ("automation_view", json!({"id":"digest"})),
+            ("automation_runs", json!({"id":"digest"})),
+        ]);
+        let server = super::server_with_model(model)
+            .with_automation_store(store.clone())
+            .into_shared();
+        let mut owner = server.connection();
+        super::initialize(&server, &mut owner);
+        let (_, thread) = start_with_scope(&server, &mut owner, None, kind);
+        super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed);
+        let results = automation_results(&server, thread);
+        assert_eq!(results.len(), 5);
+        assert_eq!(results[1]["automations"][0], results[0]);
+        assert_eq!(results[3], results[2]);
+        assert_eq!(results[4]["runs"], json!([]));
+        let saved = store.get("digest").unwrap().unwrap();
+        assert_eq!(saved.revision, 2);
+        assert_eq!(saved.definition.title, "Weekly digest");
+        assert_eq!(
+            saved.definition.session,
+            ash_protocol::AutomationSession::NewChat
+        );
+        assert!(saved.definition.directory.is_empty());
+    }
+}
+
+#[test]
+fn code_only_connection_cannot_save_a_chat_schedule_through_the_model() {
+    let root = tempfile::tempdir().unwrap();
+    let store =
+        Arc::new(ash_automation::AutomationStore::open(&root.path().join("state.db")).unwrap());
+    let model = model(vec![(
+        "automation_save",
+        json!({
+            "id":"digest","expected_revision":0,"status":"paused",
+            "definition":{"title":"Digest","prompt":"Summarize the week","directory":"",
+                "session":{"type":"newChat"},"schedule":{"type":"interval","anchor":0,"minutes":60}}
+        }),
+    )]);
+    let server = super::server_with_model(model)
+        .with_automation_store(store.clone())
+        .into_shared();
+    let mut cli = server.connection();
+    let initialized = super::call(
+        &server,
+        &mut cli,
+        json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"clientInfo":{"name":"ash-cli","version":"1"},"capabilities":{}}
+        }),
+    );
+    assert!(initialized.get("result").is_some(), "{initialized}");
+    let (_, thread) = start(&server, &mut cli);
+    super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed);
+    let snapshot = server
+        .threads()
+        .read_thread(&ThreadId::new(thread).unwrap())
+        .unwrap();
+    assert!(
+        snapshot
+            .items
+            .iter()
+            .any(|item| matches!(item, ThreadItem::ToolResult { is_error: true, .. }))
+    );
+    assert!(store.get("digest").unwrap().is_none());
+}
+
+#[test]
 fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
     let root = tempfile::tempdir().unwrap();
     let store =
@@ -148,13 +247,22 @@ fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
         .into_shared();
     let mut owner = server.connection();
     super::initialize(&server, &mut owner);
-    let (_, thread) = start_with_scope(&server, &mut owner, scope);
+    let (_, thread) = start_with_scope(&server, &mut owner, scope, ash_protocol::SessionKind::Code);
     super::wait_for_latest_turn(&server, &thread, TurnStatus::Completed);
+    let results = automation_results(&server, thread);
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[0]["automations"][0], results[1]);
+    assert_eq!(results[1]["revision"], plan.revision);
+    assert_eq!(results[2]["runs"][0]["id"], run.id);
+    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+}
+
+fn automation_results(server: &AppServer, thread: String) -> Vec<Value> {
     let snapshot = server
         .threads()
         .read_thread(&ThreadId::new(thread).unwrap())
         .unwrap();
-    let results: Vec<Value> = snapshot
+    snapshot
         .items
         .iter()
         .filter_map(|item| match item {
@@ -164,12 +272,7 @@ fn read_only_automation_selection_reads_plans_and_runs_through_the_model() {
             }
             _ => None,
         })
-        .collect();
-    assert_eq!(results.len(), 3);
-    assert_eq!(results[0]["automations"][0], results[1]);
-    assert_eq!(results[1]["revision"], plan.revision);
-    assert_eq!(results[2]["runs"][0]["id"], run.id);
-    assert_eq!(store.runs("test", 20).unwrap().len(), 1);
+        .collect()
 }
 
 fn app_tool_caller(server: &AppServer, owner: &mut ConnectionState) -> app_tools::AppToolContext {

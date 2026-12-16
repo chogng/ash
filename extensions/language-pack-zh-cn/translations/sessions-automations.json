@@ -33,7 +33,7 @@
     "scheduled.emptyTitle": "创建第一个定时任务",
     "scheduled.emptyDescription": "为聊天或代码任务设置指令和运行时间。",
     "scheduled.helpHint": "按 Alt+F1 查看定时任务键盘帮助。",
-    "scheduled.help": "在聊天或代码模式中打开定时任务。在「新建任务」中，「用 Ash 创建」会在代码模式中打开未发送的草稿。「手动设置」会在当前模式中打开表单。可以按聊天或代码筛选任务和运行记录，按名称、指令或目录搜索任务，并按状态筛选。使用 Tab 和 Shift+Tab 在控件间移动。选择任务可编辑、创建副本、暂停或立即运行。选择运行记录可查看结果或打开关联的聊天或会话。返回可回到上一列表。暂停可阻止后续运行，停止运行可中断当前运行。关闭窗口后，宿主仍会执行已启用的任务。使用 <keybinding:editor.action.accessibleView> 阅读任务和运行记录。",
+    "scheduled.help": "在聊天或代码模式中打开定时任务。在「新建任务」中，「用 Ash 创建」会在当前模式中打开未发送的草稿。「手动设置」会在当前模式中打开表单。可以按聊天或代码筛选任务和运行记录，按名称、指令或目录搜索任务，并按状态筛选。使用 Tab 和 Shift+Tab 在控件间移动。选择任务可编辑、创建副本、暂停或立即运行。选择运行记录可查看结果或打开关联的聊天或会话。返回可回到上一列表。暂停可阻止后续运行，停止运行可中断当前运行。关闭窗口后，宿主仍会执行已启用的任务。使用 <keybinding:editor.action.accessibleView> 阅读任务和运行记录。",
     "scheduled.planSummary": "{0} · {1} · {2}",
     "scheduled.conversationUnavailable": "此定时任务的聊天不可用。",
     "automations.chatHostUnavailable": "定时任务需要连接到支持此功能的主机。",

@@ -469,11 +469,6 @@ impl AppToolService {
             AppToolOperation::ReadModelComparison { comparison_id } => bounded(comparison_id, 128)?,
             AppToolOperation::AutomationSave { id, definition, .. } => {
                 bounded(id, 128)?;
-                if definition.session == ash_protocol::AutomationSession::NewChat {
-                    return Err(CoreError::Policy(
-                        "application automations require a Code session".into(),
-                    ));
-                }
                 if let Some(condition) = &definition.condition
                     && !matches!(
                         condition,

@@ -39,7 +39,7 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 	));
 	const commands = { executeCommand: (id: string, ...args: unknown[]) => services.invokeFunction(CommandsRegistry.getCommand(id)!, ...args) } as ICommandService;
 	services.registerInstance(ICommandService, commands);
-	using contribution = services.createInstance(ChatWorkspaceContribution);
+	using contribution = services.createInstance(ChatWorkspaceContribution, constObservable([]));
 
 	await commands.executeCommand('sessions.open.new', 'startup');
 	assert.equal(entries[0]?.entry.restoreCommand, SHOW_ASH_CHAT_COMMAND);
@@ -52,4 +52,9 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 	await commands.executeCommand(SHOW_CHAT_WORKSPACE_COMMAND, 'restore');
 	assert.equal(entries[2]?.source, 'restore');
 	assert.deepEqual(selection.get(), { kind: 'draft', id: 'draft-2' });
+
+	selection.set({ kind: 'draft', id: 'task-chat' }, undefined);
+	await commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
+	assert.equal(entries[3]?.entry.chatSource, 'ashChat');
+	assert.deepEqual(selection.get(), { kind: 'draft', id: 'task-chat' });
 });

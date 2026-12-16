@@ -122,7 +122,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             context.thread_id, context.turn_id, context.call_id
         ))
         .map_err(|error| CoreError::Execution(error.to_string()))?;
-        let scope = ash_automation::AutomationScope::CodeOnly;
+        let automation_access = || {
+            self.client_host
+                .binding(&context.thread_id, &context.turn_id)
+                .ok()
+                .flatten()
+                .map(|binding| binding.automations)
+                .unwrap_or_default()
+        };
         let host_operation = match operation {
             AppToolOperation::AshExtensionCreate {
                 directory,
@@ -293,19 +300,22 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::AutomationList {} => {
                 return self
                     .automation_processor
-                    .automation_list(scope)
+                    .automation_list(automation_access().scope)
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationView { id } => {
                 return self
                     .automation_processor
-                    .automation_view(&id, scope)
+                    .automation_view(&id, automation_access().scope)
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationRuns { id } => {
                 return self
                     .automation_processor
-                    .automation_runs(AutomationRunsParams { id, limit: 20 }, scope)
+                    .automation_runs(
+                        AutomationRunsParams { id, limit: 20 },
+                        automation_access().scope,
+                    )
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationSave {
@@ -314,7 +324,15 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 definition,
                 status,
             } => {
-                self.validate_app_path(&definition.directory, context)?;
+                let access = automation_access();
+                if definition.project_id.is_some() && !access.allow_projects {
+                    return Err(CoreError::Policy(
+                        "project schedules require a product host".into(),
+                    ));
+                }
+                if definition.session != ash_protocol::AutomationSession::NewChat {
+                    self.validate_app_path(&definition.directory, context)?;
+                }
                 if let ash_protocol::AutomationSession::Continue {
                     session_id,
                     thread_id,
@@ -334,7 +352,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                             definition,
                             status,
                         },
-                        scope,
+                        access.scope,
                     )
                     .map_err(rpc_error);
             }
@@ -349,7 +367,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                             id,
                             expected_revision,
                         },
-                        scope,
+                        automation_access().scope,
                     )
                     .map_err(rpc_error);
             }
@@ -361,14 +379,14 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                             id,
                             command_id: automation_command_id(context),
                         },
-                        scope,
+                        automation_access().scope,
                     )
                     .map_err(rpc_error);
             }
             AppToolOperation::AutomationStop { run_id } => {
                 return self
                     .automation_processor
-                    .automation_stop(AutomationStopParams { run_id }, scope)
+                    .automation_stop(AutomationStopParams { run_id }, automation_access().scope)
                     .map_err(rpc_error);
             }
             AppToolOperation::ReadBoundArtifact {} => AppHostOperation::ReadBoundArtifact {},

@@ -9,6 +9,7 @@ import { ISessionsManagementService } from '../../../../../workbench/contrib/ses
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -33,6 +34,9 @@ import { constObservable, autorun, autorunWithStore, derived, observableFromEven
 import { getNLSLanguage, localize, localize2 } from '../../../../../nls.js';
 import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { SHOW_ASH_CHAT_COMMAND } from '../../../../common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -1093,14 +1097,19 @@ export class AutomationsCustomViewContribution extends Disposable {
 				override async run(accessor: ServicesAccessor): Promise<void> {
 					if (!canCreate.get()) return;
 					const sessions = accessor.get(ISessionsService);
-					const navigation = accessor.get(IChatSessionNavigationService);
-					// Only Code sessions have access to the automation_save tool.
+					const layout = accessor.get(IAgentWorkbenchLayoutService);
+					const prompt = localize('scheduled.createPrompt', 'Help me create a scheduled task. Ask what it should do and when it should run.');
 					if (windowMode.get() === 'chat') {
-						await accessor.get(ICommandService).executeCommand('sessions.open.code', 'conversation');
-						if (windowMode.get() !== 'code' || !canCreate.get()) return;
+						const storage = accessor.get(IStorageService);
+						sessions.openChatDraft(undefined, id => writeNewChatDraftState(storage, { text: prompt, contexts: [] }, `ash-chat:untitled:${id}`));
+						const draft = sessions.chatSelection.get();
+						await accessor.get(ICommandService).executeCommand(SHOW_ASH_CHAT_COMMAND);
+						if (windowMode.get() === 'chat' && sessions.chatSelection.get() === draft) layout.hidePart('editor');
+						return;
 					}
 					sessions.openNewSession(localize('scheduled.new', 'New task'));
-					navigation.appendToActiveDraft(localize('scheduled.createPrompt', 'Help me create a scheduled task. Ask what it should do and when it should run.'));
+					layout.hidePart('editor');
+					accessor.get(IChatSessionNavigationService).appendToActiveDraft(prompt);
 				}
 			}));
 			lifetime.add(registerAction2(class NewScheduledTask extends Action2 {
