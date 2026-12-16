@@ -60,6 +60,13 @@
 	--ash-switch-inset: var(--ash-strokeThickness);
 }
 
+.ash-workbench:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-window
+	.ash-action-widget-switch:not(.checked)
+	> .ash-switch-track {
+	background: color-mix(in srgb, var(--ash-foreground) 35%, transparent);
+}
+
 /* Keep the shared widgets' original indicators when gradients are suppressed. */
 @media (forced-colors: none) {
 	.ash-sessions-window
