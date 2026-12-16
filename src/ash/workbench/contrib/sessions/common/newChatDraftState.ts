@@ -3,6 +3,7 @@ import { generateUuid, isUuid } from '../../../../base/common/uuid.js';
 import { validateOpenAgentsWindow, type IOpenAgentsWindowOptions } from '../../../../platform/native/common/nativeHost.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import { isChatCreationKind, type ChatCreationKind, type IActiveSessionThread } from '../../../services/sessions/common/session.js';
+import type { IChatComposerDraft } from '../../../services/chat/common/chatContextService.js';
 import { isTaskSlashCommandName, type TaskSlashCommandName } from '../../../services/chat/common/chatService.js';
 import { deserializeUntitledInputAttachments, deserializeUntitledInputState, serializeUntitledInputAttachments, serializeUntitledInputState } from './chatInputStatePersistence.js';
 
@@ -24,9 +25,36 @@ function attachmentsKey(draftId: string, id: string): string {
 	return `sessions.inputDraftAttachments:${draftId}:${id}`;
 }
 
+// A draft can outlive its pane while an attachment resolves. Match the persisted
+// input scope so a newer edit, promotion or explicit discard supersedes the write.
+const pendingInputs = new WeakMap<IStorageService, Map<string, IChatComposerDraft>>();
+
+export function pendingChatDrafts(storage: IStorageService, key: (identity: string) => string) {
+	let drafts = pendingInputs.get(storage);
+	if (!drafts) pendingInputs.set(storage, drafts = new Map());
+	return {
+		get: (identity: string) => drafts.get(key(identity)),
+		set: (identity: string, draft: IChatComposerDraft) => drafts.set(key(identity), draft),
+		delete: (identity: string) => drafts.delete(key(identity)),
+	};
+}
+
+export function hasPendingChatDraft(storage: IStorageService, draftId: string): boolean {
+	return pendingInputs.get(storage)?.has(draftId) ?? false;
+}
+
+export function chatDraftStorageKey(draftId: string): string {
+	return `sessions.inputDraft:${draftId}`;
+}
+
+/** Empty inputs have no record. Avoid loading attachments and preserve unreadable input for recovery. */
+export function hasNewChatDraftState(storage: IStorageService, draftId: string): boolean {
+	return storage.get(chatDraftStorageKey(draftId), StorageScope.WORKSPACE) !== undefined;
+}
+
 /** A draft belongs to a Thread or an `untitled:` session identity, regardless of layout. */
 export function readNewChatDraftState(storage: IStorageService, draftId: string): ChatDraft | undefined {
-	const raw = storage.get(`sessions.inputDraft:${draftId}`, StorageScope.WORKSPACE);
+	const raw = storage.get(chatDraftStorageKey(draftId), StorageScope.WORKSPACE);
 	if (raw === undefined) return undefined;
 	const stored = storedInput(JSON.parse(raw));
 	if (!stored) throw new TypeError('Invalid stored Chat draft');
@@ -44,11 +72,12 @@ export function readNewChatDraftState(storage: IStorageService, draftId: string)
 }
 
 export function writeNewChatDraftState(storage: IStorageService, draft: ChatDraft | undefined, draftId: string): void {
-	const key = `sessions.inputDraft:${draftId}`;
+	const key = chatDraftStorageKey(draftId);
 	let previous: StoredInput | undefined;
 	try { previous = storedInput(JSON.parse(storage.get(key, StorageScope.WORKSPACE) ?? 'null')); }
 	catch { /* A user edit may replace an unreadable draft; never guess its attachment identity. */ }
 	if (!draft || (!draft.text.trim() && draft.contexts.length === 0)) {
+		pendingInputs.get(storage)?.delete(draftId);
 		storage.remove(key, StorageScope.WORKSPACE);
 		if (previous?.attachments) storage.remove(attachmentsKey(draftId, previous.attachments), StorageScope.WORKSPACE);
 		return;
@@ -61,8 +90,11 @@ export function writeNewChatDraftState(storage: IStorageService, draft: ChatDraf
 	// Publish the small state only after its immutable payload exists. A failed write
 	// leaves the previous record usable.
 	if (attachments && !reuse) storage.store(attachmentsKey(draftId, attachments), payload!, StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const pending = pendingInputs.get(storage);
+	const capture = pending?.get(draftId);
 	try {
 		storage.store(key, JSON.stringify({ state, attachments }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		if (capture && pending?.get(draftId) === capture) pending.delete(draftId);
 	} catch (error) {
 		if (attachments && !reuse) storage.remove(attachmentsKey(draftId, attachments), StorageScope.WORKSPACE);
 		throw error;

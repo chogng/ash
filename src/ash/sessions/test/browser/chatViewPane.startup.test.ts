@@ -150,7 +150,7 @@ test('opens a local Chat conversation before the backend session request settles
 	viewServices.registerInstance(IEditorGroupsService, emptyEditorGroupsService);
 	viewServices.registerInstance(ISessionGroupsService, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService);
 	viewServices.registerSingleton(ISessionsListModelService, () => viewServices.createInstance(SessionsListModelService));
-	viewServices.registerSingleton(IAgentSessionsService, () => viewServices.createInstance(ChatHistoryModel));
+	viewServices.registerSingleton(IAgentSessionsService, () => viewServices.createInstance(ChatHistoryModel, undefined));
 	viewServices.registerInstance(IChatWindowService, {
 		_serviceBrand: undefined,
 		registerProvider: () => toDisposable(() => { }),

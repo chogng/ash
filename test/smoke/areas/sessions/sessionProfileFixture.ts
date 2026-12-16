@@ -15,9 +15,9 @@ export async function enableFixtureModel(workbench: Workbench, model: { provider
 	await workbench.settingsEditor.openUserSettingsUI();
 	await workbench.settingsEditor.selectGroup('agents');
 	await workbench.settingsEditor.selectCategory('models');
-	const declarations = workbench.page.locator(`[data-settings-tree-item-id="models.providers.${model.provider}"] .ash-settings-field-disclosure`);
-	await declarations.locator('summary').click();
-	const enabled = declarations.getByRole('switch', { name: `${locale === 'zh-CN' ? '启用' : 'Enable'} ${model.model}`, exact: true });
+	await workbench.page.getByPlaceholder(locale === 'zh-CN' ? '搜索模型名称或 ID' : 'Search model name or ID').fill(model.model);
+	const row = `models.catalog.${encodeURIComponent(model.provider)}/${encodeURIComponent(model.model)}`;
+	const enabled = workbench.page.locator(`[data-settings-tree-item-id="${row}"]`).getByRole('switch');
 	if (!await enabled.isChecked()) await enabled.press('Space');
 	await expect(enabled).toBeChecked();
 	await workbench.page.locator('.ash-modal-editor-close').click();

@@ -199,7 +199,7 @@ export function registerChatViews(registry: WorkbenchViewRegistry = ViewsRegistr
 registerSingleton(ISessionGroupsService, SessionGroupsService, InstantiationType.Delayed);
 registerSingleton(IChatSessionNavigationService, ChatSessionNavigationService, InstantiationType.Delayed);
 registerSingleton(ISessionsListModelService, SessionsListModelService, InstantiationType.Delayed);
-registerSingleton(IAgentSessionsService, ChatHistoryModel, InstantiationType.Delayed);
+registerSingleton(IAgentSessionsService, new SyncDescriptor(ChatHistoryModel, [undefined], true));
 registerAction2(ForkConversationAction);
 registerChatSessionsActions();
 registerChatViews();

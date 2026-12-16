@@ -10,11 +10,16 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../platform/
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/common/utils.js';
+import { generateUuid } from '../../../base/common/uuid.js';
 import { Emitter } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import type { ApprovalMode, IActiveSessionThread, ISession, IUntitledChatSession, ModelRef, SessionId, ThreadId } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { SessionActionsService } from '../../browser/sessionActionsService.js';
+import type { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import type { ISessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
+import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
 import { WELCOME_COMPLETE_KEY } from '../../common/welcome.js';
@@ -892,37 +897,147 @@ test('closing the last draft does not reopen a previously closed durable Session
 	assert.equal(readNewChatDraftState(storage, 'thread-1')?.text, 'Durable conversation draft');
 });
 
-test('Code releases unused close placeholders without discarding explicit or edited drafts', async () => {
+test('Chat and Code keep only the current empty composers and skip abandoned ones in history', async () => {
+	using sessions = new FakeSessionService([session('first', 'root')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	for (let i = 0; i < 3; i++) view.openChatDraft();
+	const chat = view.chatSelection.get();
+	assert.ok(chat?.kind === 'draft');
+	view.setAgentWindowMode('code');
+	view.openNewSession();
+	view.openNewSession('', { projectId: 'project' });
+	const code = view.openNewSession();
+	assert.deepEqual(sessions.untitledSessions.map(draft => draft.untitledSessionId), [code.untitledSessionId, chat.id]);
+	assert.deepEqual(view.savedDrafts.get(), []);
+	await view.openPreviousSession();
+	assert.equal(selectionId(view.activeSelection), 'session:first:root');
+	assert.equal(view.canNavigateForward, false);
+	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId), [chat.id]);
+	assert.equal(sessions.startNewSessionCalls, 0);
+});
+
+test('Chat text and Code attachments survive navigation and reload until cleared or sent', async () => {
+	using storage = createTestStorage();
+	const input = { text: 'keep this', contexts: [] };
+	const attachment = { text: '', contexts: [{ id: 'file', kind: 'file' as const, name: 'report.txt', content: 'content' }] };
+	let chatId: string;
+	let codeId: string;
+	{
+		using sessions = new FakeSessionService([]);
+		using view = createView(sessions, storage);
+		await view.initialize();
+		view.openChatDraft();
+		const chat = view.chatSelection.get();
+		assert.ok(chat?.kind === 'draft');
+		chatId = chat.id;
+		const seen: string[][] = [];
+		using subscription = autorun(reader => seen.push(view.savedDrafts.read(reader).map(draft => draft.untitledSessionId)));
+		writeNewChatDraftState(storage, input, `ash-chat:untitled:${chatId}`);
+		assert.deepEqual(seen, [[]]);
+		view.openChatDraft();
+		assert.deepEqual(seen.at(-1), [chatId]);
+		view.setAgentWindowMode('code');
+		const code = view.openNewSession();
+		codeId = code.untitledSessionId;
+		writeNewChatDraftState(storage, attachment, `untitled:${codeId}`);
+		assert.deepEqual(seen.at(-1), [chatId]);
+		view.recordEntryNavigation('customize', async () => { }, false);
+		assert.deepEqual(seen.at(-1), [codeId, chatId]);
+		view.recordEntryNavigation('code', async () => { }, true);
+		assert.deepEqual(seen.at(-1), [chatId]);
+		view.setAgentWindowMode('chat');
+		assert.deepEqual(seen.at(-1), [codeId, chatId]);
+		view.setAgentWindowMode('code');
+		view.openNewSession();
+		assert.deepEqual(seen.at(-1), [codeId, chatId]);
+		await storage.flush();
+	}
+	using sessions = new FakeSessionService([]);
+	using restored = createView(sessions, storage);
+	await restored.initialize();
+	assert.deepEqual(restored.savedDrafts.get().map(draft => draft.untitledSessionId).sort(), [chatId, codeId].sort());
+	await restored.restoreChatSelection({ kind: 'draft', id: chatId });
+	assert.deepEqual(readNewChatDraftState(storage, `ash-chat:untitled:${chatId}`), input);
+	writeNewChatDraftState(storage, { text: '  ', contexts: [] }, `ash-chat:untitled:${chatId}`);
+	restored.openChatDraft();
+	assert.ok(!sessions.untitledSessions.some(draft => draft.untitledSessionId === chatId));
+	await restored.openUntitledSession(codeId);
+	assert.deepEqual(readNewChatDraftState(storage, `untitled:${codeId}`), attachment);
+	sessions.promoteUntitledSession(codeId, await sessions.materializeUntitledSession(codeId));
+	assert.deepEqual(restored.savedDrafts.get(), []);
+});
+
+test('organizing and discarding parked Chat drafts use the compact input store', async () => {
+	using sessions = new FakeSessionService([]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	const actions = new SessionActionsService(undefined, sessions, storage, {} as IChatSessionNavigationService, {} as ISessionsListModelService, {} as ISessionGroupsService);
+	const input = { text: 'Pending Chat message', contexts: [] };
+	const park = () => {
+		view.openChatDraft(undefined, id => writeNewChatDraftState(storage, input, `ash-chat:untitled:${id}`));
+		view.openChatDraft();
+		const [draft] = view.savedDrafts.get();
+		assert.ok(draft);
+		return { untitledSessionId: draft.untitledSessionId };
+	};
+	const kept = park();
+	const session = await actions.resolveTarget(kept).resolve();
+	const threadId = session.rootThreadId;
+	assert.deepEqual(readNewChatDraftState(storage, `ash-chat:${threadId}`), input);
+	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${kept.untitledSessionId}`), undefined);
+	const removed = park();
+	assert.ok(actions.discardDraft(removed));
+	assert.equal(readNewChatDraftState(storage, `ash-chat:untitled:${removed.untitledSessionId}`), undefined);
+	assert.deepEqual(view.savedDrafts.get(), []);
+});
+
+test('restore drops abandoned blanks but keeps editor owners, unreadable input and visible panes', async () => {
+	using sessions = new FakeSessionService([]);
+	using storage = createTestStorage();
+	const drafts = ['abandoned', 'editor', 'unreadable', 'visible'].map(untitledSessionId => ({
+		untitledSessionId, automaticTitle: true, title: 'New Chat', workspace: { type: 'current' }, projectId: 'project',
+		model: { provider: 'test', model: 'model' },
+	}));
+	storage.store('sessions.viewState', JSON.stringify({
+		version: 2, drafts, visible: [{ kind: 'untitled', session: drafts[3] }], active: 0,
+	}), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	storage.store('sessions.inputDraft:untitled:unreadable', '{', StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	using view = createView(sessions, storage);
+	view.setDraftRetention(id => id === 'editor');
+	await view.initialize();
+	assert.deepEqual(loadSessionGridState(storage)?.drafts.map(draft => draft.untitledSessionId).sort(), ['editor', 'unreadable', 'visible']);
+	assert.deepEqual(view.savedDrafts.get().map(draft => draft.untitledSessionId), ['unreadable']);
+	assert.equal(selectionId(view.activeSelection), 'untitled:visible');
+});
+
+test('Code releases empty placeholders and keeps occupied drafts when their editor groups close', async () => {
 	using sessions = new FakeSessionService([session('session-1', 'thread-1')]);
 	using storage = createTestStorage();
 	using view = createView(sessions, storage);
 	await view.initialize();
 	view.setAgentWindowMode('code');
-	const explicit = view.openNewSession();
-
-	const closeSession = async (): Promise<IUntitledChatSession> => {
-		await view.openSession('session-1', 'thread-1');
+	const openPlaceholder = (): string => {
 		view.closeVisibleSelection(view.activeSelection!);
 		const selection = view.activeSelection;
 		assert.ok(selection?.kind === 'untitled');
-		return selection.session;
+		return selection.session.untitledSessionId;
 	};
-
-	const unused = await closeSession();
-	view.discardUnusedCloseDraft(unused.untitledSessionId);
+	const unused = openPlaceholder();
+	view.discardUnusedDraft(unused);
 	assert.equal(view.activeSelection?.kind, 'untitled');
 	await view.openSession('session-1', 'thread-1');
-	view.discardUnusedCloseDraft(unused.untitledSessionId);
-	view.discardUnusedCloseDraft(explicit.untitledSessionId);
-	assert.deepEqual(sessions.untitledSessions, [explicit]);
+	assert.equal(sessions.untitledSessions.length, 0);
 
-	const edited = await closeSession();
-	writeNewChatDraftState(storage, { text: 'Unsent draft', contexts: [] }, `untitled:${edited.untitledSessionId}`);
+	const edited = openPlaceholder();
+	writeNewChatDraftState(storage, { text: 'Unsent draft', contexts: [] }, `untitled:${edited}`);
 	await view.openSession('session-1', 'thread-1');
-	view.discardUnusedCloseDraft(edited.untitledSessionId);
-	assert.deepEqual(sessions.untitledSessions, [edited, explicit]);
+	view.discardUnusedDraft(edited);
+	assert.deepEqual(sessions.untitledSessions.map(draft => draft.untitledSessionId), [edited]);
 	await view.openPreviousSession();
-	assert.equal(selectionId(view.activeSelection), `untitled:${edited.untitledSessionId}`);
+	assert.equal(selectionId(view.activeSelection), `untitled:${edited}`);
 });
 
 test('an explicit draft chosen during catalog loading remains active', async () => {
@@ -1175,7 +1290,6 @@ class FakeSessionService implements ISessionsManagementService {
 	private _active: IActiveSessionThread | undefined;
 	private _untitledSessions: readonly IUntitledChatSession[] = [];
 	private activeUntitledSessionId: string | undefined;
-	private nextUntitledId = 1;
 	private nextMaterializedId = 1;
 
 	readonly onDidChange = this._onDidChange.event;
@@ -1215,8 +1329,11 @@ class FakeSessionService implements ISessionsManagementService {
 	}
 	async interruptThread(): Promise<void> { }
 
-	createUntitledSession(...[title = 'New session', , , activate = true, , options]: Parameters<ISessionsManagementService['createUntitledSession']>): IUntitledChatSession {
-		const draft = { untitledSessionId: `untitled-${this.nextUntitledId++}`, title, kind: options?.kind, model: undefined, agent: undefined, workspace: { type: 'current' as const } };
+	createUntitledSession(...[title, , , activate = true, forkSource, options]: Parameters<ISessionsManagementService['createUntitledSession']>): IUntitledChatSession {
+		const draft: IUntitledChatSession = {
+			untitledSessionId: generateUuid(), title: title ?? 'New session', automaticTitle: title === undefined ? true : undefined,
+			forkSource, projectId: options?.projectId, kind: options?.kind, model: undefined, agent: undefined, workspace: { type: 'current' },
+		};
 		this._untitledSessions = [draft, ...this._untitledSessions];
 		if (activate) this.activeUntitledSessionId = draft.untitledSessionId;
 		this._onDidChange.fire();

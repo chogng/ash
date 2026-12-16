@@ -17,6 +17,40 @@ import { connectProfile } from './sessionProfileFixture.js';
 
 test.use({ video: 'on' });
 
+test('Chat search only lists unsent input after leaving the conversation', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ workbench }) => {
+	const page = await workbench.openAgentsWindow('electron', 'chat');
+	const create = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true });
+	const chat = page.locator('.ash-native-chat-widget .ash-chat[data-untitled-session-id]');
+	const editor = new Editor(chat);
+	const search = page.locator('[data-action-id="sessions.search"] button');
+	const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+	const drafts = dialog.locator('[role="option"][data-list-id^="draft:"]');
+	await create.click();
+	await create.click();
+	const id = await chat.getAttribute('data-untitled-session-id');
+	await editor.input.focus();
+	await editor.waitForTypeInEditor('Keep this Chat draft');
+	await search.click();
+	await expect(dialog).toBeVisible();
+	await expect(drafts).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await create.click();
+	await expect(chat).not.toHaveAttribute('data-untitled-session-id', id!);
+	await search.click();
+	await expect(drafts).toHaveCount(1);
+	await expect(drafts).toHaveAttribute('data-list-id', `draft:${id}`);
+	await drafts.click();
+	await editor.waitForEditorContents(text => text === 'Keep this Chat draft');
+	await editor.input.focus();
+	await page.keyboard.press('ControlOrMeta+A');
+	await page.keyboard.press('Backspace');
+	await editor.waitForEditorContents(text => text === '');
+	await create.click();
+	await search.click();
+	await expect(dialog).toBeVisible();
+	await expect(drafts).toHaveCount(0);
+});
+
 test('Chat keeps the unsent draft when selecting and clearing a project beside attachments', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
 	const connection = await connectProfile(application, undefined, testWorkspace.directory, workbench.page);
 	try {
@@ -44,7 +78,7 @@ test('Chat keeps the unsent draft when selecting and clearing a project beside a
 	}
 });
 
-test.extend({ openWorkspace: false })('Chat and Code restore their own drafts and window sizes together', { tag: ['@electron-app-server'] }, async ({ application, workbench, reloadWorkbench }) => {
+test.extend({ openWorkspace: false })('Chat and Code restore their own drafts in one Agent Window', { tag: ['@electron-app-server'] }, async ({ application, workbench, reloadWorkbench }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron');
 	const chatPage = await workbench.openAgentsWindow('electron');
 	await seedStorageOnNextLoad(application, chatPage, { scope: StorageScope.WORKSPACE, id: 'sessions' }, {
@@ -57,31 +91,30 @@ test.extend({ openWorkspace: false })('Chat and Code restore their own drafts an
 	await chat.input.focus();
 	await chat.waitForTypeInEditor('Unsent Chat draft');
 	const codePage = await new Workbench(chatPage).switchAgentWindowMode('code');
-	expect(codePage).not.toBe(chatPage);
+	expect(codePage).toBe(chatPage);
 	const code = new Editor(codeDraft(codePage));
 	await code.input.focus();
 	await code.waitForTypeInEditor('Unsent Code draft');
-	expect(await chatDraft(chatPage).getAttribute('data-untitled-session-id')).not.toBe(await codeDraft(codePage).getAttribute('data-untitled-session-id'));
+	const codeId = await codeDraft(codePage).getAttribute('data-untitled-session-id');
+	await new Workbench(codePage).switchAgentWindowMode('chat');
+	expect(await chatDraft(chatPage).getAttribute('data-untitled-session-id')).not.toBe(codeId);
 	await chat.waitForEditorContents(text => text === 'Unsent Chat draft');
-	for (const [page, width] of [[chatPage, 1_010], [codePage, 1_170]] as const) {
-		const nativeWindow = await application.browserWindow(page);
-		await nativeWindow.evaluate((window, width) => window.setBounds({ width }), width);
-		await expect.poll(() => nativeWindow.evaluate(window => window.getBounds().width)).toBe(width);
-		await nativeWindow.dispose();
-	}
+	const nativeWindow = await application.browserWindow(chatPage);
+	await nativeWindow.evaluate(window => window.setBounds({ width: 1_170 }));
+	await expect.poll(() => nativeWindow.evaluate(window => window.getBounds().width)).toBe(1_170);
+	await nativeWindow.dispose();
 	const restarted = await reloadWorkbench('quit');
 	if (!('windows' in restarted.application)) throw new Error('Expected Electron');
 	const restored = restarted.application;
-	await expect.poll(() => restored.windows().filter(page => page.url().endsWith('/sessions/electron-browser/sessions.html')).length).toBe(2);
+	await expect.poll(() => restored.windows().filter(page => page.url().endsWith('/sessions/electron-browser/sessions.html')).length).toBe(1);
 	const restoredChat = await restarted.workbench.openAgentsWindow('electron', 'chat');
-	const restoredCode = await restarted.workbench.openAgentsWindow('electron', 'code');
 	await new Editor(chatDraft(restoredChat)).waitForEditorContents(text => text === 'Unsent Chat draft');
+	const restoredCode = await new Workbench(restoredChat).switchAgentWindowMode('code');
+	await expect(codeDraft(restoredCode)).toHaveAttribute('data-untitled-session-id', codeId!);
 	await new Editor(codeDraft(restoredCode)).waitForEditorContents(text => text === 'Unsent Code draft');
-	for (const [page, width] of [[restoredChat, 1_010], [restoredCode, 1_170]] as const) {
-		const nativeWindow = await restored.browserWindow(page);
-		expect(await nativeWindow.evaluate(window => window.getBounds().width)).toBe(width);
-		await nativeWindow.dispose();
-	}
+	const restoredWindow = await restored.browserWindow(restoredCode);
+	expect(await restoredWindow.evaluate(window => window.getBounds().width)).toBe(1_170);
+	await restoredWindow.dispose();
 });
 
 test('Code sidebar stays clear while Search restores unsent drafts', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ application, target, workbench }, testInfo) => {

@@ -133,6 +133,7 @@ suite('SessionEditorWorkingSetService', () => {
 		assert.deepEqual(fixture.editor.current, { ...files, id: `untitled:${draft.untitledSessionId}` });
 		await fixture.open('a');
 		assert.deepEqual(fixture.editor.current, original);
+		assert.equal(fixture.workingSets.hasDraftEditors(draft.untitledSessionId), true);
 	});
 
 	test('switching sessions restores their editors and layout visibility does not change selection', async () => {

@@ -1,7 +1,9 @@
 import { ISessionsListModelService } from '../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { Disposable } from '../../base/common/lifecycle.js';
 import { Event } from '../../base/common/event.js';
+import { localize } from '../../nls.js';
 import { URI } from '../../base/common/uri.js';
+import type { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
 import type { IAgentSessionsService } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import type { IAgentSession, IAgentSessionsModel } from '../../workbench/contrib/chat/browser/agentSessions/agentSessionsModel.js';
@@ -25,6 +27,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 	readonly onDidChangeSessions: Event<void>;
 
 	constructor(
+		private readonly view: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'> | undefined,
 		@ISessionsManagementService private readonly owner: ISessionsManagementService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,
@@ -36,7 +39,7 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 			this.records = new WeakMap();
 			this.membership = undefined;
 		}));
-		this.onDidChangeSessions = Event.any(owner.onDidChange, presentationChanged);
+		this.onDidChangeSessions = Event.any(owner.onDidChange, presentationChanged, this.view?.savedDrafts.onDidChange ?? Event.None);
 	}
 
 	get state(): IAgentSessionsModel['state'] {
@@ -73,13 +76,16 @@ export class ChatHistoryModel extends Disposable implements IAgentSessionsServic
 	}
 
 	private drafts(): IAgentSession[] {
-		return this.owner.untitledSessions.map(draft => ({
+		return (this.view?.savedDrafts.get() ?? this.owner.untitledSessions).map(draft => ({
 			id: `draft:${draft.untitledSessionId}`, resource: sessionResource('draft', draft.untitledSessionId),
-			label: draft.title.trim(), description: '', kind: 'draft', target: { untitledSessionId: draft.untitledSessionId },
+			label: draft.title.trim() || localize('chat.title.new', 'New Chat'), description: '', kind: 'draft', target: { untitledSessionId: draft.untitledSessionId },
 			active: this.owner.activeUntitledSession?.untitledSessionId === draft.untitledSessionId,
 			isArchived: () => false, isPinned: () => false,
 			getEditorInput: () => new ChatEditorInput(`untitled:${draft.untitledSessionId}`, draft.title),
-			open: () => { this.owner.selectUntitledSession(draft.untitledSessionId); },
+			open: () => {
+				if (this.view) return this.view.openUntitledSession(draft.untitledSessionId, { reveal: 'code' });
+				this.owner.selectUntitledSession(draft.untitledSessionId);
+			},
 		}));
 	}
 

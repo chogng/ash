@@ -54,6 +54,7 @@ suite('Sessions Canvas ownership', () => {
 			checkpointEntry: async () => { },
 			registerEditorToRetain: () => Disposable.None,
 			shouldRetainEditor: () => false,
+			hasDraftEditors: () => false,
 		});
 		services.registerInstance(ILayoutService, { suppressEditorPartAutoVisibility: () => Disposable.None } as unknown as ILayoutService);
 		services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, state: 'loading', sessions: [] } as unknown as ISessionsManagementService);

@@ -34,6 +34,8 @@ export interface ISessionsService {
 	readonly canNavigateBack: boolean;
 	readonly canNavigateForward: boolean;
 	readonly recentSessions: readonly SessionRecencyEntry[];
+	/** Unsent input available to the window's search and history pickers. */
+	readonly savedDrafts: IObservable<readonly IUntitledChatSession[]>;
 	readonly chatSelection: IObservable<(StoredChatSelection & { readonly recoveredFromThreadId?: ThreadId; }) | undefined>;
 	getChatSelection(reader?: IReader): SessionsViewSelection | undefined;
 	restoreChatSelection(selection?: StoredChatSelection): Promise<void>;
@@ -51,8 +53,8 @@ export interface ISessionsService {
 	openNewSession(title?: string, options?: { readonly sideBySide?: boolean; readonly source?: 'restore'; readonly providerId?: string; readonly workspace?: SessionWorkspaceSelection; readonly devContainer?: boolean; readonly projectId?: string; readonly forkSource?: IUntitledChatSession['forkSource']; }): IUntitledChatSession;
 	activateSelection(selection: SessionsViewSelection, options?: { readonly source: 'restore'; }): void;
 	closeVisibleSelection(selection: SessionsViewSelection): void;
-	/** Release a placeholder after its composer and empty editor working set are gone. */
-	discardUnusedCloseDraft(draftId: string): void;
+	/** Release a displaced empty composer once no other surface needs it. */
+	discardUnusedDraft(draftId: string): void;
 	reopenLastClosedItem(): Promise<void>;
 	openPreviousSession(): Promise<void>;
 	openNextSession(): Promise<void>;

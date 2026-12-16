@@ -382,9 +382,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			canCapture: () => !this.isChangingContent && (!this.isSessionContent || this.isDocumentContent),
 			isDocumentEntry: () => this.isDocumentContent,
 			onRestored: signal => this.reconcileDocumentTools(editorParts, signal),
-			onEmptyDraftReleased: id => {
-				if (!this.conversation.isDraftMounted(id)) this.sessions.discardUnusedCloseDraft(id);
-			},
+			onEmptyDraftReleased: id => this.sessions.discardUnusedDraft(id),
 		});
 		this._register(editors.onDidVisibleEditorsChange(() => {
 			if (!this.isSessionContent && !this.workingSets.isRestoringEditors && !this.isChangingContent) {

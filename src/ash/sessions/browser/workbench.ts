@@ -219,7 +219,7 @@ import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/br
 import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
 import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
-import { readNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { chatDraftStorageKey, hasNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
@@ -375,7 +375,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/c
 import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsService } from '../services/sessions/browser/sessionsService.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
-import { SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
+import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
 import { isRecord } from '../../base/common/types.js';
 import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../contrib/artifact/common/artifactWorkspace.js';
 import { IArtifactPins } from '../contrib/artifact/browser/artifactPins.js';
@@ -819,7 +819,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(ISessionGroupsService, this._register(services.createInstance(SessionGroupsService)));
 		services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 		services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
-		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel));
+		services.registerSingleton(IAgentSessionsService, () => services.createInstance(ChatHistoryModel, view));
 		services.registerInstance(ISessionsWorkspaceContextService, {
 			getHostWorkspace: options.workspace,
 			bindLocalWorkspaceFolder: options.bindLocalWorkspaceFolder,
@@ -1351,17 +1351,13 @@ export abstract class Workbench extends Disposable {
 		const draftChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
 			const active = view.activeSelection;
 			if (active?.kind === 'untitled' && event.scope === StorageScope.WORKSPACE
-				&& event.key === `sessions.inputDraft:untitled:${active.session.untitledSessionId}`) listener(event);
+				&& event.key === chatDraftStorageKey(sessionDraftInputId(active.session))) listener(event);
 		}));
 		const newDraftVisible = derived(reader => {
 			const active = view.getSelection(reader).activeSelection;
 			if (!conversationVisible.read(reader) || active?.kind !== 'untitled' || active.session.forkSource) return false;
 			draftChanged.read(reader);
-			try {
-				const draft = readNewChatDraftState(storage, `untitled:${active.session.untitledSessionId}`);
-				return !draft || (!draft.text.trim() && draft.contexts.length === 0);
-			} catch { /* The composer owns reporting unreadable drafts. */ }
-			return false;
+			return !hasNewChatDraftState(storage, sessionDraftInputId(active.session));
 		});
 		const nativeChat = this._register(services.createInstance(NativeChatPaneFactory));
 		const contentOptions: SessionsGridContentOptions = {
@@ -1405,6 +1401,8 @@ export abstract class Workbench extends Disposable {
 		const providerScopes = services.get(ISessionProviderScopeService);
 		const sessionsPart = this.sessionsPart;
 		const content = sessionsPart.content;
+		view.setDraftRetention(id => content.isDraftMounted(id) || services.get(IChatWindowService).hasWindowsToRestore
+			|| services.get(ISessionEditorWorkingSetService).hasDraftEditors(id));
 		const contextKeys = services.get(IContextKeyService);
 		const isCompactChat = () => CommandsRegistry.hasCommand(SHOW_CHAT_WORKSPACE_COMMAND)
 			&& contextKeys.getValue(AgentWindowModeContext.key) === 'chat';

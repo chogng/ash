@@ -37,6 +37,11 @@ export interface ChatContextAttachment {
 	resolve(): Promise<ResolvedChatContext>;
 }
 
+export interface IChatComposerDraft {
+	readonly text: string;
+	readonly contexts: readonly ChatContextAttachment[];
+}
+
 export const maxDisabledChatTools = 4096;
 
 /** Reads the tool selection captured in a draft or a submitted context attachment. */

@@ -84,6 +84,12 @@ export class SessionEditorWorkingSetService extends Disposable implements ISessi
 		return this.retainedEditors.has(input);
 	}
 
+	public hasDraftEditors(draftId: string): boolean {
+		const key = `untitled:${draftId}`;
+		return (this.activeWorkingSet === key && this.editor.documentGroups.some(group => !this.editor.isGroupEmpty(group.id)))
+			|| !!this.workingSets.get(key)?.groups.some(group => group.editors.length > 0);
+	}
+
 	private loadState(): void {
 		const raw = this.storage.get(layoutStateKey, StorageScope.WORKSPACE);
 		if (raw !== undefined) {

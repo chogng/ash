@@ -104,7 +104,7 @@ import { createChatFileAttachments, IChatAttachmentResolveService } from '../../
 import { CopyPasteController } from '../../../../../../editor/contrib/dropOrPasteInto/browser/copyPasteController.js';
 import { SuggestController } from '../../../../../../editor/contrib/suggest/browser/suggestController.js';
 import type { ModelReasoningEffort } from '../../../../../services/chat/common/modelCatalog.js';
-import type { ChatContextAttachment, ChatImageCapture } from '../../../../../services/chat/common/chatContextService.js';
+import type { ChatContextAttachment, ChatImageCapture, IChatComposerDraft } from '../../../../../services/chat/common/chatContextService.js';
 import type { ModelRef } from '../../../../../services/chat/common/chatService.js';
 import { DesktopSlashCommands, parseSlashCommandInput, SlashCommandCatalog, type SlashCommandInput } from '../../../common/slashCommands.js';
 import { SkillSelectorCatalog } from '../../../common/skillSelectors.js';
@@ -253,6 +253,12 @@ export interface ChatInputPartOptions {
 
 /** The product supplies its existing workspace draft store; the input owns snapshots and async writes. */
 export interface IChatDraftStorage {
+	/** A host that replaces composers can keep unresolved attachments across navigation. */
+	readonly pending?: {
+		get(identity: string): IChatComposerDraft | undefined;
+		set(identity: string, draft: IChatComposerDraft): void;
+		delete(identity: string): void;
+	};
 	read(identity: string): NonNullable<IOpenAgentsWindowOptions['draft']> | undefined;
 	write(identity: string, draft: NonNullable<IOpenAgentsWindowOptions['draft']> | undefined): void;
 	flush(): Promise<void>;
@@ -305,11 +311,6 @@ export interface IChatInputPart extends IDisposable {
 	focusConfirmation(): boolean;
 	setVisible(visible: boolean): void;
 	render(state: ChatInputState): void;
-}
-
-interface IChatComposerDraft {
-	readonly text: string;
-	readonly contexts: readonly ChatContextAttachment[];
 }
 
 interface InputHistoryDraft {
@@ -1771,8 +1772,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		let restoreFailed = false;
 		let hasWritten = false;
 		// A thread can be reopened before its attachments finish serializing.
-		const pendingDrafts = new Map<string, IChatComposerDraft>();
-		this.retireDraftWrite = () => pendingDrafts.delete(identity);
+		const pendingDrafts = storage.pending ?? new Map<string, IChatComposerDraft>();
+		let lastWrite: IChatComposerDraft | undefined;
+		this.retireDraftWrite = () => {
+			if (pendingDrafts.get(identity) === lastWrite) pendingDrafts.delete(identity);
+		};
 		const pending = new Set<Promise<void>>();
 		const restore = (): void => {
 			restoreFailed = false;
@@ -1792,12 +1796,16 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		const write = async (): Promise<void> => {
 			const draftId = identity;
 			const snapshot = this.snapshotDraftReferences();
+			// Send clears the editor before preparation. Keep the first request recoverable
+			// until promotion or the input change published when submission settles.
+			if (wasUntitled && this.submitting && !snapshot.text && !snapshot.contexts.length) return;
 			hasWritten = true;
 			if (!snapshot.contexts.length) {
 				pendingDrafts.delete(draftId);
 				storage.write(draftId, { text: snapshot.text, contexts: [] });
 				return;
 			}
+			lastWrite = snapshot;
 			pendingDrafts.set(draftId, snapshot);
 			try {
 				const draft = await captureChatDraft(snapshot.text, snapshot.contexts);
@@ -1806,6 +1814,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				if (pendingDrafts.get(draftId) === snapshot) throw error;
 			} finally {
 				if (pendingDrafts.get(draftId) === snapshot) pendingDrafts.delete(draftId);
+				if (lastWrite === snapshot) lastWrite = undefined;
 			}
 		};
 		const save = (reportError = true): Promise<void> | undefined => {
@@ -1836,7 +1845,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				await storage.flush();
 			})(), 'Chat composer draft');
 		}));
-		this._register(toDisposable(() => pendingDrafts.clear()));
+		if (pendingDrafts instanceof Map) this._register(toDisposable(() => pendingDrafts.clear()));
 		this._register(model.onDidChange(() => {
 			const nextIdentity = draftIdentity();
 			const nextGeneration = model.composerGeneration;

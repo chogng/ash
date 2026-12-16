@@ -24,7 +24,7 @@ import { approvalModeDefinition, approvalModeDefinitions } from '../../../../pla
 import { getSessionsChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { pendingChatDrafts, readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
 import { AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { createUuid } from '../../../../base/common/uuid.js';
@@ -160,6 +160,7 @@ export class SharedChatInputComposer extends Disposable {
 		// A specialized conversation can share a thread while composing a different kind of request.
 		const draftKey = (identity: string) => options?.draftScope ? JSON.stringify([options.draftScope, identity]) : identity;
 		this.saveState = input.bindDraftStorage(model, {
+			pending: pendingChatDrafts(storage, draftKey),
 			read: identity => {
 				const destination = draftKey(identity);
 				const existing = readNewChatDraftState(storage, destination);

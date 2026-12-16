@@ -37,4 +37,5 @@ export interface ISessionEditorWorkingSetService {
 	/** Retain a live editor while its Part is hidden. Its owner still handles session switches. */
 	registerEditorToRetain(input: IResourceEditorInput): IDisposable;
 	shouldRetainEditor(input: IResourceEditorInput): boolean;
+	hasDraftEditors(draftId: string): boolean;
 }

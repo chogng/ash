@@ -1,3 +1,5 @@
+import type { IUntitledChatSession } from '../../workbench/services/sessions/common/session.js';
+
 /** Commands and navigation identifiers shared by the Chat workspace and its conversation sources. */
 export const SHOW_ASH_CHAT_COMMAND = 'sessions.show.ashChat';
 export const SHOW_CHAT_WORKSPACE_COMMAND = 'sessions.show.chatWorkspace';
@@ -7,3 +9,9 @@ export const CHAT_WORKSPACE_ENTRY_REQUEST = 'resolveEntry';
 
 export const CHAT_WORKSPACE_NAVIGATION_ID = 'sessions.chat.navigation';
 export const ASH_CHAT_SELECTED_CONTEXT = 'sessions.activity.ashChatSelected';
+
+/** Compact Chat scopes both untitled and promoted input separately from the Code grid. */
+export function sessionDraftInputId(draft: Pick<IUntitledChatSession, 'kind' | 'untitledSessionId'>, threadId?: string): string {
+	const identity = threadId ?? `untitled:${draft.untitledSessionId}`;
+	return draft.kind === 'chat' ? `ash-chat:${identity}` : identity;
+}

@@ -2,17 +2,19 @@ import { ISessionsListModelService, SessionsListModelService } from '../../../wo
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../base/common/event.js';
+import { observableValue } from '../../../base/common/observable.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService, StorageScope, type IStorageValueChangeEvent } from '../../../platform/storage/common/storage.js';
 import { URI } from '../../../base/common/uri.js';
 import { ChatHistoryModel } from '../../browser/chatHistoryModel.js';
-import type { ISession } from '../../../workbench/services/sessions/common/session.js';
+import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import type { ISession, IUntitledChatSession } from '../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 
-function fixture() {
+function fixture(drafts: readonly IUntitledChatSession[] = [], view?: Pick<ISessionsService, 'savedDrafts' | 'openUntitledSession'>) {
 	const resources = new DisposableStore();
 	const changed = resources.add(new Emitter<void>());
 	const storageChanged = resources.add(new Emitter<IStorageValueChangeEvent>());
@@ -32,7 +34,7 @@ function fixture() {
 	let refreshes = 0;
 	const opened: string[][] = [];
 	services.registerInstance(ISessionsManagementService, {
-		onDidChange: changed.event, untitledSessions: [], state: 'ready', error: undefined,
+		onDidChange: changed.event, untitledSessions: drafts, state: 'ready', error: undefined,
 		get sessions() { return sessions; },
 		get active() { return { session: sessions[0]!, threadId: selected }; },
 		selectThread: (sessionId: string, threadId: string) => { opened.push([sessionId, threadId]); selected = threadId; changed.fire(); },
@@ -42,7 +44,7 @@ function fixture() {
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerInstance(ISessionGroupsService, { getGroups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
 	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
-	const catalog = resources.add(services.createInstance(ChatHistoryModel));
+	const catalog = resources.add(services.createInstance(ChatHistoryModel, view));
 	return Object.assign(resources, {
 		catalog, opened,
 		setSessions(value: ISession[]) { sessions = value; changed.fire(); },
@@ -55,6 +57,24 @@ function fixture() {
 }
 
 suite('Shared Agent Sessions catalog', () => {
+	test('Agent Window history lists and reopens saved drafts while IDE history keeps its own composers', async () => {
+		const draft: IUntitledChatSession = { untitledSessionId: 'chat', kind: 'chat', title: '', workspace: { type: 'current' }, model: undefined, agent: undefined };
+		const savedDrafts = observableValue<readonly IUntitledChatSession[]>('saved drafts', []);
+		const opened: string[] = [];
+		using agent = fixture([draft], { savedDrafts, openUntitledSession: async id => { opened.push(id); } });
+		using ide = fixture([draft]);
+		const resource = ide.catalog.sessions[0]!.resource;
+		assert.equal(ide.catalog.getSession(resource)?.kind, 'draft');
+		assert.equal(agent.catalog.getSession(resource), undefined);
+		let changes = 0;
+		using listener = agent.catalog.onDidChangeSessions(() => { changes++; });
+		savedDrafts.set([draft]);
+		assert.equal(changes, 1);
+		assert.equal(agent.catalog.getSession(resource)?.label, 'New Chat');
+		await agent.catalog.getSession(resource)!.open();
+		assert.deepEqual(opened, ['chat']);
+	});
+
 	test('list and history borrow one Session and its exact Thread targets', () => {
 		using f = fixture();
 		const model = f.catalog.model;

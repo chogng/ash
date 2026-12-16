@@ -161,6 +161,19 @@ test('a delayed new Session creation does not replace a draft opened during prep
 	assert.deepEqual({ active: management.active?.threadId, draft: management.activeUntitledSession?.untitledSessionId, ids: management.sessions.map(value => value.sessionId) }, { active: 'first-thread', draft: draft.untitledSessionId, ids: ['background', 'first', 'second'] });
 });
 
+test('releasing parked composers leaves other background drafts unselected', async () => {
+	const provider = new Provider();
+	provider.items = [];
+	using management = new SessionsManagementService(provider);
+	await management.initialize();
+	const first = management.createUntitledSession('', undefined, provider.id, false);
+	const next = management.createUntitledSession('', undefined, provider.id, false);
+	management.discardUntitledSession(first.untitledSessionId, { onlyIfParked: true });
+	assert.equal(management.activeUntitledSession, undefined);
+	management.discardUntitledSession(next.untitledSessionId, { onlyIfParked: true });
+	assert.equal(management.untitledSessions.length, 0);
+});
+
 test('background graduation preserves the later draft when there was no previous durable selection', async () => {
 	const provider = new Provider();
 	provider.items = [];

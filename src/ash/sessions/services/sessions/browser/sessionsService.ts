@@ -2,20 +2,19 @@ import type { IOpenSessionOptions, ISessionsService, SessionsChatModelPreference
 import { Emitter } from '../../../../base/common/event.js';
 import { canceled, isCancellationError, onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { equals } from '../../../../base/common/objects.js';
 import { localize } from '../../../../nls.js';
-import { autorun, observableSignalFromEvent, observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
+import { autorun, derived, observableSignalFromEvent, observableValue, transaction, type IReader } from '../../../../base/common/observable.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { SessionsNavigation } from '../../../../workbench/contrib/sessions/browser/sessionNavigation.js';
-import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { chatDraftStorageKey, hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { canOpenThreadInCode, type IUntitledChatSession, type ModelRef, type SessionId, type ThreadId } from '../../../../workbench/services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../common/welcome.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import type { AgentWindowMode } from '../../agentWindow/common/agentWindowService.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
+import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
 import { ClosedItemHistory } from '../../../../workbench/contrib/sessions/browser/closedItemHistory.js';
 import { SessionsRecencyHistory, type SessionRecencyEntry } from '../../../../workbench/services/sessions/browser/sessionsRecencyHistory.js';
 import { loadChatSelection, loadSessionGridState, saveChatSelection, saveSessionGridState, storedReference, type ISessionGridState } from './sessionGridState.js';
@@ -32,10 +31,12 @@ export class SessionsService extends Disposable implements ISessionsService {
 	private readonly sessionService: ISessionsManagementService;
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly slots = new VisibleSessions(reference => this.resolve(reference));
-	private agentWindowMode: AgentWindowMode = 'chat';
+	private readonly agentWindowMode = observableValue<AgentWindowMode>(this, 'chat');
+	private readonly conversationVisible = observableValue(this, true);
 	private readonly recency: SessionsRecencyHistory;
 	private readonly closedItems = new ClosedItemHistory();
-	private readonly closeDrafts = new Map<string, IUntitledChatSession>();
+	readonly savedDrafts: ISessionsService['savedDrafts'];
+	private isDraftRetained?: (id: string) => boolean;
 	private readonly navigation = new SessionsNavigation<NavigationEntry>(
 		navigationKey,
 		entry => entry.kind === 'customView' || entry.kind === 'entry' || this.resolve(entry) !== undefined,
@@ -76,6 +77,26 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this.sessionService = sessionService;
 		this.compactSelection.set(loadChatSelection(storage), undefined);
 		this.chatCatalog = observableSignalFromEvent(this, sessionService.onDidChange);
+		const editing = derived(reader => {
+			if (!this.conversationVisible.read(reader) || customViews.activeCustomView.read(reader)) return undefined;
+			const compact = this.agentWindowMode.read(reader) === 'chat' && this.chatSelection.read(reader);
+			if (compact) return compact.kind === 'draft' ? compact.id : undefined;
+			const active = this.getSelection(reader).activeSelection;
+			return active?.kind === 'untitled' ? active.session.untitledSessionId : undefined;
+		});
+		const prefixes = [chatDraftStorageKey('untitled:'), chatDraftStorageKey('ash-chat:untitled:')];
+		const inputChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
+			if (event.scope !== StorageScope.WORKSPACE) return;
+			// Typing in the current composer cannot change the list.
+			const prefix = prefixes.find(key => event.key.startsWith(key));
+			if (prefix && event.key.slice(prefix.length) !== editing.get()) listener(event);
+		}));
+		this.savedDrafts = derived(reader => {
+			this.chatCatalog.read(reader);
+			inputChanged.read(reader);
+			const current = editing.read(reader);
+			return sessionService.untitledSessions.filter(draft => draft.untitledSessionId !== current && hasNewChatDraftState(storage, sessionDraftInputId(draft)));
+		});
 		this.recency = new SessionsRecencyHistory(storage, storageMode);
 		this.storedState = storedState;
 		this._register(storage.onWillSaveState(() => this.saveState()));
@@ -176,7 +197,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 				// Startup can precede creation of the live composer.
 				try {
 					const input = readNewChatDraftState(this.storage, `ash-chat:${recoverFrom.threadId}`);
-					if (input) writeNewChatDraftState(this.storage, input, `ash-chat:untitled:${draft.untitledSessionId}`);
+					if (input) writeNewChatDraftState(this.storage, input, sessionDraftInputId(draft));
 				} catch (error) {
 					// Keep the original stored input if unreadable, and still let the live composer transfer.
 					onUnexpectedError(error);
@@ -210,14 +231,14 @@ export class SessionsService extends Disposable implements ISessionsService {
 		// Only a live input needs the transfer source. Never persist the invalidated identity.
 		this.compactSelection.set(recoveredFromThreadId ? { ...selection, recoveredFromThreadId } : selection, undefined);
 		if (previous?.kind === 'draft' && (selection.kind !== 'draft' || selection.id !== previous.id)) {
-			this.sessionService.discardUntitledSession(previous.id);
+			this.discardUnusedDraft(previous.id);
 		}
 	}
 
 	setAgentWindowMode(mode: AgentWindowMode): void {
-		if (this.agentWindowMode === mode) return;
+		if (this.agentWindowMode.get() === mode) return;
 		// Switching shells supersedes pending opens without changing the visible conversations.
-		this.agentWindowMode = mode;
+		this.agentWindowMode.set(mode);
 		this._navigationRevision++;
 		this._onDidChange.fire();
 	}
@@ -230,7 +251,10 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (this.isDisposed) return;
 		if (!this.initialized) {
 			let restoredNavigation = false;
+			const visibleDrafts = new Set(this.storedState?.visible.flatMap(entry => entry.kind === 'untitled' ? [entry.session.untitledSessionId] : []));
 			for (const draft of this.storedState?.drafts ?? []) {
+				// Previous builds persisted even abandoned blank pages.
+				if (!visibleDrafts.has(draft.untitledSessionId) && !this.keepDraft(draft)) continue;
 				if (!this.sessionService.untitledSessions.some(current => current.untitledSessionId === draft.untitledSessionId)) {
 					this.sessionService.restoreUntitledSession(draft);
 				}
@@ -287,7 +311,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 			preparedAt = performance.now();
 			if (this.isDisposed) throw canceled();
 			if (revision !== this._navigationRevision
-				|| !this.resolve({ kind: 'session', sessionId, threadId }, options?.reveal === 'code' || this.agentWindowMode === 'code')) return;
+				|| !this.resolve({ kind: 'session', sessionId, threadId }, options?.reveal === 'code' || this.agentWindowMode.get() === 'code')) return;
 			const sideThread = sideBySide && this.slots.find(reference =>
 				reference.kind === 'session' && reference.sessionId === sessionId && reference.threadId !== threadId);
 			this.activate({ kind: 'session', sessionId, threadId, ...(sideThread ? { sideThread: true } : {}) }, sideBySide ? 'add' : 'open');
@@ -336,9 +360,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (wasActive && replacement) this.activate(replacement, 'focus', 'automatic');
 		else if (wasActive) {
 			const session = this.sessionService.createUntitledSession();
-			if (this.agentWindowMode === 'code') {
-				this.closeDrafts.set(session.untitledSessionId, session);
-			}
 			this.select({ kind: 'untitled', session }, 'open', 'automatic');
 		}
 		this.slots.publish(this.catalogUnavailable);
@@ -346,39 +367,31 @@ export class SessionsService extends Disposable implements ISessionsService {
 		this._onDidChange.fire();
 		if (selection.kind === 'untitled') {
 			// Clear persisted input after the closed composer has been released.
-			writeNewChatDraftState(this.storage, undefined, `untitled:${selection.session.untitledSessionId}`);
+			writeNewChatDraftState(this.storage, undefined, sessionDraftInputId(selection.session));
 		}
 	}
 
-	discardUnusedCloseDraft(draftId: string): void {
-		const initial = this.closeDrafts.get(draftId);
+	setDraftRetention(isRetained: (id: string) => boolean): void {
+		this.isDraftRetained = isRetained;
+	}
+
+	private keepDraft(draft: IUntitledChatSession): boolean {
 		const compact = this.chatSelection.get();
-		if (!initial || compact?.kind === 'draft' && compact.id === draftId
-			|| this.slots.find(reference => reference.kind === 'untitled' && reference.untitledSessionId === draftId)) {
-			return;
-		}
-		this.closeDrafts.delete(draftId);
+		const input = sessionDraftInputId(draft);
+		// Named tasks and forks have their own navigation targets even before input.
+		return !!draft.forkSource || (!draft.automaticTitle && !!draft.title.trim())
+			|| (compact?.kind === 'draft' && compact.id === draft.untitledSessionId)
+			|| hasNewChatDraftState(this.storage, input) || hasPendingChatDraft(this.storage, input)
+			|| !!this.isDraftRetained?.(draft.untitledSessionId);
+	}
+
+	discardUnusedDraft(draftId: string): void {
+		if (this.slots.find(reference => reference.kind === 'untitled' && reference.untitledSessionId === draftId)) return;
 		const draft = this.sessionService.untitledSessions.find(session => session.untitledSessionId === draftId);
-		if (!draft) {
-			return;
-		}
-		// The composer can resolve automatic model defaults without a user edit.
-		const { model: _model, modelDefaults: _modelDefaults, ...configuration } = draft;
-		const { model: _initialModel, modelDefaults: _initialDefaults, ...initialConfiguration } = initial;
-		if (!equals(configuration, initialConfiguration)) {
-			return;
-		}
-		const key = `untitled:${draftId}`;
-		try {
-			if (readNewChatDraftState(this.storage, key)) {
-				return;
-			}
-		} catch {
-			return; // Preserve unreadable user input for the composer to report.
-		}
+		if (!draft || this.keepDraft(draft)) return;
 		this.sessionService.discardUntitledSession(draftId, { onlyIfParked: true });
 		if (!this.sessionService.untitledSessions.some(session => session.untitledSessionId === draftId)) {
-			this.navigation.removeWhere(entry => navigationKey(entry) === key);
+			this.navigation.removeWhere(entry => entry.kind === 'untitled' && entry.untitledSessionId === draftId);
 		}
 	}
 
@@ -408,6 +421,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		const initial = !this.entryNavigation;
 		const changed = this.entryNavigation?.id !== id || this.navigation.current?.kind === 'customView';
 		this.entryNavigation = { id, open };
+		this.conversationVisible.set(conversation);
 		if (conversation) this.conversationNavigation = open;
 		if (!changed) return;
 		this._navigationRevision++;
@@ -484,14 +498,6 @@ export class SessionsService extends Disposable implements ISessionsService {
 	}
 
 	private syncFromSessionService(): void {
-		if (this.closeDrafts.size) {
-			const live = new Set(this.sessionService.untitledSessions.map(draft => draft.untitledSessionId));
-			for (const id of this.closeDrafts.keys()) {
-				if (!live.has(id)) {
-					this.closeDrafts.delete(id);
-				}
-			}
-		}
 		const chat = this.chatSelection.get();
 		const promoted = chat?.kind === 'draft' ? this.sessionService.materializedSessions.get().get(chat.id) : undefined;
 		if (promoted) this.setChatSelection({ kind: 'thread', sessionId: promoted.sessionId, threadId: promoted.threadId, model: chat?.model, effort: chat?.effort });
@@ -548,6 +554,9 @@ export class SessionsService extends Disposable implements ISessionsService {
 				this.closedItems.recordClosedItem(displaced.reference, displaced.index, reference);
 			}
 		});
+		if (previous?.kind === 'untitled' && selectionKey(previous) !== selectionKey(selection)) {
+			this.discardUnusedDraft(previous.session.untitledSessionId);
+		}
 		if (intent === 'explicit' || !(covered && intent === 'automatic') && (covered || selectionKey(previous) !== selectionKey(selection))) {
 			this.navigation.recordOpened({ ...reference, reveal: this.conversationNavigation });
 		}
@@ -604,7 +613,7 @@ export class SessionsService extends Disposable implements ISessionsService {
 		else this.sessionService.selectUntitledSession(reference.untitledSessionId);
 	}
 
-	private resolve(reference: SessionsViewReference | undefined, requireCode = this.agentWindowMode === 'code'): SessionsViewSelection | undefined {
+	private resolve(reference: SessionsViewReference | undefined, requireCode = this.agentWindowMode.get() === 'code'): SessionsViewSelection | undefined {
 		if (!reference) return undefined;
 		if (reference.kind === 'untitled') {
 			const session = this.sessionService.untitledSessions.find(candidate => candidate.untitledSessionId === reference.untitledSessionId);

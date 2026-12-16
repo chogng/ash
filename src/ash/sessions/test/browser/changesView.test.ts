@@ -101,11 +101,11 @@ for (const locale of ['en', 'zh-CN']) test(`Changes preserves file selection and
 			getLastViewedAt: () => undefined,
 			markVisibleThreadViewed() { },
 			onDidChange: changed.event, get activeSelection() { return selection; }, get visibleSelections() { return [selection]; },
-			canNavigateBack: false, canNavigateForward: false, recentSessions: [],
+			canNavigateBack: false, canNavigateForward: false, recentSessions: [], savedDrafts: constObservable([]),
 			getSelection() { return { activeSelection: selection, visibleSelections: [selection] }; },
 			async initialize() { }, async openThread() { }, async openSession() { }, async openUntitledSession() { },
 			openNewSession(): never { throw new Error('This test selects durable conversations'); },
-			activateSelection() { }, closeVisibleSelection() { }, discardUnusedCloseDraft() { }, async reopenLastClosedItem() { }, recordEntryNavigation() { },
+			activateSelection() { }, closeVisibleSelection() { }, discardUnusedDraft() { }, async reopenLastClosedItem() { }, recordEntryNavigation() { },
 			async openPreviousSession() { }, async openNextSession() { },
 		};
 		const old = new DeferredPromise<{ changeSets: TurnChangesReadResult['summary'][]; }>();

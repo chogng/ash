@@ -518,7 +518,8 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 			this.selectionRevision++;
 			this._activeUntitledSessionId = sessions[0]?.untitledSessionId;
 		}
-		this.restoreSelection();
+		// Removing a parked composer must not activate a different background draft.
+		if (!options?.onlyIfParked) this.restoreSelection();
 		this._onDidChange.fire();
 	}
 

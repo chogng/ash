@@ -1722,6 +1722,21 @@ test('a Code draft checkpoint saves edits made while its attachment is resolving
 	assert.equal(draft?.contexts[0]?.content, 'Source snapshot');
 });
 
+for (const discarded of [false, true]) {
+	test(`an attachment resolving after the Code composer closes ${discarded ? 'respects discard' : 'finishes saving'}`, async () => {
+		using fixture = await sessionsWidgetFixture();
+		const source = new DeferredPromise<{ name: string; content: string; }>();
+		fixture.input.addContext({ id: 'delayed', kind: 'file', name: 'source.txt', resolve: () => source.p });
+		fixture.widget.dispose();
+		if (discarded) writeNewChatDraftState(fixture.storage, undefined, fixture.identity);
+		await source.complete({ name: 'source.txt', content: 'Saved after navigation' });
+		await setImmediate();
+		const saved = readNewChatDraftState(fixture.storage, fixture.identity);
+		if (discarded) assert.equal(saved, undefined);
+		else assert.equal(saved?.contexts[0]?.content, 'Saved after navigation');
+	});
+}
+
 test('Sessions composer waits for file paste before sending and clears only the completed request', async () => {
 	using globals = installEditorTestGlobals({ FileReader: browserEnvironment.window.FileReader });
 	const sent: string[] = [];

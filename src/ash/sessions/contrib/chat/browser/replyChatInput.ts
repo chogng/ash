@@ -22,7 +22,7 @@ import { ILifecycleService } from '../../../../workbench/services/lifecycle/comm
 import { ChatConfiguration } from '../../../../workbench/contrib/chat/common/constants.js';
 import { ChatInputArtifactPill, getChatCreationHelp, type ChatCreationModel } from './chatInputArtifactPill.js';
 import { SESSIONS_CHAT_INPUT_EXPANDED_LINES, SESSIONS_CHAT_INPUT_HEIGHT } from '../../../browser/chatPresentation.js';
-import { readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
+import { pendingChatDrafts, readNewChatDraftState, writeNewChatDraftState } from '../../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { getNativeChatAccessibilityHelp } from './nativeChatAccessibilityHelp.js';
 import './media/chatInput.css';
 import './media/chatInputCard.css';
@@ -179,6 +179,7 @@ export class ReplyChatInputFactory {
 
 	private bindDraft(input: ChatInputPart, model: IChatWidgetModel, key: (identity: string) => string): void {
 		input.bindDraftStorage(model, {
+			pending: pendingChatDrafts(this.storage, key),
 			read: identity => readNewChatDraftState(this.storage, key(identity)),
 			write: (identity, draft) => writeNewChatDraftState(this.storage, draft, key(identity)),
 			flush: () => this.storage.flush(),

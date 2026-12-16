@@ -13,6 +13,7 @@ import type { ChatContextAttachment } from '../../../workbench/services/chat/com
 import './media/sessionsPart.css';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
+import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../workbench/browser/parts/sessions/sessionsPartContent.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -194,7 +195,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				this.getOrCreateView(selection);
 				return getSessionChatResource(selection);
 			},
-			() => getSessionChatWindowChoices(this.sessionService, true),
+			// Detached grid views cannot restore the compact Chat input scope.
+			() => getSessionChatWindowChoices(this.sessionService, true, services.get(ISessionsService).savedDrafts.get().filter(draft => draft.kind !== 'chat')),
 		)));
 		if (options.createComparisonControls) {
 			this._register(options.createComparisonControls(host.contentArea));

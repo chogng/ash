@@ -16,6 +16,7 @@ import type { ISession } from '../../workbench/services/sessions/common/session.
 import { readNewChatDraftState, writeNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import type { IWorkspace } from '../../platform/workspace/common/workspace.js';
 import { selectionFromWorkspace } from '../../workbench/services/sessions/common/workspaceSelection.js';
+import { sessionDraftInputId } from '../common/chatWorkspace.js';
 import type { IChatListCatalog } from '../contrib/chat/browser/chatListModel.js';
 import type { SessionsViewSelection } from '../../workbench/services/sessions/browser/visibleSessions.js';
 
@@ -45,9 +46,9 @@ export function captureSessionActionTarget(sessions: ISessionsManagementService,
 				if (sessions.untitledSessions.some(session => session.untitledSessionId === draftId)) {
 					// Park an unmounted composer's draft before the catalog removes its
 					// local identity. Mounted composers retain and migrate their live input.
-					const key = `untitled:${draftId}`;
+					const key = sessionDraftInputId(draft);
 					const input = readNewChatDraftState(storage, key);
-					if (input) writeNewChatDraftState(storage, input, active.threadId);
+					if (input) writeNewChatDraftState(storage, input, sessionDraftInputId(draft, active.threadId));
 					sessions.promoteUntitledSession(draftId, active);
 					writeNewChatDraftState(storage, undefined, key);
 				}
@@ -160,9 +161,10 @@ export class SessionActionsService implements IAgentSessionActionsService {
 		if (!canonical && argument.kind !== 'untitled') return false;
 		const draftId = canonical ? argument.untitledSessionId : Reflect.get(argument.session ?? {}, 'untitledSessionId');
 		if (typeof draftId !== 'string') throw new TypeError(localize('chatSession.target.invalid', 'Choose a valid session.'));
-		if (this.sessionsOwner.untitledSessions.some(session => session.untitledSessionId === draftId)) {
+		const draft = this.sessionsOwner.untitledSessions.find(session => session.untitledSessionId === draftId);
+		if (draft) {
 			this.sessionsOwner.discardUntitledSession(draftId);
-			writeNewChatDraftState(this.storage, undefined, `untitled:${draftId}`);
+			writeNewChatDraftState(this.storage, undefined, sessionDraftInputId(draft));
 		}
 		return true;
 	}

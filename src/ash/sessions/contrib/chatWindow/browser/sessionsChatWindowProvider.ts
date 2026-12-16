@@ -27,8 +27,8 @@ export class SessionsChatWindowProvider<TView> implements IChatWindowProvider {
 	}
 }
 
-export function getSessionChatWindowChoices(sessions: ISessionsManagementService, allThreads: boolean): ReturnType<NonNullable<IChatWindowProvider['getChats']>> {
-	const drafts = sessions.untitledSessions.map(session => ({
+export function getSessionChatWindowChoices(sessions: ISessionsManagementService, allThreads: boolean, choices = sessions.untitledSessions): ReturnType<NonNullable<IChatWindowProvider['getChats']>> {
+	const drafts = choices.map(session => ({
 		resource: getSessionChatResource({ kind: 'untitled', session }),
 		title: session.title,
 	}));
