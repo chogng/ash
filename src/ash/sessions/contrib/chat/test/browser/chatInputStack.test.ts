@@ -12,16 +12,52 @@ suite('Sessions input stack browser layout', () => {
 		await page.goto('/sessions.html?catalog');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'New Chat', exact: true }).click();
-		await page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context', exact: true }).click();
+		const add = page.locator('.ash-sessions-chat-slot.active').getByRole('button', { name: 'Add context', exact: true });
+		await expect(add).toHaveAttribute('aria-haspopup', 'menu');
+		await expect(add).toHaveAttribute('aria-expanded', 'false');
 		const menu = page.getByRole('menu', { name: 'Add content or context' });
 		const upload = menu.getByRole('menuitem', { name: 'Upload or add files' });
 		const projects = menu.getByRole('menuitem', { name: 'Add to project' });
+		await add.click();
+		await expect(upload).toBeFocused();
 		await projects.hover();
 		await expect(projects).toHaveAttribute('aria-expanded', 'true');
 		const shortcut = (await upload.locator('.ash-menu-keybinding kbd').boundingBox())!;
 		const arrow = (await projects.locator('.ash-submenu-indicator').boundingBox())!;
 		expect(shortcut.width).toBeGreaterThan(arrow.width);
 		expect(shortcut.x + shortcut.width).toBeCloseTo(arrow.x + arrow.width, 0);
+	});
+
+	test('the draft Add menu selects the first item only for keyboard activation', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
+		const add = page.locator('.ash-chat-input-attachment-toolbar .ash-menu-entry').getByRole('button', { name: 'Add context', exact: true });
+		const menu = page.getByRole('menu', { name: 'Add content or context' });
+		await expect(add).toHaveAttribute('aria-haspopup', 'menu');
+		await add.press('Enter');
+		await expect(add).toHaveAttribute('aria-expanded', 'true');
+		await expect(menu.getByRole('menuitem', { name: 'Upload or add files' })).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(add).toHaveAttribute('aria-expanded', 'false');
+		await add.click();
+		await expect(menu).toBeFocused();
+		await expect(menu.getByRole('menuitem', { name: 'Add to project' })).toBeVisible();
+	});
+
+	test('Add and Project share the draft toolbar and support arrow navigation', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject');
+		const toolbar = page.locator('.ash-chat-input-attachment-toolbar');
+		await expect(toolbar).toHaveRole('toolbar');
+		const add = toolbar.getByRole('button', { name: 'Add context', exact: true });
+		const project = toolbar.getByRole('button', { name: 'Project', exact: true });
+		await add.press('ArrowRight');
+		await expect(project).toBeFocused();
+		await project.press('ArrowLeft');
+		await expect(add).toBeFocused();
+		await page.goto('/chatInput.html?compact&agentScreenshot');
+		await expect(add).toBeVisible();
+		await expect(toolbar.locator('[data-action-id]')).toHaveCount(1);
 	});
 
 	test('the draft project picker lifts both bars vertically in sequence and keeps the tray still', async () => {
@@ -76,14 +112,17 @@ suite('Sessions input stack browser layout', () => {
 		const spacing = async () => ({
 			padding: await picker.evaluate(element => getComputedStyle(element).padding),
 			x: (await picker.boundingBox())!.x,
-			labelX: (await label.boundingBox())!.x,
 		});
 		await expect(picker).toBeEnabled();
 		await expect(picker).toHaveCSS('background-color', transparent);
 		const before = await spacing();
-		expect(before.padding).toBe('2px 8px');
+		const add = page.locator('[data-action-id="ash.chat.input.attach"] button');
+		const addBounds = (await add.boundingBox())!;
+		expect(await picker.boundingBox()).toMatchObject({ width: addBounds.width, height: addBounds.height, y: addBounds.y });
 		const icon = (await picker.locator('.ash-icon-projects').boundingBox())!;
-		expect(before.labelX - icon.x - icon.width).toBe(6);
+		await expect(picker).toHaveAccessibleName('Project');
+		await expect(label).toBeHidden();
+		expect(icon.x - before.x).toBe(((await picker.boundingBox())!.width - icon.width) / 2);
 		const centered = (size: number) => ({
 			x: icon.x + (icon.width - size) / 2, y: icon.y + (icon.height - size) / 2,
 			width: size, height: size,
@@ -101,12 +140,16 @@ suite('Sessions input stack browser layout', () => {
 		await expect(pill).toHaveCSS('background-color', transparent);
 		await expect(picker).toHaveCSS('background-color', transparent);
 		await expect(clear).toHaveCSS('background-color', transparent);
+		const selected = await spacing();
+		expect(selected.x).toBe(before.x);
+		await expect(label).toHaveText('Notes');
+		expect((await label.boundingBox())!.x - icon.x - icon.width).toBe(6);
 		await label.hover();
 		await expect(projectIcon).toBeVisible();
 		await expect(closeIcon).toBeHidden();
 		await expect(picker).toHaveCSS('background-color', hoverBackground);
 		await expect(clear).toHaveCSS('background-color', transparent);
-		expect(await spacing()).toEqual(before);
+		expect(await spacing()).toEqual(selected);
 		expect(await projectIcon.boundingBox()).toEqual(icon);
 		expect(await clear.boundingBox()).toEqual(centered(28));
 		await clear.hover();
@@ -117,7 +160,7 @@ suite('Sessions input stack browser layout', () => {
 		await expect(clear).toHaveCSS('background-color', transparent);
 		await expect(closeIcon).toHaveCSS('background-color', transparent);
 		expect(await closeIcon.boundingBox()).toEqual(icon);
-		expect(await spacing()).toEqual(before);
+		expect(await spacing()).toEqual(selected);
 		await page.mouse.move(0, 0);
 		await expect(projectIcon).toBeVisible();
 		await expect(picker).toHaveCSS('background-color', transparent);
@@ -128,6 +171,7 @@ suite('Sessions input stack browser layout', () => {
 		await page.keyboard.press('Enter');
 		await expect(clear).toBeHidden();
 		await expect(picker).toBeFocused();
+		await expect(label).toBeHidden();
 		expect(await spacing()).toEqual(before);
 	});
 

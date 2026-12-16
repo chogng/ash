@@ -29,7 +29,7 @@ import { captureChatDraft } from '../../../../../services/chat/common/chatContex
 import { IChatContextService } from '../../contextContrib/chatContextService.js';
 import { OPEN_CHAT_PERMISSIONS_COMMAND_ID, type ChatChangedFileTarget } from '../../../common/chat.js';
 import type { IChatAcceptInputOptions } from '../../chat.js';
-import type { IContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
+import { RawContextKey, type IContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ChatContextKeys } from '../../../common/actions/chatContextKeys.js';
 import type { IChatWidgetModel } from '../chatWidget.js';
@@ -42,7 +42,7 @@ import { ChatPasteProvidersFeature } from './editor/chatPasteProviders.js';
 import { AgentHostInputCompletions, type AgentHostInputCompletionHost } from './editor/agentHostInputCompletions.js';
 import { ChatDragAndDrop } from '../chatDragAndDrop.js';
 import { CancellationError, isCancellationError } from '../../../../../../base/common/errors.js';
-import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
+import { CHAT_INPUT_VOICE_ACTION_ID, ChatInputAction, ChatInputButtonViewItem, ChatInputSurface, type ChatInputCompactControls, type ChatInputControlHosts, type ChatInputLayout, type ChatInputModelPickerPosition } from './chatInputSurface.js';
 import { ImageAttachmentWidget, type IChatImageAnnotationTarget } from '../../attachments/chatAttachmentWidgets.js';
 import { toErrorMessage } from '../../../../../../base/common/errorMessage.js';
 import { ChatChangesPill } from './chatChangesPill.js';
@@ -65,16 +65,17 @@ import { IDictationOnboardingService } from '../../speechToText/dictationOnboard
 import { DictationInput } from '../../speechToText/dictationInputController.js';
 import { notifyDictationSubmitted } from '../../speechToText/dictationSession.js';
 import { addDisposableListener, h, stopEvent } from '../../../../../../base/browser/dom.js';
-import { ActionViewItem, ButtonActionViewItem } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ActionViewItem } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Action, Separator, type IAction } from '../../../../../../base/common/actions.js';
 import type { Icon } from '../../../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { Emitter, PauseableEmitter } from '../../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { onDidChangeLanguage, localize } from '../../../../../../nls.js';
+import { localize, localize2 } from '../../../../../../nls.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
-import { IMenuService, MenuId } from '../../../../../../platform/actions/common/actions.js';
+import { MenuEntryActionViewItem } from '../../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { createUuid } from '../../../../../../base/common/uuid.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
@@ -188,6 +189,26 @@ function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selec
 	];
 }
 
+const attachActionId = 'ash.chat.input.attach';
+const canAttach = new RawContextKey<boolean>('chatInputCanAttach', true);
+const attachFilesOnly = new RawContextKey<boolean>('chatInputAttachFilesOnly', false);
+class AttachMenuContext {
+	constructor(readonly input: ChatInputPart, readonly anchor: HTMLElement, readonly selectFirstItem: boolean) { }
+}
+
+CommandsRegistry.register(attachActionId, (_accessor, context) => {
+	if (context instanceof AttachMenuContext) context.input.openAttachMenu(context.anchor, context.selectFirstItem);
+});
+for (const filesOnly of [false, true]) {
+	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+		command: {
+			id: attachActionId, icon: Lxicon.add, precondition: canAttach.isEqualTo(true),
+			title: filesOnly ? localize2('chat.input.attachFiles', 'Attach files') : localize2('chat.context.add', 'Add context'),
+		},
+		when: attachFilesOnly.isEqualTo(filesOnly), group: 'navigation', order: 1,
+	});
+}
+
 /** Picker composition is selected by the host; input state and operations keep one owner. */
 export interface ChatInputPartOptions {
 	readonly agentPicker: 'visible' | 'hidden';
@@ -203,7 +224,7 @@ export interface ChatInputPartOptions {
 	readonly chatModelSlider?: boolean;
 	readonly workspacePickerDelegate?: IWorkspacePickerDelegate;
 	/** Mounts host controls beside the attachment button and in the compact footer. */
-	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => IDisposable;
+	readonly renderCompactControls?: (hosts: ChatInputControlHosts) => ChatInputCompactControls;
 	/** Keep attachment and dictation or stop beside the editor and submit with Enter. */
 	readonly layout?: ChatInputLayout;
 	/** Keep the adaptive composer's controls below the editor, including short drafts. */
@@ -337,9 +358,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private applyingModelDraft = false;
 	private readonly attachContext = this._register(new MutableDisposable<AttachContextAction>());
 	private readonly attachMenu = this._register(new MutableDisposable<ChatInputAttachMenu>());
-	private readonly attachAction = this._register(new Action('ash.chat.input.attach', '', '', true, (target?: unknown) => {
-		this.openAttachMenu(target instanceof HTMLElement ? target : undefined, target !== 'pointer' || !this.options.attachMenuHost);
-	}));
+	private readonly attachEnabled: IContextKey<boolean>;
+	private inputMenuActions: readonly IAction[] = [];
 	public readonly attachmentModel = this._register(new ChatAttachmentModel());
 	private readonly inlineContext: ChatDynamicVariableModel;
 	private readonly pasteTarget: ChatWidgetPasteTarget;
@@ -357,7 +377,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly agentPickerHidden: IContextKey<boolean>;
 	private readonly executeInstantiation: IInstantiationService;
 	private readonly queueContextKeys: { hasText: IContextKey<boolean>; startsTaskCommand: IContextKey<boolean>; running: IContextKey<boolean>; blocked: IContextKey<boolean>; progress: IContextKey<boolean>; };
-	private readonly attachmentToolbar: WorkbenchToolBar | undefined;
 	private readonly inlineActionsToolbar: WorkbenchToolBar | undefined;
 	protected readonly inputFooter: HTMLElement | undefined;
 	private readonly changesPill: ChatChangesPill;
@@ -447,13 +466,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 		const ownerDocument = container.ownerDocument;
 		this.delegate = delegate;
-		const updateAttachmentLabel = () => {
-			this.attachAction.label = delegate.draft ? localize('chat.input.attachFiles', 'Attach files') : localize('chat.context.add', 'Add context');
-			this.attachAction.tooltip = this.attachAction.label;
-		};
-		updateAttachmentLabel();
-		this._register(onDidChangeLanguage(updateAttachmentLabel));
-		this.attachAction.icon = Lxicon.add;
 		if (!this.replyOnly || options.replySideChat) {
 			const updateClientCommands = () => {
 				const commands = clientCommands.getCommands().filter(command => command.command !== 'btw' || delegate.supportsInlineFollowUps);
@@ -481,6 +493,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.dictationOnboardingContainer = h(ownerDocument, 'div', { className: `ash-chat-input-notice-slot ${chatInputStackSlotClass}` });
 		this.element.append(this.voiceOnboardingContainer, this.dictationOnboardingContainer);
 		const context = this._register(contextKeys.createScoped(this.element));
+		this.attachEnabled = canAttach.bindTo(context);
+		attachFilesOnly.bindTo(context).set(!!delegate.draft);
 		this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.replyOnly);
 		ChatContextKeys.replySideChatInput.bindTo(context).set(this.replyOnly && options.replySideChat === true);
@@ -526,6 +540,8 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.focus();
 		}));
 		const surface = this._register(new ChatInputSurface(this.element, contextMenuService, {
+			instantiationService,
+			contextKeyService: context,
 			createEditor: editorHost => {
 				const editorContext = this._register(context.createScoped(editorHost));
 				ChatContextKeys.inChatInput.bindTo(editorContext).set(true);
@@ -589,7 +605,6 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}));
 		}
 		this.inputToolbar = surface.toolbar;
-		this.attachmentToolbar = surface.attachmentToolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
 		if (this.inputToolbar) {
@@ -838,6 +853,18 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this._register(instantiationService.createInstance(ChatDragAndDrop, this, () => this.supportsImages(), () => this.state.conversation,
 			(files: readonly File[], signal: AbortSignal) => this.prepareFiles(files, signal)))
 			.addOverlay(this.inputContainer, this.inputContainer, delegate.draft ? () => this.state.draft?.canAttachFiles === true : undefined);
+		if (!surface.attachmentToolbar) {
+			// The regular composer places input menu actions alongside its model and execution controls.
+			const inputMenu = this._register(menuService.createMenu(MenuId.ChatInput, context));
+			const updateInputActions = () => {
+				this.inputMenuActions = inputMenu.getActions({ shouldForwardArgs: true }).flatMap(([, actions]) => actions);
+			};
+			updateInputActions();
+			this._register(inputMenu.onDidChange(() => {
+				updateInputActions();
+				this.renderToolbarActions();
+			}));
+		}
 		this._register(this.executeMenu.onDidChange(() => this.renderToolbarActions()));
 		this._register(presentations.onDidChange(menu => { if (menu === MenuId.ChatExecute) this.renderToolbarActions(); }));
 		this.renderToolbarActions();
@@ -1702,7 +1729,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				void this.dictationSession.cancel().catch(() => undefined);
 			}
 			this.input.setReadOnly(state.draft.readOnly);
-			this.attachAction.enabled = state.draft.canAttachFiles;
+			this.attachEnabled.set(state.draft.canAttachFiles);
 			if (state.draft.text !== this.input.value) {
 				this.applyingModelDraft = true;
 				try { this.setInputValue(state.draft.text); }
@@ -2114,7 +2141,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			}
 		}
 		// Localized getters must be evaluated for each presentation; ActionBar retains identical action objects.
-		const additionalActions = this.additionalActions.filter(action => action.id !== 'ash.chat.input.attach').map(action => ({ ...action, run: (...args: readonly unknown[]) => action.run(...args) }));
+		const additionalActions = this.additionalActions.filter(action => action.id !== attachActionId).map(action => ({ ...action, run: (...args: readonly unknown[]) => action.run(...args) }));
 		const commandInput = this.toolbarState.inputKind === 'command';
 		const inlineModelPicker = this.isModelPickerInline;
 		const pickerActions: IAction[] = agentAction ? [agentAction] : [];
@@ -2139,8 +2166,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			dictationActions.push(new DictationToolbarAction(micAction));
 		}
 		const inputActions = commandInput ? pickerActions : [...additionalActions, ...pickerActions, ...(this.inlineActionsToolbar ? [] : dictationActions)];
-		if (!this.attachmentToolbar && (!commandInput || this.secondaryToolbarContainer)) inputActions.unshift(this.attachAction);
-		this.attachmentToolbar?.setActions([this.attachAction]);
+		if (!commandInput || this.secondaryToolbarContainer) inputActions.unshift(...this.inputMenuActions);
 		const showInlineDictation = recording || trailingActions.length === 0
 			|| executionActions.length === 0 && !this.toolbarState.canInterrupt && !voice?.isActive;
 		this.inlineActionsToolbar?.setActions([
@@ -2431,7 +2457,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			const factory = this.presentations.lookUp(MenuId.ChatExecute, action.item.submenu);
 			if (factory) return factory(action, { buttonStyles: defaultButtonStyles, actionContext: this.executionContext() }, this.executeInstantiation, 0);
 		}
-		if (action.id === this.attachAction.id) return new ChatAttachContextActionViewItem(action, { buttonStyles: defaultButtonStyles });
+		if (action.id === attachActionId && action instanceof MenuItemAction) {
+			return new MenuEntryActionViewItem(action, {
+				menuTrigger: (anchor, fromKeyboard) => new AttachMenuContext(this, anchor, fromKeyboard || !this.options.attachMenuHost),
+			});
+		}
 		if (action instanceof DictationToolbarAction) {
 			return this.instantiationService.createInstance(DictationActionViewItem, action.primary, this.dictationSession.activeState);
 		}
@@ -2744,18 +2774,6 @@ class ChatContextUsageActionViewItem extends ActionViewItem {
 
 	override setTabbable(tabbable: boolean): void {
 		this.widget.domNode.tabIndex = tabbable ? 0 : -1;
-	}
-}
-
-class ChatAttachContextActionViewItem extends ButtonActionViewItem {
-	protected override runAction(event?: MouseEvent | KeyboardEvent): unknown {
-		return this.runActionWithContext(this.action, event?.detail ? 'pointer' : this.button.element);
-	}
-
-	override render(container: HTMLElement): void {
-		super.render(container);
-		this.button.element.setAttribute('aria-haspopup', 'menu');
-		this.button.element.setAttribute('aria-expanded', 'false');
 	}
 }
 

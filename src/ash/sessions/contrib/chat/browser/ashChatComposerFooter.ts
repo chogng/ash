@@ -32,7 +32,7 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 			};
 		});
 		this._register(instantiation.createInstance(SessionWorkspaceStatus, hosts.footer, model));
-		this.picker = this._register(instantiation.createInstance(ChatDraftProjectPicker, hosts.attachments, visible, {
+		this.picker = this._register(instantiation.createInstance(ChatDraftProjectPicker, hosts.contextKeyService, visible, {
 			state,
 			setProject: project => {
 				const current = state.get();
@@ -40,6 +40,8 @@ export class AshChatComposerFooter extends Disposable implements ReplyChatDraftP
 			},
 		} satisfies ChatDraftProjectPickerSource));
 	}
+
+	get actionViewItemProvider() { return this.picker.actionViewItemProvider; }
 
 	getAttachMenuProjectActions() {
 		return this.picker.getAttachMenuProjectActions();

@@ -2,7 +2,7 @@ import { observeSessionsChatInputExpanded } from '../../../common/configuration.
 import type { IAction } from '../../../../base/common/actions.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { status as announceStatus } from '../../../../base/browser/ui/aria/aria.js';
-import type { DisposableStore, IDisposable } from '../../../../base/common/lifecycle.js';
+import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { onDidChangeLanguage, localize } from '../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -11,7 +11,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-import type { ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
+import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputSurface.js';
 import type { ChatInputDelegate } from '../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { ChatInputEditor } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditor.js';
 import type { ChatInputEditorOptions } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputEditorRegistry.js';
@@ -27,7 +27,7 @@ import './media/chatInput.css';
 import './media/chatInputCard.css';
 import './media/nativeChatInput.css';
 
-export interface ReplyChatDraftPicker extends IDisposable {
+export interface ReplyChatDraftPicker extends ChatInputCompactControls {
 	getAttachMenuProjectActions?(): readonly IAction[] | undefined;
 }
 

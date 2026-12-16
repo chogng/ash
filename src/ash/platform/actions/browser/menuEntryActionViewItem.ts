@@ -127,10 +127,14 @@ function fillInActions(
 	}
 }
 
-export type IMenuEntryActionViewItemOptions = ActionViewItemOptions;
+export interface IMenuEntryActionViewItemOptions extends ActionViewItemOptions {
+	/** Supplies the command context for a menu anchored to this button. */
+	readonly menuTrigger?: (anchor: HTMLElement, fromKeyboard: boolean) => unknown;
+}
 
 /** Contributed toolbar actions; popup rows use the shared base Menu view items. */
 export class MenuEntryActionViewItem extends ButtonActionViewItem {
+	private readonly menuTrigger: IMenuEntryActionViewItemOptions['menuTrigger'];
 	private readonly menuItemAction: MenuItemAction;
 	private activeAction: MenuItemAction;
 	private isMouseOver = false;
@@ -140,6 +144,7 @@ export class MenuEntryActionViewItem extends ButtonActionViewItem {
 			buttonStyles: defaultButtonStyles,
 			...options
 		});
+		this.menuTrigger = options.menuTrigger;
 		this.menuItemAction = action;
 		this.activeAction = action;
 	}
@@ -147,6 +152,10 @@ export class MenuEntryActionViewItem extends ButtonActionViewItem {
 	override render(container: HTMLElement): void {
 		super.render(container);
 		container.classList.add('ash-menu-entry');
+		if (this.menuTrigger) {
+			this.button.element.setAttribute('aria-haspopup', 'menu');
+			this.button.element.setAttribute('aria-expanded', 'false');
+		}
 		if (!this.menuItemAction.alt) return;
 		const targetWindow = container.ownerDocument.defaultView;
 		if (!targetWindow) return;
@@ -164,8 +173,9 @@ export class MenuEntryActionViewItem extends ButtonActionViewItem {
 		update();
 	}
 
-	protected override runAction(): unknown {
-		return this.runActionWithContext(this.activeAction);
+	protected override runAction(event?: MouseEvent | KeyboardEvent): unknown {
+		const context = this.menuTrigger ? this.menuTrigger(this.button.element, !event?.detail) : this.actionContext;
+		return this.runActionWithContext(this.activeAction, context);
 	}
 
 	private updateAlternativeState(modifiers: ModifierKeyEmitter): void {

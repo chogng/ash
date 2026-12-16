@@ -1,5 +1,4 @@
-.ash-chat-input-project-pill:not([hidden]) {
-	display: flex;
+.ash-chat-input-project-pill {
 	min-inline-size: 0;
 	max-inline-size: 32cqi;
 }
@@ -11,6 +10,14 @@
 
 .ash-chat-input-project-pill > .ash-chat-input-workspace-picker.ash-button {
 	--ash-button-secondaryBackground: transparent;
+}
+
+/* Align the selected icon with the center of the toolbar's icon button. */
+.ash-chat-input-project-pill.has-project > .ash-chat-input-workspace-picker {
+	padding-inline-start: calc(
+		(var(--ash-toolbar-actionSize) - var(--ash-lxiconFontSize-large)) / 2 -
+			var(--ash-strokeThickness)
+	);
 }
 
 /* Keep the picker's leading slot in the layout when the clear action supplies its icon. */

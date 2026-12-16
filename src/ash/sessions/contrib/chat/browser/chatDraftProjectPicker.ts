@@ -1,3 +1,7 @@
+import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
@@ -5,7 +9,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { basename } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { onDidChangeLanguage, localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -44,11 +48,57 @@ export interface ChatDraftProjectPickerSource {
 	folderActions?(context: { isCurrent(): boolean; focus(): void; selectionChanged(): void; }): IAction[];
 }
 
-/** Owns project choices and the composer interaction for every compact Chat draft. */
-export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
+function selectedProject(projects: IProjectsViewService, state: ChatDraftProjectPickerState): Pick<ProjectChoice, 'name' | 'appearance'> | undefined {
+	const project = state.project;
+	if (!project) return undefined;
+	if (project.source === 'provider') return state.providerProjects?.find(choice => choice.id === project.id);
+	const local = projects.state.get().projects.find(choice => choice.id === project.id);
+	return local && { name: local.name, appearance: local };
+}
+
+const projectPickerId = 'sessions.chat.projectPicker';
+const projectVisible = new RawContextKey<boolean>('chatDraftProjectVisible', false);
+const projectEnabled = new RawContextKey<boolean>('chatDraftProjectEnabled', false);
+MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+	command: { id: projectPickerId, title: localize2('sessions.chat.projectPicker.project', 'Project'), icon: Lxicon.projects, precondition: projectEnabled.isEqualTo(true) },
+	when: projectVisible.isEqualTo(true), group: 'navigation', order: 2,
+});
+
+/** The draft outlives individual view items rebuilt by the input menu. */
+export class ChatDraftProjectPicker extends Disposable {
+	private item: ChatDraftProjectPickerActionViewItem | undefined;
+	readonly actionViewItemProvider: ActionViewItemProvider;
+
 	constructor(
-		attachments: HTMLElement,
+		context: IContextKeyService,
 		visible: IObservable<boolean>,
+		source: ChatDraftProjectPickerSource,
+		@IInstantiationService instantiation: IInstantiationService,
+	) {
+		super();
+		const shown = projectVisible.bindTo(context);
+		const enabled = projectEnabled.bindTo(context);
+		this._register(autorun(reader => {
+			const state = source.state.read(reader);
+			const active = visible.read(reader) && state !== undefined;
+			context.bufferChangeEvents(() => {
+				shown.set(active);
+				enabled.set(active && state.enabled);
+			});
+		}));
+		this.actionViewItemProvider = action => {
+			if (action.id !== projectPickerId) return undefined;
+			return this.item = instantiation.createInstance(ChatDraftProjectPickerActionViewItem, source);
+		};
+	}
+
+	getAttachMenuProjectActions(): readonly IAction[] | undefined {
+		return this.item?.getAttachMenuProjectActions();
+	}
+}
+
+class ChatDraftProjectPickerActionViewItem extends ChatInputPickerActionViewItem {
+	constructor(
 		private readonly source: ChatDraftProjectPickerSource,
 		@IProjectsViewService private readonly projects: IProjectsViewService,
 		@IInstantiationService instantiation: IInstantiationService,
@@ -63,22 +113,15 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 		const selectedLabel = (name: string) => source.folderActions
 			? localize('sessions.chat.projectPicker.projectOrFolderSelected', 'Project or folder: {0}', name)
 			: localize('sessions.chat.projectPicker.projectSelected', 'Project: {0}', name);
-		const selectedProject = (state: ChatDraftProjectPickerState): Pick<ProjectChoice, 'name' | 'appearance'> | undefined => {
-			const project = state.project;
-			if (!project) return undefined;
-			if (project.source === 'provider') return state.providerProjects?.find(choice => choice.id === project.id);
-			const local = projects.state.get().projects.find(choice => choice.id === project.id);
-			return local && { name: local.name, appearance: local };
-		};
 		super({
-			id: 'sessions.chat.projectPicker',
+			id: projectPickerId,
 			get icon() {
 				const state = source.state.get();
 				return state?.project ? undefined : state?.attachmentFolder ? Lxicon.folder : Lxicon.projects;
 			},
 			get label() {
 				const state = source.state.get();
-				const project = state && selectedProject(state)?.name;
+				const project = state && selectedProject(projects, state)?.name;
 				const folder = state?.attachmentFolder;
 				const name = folder && (basename(folder) || folder.fsPath);
 				return project && name
@@ -86,7 +129,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 					: project ?? name ?? label();
 			},
 			get tooltip() { return this.label === label() ? label() : selectedLabel(this.label); },
-			get enabled() { return visible.get() && source.state.get()?.enabled === true; },
+			get enabled() { return source.state.get()?.enabled === true; },
 			run: () => this.show(),
 		}, {
 			actionProvider: { getActions: () => this.getActions() },
@@ -101,27 +144,28 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 				get filterPlaceholder() { return localize('sessions.chat.projectPicker.search', 'Search'); },
 			},
 		}, instantiation);
+	}
+
+	override render(container: HTMLElement): void {
 		const clearProject = localize('sessions.chat.projectPicker.clear', 'Clear project');
-		const pill = this._register(new ChatInputProjectPill(attachments, clearProject, () => {
+		const pill = this._register(new ChatInputProjectPill(container, clearProject, () => {
 			if (this.action.enabled) this.choose(undefined);
 		}));
-		this.render(pill.element);
-		this._register(onDidChangeLanguage(() => this.refreshActionLabel()));
+		super.render(container);
 		this.element.classList.add('ash-chat-input-workspace-picker');
 		// The composer can mount before the project sidebar loads its catalog.
-		const catalog = projects.state.get();
-		if (!catalog.loading && !catalog.projects.length) void projects.reload();
+		const catalog = this.projects.state.get();
+		if (!catalog.loading && !catalog.projects.length) void this.projects.reload();
 		let previousIdentity: string | undefined;
 		this._register(autorun(reader => {
-			const state = source.state.read(reader);
-			const shown = visible.read(reader) && state !== undefined;
-			const identity = shown ? state.identity : undefined;
+			const state = this.source.state.read(reader);
+			const identity = state?.identity;
 			if (identity !== previousIdentity || !state?.enabled) this.hide();
 			previousIdentity = identity;
-			pill.element.hidden = !shown;
-			if (!shown) return;
-			projects.state.read(reader);
-			pill.update(state.project ? selectedProject(state)?.appearance ?? {} : undefined, state.enabled);
+			if (!state) return;
+			this.projects.state.read(reader);
+			container.classList.toggle('icon', !state.project && !state.attachmentFolder);
+			pill.update(state.project ? selectedProject(this.projects, state)?.appearance ?? {} : undefined, state.enabled);
 			this.updateEnabled();
 			this.setTabbable(true);
 			this.refreshActionLabel();
@@ -130,7 +174,7 @@ export class ChatDraftProjectPicker extends ChatInputPickerActionViewItem {
 
 	getAttachMenuProjectActions(): readonly IAction[] | undefined {
 		const state = this.source.state.get();
-		if (!state || !this.action.enabled) return undefined;
+		if (this.isDisposed || !state || !this.action.enabled) return undefined;
 		return this.getProjectActions(state, this.draftGuard(state));
 	}
 

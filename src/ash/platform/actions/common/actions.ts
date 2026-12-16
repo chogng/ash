@@ -120,6 +120,7 @@ export class MenuId {
 	static readonly ChatNewMenu = new MenuId('ChatNewMenu');
 	static readonly ChatTitleLayout = new MenuId('ChatTitleLayout');
 	static readonly ChatSessionsLayout = new MenuId('chatAgentSessionsOrientationSubmenu');
+	static readonly ChatInput = new MenuId('ChatInput');
 	static readonly ChatInputSecondary = new MenuId('ChatInputSecondary');
 	static readonly ChatInputStatus = new MenuId('ChatInputStatus');
 	static readonly ChatTipToolbar = new MenuId('ChatTipToolbar');

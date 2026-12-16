@@ -1,4 +1,3 @@
-import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { chatPillButtonClassName } from '../../../../workbench/browser/chatPills.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -10,18 +9,13 @@ import './chatInputProjectPill.css';
 
 /** Hosts the composer picker and gives its selected project a leading clear action. */
 export class ChatInputProjectPill extends Disposable {
-	readonly element: HTMLElement;
 	private readonly remove: Button;
 	private projectIcon: HTMLElement | undefined;
 
-	constructor(attachments: HTMLElement, clearLabel: string, clearProject: () => void) {
+	constructor(private readonly element: HTMLElement, clearLabel: string, clearProject: () => void) {
 		super();
-		this.element = h(attachments.ownerDocument, 'div', {
-			className: 'ash-chat-input-project-pill',
-			properties: { hidden: true },
-		});
-		attachments.append(this.element);
-		this._register(toDisposable(() => this.element.remove()));
+		element.classList.add('ash-chat-input-project-pill');
+		this._register(toDisposable(() => element.classList.remove('ash-chat-input-project-pill', 'has-project')));
 		this.remove = this._register(new Button(this.element, {
 			presentation: 'secondary',
 			label: '', iconOnly: true, ariaLabel: clearLabel, title: clearLabel, size: 'small',

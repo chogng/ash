@@ -303,7 +303,7 @@ const recordDestination = (value: unknown): void => { destinations.textContent =
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 services.registerInstance(IOpenerService, { open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
-services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
+services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
 services.registerInstance(IContextKeyService, contextKeys);
@@ -1010,11 +1010,14 @@ const workspaceChanged = resources.add(new Emitter<IWorkspacePickerItem | undefi
 let selectedWorkspace: IWorkspacePickerItem | undefined;
 const workspaceChoices = [{ uri: URI.file('/fixture/workspace'), label: 'Fixture workspace', isFolder: true }];
 let part!: ChatInputPart;
+const draftProject = new URLSearchParams(location.search).has('draftProject');
+let draftPicker: ChatDraftProjectPicker | undefined;
 const inputServices = scopedTools ? resources.add(services.createChild()) : services;
 if (scopedTools) inputServices.registerSingleton(ILanguageModelToolsService, () => createToolsService(true));
 part = resources.add(inputServices.createInstance(ChatInputPart, document.querySelector('main')!, delegate, services.get(IContextMenuService), services.get(IContextViewService), accessibleView, notifications, editorProvider, [], {
 	layout: new URLSearchParams(location.search).has('compact') ? 'compact' : undefined,
-	renderCompactControls: new URLSearchParams(location.search).has('draftProject') ? (hosts: ChatInputControlHosts) => {
+	attachMenuHost: draftProject ? { getProjectActions: () => draftPicker?.getAttachMenuProjectActions() } : undefined,
+	renderCompactControls: draftProject ? (hosts: ChatInputControlHosts) => {
 		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
 		inputServices.registerInstance(IProjectsViewService, {
 			state: constObservable<ProjectsState>({
@@ -1023,7 +1026,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 			}),
 		} as IProjectsViewService);
 		const state = observableValue<ChatDraftProjectPickerState>('draft', { identity: 'draft', enabled: true });
-		return inputServices.createInstance(ChatDraftProjectPicker, hosts.attachments, constObservable(true), {
+		return draftPicker = inputServices.createInstance(ChatDraftProjectPicker, hosts.contextKeyService, constObservable(true), {
 			state,
 			setProject(project) {
 				state.set({ ...state.get(), project }, undefined);
