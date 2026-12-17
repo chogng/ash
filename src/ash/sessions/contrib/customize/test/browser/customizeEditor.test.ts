@@ -117,6 +117,24 @@ suite('Customize page', () => {
 		await expect(root.getByRole('button', { name: '从 Git 仓库安装插件' })).toBeVisible();
 	});
 
+	test('keeps type icons distinct from plugin artwork when the toolbar wraps', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 650, height: 900 });
+		await openInstalled(page, 'plugins');
+		const root = page.locator('.ash-customize');
+		const types = root.locator('.ash-segmented-control');
+		for (const [name, icon] of [['All', 'shape'], ['Plugins', 'plugins'], ['Skills', 'skill']] as const) {
+			const glyph = types.getByRole('button', { name, exact: true }).locator('.ash-icon');
+			await expect(glyph).toHaveAttribute('data-ash-icon-id', icon);
+			await expect(glyph).toHaveCSS('width', '20px');
+		}
+		const localPlugin = root.getByRole('button', { name: 'Local productivity', exact: true });
+		await expect(localPlugin.locator('[data-ash-icon-id="extensions"]')).toHaveCSS('width', '32px');
+		const tabs = (await root.getByRole('tablist').boundingBox())!;
+		const filters = (await types.boundingBox())!;
+		expect(filters.x >= tabs.x + tabs.width || filters.y >= tabs.y + tabs.height).toBe(true);
+	});
+
 	test('Discover combines install targets, sorts by recommendation or release and keeps the search across types', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?customize&pluginSkills');

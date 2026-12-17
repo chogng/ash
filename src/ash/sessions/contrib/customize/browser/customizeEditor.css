@@ -141,6 +141,7 @@
 
 .ash-customize .ash-catalog-toolbar {
 	flex-basis: 100%;
+	align-items: flex-start;
 }
 
 .ash-customize-tools {
@@ -148,6 +149,11 @@
 	flex: 1 1 min-content;
 	justify-content: flex-end;
 	gap: var(--ash-spacing-size80);
+}
+
+.ash-customize-tools > .ash-segmented-control {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	min-width: max-content;
 }
 
 .ash-customize-actions {

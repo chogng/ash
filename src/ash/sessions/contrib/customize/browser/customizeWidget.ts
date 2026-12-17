@@ -88,6 +88,7 @@ export class CustomizeWidget extends Disposable {
 	private get discoverLabel() { return localize('customize.discover', 'Discover'); }
 	private readonly all = {
 		id: 'all', get label() { return localize('customize.allResources', 'All'); },
+		icon: Lxicon.shape,
 		get title() { return localize('customize.discoverTitle', 'Make Ash your own'); },
 		get description() { return localize('customize.discoverDescription', 'Explore plugins and skills to connect services and add new ways to work.'); },
 		cacheDiscovery: this.catalogs.every(section => section.cacheDiscovery),
@@ -153,7 +154,11 @@ export class CustomizeWidget extends Disposable {
 		);
 		this.tabs.element.classList.add('ash-catalog-tabs');
 		this.toolbar = this._register(this.instantiationService.createInstance(CustomizeToolbar, toolbar, {
-			types: [this.all, ...this.catalogs].map(section => ({ id: section.id, get label() { return section.label; } })),
+			types: [this.all, ...this.catalogs.map(section => ({
+				id: section.id,
+				get label() { return section.label; },
+				icon: section.filterIcon ?? section.icon,
+			}))],
 			onTypeChange: (id: string) => {
 				if (id !== (this.section?.id ?? 'all')) {
 					this.location = { collection: this.collection, section: customizeSectionRegistry.get(id) };

@@ -60,6 +60,8 @@ export type CustomizeSectionContribution = {
 	readonly id: string;
 	readonly label: string;
 	readonly icon: Icon;
+	/** Override the resource fallback icon in the type filter only. */
+	readonly filterIcon?: Icon;
 	readonly sessionScoped?: boolean;
 	/** Allow reuse of an unfiltered page within the current session. */
 	readonly cacheDiscovery?: boolean;

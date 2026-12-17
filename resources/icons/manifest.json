@@ -2087,6 +2087,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "plugins",
+      "files": {
+        "20": "20/plugins.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "projects-filled",
       "files": {
         "20": "20/projects-filled.svg"
