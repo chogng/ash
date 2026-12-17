@@ -1,5 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { openArtifactExportMenu } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
@@ -140,7 +141,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, copy);
 			const draftTitle = await header.getByRole('heading').textContent();
-			await toolbar.getByRole('button', { name: 'Export', exact: true }).press('Enter');
+			await openArtifactExportMenu(page);
 			await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
 			await expect.poll(() => readFile(copy, 'utf8').catch(() => '')).toContain('Retained Docs draft');
 			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
@@ -163,14 +164,14 @@ test('Docs exports DOCX, PDF and Markdown files from its title menu', { tag: ['@
 	const body = docs.locator('.stanza-arkdown-prose').first();
 	await body.click();
 	await page.keyboard.insertText('Export sample 中文');
-	const toolbar = page.locator('.ash-artifact-editor-header:visible').getByRole('toolbar', { name: 'Docs actions', exact: true });
-	const exports = toolbar.getByRole('button', { name: 'Export', exact: true });
-	await exports.click();
+	await openArtifactExportMenu(page);
 	const names = ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)'];
 	for (const name of names) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+	await page.screenshot({ path: testInfo.outputPath('docs-export-menu.png') });
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	for (const [index, extension] of ['docx', 'pdf', 'md'].entries()) {
-		await exports.focus(); await exports.press('Enter');
+		await openArtifactExportMenu(page);
 		const item = page.getByRole('menuitem', { name: names[index], exact: true });
 		await item.focus();
 		const downloading = page.waitForEvent('download');
@@ -183,7 +184,4 @@ test('Docs exports DOCX, PDF and Markdown files from its title menu', { tag: ['@
 		else expect(bytes.toString()).toContain('Export sample 中文');
 		await expect(body).toHaveText('Export sample 中文');
 	}
-	await exports.click();
-	await page.screenshot({ path: testInfo.outputPath('docs-export-menu.png') });
-	await page.keyboard.press('Escape');
 });

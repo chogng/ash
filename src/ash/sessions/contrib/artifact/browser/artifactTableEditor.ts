@@ -52,12 +52,13 @@ export class ArtifactTableEditor extends EditorPane {
 		this.body = h(parent.ownerDocument, 'div', { className: 'ash-table-editor-pane ash-artifact-surface' });
 		parent.append(this.body);
 		super.create(this.body);
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument,
-			getArtifactTitle('sheet'), undefined));
+		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument, undefined));
 		this.createEditorToolbar(this.titlebar.domNode, parent, this.body);
 		panes.set(this.body, this);
 		panes.set(this.titlebar.domNode, this);
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
+		const exportCsv = this._register(new Action('sessions.artifacts.table.exportCsv',
+			localize({ bundle: 'ash.artifacts', key: 'exportCsv' }, 'Export CSV'), '', true, () => this.exportCsv()));
 		this._register(titleActions.onDidChangeHandoffAvailability(() => {
 			this.titlebar.closeTitleMenu();
 			this.titlebar.refreshTitleActions();
@@ -67,6 +68,7 @@ export class ArtifactTableEditor extends EditorPane {
 			if (!source) return [];
 			return titleActions.getActions({
 				title: this.getDocumentTitle(source), identity: { type: 'table', id: source.id },
+				exportActions: [exportCsv],
 				showVersions: () => this.instantiation.createInstance(ArtifactVersions).show(this.getDocumentTitle(source), tableVersions(this.tables, source)),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.csv`, content: this.toCsv(source) }),
 				rename: () => this.titlebar.beginRename(),
@@ -84,9 +86,6 @@ export class ArtifactTableEditor extends EditorPane {
 			const source = this.source;
 			return source ? title => this.tables.rename(source, title) : undefined;
 		});
-		const exportCsv = this._register(new Action('sessions.artifacts.table.exportCsv',
-			localize({ bundle: 'ash.artifacts', key: 'exportCsv' }, 'Export CSV'), '', true, () => this.exportCsv()));
-		this.titlebar.setActions([], [exportCsv]);
 	}
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
@@ -129,7 +128,7 @@ export class ArtifactTableEditor extends EditorPane {
 		return root ? panes.get(root) : undefined;
 	}
 	public getAccessibilityHelp(): string {
-		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Choose Export CSV from Export in the toolbar below the tabs. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
+		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Open the Artifact menu beside the title, then choose Export and Export CSV. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
 	}
 
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }

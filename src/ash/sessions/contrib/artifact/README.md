@@ -19,7 +19,7 @@ IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifa
 | Motion                     | `ArtifactEditorPane`                                  | 复用共享的 `ArtifactCanvasView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                       |
 | Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，以 `ArtifactTableEditorWidget` 复用基础 `Table` 编辑单元格。Sheets、Data 只注册各自目录入口，共用模型、文件服务和编辑器均归 Artifacts 持有。 |
 
-窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题、菜单和导出操作。左侧 `SessionsPart` 保留对话，作品注册的详情视图按需显示在 `EditorPart` 右侧停靠的 `AuxiliaryBarPart`。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
+窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题和菜单。导出操作位于标题旁的「作品菜单」中。左侧 `SessionsPart` 保留对话，作品注册的详情视图按需显示在 `EditorPart` 右侧停靠的 `AuxiliaryBarPart`。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`ArtifactCanvasView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
@@ -46,7 +46,7 @@ Sites 尚未提供网站布局重排、路由文档和发布，完整领域约�
 
 ### Design 画布布局
 
-Design 的标题和作品操作位于标签下方，编辑工具位于画布工具栏。保存副本和导出 SVG 可从作品工具栏的「导出」菜单打开，也可使用画布右键菜单。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧 Artifacts 导航返回创作主页。
+Design 的标题和作品操作位于标签下方，编辑工具位于画布工具栏。「导出」子菜单和画布右键菜单都提供「保存副本」和「导出 SVG」。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧 Artifacts 导航返回创作主页。
 
 画布工作区和 Docs 共用底部居中的 `ArtifactToolbar`，右键菜单使用 `ArtifactContextMenu`。基座拥有呈现、动作视图与菜单生命周期，编辑器拥有选区、命令和业务状态。画布显式选择黑色外观，Docs 跟随窗口主题。Slides 和 Sites 的页码导航由各自的页面导航组件挂载到工具栏。
 

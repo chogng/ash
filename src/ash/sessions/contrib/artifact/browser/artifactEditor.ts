@@ -491,8 +491,9 @@ export class ArtifactWorkspaceView extends Disposable {
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', 'aria-label': document.name } });
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
-		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument,
-			localize('sessions.artifacts.workspaceActions', 'Workspace actions'), Menus.ArtifactTitleBar));
+		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument, {
+			ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'), menu: Menus.ArtifactTitleBar,
+		}));
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
 		const header = this.titlebar.domNode;
@@ -505,7 +506,7 @@ export class ArtifactWorkspaceView extends Disposable {
 		this.titlebar.setTitleActions(() => {
 			const remove = workspace.delete;
 			return this.titleActions.getActions({
-				title: workspace.title, identity, showVersions: workspace.showVersions,
+				title: workspace.title, identity, exportActions: workspace.exportActions, showVersions: workspace.showVersions,
 				getCodeAttachment: workspace.getCodeAttachment?.bind(workspace),
 				popOut: () => this.popOut(workspace),
 				rename: workspace.rename && (() => this.titlebar.beginRename()),
@@ -527,7 +528,6 @@ export class ArtifactWorkspaceView extends Disposable {
 		};
 		if (workspace.onDidChangeTitle) this._register(workspace.onDidChangeTitle(updateTitle));
 		updateTitle();
-		this.titlebar.setActions([], workspace.exportActions);
 	}
 
 	public setVisible(visible: boolean): void {

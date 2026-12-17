@@ -14,7 +14,7 @@ import { createTestArtifactCatalogService, createTestDocsService } from '../comm
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { Separator } from '../../../base/common/actions.js';
+import { Separator, SubmenuAction } from '../../../base/common/actions.js';
 import { test, setup, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
@@ -2750,12 +2750,13 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	await saved;
 	assert.equal(fixture.saveDialogs, 0);
 
-	view.click('Export');
-	const menu = contextMenu!;
-	const actions = menu.getActions();
-	assert.deepEqual(actions.map(action => action.label), ['Export editable copy', 'Export SVG']);
+	view.click('Artifact menu');
+	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
+	assert.ok(submenu instanceof SubmenuAction);
+	assert.deepEqual(submenu.actions.map(action => action.label), ['Export editable copy', 'Export SVG']);
+	assert.ok(submenu.actions[0].enabled);
 	services.get(IContextMenuService).hideContextMenu();
-	await menu.actionRunner!.run(actions[0], menu.getActionsContext?.());
+	await submenu.actions[0].run();
 	const manifest = fixture.copyResource.joinPathSegment('manifest.json');
 	const exported = parseArtifactCanvasDocument((await fixture.files.readFile(manifest)).content);
 	assert.notEqual(exported.documentId, id);

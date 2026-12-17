@@ -1,10 +1,8 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactTitleBarWidget.css';
 import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
-import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Action, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Action, type IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -35,13 +33,11 @@ export class ArtifactTitleBarWidget extends Disposable {
 	private edit: { readonly title: string; readonly rename: RenameArtifact; saving: boolean; } | undefined;
 	private hasTitleActions = false;
 	private title = '';
-	private readonly toolbar: WorkbenchToolBar;
-	private contentActions: readonly IAction[] = [];
+	private readonly toolbar?: WorkbenchToolBar;
 
 	constructor(
 		document: Document,
-		ariaLabel: string,
-		menu: MenuId | undefined,
+		toolbar: { readonly ariaLabel: string; readonly menu?: MenuId; } | undefined,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextKeyService contextKeys: IContextKeyService,
@@ -70,18 +66,15 @@ export class ArtifactTitleBarWidget extends Disposable {
 			onCancel: () => { if (!this.edit?.saving) this.finishRename(true); },
 			onBlur: () => { if (!this.edit?.saving) this.finishRename(false); },
 		}, this._register(new DisposableStore()));
-		const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
-		this.domNode.append(heading, actionsHost);
-		const options = {
-			ariaLabel, presentation: 'inherit-foreground' as const, highlightToggledItems: true,
-			actionViewItemProvider: (action: IAction, options: ActionViewItemOptions) =>
-				action instanceof SubmenuAction && action.id === 'sessions.artifacts.export'
-					? new DropdownMenuActionViewItem(action, action.actions, contextMenus, options)
-					: undefined,
-		};
-		this.toolbar = this._register(menu
-			? instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, menu, { ...options, contextKeyService: contextKeys })
-			: new WorkbenchToolBar(actionsHost, contextMenus, options));
+		this.domNode.append(heading);
+		if (toolbar) {
+			const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
+			this.domNode.append(actionsHost);
+			const options = { ariaLabel: toolbar.ariaLabel, presentation: 'inherit-foreground' as const, highlightToggledItems: true };
+			this.toolbar = this._register(toolbar.menu
+				? instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, toolbar.menu, { ...options, contextKeyService: contextKeys })
+				: new WorkbenchToolBar(actionsHost, contextMenus, options));
+		}
 	}
 
 	setTitle(title: string, kind: ChatCreationKind | undefined): void {
@@ -176,16 +169,9 @@ export class ArtifactTitleBarWidget extends Disposable {
 		}
 	}
 
-	setActions(actions: readonly IAction[], exports: readonly IAction[] = []): void {
-		this.contentActions = exports.length
-			? [...actions, new SubmenuAction('sessions.artifacts.export', localize('sessions.artifacts.export', 'Export'), exports)]
-			: actions;
-		this.updateActions();
-	}
-
-	private updateActions(): void {
-		if (this.toolbar instanceof MenuWorkbenchToolBar) this.toolbar.setTrailingActions(this.contentActions);
-		else this.toolbar.setActions(this.contentActions);
+	setActions(actions: readonly IAction[]): void {
+		if (this.toolbar instanceof MenuWorkbenchToolBar) this.toolbar.setTrailingActions(actions);
+		else this.toolbar?.setActions(actions);
 	}
 
 	protected override disposeCore(): void {

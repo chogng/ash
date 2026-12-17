@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { openArtifactExportMenu } from '../../../automation/artifacts.js';
 import { clickCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -982,7 +983,7 @@ test('Sessions Design converts shaped variable-font text to editable outlines an
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Secondary Side Bar', exact: true }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 160 } }); await page.keyboard.press('Escape');
 	const content = properties.getByRole('textbox', { name: 'Text content', exact: true }); await content.fill('office AV\nB8'); await content.press('Tab');
@@ -1301,7 +1302,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(artifactTitle).toBeFocused();
 		await artifactTitle.press('Enter');
 		const actions = page.getByRole('menuitem');
-		await expect(actions).toHaveText(['Copy link', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
+		await expect(actions).toHaveText(['Copy link', 'Export', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
 		await actions.getByText('Copy link', { exact: true }).click();
 		const link = await application.evaluate(({ clipboard }) => clipboard.readText());
 		expect(link).toMatch(/^ash:\/\/artifact\/open\/canvas\//u);
@@ -1329,7 +1330,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(popup.getByRole('heading', { name: 'Studio launch' })).toBeVisible();
 		await popup.getByRole('button', { name: 'Return to main window' }).click();
 		await expect(pages).toHaveCount(2);
-		await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Export', exact: true }).click();
+		await openArtifactExportMenu(page);
 		await expect(page.getByRole('menuitem', { name: 'Save document', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Open document', exact: true })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Export editable copy', exact: true }).click();

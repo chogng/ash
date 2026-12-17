@@ -1,4 +1,4 @@
-import { Separator, type IAction } from '../../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
@@ -18,6 +18,7 @@ import { IArtifactPins } from './artifactPins.js';
 export interface ArtifactTitleTarget {
 	readonly title: string;
 	readonly identity?: ArtifactIdentity;
+	readonly exportActions?: readonly IAction[];
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; };
 	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
@@ -63,6 +64,9 @@ export class ArtifactTitleActions {
 					this.accessibility.status(localize('sessions.artifacts.linkCopied', 'Artifact link copied to clipboard.'));
 				},
 			});
+		}
+		if (target.exportActions?.length) {
+			openActions.push(new SubmenuAction('sessions.artifacts.export', localize('sessions.artifacts.export', 'Export'), target.exportActions, Lxicon.downloadTray));
 		}
 		if (target.showVersions) {
 			openActions.push({

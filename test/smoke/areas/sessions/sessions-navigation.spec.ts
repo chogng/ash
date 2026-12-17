@@ -2,6 +2,7 @@ import { customizeSidebar, openSidebarItem } from '../../../automation/sidebar.j
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { openArtifactExportMenu } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { Menus } from '../../../automation/menus.js';
 import { Editor } from '../../../automation/editor.js';
@@ -424,9 +425,9 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	const retained = await sessions.elementHandle();
 	const cases = [
 		['workbench.action.document.new', '.stanza-arkdown-prose', 'Reload from disk'],
-		['sessions.artifacts.open.slides', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
-		['sessions.artifacts.open.design', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
-		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
+		['sessions.artifacts.open.slides', '.ash-sessions-design-stage', 'Show Canvas Properties'],
+		['sessions.artifacts.open.design', '.ash-sessions-design-stage', 'Show Canvas Properties'],
+		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Canvas Properties'],
 	] as const;
 	const quick = new QuickAccess(page);
 	for (const [index, [command, bodySelector, toolsLabel]] of cases.entries()) {
@@ -447,7 +448,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		expect(headerBounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
 		expect(headerBounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
 		expect(headerBounds.y + headerBounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
-		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Secondary Side Bar)$/u })).toHaveCount(0);
+		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Canvas Properties)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
 		if (command === 'workbench.action.document.new') {
 			await expect(toggle).toBeVisible();
@@ -457,7 +458,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		await toggle.click();
 		await expect(details).toBeVisible();
 		expect(await details.evaluate(element => element.closest('[data-part="editor"]') !== null)).toBe(true);
-		const hideLabel = 'Hide Secondary Side Bar';
+		const hideLabel = 'Hide Canvas Properties';
 		await header.getByRole('button', { name: hideLabel, exact: true }).click();
 		await expect(details).toBeHidden();
 	}
@@ -527,13 +528,12 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	const table = (kind: string) => page.locator(`.ash-artifact-table-editor[data-artifact-mode="${kind}"]:visible`);
 	const title = () => page.locator('.ash-artifact-editor-header:visible h1');
 	const artifactMenu = () => page.getByRole('button', { name: 'Artifact menu', exact: true });
-	const exportMenu = () => page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Export', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
 		await openTable(kind);
 		const body = table(kind);
-		await expect(exportMenu()).toBeVisible();
+		await expect(artifactMenu()).toBeVisible();
 		await expect(body.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(value);
 		await body.getByRole('button', { name: 'Add row', exact: true }).press('Enter');
 		const cell = body.getByRole('textbox', { name: 'Cell A2', exact: true });
@@ -555,7 +555,7 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, output);
-			await exportMenu().click();
+			await openArtifactExportMenu(page);
 			await page.getByRole('menuitem', { name: 'Export CSV', exact: true }).click();
 			await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe('"Quarterly budget","","",""\r\n"Quarterly budget details","","",""');
 		}

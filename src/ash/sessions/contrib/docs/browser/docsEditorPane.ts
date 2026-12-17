@@ -84,7 +84,9 @@ export class DocsEditorPane extends EditorPane {
 	override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
 		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs' } });
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'), undefined));
+		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, {
+			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
+		}));
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
 		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.titlebar.closeTitleMenu(); this.titlebar.refreshTitleActions(); }));
 		this.titlebar.setTitleActions(() => {
@@ -94,6 +96,7 @@ export class DocsEditorPane extends EditorPane {
 				...this.docsToolbar.getDocumentActions(), new Separator(),
 				...titleActions.getActions({
 					title,
+					exportActions: this.exportActions,
 					showVersions: this.versionAction(title),
 					getCodeAttachment: () => ({ name: resourceFileName(basename(this.documentInput!.resource).replace(/\.docx$/iu, '.md'), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }),
 				}),
@@ -257,7 +260,7 @@ export class DocsEditorPane extends EditorPane {
 				}),
 			);
 		}
-		this.titlebar.setActions(actions, this.exportActions);
+		this.titlebar.setActions(actions);
 	}
 	private updateStatus(): void {
 		const copy = this.workingCopy;
