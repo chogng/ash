@@ -37,7 +37,7 @@ impl Guard {
     fn supervise(mut child: ProcessHandle) -> io::Result<Self> {
         let (stop, rx) = std::sync::mpsc::channel();
         let worker = std::thread::Builder::new()
-            .name("mcp-limits".into())
+            .name("mcp-supervisor".into())
             .spawn(move || {
                 while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
                     rx.recv_timeout(std::time::Duration::from_secs(1))
@@ -95,12 +95,14 @@ impl Execution {
             .spawn(move || {
                 let _ = io::copy(&mut stderr, &mut io::sink());
             })?;
+        let failure = self.child.protection_failure().unwrap_or_default();
         let state = self.sandbox_state.take();
         Ok(StdioTransport::from_executor(
             read,
             write,
             (Guard::supervise(self.child)?, self.resources),
         )
+        .with_process_failure(failure)
         .with_sandbox_state(state)
         .with_sandbox_launcher(self.sandbox_launcher))
     }

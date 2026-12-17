@@ -168,6 +168,7 @@ fn check(authority: Option<&Authority>) -> io::Result<()> {
 
 struct LocalProcess {
     child: Child,
+    _watch: ash_utils_process::resource_protection::Watch,
     #[cfg(windows)]
     job: ash_utils_process::JobObject,
 }
@@ -184,6 +185,7 @@ type Writer = Box<dyn AsyncWrite + Send + Unpin>;
 pub struct StdioTransport {
     transport: AsyncRwTransport<RoleClient, Reader, Writer>,
     owner: Option<Owner>,
+    pub(crate) failure: Arc<std::sync::OnceLock<String>>,
     pub(crate) sandbox_state: Option<serde_json::Value>,
     pub(crate) sandbox_launcher: Option<serde_json::Value>,
     authority: Option<Authority>,
@@ -204,6 +206,12 @@ impl StdioTransport {
         )
     }
 
+    /// A supervisor can report a terminal failure before closing the pipes.
+    pub fn with_process_failure(mut self, failure: Arc<std::sync::OnceLock<String>>) -> Self {
+        self.failure = failure;
+        self
+    }
+
     /// Only the executor which installed the policy can report enforced limits.
     pub fn with_sandbox_state(mut self, state: Option<serde_json::Value>) -> Self {
         self.sandbox_state = state;
@@ -220,6 +228,7 @@ impl StdioTransport {
         Self {
             transport: AsyncRwTransport::new(stdout, stdin),
             owner: Some(owner),
+            failure: Arc::default(),
             sandbox_state: None,
             sandbox_launcher: None,
             authority: None,
@@ -241,6 +250,13 @@ impl StdioTransport {
         let mut child = job.spawn_contained(&mut command)?;
         #[cfg(not(windows))]
         let mut child = command.spawn()?;
+        let watch = ash_utils_process::resource_protection::Watch::register(
+            child
+                .id()
+                .ok_or_else(|| io::Error::other("Missing MCP process identity"))?,
+            [],
+        )?;
+        let failure = watch.reason();
         let stdout = child.stdout.take().expect("piped MCP stdout");
         let stdin = child.stdin.take().expect("piped MCP stdin");
         Ok(Self::new(
@@ -248,10 +264,12 @@ impl StdioTransport {
             Box::new(stdin),
             Owner::Local(LocalProcess {
                 child,
+                _watch: watch,
                 #[cfg(windows)]
                 job,
             }),
-        ))
+        )
+        .with_process_failure(failure))
     }
 
     async fn shutdown(&mut self) -> io::Result<()> {
@@ -315,7 +333,11 @@ impl Transport<RoleClient> for StdioTransport {
         &mut self,
         item: TxJsonRpcMessage<RoleClient>,
     ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send + 'static {
-        if let Err(error) = check(self.authority.as_ref()) {
+        if let Err(error) = check(self.authority.as_ref()).and_then(|_| {
+            self.failure
+                .get()
+                .map_or(Ok(()), |reason| Err(io::Error::other(reason.clone())))
+        }) {
             self.owner.take();
             return futures::future::Either::Left(std::future::ready(Err(error)));
         }
@@ -326,16 +348,13 @@ impl Transport<RoleClient> for StdioTransport {
         &mut self,
     ) -> impl std::future::Future<Output = Option<RxJsonRpcMessage<RoleClient>>> + Send {
         async move {
-            let Some(authority) = self.authority.as_ref() else {
-                return self.transport.receive().await;
-            };
             let receive = self.transport.receive();
             tokio::pin!(receive);
             loop {
                 tokio::select! {
                     biased;
                     _ = tokio::time::sleep_until(self.next_check) => {
-                        if !authority() {
+                        if self.failure.get().is_some() || check(self.authority.as_ref()).is_err() {
                             self.owner.take();
                             return None;
                         }

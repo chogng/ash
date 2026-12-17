@@ -201,6 +201,7 @@ impl RewritePhase {
 /// Coordinates the existing owners needed by the agent adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait AgentRequestProcessorContext: Send + Sync {
+    fn session_environments(&self) -> &crate::session_environment::SessionEnvironments;
     fn set_recap_presence(
         &self,
         connection: u64,
@@ -803,6 +804,22 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     focused,
                 );
                 result(&SessionRequestResult::RecapPresenceUpdated)
+            }
+            SessionRequest::AllowHighMemory {
+                thread_id,
+                stopped_at_unix_ms,
+            } => {
+                self.read_session_thread_snapshot(&session_id, &thread_id)?;
+                if !self.context.session_environments().allow_high_memory(
+                    &session_id,
+                    &thread_id,
+                    stopped_at_unix_ms,
+                ) {
+                    return Err(RpcError::new(-32602, AppServerErrorName::InvalidParams));
+                }
+                result(&SessionRequestResult::Session(
+                    self.session_result(&session_id)?,
+                ))
             }
             SessionRequest::GenerateRecap { thread_id } => {
                 self.read_session_thread_snapshot(&session_id, &thread_id)?;
@@ -3200,6 +3217,10 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
         let agent_tree = view.agent_tree;
         Ok(ash_app_server_protocol::protocol::session::SessionResult {
             environment_applied: None,
+            resource_stops: self
+                .context
+                .session_environments()
+                .resource_stops(session_id),
             worktree_start_applied: None,
             session,
             agent_tree,

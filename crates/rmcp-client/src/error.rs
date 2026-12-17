@@ -4,6 +4,8 @@ use std::time::Duration;
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RmcpClientError {
+    #[error("MCP process stopped: {0}")]
+    ProcessStopped(String),
     #[error("failed to start MCP transport: {0}")]
     TransportStart(#[source] std::io::Error),
     #[error("MCP initialize timed out after {0:?}")]

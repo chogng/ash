@@ -181,7 +181,6 @@ Plugin authority、runtime generation、并发 elicitation task-local 隔离和 
 ```json
 {
   "version": 1,
-  "limits": { "cpuPercent": 50, "memoryBytes": 1073741824, "storageBytes": 536870912 },
   "filesystem": { "pluginRoot": "readOnly", "pluginData": "readWrite", "workspace": "none" },
   "network": { "mode": "denied" }
 }
@@ -201,7 +200,7 @@ if launcher and "session" in state:
     )
 ```
 
-启动器检查会话标识、入口路径和包目录，Windows 只接受 `.exe`。子进程继承既有沙箱、网络和资源限制。会话标识用于识别过期调用，不能授予新权限。该机制不会阻止插件自行创建沙箱内的子进程。服务不得持久化启动路径或会话标识。远程执行端不提供本机启动器。
+启动器检查会话标识、入口路径和包目录，Windows 只接受 `.exe`。子进程继承既有沙箱、网络策略和宿主配置的资源上限。会话标识用于识别过期调用，不能授予新权限。该机制不会阻止插件自行创建沙箱内的子进程。服务不得持久化启动路径或会话标识。远程执行端不提供本机启动器。
 
 ## 当前限制与扩展点
 
@@ -209,7 +208,7 @@ if launcher and "session" in state:
 - 当前没有自动 reconnect/backoff、完整 health state machine 或 runtime log RPC。
 - 当前不拥有通用 MCP OAuth metadata discovery 或 concrete provider；必须由 host 注入 provider adapter。
 - URL elicitation、数组/多选和完整 JSON Schema format validation 尚未支持。
-- 进程预算、各平台的强制措施和远程执行条件见[宿主配置](../../../docs/plugins.md#宿主配置)。
+- 资源保护、管理员配额和远程执行条件见[宿主配置](../../../docs/plugins.md#宿主配置)。
 - progress 可以在低层接收，但尚未投影为产品级 durable/transient update。
 
 - Extensions Connector/MCP 绑定与 invocation lease 由本 crate 的 `extensions` 模块持有；声明读取委托 `connectors`。

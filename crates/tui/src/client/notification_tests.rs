@@ -106,6 +106,7 @@ fn session_change_preserves_the_invalidated_tree_identity() {
         ServerNotification::SessionChanged(SessionChanged {
             session_id: session_id.clone(),
             agent_tree_changed: true,
+            resource_stops: None,
         }),
     )) else {
         panic!("Session invalidation should be preserved");

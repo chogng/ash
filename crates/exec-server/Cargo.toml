@@ -33,6 +33,7 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 getrandom = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+ash-plugin-materialization.workspace = true
 ash-file-access = { workspace = true }
 ash-config = { workspace = true }
 ash-action-policy = { workspace = true }

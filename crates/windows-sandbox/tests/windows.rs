@@ -486,16 +486,26 @@ fn origin_waits_for_complete_request_headers() {
 #[test]
 #[ignore = "requires explicitly provisioned Windows sandbox and ASH_NETWORK_PROBE"]
 fn managed_execution_allows_the_proxy_and_blocks_direct_traffic_and_listeners() {
-    managed_execution_probe(false);
+    managed_execution_probe(sandbox_policy(
+        FileSystemAccess::DirectoryWrite,
+        NetworkAccess::Managed,
+    ));
 }
 
 #[test]
 #[ignore = "requires explicitly provisioned Windows sandbox and ASH_NETWORK_PROBE"]
-fn minimal_read_service_uses_its_managed_proxy_with_job_limits() {
-    managed_execution_probe(true);
+fn minimal_read_service_uses_its_managed_proxy_with_or_without_job_limits() {
+    let policy = sandbox_policy(FileSystemAccess::DirectoryWrite, NetworkAccess::Managed);
+    managed_execution_probe(policy.with_isolated_service(None));
+    managed_execution_probe(
+        policy.with_isolated_service(Some(ash_sandboxing::ServiceLimits {
+            cpu_percent: 70,
+            memory_bytes: 1024 * 1024 * 1024,
+        })),
+    );
 }
 
-fn managed_execution_probe(service: bool) {
+fn managed_execution_probe(sandbox: SandboxPolicy) {
     let origin = Origin::start();
     let target = origin.port;
     let forbidden = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -524,10 +534,8 @@ fn managed_execution_probe(service: bool) {
         &probe,
     )
     .unwrap();
-    let mut sandbox = sandbox_policy(FileSystemAccess::DirectoryWrite, NetworkAccess::Managed);
     let mut scope = None;
-    if service {
-        sandbox = sandbox.with_service_limits(ash_sandboxing::ServiceLimits::default());
+    if sandbox.is_isolated_service() {
         scope = Some(
             SandboxScope::new(
                 dir.clone(),

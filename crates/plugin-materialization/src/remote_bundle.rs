@@ -31,6 +31,23 @@ impl PluginArchive {
         Ok(Self(staging))
     }
 
+    /// Resolve a private unpacked service root only after verifying the entire tree.
+    pub fn verified_service_root(
+        &self,
+        expected: [u8; 32],
+    ) -> Result<std::path::PathBuf, ArtifactError> {
+        let root = self
+            .0
+            .path()
+            .canonicalize()
+            .map_err(|_| ArtifactError::Storage)?
+            .join("contents");
+        if crate::service_package_digest(&root).map_err(|_| ArtifactError::Untrusted)? != expected {
+            return Err(ArtifactError::Untrusted);
+        }
+        Ok(root)
+    }
+
     pub fn local_package(&self) -> Result<Option<LocalPluginPackage>, PluginError> {
         let root = self.0.path().join("contents");
         if !root.join(PLUGIN_MANIFEST_PATH).try_exists().map_err(|_| {

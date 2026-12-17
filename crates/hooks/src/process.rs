@@ -49,7 +49,7 @@ pub(crate) fn recipe_environment(_hook: &HookConfig) -> CommandEnvironment {
             ..
         }
     ) {
-        return CommandEnvironment(
+        return CommandEnvironment::new(
             [
                 "DBUS_SESSION_BUS_ADDRESS",
                 "XDG_RUNTIME_DIR",
@@ -290,7 +290,7 @@ impl HookProcessExecutor for LocalHookProcessExecutor {
                         CommandInput::Bytes(input)
                     },
                     environment: if builtin {
-                        CommandEnvironment(
+                        CommandEnvironment::new(
                             [
                                 ("LC_ALL".into(), "C".into()),
                                 ("GIT_TERMINAL_PROMPT".into(), "0".into()),

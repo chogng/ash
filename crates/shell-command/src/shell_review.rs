@@ -69,7 +69,7 @@ pub(super) fn filter_shell_startup(
     if arguments.first().is_some_and(|argument| argument == "-c")
         && matches!(analyze(program, arguments), ShellInvocation::Literal { .. })
     {
-        environment.0.retain(|key, _| {
+        environment.variables.retain(|key, _| {
             !matches!(
                 key.as_str(),
                 "BASH_ENV" | "ENV" | "BASHOPTS" | "SHELLOPTS" | "BASH_COMPAT" | "POSIXLY_CORRECT"

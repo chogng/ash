@@ -101,7 +101,7 @@ fn shell_review_reusable_prefix_accepts_only_vetted_arguments() {
 #[test]
 fn shell_review_ignores_startup_code_overrides_for_literal_non_login_shells() {
     let mut environment =
-        ash_tool_executor::CommandEnvironment(std::collections::BTreeMap::from([
+        ash_tool_executor::CommandEnvironment::new(std::collections::BTreeMap::from([
             ("BASH_ENV".into(), "startup.sh".into()),
             ("BASH_FUNC_git%%".into(), "() { touch marker; }".into()),
             ("ENV".into(), "startup.sh".into()),
@@ -113,7 +113,7 @@ fn shell_review_ignores_startup_code_overrides_for_literal_non_login_shells() {
         &mut environment,
     );
     assert_eq!(
-        environment.0,
+        environment.variables,
         std::collections::BTreeMap::from([("PATH".into(), "/bin".into())])
     );
 }

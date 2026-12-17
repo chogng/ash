@@ -521,7 +521,7 @@ impl<B: SandboxBackend> LocalShellSessions<B> {
         let session_environments = Arc::clone(&environments);
         let executor = Arc::new(shell.with_session_environment(move |context| {
             environments
-                .load(context.session_id())
+                .command_environment(context.session_id(), context.thread_id())
                 .map_err(|error| error.to_string())
         }));
         Ok(Self {

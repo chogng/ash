@@ -3012,3 +3012,106 @@ fn desktop_and_cli_share_code_threads_and_cli_cannot_open_chat() {
         "Continue from the desktop"
     );
 }
+
+#[test]
+fn resource_protection_is_scoped_and_reports_memory_to_session_observers() {
+    let (sender, _) = mpsc::channel();
+    let server = AppServer::new(
+        Arc::new(ThreadController::with_store(Arc::new(
+            InMemoryThreadStore::default(),
+        ))),
+        Arc::new(CaptureModel(sender)),
+        ash_app_server_diff::compute,
+    );
+    let mut desktop = server.connection();
+    crate::tests::initialize(&server, &mut desktop);
+    let mut observer = server.connection();
+    crate::tests::initialize(&server, &mut observer);
+    call(
+        &server,
+        &mut observer,
+        "session/catalog/subscribe",
+        serde_json::json!({}),
+    );
+    let [chat, code] = ["chat", "code"].map(|kind| {
+        let created = call(
+            &server,
+            &mut desktop,
+            "session/create",
+            serde_json::json!({
+                "commandId": kind, "kind":kind, "title":kind, "executionTarget":null,
+            }),
+        );
+        created["result"]["session"]["sessionId"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let allow = |desktop: &mut ConnectionState, id: &str, thread: &str, at: u64| {
+        call(
+            &server,
+            desktop,
+            "session/request",
+            serde_json::json!({
+                "commandId": format!("allow-{id}-{thread}-{at}"), "sessionId": id,
+                "request":{"type":"allowHighMemory", "threadId":thread, "stoppedAtUnixMs":at}
+            }),
+        )
+    };
+    let read = |desktop: &mut ConnectionState, id: &str| {
+        call(
+            &server,
+            desktop,
+            "session/catalog/read",
+            serde_json::json!({"sessionId":id}),
+        )["result"]["resourceStops"]
+            .clone()
+    };
+    assert!(read(&mut desktop, &chat).is_null());
+    assert!(allow(&mut desktop, &chat, &chat, 1).get("error").is_some());
+    if exec_server::execution::host_warn_only() {
+        return;
+    }
+    let id = ash_protocol::SessionId::new(chat.clone()).unwrap();
+    let thread = ash_protocol::ThreadId::new(chat.clone()).unwrap();
+    let environments = crate::session_environment::SessionEnvironments::new(&server.updates);
+    let command = environments
+        .command_environment(Some(&id), Some(&thread))
+        .unwrap();
+    observer.outbound_notifications.drain();
+    server.updates.record_resource_stop(
+        &id,
+        &thread,
+        &command.protection.unwrap(),
+        (32 << 30) + 1,
+        16 << 30,
+    );
+    let stops = read(&mut observer, &chat);
+    let at = stops[0]["stoppedAtUnixMs"].as_u64().unwrap();
+    assert_eq!(stops[0]["threadId"], chat);
+    assert_eq!(stops[0]["usedGb"], 33);
+    assert_eq!(stops[0]["installedGb"], 16);
+    assert_eq!(stops[0]["lifted"], false);
+    assert!(
+        observer
+            .outbound_notifications
+            .drain()
+            .iter()
+            .any(|n| n["method"] == "session/changed"
+                && n["params"]["sessionId"] == chat
+                && n["params"]["resourceStops"] == stops)
+    );
+    assert!(allow(&mut desktop, &chat, &code, at).get("error").is_some());
+    assert!(
+        allow(&mut desktop, &chat, &chat, at + 1)
+            .get("error")
+            .is_some()
+    );
+    let response = allow(&mut desktop, &chat, &chat, at);
+    assert_eq!(
+        response["result"]["value"]["resourceStops"][0]["lifted"], true,
+        "{response}"
+    );
+    assert_eq!(read(&mut observer, &chat)[0]["lifted"], true);
+    assert!(read(&mut observer, &code).is_null());
+}

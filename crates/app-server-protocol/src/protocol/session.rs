@@ -207,6 +207,10 @@ pub struct SessionTraceGraphReadResult {
 #[serde(rename_all = "camelCase")]
 pub struct SessionCatalogReadResult {
     pub session: Option<Session>,
+    /// Recent confirmed stops on this host for the Session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub resource_stops: Option<Vec<SessionResourceStop>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
@@ -226,12 +230,27 @@ pub struct SessionUnsubscribeParams {
     pub session_id: SessionId,
 }
 
-/// Non-durable invalidation for a Session tree derived from Thread state.
+/// Memory observed when the host stopped a command. Never includes command text.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionResourceStop {
+    pub thread_id: ThreadId,
+    #[ts(type = "number")]
+    pub stopped_at_unix_ms: u64,
+    pub lifted: bool,
+    pub used_gb: u32,
+    pub installed_gb: u32,
+}
+
+/// Non-durable invalidation for a Session.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionChanged {
     pub session_id: SessionId,
     pub agent_tree_changed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub resource_stops: Option<Vec<SessionResourceStop>>,
 }
 
 /// Notification that one Session and all of its Threads were permanently removed.
@@ -343,6 +362,12 @@ pub enum SessionRequest {
         #[schemars(length(min = 1, max = 80))]
         surface: String,
         focused: Option<bool>,
+    },
+    /// Allow higher memory usage after a confirmed stop in this Session.
+    AllowHighMemory {
+        thread_id: ThreadId,
+        #[ts(type = "number")]
+        stopped_at_unix_ms: u64,
     },
     GenerateRecap {
         thread_id: ThreadId,
@@ -649,6 +674,10 @@ pub struct SessionResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub environment_applied: Option<bool>,
+    /// Recent confirmed stops on this host for the Session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub resource_stops: Option<Vec<SessionResourceStop>>,
     /// Confirms the requested pinned worktree was applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]

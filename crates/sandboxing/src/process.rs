@@ -70,7 +70,7 @@ pub trait SandboxProcess: Send {
 /// Ensures a backend process is closed on success, cancellation and early error returns.
 pub struct ProcessHandle {
     inner: Box<dyn SandboxProcess>,
-    monitor: Option<(u32, Box<crate::ServiceMonitor>)>,
+    monitor: Option<ash_utils_process::resource_protection::Watch>,
     backend: Option<std::sync::Arc<dyn crate::SandboxBackend>>,
 }
 
@@ -99,23 +99,37 @@ impl ProcessHandle {
     }
     pub fn try_wait(&mut self) -> io::Result<Option<SandboxProcessExitStatus>> {
         let status = self.inner.try_wait()?;
-        if status.is_none()
-            && let Some((pid, monitor)) = &mut self.monitor
-            && let Err(error) = monitor.check(*pid)
+        if status.is_some() {
+            self.monitor = None;
+        } else if let Some(watch) = &self.monitor
+            && let Err(error) = watch.stop_if_needed(|| self.inner.close())
         {
-            let _ = self.inner.close();
+            self.monitor = None;
             return Err(error);
         }
         Ok(status)
     }
     /// The owner must poll `try_wait` periodically until close or exit.
-    pub fn with_monitor(mut self, monitor: crate::ServiceMonitor) -> io::Result<Self> {
+    pub fn with_resource_protection(
+        mut self,
+        storage: impl IntoIterator<Item = std::path::PathBuf>,
+        session: Option<ash_utils_process::resource_protection::SessionProtection>,
+    ) -> io::Result<Self> {
         let pid = self
             .leader_pid()
             .filter(|pid| *pid != 0)
-            .ok_or_else(|| io::Error::other("missing service process identity"))?;
-        self.monitor = Some((pid, Box::new(monitor)));
+            .ok_or_else(|| io::Error::other("missing process identity"))?;
+        self.monitor = Some(
+            ash_utils_process::resource_protection::Watch::register_scoped(pid, storage, session)?,
+        );
         Ok(self)
+    }
+    /// The supervisor records its reason before closing pipes, so a transport
+    /// can distinguish resource protection from an ordinary disconnect.
+    pub fn protection_failure(&self) -> Option<std::sync::Arc<std::sync::OnceLock<String>>> {
+        self.monitor
+            .as_ref()
+            .map(ash_utils_process::resource_protection::Watch::reason)
     }
     pub fn interrupt(&mut self) -> io::Result<()> {
         self.inner.interrupt()
@@ -124,6 +138,7 @@ impl ProcessHandle {
         self.inner.resize(size)
     }
     pub fn close(&mut self) -> io::Result<()> {
+        self.monitor = None;
         self.inner.close()
     }
     pub(crate) fn with_backend(

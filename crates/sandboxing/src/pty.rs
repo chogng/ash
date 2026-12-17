@@ -140,6 +140,10 @@ struct PtyProcess {
 }
 
 impl SandboxProcess for PtyProcess {
+    fn leader_pid(&self) -> Option<u32> {
+        self.session.process_id()
+    }
+
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {
         self.stdin.take().map(|writer| Box::new(writer) as _)
     }

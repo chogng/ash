@@ -697,6 +697,10 @@ struct WindowsProcess {
 }
 
 impl crate::SandboxProcess for WindowsProcess {
+    fn leader_pid(&self) -> Option<u32> {
+        // SAFETY: the process handle is retained for the lifetime of this object.
+        Some(unsafe { windows_sys::Win32::System::Threading::GetProcessId(raw(&self.process)) })
+    }
     fn take_stdin(&mut self) -> Option<Box<dyn io::Write + Send>> {
         self.stdin.take().map(|pipe| Box::new(pipe) as _)
     }

@@ -144,7 +144,7 @@ impl LocalEnvironment {
         use ash_protocol::ActionKind;
         use ash_protocol::CapabilityKind;
         let (kind, capability, path, command) = match request {
-            Request::ProcessStart(start) => (
+            Request::ProcessStart(start) | Request::ServicePackage { start, .. } => (
                 ActionKind::LocalProcess(ash_protocol::ProcessInvocationKind::Direct),
                 CapabilityKind::ProcessSpawn,
                 start.cwd.clone(),
@@ -274,6 +274,10 @@ impl LocalEnvironment {
                 self.dispatch_constrained(*request, &effective)
             }
             Request::EnvironmentInfo => Ok(Response::Environment(self.info.clone())),
+            Request::ServicePackage { start, transfer } => self
+                .processes
+                .transfer_package(start, transfer, constraints)
+                .map(|ready| Response::ServicePackage { ready }),
             Request::ProcessStart(params) => self
                 .processes
                 .start(params, constraints)

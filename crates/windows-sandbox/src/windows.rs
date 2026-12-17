@@ -93,11 +93,11 @@ pub(super) fn prepare(
     // Minimal access needs a read-restricting token as well as the account's ACLs.
     // This path accepts only dedicated service pipes, never an interactive shell.
     if minimal_read
-        && (policy.service_limits().is_none()
+        && (!policy.is_isolated_service()
             || !matches!(command.io(), ash_sandboxing::ProcessIo::Pipes))
     {
         return Err(SandboxError::UnsupportedPolicy(
-            "minimal account access requires a limited service".into(),
+            "minimal account access requires an isolated service".into(),
         ));
     }
     let mut files = FilesystemPolicy::default();

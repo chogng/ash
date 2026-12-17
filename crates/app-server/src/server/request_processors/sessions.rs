@@ -892,13 +892,19 @@ impl<'ctx, C: SessionRequestProcessorContext + ?Sized> SessionRequestProcessor<'
 
     pub(super) fn session_catalog_read(&self, params: &Value) -> Result<Value, RpcError> {
         let params: SessionReadParams = decode(params)?;
+        let session = self
+            .context
+            .agent_runtime()
+            .list_sessions_by_ids(&[params.session_id])
+            .map_err(core_error)?
+            .pop();
         result(&SessionCatalogReadResult {
-            session: self
-                .context
-                .agent_runtime()
-                .list_sessions_by_ids(&[params.session_id])
-                .map_err(core_error)?
-                .pop(),
+            resource_stops: session.as_ref().and_then(|session| {
+                self.context
+                    .session_environments()
+                    .resource_stops(&session.session_id)
+            }),
+            session,
         })
     }
 

@@ -287,3 +287,34 @@ fn isolated_stdio_requires_an_explicit_package_entry_and_root_working_directory(
         assert!(request.validate().is_err(), "{program}");
     }
 }
+
+#[test]
+fn service_archive_chunks_fit_the_frame_and_have_no_destination_field() {
+    let upload = Request::ServicePackage {
+        start: ProcessStart {
+            operation_id: "mcp-1".into(),
+            program: "./bin/entry".into(),
+            arguments: vec![],
+            cwd: ".".into(),
+            timeout_millis: 1000,
+            input: ProcessInput::IsolatedStdio { sha256: [9; 32] },
+        },
+        transfer: ServicePackageTransfer::Chunk {
+            offset: 0,
+            bytes: vec![255; MAX_FILE_CHUNK_BYTES],
+        },
+    };
+    let encoded = serde_json::to_vec(&upload).unwrap();
+    assert!(encoded.len() < MAX_FRAME_BYTES);
+    let decoded: Request = serde_json::from_slice(&encoded).unwrap();
+    assert!(matches!(
+        decoded,
+        Request::ServicePackage {
+            transfer: ServicePackageTransfer::Chunk { offset: 0, .. },
+            ..
+        }
+    ));
+    let mut invalid = serde_json::to_value(upload).unwrap();
+    invalid["params"]["destination"] = "workspace".into();
+    assert!(serde_json::from_value::<Request>(invalid).is_err());
+}

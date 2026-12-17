@@ -14,7 +14,6 @@ mod model;
 mod process;
 mod pty;
 mod scope;
-mod service_limits;
 pub use backends::SandboxBackends;
 pub use backends::SandboxDiagnostic;
 pub use backends::SandboxReadiness;
@@ -26,7 +25,6 @@ pub use process::ProcessHandle;
 pub use process::SandboxProcess;
 #[cfg(windows)]
 pub use process::windows_command_line;
-pub use service_limits::ServiceMonitor;
 
 pub use dir::PROTECTED_DIR_METADATA_NAMES;
 pub use error::SandboxError;

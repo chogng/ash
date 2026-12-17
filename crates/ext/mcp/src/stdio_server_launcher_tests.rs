@@ -45,6 +45,7 @@ fn sandbox_rejects_a_working_directory_outside_the_plugin() {
         std::fs::create_dir(path).unwrap();
     }
     let sandbox = PluginSandbox::new(&package, &data, &[]);
+    assert!(sandbox.state().get("limits").is_none());
     assert!(sandbox.scope(&base, &scratch).is_err());
     assert!(sandbox.scope(&package, &scratch).is_ok());
     assert!(sandbox.scope(&data, &scratch).is_ok());
@@ -86,12 +87,20 @@ async fn sandbox_enforces_package_data_and_private_storage_boundaries() {
         &data,
         &[],
     ))));
+    // A sparse file above the previous quota must not prevent startup or
+    // cause the host to discard persistent data.
+    let persistent = data.join("large");
+    std::fs::File::create(&persistent)
+        .unwrap()
+        .set_len(600 * 1024 * 1024)
+        .unwrap();
     let client = ash_rmcp_client::RmcpClient::connect_stdio(
         command,
         ash_rmcp_client::RmcpClientOptions::new("test", "1"),
     )
     .await
     .unwrap();
+    assert_eq!(persistent.metadata().unwrap().len(), 600 * 1024 * 1024);
     let result = std::fs::read_to_string(data.join("result")).unwrap();
     let mut lines = result.lines();
     assert_eq!(lines.next(), Some("package"));
@@ -99,8 +108,8 @@ async fn sandbox_enforces_package_data_and_private_storage_boundaries() {
     assert_eq!(lines.next(), Some(""));
     assert!(scratch.join("scratch").exists());
     #[cfg(target_os = "linux")]
-    if let Some(root) = std::env::var_os("ASH_MCP_CGROUP_ROOT") {
-        let limits = ash_sandboxing::ServiceLimits::default();
+    if let Some(limits) = ash_sandboxing::ServiceLimits::from_host().unwrap() {
+        let root = std::env::var_os("ASH_MCP_CGROUP_ROOT").unwrap();
         let quota = std::thread::available_parallelism().unwrap().get() as u64
             * u64::from(limits.cpu_percent)
             * 1000;

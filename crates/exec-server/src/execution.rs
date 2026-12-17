@@ -43,9 +43,24 @@ pub(crate) const AI_AGENT_ENV_VAR: &str = "AI_AGENT";
 // the final child boundary: the shared host also runs interactive terminals and extensions.
 const AI_AGENT_ENV_VALUE: &str = "ash";
 
+pub use ash_utils_process::resource_protection::SessionProtection;
+pub use ash_utils_process::resource_protection::host_warn_only;
+
 /// Child-process overrides supplied by a trusted host, outside model tool arguments.
 #[derive(Clone, Default, Eq, PartialEq)]
-pub struct CommandEnvironment(pub std::collections::BTreeMap<String, String>);
+pub struct CommandEnvironment {
+    pub variables: std::collections::BTreeMap<String, String>,
+    pub protection: Option<SessionProtection>,
+}
+
+impl CommandEnvironment {
+    pub fn new(variables: std::collections::BTreeMap<String, String>) -> Self {
+        Self {
+            variables,
+            protection: None,
+        }
+    }
+}
 
 impl std::fmt::Debug for CommandEnvironment {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -252,13 +267,21 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
         let max_output_bytes = self.limits.max_output_bytes;
         let stdout_reader = thread::spawn(move || drain_stream(stdout, max_output_bytes));
         let stderr_reader = thread::spawn(move || drain_stream(stderr, max_output_bytes));
+        let protection = child.protection_failure();
         let started = Instant::now();
         let status = loop {
-            if let Some(status) = child
-                .try_wait()
-                .map_err(|error| ExecutionError::Spawn(error.to_string()))?
-            {
-                break status;
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(error) => {
+                    // The command may already have made changes. Preserve this
+                    // distinction so the caller cannot treat a stop as safe to replay.
+                    terminate(&mut child, stdin_writer, stdout_reader, stderr_reader)?;
+                    if let Some(reason) = protection.as_ref().and_then(|value| value.get()) {
+                        return Err(ExecutionError::CancelledAfterStart(reason.clone()));
+                    }
+                    return Err(ExecutionError::Spawn(error.to_string()));
+                }
             }
             if let Err(cancellation) = cancellation.check() {
                 terminate(&mut child, stdin_writer, stdout_reader, stderr_reader)?;
@@ -405,7 +428,7 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 "the backend did not enforce managed network access".into(),
             ));
         }
-        if authority.sandbox_policy().service_limits().is_some()
+        if authority.sandbox_policy().is_isolated_service()
             && prepared_kind != ash_sandboxing::SandboxKind::Restricted
         {
             return Err(ExecutionError::Spawn(
@@ -413,7 +436,7 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
             ));
         }
         let mut environment = execution_environment();
-        if authority.sandbox_policy().service_limits().is_some() {
+        if authority.sandbox_policy().is_isolated_service() {
             environment.retain(|(key, _)| {
                 matches!(
                     key.as_str(),
@@ -431,7 +454,7 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 ));
             }
         }
-        for (name, value) in overrides.0 {
+        for (name, value) in overrides.variables {
             environment.retain(|(key, _)| !environment_key_matches(key, &name));
             environment.push((name, value));
         }
@@ -456,17 +479,6 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 })
                 .unwrap_or_default(),
         );
-        let monitor = authority
-            .sandbox_policy()
-            .service_limits()
-            .map(|limits| {
-                ash_sandboxing::ServiceMonitor::new(
-                    limits,
-                    runtime_dir.iter().map(|dir| dir.path().to_owned()),
-                )
-            })
-            .transpose()
-            .map_err(|e| ExecutionError::Spawn(e.to_string()))?;
         check_cancellation_before_start(cancellation)?;
         let child = match prepared.spawn(&environment) {
             Ok(child) => child,
@@ -492,12 +504,17 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
             }
             Err(error) => return Err(ExecutionError::Sandbox(error)),
         };
-        let child = match monitor {
-            Some(monitor) => child
-                .with_monitor(monitor)
-                .map_err(|e| ExecutionError::Spawn(e.to_string()))?,
-            None => child,
-        };
+        let child =
+            if authority.sandbox_policy().is_isolated_service() || child.leader_pid().is_some() {
+                child
+                    .with_resource_protection(
+                        runtime_dir.iter().map(|dir| dir.path().to_owned()),
+                        overrides.protection,
+                    )
+                    .map_err(|e| ExecutionError::Spawn(e.to_string()))?
+            } else {
+                child
+            };
         Ok(StartResult::Started(StartedCommand {
             child,
             input: Some(input),

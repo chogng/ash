@@ -1,23 +1,158 @@
-//! Session-scoped child-process overrides backed by the execution host's secret store.
+//! Session-scoped child-process settings. Only environment variables are persisted.
+use crate::server::update_broker::UpdateBroker;
+use ash_app_server_protocol::protocol::session::SessionResourceStop;
 use ash_protocol::SessionId;
+use ash_protocol::ThreadId;
 use ash_secrets::SecretKey;
 use ash_secrets::SecretStore;
 use ash_secrets::SecretValue;
 use core_api::CoreError;
 use exec_server::execution::CommandEnvironment;
+use exec_server::execution::SessionProtection;
+use exec_server::execution::host_warn_only;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
+use std::sync::Weak;
+
+/// Directory runtimes in one profile share live Session decisions, including
+/// after the Session moves to another working directory.
+pub(crate) type SessionProtections = Mutex<BTreeMap<SessionId, SessionMemory>>;
+
+#[derive(Default)]
+pub(crate) struct SessionMemory {
+    protection: SessionProtection,
+    stops: Vec<SessionResourceStop>,
+}
+
+impl UpdateBroker {
+    pub(crate) fn record_resource_stop(
+        &self,
+        id: &SessionId,
+        thread: &ThreadId,
+        owner: &SessionProtection,
+        used: u64,
+        installed: u64,
+    ) {
+        let mut sessions = self
+            .session_protections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(state) = sessions
+            .get_mut(id)
+            .filter(|state| &state.protection == owner)
+        else {
+            return;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let timestamp = state
+            .stops
+            .last()
+            .map_or(now, |last| now.max(last.stopped_at_unix_ms + 1));
+        if state.stops.len() >= 32 {
+            state.stops.remove(0);
+        }
+        state.stops.push(SessionResourceStop {
+            thread_id: thread.clone(),
+            stopped_at_unix_ms: timestamp,
+            lifted: !state.protection.enabled(),
+            used_gb: u32::try_from(used.div_ceil(1 << 30)).unwrap_or(u32::MAX),
+            installed_gb: u32::try_from(installed.saturating_add(1 << 29) >> 30)
+                .unwrap_or(u32::MAX),
+        });
+        let stops = state.stops.clone();
+        drop(sessions);
+        self.publish_resource_stops(id, stops);
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct SessionEnvironments {
     pub(crate) tools_home: OnceLock<std::path::PathBuf>,
     store: OnceLock<Arc<dyn SecretStore>>,
     writes: Mutex<()>,
+    protections: Arc<SessionProtections>,
+    updates: Weak<UpdateBroker>,
 }
 
 impl SessionEnvironments {
+    pub(crate) fn new(updates: &Arc<UpdateBroker>) -> Self {
+        Self {
+            protections: Arc::clone(&updates.session_protections),
+            updates: Arc::downgrade(updates),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn resource_stops(&self, id: &SessionId) -> Option<Vec<SessionResourceStop>> {
+        let sessions = self.protections.lock().unwrap_or_else(|e| e.into_inner());
+        let state = sessions.get(id)?;
+        (!state.stops.is_empty()).then(|| state.stops.clone())
+    }
+
+    pub(crate) fn allow_high_memory(&self, id: &SessionId, thread: &ThreadId, at: u64) -> bool {
+        if host_warn_only() {
+            return false;
+        }
+        let mut sessions = self.protections.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(state) = sessions.get_mut(id) else {
+            return false;
+        };
+        if !state
+            .stops
+            .iter()
+            .any(|stop| &stop.thread_id == thread && stop.stopped_at_unix_ms == at)
+        {
+            return false;
+        }
+        if state.protection.enabled() {
+            state.protection.allow_high_memory();
+            for stop in &mut state.stops {
+                stop.lifted = true;
+            }
+            let stops = state.stops.clone();
+            drop(sessions);
+            if let Some(updates) = self.updates.upgrade() {
+                updates.publish_resource_stops(id, stops);
+            }
+        }
+        true
+    }
+
+    pub(crate) fn command_environment(
+        &self,
+        session_id: Option<&SessionId>,
+        thread_id: Option<&ThreadId>,
+    ) -> Result<CommandEnvironment, CoreError> {
+        let mut environment = self.load(session_id)?;
+        if let (Some(id), Some(thread)) = (session_id, thread_id)
+            && !host_warn_only()
+        {
+            let protection = self
+                .protections
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .entry(id.clone())
+                .or_default()
+                .protection
+                .clone();
+            let owner = protection.clone();
+            let updates = self.updates.clone();
+            let id = id.clone();
+            let thread = thread.clone();
+            environment.protection = Some(protection.for_command(move |used, installed| {
+                if let Some(updates) = updates.upgrade() {
+                    updates.record_resource_stop(&id, &thread, &owner, used, installed);
+                }
+            }));
+        }
+        Ok(environment)
+    }
+
     pub(crate) fn bind(&self, store: Arc<dyn SecretStore>) {
         assert!(
             self.store.set(store).is_ok(),
@@ -163,21 +298,34 @@ impl SessionEnvironments {
         &self,
         session_id: Option<&SessionId>,
     ) -> Result<CommandEnvironment, CoreError> {
-        let (Some(store), Some(session_id)) = (self.store.get(), session_id) else {
+        let Some(session_id) = session_id else {
             return Ok(CommandEnvironment::default());
         };
-        let Some(value) = store
-            .load(&Self::key(session_id)?)
-            .map_err(|_| storage_error())?
-        else {
-            return Ok(CommandEnvironment::default());
+        let variables = if let Some(store) = self.store.get() {
+            store
+                .load(&Self::key(session_id)?)
+                .map_err(|_| storage_error())?
+                .map(|value| serde_json::from_slice(value.expose()).map_err(|_| storage_error()))
+                .transpose()?
+                .unwrap_or_default()
+        } else {
+            BTreeMap::new()
         };
-        serde_json::from_slice(value.expose())
-            .map(CommandEnvironment)
-            .map_err(|_| storage_error())
+        Ok(CommandEnvironment {
+            variables,
+            protection: None,
+        })
     }
 
     pub(crate) fn delete(&self, session_id: &SessionId) -> Result<(), CoreError> {
+        if let Some(state) = self
+            .protections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(session_id)
+        {
+            state.protection.session_deleted();
+        }
         if let Some(store) = self.store.get() {
             store
                 .delete(&Self::key(session_id)?)

@@ -1326,7 +1326,10 @@ impl<B: ash_sandboxing::SandboxBackend> LocalToolSuite<B> {
                 let request = ShellCommandRequest::new(program, arguments, command_directory)
                     .map_err(|error| CoreError::Execution(error.to_string()))?
                     .with_dir_root(resolved.root.canonical_path())
-                    .with_environment(self.session_environments.load(Some(session_id))?);
+                    .with_environment(
+                        self.session_environments
+                            .command_environment(Some(session_id), Some(thread_id))?,
+                    );
                 let (scope, authorizations) = self.command_scope_for(
                     &resolved.authorization,
                     Some(session_id),

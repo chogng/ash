@@ -1756,6 +1756,7 @@ dependencies = [
  "ash-mxc-sandbox",
  "ash-network-proxy",
  "ash-package-store",
+ "ash-plugin-materialization",
  "ash-process-hardening",
  "ash-protocol",
  "ash-remote",
@@ -3385,7 +3386,6 @@ dependencies = [
  "globset",
  "serde",
  "serde_json",
- "sysinfo",
  "tempfile",
  "tokio",
  "winapi-util",
@@ -4151,8 +4151,10 @@ name = "ash-utils-process"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "fs2",
  "getrandom 0.2.17",
  "libc",
+ "log",
  "rustix 1.1.6",
  "sysinfo",
  "tokio",

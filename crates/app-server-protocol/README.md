@@ -7,6 +7,7 @@
 
 - 定义 App Server 的 JSON-RPC 请求、结果、通知、错误、方法注册、启动记录、序列化作用域，以及带稳定操作 ID 的领域取消契约；不拥有运行时、连接或存储。
 - Session API 提供按 `session_id` 聚合的 Agent tree 与轻量会话列表；Project 使用独立 revision 和命令回执，不复制 Thread 状态。
+- `session/catalog/read`、`session/read` 和 `session/changed` 可携带 `resourceStops`。每条记录包含线程、停止时间、内存用量、物理内存和授权状态。客户端通过 `session/request` 的 `allowHighMemory` 提交 `threadId` 和 `stoppedAtUnixMs`。宿主仅接受对应会话内已确认的停止记录，并在返回值中将 `lifted` 设为真。
 - `session/list` 与 Session mutation result 的 `Session.model` 返回主线程当前选择的模型；主线程未选模型时省略此字段。子线程、fork 或全局默认模型不替代主线程的选择。列表从持久目录读取，不为显示模型逐个重放历史；旧目录版本通过历史重建后写入当前格式。
 - `project/read`、Project mutation result 和 `project/changed` 的 root `path` 是绝对 `file:` URI；
   `environmentId` 指明所属环境，`dirId` 指明目录身份。URI 本身不提供文件访问权限。

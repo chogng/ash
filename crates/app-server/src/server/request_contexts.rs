@@ -837,6 +837,10 @@ impl super::team_operations::TeamRequestProcessorContext for AppServer {
 }
 
 impl super::operations::AgentRequestProcessorContext for AppServer {
+    fn session_environments(&self) -> &crate::session_environment::SessionEnvironments {
+        &self.session_environments
+    }
+
     fn resolve_code_review_agent(
         &self,
     ) -> Result<ash_protocol::AgentConfiguration, core_api::CoreError> {

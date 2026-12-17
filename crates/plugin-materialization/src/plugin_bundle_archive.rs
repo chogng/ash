@@ -27,22 +27,32 @@ fn archive_error() -> PluginError {
 
 pub(super) struct PackageWriter(ZipWriter<Cursor<Vec<u8>>>);
 
+pub(super) fn executable(metadata: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
 impl PackageWriter {
+    pub(super) fn directory(&mut self, path: &str) -> Result<(), PluginError> {
+        self.0
+            .add_directory(path, SimpleFileOptions::default().unix_permissions(0o700))
+            .map_err(|_| archive_error())
+    }
+
     pub(super) fn start_file(
         &mut self,
         path: &str,
         metadata: &fs::Metadata,
     ) -> Result<&mut dyn Write, PluginError> {
-        #[cfg(unix)]
-        let executable = {
-            use std::os::unix::fs::PermissionsExt;
-            metadata.permissions().mode() & 0o111 != 0
-        };
-        #[cfg(not(unix))]
-        let executable = {
-            let _ = metadata;
-            false
-        };
+        let executable = executable(metadata);
         let options =
             SimpleFileOptions::default().unix_permissions(if executable { 0o755 } else { 0o644 });
         self.0
@@ -50,6 +60,22 @@ impl PackageWriter {
             .map_err(|_| archive_error())?;
         Ok(&mut self.0)
     }
+}
+
+/// Includes directories and executable flags in addition to every file path and byte.
+pub fn service_package_digest(root: &Path) -> Result<[u8; 32], PluginError> {
+    Ok(crate::digest::scan_and_digest(root, PackageLayout::Service)?.digest_bytes)
+}
+
+/// Export exactly the bytes hashed during this scan. A changed package must
+/// be reauthorized before any of its contents can be sent.
+pub fn export_service_package(root: &Path, expected: [u8; 32]) -> Result<Vec<u8>, PluginError> {
+    let mut writer = PackageWriter(ZipWriter::new(Cursor::new(Vec::new())));
+    let scanned = crate::digest::scan(root, PackageLayout::Service, Some(&mut writer))?;
+    if scanned.digest_bytes != expected {
+        return Err(archive_error());
+    }
+    finish(writer)
 }
 
 pub(super) fn export(
@@ -62,6 +88,10 @@ pub(super) fn export(
     if scanned.digest.as_str() != digest {
         return Err(archive_error());
     }
+    finish(writer)
+}
+
+fn finish(writer: PackageWriter) -> Result<Vec<u8>, PluginError> {
     let bytes = writer.0.finish().map_err(|_| archive_error())?.into_inner();
     if bytes.len() as u64 > MAX_ARCHIVE_BYTES {
         return Err(archive_error());
@@ -127,7 +157,7 @@ pub(crate) fn extract(bytes: &[u8], destination: &Path) -> Result<(), ArtifactEr
     Ok(())
 }
 
-fn safe_path(name: &str) -> Result<PathBuf, ArtifactError> {
+pub(super) fn safe_path(name: &str) -> Result<PathBuf, ArtifactError> {
     if name.is_empty() || name.contains(['\\', '\0', ':']) {
         return Err(ArtifactError::Untrusted);
     }

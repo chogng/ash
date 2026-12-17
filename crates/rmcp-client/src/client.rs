@@ -162,6 +162,7 @@ impl RmcpClientOptions {
 pub struct RmcpClient {
     service: RunningService<RoleClient, ClientRuntimeHandler>,
     server_info: ServerInfo,
+    process_failure: Arc<std::sync::OnceLock<String>>,
     sandbox_state: Option<serde_json::Value>,
     sandbox_launcher: Option<serde_json::Value>,
     timeouts: RmcpTimeouts,
@@ -218,6 +219,7 @@ impl RmcpClient {
         Ok(Self {
             service,
             server_info,
+            process_failure: Arc::default(),
             sandbox_state: None,
             sandbox_launcher: None,
             timeouts,
@@ -239,7 +241,15 @@ impl RmcpClient {
                 .map_err(RmcpClientError::TransportStart)?;
             let state = transport.sandbox_state.take();
             let launcher = transport.sandbox_launcher.take();
-            let mut client = Self::connect(transport, options).await?;
+            let failure = transport.failure.clone();
+            let mut client = Self::connect(transport, options).await.map_err(|error| {
+                failure
+                    .get()
+                    .cloned()
+                    .map(RmcpClientError::ProcessStopped)
+                    .unwrap_or(error)
+            })?;
+            client.process_failure = failure;
             if client
                 .server_info
                 .capabilities
@@ -434,6 +444,16 @@ impl RmcpClient {
         F: Future<Output = String>,
     {
         tokio::pin!(cancellation);
+        if let Some(reason) = self.process_failure.get() {
+            return Err(RmcpClientError::ProcessStopped(reason.clone()));
+        }
+        let stopped = |error| {
+            self.process_failure
+                .get()
+                .cloned()
+                .map(RmcpClientError::ProcessStopped)
+                .unwrap_or(error)
+        };
         // MCP elicitation does not identify its originating client request. Keep
         // one request per interactive server session so a callback cannot use another
         // concurrent Turn's authority; different server sessions remain independent.
@@ -454,9 +474,10 @@ impl RmcpClient {
             .peer()
             .send_request_with_option(request, PeerRequestOptions::no_options())
             .await
-            .map_err(|source| RmcpClientError::Request { operation, source })?;
+            .map_err(|source| stopped(RmcpClientError::Request { operation, source }))?;
         self.await_request(operation, handle, &mut cancellation)
             .await
+            .map_err(stopped)
     }
 
     async fn await_request<F>(

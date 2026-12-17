@@ -2531,6 +2531,8 @@ use crate::protocol::session::SessionRequestParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionRequestResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::session::SessionResourceStop;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionRewriteResult;
@@ -7933,6 +7935,7 @@ typescript_bindings! {
     SessionThreadSubscribeParams,
     SessionThreadSubscribeResult,
     SessionThreadUnsubscribeParams,
+    SessionResourceStop,
     SessionResult,
     SessionListResult,
     SessionListParams,

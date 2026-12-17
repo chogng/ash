@@ -43,6 +43,7 @@ pub(crate) struct Processes {
     grant: Grant,
     policy: SandboxPolicy,
     executor: Arc<ProcessExecutor<SandboxBackends>>,
+    packages: crate::service_package::ServicePackages,
     records: Mutex<HashMap<String, Arc<Record>>>,
     workers: Mutex<Vec<thread::JoinHandle<()>>>,
 }
@@ -118,10 +119,84 @@ impl Processes {
             grant,
             policy,
             executor,
+            packages: Default::default(),
             records: Mutex::new(HashMap::new()),
             workers: Mutex::new(Vec::new()),
         }
     }
+    fn with_service_authority<T>(
+        &self,
+        request: &ProcessStart,
+        constraints: &exec_server_protocol::ExecutionConstraints,
+        operation: impl FnOnce() -> Result<T, ExecError>,
+    ) -> Result<T, ExecError> {
+        // A narrower client envelope cannot turn a writable host into a service host.
+        if self.policy.file_system() != ash_sandboxing::FileSystemAccess::ReadOnly
+            || !matches!(
+                request.input,
+                exec_server_protocol::ProcessInput::IsolatedStdio { .. }
+            )
+        {
+            return Err(ExecError::PermissionDenied);
+        }
+        let read = self
+            .grant
+            .authorize(Permission::ReadFiles)
+            .map_err(|_| ExecError::PermissionDenied)?
+            .constrained_by(&constraints.path_policy()?);
+        // The entry is package-relative. Resolving against the grant directory
+        // would require a preinstalled copy and inspect unrelated workspace files.
+        let entry = request
+            .program
+            .strip_prefix("./")
+            .ok_or(ExecError::InvalidInput)?;
+        if !read.path_policy().allows(
+            std::path::Path::new(entry),
+            ash_file_access::PathOperation::Read,
+        ) {
+            return Err(ExecError::PermissionDenied);
+        }
+        read.execute(read.subject(), read.dir(), Permission::ReadFiles, operation)
+            .map_err(|_| ExecError::PermissionDenied)?
+    }
+
+    pub(crate) fn transfer_package(
+        &self,
+        start: ProcessStart,
+        transfer: exec_server_protocol::ServicePackageTransfer,
+        constraints: &exec_server_protocol::ExecutionConstraints,
+    ) -> Result<bool, ExecError> {
+        start.validate()?;
+        constraints.validate()?;
+        // The cache must never be reachable via the host's workspace file API.
+        if matches!(
+            transfer,
+            exec_server_protocol::ServicePackageTransfer::Begin
+        ) && std::env::temp_dir()
+            .canonicalize()
+            .map_err(|_| ExecError::Io)?
+            .starts_with(self.grant.dir().canonical_path())
+        {
+            return Err(ExecError::PermissionDenied);
+        }
+        let execute = self
+            .grant
+            .authorize(Permission::ExecuteCommands)
+            .map_err(|_| ExecError::PermissionDenied)?;
+        execute
+            .execute(
+                execute.subject(),
+                execute.dir(),
+                Permission::ExecuteCommands,
+                || {
+                    self.with_service_authority(&start, constraints, || {
+                        self.packages.transfer(start.clone(), transfer, constraints)
+                    })
+                },
+            )
+            .map_err(|_| ExecError::PermissionDenied)?
+    }
+
     pub fn start(
         &self,
         request: ProcessStart,
@@ -133,45 +208,17 @@ impl Processes {
             .grant
             .authorize(Permission::ExecuteCommands)
             .map_err(|_| ExecError::PermissionDenied)?;
-        let service = matches!(
-            request.input,
-            exec_server_protocol::ProcessInput::IsolatedStdio { .. }
-        );
-        if let exec_server_protocol::ProcessInput::IsolatedStdio { sha256 } = request.input {
-            use sha2::Digest;
-            // An executor root for a service must be read-only at the host,
-            // independently of the narrower envelope supplied by the caller.
-            if self.policy.file_system() != ash_sandboxing::FileSystemAccess::ReadOnly {
-                return Err(ExecError::PermissionDenied);
-            }
-            let read = self
-                .grant
-                .authorize(Permission::ReadFiles)
-                .map_err(|_| ExecError::PermissionDenied)?
-                .constrained_by(&constraints.path_policy()?);
-            let relative = std::path::Path::new(&request.program);
-            let requested = read.dir().canonical_path().join(relative);
-            if !read.allows_read_path(&requested) {
-                return Err(ExecError::PermissionDenied);
-            }
-            read.execute(read.subject(), read.dir(), Permission::ReadFiles, || {
-                let path = read
-                    .dir()
-                    .resolve_existing(relative)
-                    .map_err(|_| ExecError::PermissionDenied)?;
-                if path != requested || !path.is_file() {
-                    return Err(ExecError::PermissionDenied);
-                }
-                let mut file = std::fs::File::open(path).map_err(|_| ExecError::NotFound)?;
-                let mut hash = sha2::Sha256::new();
-                std::io::copy(&mut file, &mut hash).map_err(|_| ExecError::Io)?;
-                if <[u8; 32]>::from(hash.finalize()) != sha256 {
-                    return Err(ExecError::Conflict);
-                }
-                Ok(())
-            })
-            .map_err(|_| ExecError::PermissionDenied)??;
-        }
+        let (dir, package) =
+            if let exec_server_protocol::ProcessInput::IsolatedStdio { sha256 } = request.input {
+                let (dir, lease) = self.with_service_authority(&request, constraints, || {
+                    self.packages
+                        .acquire(sha256, std::path::Path::new(&request.program))
+                })?;
+                (dir, Some(lease))
+            } else {
+                (self.grant.dir().clone(), None)
+            };
+        let service = package.is_some();
         let mut records = self.records.lock().map_err(|_| ExecError::Busy)?;
         records.retain(|_, record| {
             let expired = record
@@ -237,11 +284,13 @@ impl Processes {
                 ash_sandboxing::FileSystemAccess::ReadOnly,
                 ash_sandboxing::NetworkAccess::Denied,
             )
-            .with_service_limits(ash_sandboxing::ServiceLimits::default())
+            .with_isolated_service(
+                ash_sandboxing::ServiceLimits::from_host()
+                    .map_err(|_| ExecError::PermissionDenied)?,
+            )
         } else {
             policy
         };
-        let dir = self.grant.dir().clone();
         let access = if policy.file_system() == ash_sandboxing::FileSystemAccess::ReadOnly {
             ash_sandboxing::SandboxDirAccess::ReadOnly
         } else {
@@ -295,6 +344,7 @@ impl Processes {
         let handle = thread::Builder::new()
             .name("exec-process".into())
             .spawn(move || {
+                let _package_lease = package;
                 let result = authorization.execute(
                     authorization.subject(),
                     authorization.dir(),

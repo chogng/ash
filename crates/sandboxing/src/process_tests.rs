@@ -54,3 +54,42 @@ fn dropping_a_session_terminates_children_in_their_own_process_groups() {
     std::thread::sleep(Duration::from_millis(800));
     assert!(!temp.path().join("escaped").exists());
 }
+
+#[test]
+fn isolated_services_do_not_require_quotas() {
+    let command = crate::SandboxPolicy::new(
+        crate::FileSystemAccess::ReadOnly,
+        crate::NetworkAccess::Denied,
+    );
+    assert!(!command.is_isolated_service());
+    let service = command.with_isolated_service(None);
+    assert!(service.is_isolated_service());
+    assert_eq!(service.service_limits(), None);
+    let limits = crate::ServiceLimits {
+        cpu_percent: 70,
+        memory_bytes: 123456,
+    };
+    assert_eq!(
+        command.with_isolated_service(Some(limits)).service_limits(),
+        Some(limits)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_retained_handle_stops_the_tree_and_reports_incomplete_work() {
+    let mut command = std::process::Command::new("/bin/sleep");
+    command.arg("30");
+    let mut child = crate::ProcessHandle::spawn_command(command)
+        .unwrap()
+        .with_resource_protection([], None)
+        .unwrap();
+    child
+        .protection_failure()
+        .unwrap()
+        .set("Do not retry".into())
+        .unwrap();
+    let error = child.try_wait().unwrap_err();
+    assert!(error.to_string().contains("Do not retry"));
+    assert!(child.try_wait().unwrap().is_some());
+}

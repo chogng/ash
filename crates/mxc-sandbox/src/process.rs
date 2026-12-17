@@ -128,7 +128,7 @@ impl SandboxProcess for Process {
     fn leader_pid(&self) -> Option<u32> {
         match &self.inner {
             SdkProcess::Pipes(child) => Some(child.id()),
-            SdkProcess::Pty(_) => None,
+            SdkProcess::Pty(child) => Some(child.id()),
         }
     }
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {

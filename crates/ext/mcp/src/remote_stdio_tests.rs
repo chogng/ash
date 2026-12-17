@@ -51,7 +51,7 @@ async fn missing_executor_never_launches_here() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn authenticated_executor_uses_its_own_package_and_rejects_entry_drift() {
+async fn authenticated_executor_syncs_the_full_package_into_an_isolated_cache() {
     use exec_server::ExecClient;
     use exec_server::ExecListener;
     use exec_server::LocalEnvironment;
@@ -61,16 +61,20 @@ async fn authenticated_executor_uses_its_own_package_and_rejects_entry_drift() {
     let base = tmp.path().canonicalize().unwrap();
     let local = base.join("local");
     let remote = base.join("remote");
-    for root in [&local, &remote] {
+    std::fs::create_dir(&remote).unwrap();
+    {
+        let root = &local;
         std::fs::create_dir(root).unwrap();
         let path = root.join("entry");
         std::fs::write(&path,r#"#!/bin/sh
         IFS= read -r init
         [ "$PWD" = "$PLUGIN_ROOT" ] || exit 3
         [ -z "$HOST_SECRET" ] || exit 4
-        [ -f "$PLUGIN_ROOT/executor" ] || exit 5
+        IFS= read -r version < "$PLUGIN_ROOT/lib/executor" || exit 5
+        [ ! -f "$PLUGIN_ROOT/workspace" ] || exit 7
+        [ -z "$PLUGIN_DATA" ] || exit 8
         if (echo illegal > "$PLUGIN_ROOT/escape") 2>/dev/null; then exit 6; fi
-        printf '%s\n' '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"executor","version":"1"}}}'
+        printf '%s\n' '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"executor","version":"'"$version"'"}}}'
         IFS= read -r initialized
         IFS= read -r list
         printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}'
@@ -78,7 +82,9 @@ async fn authenticated_executor_uses_its_own_package_and_rejects_entry_drift() {
         "#).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-    std::fs::write(remote.join("executor"), b"").unwrap();
+    std::fs::create_dir(local.join("lib")).unwrap();
+    std::fs::write(local.join("lib/executor"), b"1\n").unwrap();
+    std::fs::write(remote.join("workspace"), b"must stay hidden").unwrap();
     let backend =
         exec_server::LocalSandbox::new(ash_install_context::InstallContext::current()).build();
     let host = Arc::new(
@@ -154,6 +160,7 @@ async fn authenticated_executor_uses_its_own_package_and_rejects_entry_drift() {
     let connected = ash_rmcp_client::RmcpClient::connect_stdio(command.clone(), options())
         .await
         .unwrap();
+    assert_eq!(connected.server_info().server_info.version, "1");
     assert!(connected.list_tools().await.unwrap().tools.is_empty());
     connected.shutdown().await.unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(6), async {
@@ -163,11 +170,14 @@ async fn authenticated_executor_uses_its_own_package_and_rejects_entry_drift() {
     })
     .await
     .unwrap();
-    std::fs::write(remote.join("entry"), "changed").unwrap();
-    assert!(
-        ash_rmcp_client::RmcpClient::connect_stdio(command, options())
-            .await
-            .is_err()
-    );
+    assert!(!remote.join("entry").exists());
+    assert!(!remote.join("lib").exists());
+    std::fs::write(local.join("lib/executor"), b"2\n").unwrap();
+    let updated = ash_rmcp_client::RmcpClient::connect_stdio(command, options())
+        .await
+        .unwrap();
+    assert_eq!(updated.server_info().server_info.version, "2");
+    assert!(updated.list_tools().await.unwrap().tools.is_empty());
+    updated.shutdown().await.unwrap();
     assert!(!remote.join("escape").exists());
 }

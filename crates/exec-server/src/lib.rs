@@ -8,6 +8,7 @@ mod network_approval;
 mod process;
 #[cfg(feature = "local-sandbox")]
 mod sandbox;
+mod service_package;
 mod ssh;
 pub mod terminal;
 mod transport;
@@ -19,6 +20,7 @@ pub use environment::ExecutionEnvironment;
 pub use environment::LocalEnvironment;
 #[cfg(feature = "local-sandbox")]
 pub use sandbox::LocalSandbox;
+pub use service_package::sync_service_package;
 pub use ssh::SshEndpoint;
 pub use transport::ExecListener;
 pub use transport::serve_authenticated_stream;

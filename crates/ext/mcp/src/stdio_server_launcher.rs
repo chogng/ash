@@ -129,10 +129,8 @@ impl PluginSandbox {
         } else {
             serde_json::json!({"mode": "managed", "protocol":"https-connect", "hosts":self.hosts,"port":443})
         };
-        let limits = ash_sandboxing::ServiceLimits::default();
         serde_json::json!({
             "version": 1,
-            "limits": {"cpuPercent":limits.cpu_percent,"memoryBytes":limits.memory_bytes,"storageBytes":limits.storage_bytes},
             "filesystem": {"pluginRoot":"readOnly","pluginData":"readWrite","workspace":"none"},
             "network":network
         })
@@ -219,9 +217,8 @@ impl StdioExecutor for PluginSandbox {
         };
         let backend = exec_server::LocalSandbox::new(InstallContext::current()).build();
         let manager = SandboxManager::new(scope.command_dir().clone(), backend);
-        let limits = ash_sandboxing::ServiceLimits::default();
         let policy = SandboxPolicy::new(FileSystemAccess::DirectoryWrite, network)
-            .with_service_limits(limits);
+            .with_isolated_service(ash_sandboxing::ServiceLimits::from_host()?);
         #[cfg(windows)]
         let policy = if std::env::var_os("ASH_MCP_WINDOWS_ACCOUNT").as_deref()
             == Some(std::ffi::OsStr::new("1"))
@@ -242,18 +239,10 @@ impl StdioExecutor for PluginSandbox {
         if cancellation.is_cancelled() {
             return Err(io::Error::other("MCP launch cancelled"));
         }
-        let monitor = ash_sandboxing::ServiceMonitor::new(
-            limits,
-            [self.data.clone(), scratch.path().to_owned()],
-        )?;
-        command.check_authority()?;
-        if cancellation.is_cancelled() {
-            return Err(io::Error::other("MCP launch cancelled"));
-        }
         let child = prepared
             .spawn(&env)
             .map_err(io::Error::other)?
-            .with_monitor(monitor)?;
+            .with_resource_protection([self.data.clone(), scratch.path().to_owned()], None)?;
         Ok(Execution {
             child,
             resources: Box::new((proxy, scratch, launcher)),

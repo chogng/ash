@@ -17,9 +17,11 @@ impl Group {
         limits: Option<ServiceLimits>,
         binary: Option<&Path>,
     ) -> io::Result<Option<Self>> {
-        let (Some(limits), Some(root)) = (limits, std::env::var_os("ASH_MCP_CGROUP_ROOT")) else {
+        let Some(limits) = limits else {
             return Ok(None);
         };
+        let root = std::env::var_os("ASH_MCP_CGROUP_ROOT")
+            .ok_or_else(|| io::Error::other("missing service cgroup delegation"))?;
         let binary = binary.ok_or_else(|| io::Error::other("missing Bubblewrap"))?;
         let root = PathBuf::from(root);
         if !root.is_absolute()

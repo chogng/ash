@@ -307,3 +307,47 @@ async fn initialization_deadline_includes_executor_startup() {
     .expect("executor startup outlived the initialization deadline");
     assert!(matches!(result, Err(RmcpClientError::InitializeTimeout(actual)) if actual == budget));
 }
+
+#[tokio::test]
+async fn supervisor_failure_survives_pipe_closure_and_is_not_replayed() {
+    use std::sync::Arc;
+    use std::sync::OnceLock;
+
+    struct Supervised(Arc<OnceLock<String>>);
+    impl crate::StdioServerLauncher for Supervised {
+        fn launch(
+            &self,
+            command: StdioServerCommand,
+        ) -> futures::future::BoxFuture<'static, std::io::Result<crate::StdioTransport>> {
+            let failure = self.0.clone();
+            Box::pin(async move {
+                let transport =
+                    crate::StdioServerLauncher::launch(&crate::LocalStdioServerLauncher, command)
+                        .await?;
+                Ok(transport.with_process_failure(failure))
+            })
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let failure = Arc::<OnceLock<String>>::default();
+    let command =
+        command(root.path(), "serve").with_launcher(Arc::new(Supervised(failure.clone())));
+    let client = RmcpClient::connect_stdio(command, options()).await.unwrap();
+    let connections = probes(root.path()).await;
+    let pending = client.list_tools();
+    let stop = async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        failure
+            .set("Incomplete. Do not retry automatically.".into())
+            .unwrap();
+    };
+    let (result, _) = tokio::join!(pending, stop);
+    assert!(
+        matches!(result, Err(RmcpClientError::ProcessStopped(reason)) if reason.contains("Do not retry"))
+    );
+    assert_stopped(connections).await;
+    assert!(matches!(
+        client.list_tools().await,
+        Err(RmcpClientError::ProcessStopped(_))
+    ));
+}

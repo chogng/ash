@@ -5,7 +5,7 @@ pub mod terminal;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_CHUNK_BYTES: usize = 256 * 1024;
@@ -127,7 +127,7 @@ pub enum ProcessInput {
         rows: u16,
         cols: u16,
     },
-    /// Predeployed service entry relative to a dedicated read-only execution root.
+    /// Entry relative to the verified read-only package identified by its full digest.
     IsolatedStdio {
         sha256: [u8; 32],
     },
@@ -286,6 +286,17 @@ pub enum WriteCondition {
     ExpectedRevision(String),
 }
 
+/// Only a private package cache accepts these bytes. The caller can never
+/// name a host destination or publish the archive through the file API.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum ServicePackageTransfer {
+    Begin,
+    Chunk { offset: u64, bytes: Vec<u8> },
+    Commit,
+    Abort,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(
     rename_all = "camelCase",
@@ -300,6 +311,10 @@ pub enum Request {
         request: Box<Request>,
     },
     EnvironmentInfo,
+    ServicePackage {
+        start: ProcessStart,
+        transfer: ServicePackageTransfer,
+    },
     ProcessStart(ProcessStart),
     ProcessRead(ProcessRead),
     ProcessNetworkRequests {
@@ -370,6 +385,7 @@ pub enum Request {
 pub enum Response {
     Environment(EnvironmentInfo),
     Process(ProcessSnapshot),
+    ServicePackage { ready: bool },
     File(FileChunk),
     FileReadReleased,
     FileWrite(FileWriteState),

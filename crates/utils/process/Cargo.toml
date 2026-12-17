@@ -10,11 +10,15 @@ doctest = false
 
 [features]
 windows-security = ["dep:windows-sys-061", "dep:getrandom"]
-process-tree = ["dep:tokio", "dep:sysinfo", "dep:libc", "dep:rustix", "dep:winapi"]
+process-tree = ["dep:log", "dep:fs2", "dep:tokio", "dep:sysinfo", "dep:libc", "dep:rustix", "dep:winapi"]
+
+[dependencies]
+fs2 = { workspace = true, optional = true }
+log = { workspace = true, optional = true }
+sysinfo = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }
-sysinfo = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["fs"], optional = true }

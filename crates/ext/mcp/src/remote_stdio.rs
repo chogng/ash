@@ -1,5 +1,5 @@
 //! Placement is selected by the host, outside manifests and MCP payloads.
-//! Each remote root is one predeployed read-only service, never the user's workspace.
+//! Only the verified service package is mounted, without a workspace grant.
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io;
@@ -24,7 +24,6 @@ use exec_server_protocol::ProcessStart;
 use exec_server_protocol::ProcessState;
 use exec_server_protocol::Request;
 use exec_server_protocol::Response;
-use sha2::Digest;
 use tokio_util::io::SyncIoBridge;
 
 use crate::composition::McpInvocationAuthority;
@@ -141,11 +140,11 @@ impl StdioServerLauncher for RemoteLauncher {
             .await
             .map_err(io::Error::other)??;
             cancel.disarm();
-            let limits = ash_sandboxing::ServiceLimits::default();
+            let failure = guard.0.failure.clone();
             Ok(StdioTransport::from_executor(read, write, guard)
+                .with_process_failure(failure)
                 .with_sandbox_state(Some(serde_json::json!({
                     "version": 1, "execution":"remote",
-                    "limits":{"cpuPercent":limits.cpu_percent,"memoryBytes":limits.memory_bytes,"storageBytes":limits.storage_bytes},
                     "filesystem":{"pluginRoot":"readOnly","pluginData":"none","workspace":"none"},
                     "network":{"mode":"denied"}
                 }))))
@@ -157,6 +156,7 @@ struct Session {
     environment: ExecutionEnvironment,
     id: String,
     closed: AtomicBool,
+    failure: Arc<std::sync::OnceLock<String>>,
 }
 
 impl Session {
@@ -214,7 +214,12 @@ fn start(
             .ok_or_else(invalid)?,
     );
     let entry = Path::new(command.program());
-    if command.current_dir() != Some(root)
+    if root.canonicalize()? != root
+        || command
+            .environment()
+            .get(OsStr::new("PLUGIN_DATA"))
+            .is_some_and(|data| Path::new(data).starts_with(root))
+        || command.current_dir() != Some(root)
         || !entry.is_file()
         || entry.canonicalize()? != entry
         || !entry.starts_with(root)
@@ -245,8 +250,6 @@ fn start(
             Ok(arg.to_owned())
         })
         .collect::<io::Result<Vec<_>>>()?;
-    let mut hash = sha2::Sha256::new();
-    io::copy(&mut std::fs::File::open(entry)?, &mut hash)?;
     let mut random = [0; 16];
     getrandom::getrandom(&mut random).map_err(|_| io::Error::other("No executor operation ID"))?;
     let id = format!("mcp-{:032x}", u128::from_le_bytes(random));
@@ -254,26 +257,30 @@ fn start(
         environment,
         id: id.clone(),
         closed: AtomicBool::new(false),
+        failure: Arc::default(),
     });
-    let request = ProcessStart {
+    let mut request = ProcessStart {
         operation_id: id.clone(),
         program: format!("./{relative}"),
         arguments,
         cwd: ".".into(),
         timeout_millis: 43_200_000,
-        input: ProcessInput::IsolatedStdio {
-            sha256: hash.finalize().into(),
-        },
+        input: ProcessInput::IsolatedStdio { sha256: [0; 32] },
     };
-    request.validate().map_err(|_| invalid())?;
-    command.check_authority()?;
-    if cancellation.is_cancelled() {
-        return Err(io::Error::other("MCP launch cancelled"));
-    }
+    exec_server::sync_service_package(&session.environment, root, &mut request, || {
+        command.check_authority()?;
+        if cancellation.is_cancelled() {
+            return Err(io::Error::other("MCP launch cancelled"));
+        }
+        Ok(())
+    })?;
     let guard = Guard(session.clone());
     let Response::Process(initial) = session.request(Request::ProcessStart(request))? else {
         return Err(invalid());
     };
+    if let ProcessState::Failed { message } = initial.state {
+        return Err(io::Error::other(message));
+    }
     if !matches!(initial.state, ProcessState::Running) {
         return Err(io::Error::other("Executor rejected MCP launch"));
     }
@@ -324,6 +331,10 @@ fn start(
                 }
                 read.stdout_cursor = snapshot.stdout.next_cursor;
                 read.stderr_cursor = snapshot.stderr.next_cursor;
+                if let ProcessState::Failed { message } = snapshot.state {
+                    let _ = session.failure.set(message);
+                    break;
+                }
                 if !matches!(snapshot.state, ProcessState::Running) {
                     break;
                 }

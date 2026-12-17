@@ -56,6 +56,7 @@ struct ScannedFile {
 
 pub(super) struct ScannedPackage {
     pub(super) digest: PluginPackageDigest,
+    pub(super) digest_bytes: [u8; 32],
     pub(super) mcp_bytes: Option<Vec<u8>>,
     pub(super) manifest_bytes: Option<Vec<u8>>,
     pub(super) entries: BTreeMap<PluginPath, ScannedEntryKind>,
@@ -63,11 +64,13 @@ pub(super) struct ScannedPackage {
 }
 
 /// Registry packages span multiple families and need not have an Ash manifest.
-/// Both layouts use the same byte framing, limits and stable file order.
+/// Registry and local plugin identities remain stable. Service snapshots
+/// additionally bind directory entries and the executable flag.
 #[derive(Clone, Copy)]
 pub(super) enum PackageLayout {
     LocalPlugin,
     Extension,
+    Service,
 }
 
 pub(super) fn scan_and_digest(
@@ -87,7 +90,14 @@ pub(super) fn scan(
     let domain: &[u8] = match layout {
         PackageLayout::LocalPlugin => b"ash-plugin-package-v1\0",
         PackageLayout::Extension => b"marketplace-package-v1\0",
+        PackageLayout::Service => b"ash-service-package-v1\0",
     };
+    if matches!(layout, PackageLayout::Service) && root.canonicalize().ok().as_deref() != Some(root)
+    {
+        return Err(unsafe_package(
+            "service package requires a canonical directory",
+        ));
+    }
     let mut entries = BTreeMap::new();
     let mut files = Vec::new();
     let mut stats = PackageFileStats::default();
@@ -101,6 +111,19 @@ pub(super) fn scan(
     for file in &files {
         update_length(&mut hasher, file.relative.len() as u64);
         hasher.update(file.relative.as_bytes());
+        if matches!(layout, PackageLayout::Service) {
+            if file.metadata.is_dir() {
+                hasher.update(b"d");
+                if let Some(writer) = archive.as_deref_mut() {
+                    writer.directory(&file.relative)?;
+                }
+                continue;
+            }
+            hasher.update(b"f");
+            hasher.update([u8::from(crate::plugin_bundle_archive::executable(
+                &file.metadata,
+            ))]);
+        }
         update_length(&mut hasher, file.metadata.len());
         let capture = if let Some(writer) = archive.as_deref_mut() {
             Some(writer.start_file(&file.relative, &file.metadata)?)
@@ -116,9 +139,15 @@ pub(super) fn scan(
         } else {
             None
         };
-        hash_file(&mut hasher, file, capture)?;
+        hash_file(
+            &mut hasher,
+            file,
+            capture,
+            matches!(layout, PackageLayout::Service),
+        )?;
     }
     Ok(ScannedPackage {
+        digest_bytes: hasher.clone().finalize().into(),
         digest: PluginPackageDigest::from_hasher(hasher),
         manifest_bytes,
         mcp_bytes,
@@ -162,6 +191,27 @@ fn walk_directory(
                 entries.insert(path, kind);
                 name
             }
+            PackageLayout::Service => {
+                let name = relative_path
+                    .to_str()
+                    .ok_or_else(|| unsafe_package("service package path is not UTF-8"))?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                if files.len() >= MAX_PACKAGE_FILES as usize
+                    || relative_path.components().count() > 128
+                    || crate::plugin_bundle_archive::safe_path(&name).is_err()
+                    || absolute.canonicalize().ok().as_ref() != Some(&absolute)
+                {
+                    return Err(unsafe_package("unsafe service package entry"));
+                }
+                if file_type.is_dir() {
+                    files.push(ScannedFile {
+                        relative: name.clone(),
+                        absolute: absolute.clone(),
+                        metadata: metadata.clone(),
+                    });
+                }
+                name
+            }
             PackageLayout::Extension => {
                 let path = relative_path
                     .to_str()
@@ -197,6 +247,7 @@ fn hash_file(
     hasher: &mut Sha256,
     scanned: &ScannedFile,
     mut capture: Option<&mut dyn Write>,
+    service: bool,
 ) -> Result<(), PluginError> {
     let mut file = File::open(&scanned.absolute).map_err(|_| {
         source_unavailable(format!(
@@ -204,6 +255,16 @@ fn hash_file(
             scanned.relative
         ))
     })?;
+    if service {
+        let invalid = |_| unsafe_package("service package file identity unavailable");
+        let identity = ash_file_identity::FileInformation::from_file(&file).map_err(invalid)?;
+        let (observed, canonical) =
+            ash_file_identity::FileInformation::from_path_with_canonical(&scanned.absolute)
+                .map_err(invalid)?;
+        if identity.has_multiple_links() || identity != observed || canonical != scanned.absolute {
+            return Err(unsafe_package("unsafe service package file identity"));
+        }
+    }
     let opened_metadata = file.metadata().map_err(|_| {
         source_unavailable(format!(
             "plugin package path '{}' cannot be inspected",

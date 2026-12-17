@@ -62,17 +62,48 @@ pub struct ServiceLimits {
     /// Percentage of total machine capacity.
     pub cpu_percent: u32,
     pub memory_bytes: u64,
-    pub storage_bytes: u64,
 }
 
-impl Default for ServiceLimits {
-    fn default() -> Self {
-        Self {
-            cpu_percent: 50,
-            memory_bytes: 1024 * 1024 * 1024,
-            storage_bytes: 512 * 1024 * 1024,
+impl ServiceLimits {
+    /// Read native hard limits only from the host, never from a service environment.
+    pub fn from_host() -> std::io::Result<Option<Self>> {
+        let cpu = std::env::var_os("ASH_MCP_CPU_PERCENT");
+        let memory = std::env::var_os("ASH_MCP_MEMORY_BYTES");
+        if cpu.is_none() && memory.is_none() {
+            return Ok(None);
         }
+        if !cfg!(any(target_os = "linux", windows))
+            || (cfg!(windows)
+                && std::env::var_os("ASH_MCP_WINDOWS_ACCOUNT").as_deref() != Some(OsStr::new("1")))
+        {
+            return Err(std::io::Error::other(
+                "MCP resource policy requires a delegated cgroup or a Windows sandbox account",
+            ));
+        }
+        let invalid = || {
+            std::io::Error::other(
+                "Expected ASH_MCP_CPU_PERCENT (1..100) and positive ASH_MCP_MEMORY_BYTES",
+            )
+        };
+        let cpu_percent = cpu
+            .and_then(|v| v.to_str()?.parse().ok())
+            .filter(|v| (1..=100).contains(v))
+            .ok_or_else(invalid)?;
+        let memory_bytes = memory
+            .and_then(|v| v.to_str()?.parse().ok())
+            .filter(|v| *v > 0)
+            .ok_or_else(invalid)?;
+        Ok(Some(Self {
+            cpu_percent,
+            memory_bytes,
+        }))
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ProcessRole {
+    Command,
+    IsolatedService(Option<ServiceLimits>),
 }
 
 /// Immutable filesystem and network authority for one local process.
@@ -82,7 +113,7 @@ pub struct SandboxPolicy {
     network: NetworkAccess,
     host_acl_changes: HostAclChanges,
     file_system_isolation: FileSystemIsolation,
-    service_limits: Option<ServiceLimits>,
+    role: ProcessRole,
 }
 
 impl SandboxPolicy {
@@ -92,17 +123,24 @@ impl SandboxPolicy {
             network,
             host_acl_changes: HostAclChanges::Denied,
             file_system_isolation: FileSystemIsolation::Strict,
-            service_limits: None,
+            role: ProcessRole::Command,
         }
     }
 
-    pub fn with_service_limits(mut self, limits: ServiceLimits) -> Self {
-        self.service_limits = Some(limits);
+    pub fn with_isolated_service(mut self, limits: Option<ServiceLimits>) -> Self {
+        self.role = ProcessRole::IsolatedService(limits);
         self
     }
 
+    pub fn is_isolated_service(self) -> bool {
+        matches!(self.role, ProcessRole::IsolatedService(_))
+    }
+
     pub fn service_limits(self) -> Option<ServiceLimits> {
-        self.service_limits
+        match self.role {
+            ProcessRole::Command => None,
+            ProcessRole::IsolatedService(limits) => limits,
+        }
     }
 
     pub fn file_system(self) -> FileSystemAccess {
@@ -131,7 +169,9 @@ impl SandboxPolicy {
     }
 
     pub fn requires_platform_sandbox(self) -> bool {
-        self.file_system != FileSystemAccess::FullAccess || self.network != NetworkAccess::Allowed
+        self.is_isolated_service()
+            || self.file_system != FileSystemAccess::FullAccess
+            || self.network != NetworkAccess::Allowed
     }
 }
 

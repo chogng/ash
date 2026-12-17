@@ -38,6 +38,8 @@ pub fn configure_command_descriptor_isolation(command: &mut Command) {
 #[cfg(feature = "process-tree")]
 mod owned_child;
 #[cfg(feature = "process-tree")]
+pub mod resource_protection;
+#[cfg(feature = "process-tree")]
 pub use owned_child::OwnedChild;
 
 #[cfg(test)]

@@ -314,6 +314,7 @@ impl FileTransfers {
             | Request::FileWriteStatus { operation_id } => operation_id,
             Request::Constrained { .. }
             | Request::EnvironmentInfo
+            | Request::ServicePackage { .. }
             | Request::ProcessStart(_)
             | Request::ProcessNetworkRequests { .. }
             | Request::ResolveProcessNetworkRequest { .. }
@@ -456,6 +457,7 @@ impl FileTransfers {
             Request::FileWriteBegin { .. }
             | Request::Constrained { .. }
             | Request::EnvironmentInfo
+            | Request::ServicePackage { .. }
             | Request::ProcessStart(_)
             | Request::ProcessNetworkRequests { .. }
             | Request::ResolveProcessNetworkRequest { .. }

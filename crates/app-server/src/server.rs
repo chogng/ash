@@ -1548,7 +1548,9 @@ impl AppServer {
             plugins: None,
             extension_hosts: None,
             extension_state: None,
-            session_environments: Arc::default(),
+            session_environments: Arc::new(crate::session_environment::SessionEnvironments::new(
+                &updates,
+            )),
             extension_secrets: None,
             built_in_editor_extensions:
                 extension_host_runtime::source::BuiltInEditorExtensions::Omitted,

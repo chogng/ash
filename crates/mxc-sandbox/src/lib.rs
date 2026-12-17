@@ -97,6 +97,12 @@ impl SandboxBackend for MxcSandbox {
         if !policy.requires_platform_sandbox() && scope.can_run_unrestricted()? {
             return Ok(PreparedCommand::unrestricted(command));
         }
+        #[cfg(windows)]
+        if policy.service_limits().is_some() {
+            return Err(SandboxError::UnsupportedPolicy(
+                "Native service limits require the Windows account Job Object".into(),
+            ));
+        }
         let mut request = policy::request(command, policy, scope)?;
         let executable = bubblewrap(&self.runtime)?;
         #[cfg(target_os = "linux")]

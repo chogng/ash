@@ -34,6 +34,7 @@ use ash_app_server_protocol::protocol::queue::QueueChanged;
 use ash_app_server_protocol::protocol::registry::ServerNotificationMethod;
 use ash_app_server_protocol::protocol::session::SessionChanged;
 use ash_app_server_protocol::protocol::session::SessionDeleted;
+use ash_app_server_protocol::protocol::session::SessionResourceStop;
 use ash_app_server_protocol::protocol::skills::SkillsChanged;
 use ash_app_server_protocol::protocol::turn_changes::TurnChangesChanged;
 use ash_app_server_protocol::rpc::JsonRpcNotification;
@@ -79,6 +80,7 @@ pub(super) fn unix_time_millis() -> u64 {
 
 #[derive(Clone)]
 pub(crate) struct UpdateBroker {
+    pub(crate) session_protections: Arc<crate::session_environment::SessionProtections>,
     pub(super) recap_presence: Arc<super::thread_recap::RecapPresence>,
     hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
     hook_events: Arc<Mutex<Option<mpsc::SyncSender<HookEventRequest>>>>,
@@ -247,6 +249,7 @@ impl ThreadSubscription {
 impl Default for UpdateBroker {
     fn default() -> Self {
         Self {
+            session_protections: Arc::default(),
             recap_presence: Arc::default(),
             hooks: Arc::new(RwLock::new(None)),
             hook_events: Arc::new(Mutex::new(None)),
@@ -825,14 +828,27 @@ impl UpdateBroker {
     }
 
     pub(crate) fn publish_session_changed(&self, session_id: &SessionId) {
-        self.publish_session_change(session_id, false);
+        self.publish_session_change(session_id, false, None);
     }
 
     pub(super) fn publish_session_details_changed(&self, session_id: &SessionId) {
-        self.publish_session_change(session_id, true);
+        self.publish_session_change(session_id, true, None);
     }
 
-    fn publish_session_change(&self, session_id: &SessionId, agent_tree_changed: bool) {
+    pub(crate) fn publish_resource_stops(
+        &self,
+        session_id: &SessionId,
+        stops: Vec<SessionResourceStop>,
+    ) {
+        self.publish_session_change(session_id, false, Some(stops));
+    }
+
+    fn publish_session_change(
+        &self,
+        session_id: &SessionId,
+        agent_tree_changed: bool,
+        resource_stops: Option<Vec<SessionResourceStop>>,
+    ) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
@@ -846,6 +862,7 @@ impl UpdateBroker {
                     &SessionChanged {
                         session_id: session_id.clone(),
                         agent_tree_changed,
+                        resource_stops: resource_stops.clone(),
                     },
                 ));
             }
@@ -1327,6 +1344,7 @@ impl UpdateBroker {
                         &SessionChanged {
                             session_id: (*session_id).clone(),
                             agent_tree_changed: *agent_tree_changed,
+                            resource_stops: None,
                         },
                     ));
                 }
@@ -1338,6 +1356,7 @@ impl UpdateBroker {
                         &SessionChanged {
                             session_id: (*session_id).clone(),
                             agent_tree_changed: true,
+                            resource_stops: None,
                         },
                     ));
                 }
