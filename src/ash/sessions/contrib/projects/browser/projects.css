@@ -34,10 +34,7 @@
 	padding: var(--ash-spacing-size20);
 }
 
-.ash-projects-breadcrumbs
-	.ash-button.icon-only
-	.ash-icon-label-icon
-	> .ash-icon {
+.ash-projects-breadcrumbs .ash-button.icon-only .ash-icon-chevron-right-compact {
 	width: 1em;
 	height: 1em;
 	font-size: var(--ash-lxiconFontSize-compact);
@@ -87,6 +84,7 @@
 
 .ash-projects.project-detail-open .ash-projects-main {
 	min-width: 0;
+	overflow-y: auto;
 	padding-block: var(--ash-spacing-size200) var(--ash-spacing-size120);
 }
 
@@ -210,22 +208,36 @@
 	flex: 0 0 auto;
 }
 
-.ash-projects-detail {
-	min-inline-size: 0;
-}
-
 .ash-projects.project-detail-open .ash-projects-body,
-.ash-projects.project-detail-open .ash-projects-detail,
+.ash-projects-detail,
+.ash-projects-page,
 .ash-projects-tab-panel:not([hidden]) {
 	display: flex;
 	flex: 1 1 auto;
+	flex-direction: column;
+	min-inline-size: 0;
 	min-block-size: 0;
 }
 
-.ash-projects-tab-panel {
-	flex-direction: column;
+.ash-projects-detail {
+	flex-shrink: 0;
+	flex-direction: row;
 	gap: var(--ash-spacing-size240);
+}
+
+.ash-projects-page {
+	/* Keep the tabs and a usable slice of the card reachable below a tall draft. */
+	min-block-size: 200px;
+}
+
+.ash-projects-composer {
+	align-self: start;
+	flex: 1;
 	min-inline-size: 0;
+}
+
+.ash-projects:not(.narrow) .ash-projects-composer + .ash-projects-page {
+	flex: 0 0 max(320px, 37.5%);
 }
 
 .ash-projects-detail-content {
@@ -280,10 +292,6 @@
 
 .ash-projects-detail-card .ash-projects-section-heading {
 	min-block-size: var(--ash-spacing-size280);
-}
-
-.ash-projects-tab-panel > .ash-projects-composer {
-	min-width: 0;
 }
 
 .ash-projects-composer > .ash-chat {
@@ -343,8 +351,13 @@
 .ash-projects.narrow.project-detail-open .ash-projects-main {
 	padding-block-end: var(--ash-spacing-size200);
 }
-.ash-projects.narrow .ash-projects-tab-panel {
+.ash-projects.narrow .ash-projects-detail {
+	flex-direction: column;
 	gap: var(--ash-spacing-size200);
+}
+.ash-projects.narrow .ash-projects-composer {
+	align-self: stretch;
+	flex: none;
 }
 .ash-projects.narrow .ash-projects-empty {
 	margin-top: var(--ash-spacing-size200);

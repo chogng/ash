@@ -565,28 +565,28 @@ suite('Desktop tool EditorParts', () => {
 		assert.deepEqual(visible(hosts.area.saveLayout()), [Orientation.VERTICAL, 'terminal', 'browser']);
 	});
 
-	test('allocates new tool columns against the conversation and restores their width', async () => {
+	test('restores tool columns independently of the window split in older working sets', async () => {
 		using hosts = fixture();
 		hosts.area.layout({ width: 1800, height: 900 });
-		const width = () => hosts.area.getPreferredWidth(3000, 100, 600);
 		const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
 		const toggleTerminal = () => hosts.editor.toggleToolEditors(input => input.resource.scheme === terminal.resource.scheme);
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
-		assert.equal(width(), 1800);
 		await hosts.editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true });
-		assert.equal(width(), 1800);
 		await hosts.editor.openEditor(terminal, { pinned: true });
-		assert.equal(width(), 2000);
-
+		const columnWidths = () => {
+			const layout = hosts.area.saveLayout();
+			assert.ok(layout.type === 'branch' && layout.orientation === Orientation.HORIZONTAL);
+			return layout.children.filter(column => column.type === 'branch' || column.visible).map(column => column.size);
+		};
+		assert.deepEqual(columnWidths(), [900, 900]);
 		await toggleTerminal();
-		assert.equal(width(), 1800);
 		const saved = hosts.editor.saveWorkingSet('two-tools');
-		hosts.area.rememberWidth(0.5);
-		assert.equal(width(), 1500);
-		await hosts.editor.applyWorkingSet(saved);
-		assert.equal(width(), 1800);
+		assert.equal(saved.toolParts!.closedSlots?.terminal?.ratio, 1);
+		const legacy = { ...saved, toolParts: { ...saved.toolParts!, widthWeight: 3 } };
+		await hosts.editor.applyWorkingSet(legacy);
 		await toggleTerminal();
-		assert.equal(width(), 2000);
+		assert.deepEqual(columnWidths(), [900, 900]);
+		assert.ok(!Object.hasOwn(hosts.editor.saveWorkingSet('restored').toolParts!, 'widthWeight'));
 	});
 
 	test('migrates a legacy mixed group to separate hosts while retaining all tabs', async () => {

@@ -1,4 +1,4 @@
-import { Orientation } from '../../base/browser/ui/sash/sash.js';
+import { type IBoundarySashes, Orientation } from '../../base/browser/ui/sash/sash.js';
 import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
 import { getWindowId } from '../../base/browser/window.js';
@@ -12,6 +12,7 @@ import {
 } from '../../base/browser/ui/grid/grid.js';
 import { Emitter, Event } from '../../base/common/event.js';
 import { combinedDisposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
+import { clamp } from '../../base/common/numbers.js';
 import { isRecord } from '../../base/common/types.js';
 import { localize } from '../../nls.js';
 import {
@@ -31,7 +32,7 @@ import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
-import { sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
+import { minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
 import { ChatConversationPageContext, AgentWindowModeContext } from '../common/contextkeys.js';
 import {
 	Workbench,
@@ -39,7 +40,6 @@ import {
 	type IAgentWorkbenchLayoutService,
 	type SessionsPartVisibilityChangeEvent,
 } from './workbench.js';
-import { SessionsLayoutPolicy } from './layoutPolicy.js';
 import { SidebarOverlay } from './sidebarOverlay.js';
 import { DockedAuxiliaryBarController } from './dockedAuxiliaryBarController.js';
 import { EditorArea } from './parts/editorPart.js';
@@ -102,18 +102,21 @@ class SessionsWorkbenchLayoutStateModel {
 		return this.storageService.get(key.key, key.scope) !== undefined ? key.key : agentWindowStateKey(key.key, this.legacyMode);
 	}
 
+	private readSidebarWidth(): number {
+		const { SIDEBAR_WIDTH, LEGACY_SIDEBAR_WIDTH } = SessionsWorkbenchLayoutStorageKeys;
+		const width = this.storageService.getNumber(SIDEBAR_WIDTH.key, SIDEBAR_WIDTH.scope);
+		if (width !== undefined) return storedDimension(width, this.defaults.sidebar.width);
+		// Older layouts stored the 300px default even without a user resize.
+		const legacy = this.storageService.getNumber(this.readKey(LEGACY_SIDEBAR_WIDTH), LEGACY_SIDEBAR_WIDTH.scope);
+		return legacy === 300 ? this.defaults.sidebar.width : storedDimension(legacy, this.defaults.sidebar.width);
+	}
+
 	get state(): SessionsWorkbenchLayoutState {
 		const storage = this.storageService;
 		return {
 			version: 1,
 			sidebar: {
-				width: storedDimension(
-					storage.getNumber(
-						this.readKey(SessionsWorkbenchLayoutStorageKeys.SIDEBAR_WIDTH),
-						SessionsWorkbenchLayoutStorageKeys.SIDEBAR_WIDTH.scope,
-					),
-					this.defaults.sidebar.width,
-				),
+				width: this.readSidebarWidth(),
 				visible: storage.getBoolean(
 					this.readKey(SessionsWorkbenchLayoutStorageKeys.SIDEBAR_VISIBLE),
 					SessionsWorkbenchLayoutStorageKeys.SIDEBAR_VISIBLE.scope,
@@ -175,7 +178,8 @@ const SessionsWorkbenchLayoutStorageKeys = {
 		scope: StorageScope.PROFILE,
 		target: StorageTarget.MACHINE,
 	},
-	SIDEBAR_WIDTH: { key: 'sessions.layout.sidebar.width', scope: StorageScope.PROFILE, target: StorageTarget.MACHINE },
+	SIDEBAR_WIDTH: { key: 'sessions.layout.sidebar.requestedWidth', scope: StorageScope.PROFILE, target: StorageTarget.MACHINE },
+	LEGACY_SIDEBAR_WIDTH: { key: 'sessions.layout.sidebar.width', scope: StorageScope.PROFILE, target: StorageTarget.MACHINE },
 	SIDEBAR_VISIBLE: {
 		key: 'sessions.layout.sidebar.visible',
 		scope: StorageScope.PROFILE,
@@ -212,6 +216,8 @@ function storedEditorWidth(value: number | undefined, fallback: number): number 
 
 const SESSIONS_LAYOUT_PRIORITY = LayoutPriority.High;
 const sidePaneLastOpenKey = 'sessions.layout.sidePane.lastOpen';
+const sidePaneShareKey = 'sessions.layout.sidePane.share';
+const defaultSidePaneShare = 0.5;
 
 function createSessionsWorkbenchGridDescriptor(
 	views: ReadonlyMap<SessionsPartId, WorkbenchPartView<SessionsPartId>>,
@@ -296,6 +302,7 @@ const conversationSlotMinimumWidth = 100;
 /** Adapts retained Workbench Parts to the window Grid. */
 class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 	private conversationCanOverflow = false;
+	private sashResetListener: IDisposable | undefined;
 	constructor(
 		partId: SessionsPartId,
 		part: Part,
@@ -303,10 +310,17 @@ class SessionsWorkbenchPartView extends WorkbenchPartView<SessionsPartId> {
 		private readonly isLayoutDeferred: () => boolean,
 		private readonly compositionChanged: Event<void>,
 		private readonly titlebar: Part & { readonly minimumSidebarWidth?: number; },
+		private readonly onResetRightSash?: () => void,
 	) {
 		const isContent = partId === 'sessions' || partId === 'editor' || partId === 'customview';
 		super(partId, part, { snap: partId === 'sidebar', insetTarget: isContent ? 'part' : 'frame' });
 		if (isContent) this.frame.classList.add('ash-sessions-content-frame');
+	}
+
+	public override setBoundarySashes(sashes: IBoundarySashes): void {
+		super.setBoundarySashes(sashes);
+		this.sashResetListener?.dispose();
+		this.sashResetListener = this.onResetRightSash && sashes.right?.onDidReset(this.onResetRightSash);
 	}
 
 	public override get minimumWidth(): number {
@@ -376,6 +390,8 @@ export class DesktopWorkbenchLayout
 	private readonly compositionChanged = this._register(new Emitter<void>());
 	private readonly layoutPolicy = new SessionsLayoutPolicy();
 	private sidePaneWidth: number;
+	private sidePaneShare: number;
+	private sidePaneAvailableWidth = 0;
 	private detailsWidth: number;
 	private conversationWidth: number;
 
@@ -421,6 +437,10 @@ export class DesktopWorkbenchLayout
 		}
 		this.sidebarWidth = state.sidebar.width;
 		this.sidePaneWidth = state.editor.width;
+		// The empty panel previously saved explicit resizes under its Files host.
+		const share = storageService.getNumber(sidePaneShareKey, StorageScope.PROFILE)
+			?? storageService.getNumber('sessions.layout.toolShare.files', StorageScope.PROFILE);
+		this.sidePaneShare = share !== undefined && share > 0 && share < 1 ? share : defaultSidePaneShare;
 		this.detailsWidth = state.auxiliarybar.width;
 		this.conversationWidth = storageService.getNumber(
 			'sessions.layout.conversation.width',
@@ -507,6 +527,10 @@ export class DesktopWorkbenchLayout
 			throw new Error('Sessions Parts are already attached');
 		}
 		this.editorParts = editorParts;
+		const resetRightSash: Partial<Record<SessionsPartId, () => void>> = {
+			sidebar: () => this.resetSidebarWidth(),
+			sessions: () => this.rememberSidePaneSplit('reset'),
+		};
 		for (const partId of parts.keys()) {
 			this.views.set(
 				partId,
@@ -517,6 +541,7 @@ export class DesktopWorkbenchLayout
 					() => this.partUpdateDepth > 0,
 					this.compositionChanged.event,
 					requiredPart(parts, 'titlebar'),
+					resetRightSash[partId],
 				),
 			);
 		}
@@ -656,7 +681,7 @@ export class DesktopWorkbenchLayout
 				this.detailsWidth = this.getViewSize(this.view('auxiliarybar')).width;
 			if (this.primaryPart === 'editor' && this.isPartVisible('sessions') && this.isPartVisible('editor'))
 				this.conversationWidth = this.getViewSize(this.view('sessions')).width;
-			this.rememberToolWidth();
+			this.rememberSidePaneSplit('sash');
 			this.saveState();
 		}), this.grid.onDidChange(() => {
 			if (this.partUpdateDepth === 0) {
@@ -668,7 +693,7 @@ export class DesktopWorkbenchLayout
 				}
 				this.updateLayoutChrome();
 				this.publishPartVisibility();
-				// Requested widths only change onDidSashChange, at the end of the drag.
+				// Only completed drags and explicit resets change requested widths.
 				if (this.desiredVisibility.sidebar !== wasSidebarVisible) this.saveState();
 				// Publish completed sash geometry to overlays and the shared startup cache.
 				super.layout(new Dimension(this.grid.width, this.grid.height));
@@ -677,14 +702,28 @@ export class DesktopWorkbenchLayout
 		if (restoreFocus && focused.isConnected) focused.focus({ preventScroll: true });
 	}
 
-	private rememberToolWidth(): void {
+	private rememberSidePaneSplit(source: 'sash' | 'resize' | 'reset'): void {
 		const area = this.view('editor').part;
-		if (!(area instanceof EditorArea) || this.primaryPart !== 'sessions' || this.compactTools
+		if (!(area instanceof EditorArea) || area.hasProductPage || this.primaryPart !== 'sessions'
 			|| !this.isPartVisible('sessions') || !this.isPartVisible('editor')) return;
 		const editorWidth = this.getViewSize(this.view('editor')).width;
-		if (this.sidePaneWidth === editorWidth) return;
+		if (source === 'reset') {
+			// Grid has reset the pair, but a minimum width can still prevent an equal split.
+			this.sidePaneShare = defaultSidePaneShare;
+		} else {
+			if (this.compactTools) return;
+			const available = editorWidth + this.getViewSize(this.view('sessions')).width;
+			// Dragging an outer sash changes the space shared by both panes. Reapply their split.
+			if (source === 'sash' && available !== this.sidePaneAvailableWidth) {
+				this.layoutSidePane();
+				return;
+			}
+			if (this.sidePaneWidth === editorWidth || editorWidth <= 0 || editorWidth >= available) return;
+			this.sidePaneShare = editorWidth / available;
+		}
 		this.sidePaneWidth = editorWidth;
-		area.rememberWidth(editorWidth / (editorWidth + this.getViewSize(this.view('sessions')).width));
+		this.storageService.store(sidePaneShareKey, this.sidePaneShare, StorageScope.PROFILE, StorageTarget.MACHINE);
+		if (source === 'reset') this.saveState();
 	}
 
 	private restorePartVisibility(): void {
@@ -751,13 +790,18 @@ export class DesktopWorkbenchLayout
 			this.grid.resizeView(this.view('sessions'), { width: this.conversationWidth });
 			return;
 		}
+		this.layoutSidePane();
+	}
+
+	private layoutSidePane(): void {
 		const editor = this.view('editor');
 		const conversation = this.view('sessions');
 		if (!(editor.part instanceof EditorArea)) return;
 		const currentWidth = this.getViewSize(editor).width;
-		if (editor.part.hasTools && !editor.part.hasProductPage) {
+		if (!editor.part.hasProductPage) {
 			const available = currentWidth + this.getViewSize(conversation).width;
-			this.sidePaneWidth = editor.part.getPreferredWidth(available, conversation.minimumWidth, this.sidePaneWidth);
+			this.sidePaneAvailableWidth = available;
+			this.sidePaneWidth = clamp(Math.round(available * this.sidePaneShare), editor.minimumWidth, available - conversation.minimumWidth);
 		}
 		if (this.sidePaneWidth !== currentWidth) this.grid.resizeView(editor, { width: this.sidePaneWidth });
 	}
@@ -1078,7 +1122,7 @@ export class DesktopWorkbenchLayout
 			(!(this.view('editor').part instanceof EditorArea) || !this.isPartVisible('editor') || !this.isPartVisible('sessions'))) {
 			this.sidePaneWidth = dimension.width;
 		} else if (partId === 'editor' || partId === 'sessions') {
-			this.rememberToolWidth();
+			this.rememberSidePaneSplit('resize');
 		}
 		this.layout(new Dimension(this.grid.width, this.grid.height));
 	}
@@ -1154,8 +1198,15 @@ export class DesktopWorkbenchLayout
 		}
 	}
 
-	private rememberSidebarWidth(): void {
-		const width = this.getPartSize('sidebar').width;
+	private resetSidebarWidth(): void {
+		if (!this.isViewVisible(this.view('sidebar'))) return;
+		// Retain the default even if the titlebar currently requires a wider sidebar.
+		this.rememberSidebarWidth(minimumSidebarWidth);
+		this.layout(new Dimension(this.grid.width, this.grid.height));
+	}
+
+	private rememberSidebarWidth(width = this.getPartSize('sidebar').width): void {
+		if (width === this.view('sidebar').minimumWidth) width = minimumSidebarWidth;
 		if (this.customEditorSidebar) this.customEditorSidebar.width = width;
 		else this.sidebarWidth = width;
 	}

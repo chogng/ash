@@ -2115,6 +2115,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "sign-out",
+      "files": {
+        "20": "20/sign-out.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "slides",
       "files": {
         "20": "20/slides.svg"

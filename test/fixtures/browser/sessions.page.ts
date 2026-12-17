@@ -303,6 +303,67 @@ if (new URL(location.href).searchParams.has('artifacts') || new URL(location.hre
 		},
 	} };
 }
+const subscriptionLogouts: string[] = [];
+let removeWorkSubscription: (() => void) | undefined;
+if (new URL(location.href).searchParams.has('subscriptionLogout')) {
+	const { api } = globalThis.ashWebWorkbenchHost;
+	const mode = new URL(location.href).searchParams.get('subscriptionLogout');
+	let reusable = mode === 'desktop' || mode === 'mixed';
+	const events = new Emitter<ServerNotification>();
+	window.addEventListener('pagehide', () => events.dispose(), { once: true });
+	const accounts = [
+		...(mode === 'desktop' ? [] : [['chatgpt-subscription', 'personal']]),
+		...(mode === 'desktop' || mode === 'mixed' ? [] : [['chatgpt-subscription', 'work']]),
+		['kimi-subscription', 'expired'], ['github', 'github'],
+	].map(([provider, accountId]) => ({
+		provider, accountId, email: accountId + '@example.com', displayName: null, organization: null, plan: null,
+		credentialRevision: '1', status: accountId === 'expired' ? 'reauthenticationRequired' as const : 'ready' as const,
+	}));
+	let revision = 1;
+	const snapshot = () => ({ revision: String(revision), accounts: [...accounts] });
+	const removeAccount = (index: number) => {
+		accounts.splice(index, 1);
+		revision++;
+		events.fire({ method: 'account/updated', params: { account: snapshot() } });
+	};
+	removeWorkSubscription = () => removeAccount(1);
+	let failWorkLogout = true;
+	globalThis.ashWebWorkbenchHost = { api: {
+		...api,
+		events: { subscribe: listener => events.event(listener) },
+		session: {
+			...api.session, list: async () => ({ sessions: [] }),
+			subscribeCatalog: async () => ({ sessions: [] }), unsubscribeCatalog: async () => { },
+		},
+		accounts: {
+			...api.accounts,
+			read: async () => snapshot(),
+			logout: async ({ provider, accountId }) => {
+				subscriptionLogouts.push(provider + '/' + accountId);
+				if (accountId === 'work' && failWorkLogout) {
+					failWorkLogout = false;
+					throw new Error('Temporary failure');
+				}
+				const index = accounts.findIndex(account => account.provider === provider && account.accountId === accountId);
+				if (index < 0) throw new Error('Unknown account');
+				removeAccount(index);
+				return { status: 'loggedOut' };
+			},
+		},
+		model: {
+			...api.model,
+			listProviders: async () => ({ providers: [
+				{ provider: 'openai', connection: 'chatgpt-subscription', displayName: 'ChatGPT Subscription', ready: accounts.some(account => account.provider === 'chatgpt-subscription') },
+				{ provider: 'kimi', connection: 'kimi-subscription', displayName: 'Kimi', ready: false },
+				{ provider: 'kimi', connection: 'kimi-desktop', displayName: 'Kimi Desktop', ready: reusable },
+			].map(item => ({ ...item, access: 'subscription' as const, active: item.ready, configured: item.ready, apiKeyPolicy: 'unsupported' as const, apiKeyConfigured: false })) }),
+			setProviderSubscriptionReuse: async (provider, enabled) => {
+				subscriptionLogouts.push(provider + '/' + enabled);
+				reusable = enabled;
+			},
+		},
+	} };
+}
 if (new URL(location.href).searchParams.has('apiKeys')) {
 	const { api } = globalThis.ashWebWorkbenchHost;
 	globalThis.ashWebWorkbenchHost = { api: {
@@ -910,6 +971,8 @@ window.addEventListener('pagehide', stopObservingErrors, { once: true });
 declare global {
 	interface Window {
 		ashSessionsIntegration: {
+			readonly subscriptionLogouts: readonly string[];
+			removeWorkSubscription?(): void;
 			publishArtifactResource(itemId: string, title: string): Promise<void>;
 			updateArtifactResource(itemId: string, markdown: string): Promise<number>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
@@ -944,6 +1007,7 @@ declare global {
 const testShortcut = new DisposableStore();
 window.addEventListener('pagehide', () => testShortcut.dispose(), { once: true });
 window.ashSessionsIntegration = {
+	subscriptionLogouts, removeWorkSubscription,
 	setDisplayLanguage(locale) {
 		setNlsMessages(locale, productLanguagePackCatalogs.find(catalog => catalog.locale === locale)!.bundles);
 	},

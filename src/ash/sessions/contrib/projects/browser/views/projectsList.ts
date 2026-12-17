@@ -281,7 +281,6 @@ export class ProjectsList extends Disposable {
 			contextMenuProvider: textMenuProvider(this.menus),
 			moreActionsPlacement: { beforeActionId: pinned ? 'sessions.sidebarProject.unpin' : 'sessions.sidebarProject.pin' },
 		}));
-		card.classList.toggle('pinned', pinned);
 		toolbar.element.classList.add('ash-project-card-actions');
 		toolbar.element.inert = state.busy;
 		const menu = (keyboard: boolean) => showSidebarProjectMenu(this.menus, context, 'chat', target('open'), {

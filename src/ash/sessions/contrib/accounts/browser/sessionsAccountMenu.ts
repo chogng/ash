@@ -16,6 +16,7 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { Menus } from '../../../browser/menus.js';
 import { OPEN_ASH_WINDOW_COMMAND_ID, OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { hasSubscriptionAccount, logOutCommandId } from './subscriptionLogout.js';
 import './media/sessionsAccountMenu.css';
 
 const accountsActionId = 'sessions.activity.accounts';
@@ -36,43 +37,43 @@ registerAction2(class extends Action2 {
 MenusRegistry.appendMenuItems([
 	{
 		id: Menus.AccountMenu, item: {
-			order: 0, command: {
+			group: 'navigation', order: 0, command: {
 				id: OpenSettingsCommandId, get title() { return localize('workbench.manageSettings', 'Settings'); }, icon: Lxicon.gear,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 1, command: {
+			group: 'navigation', order: 1, command: {
 				id: 'workbench.action.manageAccounts', get title() { return localize('sessions.settings.account', 'Account'); }, icon: Lxicon.account,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 2, command: {
+			group: 'navigation', order: 2, command: {
 				id: 'sessions.manage.api-keys', get title() { return localize('sessions.settings.apiKeys', 'API Keys'); }, icon: Lxicon.key,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 3, command: {
-				id: 'sessions.customizeSidebar', get title() { return localize('sessions.sidebar.customize', 'Customize Sidebar…'); }, icon: Lxicon.layoutSidebarLeft,
-			}
-		}
-	},
-	{
-		id: Menus.AccountMenu, item: {
-			order: 4, command: {
+			group: 'navigation', order: 3, command: {
 				id: OPEN_ASH_WINDOW_COMMAND_ID, get title() { return localize('sessions.menu.openIde', 'Open IDE'); }, icon: Lxicon.code,
 			}
 		}
 	},
 	{
 		id: Menus.AccountMenu, item: {
-			order: 5, command: {
+			group: 'navigation', order: 4, command: {
 				id: OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID, get title() { return localize('sessions.accountMenu.shortcuts', 'Shortcuts'); }, icon: Lxicon.recordKeys,
+			}
+		}
+	},
+	{
+		id: Menus.AccountMenu, item: {
+			when: hasSubscriptionAccount.isEqualTo(true), command: {
+				id: logOutCommandId, get title() { return localize('sessions.accountMenu.logOut', 'Log out'); }, icon: Lxicon.signOut,
 			}
 		}
 	},

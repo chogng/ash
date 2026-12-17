@@ -845,10 +845,9 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		const navigation = page.locator('.ash-sessions-navigation');
 		const items = navigation.locator('.ash-sessions-activity-item .ash-button-label');
-		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 		const dialog = page.getByRole('dialog', { name: 'Customize Sidebar', exact: true });
 		const open = async () => {
-			await accounts.click();
+			await navigation.getByRole('button', { name: 'Search', exact: true }).press('Shift+F10');
 			await expect(page.getByRole('menuitem', { name: 'Navigation Dock' })).toHaveCount(0);
 			await page.getByRole('menuitem', { name: 'Customize Sidebar…' }).click();
 			await expect(dialog).toBeVisible();
@@ -999,21 +998,178 @@ suite('sessions browser component', () => {
 		await expect(settings.getByRole('heading', { name: 'Subscriptions', level: 1 })).toBeVisible();
 	});
 
+	test('account menu logs out only the confirmed subscription account and retries failures', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		const menu = page.locator('.ash-sessions-account-menu');
+		const logout = menu.getByRole('menuitem', { name: 'Log out', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Log out?', exact: true });
+		const submit = dialog.getByRole('button', { name: 'Log out', exact: true });
+		const calls = () => page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts);
+		await accounts.click();
+		await expectAccountMenuAlignment(menu, accounts);
+		await expect(menu.getByRole('separator')).toHaveCount(1);
+		await expect(menu.getByRole('menuitem').last()).toHaveText('Log out');
+		const shortcuts = menu.getByRole('menuitem', { name: 'Shortcuts', exact: true });
+		const line = (await menu.getByRole('separator').boundingBox())!;
+		expect(line.y).toBeGreaterThan((await shortcuts.boundingBox())!.y);
+		expect(line.y).toBeLessThan((await logout.boundingBox())!.y);
+		await expect(logout.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'sign-out');
+		await page.screenshot({ path: info.outputPath('subscription-menu.png') });
+		await logout.click();
+		await expect(dialog.getByRole('checkbox')).toHaveCount(2);
+		await expect(submit).toBeDisabled();
+		const personal = dialog.getByRole('checkbox', { name: /personal@example\.com/u });
+		const work = dialog.getByRole('checkbox', { name: /work@example\.com/u });
+		await expect(personal).toBeFocused();
+		await page.keyboard.press('Space');
+		await expect(personal).toBeChecked();
+		await expect(submit).toBeEnabled();
+		await page.keyboard.press('Space');
+		await expect(submit).toBeDisabled();
+		await page.keyboard.press('Tab');
+		await expect(work).toBeFocused();
+		await page.keyboard.press('Space');
+		await expect(work).toBeChecked();
+		await expect(dialog.locator('.ash-checkbox-checkmark:visible')).toHaveCount(1);
+		await expect(submit).toBeEnabled();
+		await page.screenshot({ path: info.outputPath('subscription-logout.png') });
+		await page.keyboard.press('Escape');
+		await expect(accounts).toBeFocused();
+		expect(await calls()).toEqual([]);
+		await accounts.click();
+		await logout.click();
+		await work.check();
+		expect(await calls()).toEqual([]);
+		await submit.click();
+		await expect(dialog.getByRole('alert')).toContainText('Could not disconnect ChatGPT');
+		await expect(work).toBeChecked();
+		await submit.click();
+		await expect(accounts).toBeFocused();
+		expect(await calls()).toEqual(['chatgpt-subscription/work', 'chatgpt-subscription/work']);
+		await accounts.click();
+		await logout.click();
+		await expect(dialog.getByRole('checkbox')).toHaveCount(1);
+		await expect(personal).toBeChecked();
+		await submit.click();
+		await expect(dialog).toBeHidden();
+		await accounts.click();
+		await expect(menu).toBeVisible();
+		await expect(logout).toHaveCount(0);
+		await expect(menu.getByRole('separator')).toHaveCount(0);
+	});
+
+	test('account menu keeps only failed accounts checked after a partial logout', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout');
+		await page.locator('body[data-ready="true"]').waitFor();
+		await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Log out?', exact: true });
+		const submit = dialog.getByRole('button', { name: 'Log out', exact: true });
+		await dialog.getByText('personal@example.com').click();
+		await dialog.getByText('work@example.com').click();
+		await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(2);
+		await submit.click();
+		await expect(dialog.getByRole('alert')).toContainText('Could not disconnect ChatGPT');
+		await expect(dialog.getByRole('checkbox')).toHaveCount(1);
+		await expect(dialog.getByRole('checkbox', { name: /work@example\.com/u })).toBeChecked();
+		await submit.click();
+		await expect(dialog).toBeHidden();
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual([
+			'chatgpt-subscription/personal', 'chatgpt-subscription/work', 'chatgpt-subscription/work',
+		]);
+	});
+
+	test('account menu logs out of multiple subscription providers together', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout=mixed');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
+		await accounts.click();
+		await page.getByRole('menuitem', { name: 'Log out', exact: true }).click();
+		const dialog = page.getByRole('dialog', { name: 'Log out?', exact: true });
+		await dialog.getByRole('checkbox', { name: /personal@example\.com/u }).check();
+		await dialog.getByRole('checkbox', { name: 'Kimi Desktop' }).check();
+		await expect(dialog.locator('.ash-checkbox-checkmark:visible')).toHaveCount(2);
+		await page.mouse.move(0, 0);
+		await page.screenshot({ path: info.outputPath('subscription-multiple.png') });
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual([]);
+		await dialog.getByRole('button', { name: 'Log out', exact: true }).click();
+		await expect(accounts).toBeFocused();
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual(['chatgpt-subscription/personal', 'kimi-desktop/false']);
+	});
+
+	test('account menu confirms logout in Chinese and disconnects only desktop subscription reuse', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout=desktop&locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const accounts = page.getByRole('button', { name: '账户', exact: true });
+		const logout = page.getByRole('menuitem', { name: '退出登录', exact: true });
+		const dialog = page.getByRole('dialog', { name: '确认退出？', exact: true });
+		await accounts.click();
+		await logout.click();
+		await expect(dialog.getByText('选择要退出的账号', { exact: true })).toBeVisible();
+		await expect(dialog.getByRole('checkbox', { name: 'Kimi Desktop' })).toBeChecked();
+		await page.screenshot({ path: info.outputPath('subscription-logout-zh.png') });
+		await dialog.getByRole('button', { name: '取消' }).click();
+		await expect(accounts).toBeFocused();
+		await accounts.click();
+		await logout.click();
+		await dialog.getByRole('button', { name: '退出', exact: true }).click();
+		await expect(dialog).toBeHidden();
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual(['kimi-desktop/false']);
+	});
+
+	test('account menu retires a pending confirmation if the selected account disappears', async () => {
+		const { page, info } = browserTests;
+		await page.goto('/sessions.html?catalog&subscriptionLogout&locale=zh-CN');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const accounts = page.getByRole('button', { name: '账户', exact: true });
+		const logout = page.getByRole('menuitem', { name: '退出登录', exact: true });
+		const dialog = page.getByRole('dialog', { name: '确认退出？', exact: true });
+		await accounts.click();
+		await logout.click();
+		const work = dialog.getByRole('checkbox', { name: /work@example\.com/u });
+		await work.check();
+		await page.screenshot({ path: info.outputPath('subscription-accounts-zh.png') });
+		await page.setViewportSize({ width: 360, height: 330 });
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
+			if (!theme.includes('high-contrast')) {
+				const accent = 'rgb(60, 115, 204)';
+				await expect(work).toHaveCSS('background-color', accent);
+				await expect(work).toHaveCSS('border-top-color', accent);
+				await expect(dialog.locator('.ash-checkbox-checkmark:visible')).toHaveCSS('color', 'rgb(255, 255, 255)');
+				await expect(dialog.getByRole('checkbox', { checked: false })).not.toHaveCSS('background-color', accent);
+			}
+			await expect(dialog.getByRole('button', { name: '退出', exact: true })).toBeInViewport();
+			expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+			await page.screenshot({ path: info.outputPath('subscription-' + theme + '.png') });
+		}
+		await page.evaluate(() => window.ashSessionsIntegration.removeWorkSubscription!());
+		await expect(dialog).toBeHidden();
+		expect(await page.evaluate(() => window.ashSessionsIntegration.subscriptionLogouts)).toEqual([]);
+	});
+
 	test('account menu keeps a single highlight when switching between pointer and keyboard', async () => {
 		const { page } = browserTests;
 		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 		await accounts.click();
 		const menu = page.locator('.ash-sessions-account-menu');
-		const dock = menu.getByRole('menuitem', { name: 'Customize Sidebar…' });
+		const openIde = menu.getByRole('menuitem', { name: 'Open IDE', exact: true });
 		const highlighted = () => menu.getByRole('menuitem').evaluateAll(rows =>
 			rows.filter(row => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)').map(row => row.getAttribute('aria-label')));
 		await expect(menu).toBeFocused();
 		expect(await highlighted()).toEqual([]);
 		await expect(menu.locator('..')).toHaveCSS('border-radius', '14px');
-		await expect(dock).toHaveCSS('column-gap', '10px');
-		await dock.hover();
-		await expect(dock).toBeFocused();
-		expect(await highlighted()).toEqual(['Customize Sidebar…']);
+		await expect(openIde).toHaveCSS('column-gap', '10px');
+		await openIde.hover();
+		await expect(openIde).toBeFocused();
+		expect(await highlighted()).toEqual(['Open IDE']);
 		await page.keyboard.press('ArrowUp');
 		await expect(menu.getByRole('menuitem', { name: 'API Keys', exact: true })).toBeFocused();
 		expect(await highlighted()).toEqual(['API Keys']);
@@ -1023,6 +1179,16 @@ suite('sessions browser component', () => {
 		await page.keyboard.press('Escape');
 		await expect(accounts).toBeFocused();
 	});
+
+	async function expectAccountMenuAlignment(menu: Locator, accounts: Locator): Promise<void> {
+		await expect(menu).toBeVisible();
+		const bounds = (await menu.locator('..').boundingBox())!;
+		const button = (await accounts.boundingBox())!;
+		const toolbar = (await menu.page().locator('.ash-sessions-sidebar-footer').getByRole('toolbar').boundingBox())!;
+		expect(bounds.x).toBeCloseTo(button.x);
+		expect(bounds.x + bounds.width).toBeCloseTo(toolbar.x + toolbar.width);
+		expect(bounds.y + bounds.height).toBeLessThan(button.y);
+	}
 
 	test('sidebar preview keeps the account menu anchor and restores keyboard focus on Escape', async () => {
 		const { page } = browserTests;
@@ -1034,8 +1200,8 @@ suite('sessions browser component', () => {
 		const accounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
 		await accounts.click();
 		const menu = page.locator('.ash-sessions-account-menu');
-		const dock = menu.getByRole('menuitem', { name: 'Customize Sidebar…' });
-		await dock.hover();
+		await menu.getByRole('menuitem', { name: 'Open IDE', exact: true }).hover();
+		await expectAccountMenuAlignment(menu, accounts);
 		await expect(sidebar).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(menu).toBeHidden();
@@ -1085,7 +1251,10 @@ suite('sessions browser component', () => {
 		await expect(sidebar).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		expect((await conversation.boundingBox())!.x).toBe(0);
 		const accounts = sidebar.getByRole('button', { name: 'Accounts', exact: true });
-		await accounts.focus();
+		await accounts.press('Enter');
+		await expectAccountMenuAlignment(page.locator('.ash-sessions-account-menu'), accounts);
+		await page.keyboard.press('Escape');
+		await expect(accounts).toBeFocused();
 		await page.setViewportSize({ width: 1280, height: 720 });
 		await expect(accounts).toBeFocused();
 		await expect.poll(async () => (await conversation.boundingBox())!.x).toBeGreaterThan(0);
@@ -1349,23 +1518,14 @@ suite('sessions browser component', () => {
 		await accounts.press('Enter');
 		const footer = page.locator('.ash-sessions-sidebar-footer');
 		const menu = page.locator('.ash-sessions-sidebar-account-menu');
-		const shell = menu.locator('..');
-		const expectMenuInsets = async () => {
-			await expect(menu).toBeVisible();
-			const bounds = (await shell.boundingBox())!;
-			const sidebar = (await footer.boundingBox())!;
-			expect(Math.round(bounds.x - sidebar.x)).toBe(12);
-			expect(Math.round(sidebar.x + sidebar.width - bounds.x - bounds.width)).toBe(12);
-			expect(bounds.y + bounds.height).toBeLessThan((await accounts.boundingBox())!.y);
-		};
-		await expectMenuInsets();
+		await expectAccountMenuAlignment(menu, accounts);
 		await page.keyboard.press('Escape');
 		await expect(accounts).toBeFocused();
 		const width = (await footer.boundingBox())!.width;
 		await page.locator('.ash-primary-sidebar-sash').press('ArrowRight');
 		await expect.poll(async () => (await footer.boundingBox())!.width).toBeGreaterThan(width);
 		await accounts.click();
-		await expectMenuInsets();
+		await expectAccountMenuAlignment(menu, accounts);
 		await page.screenshot({ path: info.outputPath('sessions-sidebar-account-menu.png') });
 		const menuItem = page.getByRole('menuitem', { name: chinese ? '快捷键' : 'Shortcuts', exact: true });
 		await expect(menuItem.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'record-keys');
@@ -2748,8 +2908,7 @@ suite('sessions browser component', () => {
 		expect(accountBounds!.y).toBeCloseTo(footerInboxBounds!.y);
 		await accounts.press('Enter');
 		await expect(accountMenu).toHaveClass(/ash-sessions-sidebar-account-menu/);
-		const popupBounds = (await accountMenu.boundingBox())!;
-		expect(popupBounds.y + popupBounds.height).toBeLessThanOrEqual(footerBounds!.y);
+		await expectAccountMenuAlignment(accountMenu, accounts);
 		await page.keyboard.press('Escape');
 		await expect(accountMenu).toBeHidden();
 		await expect(accounts).toBeFocused();
@@ -2961,11 +3120,11 @@ suite('sessions browser component', () => {
 		await expect(done.getByRole('button', { name: 'Task from Host A Unread reply' })).toBeFocused();
 	});
 
-	test('customizes sidebar in Chinese from Accounts', async () => {
+	test('customizes sidebar in Chinese from the navigation context menu', async () => {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?catalog&locale=zh-CN');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
-		await page.getByRole('button', { name: '账户', exact: true }).click();
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '搜索', exact: true }).click({ button: 'right' });
 		await page.getByRole('menuitem', { name: '自定义侧边栏…' }).click();
 		const dialog = page.getByRole('dialog', { name: '自定义侧边栏', exact: true });
 		await dialog.getByRole('button', { name: '代码', exact: true }).click();

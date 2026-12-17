@@ -1,9 +1,54 @@
+.ash-sessions-sidebar-footer > .ash-toolbar {
+	anchor-name: --ash-sessions-sidebar-actions;
+}
+
+.ash-sessions-window
+	.ash-context-view-menu:has(> .ash-sessions-sidebar-account-menu) {
+	width: anchor-size(--ash-sessions-sidebar-actions width);
+}
+
 .ash-sessions-window .ash-menu.ash-sessions-sidebar-account-menu {
-	/* The Grid width includes the sidebar border, and the menu shell adds two borders. */
-	width: calc(
-		var(--ash-sessions-sidebar-width) - 2 * var(--ash-spacing-size120) - 3 *
-			var(--ash-strokeThickness)
-	);
 	min-width: 0;
 	grid-template-columns: minmax(0, 1fr);
+}
+
+.ash-subscription-logout fieldset {
+	min-inline-size: 0;
+	margin: 0;
+	border: 0;
+	padding: 0;
+}
+
+.ash-subscription-logout legend {
+	padding: 0;
+	margin-block-end: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+}
+
+.ash-subscription-logout .ash-checkbox {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: var(--ash-spacing-size100);
+	padding: var(--ash-spacing-size80);
+	border-radius: var(--ash-cornerRadius-medium);
+	overflow-wrap: anywhere;
+}
+
+.ash-subscription-logout .ash-checkbox:hover {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-subscription-logout .account {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size20) var(--ash-spacing-size100);
+}
+
+.ash-subscription-logout .identity {
+	color: var(--ash-description-foreground);
+}
+
+.ash-subscription-logout [role="alert"]:not(:empty) {
+	margin-block-start: var(--ash-spacing-size80);
+	color: var(--ash-error-foreground);
 }

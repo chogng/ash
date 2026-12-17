@@ -314,7 +314,7 @@ suite('Sessions native titlebar layout', () => {
 			await expectEditorBelowTitlebar();
 			const accounts = page.getByRole('button', { name: locale === 'zh-CN' ? '账户' : 'Accounts', exact: true });
 			await accounts.press('Enter');
-			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '自定义侧边栏…' : 'Customize Sidebar…', exact: true })).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: locale === 'zh-CN' ? '打开 IDE' : 'Open IDE', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(accounts).toBeFocused();
 			await expectEditorBelowTitlebar();
@@ -344,6 +344,141 @@ suite('Sessions native titlebar layout', () => {
 		expect(glyph.y + glyph.height / 2).toBeCloseTo(bounds.y + bounds.height / 2, 0);
 	}
 
+	async function openSidePaneFixture() {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto('/sessions.html?multiHost&emptyEditorArea');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		const mode = page.locator('.ash-window-mode-control');
+		const toggle = page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Toggle Side Panel', exact: true });
+		const conversation = page.locator('[data-part="sessions"]');
+		const editor = page.locator('[data-part="editor"]');
+		const expectSplit = async (share: number) => {
+			await expect(editor).toBeVisible();
+			await expect.poll(async () => {
+				const chat = (await conversation.boundingBox())!;
+				const panel = (await editor.boundingBox())!;
+				return Math.abs(panel.width - (chat.width + panel.width) * share);
+			}).toBeLessThanOrEqual(1);
+		};
+		const dragSplit = async (share: number) => {
+			const panel = (await editor.boundingBox())!;
+			const chat = (await conversation.boundingBox())!;
+			const y = panel.y + panel.height / 2;
+			await page.mouse.move(panel.x, y);
+			await page.mouse.down();
+			await page.mouse.move(chat.x + (chat.width + panel.width) * (1 - share), y, { steps: 5 });
+			await page.mouse.up();
+			await expectSplit(share);
+		};
+		const resetSplit = async () => {
+			const panel = (await editor.boundingBox())!;
+			await page.mouse.dblclick(panel.x, panel.y + panel.height / 2);
+		};
+		return { page, mode, toggle, editor, expectSplit, dragSplit, resetSplit };
+	}
+
+	test('Chat and Code share the window split across tools, resizing and reload', async () => {
+		const { page, mode, toggle, editor, expectSplit, dragSplit } = await openSidePaneFixture();
+		await toggle.click();
+		await expectSplit(0.5);
+		await dragSplit(0.4);
+		await page.locator('.ash-primary-sidebar-sash').press('ArrowRight');
+		await expectSplit(0.4);
+
+		await toggle.click();
+		await expect(editor).toBeHidden();
+		await page.setViewportSize({ width: 1680, height: 900 });
+		await toggle.click();
+		await expectSplit(0.4);
+		await page.setViewportSize({ width: 900, height: 900 });
+		await expect.poll(async () => (await editor.boundingBox())?.width).toBe(300);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await expectSplit(0.4);
+
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(editor).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.openTerminalTab!('Shell'));
+		await expect(page.getByRole('tab', { name: 'Shell', exact: true })).toBeVisible();
+		await expectSplit(0.4);
+		await dragSplit(0.55);
+		await mode.getByRole('button', { name: 'Chat / Agents', exact: true }).click();
+		await expect(editor.locator('.ash-empty-editor-group-add-tab:visible')).toBeVisible();
+		await expectSplit(0.55);
+
+		await toggle.click();
+		await expect(editor).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
+		await page.setViewportSize({ width: 1560, height: 900 });
+		await toggle.click();
+		await expectSplit(0.55);
+	});
+
+	test('double-clicking the sidebar divider restores its default width in Chat and Code', async () => {
+		const { page, mode, toggle, editor, expectSplit, dragSplit } = await openSidePaneFixture();
+		const sidebar = page.locator('[data-part="sidebar"]');
+		const sash = page.locator('.ash-primary-sidebar-sash');
+		const width = async () => (await sidebar.boundingBox())!.width;
+		const initialWidth = await width();
+		expect(initialWidth).toBe(270);
+		const resetSidebar = async () => {
+			await sash.press('ArrowRight');
+			await expect.poll(width).toBeGreaterThan(initialWidth);
+			await sash.dblclick();
+			await expect.poll(width).toBe(initialWidth);
+		};
+
+		await toggle.click();
+		await expectSplit(0.5);
+		await dragSplit(0.4);
+		await resetSidebar();
+		await expectSplit(0.4);
+		await page.setViewportSize({ width: 1560, height: 900 });
+		await expect.poll(width).toBe(initialWidth);
+		await expectSplit(0.4);
+
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(editor).toBeHidden();
+		await expect.poll(width).toBe(initialWidth);
+		await resetSidebar();
+		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
+		await expect.poll(width).toBe(initialWidth);
+	});
+
+	test('double-clicking the conversation divider restores an equal split in Chat and Code', async () => {
+		const { page, mode, toggle, editor, expectSplit, dragSplit, resetSplit } = await openSidePaneFixture();
+		await toggle.click();
+		await expectSplit(0.5);
+		await dragSplit(0.4);
+		await page.locator('.ash-primary-sidebar-sash').dblclick();
+		await expectSplit(0.4);
+		await page.getByRole('button', { name: 'Maximize Side Panel', exact: true }).click();
+		await page.getByRole('button', { name: 'Restore Side Panel Size', exact: true }).click();
+		await expectSplit(0.4);
+		await resetSplit();
+		await expectSplit(0.5);
+
+		await mode.getByRole('button', { name: 'Code', exact: true }).click();
+		await expect(editor).toBeHidden();
+		await toggle.click();
+		await expectSplit(0.5);
+		await dragSplit(0.6);
+		await resetSplit();
+		await expectSplit(0.5);
+		await dragSplit(0.4);
+		await page.setViewportSize({ width: 820, height: 900 });
+		await expect.poll(async () => (await editor.boundingBox())?.width).toBe(300);
+		// The minimum width prevents a visible change here. Widening reveals the reset.
+		await resetSplit();
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await expectSplit(0.5);
+		await toggle.click();
+		await expect(editor).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.remountAfterDirectDispose());
+		await toggle.click();
+		await expectSplit(0.5);
+	});
+
 	test('Chat and Code keep independent side panels with toggles at the trailing edge', async () => {
 		const { page } = browser;
 		await page.setViewportSize({ width: 1440, height: 900 });
@@ -360,6 +495,7 @@ suite('Sessions native titlebar layout', () => {
 		const editorRegion = titlebar.locator('.ash-sessions-titlebar-editor-region');
 		const emptyActions = editor.locator('.ash-empty-editor-group-add-tab:visible');
 		const searchSessionFiles = { name: '搜索会话文件', exact: true };
+		const connectWord = { name: '连接本地 Word 文档…', exact: true };
 		const searchFilesCard = emptyActions.getByRole('button', searchSessionFiles);
 		const searchFilesMenuItem = page.getByRole('menuitem', searchSessionFiles);
 		const addTab = page.locator('.ash-editor-tab-strip:visible').getByRole('button', { name: '添加标签页', exact: true });
@@ -378,6 +514,9 @@ suite('Sessions native titlebar layout', () => {
 		await toggle.press('Enter');
 		await expect(editor).toBeVisible();
 		await expectEmptyGroup();
+		await expect(emptyActions.getByRole('button', { name: '新建文档', exact: true })).toBeVisible();
+		await expect(emptyActions.getByRole('button', connectWord)).toHaveCount(0);
+		await page.screenshot({ path: browser.info.outputPath('chat-empty-side-panel.png') });
 		await searchFilesCard.press('Enter');
 		const filePicker = page.getByRole('combobox', { name: '搜索文件', exact: true });
 		await expect(filePicker).toBeFocused();
@@ -389,6 +528,8 @@ suite('Sessions native titlebar layout', () => {
 		await addTab.press('Enter');
 		await expect(page.getByRole('menuitem', { name: '文件', exact: true })).toBeVisible();
 		await expect(searchFilesMenuItem).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: '新建文档', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', connectWord)).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: '新建文件', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'iOS 模拟器', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
@@ -433,8 +574,12 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor).toBeVisible();
 		await expect(titlebar.locator('.ash-editor-group-header')).toHaveCount(0);
 		await expectEmptyGroup();
-		await emptyActions.getByRole('button', { name: '文件', exact: true }).hover();
-		await expect(page.getByRole('tooltip')).toHaveText('文件');
+		const filesCard = emptyActions.getByRole('button', { name: '文件', exact: true });
+		await expect(filesCard).toHaveText('文件');
+		await page.clock.install();
+		await filesCard.hover();
+		await page.clock.runFor(500);
+		await expect(page.getByRole('tooltip')).toHaveCount(0);
 		await expect(searchFilesCard).toHaveCount(0);
 		await expect(emptyActions.getByRole('button', { name: '新建文件', exact: true })).toHaveCount(0);
 		const simulatorCard = emptyActions.getByRole('button', { name: 'iOS 模拟器', exact: true });
@@ -454,6 +599,7 @@ suite('Sessions native titlebar layout', () => {
 		await expect(addTab).toBeFocused();
 		await expect(editor.locator('[data-action-id="ash.sessions.hideTool"]')).toHaveCount(0);
 		const originalWidth = (await editor.boundingBox())!.width;
+		expect(Math.abs(originalWidth - (await conversation.boundingBox())!.width)).toBeLessThanOrEqual(1);
 		await expectCenteredTitlebarIcon(maximize);
 		await maximize.press('Enter');
 		await expect(conversation).toBeHidden();

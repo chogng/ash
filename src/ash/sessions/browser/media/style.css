@@ -55,6 +55,22 @@
 	);
 }
 
+:is([data-color-scheme="light"], [data-color-scheme="dark"])
+	.ash-sessions-window {
+	input[type="checkbox"] {
+		accent-color: var(--ash-accent-background);
+	}
+
+	.ash-checkbox > input:checked {
+		--ash-checkbox-background: var(--ash-accent-background);
+		--ash-checkbox-border: var(--ash-accent-background);
+
+		& + .ash-checkbox-checkmark {
+			--ash-checkbox-foreground: var(--ash-button-primaryForeground);
+		}
+	}
+}
+
 .ash-sessions-window .ash-switch {
 	--ash-switch-height: var(--ash-spacing-size200);
 	--ash-switch-inset: var(--ash-strokeThickness);

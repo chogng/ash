@@ -59,7 +59,7 @@
 	outline-offset: -1px;
 }
 
-.ash-project-card:is(:hover, :focus-within) {
+.ash-project-card:is(:hover, :has(:focus-visible)) {
 	background: color-mix(in srgb, var(--ash-foreground) 7%, transparent);
 }
 
@@ -125,19 +125,20 @@
 .ash-project-card-actions {
 	position: absolute;
 	inset-inline-end: var(--ash-spacing-size160);
-	opacity: 0;
-	pointer-events: none;
 }
 
-.ash-project-card:is(
-		:hover,
-		:focus-within,
-		:has([aria-expanded="true"]),
-		.pinned
-	)
+.ash-project-card:not(:hover, :has(:focus-visible, [aria-expanded="true"]))
 	.ash-project-card-actions {
-	opacity: 1;
-	pointer-events: auto;
+	pointer-events: none;
+
+	& button:not([aria-pressed="true"]) {
+		opacity: 0;
+	}
+
+	& button[aria-pressed="true"] {
+		color: var(--ash-description-foreground);
+		pointer-events: auto;
+	}
 }
 
 .ash-projects-skeleton-name {

@@ -1,4 +1,5 @@
 import { sessionsSettingsNavigation } from '../../automation/sessionsSettings.js';
+import { customizeSidebar } from '../../automation/sidebar.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Editor } from '../../automation/editor.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
@@ -431,9 +432,7 @@ for (const locale of ['en', 'zh-CN'])
 		const chat = modes.getByRole('button', { name: chinese ? '聊天 / Agents' : 'Chat / Agents', exact: true });
 		const navigation = page.locator('.ash-sessions-navigation');
 		const collab = navigation.getByRole('button', { name: 'Collab', exact: true });
-		await page.getByRole('button', { name: chinese ? '账户' : 'Accounts', exact: true }).click();
-		await page.getByRole('menuitem', { name: chinese ? '自定义侧边栏…' : 'Customize Sidebar…' }).click();
-		const dialog = page.getByRole('dialog', { name: chinese ? '自定义侧边栏' : 'Customize Sidebar', exact: true });
+		const dialog = await customizeSidebar(page);
 		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);
 		await dialog.getByRole('button', { name: chinese ? '代码' : 'Code', exact: true }).click();
 		await expect(dialog.locator('[data-action-id="sessions.newSession"]')).toHaveCount(0);

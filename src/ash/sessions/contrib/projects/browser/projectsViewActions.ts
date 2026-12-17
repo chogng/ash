@@ -141,7 +141,7 @@ class ProjectBreadcrumbs extends ButtonActionViewItem {
 		}));
 		const edit = this._register(new MutableDisposable<DisposableStore>());
 		const action = this._register(new Action('projects.titleMenu', localize('projects.titleMenu', 'Project menu')));
-		action.icon = Lxicon.chevronDownCompact;
+		action.icon = Lxicon.toolBarMore;
 		action.tooltip = action.label;
 		const menu = this._register(new DropdownMenuActionViewItem(action, () => {
 			const pane = activePane.get();

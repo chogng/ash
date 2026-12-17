@@ -45,7 +45,6 @@ export interface DesktopEditorWorkingSet extends EditorWorkingSet {
 		readonly positioned?: readonly DesktopEditorTool[];
 		readonly manuallyArranged?: boolean;
 		readonly closedSlots?: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>>;
-		readonly widthWeight?: number;
 		readonly parts: Readonly<Record<DesktopEditorTool, {
 			readonly groups: readonly number[];
 			readonly layout?: EditorWorkingSetLayout;
@@ -738,7 +737,7 @@ export class EditorParts extends WorkbenchEditorParts {
 			toolParts: {
 				version: 2, layout: this.area.saveLayout(), positioned: this.area.positionedTools,
 				manuallyArranged: this.area.hasManualArrangement, closedSlots: this.area.closedSlots,
-				widthWeight: this.area.preferredWidthWeight, parts,
+				parts,
 			},
 		};
 	}
@@ -756,9 +755,6 @@ export class EditorParts extends WorkbenchEditorParts {
 			metadata.positioned.some(tool => !desktopEditorTools.includes(tool)) ||
 			new Set(metadata.positioned).size !== metadata.positioned.length)) { throw new TypeError('Invalid positioned tools'); }
 		if (metadata.manuallyArranged !== undefined && typeof metadata.manuallyArranged !== 'boolean') { throw new TypeError('Invalid manual tool arrangement'); }
-		if (metadata.widthWeight !== undefined && (typeof metadata.widthWeight !== 'number' || !Number.isFinite(metadata.widthWeight) || metadata.widthWeight <= 0)) {
-			throw new TypeError('Invalid tool workspace width weight');
-		}
 		if (metadata.closedSlots !== undefined && (!isRecord(metadata.closedSlots) || Object.entries(metadata.closedSlots).some(([tool, slot]) =>
 			!desktopEditorTools.includes(tool as DesktopEditorTool) || !isRecord(slot) ||
 			!Array.isArray(slot.anchors) || !slot.anchors.length || new Set(slot.anchors).size !== slot.anchors.length ||
@@ -966,7 +962,7 @@ export class EditorParts extends WorkbenchEditorParts {
 			restoringTool = undefined;
 			const layout = metadata?.layout ?? (saved === 'empty' ? undefined : legacyToolLayout(saved));
 			if (layout) {
-				this.area.restoreLayout(layout, metadata ? metadata.positioned : desktopEditorTools, metadata ? metadata.manuallyArranged : true, metadata?.closedSlots, metadata?.widthWeight);
+				this.area.restoreLayout(layout, metadata ? metadata.positioned : desktopEditorTools, metadata ? metadata.manuallyArranged : true, metadata?.closedSlots);
 			}
 			if (saved !== 'empty') {
 				const activeId = restored.get(saved.groups[saved.activeGroupIndex]?.id ?? -1);
@@ -1020,7 +1016,7 @@ export class EditorParts extends WorkbenchEditorParts {
 				const layout = metadata.parts[tool].layout;
 				if (layout) { restorePartLayout(part, layout, groupIds); }
 			}
-			this.area.restoreLayout(metadata.layout, metadata.positioned, metadata.manuallyArranged, metadata.closedSlots, metadata.widthWeight);
+			this.area.restoreLayout(metadata.layout, metadata.positioned, metadata.manuallyArranged, metadata.closedSlots);
 		} finally {
 			this.applying = false;
 			this.syncArea();

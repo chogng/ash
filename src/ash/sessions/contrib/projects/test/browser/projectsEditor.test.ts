@@ -88,6 +88,40 @@ suite('Projects toolbar', () => {
 		await expect(card).toHaveCount(0);
 	});
 
+	test('only the filled pin stays visible when the pointer leaves a pinned project card', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?search');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		const row = page.locator('.ash-projects-view .ash-project-card');
+		const toolbar = row.getByRole('toolbar');
+		const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
+		const pinButton = toolbar.locator('button[aria-pressed]');
+		await page.locator('.ash-projects-home h1').click();
+		await expect(more).toHaveCSS('opacity', '0');
+		await expect(pinButton).toHaveCSS('opacity', '0');
+		await expect(pinButton).toHaveCSS('pointer-events', 'none');
+		await row.hover();
+		await expect(more).toHaveCSS('opacity', '1');
+		await expect(pinButton).toHaveCSS('opacity', '1');
+		await pinButton.click();
+		await expect(pinButton.locator('[data-ash-icon-id="pin-filled"]')).toBeVisible();
+		await page.mouse.move(0, 0);
+		await expect(more).toHaveCSS('opacity', '0');
+		await expect(more).toHaveCSS('pointer-events', 'none');
+		await expect(pinButton).toHaveCSS('opacity', '1');
+		await expect(pinButton).toHaveCSS('pointer-events', 'auto');
+		await expect(pinButton).toHaveCSS('color', await row.locator('time').evaluate(element => getComputedStyle(element).color));
+		const pinnedBounds = await pinButton.boundingBox();
+		await row.hover();
+		await expect(more).toHaveCSS('opacity', '1');
+		await expect(pinButton).toHaveCSS('color', await more.evaluate(element => getComputedStyle(element).color));
+		expect(await pinButton.boundingBox()).toEqual(pinnedBounds);
+		await pinButton.click();
+		await page.mouse.move(0, 0);
+		await expect(pinButton).toHaveCSS('opacity', '0');
+	});
+
 	test('keeps project navigation and sources reachable with a long name and a tall draft', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation');
@@ -177,11 +211,12 @@ suite('Projects toolbar', () => {
 			const toggle = trail.getByRole('button', { name: chinese ? '项目菜单' : 'Project menu' });
 			const switcher = trail.getByRole('button', { name: chinese ? '切换项目' : 'Switch project' });
 			const input = trail.getByRole('textbox', { name: chinese ? '项目名称' : 'Project name' });
-			for (const [button, direction] of [[switcher, 'right'], [toggle, 'down']] as const) {
+			for (const button of [switcher, toggle]) {
 				await expect(button).toHaveCSS('width', '28px');
 				await expect(button).toHaveCSS('height', '28px');
-				await expect(button.locator(`[data-ash-icon-id="chevron-${direction}-compact"]`)).toHaveCSS('font-size', '12px');
 			}
+			await expect(switcher.locator('[data-ash-icon-id="chevron-right-compact"]')).toHaveCSS('font-size', '12px');
+			await expect(toggle.locator('[data-ash-icon-id="toolbar-more"]')).toBeVisible();
 			const tooltip = page.getByRole('tooltip');
 			await current.hover();
 			await expect(current).toHaveCSS('cursor', 'text');
@@ -362,6 +397,7 @@ suite('Projects toolbar', () => {
 			await expect(dialog).toHaveCount(0);
 			await expect(projects).toHaveAttribute('aria-label', 'Local research');
 			await expect(projects.locator('.ash-projects-composer')).toBeVisible();
+			await page.screenshot({ path: info.outputPath(`project-overview-${locale}.png`) });
 			await expect(projects.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
 			await expect(projects.getByRole('heading', { name: chinese ? '项目聊天' : 'Project chats', exact: true })).toHaveCount(0);
 			for (const name of chinese ? ['指令', '记忆'] : ['Instructions', 'Memory']) {
@@ -446,7 +482,7 @@ suite('Projects toolbar', () => {
 			await expect(textDialog).toHaveCount(0);
 			await expect(addMaterials).toBeFocused();
 			await expect(context.getByRole('button', { name: 'Reading notes', exact: true })).toBeVisible();
-			const more = projects.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
+			const more = page.getByRole('button', { name: chinese ? '项目菜单' : 'Project menu', exact: true });
 			const settings = chinese ? '编辑' : 'Edit';
 			await more.click();
 			await expect(page.getByRole('menu')).toBeFocused();
@@ -516,7 +552,7 @@ suite('Projects toolbar', () => {
 			await card.click();
 			const composer = page.locator('.ash-projects-composer');
 			await expect(composer).toHaveAccessibleName(chinese ? '在项目中新建聊天' : 'New chat in project');
-			await expect(page.locator('.ash-projects-detail-content + .ash-projects-composer')).toBeVisible();
+			await expect(composer).toBeVisible();
 			const form = composer.locator('.ash-chat-input-adaptive');
 			await expect(form).toBeVisible();
 			const editor = new Editor(composer);
@@ -637,15 +673,19 @@ suite('Projects toolbar', () => {
 					expect(bounds.height).toBeGreaterThan(30);
 					expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
 					const detail = (await page.locator('.ash-projects-detail').boundingBox())!;
-					const content = (await page.getByRole('tabpanel').locator('.ash-projects-detail-content').boundingBox())!;
-					expect(bounds.y).toBeGreaterThanOrEqual(content.y + content.height);
-					expect(bounds.y + bounds.height).toBeCloseTo(detail.y + detail.height);
-					expect(bounds.x + bounds.width / 2).toBeCloseTo(detail.x + detail.width / 2);
-					expect(content.width).toBeCloseTo((await projectPane.boundingBox())!.width);
-					expect(bounds.width).toBeCloseTo(Math.min(960, detail.width - 40));
+					const header = (await projectPane.locator('.ash-projects-page-header').boundingBox())!;
 					const cardBounds = (await projectPane.locator('.ash-projects-detail-card').first().boundingBox())!;
-					expect(bounds.x).toBeCloseTo(cardBounds.x);
-					expect(bounds.width).toBeCloseTo(cardBounds.width);
+					expect(bounds.y).toBeCloseTo(detail.y);
+					expect(bounds.x).toBeCloseTo(detail.x);
+					expect(cardBounds.x + cardBounds.width).toBeCloseTo(detail.x + detail.width);
+					if (width === 600) {
+						expect(header.y).toBeGreaterThan(bounds.y + bounds.height);
+						expect(bounds.width).toBeCloseTo(cardBounds.width);
+					} else {
+						expect(header.y).toBeCloseTo(bounds.y);
+						expect(bounds.x + bounds.width).toBeLessThan(cardBounds.x);
+						expect(bounds.width).toBeGreaterThan(cardBounds.width);
+					}
 					await expect(composer).toBeInViewport({ ratio: 1 });
 					const card = projectPane.locator('.ash-projects-detail-card');
 					const instructions = card.getByRole('region', { name: chinese ? '指令' : 'Instructions', exact: true });
@@ -654,7 +694,8 @@ suite('Projects toolbar', () => {
 					await expect(files).toHaveCount(0);
 					const instructionBounds = (await instructions.boundingBox())!;
 					await sources.click();
-					await expect(composer).toBeHidden();
+					await expect(composer).toBeVisible();
+					expect(await composer.boundingBox()).toEqual(bounds);
 					await expect(files).toBeVisible();
 					expect((await files.boundingBox())!.width).toBeCloseTo(instructionBounds.width);
 					await overview.click();
@@ -746,10 +787,11 @@ suite('Projects toolbar', () => {
 			const project = page.locator('.ash-projects');
 			await project.locator('h1').click();
 			await expect(row).toBeVisible();
-			const rowActions = projectRow.locator('.ash-project-card-actions');
-			await expect(rowActions).toHaveCSS('opacity', '0');
-			await row.focus();
-			await expect(rowActions).toHaveCSS('opacity', '1');
+			const firstAction = projectRow.getByRole('toolbar').getByRole('button').first();
+			await expect(firstAction).toHaveCSS('opacity', '0');
+			await project.getByRole('button', { name: chinese ? '新建项目' : 'New project', exact: true }).press('Tab');
+			await expect(row).toBeFocused();
+			await expect(firstAction).toHaveCSS('opacity', '1');
 			await page.keyboard.press('Enter');
 			const overview = project.getByRole('tab', { name: chinese ? '概览' : 'Overview', exact: true });
 			const sources = project.getByRole('tab', { name: chinese ? '来源' : 'Sources', exact: true });
@@ -762,8 +804,9 @@ suite('Projects toolbar', () => {
 					const tabs = element.querySelector('[role="tablist"]')!.getBoundingClientRect();
 					const actions = element.querySelector('.ash-projects-page-actions')!.getBoundingClientRect();
 					const pane = element.getBoundingClientRect();
-					return Math.abs(card.width - Math.min(960, pane.width - 40)) < 1
-						&& Math.abs(card.left + card.right - pane.left - pane.right) < 1
+					const detail = element.querySelector('.ash-projects-detail')!.getBoundingClientRect();
+					return Math.abs(detail.width - Math.min(960, pane.width - 40)) < 1
+						&& Math.abs(detail.left + detail.right - pane.left - pane.right) < 1
 						&& Math.abs(tabs.left - card.left) < 1 && Math.abs(actions.right - card.right) < 1 && actions.bottom < card.top;
 				})).toBe(true);
 			}
@@ -776,6 +819,7 @@ suite('Projects toolbar', () => {
 			await expect(project.getByRole('tabpanel')).toHaveAccessibleName(chinese ? '来源' : 'Sources');
 
 			const pin = project.getByRole('button', { name: chinese ? '置顶项目' : 'Pin project', exact: true });
+			await expect(project.locator('.ash-projects-page-actions').getByRole('button')).toHaveCount(1);
 			await pin.press('Enter');
 			const unpin = project.getByRole('button', { name: chinese ? '取消置顶项目' : 'Unpin project', exact: true });
 			await expect(unpin).toHaveAttribute('aria-pressed', 'true');
@@ -789,19 +833,20 @@ suite('Projects toolbar', () => {
 			await unpin.press('Enter');
 			await expect(pin).toHaveAttribute('aria-pressed', 'false');
 
-			const more = project.getByRole('button', { name: chinese ? '更多项目操作' : 'More project actions', exact: true });
+			const more = page.getByRole('button', { name: chinese ? '项目菜单' : 'Project menu', exact: true });
 			await more.press('Enter');
 			const settings = page.getByRole('menuitem', { name: chinese ? '编辑' : 'Edit', exact: true });
 			const menu = page.getByRole('menu').filter({ has: settings });
 			await expect(menu.getByRole('menuitem', { name: chinese ? '重命名' : 'Rename', exact: true })).toBeFocused();
 			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
-			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E']);
-			await expect(menu.getByRole('menuitem')).toHaveCount(2);
+			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['R', 'D', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
+			await expect(menu.getByRole('menuitem')).toHaveCount(5);
 			const trailingGap = await menu.evaluate(element => {
 				const shortcut = element.querySelector('.ash-menu-keybinding')!;
 				return element.getBoundingClientRect().right - shortcut.getBoundingClientRect().right;
 			});
 			expect(trailingGap).toBeCloseTo(16, 0);
+			await page.keyboard.press('ArrowDown');
 			await page.keyboard.press('ArrowDown');
 			await expect(settings).toBeFocused();
 			await settings.press('Enter');
@@ -815,10 +860,10 @@ suite('Projects toolbar', () => {
 			await expect(memoryButton).toBeFocused();
 			await page.keyboard.press('Escape');
 			await expect(more).toBeFocused();
-			await more.press('Alt+F1');
+			await pin.press('Alt+F1');
 			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(chinese ? /在「概览」和「来源」之间移动/ : /move between Overview and Sources/);
 			await page.keyboard.press('Escape');
-			await expect(more).toBeFocused();
+			await expect(pin).toBeFocused();
 		});
 
 		test(`shows the project date without a preview on hover or focus (${locale})`, async () => {
@@ -923,7 +968,6 @@ suite('Projects toolbar', () => {
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
 			const row = page.locator('.ash-projects-view [data-project-id]');
 			const card = row.getByRole('button', { name: 'Search project fixture', exact: true });
-			const heading = page.locator('.ash-projects-home h1');
 			const toolbar = row.getByRole('toolbar');
 			const more = toolbar.getByRole('button', { name: chinese ? '更多操作' : 'More Actions', exact: true });
 			const buttons = toolbar.getByRole('button');
@@ -932,14 +976,6 @@ suite('Projects toolbar', () => {
 			const menu = page.getByRole('menu');
 			const pin = menu.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true });
 			const unpin = menu.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true });
-			await heading.click();
-			await expect(toolbar).toHaveCSS('opacity', '0');
-			await expect(toolbar).toHaveCSS('pointer-events', 'none');
-			await card.hover();
-			await expect(toolbar).toHaveCSS('opacity', '1');
-			await expect(toolbar).toHaveCSS('pointer-events', 'auto');
-			await page.mouse.move(0, 0);
-			await expect(toolbar).toHaveCSS('opacity', '0');
 			await card.press('Shift+F10');
 			await expect(pin).toBeFocused();
 			await expect(menu).toHaveCSS('min-width', '128px');
@@ -956,6 +992,7 @@ suite('Projects toolbar', () => {
 			await expect(more).toBeFocused();
 			await page.keyboard.press('Enter');
 			await expect(more).toHaveAttribute('aria-expanded', 'true');
+			await expect(more).toHaveCSS('opacity', '1');
 			await expect(menu).toHaveCSS('min-width', '128px');
 			await expect(pin).toHaveCount(0);
 			await page.keyboard.press('Escape');
@@ -965,6 +1002,7 @@ suite('Projects toolbar', () => {
 			await page.keyboard.press('Enter');
 			await expect(buttons.last()).toHaveAttribute('aria-pressed', 'true');
 			await expect(buttons.last()).toBeFocused();
+			await expect(more).toHaveCSS('opacity', '1');
 			await card.press('Shift+F10');
 			await expect(unpin).toBeFocused();
 			await unpin.press('p');
@@ -1217,8 +1255,14 @@ suite('Projects loading states', () => {
 					expect(card.x).toBeCloseTo(tabs.x);
 					expect(card.x + card.width).toBeCloseTo(actions.x + actions.width);
 					expect(card.y).toBeGreaterThan(tabs.y + tabs.height);
-					expect(input.x).toBeCloseTo(card.x);
-					expect(input.width).toBeCloseTo(card.width);
+					if (width === 720) {
+						expect(input.x).toBeCloseTo(card.x);
+						expect(input.width).toBeCloseTo(card.width);
+						expect(input.y + input.height).toBeLessThan(tabs.y);
+					} else {
+						expect(input.x + input.width).toBeLessThan(card.x);
+						expect(input.y).toBeCloseTo(tabs.y);
+					}
 					await page.screenshot({ path: info.outputPath(`projects-detail-loading-${locale}-${width}.png`) });
 				}
 				await editor.input.focus();

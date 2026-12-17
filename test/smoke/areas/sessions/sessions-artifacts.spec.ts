@@ -310,10 +310,13 @@ test.describe('Artifacts conversation ownership', () => {
 test('Sessions mode and page-tab activation reuse Parts while retaining the conversation and dirty document', async ({ target, workbench, testWorkspace }) => {
 	const codePage = await workbench.openAgentsWindow(target.kind, 'code');
 	await new QuickAccess(codePage).runCommand('workbench.action.chat.newChat');
-	const recent = codePage.getByRole('group', { name: 'Recent projects', exact: true });
-	const projectName = basename(testWorkspace.directory);
-	await recent.getByRole('button', { name: projectName, exact: true }).click();
-	await expect(codePage.locator('.ash-sessions-workspace-picker:visible')).toHaveText(projectName);
+	// Only the connected desktop project can select a recent workspace folder.
+	if (target.kind === 'electron' && target.appServerMode === 'required') {
+		const recent = codePage.getByRole('group', { name: 'Recent projects', exact: true });
+		const projectName = basename(testWorkspace.directory);
+		await recent.getByRole('button', { name: projectName, exact: true }).click();
+		await expect(codePage.locator('.ash-sessions-workspace-picker:visible')).toHaveText(projectName);
+	}
 	const chat = new Editor(codePage.locator('.ash-sessions-chat-slot.active:visible'));
 	await chat.waitForEditorFocus();
 	await chat.waitForTypeInEditor('Retained conversation draft');
@@ -476,8 +479,11 @@ test('Sessions Artifacts resets side panel widths and retains them across page c
 	const text = page.locator('[data-part="auxiliarybar"]').getByRole('textbox', { name: 'Text content', exact: true });
 	await text.fill('A long dashboard headline whose complete layer name needs more room');
 	await text.press('Tab');
-	await leftSash.dblclick();
+	// Reset uses the window's default sidebar width even when a layer name overflows.
+	await leftSash.press('ArrowRight');
 	await expect.poll(async () => (await panelWidths())[0]).toBeGreaterThan(initialWidths[0]!);
+	await leftSash.dblclick();
+	await expect.poll(panelWidths).toEqual(initialWidths);
 	await canvas.press('ControlOrMeta+z');
 	await canvas.press('ControlOrMeta+z');
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(0);

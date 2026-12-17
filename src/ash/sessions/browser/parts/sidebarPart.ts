@@ -14,7 +14,6 @@ import { IInstantiationService } from '../../../platform/instantiation/common/in
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { IWorkbenchLayoutService } from '../../../workbench/services/layout/browser/layoutService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
-import { isWeb } from '../../../base/common/platform.js';
 import { IUpdateService } from '../../../platform/update/common/updateService.js';
 import { IHoverService } from '../../../platform/hover/browser/hoverService.js';
 import { Button } from '../../../base/browser/ui/button/button.js';
@@ -24,17 +23,15 @@ import { defaultButtonStyles } from '../../../platform/theme/browser/defaultStyl
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { MenuWorkbenchToolBar } from '../../../platform/actions/browser/toolbar.js';
+import { minimumSidebarWidth } from '../layoutPolicy.js';
 import { Menus } from '../menus.js';
 
 /** Shared container host with Sessions Activity Bar placement and sizing. */
 export class SidebarPart extends WorkbenchSidebarPart {
 	readonly topActivityBarHost: HTMLDivElement;
-	override get minimumWidth(): number { return isWeb ? 270 : 170; }
+	override get minimumWidth(): number { return minimumSidebarWidth; }
 	override get maximumWidth(): number { return Number.POSITIVE_INFINITY; }
-	override get preferredWidth(): number {
-		const width = this.activeCompositeId ? this.getComposite(this.activeCompositeId)!.getOptimalWidth() : 0;
-		return Math.max(this.minimumWidth, 300, width);
-	}
+	override get preferredWidth(): number { return this.minimumWidth; }
 	constructor(
 		container: HTMLElement,
 		@IViewDescriptorService descriptors: IViewDescriptorService,

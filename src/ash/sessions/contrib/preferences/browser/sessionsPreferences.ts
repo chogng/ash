@@ -13,7 +13,8 @@ import { IQuickInputService, type IQuickPickItem } from '../../../../platform/qu
 import { AgentDefinitionsSettingsId, agentRoleSettingsItemId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IAgentSessionService } from '../../../../platform/agentHost/common/agentService.js';
 import { formatSubscriptionQuota, quotaProviders } from '../../../../workbench/contrib/chat/browser/chatStatus/subscriptionQuota.js';
-import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountLoginMethod, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { getAccountProviderLabel, getAccountProviderPresentations, IAccountService, type Account, type AccountLoginCompletion, type AccountState, type AccountStatus } from '../../../../platform/accounts/common/accountService.js';
+import { accountLoginMethod, disconnectAccount, isSubscriptionConnection } from '../../accounts/browser/accountConnections.js';
 import { LanguageServerEnablementSettingsModel } from '../../../../workbench/contrib/language/browser/languageServerSettingsModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { codeConversationDefaultsSetting, codeConversationWorkspaceKey, type CodeConversationDefaults, type CodeConversationModel } from '../../../common/codeConversationDefaults.js';
@@ -2129,21 +2130,6 @@ registerSettingsSection({
 	accessibilityVerbositySettingId: AccessibilityVerbositySettingId.ChatModelConfiguration,
 });
 
-const loginMethods = new Map<string, AccountLoginMethod>([
-	['chatgpt-subscription', { type: 'openAiChatGptBrowser' }],
-	['kimi-subscription', { type: 'kimiDeviceCode' }],
-	['xai-subscription', { type: 'xaiDeviceCode' }],
-	['bigmodel-coding-plan', { type: 'bigModelBrowser' }],
-	['zai-coding-plan', { type: 'zaiBrowser' }],
-	['bigmodel-start-plan', { type: 'bigModelStartPlanBrowser' }],
-	['zai-start-plan', { type: 'zaiStartPlanBrowser' }],
-	['github', { type: 'gitHubBrowser' }],
-]);
-
-function accountLoginMethod(provider: string): AccountLoginMethod | undefined {
-	return loginMethods.get(provider) ?? getAccountProviderPresentations().get(provider)?.loginMethod;
-}
-
 interface AccountEntry {
 	readonly id: string;
 	readonly provider: string;
@@ -2450,16 +2436,16 @@ class AccountSettings extends Disposable {
 		const method = accountLoginMethod(entry.provider);
 		const external = entry.provider === 'kimi-desktop';
 		if (!external && !method) { return; }
-		const disconnect = entry.status === 'ready' && (external || entry.account !== undefined);
+		const disconnect = entry.status === 'ready' ? external ? 'kimi-desktop' : entry.account : undefined;
 		const operation: AccountOperation = { kind: disconnect ? 'disconnect' : 'connect' };
 		this.operations.set(id, operation);
 		this.publish();
 		try {
-			if (external) {
-				await this.languageModels.setProviderSubscriptionReuse(entry.provider, !disconnect);
+			if (disconnect) {
+				await disconnectAccount(disconnect, this.accounts, this.languageModels);
 				this.operations.delete(id);
-			} else if (disconnect) {
-				await this.accounts.logout(entry.provider, entry.account!.accountId);
+			} else if (external) {
+				await this.languageModels.setProviderSubscriptionReuse(entry.provider, true);
 				this.operations.delete(id);
 			} else {
 				const challenge = await this.accounts.startLogin(method!);
@@ -2510,7 +2496,7 @@ class AccountSettings extends Disposable {
 			]);
 			if (!active()) { return; }
 			const labels = new Map(providers.map(provider => [provider.connection, provider.displayName]));
-			const modelProviders = new Map(providers.filter(provider => provider.access === 'subscription' && (accountLoginMethod(provider.connection) || provider.connection === 'kimi-desktop'))
+			const modelProviders = new Map(providers.filter(isSubscriptionConnection)
 				.map(provider => [provider.connection, getModelSettingsProviderId(provider.provider)]));
 			labels.set('github', 'GitHub');
 			const managed = new Set<string>();

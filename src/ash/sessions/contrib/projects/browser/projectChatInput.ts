@@ -62,7 +62,7 @@ export class ProjectChatInput extends Disposable {
 		const inputFactory = scope.createInstance(ReplyChatInputFactory);
 		const inputLabel = localize('projects.newChat', 'New chat in project');
 		this.element = h(ownerDocument, 'section', {
-			className: 'ash-projects-composer ash-catalog-content',
+			className: 'ash-projects-composer',
 			attributes: { 'aria-label': inputLabel },
 		});
 		this._register(addDisposableListener(this.element, 'focusin', event => {
@@ -84,6 +84,8 @@ export class ProjectChatInput extends Disposable {
 				}),
 				{ showWelcome: false, messageActionSurface: 'chat' },
 			));
+			// The project composer is a named region shared by both tabs.
+			this.widget.element.removeAttribute('role');
 		} catch (error) {
 			model.dispose();
 			this.dispose();

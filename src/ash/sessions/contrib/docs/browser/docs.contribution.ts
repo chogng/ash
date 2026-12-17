@@ -35,7 +35,6 @@ import { EDIT_CHAT_WRITING_COMMAND_ID } from '../../../../workbench/contrib/chat
 import { DocumentTypes } from '../../../../workbench/services/documentEditor/common/documentTypes.js';
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { registerLocalPluginConnection } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
-import { registerPluginToolPreview } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginToolPreview.js';
 import { registerArtifactEditorRestorer } from '../../artifact/common/artifactWorkspace.js';
 import { docsEntry, CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
@@ -44,49 +43,9 @@ import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifa
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
 
-registerLocalPluginConnection('document-provider', documentConnectorAction);
-function registerOfficeTools(packageId: string, version: string, appVersion: string, application: string, format: string, create: string, live: readonly string[]): void {
-	const id = application.toLowerCase();
-	const connectorName = 'Microsoft ' + application;
-	const names = (actions: readonly string[]) => actions.map(action => `mcp_ash_${id}_${action}`);
-	const files = {
-		label: localize({ bundle: 'ash.docs', key: 'fileEditing' }, '{0} file editing', application),
-		description: localize({ bundle: 'ash.docs', key: 'fileTools' }, 'Read local {0} files, create files and edit copies', format),
-		tools: names(['read_file', create, 'edit_copy']),
-	};
-	const editor = {
-		label: localize({ bundle: 'ash.docs', key: 'liveEditing' }, '{0} live editing', application),
-		description: localize({ bundle: 'ash.docs', key: 'liveTools' }, 'Read and edit the document open in {0} on Windows', connectorName),
-		tools: names(live),
-	};
+for (const id of ['document-provider', 'word', 'excel', 'powerpoint']) {
 	registerLocalPluginConnection(id, documentConnectorAction);
-	registerPluginToolPreview(packageId, {
-		version, connector: 'document-provider', connectorName,
-		servers: new Map([[id + '-files', files], [id + '-live', editor]]),
-	});
-	registerPluginToolPreview(packageId, {
-		version: appVersion, connector: id, connectorName,
-		servers: new Map([[id + '-files', files], [id, editor]]),
-	});
 }
-
-registerOfficeTools('ash.docs@ash', '0.9.0', '0.8.0', 'Word', 'DOCX', 'create_document', [
-	'read_document', 'list_comments', 'list_revisions', 'replace_text', 'delete_text',
-	'append_text', 'batch_edit_text', 'format_text', 'set_paragraph_style', 'insert_table',
-	'set_cell', 'add_row', 'add_column', 'delete_row', 'delete_column',
-	'add_comment', 'delete_comment', 'suggest_edit', 'track_changes', 'accept_revision',
-	'reject_revision', 'set_header', 'set_footer', 'insert_image',
-]);
-registerOfficeTools('ash.sheets@ash', '0.4.0', '0.3.0', 'Excel', 'XLSX', 'create_workbook', [
-	'read_range', 'set_values', 'set_formula', 'set_formulas', 'clear_range', 'format_range',
-]);
-registerOfficeTools('ash.slides@ash', '0.4.0', '0.3.0', 'PowerPoint', 'PPTX', 'create_presentation', [
-	'read_presentation', 'add_slide', 'add_blank_slide', 'move_slide', 'set_slide_hidden', 'set_background',
-	'add_text_box', 'add_image', 'add_shape', 'move_shape', 'add_table', 'set_table_cell', 'replace_text', 'format_text',
-]);
-registerPluginToolPreview('marketplace.docs@ash', {
-	version: '0.2.0', connector: 'word-app', servers: new Map([['docs', { tools: ['docs_read'] }]]),
-});
 
 registerSingleton(IDocsService, DocsService, InstantiationType.Delayed);
 registerSingleton(IDocumentConnection, DocumentConnection, InstantiationType.Delayed);
@@ -152,10 +111,7 @@ registerAction2(class ConnectLocalDocx extends Action2 {
 		super({
 			id: CONNECT_LOCAL_DOCX_COMMAND_ID, title: localize2({ bundle: 'ash.docs', key: 'connectLocal' }, 'Connect Local Word Document…'),
 			icon: Lxicon.docxBlue, f1: true, precondition: chatWorkspace,
-			menu: [
-				{ id: MenuId.MenubarFileMenu, when: chatWorkspace, group: '2_files', order: 9 },
-				{ id: Menus.EditorAddTab, when: chatWorkspace, group: 'navigation', order: 2 },
-			],
+			menu: { id: MenuId.MenubarFileMenu, when: chatWorkspace, group: '2_files', order: 9 },
 		});
 	}
 

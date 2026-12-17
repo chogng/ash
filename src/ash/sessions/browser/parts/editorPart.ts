@@ -1,4 +1,4 @@
-import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
 import { Direction, Orientation, SerializableGrid, Sizing, type ISerializableView, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
@@ -95,7 +95,6 @@ export class EditorPart extends WorkbenchEditorPart {
 	}
 }
 
-const conversationWeight = 2;
 const toolGridOptions = {
 	preserveSplitWeights: true,
 	styles: { separatorBorder: 'var(--ash-contrastBorder, var(--ash-editorGroup-border))' },
@@ -166,7 +165,6 @@ export class EditorArea extends Part {
 	private dimension: IDimension = new Dimension(0, 0);
 	private desired = new Set<DesktopEditorTool>();
 	private content: EditorAreaContent = 'none';
-	private visibleInGrid = false;
 	private readonly multipleToolsContext;
 	private dragging: DesktopEditorTool | undefined;
 	private active: DesktopEditorTool | undefined;
@@ -174,8 +172,6 @@ export class EditorArea extends Part {
 	private compact: 'stack' | 'single' | undefined;
 	private readonly positioned = new Set<DesktopEditorTool>();
 	private slots: Partial<Record<DesktopEditorTool, ToolSlot>> = {};
-	private firstTool: DesktopEditorTool | undefined;
-	private toolWidthWeight: number | undefined;
 	private restoringPlacement: 'legacy' | 'saved' | undefined;
 	private manuallyArranged = false;
 	private updatingVisibility = false;
@@ -183,10 +179,10 @@ export class EditorArea extends Part {
 	constructor(
 		container: HTMLElement,
 		@IThemeService theme: IThemeService,
-		@IStorageService private readonly toolStorage: IStorageService,
+		@IStorageService storageService: IStorageService,
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
-		super(container, 'editor', theme, toolStorage);
+		super(container, 'editor', theme, storageService);
 		this.multipleToolsContext = EditorHasMultipleToolsContext.bindTo(contextKeys);
 		this._register(toDisposable(() => this.multipleToolsContext.reset()));
 		this.titleDomNode.hidden = true;
@@ -201,11 +197,6 @@ export class EditorArea extends Part {
 
 	public override get minimumWidth(): number { return Math.max(EDITOR_PART_MINIMUM_WIDTH, this.grid.value?.minimumWidth ?? 0); }
 	public override get minimumHeight(): number { return Math.max(120, this.grid.value?.minimumHeight ?? 0); }
-
-	public override setVisible(visible: boolean): void {
-		super.setVisible(visible);
-		this.visibleInGrid = visible;
-	}
 
 	private setGrid(grid: SerializableGrid<ToolPartView>): void {
 		grid.element.hidden = !this.hasContent;
@@ -324,47 +315,6 @@ export class EditorArea extends Part {
 		return Math.max(EDITOR_PART_MINIMUM_WIDTH, ...[...this.desired].map(tool => this.views.get(tool)!.minimumWidth));
 	}
 
-	private initialToolWeight(): number {
-		const saved = this.firstTool && this.toolStorage.getNumber(`sessions.layout.toolShare.${this.firstTool}`, StorageScope.PROFILE);
-		if (typeof saved === 'number' && saved > 0 && saved < 1) return conversationWeight * saved / (1 - saved);
-		return this.content === 'details' || this.firstTool === 'terminal' || this.firstTool === 'chat' ? 1 : 3;
-	}
-
-	/** Allocate the conversation and the visible tool columns on the same width budget. */
-	public getPreferredWidth(available: number, conversationMinimum: number, previousWidth: number): number {
-		// Working sets saved before width weights used the outer Grid's stored pixel width.
-		const previousShare = previousWidth / available;
-		this.toolWidthWeight ??= previousShare > 0 && previousShare < 1
-			? conversationWeight * previousShare / (1 - previousShare) : this.initialToolWeight();
-		const columns = toolColumns(this.saveLayout(), leaf => this.desired.has(leaf.data as DesktopEditorTool));
-		const columnTotal = columns.reduce((sum, column) => sum + (column.size || 1), 0);
-		const toolWeight = this.toolWidthWeight;
-		const constraints = columns.map(column => ({
-			weight: toolWeight * ((column.size || 1) / columnTotal),
-			minimum: this.expandedMinimum(column, Orientation.HORIZONTAL),
-		}));
-		// A column at its minimum takes that width out of the shared budget first.
-		let width = available;
-		let weight = conversationWeight + toolWeight;
-		for (const column of constraints.sort((a, b) => b.minimum / b.weight - a.minimum / a.weight)) {
-			if (width * column.weight / weight >= column.minimum) break;
-			width -= column.minimum;
-			weight -= column.weight;
-		}
-		const conversation = Math.max(conversationMinimum, width * conversationWeight / weight);
-		return Math.max(this.minimumWidth, Math.round(available - conversation));
-	}
-
-	public get preferredWidthWeight(): number | undefined { return this.toolWidthWeight; }
-
-	public rememberWidth(share: number): void {
-		if (!this.hasTools || this.hasProductPage || !(share > 0 && share < 1)) return;
-		this.toolWidthWeight = conversationWeight * share / (1 - share);
-		if (this.firstTool && this.desired.has(this.firstTool) && toolColumns(this.saveLayout(), leaf => leaf.visible).length === 1) {
-			this.toolStorage.store(`sessions.layout.toolShare.${this.firstTool}`, share, StorageScope.PROFILE, StorageTarget.MACHINE);
-		}
-	}
-
 	public setCompact(compact: 'stack' | 'single' | undefined): void {
 		if (this.compact === compact) return;
 		this.compact = compact;
@@ -380,9 +330,6 @@ export class EditorArea extends Part {
 		const place = !productPage;
 		if (active && !tools.includes(active)) active = undefined;
 		const previous = this.desired;
-		// Replacing a visible empty column or returning to its launcher reuses the same split.
-		const preserveSplitWidth = this.visibleInGrid && !frameChanged && tools.length === 1
-			&& (previous.size === 0 || previous.size === 1 && (this.content === 'empty' || content === 'empty'));
 		const openingAutomaticPair = !this.manuallyArranged && previous.size === 1 && tools.length === 2
 			&& tools.some(tool => previous.has(tool));
 		const restoring = this.restoringPlacement;
@@ -397,13 +344,6 @@ export class EditorArea extends Part {
 				if (slot) this.slots[tool] = slot;
 				else delete this.slots[tool];
 			}
-			if (!frameChanged && !preserveSplitWidth && this.toolWidthWeight !== undefined) {
-				const columns = toolColumns(layout, leaf => leaf.visible);
-				const total = columns.reduce((sum, column) => sum + (column.size || 1), 0);
-				const retained = columns.filter(column => toolLeaves(column).some(leaf => leaf.visible && tools.includes(leaf.data as DesktopEditorTool)))
-					.reduce((sum, column) => sum + (column.size || 1), 0);
-				if (retained < total) this.toolWidthWeight = retained ? this.toolWidthWeight * (retained / total) : undefined;
-			}
 		}
 		this.active = active;
 		this.desired = new Set(tools);
@@ -411,15 +351,6 @@ export class EditorArea extends Part {
 		// Keep individual close actions available when a narrow layout shows a subset of the tools.
 		this.multipleToolsContext.set(place && this.desired.size > 1);
 		this.grid.value!.element.hidden = !this.hasContent;
-		if (!tools.length) {
-			this.firstTool = undefined;
-			this.toolWidthWeight = undefined;
-		} else if (restoring && place) {
-			this.firstTool = toolLeaves(this.saveLayout()).find(leaf => this.desired.has(leaf.data as DesktopEditorTool))?.data as DesktopEditorTool | undefined;
-		} else if (place && !tools.some(tool => previous.has(tool))) {
-			this.firstTool = active ?? tools[0];
-			if (!preserveSplitWidth) this.toolWidthWeight = this.initialToolWeight();
-		}
 		this.updatingVisibility = true;
 		try {
 			if (tools.length === 2 && place && !this.manuallyArranged && restoring === 'legacy') this.stackToolPair();
@@ -528,8 +459,7 @@ export class EditorArea extends Part {
 		if (cards.length === 1 && canStack) {
 			this.reposition(layout, tool, last, Orientation.VERTICAL, true);
 		} else {
-			const toolWeight = this.toolWidthWeight ?? this.initialToolWeight();
-			this.reposition(layout, tool, layout, Orientation.HORIZONTAL, true, 1 / toolWeight);
+			this.reposition(layout, tool, layout, Orientation.HORIZONTAL, true, 1 / columns.length);
 		}
 	}
 
@@ -628,12 +558,6 @@ export class EditorArea extends Part {
 		};
 		const next = normalizeToolLayout(move(layout, this.dimension.width, this.dimension.height)!);
 		if (!next) return;
-		if (orientation === Orientation.HORIZONTAL && ratio !== undefined) {
-			const visible = (leaf: ToolLeaf) => leaf.visible && this.desired.has(leaf.data as DesktopEditorTool);
-			if (toolColumns(next, visible).length > toolColumns(layout, leaf => leaf.data !== tool && visible(leaf)).length) {
-				this.toolWidthWeight = (this.toolWidthWeight ?? this.initialToolWeight()) * (1 + ratio);
-			}
-		}
 		if (this.compact) this.compactLayout = next;
 		else this.replaceGrid(next);
 	}
@@ -713,7 +637,7 @@ export class EditorArea extends Part {
 	public get hasManualArrangement(): boolean { return this.manuallyArranged; }
 	public get closedSlots(): Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> { return { ...this.slots }; }
 
-	public restoreLayout(layout: SerializedGridDescriptor, positioned?: readonly DesktopEditorTool[], manuallyArranged?: boolean, slots: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> = {}, widthWeight?: number): void {
+	public restoreLayout(layout: SerializedGridDescriptor, positioned?: readonly DesktopEditorTool[], manuallyArranged?: boolean, slots: Readonly<Partial<Record<DesktopEditorTool, ToolSlot>>> = {}): void {
 		this.validateLayout(layout);
 		this.slots = { ...slots };
 		this.positioned.clear();
@@ -722,7 +646,6 @@ export class EditorArea extends Part {
 		}
 		this.manuallyArranged = manuallyArranged ?? false;
 		this.restoringPlacement = manuallyArranged === undefined ? 'legacy' : 'saved';
-		this.toolWidthWeight = widthWeight;
 		this.compactLayout = this.compact ? layout : undefined;
 		this.replaceGrid(layout);
 		if (!this.compact) this.layout(this.dimension);

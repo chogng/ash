@@ -454,7 +454,8 @@ test('Opening a launcher or tool in a visible empty editor area preserves the re
 	}
 });
 
-test('An empty editor group takes over the side pane and Browser recovers its saved width', async () => {
+test('Browser and the empty group share the window split and inherit the previous launcher preference', async () => {
+	const { StorageTarget } = await import('../../../platform/storage/common/storage.js');
 	const { URI } = await import('../../../base/common/uri.js');
 	const { EditorPaneRegistry } = await import('../../../workbench/browser/editor.js');
 	const { EditorPane, EditorPaneMatch } = await import('../../../workbench/browser/parts/editor/editorPane.js');
@@ -479,16 +480,23 @@ test('An empty editor group takes over the side pane and Browser recovers its sa
 	parts.set('editor', area);
 	const wide = new Dimension(1_600, 890);
 	try {
-		using layout = createLayout(document.body, parts, { initialDimension: wide });
+		const storageService = services.get(IStorageService);
+		storageService.store('sessions.layout.toolShare.files', 0.35, StorageScope.PROFILE, StorageTarget.MACHINE);
+		storageService.store('sessions.layout.toolShare.browser', 0.7, StorageScope.PROFILE, StorageTarget.MACHINE);
+		using layout = createLayout(document.body, parts, { initialDimension: wide, storageService });
 		layout.hidePart('auxiliarybar');
 		const resource = URI.parse('ash-browser:/fixture');
 		const browserPane = await editor.openEditor({ resource }, { pinned: true });
 		const browserGroup = editor.activeGroup;
 		const emptyGroup = editor.createRetainedGroup('files');
 		layout.showPart('editor');
+		const workspaceWidth = wide.width - layout.getPartSize('sidebar').width;
+		assert.equal(layout.getPartSize('editor').width, Math.round(workspaceWidth * 0.35));
 		layout.resizePart('editor', new Dimension(520, wide.height));
 		const browserWidth = layout.getPartSize('editor').width;
 		const conversationWidth = layout.getPartSize('sessions').width;
+		assert.equal(storageService.getNumber('sessions.layout.sidePane.share', StorageScope.PROFILE), browserWidth / workspaceWidth);
+		assert.equal(storageService.getNumber('sessions.layout.toolShare.browser', StorageScope.PROFILE), 0.7);
 
 		layout.updateParts(() => editor.showEmptyGroup(emptyGroup.id));
 		assert.equal(area.isToolVisible('browser'), true);
@@ -500,7 +508,6 @@ test('An empty editor group takes over the side pane and Browser recovers its sa
 		assert.equal(area.isToolVisible('files'), true);
 		assert.equal(layout.isPartVisible('editor'), true);
 		assert.equal(layout.getPartSize('editor').width, browserWidth);
-		const workspaceWidth = wide.width - layout.getPartSize('sidebar').width;
 		assert.equal(layout.getPartSize('sessions').width + layout.getPartSize('editor').width, workspaceWidth);
 		assert.equal(editor.isGroupVisible(emptyGroup.id), true);
 		assert.deepEqual(emptyGroup.inputs, []);
@@ -570,6 +577,34 @@ test('opening a Code tool keeps the hidden active tool hidden', async () => {
 	assert.equal(created, 2);
 });
 
+test('Sessions replaces the former sidebar default once and retains explicit widths', async () => {
+	const { StorageTarget } = await import('../../../platform/storage/common/storage.js');
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: dom.window.document.defaultView!, workspaceId: 'sessions', flushInterval: 0 });
+		const open = (expected: number, resize?: number) => {
+			const parts = createParts(dom.window.document);
+			try {
+				const initialDimension = new Dimension(1_400, 800);
+				using layout = createLayout(dom.window.document.body, parts, { initialDimension, storageService: storage });
+				layout.layout(initialDimension);
+				assert.equal(layout.getPartSize('sidebar').width, expected);
+				if (resize !== undefined) layout.resizePart('sidebar', new Dimension(resize, 800));
+			} finally {
+				for (const part of parts.values()) part.dispose();
+			}
+		};
+		storage.store('sessions.layout.sidebar.width', 300, StorageScope.PROFILE, StorageTarget.MACHINE);
+		open(170, 300);
+		open(300);
+		storage.remove('sessions.layout.sidebar.requestedWidth', StorageScope.PROFILE);
+		storage.store('sessions.layout.sidebar.width', 360, StorageScope.PROFILE, StorageTarget.MACHINE);
+		open(360);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Sessions sidebar publishes live widths but stores only the completed drag', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
 	const parts = createParts(dom.window.document);
@@ -593,7 +628,7 @@ test('Sessions sidebar publishes live widths but stores only the completed drag'
 		}
 		assert.deepEqual(writes, []);
 		dom.window.dispatchEvent(new dom.window.MouseEvent('pointerup', { clientX: width + 30 }));
-		assert.equal(storage.getNumber('sessions.layout.sidebar.width', StorageScope.PROFILE), width + 30);
+		assert.equal(storage.getNumber('sessions.layout.sidebar.requestedWidth', StorageScope.PROFILE), width + 30);
 	} finally {
 		for (const part of parts.values()) part.dispose();
 		dom.window.close();
@@ -658,7 +693,14 @@ test('Sessions sidebar follows changing titlebar content constraints', () => {
 		assert.equal(layout.getPartSize('sidebar').width, 260);
 		titlebar.setSidebarMinimumWidth(330);
 		assert.equal(layout.getPartSize('sidebar').width, 330);
+		layout.resizePart('sidebar', new Dimension(420, 800));
+		const split = parts.get('sidebar')!.domNode.parentElement!.parentElement!.parentElement!;
+		const sash = split.querySelector<HTMLElement>(':scope > .ash-sash')!;
+		sash.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+		assert.equal(layout.getPartSize('sidebar').width, 330);
+		assert.equal(layout.state.sidebar.width, 170);
 		titlebar.setSidebarMinimumWidth(220);
+		assert.equal(layout.getPartSize('sidebar').width, 220);
 		layout.resizePart('sidebar', new Dimension(180, 800));
 		assert.equal(layout.getPartSize('sidebar').width, 220);
 	} finally {
@@ -755,7 +797,7 @@ test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	assert.equal(auxiliarySize.height, 800);
 	assert.equal((parts.get('auxiliarybar') as TestSessionsPart).layouts.at(-1)?.height, 800 - WorkbenchWindowBarHeight);
 	assert.equal(container.querySelector('[data-part="activitybar"]'), null);
-	assert.equal(Math.abs(layout.getPartSize('sidebar').width - 300) <= 1, true);
+	assert.equal(layout.getPartSize('sidebar').width, parts.get('sidebar')!.minimumWidth);
 	assert.equal(Math.abs(layout.getPartSize('auxiliarybar').width - 340) <= 1, true);
 	assert.equal(layout.getPartSize('sessions').height, 800);
 	assert.equal(layout.getPartSize('sessions').width > 400, true);

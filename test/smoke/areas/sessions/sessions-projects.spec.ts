@@ -556,7 +556,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await projectsActivity().click();
 		const projectCard = cards().getByRole('button', { name: project.name, exact: true });
 		await projectCard.press('Enter');
-		await page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: 'Back', exact: true }).click();
+		await page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: 'Projects', exact: true }).click();
 		await expect(projectCard).toBeFocused();
 		await connection.close();
 		connection = undefined;
@@ -1001,20 +1001,21 @@ test(
 		await expect(dialog).toHaveCount(0);
 		const projects = () => page.locator('.ash-projects');
 		const header = () => projects().locator('.ash-projects-page-header');
-		const more = header().getByRole('button', { name: 'More project actions', exact: true });
+		const more = page.getByRole('button', { name: 'Project menu', exact: true });
+		const pin = header().getByRole('button', { name: 'Pin project', exact: true });
 		const overview = header().getByRole('tab', { name: 'Overview', exact: true });
 		await expect(overview).toHaveAttribute('aria-selected', 'true');
 		await expect(page.locator('.ash-sessions-titlebar .ash-projects-page-header')).toHaveCount(0);
-		const [tabBounds, moreBounds, headerBounds] = await Promise.all([
-			overview.boundingBox(), more.boundingBox(), header().boundingBox(),
+		const [tabBounds, pinBounds, headerBounds] = await Promise.all([
+			overview.boundingBox(), pin.boundingBox(), header().boundingBox(),
 		]);
 		const centerY = (bounds: NonNullable<typeof tabBounds>) => bounds.y + bounds.height / 2;
-		expect(Math.abs(centerY(tabBounds!) - centerY(moreBounds!))).toBeLessThanOrEqual(1);
-		const back = page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: 'Back', exact: true });
+		expect(Math.abs(centerY(tabBounds!) - centerY(pinBounds!))).toBeLessThanOrEqual(1);
+		const back = page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: 'Projects', exact: true });
 		const detail = (await projects().locator('.ash-projects-detail-card').first().boundingBox())!;
 		expect((await back.boundingBox())!.y).toBeLessThan(headerBounds!.y);
 		expect(tabBounds!.x).toBeCloseTo(detail.x, 0);
-		expect(moreBounds!.x + moreBounds!.width).toBeCloseTo(detail.x + detail.width, 0);
+		expect(pinBounds!.x + pinBounds!.width).toBeCloseTo(detail.x + detail.width, 0);
 		await header().getByRole('tab', { name: 'Sources', exact: true }).click();
 		await expect(projects().getByRole('region', { name: 'Context', exact: true })).toBeVisible();
 		await back.click();
@@ -1036,7 +1037,7 @@ test(
 		await more.press('Enter');
 		await expect(projectMenu).toHaveCSS('min-width', '128px');
 		await expect(projectMenu.locator('.ash-menu-action-icon')).toHaveCount(0);
-		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['R', 'E']);
+		await expect(projectMenu.locator('.ash-menu-keybinding')).toHaveText(['R', 'D', 'E', 'A', process.platform === 'darwin' ? '⌫' : 'Delete']);
 		await projectSettings.press('Enter');
 		const settings = page.getByRole('dialog', { name: 'Edit', exact: true });
 		const input = settings.getByRole('textbox', { name: 'What are you working on?', exact: true });
@@ -1212,7 +1213,7 @@ test('Sessions Projects persists instructions through a real backend and reopene
 	await expect(projectCard.locator('[data-ash-icon-id="projects"]')).toHaveCSS('visibility', 'visible');
 	await expect(page.getByRole('tooltip').locator('.ash-sessions-list-preview')).toHaveCount(0);
 	await page.screenshot({ path: testInfo.outputPath('projects-card-hover.png') });
-	await page.locator('.ash-sessions-titlebar').getByRole('button', { name: 'Global Search', exact: true }).click();
+	await page.locator('[data-action-id="sessions.search"] button:visible').click();
 	const search = page.locator('.ash-sessions-search-dialog');
 	await search.getByRole('combobox').fill('Research workspace');
 	await search.getByRole('option', { name: /Research workspace/ }).click();
@@ -1412,7 +1413,7 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 	const second = rows.last();
 	await expect(rows).toHaveCount(2);
 	await expect(chatSidebar).toBeVisible();
-	const back = page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: '返回', exact: true });
+	const back = page.locator('.ash-sessions-titlebar-center-left').getByRole('button', { name: '项目', exact: true });
 	await first.focus();
 	await first.press('ArrowDown');
 	await expect(second).toBeFocused();
@@ -1438,7 +1439,7 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 	const selected = (await first.getAttribute('aria-label'))!;
 	await first.press('Enter');
 	await expect(editor).toHaveAccessibleName(selected);
-	const globalSearch = page.locator('.ash-sessions-titlebar').getByRole('button', { name: '全局搜索', exact: true });
+	const globalSearch = page.locator('[data-action-id="sessions.search"] button:visible');
 	await globalSearch.click();
 	const search = page.locator('.ash-sessions-search-dialog');
 	await search.getByRole('combobox').fill('资料整理');

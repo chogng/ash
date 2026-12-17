@@ -179,11 +179,11 @@ Artifact detail entries declare `conversation: 'visible'` and provide `detailsCo
 
 ## Grid behavior
 
-The main workbench grid is non-proportional. The composition's primary surface absorbs container resize and part-visibility deltas: SessionsPart for conversation-led entries and EditorPart for Artifacts workspaces. Supporting Parts preserve user-established sizes within their constraints.
+The main workbench grid is non-proportional. Its primary surface absorbs changes in available space. In Artifacts workspaces the editor is primary and the supporting conversation and side panels retain their requested widths.
+
+In Chat and Code, `DesktopWorkbenchLayout` owns one split between the conversation and the side pane. It divides their combined width equally until the user adjusts the divider. Both modes share the saved proportion across tools, sessions and window reloads. Changes to navigation, window size and minimum widths can temporarily constrain the split without replacing the user's preference.
 
 The shared EditorPart used by Sessions retains user-established proportions even when a narrower composition temporarily clamps leaves to their minimum widths. The preferred widths are restored when the available area grows again.
-
-The primary surface absorbs general window resize: SessionsPart for conversations, or EditorPart for product editing, including a Artifacts composition with a supporting Agent conversation. Artifacts preserves supporting conversation and side-panel widths as the editor expands and shrinks. The owning layout remembers user-established sizes when a host is hidden and restores them when it reappears.
 
 Files navigation is laid out inside its owning Editor Group. AuxiliaryBarPart remains an independent properties host for product editors; Code file navigation does not move or resize that Part.
 
@@ -248,9 +248,7 @@ Alt-drag on a tool header and Alt+Shift+Arrow move the tool card in the outer Gr
 
 Claude Desktop opens the first tool beside the main conversation. When the rightmost tool is a single card, the next tool normally stacks below it. An existing stack can be followed by another column. Simulator cards take the horizontal insertion path. On close, the layout records a neighboring branch, the split direction, the side and the relative size. Reopening tries that position against the current tree. If only the main conversation remains and the recovered tree has the same shape as the default, the default supplies the initial weights. Its explicit Move actions target a layout edge and can change the split direction. Fill and Tile control presentation, and eligible tools can open in a separate window.
 
-Opening order also affects size. The first tool sets the initial column weight by tool type, using a saved weight when available. When the next tool stacks below it, the column inherits that weight and the two cards start with equal vertical weights. The layout then fits those weights to the available width and minimum sizes.
-
-Ash inserts cards into the current tool Grid. When a card closes, the Grid remembers its neighboring cards, the split axis, the side and the size relative to its siblings. Closed cards leave the visible split, and the remaining cards take the released space. Reopening restores the split around a surviving neighbor. When a single automatically arranged tool is already visible, the next tool opens below it if both fit vertically, including when that tool was previously above it. If a saved neighbor disappears or a horizontal boundary has changed, the card follows the normal opening rule. An existing stack or insufficient height starts another column. The workbench shares the available width between the conversation and the visible tool columns. The tool working set retains their combined width weight along with the tool Grid's internal proportions.
+Ash inserts cards into the current tool Grid. When a card closes, the Grid remembers its neighboring cards, the split axis, the side and the size relative to its siblings. Closed cards leave the visible split, and the remaining cards take the released space. Reopening restores the split around a surviving neighbor. When a single automatically arranged tool is already visible, the next tool opens below it if both fit vertically, including when that tool was previously above it. If a saved neighbor disappears or a horizontal boundary has changed, the card follows the normal opening rule. An existing stack or insufficient height starts another column. Tool working sets retain the arrangement and relative sizes within the side pane.
 
 When the normal layout cannot fit, the workbench first tries a temporary vertical arrangement. If space is still insufficient, it keeps the main conversation and active tool visible where possible, with a return to the conversation when only one surface fits. The temporary arrangement retains the saved splits, tabs and drafts so widening restores the user's layout.
 
