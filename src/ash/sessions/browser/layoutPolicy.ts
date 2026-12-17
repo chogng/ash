@@ -2,6 +2,7 @@ import { isWeb } from '../../base/common/platform.js';
 
 export const sessionsPartIds = ['titlebar', 'sidebar', 'sessions', 'editor', 'auxiliarybar'] as const;
 export type SessionsPartId = (typeof sessionsPartIds)[number] | 'customview';
+export const defaultSidebarWidth = 280;
 export const minimumSidebarWidth = isWeb ? 270 : 170;
 
 export interface IPartSizeDefaults {
@@ -24,6 +25,6 @@ export class SessionsLayoutPolicy {
 	}
 
 	public getPartSizes(width: number, _height: number): IPartSizeDefaults {
-		return { sideBarSize: minimumSidebarWidth, auxiliaryBarSize: 340, sessionsWidth: width - minimumSidebarWidth };
+		return { sideBarSize: defaultSidebarWidth, auxiliaryBarSize: 340, sessionsWidth: width - defaultSidebarWidth };
 	}
 }

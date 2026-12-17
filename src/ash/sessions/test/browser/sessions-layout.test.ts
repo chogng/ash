@@ -595,8 +595,9 @@ test('Sessions replaces the former sidebar default once and retains explicit wid
 			}
 		};
 		storage.store('sessions.layout.sidebar.width', 300, StorageScope.PROFILE, StorageTarget.MACHINE);
-		open(170, 300);
-		open(300);
+		open(280, 300);
+		open(300, 170);
+		open(170);
 		storage.remove('sessions.layout.sidebar.requestedWidth', StorageScope.PROFILE);
 		storage.store('sessions.layout.sidebar.width', 360, StorageScope.PROFILE, StorageTarget.MACHINE);
 		open(360);
@@ -698,9 +699,9 @@ test('Sessions sidebar follows changing titlebar content constraints', () => {
 		const sash = split.querySelector<HTMLElement>(':scope > .ash-sash')!;
 		sash.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
 		assert.equal(layout.getPartSize('sidebar').width, 330);
-		assert.equal(layout.state.sidebar.width, 170);
+		assert.equal(layout.state.sidebar.width, 280);
 		titlebar.setSidebarMinimumWidth(220);
-		assert.equal(layout.getPartSize('sidebar').width, 220);
+		assert.equal(layout.getPartSize('sidebar').width, 280);
 		layout.resizePart('sidebar', new Dimension(180, 800));
 		assert.equal(layout.getPartSize('sidebar').width, 220);
 	} finally {
@@ -797,7 +798,7 @@ test('Sessions layout owns a fixed Sessions-first Part topology', () => {
 	assert.equal(auxiliarySize.height, 800);
 	assert.equal((parts.get('auxiliarybar') as TestSessionsPart).layouts.at(-1)?.height, 800 - WorkbenchWindowBarHeight);
 	assert.equal(container.querySelector('[data-part="activitybar"]'), null);
-	assert.equal(layout.getPartSize('sidebar').width, parts.get('sidebar')!.minimumWidth);
+	assert.equal(layout.getPartSize('sidebar').width, 280);
 	assert.equal(Math.abs(layout.getPartSize('auxiliarybar').width - 340) <= 1, true);
 	assert.equal(layout.getPartSize('sessions').height, 800);
 	assert.equal(layout.getPartSize('sessions').width > 400, true);

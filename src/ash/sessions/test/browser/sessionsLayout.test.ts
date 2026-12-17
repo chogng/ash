@@ -3190,7 +3190,7 @@ suite('sessions browser component', () => {
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const mode = titlebar.locator('.ash-window-mode-control');
 		let sidebarWidth = (await sidebar.boundingBox())!.width;
-		expect(sidebarWidth).toBeGreaterThan(270);
+		expect(sidebarWidth).toBe(280);
 		for (const delta of [0, -110, -50, 120]) {
 			if (delta) {
 				const sash = sidebar.locator('xpath=../../..').locator(':scope > .ash-sash').first();

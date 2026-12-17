@@ -32,7 +32,7 @@ import { SessionsCodeEditorContext } from '../../workbench/common/contextkeys.js
 import { NO_GRID_EDGE_INSETS } from '../../workbench/browser/parts/partGrid/partGridGap.js';
 import { WorkbenchPartView } from '../../workbench/browser/workbenchPartView.js';
 import type { ExtensionColorThemeService } from '../../workbench/services/extensions/browser/extensionColorThemeService.js';
-import { minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
+import { defaultSidebarWidth, minimumSidebarWidth, SessionsLayoutPolicy, sessionsPartIds, type SessionsPartId } from './layoutPolicy.js';
 import { ChatConversationPageContext, AgentWindowModeContext } from '../common/contextkeys.js';
 import {
 	Workbench,
@@ -1201,12 +1201,15 @@ export class DesktopWorkbenchLayout
 	private resetSidebarWidth(): void {
 		if (!this.isViewVisible(this.view('sidebar'))) return;
 		// Retain the default even if the titlebar currently requires a wider sidebar.
-		this.rememberSidebarWidth(minimumSidebarWidth);
+		this.rememberSidebarWidth(defaultSidebarWidth);
 		this.layout(new Dimension(this.grid.width, this.grid.height));
 	}
 
-	private rememberSidebarWidth(width = this.getPartSize('sidebar').width): void {
-		if (width === this.view('sidebar').minimumWidth) width = minimumSidebarWidth;
+	private rememberSidebarWidth(width?: number): void {
+		if (width === undefined) {
+			const measured = this.getPartSize('sidebar').width;
+			width = measured === this.view('sidebar').minimumWidth ? minimumSidebarWidth : measured;
+		}
 		if (this.customEditorSidebar) this.customEditorSidebar.width = width;
 		else this.sidebarWidth = width;
 	}
