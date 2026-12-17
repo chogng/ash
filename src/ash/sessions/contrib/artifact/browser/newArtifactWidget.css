@@ -44,11 +44,6 @@
 	);
 
 	&[data-artifact-kind="sheet"] {
-		color: color-mix(
-			in srgb,
-			var(--ash-charts-green) 75%,
-			var(--ash-charts-blue)
-		);
 		--ash-new-artifact-tint: hsl(from currentColor h s 38%);
 	}
 

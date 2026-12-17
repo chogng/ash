@@ -487,18 +487,22 @@ glyphs:
 
     def test_creation_glyphs_share_the_same_stroke_at_each_weight(self):
         # Measure the outer edge relative to the leftmost SVG centerline.
-        left_edges = {"file": 6.5, "slides": 3, "design": 3, "sheets": 4.5,
-                      "whiteboard": 3.5, "database": 6, "motion": 2.25}
+        left_edges = {"docs": (3.5, 6.5), "slides": (2, 3), "design": (2.25, 3), "sheet": (2.5, 4.5),
+                      "whiteboard": (2.5, 3.5), "data": (3.5, 6), "motion": (1.5, 2.25)}
         with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
+            paints = {record.BaseGlyph: record.Paint for record in font["COLR"].table.BaseGlyphList.BaseGlyphPaintRecord}
             for weight in (400, 500, 600, 700):
-                glyphs = font.getGlyphSet(location={"wght": weight, "opsz": 40})
-                expected = 2.4 * (1 + (weight - 400) / 1500)
-                for name, edge in left_edges.items():
-                    with self.subTest(name=name, weight=weight):
-                        pen = BoundsPen(glyphs)
-                        glyphs[f"{name}.size40"].draw(pen)
-                        stroke = 2 * (edge - pen.bounds[0] * 40 / UPM)
-                        self.assertAlmostEqual(stroke, expected, delta=1.5 * 40 / UPM)
+                for index, (size, width) in enumerate(((20, 1.25), (40, 2.4))):
+                    glyphs = font.getGlyphSet(location={"wght": weight, "opsz": size})
+                    expected = width * (1 + (weight - 400) / 1500)
+                    for kind, edges in left_edges.items():
+                        name = kind if size == 20 else f"{kind}.size40"
+                        with self.subTest(name=name, weight=weight):
+                            self.assertEqual(paints[name].Paint.PaletteIndex, 0xFFFF)
+                            pen = BoundsPen(glyphs)
+                            glyphs[name].draw(pen)
+                            stroke = 2 * (edges[index] - pen.bounds[0] * size / UPM)
+                            self.assertAlmostEqual(stroke, expected, delta=1.5 * size / UPM)
 
     def test_sessions_uses_designed_strokes_across_optical_sizes(self):
         path = ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2"
@@ -524,7 +528,7 @@ glyphs:
                     if size in (40, 46):
                         # Only the creation glyphs have a 40px drawing. Other glyphs
                         # still switch from 32 to 56 at the original 44px midpoint.
-                        for name in ("file", "slides", "design", "sheets", "whiteboard", "database", "motion"):
+                        for name in ("docs", "slides", "design", "sheet", "whiteboard", "data", "motion"):
                             self.assertEqual(substitutions[name], f"{name}.size40")
                         self.assertEqual(substitutions["add"], "add.size32" if size == 40 else "add.size56")
                         continue
@@ -603,21 +607,23 @@ glyphs:
     def test_database_rims_keep_their_gaps_at_compact_and_card_sizes(self):
         with TTFont(ROOT / "src/ash/base/browser/ui/lxicons/lxicon-variable.woff2") as font:
             glyphs = font.getGlyphSet()
-            for size in (12, 28, 32, 40, 56):
+            for size in (12, 20, 28, 32, 40, 56):
                 # The 12px drawing has an extra rim. Sample each centerline and the gaps between them.
                 if size == 12:
                     rims = (1.5, 4.5, 6.5625, 8.625, 10.5)
                 elif size == 40:
                     rims = (4.3, 16.1, 25.9, 35.7)
                 else:
-                    rims = tuple(y * size / 20 for y in (2.75, 8.25, 12.75, 17.25))
+                    # The ellipse is centered at 5.25 with a 2.75 radius.
+                    rims = tuple(y * size / 20 for y in (2.5, 8, 12.75, 17.5))
                 # Offset gap samples so the ray misses the top ellipse's side vertices.
                 samples = [(y, True) for y in rims] + [((a + b) / 2 + 0.125, False) for a, b in zip(rims, rims[1:])]
+                name = {20: "data", 40: "data.size40"}.get(size, f"database.size{size}")
                 for y, filled in samples:
                     with self.subTest(size=size, y=y):
                         position = y / size
                         pen = PointInsidePen(glyphs, (UPM / 2, (1 - position) * UPM))
-                        glyphs[f"database.size{size}"].draw(pen)
+                        glyphs[name].draw(pen)
                         self.assertEqual(pen.getResult(), filled)
 
     def test_sessions_preserves_the_visible_width_of_an_inside_masked_stroke(self):

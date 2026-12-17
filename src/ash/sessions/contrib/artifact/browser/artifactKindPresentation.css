@@ -1,30 +1,41 @@
-.ash-artifact-type[data-artifact-kind="docs"] {
-	color: var(--ash-charts-blue);
+/* Menus and tabs render the icon directly. Cards also need the color for their tint. */
+.ash-artifact-type[data-artifact-kind="docs"],
+.ash-sessions-window .ash-icon-docs {
+	color: var(--ash-sessions-artifact-docsIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="slides"] {
-	color: var(--ash-charts-orange);
+.ash-artifact-type[data-artifact-kind="slides"],
+.ash-sessions-window .ash-icon-slides {
+	color: var(--ash-sessions-artifact-slidesIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="design"] {
-	color: var(--ash-charts-purple);
+.ash-artifact-type[data-artifact-kind="design"],
+.ash-sessions-window .ash-icon-design {
+	color: var(--ash-sessions-artifact-designIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="sheet"] {
-	color: var(--ash-charts-green);
+.ash-artifact-type[data-artifact-kind="sheet"],
+.ash-sessions-window .ash-icon-sheet {
+	color: var(--ash-sessions-artifact-sheetIconForeground);
+}
+
+.ash-artifact-type[data-artifact-kind="whiteboard"],
+.ash-sessions-window .ash-icon-whiteboard {
+	color: var(--ash-sessions-artifact-whiteboardIconForeground);
 }
 
 .ash-artifact-type[data-artifact-kind="whiteboard"] {
-	color: var(--ash-charts-yellow);
 	background-color: var(--ash-sessions-artifact-whiteboardIconBackground);
 }
 
-.ash-artifact-type[data-artifact-kind="data"] {
-	color: var(--ash-charts-red);
+.ash-artifact-type[data-artifact-kind="data"],
+.ash-sessions-window .ash-icon-data {
+	color: var(--ash-sessions-artifact-dataIconForeground);
 }
 
-.ash-artifact-type[data-artifact-kind="motion"] {
-	color: color-mix(in srgb, var(--ash-charts-blue), var(--ash-charts-green));
+.ash-artifact-type[data-artifact-kind="motion"],
+.ash-sessions-window .ash-icon-motion {
+	color: var(--ash-sessions-artifact-motionIconForeground);
 }
 
 .ash-artifact-type {
@@ -37,8 +48,4 @@
 
 :is(.hc-black, .hc-light) .ash-artifact-type {
 	background-color: var(--ash-editor-background);
-}
-
-:is(.hc-black, .hc-light) .ash-artifact-type[data-artifact-kind="motion"] {
-	color: var(--ash-foreground);
 }

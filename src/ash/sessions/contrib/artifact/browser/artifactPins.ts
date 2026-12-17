@@ -11,6 +11,7 @@ import { ActivityBarItemContext } from '../../../common/contextkeys.js';
 import { Menus } from '../../../browser/menus.js';
 import { parseArtifactKey, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands } from '../common/artifactWorkspace.js';
+import { getArtifactIcon } from './artifactKindPresentation.js';
 import { createArtifactCatalogSources, type ArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
 
 export interface IArtifactPins {
@@ -55,7 +56,7 @@ export class ArtifactPins extends Disposable implements IArtifactPins {
 					openArtifactCommands[identity.type], identity.type === 'table' ? key : identity.id, source,
 				)));
 				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-					command: { id, title: card.title, icon: Lxicon.artifacts }, group: 'pinned', order: 51,
+					command: { id, title: card.title, icon: getArtifactIcon(card.kind) }, group: 'pinned', order: 51,
 				}));
 				const unpin = `${id}.unpin`;
 				items.add(CommandsRegistry.register(unpin, () => this.setPinned(identity, false)));

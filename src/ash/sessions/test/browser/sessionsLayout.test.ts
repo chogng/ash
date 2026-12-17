@@ -416,14 +416,43 @@ suite('sessions browser component', () => {
 		await expect(artifacts).toHaveCSS('background-color', hover);
 		await expect(add).toHaveCSS('background-color', /, 0\.08\)$/);
 		await expect(navigation.getByRole('toolbar', { name: 'Artifacts' })).toHaveCSS('opacity', '1');
-		expect(await items.locator('[data-ash-icon-id]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
-			.toEqual(['file', 'slides', 'design', 'sheets', 'whiteboard', 'database', 'motion']);
+		const icons = items.locator('[data-ash-icon-id]');
+		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
+			.toEqual(chatCreationKinds);
+		expect(await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').fontVariationSettings)))
+			.toEqual(chatCreationKinds.map(() => '"opsz" 20'));
+		const colors = await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).color));
+		expect(new Set(colors).size).toBe(chatCreationKinds.length);
 		await page.keyboard.press('Escape');
 		await expect(add).toBeFocused();
 		await add.press('Enter');
 		await page.getByRole('menuitem', { name: 'Motion', exact: true }).click();
-		await expect(page.locator('.ash-chat-input-artifact-pill[data-artifact-kind="motion"]')).toBeVisible();
+		const pill = page.locator('.ash-chat-input-artifact-pill[data-artifact-kind="motion"]');
+		await expect(pill).toBeVisible();
+		await expect(pill.locator('.ash-icon-motion')).toHaveCSS('color', colors[chatCreationKinds.indexOf('motion')]!);
 		await expect(page.locator('.ash-artifacts')).toBeHidden();
+	});
+
+	test('Artifacts menu and creation cards share theme colors at different optical sizes', async () => {
+		const { page } = browserTests;
+		await page.goto('/sessions.html?artifacts');
+		await page.locator('body[data-ready="true"]').waitFor();
+		const nav = page.locator('.ash-sessions-navigation');
+		const home = nav.getByRole('button', { name: 'Artifacts', exact: true });
+		await home.click();
+		const cards = page.locator('.ash-new-artifact-illustration > .ash-icon');
+		const menu = page.locator('.ash-menu').getByRole('menuitem').locator('.ash-icon');
+		const colors = (icons: Locator) => icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').color));
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await home.hover();
+			await nav.getByRole('button', { name: 'New artifact', exact: true }).click();
+			await expect(menu).toHaveCount(chatCreationKinds.length);
+			const expected = await colors(cards);
+			expect(new Set(expected).size).toBe(chatCreationKinds.length);
+			expect(await colors(menu)).toEqual(expected);
+			await page.keyboard.press('Escape');
+		}
 	});
 
 	test('Artifacts ownership uses navigation tabs and updates the localized results panel', async function () {
@@ -437,7 +466,7 @@ suite('sessions browser component', () => {
 		const icons = creator.locator('.ash-new-artifact-illustration > .ash-icon');
 		await expect(icons).toHaveCount(chatCreationKinds.length);
 		expect(await icons.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ash-icon-id'))))
-			.toEqual(['file', 'slides', 'design', 'sheets', 'whiteboard', 'database', 'motion']);
+			.toEqual(chatCreationKinds);
 		await expect(icons.first()).toHaveCSS('font-family', '"Ash UI Variable"');
 		await expect(icons.first()).toHaveCSS('font-size', '40px');
 		await expect(icons.first()).toHaveCSS('font-weight', '400');

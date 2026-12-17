@@ -6,14 +6,14 @@ import type { ChatCreationKind } from '../../../../workbench/services/sessions/c
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../common/artifactWorkspace.js';
 import './artifactKindPresentation.css';
 
-// At 40px the Agent Window font selects the creation artwork for these glyphs.
+// Both optical sizes use the creation kind as their icon ID.
 export const creationIcons: Record<ChatCreationKind, Icon> = {
-	docs: Lxicon.file,
+	docs: Lxicon.docs,
 	slides: Lxicon.slides,
 	design: Lxicon.design,
-	sheet: Lxicon.sheets,
+	sheet: Lxicon.sheet,
 	whiteboard: Lxicon.whiteboard,
-	data: Lxicon.database,
+	data: Lxicon.data,
 	motion: Lxicon.motion,
 };
 
@@ -30,6 +30,10 @@ export function getArtifactTitle(kind: ChatCreationKind | 'project'): string {
 	}
 }
 
+export function getArtifactIcon(kind: ChatCreationKind | 'project'): Icon {
+	return kind === 'project' ? Lxicon.code : creationIcons[kind];
+}
+
 export function appendArtifactIcon(kind: ChatCreationKind | 'project', container: HTMLElement): void {
-	appendIcon(kind === 'project' ? Lxicon.code : creationIcons[kind], container).classList.add('ash-artifact-kind-icon');
+	appendIcon(getArtifactIcon(kind), container).classList.add('ash-artifact-kind-icon');
 }

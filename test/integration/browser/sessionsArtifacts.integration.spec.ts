@@ -354,6 +354,8 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(titleIcon).toBeVisible();
 		await expect(titleIcon).toHaveAttribute('data-ash-icon-id', expectedIcon.id!);
 		await expect(titleIcon).toHaveCSS('color', expectedIcon.color);
+		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}"]`);
+		await expect(tabIcon).toHaveCSS('color', expectedIcon.color);
 		await expect(conversation).toBeVisible();
 		await expect(editor).toBeVisible();
 		await expect(header.getByRole('heading')).toBeVisible();
@@ -503,6 +505,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	await expect(title).toHaveText('Release deck');
 	const pin = sidebar.getByRole('button', { name: 'Release deck', exact: true });
 	await expect(pin).toBeVisible();
+	await expect(pin.locator('.ash-icon-slides')).toHaveCSS('color', await header.locator('.ash-icon-slides').evaluate(icon => getComputedStyle(icon).color));
 	await page.getByRole('button', { name: 'Close editor', exact: true }).click();
 	const composer = page.locator('[data-part="sessions"] .stanza-editor-input:visible');
 	await composer.focus();

@@ -1800,6 +1800,13 @@
       "rendering": "symbolic"
     },
     {
+      "id": "data",
+      "files": {
+        "20": "20/data.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
       "id": "database",
       "files": {
         "20": "20/database.svg"
@@ -1817,6 +1824,13 @@
       "id": "device-mobile",
       "files": {
         "20": "20/device-mobile.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "docs",
+      "files": {
+        "20": "20/docs.svg"
       },
       "rendering": "symbolic"
     },
@@ -2083,6 +2097,13 @@
       "id": "rail-session",
       "files": {
         "20": "20/rail-session.svg"
+      },
+      "rendering": "symbolic"
+    },
+    {
+      "id": "sheet",
+      "files": {
+        "20": "20/sheet.svg"
       },
       "rendering": "symbolic"
     },

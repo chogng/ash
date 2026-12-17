@@ -4,7 +4,7 @@ import { registerArtifactCanvasCodeContribution } from '../../artifact/browser/a
 import { DesignCodeWidget } from './code/designCodeWidget.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { openArtifactCanvas } from '../../artifact/browser/artifactWorkspaceOpener.js';
-import { Lxicon } from '../../../../base/common/lxicons.js';
+import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { localize } from '../../../../nls.js';
 import { registerArtifactWorkspaceMode } from '../../artifact/browser/artifactWorkspace.js';
 import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/common/artifactWorkspace.js';
@@ -17,7 +17,7 @@ registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Design,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Design),
 	description: localize('sessions.artifacts.design.description', 'Design interfaces, components and vector artwork.'),
-	icon: Lxicon.design,
+	icon: creationIcons.design,
 	help: localize('sessions.artifacts.design.help', 'Design uses the canvas, Layers and Shape properties. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
 }, (instantiation, ownerDocument) => instantiation.createInstance(DesignWorkspace, ownerDocument, ArtifactWorkspaceId.Design));
 

@@ -1,16 +1,18 @@
 import { Color } from '../../base/common/color.js';
 import { lightColorTheme } from '../../platform/theme/common/colorTheme.js';
-import type { ColorValue } from '../../platform/theme/common/colorRegistry.js';
+import type { ColorDefaults, ColorValue } from '../../platform/theme/common/colorRegistry.js';
 import { mix, registerColor, transparent } from '../../platform/theme/common/colorUtils.js';
 import { inputBackground, primaryButtonBackground } from '../../platform/theme/common/colors/inputColors.js';
 import { actionBarToggledBackground, hoverBorder, tabListActiveBackground } from '../../platform/theme/common/colors/componentColors.js';
 import { accentForeground, contrastBorder, descriptionForeground, foreground, mutedForeground } from '../../platform/theme/common/colors/baseColors.js';
 import { editorBackground } from '../../platform/theme/common/colors/editorColors.js';
+import { chartsBlue, chartsGreen, chartsOrange, chartsPurple, chartsRed, chartsYellow } from '../../platform/theme/common/colors/chartsColors.js';
 import { listActiveSelectionBackground, listActiveSelectionForeground, listInactiveSelectionBackground } from '../../platform/theme/common/colors/listColors.js';
 import { ColorScheme } from '../../platform/theme/common/theme.js';
 import type { IColorTheme } from '../../platform/theme/common/themeService.js';
 import { localize } from '../../nls.js';
 import type { SessionsBackgroundColor } from './configuration.js';
+import type { ChatCreationKind } from '../../workbench/services/sessions/common/session.js';
 
 // Sessions-only colors stay here; Agent colors shared by both windows belong in workbench/common/agentsColors.ts.
 export const sessionsConversationBackground = registerColor('sessions.conversation.background', {
@@ -175,6 +177,22 @@ registerColor('sessions.modelPicker.maximumBackground', {
 registerColor('sessions.modelPicker.maximumBackgroundAccent', {
 	dark: '#7777ff', light: '#6670f7', hcDark: primaryButtonBackground, hcLight: primaryButtonBackground,
 }, { description: localize('sessions.modelPicker.maximumBackgroundAccent', 'Gradient accent color of an emphasized model preset.'), owner: 'sessions.chat' });
+
+// Each artifact type can be customized without recoloring charts or file icons.
+function registerArtifactColor(kind: ChatCreationKind, base: ColorValue, overrides: Partial<ColorDefaults> = {}): void {
+	registerColor(`sessions.artifact.${kind}IconForeground`, {
+		dark: base, light: base, hcDark: base, hcLight: base, ...overrides,
+	}, { description: `Foreground of the ${kind} artifact icon in the Agent Window.`, owner: 'sessions.artifact' });
+}
+
+// The high-contrast dark chart palette uses yellow for both blue and yellow.
+registerArtifactColor('docs', chartsBlue, { hcDark: '#75bcff' });
+registerArtifactColor('slides', chartsOrange);
+registerArtifactColor('design', chartsPurple);
+registerArtifactColor('sheet', chartsGreen, { light: mix(chartsGreen, chartsBlue, 0.25) });
+registerArtifactColor('whiteboard', chartsYellow);
+registerArtifactColor('data', chartsRed);
+registerArtifactColor('motion', mix(chartsBlue, chartsGreen, 0.5), { hcDark: '#64e8e4', hcLight: '#005854' });
 
 registerColor('sessions.artifact.whiteboardIconBackground', {
 	dark: mix(editorBackground, '#fff0a6', 0.28),
