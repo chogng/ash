@@ -486,6 +486,16 @@ fn origin_waits_for_complete_request_headers() {
 #[test]
 #[ignore = "requires explicitly provisioned Windows sandbox and ASH_NETWORK_PROBE"]
 fn managed_execution_allows_the_proxy_and_blocks_direct_traffic_and_listeners() {
+    managed_execution_probe(false);
+}
+
+#[test]
+#[ignore = "requires explicitly provisioned Windows sandbox and ASH_NETWORK_PROBE"]
+fn minimal_read_service_uses_its_managed_proxy_with_job_limits() {
+    managed_execution_probe(true);
+}
+
+fn managed_execution_probe(service: bool) {
     let origin = Origin::start();
     let target = origin.port;
     let forbidden = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -514,6 +524,23 @@ fn managed_execution_allows_the_proxy_and_blocks_direct_traffic_and_listeners() 
         &probe,
     )
     .unwrap();
+    let mut sandbox = sandbox_policy(FileSystemAccess::DirectoryWrite, NetworkAccess::Managed);
+    let mut scope = None;
+    if service {
+        sandbox = sandbox.with_service_limits(ash_sandboxing::ServiceLimits::default());
+        scope = Some(
+            SandboxScope::new(
+                dir.clone(),
+                vec![SandboxDirGrant::new(
+                    dir.clone(),
+                    SandboxDirAccess::ReadOnly,
+                )],
+                vec![],
+            )
+            .unwrap()
+            .with_host_read(ash_sandboxing::HostReadScope::Minimal),
+        );
+    }
     let result = executor(&dir, Duration::from_secs(30))
         .execute_scoped_with_network(
             CommandRequest {
@@ -528,12 +555,9 @@ fn managed_execution_allows_the_proxy_and_blocks_direct_traffic_and_listeners() 
                 input: CommandInput::Closed,
                 environment: Default::default(),
             },
-            CommandExecutionAuthority::Sandboxed(sandbox_policy(
-                FileSystemAccess::DirectoryWrite,
-                NetworkAccess::Managed,
-            )),
+            CommandExecutionAuthority::Sandboxed(sandbox),
             &CancellationSource::new().token(),
-            None,
+            scope.as_ref(),
             Some(&policy),
         )
         .unwrap();

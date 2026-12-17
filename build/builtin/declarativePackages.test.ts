@@ -15,10 +15,11 @@ for (const [name, kind] of [['keymap-sublime', 'editor'], ['remote-workspace', '
 			await buildDeclarativePackage(resolve(import.meta.dirname, '../../extensions', name!), output);
 			const plugin = JSON.parse(await readFile(resolve(output, 'package/plugin.json'), 'utf8'));
 			const catalog = plugin.extensions['io.github.chogng.extensions'];
-			assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
-			assert.equal(catalog.packageType, kind);
+			assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json');
+			assert.equal(catalog.packageType, 'plugin');
 			assert.equal(plugin.author.name, 'Ash');
-			assert.ok(catalog.translations['zh-CN'] && catalog.overview['zh-CN']);
+			assert.ok(plugin.displayName && !('displayName' in catalog));
+			assert.equal(typeof catalog.overview, 'string');
 			assert.ok(!('license' in catalog));
 			assert.deepEqual(catalog.uiTargets, ['ide']);
 			assert.equal([catalog.publisher, plugin.name].join('/'), `ash/${name}`);
@@ -41,8 +42,8 @@ test('A Zig registry submission includes its declared parser and queries under t
 		await buildDeclarativePackage(source, output);
 		const plugin = JSON.parse(await readFile(resolve(output, 'package/plugin.json'), 'utf8'));
 		const catalog = plugin.extensions['io.github.chogng.extensions'];
-		assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
-		assert.deepEqual([[catalog.publisher, plugin.name].join('/'), catalog.packageType, plugin.author.name], ['ash/zig', 'language', 'Ash']);
+		assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json');
+		assert.deepEqual([[catalog.publisher, plugin.name].join('/'), catalog.packageType, plugin.author.name], ['ash/zig', 'plugin', 'Ash']);
 		const payload = resolve(output, 'package/language');
 		const manifest = JSON.parse(await readFile(resolve(payload, 'package.json'), 'utf8'));
 		const { wasm, highlights, tags, folds } = manifest.contributes.treeSitter[0];

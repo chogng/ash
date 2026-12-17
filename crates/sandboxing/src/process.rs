@@ -44,6 +44,10 @@ pub fn windows_command_line(
 /// Backend-owned running process. Implementations close the complete process tree and its
 /// isolation resources; callers drain taken streams and invoke close before releasing a proxy.
 pub trait SandboxProcess: Send {
+    /// Live process leader for resource observation. Never used as permission to signal a PID.
+    fn leader_pid(&self) -> Option<u32> {
+        None
+    }
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>>;
     fn take_stdout(&mut self) -> Option<Box<dyn Read + Send>>;
     fn take_stderr(&mut self) -> Option<Box<dyn Read + Send>>;
@@ -66,13 +70,18 @@ pub trait SandboxProcess: Send {
 /// Ensures a backend process is closed on success, cancellation and early error returns.
 pub struct ProcessHandle {
     inner: Box<dyn SandboxProcess>,
+    monitor: Option<(u32, Box<crate::ServiceMonitor>)>,
     backend: Option<std::sync::Arc<dyn crate::SandboxBackend>>,
 }
 
 impl ProcessHandle {
+    pub fn leader_pid(&self) -> Option<u32> {
+        self.inner.leader_pid()
+    }
     pub fn new(process: impl SandboxProcess + 'static) -> Self {
         Self {
             inner: Box::new(process),
+            monitor: None,
             backend: None,
         }
     }
@@ -89,7 +98,24 @@ impl ProcessHandle {
         self.inner.take_stderr()
     }
     pub fn try_wait(&mut self) -> io::Result<Option<SandboxProcessExitStatus>> {
-        self.inner.try_wait()
+        let status = self.inner.try_wait()?;
+        if status.is_none()
+            && let Some((pid, monitor)) = &mut self.monitor
+            && let Err(error) = monitor.check(*pid)
+        {
+            let _ = self.inner.close();
+            return Err(error);
+        }
+        Ok(status)
+    }
+    /// The owner must poll `try_wait` periodically until close or exit.
+    pub fn with_monitor(mut self, monitor: crate::ServiceMonitor) -> io::Result<Self> {
+        let pid = self
+            .leader_pid()
+            .filter(|pid| *pid != 0)
+            .ok_or_else(|| io::Error::other("missing service process identity"))?;
+        self.monitor = Some((pid, Box::new(monitor)));
+        Ok(self)
     }
     pub fn interrupt(&mut self) -> io::Result<()> {
         self.inner.interrupt()
@@ -137,6 +163,10 @@ impl CommandProcess {
 }
 
 impl SandboxProcess for CommandProcess {
+    fn leader_pid(&self) -> Option<u32> {
+        Some(self.0.id())
+    }
+
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {
         self.0.take_stdin().map(|stream| Box::new(stream) as _)
     }

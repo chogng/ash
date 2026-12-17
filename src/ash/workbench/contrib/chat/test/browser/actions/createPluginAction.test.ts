@@ -54,16 +54,13 @@ class Fixture extends Disposable {
 suite('Create Ash plugin from Skill', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 	let registrations: IDisposable;
-	suiteSetup(() => {
-		setNlsMessages('zh-CN', chinese);
-		try { registrations = registerCreatePluginAction(); } finally { resetNlsResolver(); }
-	});
+	suiteSetup(() => { registrations = registerCreatePluginAction(); });
 	// The registry is process-scoped; the tests also verify explicit teardown.
 	test('the real command copies a complete Skill and publishes an installable manifest', async () => {
 		using f = new Fixture(); await f.prepare(); await f.run();
 		const manifest = URI.joinPath(root, 'review-plugin', 'plugin.json');
 		assert.deepEqual(JSON.parse((await f.files.readFile(manifest)).content), {
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'review-plugin', version: '0.1.0',
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name: 'review-plugin', version: '0.1.0',
 			extensions: { 'io.github.chogng.ash': { id: 'acme/review-plugin' } },
 		});
 		assert.deepEqual((await f.files.readFileBytes(URI.joinPath(root, 'review-plugin', 'skills', 'code-review', 'references', 'checks.md'))).bytes, new Uint8Array([0, 1, 255]));
@@ -120,10 +117,10 @@ suite('Create Ash plugin from Skill', () => {
 			assert.match((await f.prompts[0].validateInput!('../escape'))!, /publisher\/plugin-name/u);
 			for (const path of ['../escape', '/absolute', 'nested//folder', 'nested\\folder', '.']) assert.match((await f.prompts[1].validateInput!(path))!, /工作区/u);
 			assert.equal(await f.prompts[1].validateInput!('.ash/skills/review'), undefined);
+			const command = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
+			assert.ok(command && 'command' in command);
+			assert.equal(commandActionLabel(command.command.title), '从 Skill 创建插件…');
 		} finally { resetNlsResolver(); }
-		const command = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
-		assert.ok(command && 'command' in command);
-		assert.equal(commandActionLabel(command.command.title), '从 Skill 创建插件…');
 	});
 
 	test('explicit registration lifetime removes the command', () => {

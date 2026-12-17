@@ -15,7 +15,7 @@ use crate::PluginError;
 use crate::PluginErrorKind;
 use crate::PluginPackageDigest;
 
-const AUTHORITY_SCHEMA_VERSION: u32 = 3;
+const AUTHORITY_SCHEMA_VERSION: u32 = 4;
 const MAX_AUTHORITY_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -110,7 +110,7 @@ impl PersistedAuthority {
     }
 
     pub fn validate(&self) -> Result<(), PluginError> {
-        if !matches!(self.schema_version, 1 | 2 | AUTHORITY_SCHEMA_VERSION)
+        if !matches!(self.schema_version, 1..=AUTHORITY_SCHEMA_VERSION)
             || self.activation_generation == 0
             || self.active.iter().any(|active| {
                 active.activation_revision == 0
@@ -126,6 +126,10 @@ impl PersistedAuthority {
             return Err(persistence_error("Plugin authority record is invalid"));
         }
         Ok(())
+    }
+
+    pub fn predates_stdio_requests(&self) -> bool {
+        self.schema_version < 4
     }
 
     pub fn migrate(mut self) -> Self {

@@ -1,21 +1,14 @@
-import type { ExtensionsPackageRef } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import type { ExtensionsInstalledPackage, ExtensionsMcpPreview, ExtensionsPackageDetails } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 
-interface ToolPreview {
-	readonly version: string;
-	readonly connector: string;
-	readonly connectorName?: string;
-	readonly servers: ReadonlyMap<string, { readonly label?: string; readonly description?: string; readonly tools: readonly string[]; }>;
-}
-
-const toolPreviews = new Map<string, ToolPreview[]>();
-
-/** Static release metadata only. Previewing a package must never acquire or run it. */
-export function registerPluginToolPreview(packageId: string, preview: ToolPreview): void {
-	const releases = toolPreviews.get(packageId) ?? [];
-	releases.push(preview);
-	toolPreviews.set(packageId, releases);
-}
-
-export function getPluginToolPreviews(pkg: ExtensionsPackageRef): readonly ToolPreview[] {
-	return toolPreviews.get(pkg.id)?.filter(entry => entry.version === pkg.version) ?? [];
+/** A catalog refresh must not attach another release's preview to an installed package. */
+export function getPluginToolPreviews(source: ExtensionsInstalledPackage | ExtensionsPackageDetails, details?: ExtensionsPackageDetails): ReadonlyMap<string, ExtensionsMcpPreview> {
+	const previews = new Map<string, ExtensionsMcpPreview>();
+	const release = 'installationId' in source ? details : source;
+	if (!release || release.package.id !== source.package.id || release.package.version !== source.package.version || release.package.digest !== source.package.digest) {
+		return previews;
+	}
+	for (const item of release.capabilities) {
+		if (item.kind === 'mcp' && item.mcpPreview) { previews.set(item.id, item.mcpPreview); }
+	}
+	return previews;
 }

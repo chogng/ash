@@ -78,7 +78,7 @@ chinese('Create an MCP template with localized prompts and a scoped host permiss
 	await opened;
 	const root = join(testWorkspace.directory, 'example-server/extension');
 	expect(JSON.parse(await readFile(join(root, 'mcp.json'), 'utf8'))).toEqual({
-		$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+		$schema: 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json',
 		mcpServers: { tools: { type: 'streamable-http', url: 'https://mcp.example.invalid/tools' } },
 	});
 });
@@ -290,9 +290,13 @@ for (const hybrid of [false, true]) {
 		const manifest = JSON.parse(await readFile(join(pkg, 'plugin.json'), 'utf8')).extensions['io.github.chogng.ash'];
 		expect(manifest.uiTargets).toEqual(hybrid ? ['agents', 'ide'] : ['agents']);
 		expect(!!manifest.contributions.editorExtensions).toBe(hybrid);
-		const server = JSON.parse(await readFile(join(pkg, 'mcp/tools.json'), 'utf8'));
-		expect(manifest.permissions[0]).toEqual({ type: 'process', executable: server.transport.executable });
-		const binary = join(pkg, server.transport.executable);
+		const config = JSON.parse(await readFile(join(pkg, 'mcp.json'), 'utf8'));
+		expect(config.$schema).toBe('https://agent-plugins.org/schemas/1.1.0/mcp.schema.json');
+		const server = config.mcpServers.tools;
+		expect(server.type).toBe('stdio');
+		expect(server.command).toMatch(/^\.\/bin\/ash-tools(?:\.exe)?$/u);
+		expect(manifest.permissions ?? []).not.toContainEqual(expect.objectContaining({ type: 'process' }));
+		const binary = join(pkg, server.command);
 		const launch = JSON.parse(await readFile(join(root, '.vscode/launch.json'), 'utf8'));
 		expect(launch.configurations.at(-1)).toMatchObject({ type: 'lldb', args: ['--sample'], preLaunchTask: 'cargo run -p xtask' });
 		await ide.quickaccess.runCommand('ash.extensionDevelopment.validate');

@@ -196,6 +196,8 @@ fn audit_does_not_authorize_mutations_outside_the_approved_scope() {
     let work = std::fs::canonicalize(work).unwrap();
     let outside = std::fs::canonicalize(outside).unwrap();
     let request = Execution {
+        minimal_read: false,
+        limits: None,
         runner_hash: String::new(),
         files: Default::default(),
         host_acl_scope: Some(

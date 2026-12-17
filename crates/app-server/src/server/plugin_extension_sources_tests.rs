@@ -13,11 +13,11 @@ use std::sync::Arc;
 fn retired_javascript_is_not_projected_even_when_old_records_remain_active() {
     let source = tempfile::tempdir().unwrap();
     fs::write(source.path().join("plugin.json"), serde_json::json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "retired", "version": "1.0.0",
+        "displayName":"Retired",
         "extensions": {"io.github.chogng.ash": {
-            "id": "acme/retired","displayName":"Retired",
-            "compatibility":{"ash":">=0.1.0"},"permissions":[],"contributions":{"editorExtensions":[{
+            "id": "acme/retired","compatibility":{"ash":">=0.1.0"},"permissions":[],"contributions":{"editorExtensions":[{
                 "id":"runtime","runtime":"javascript","api":"vscode","entrypoint":"extension.js",
                 "runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"retired.run"}],"capabilities":["command"]
             }]}
@@ -75,11 +75,11 @@ fn retired_javascript_is_not_projected_even_when_old_records_remain_active() {
 fn ash_package_declarations_share_runtime_enablement_and_revocation() {
     let source = tempfile::tempdir().unwrap();
     fs::write(source.path().join("plugin.json"), serde_json::json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "standard", "version": "1.0.0",
+        "displayName": "Standard",
         "extensions": {"io.github.chogng.ash": {
-            "id": "acme/standard", "displayName": "Standard",
-            "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+            "id": "acme/standard", "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
             "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
                 "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
                 "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command"]}]}
@@ -244,11 +244,11 @@ fn mixed_package_binding_selects_javascript_and_preserves_host_rpc_only_catalogs
         fs::write(
             source.path().join("plugin.json"),
             serde_json::json!({
-                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
                 "name": "mixed", "version": "1.0.0",
+                "displayName": "Mixed",
                 "extensions": {"io.github.chogng.ash": {
-                    "id": "acme/mixed", "displayName": "Mixed",
-                    "compatibility": {"ash": ">=0.1.0"},
+                    "id": "acme/mixed", "compatibility": {"ash": ">=0.1.0"},
                     "permissions": [{"type": "process", "executable": "host-program"}],
                     "contributions": {"editorExtensions": entries}
                 }}
@@ -326,11 +326,11 @@ fn write_plugin(root: &std::path::Path) {
     fs::write(
         root.join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "theme", "version": "1.0.0",
+            "displayName": "Theme",
             "extensions": {"io.github.chogng.ash": {
                 "id": "acme/theme",
-                "displayName": "Theme",
                 "compatibility": {"ash": ">=0.1.0"},
                 "contributions": {
                     "declarativeExtensions": [{"id":"theme","path":"extensions/theme"}]

@@ -4,11 +4,11 @@ use std::fs;
 fn manifest(id: &str, version: &str) -> String {
     format!(
         r#"{{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "review", "version": "{version}",
+            "displayName": "Review",
             "extensions": {{"io.github.chogng.ash": {{
                 "id": "{id}",
-                "displayName": "Review",
                 "compatibility": {{"ash": ">=0.1.0"}},
                 "contributions": {{
                     "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
@@ -312,7 +312,7 @@ fn portable_manifest_discovers_only_direct_skills_and_ignores_foreign_settings()
     fs::write(
         root.path().join("plugin.json"),
         r#"{
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "team.tools", "version": "nightly", "author": {"name": "Team"},
         "permissions": [{"type": "directory", "access": "write"}],
         "extensions": {"org.example.client": {"id": "other/plugin"}}
@@ -344,8 +344,8 @@ fn only_agent_plugins_manifests_identify_a_package() {
     for invalid in [
         serde_json::json!({"schemaVersion": 1, "id": "acme/one"}),
         serde_json::json!({"$schema": "unrecognized", "name": "one"}),
-        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "name": "bad--name"}),
-        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json", "name": "one", "author": "invalid"}),
+        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json", "name": "bad--name"}),
+        serde_json::json!({"$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json", "name": "one", "author": "invalid"}),
     ] {
         fs::write(root.path().join("plugin.json"), invalid.to_string()).unwrap();
         assert_eq!(
@@ -353,4 +353,40 @@ fn only_agent_plugins_manifests_identify_a_package() {
             PluginErrorKind::ManifestInvalid
         );
     }
+}
+
+#[test]
+fn named_servers_share_the_same_verified_mcp_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(
+        root.path().join(PLUGIN_MANIFEST_PATH),
+        r#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"sample",
+        "extensions":{"io.github.chogng.ash":{"servers":{
+            "public":{"name":"Public"},"private":{"name":"Team","auth":"oauth"}
+        }}}
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("mcp.json"),
+        r#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+            "public":{"type":"streamable-http","url":"https://example.org/search"},
+            "private":{"type":"streamable-http","url":"https://example.org/team"}
+        }
+    }"#,
+    )
+    .unwrap();
+    let package = LocalPluginPackage::load(root.path()).unwrap();
+    let contributions = &package.manifest().contributions;
+    assert_eq!(contributions.mcp_servers.len(), 2);
+    assert!(
+        contributions
+            .mcp_servers
+            .iter()
+            .all(|s| s.definition.as_str() == ash_plugin::AGENT_MCP_PATH)
+    );
+    assert_eq!(contributions.connectors.len(), 1);
+    assert_eq!(contributions.connectors[0].mcp_server.as_str(), "private");
 }

@@ -228,11 +228,11 @@ fn connector_plugin(root: &Path) -> LocalPluginPackage {
     std::fs::write(
         root.join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "live", "version": "1.0.0",
+            "displayName": "Live Plugin",
             "extensions": {"io.github.chogng.ash": {
                 "id": "acme/live",
-                "displayName": "Live Plugin",
                 "compatibility": {"ash": ">=0.1.0"},
                 "contributions": {
                     "mcpServers": [{"id": "live", "definition": "mcp/live.json"}],

@@ -198,7 +198,14 @@ export class AppServerExtensionManagementService extends Disposable implements I
 			...(details.archiveSizeBytes !== undefined && { archiveSizeBytes: details.archiveSizeBytes }),
 			...(details.downloadSizeBytes !== undefined && { downloadSizeBytes: details.downloadSizeBytes }),
 			license: details.license, source: details.source, upstream: details.upstream,
-			capabilities: details.capabilities,
+			capabilities: details.capabilities.map(({ mcpPreview, ...capability }) => mcpPreview ? {
+				...capability,
+				mcpPreview: {
+					apiUrl: mcpPreview.apiUrl, mcpUrl: mcpPreview.mcpUrl, hosting: mcpPreview.hosting,
+					label: localizedText(mcpPreview.label), description: localizedText(mcpPreview.description),
+					tools: mcpPreview.tools, connectors: mcpPreview.connectors,
+				},
+			} : capability),
 			...(details.uiTargets ? { uiTargets: uiTargets(details.uiTargets) } : {}),
 		};
 	}

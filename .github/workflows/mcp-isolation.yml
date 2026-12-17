@@ -1,0 +1,70 @@
+name: MCP isolation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/mcp-isolation.yml"
+      - "crates/arg0/**"
+      - "crates/ext/mcp/**"
+      - "crates/exec-server*/**"
+      - "crates/rmcp-client/**"
+      - "crates/sandboxing/**"
+      - "crates/mxc-sandbox/**"
+      - "crates/windows-sandbox/**"
+      - "third_party/mxc/**"
+      - "Cargo.lock"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolation:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+        with:
+          override: false
+          rustflags: ""
+      - name: Install Linux isolation dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends bubblewrap slirp4netns netcat-openbsd libdbus-1-dev libssl-dev pkg-config
+          echo "ASH_BWRAP_PATH=$(command -v bwrap)" >> "$GITHUB_ENV"
+      - name: Check process roles, limits, negotiation and executor isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          run_tests() {
+            "$python" -B scripts/cargo.py test --locked --profile ci-test -p "$@"
+          }
+          run_tests ash-arg0 --lib --test mcp_child
+          run_tests ash-sandboxing --lib -- service_limits
+          run_tests ash-exec-server-protocol --lib -- isolated_stdio
+          run_tests ash-rmcp-client --lib -- sandbox_metadata
+          run_tests ash-mcp-extension --lib -- stdio_server_launcher remote_stdio
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            run_tests ash-windows-sandbox --lib -- minimal_read
+          else
+            for host in "$PWD"/.build/cargo/ci-test/deps/mcp_child-*; do
+              if [[ -f "$host" && -x "$host" ]]; then
+                export ASH_TEST_MCP_HOST="$host"
+                break
+              fi
+            done
+            test -n "${ASH_TEST_MCP_HOST:-}"
+            run_tests ash-mcp-extension --lib -- negotiated_child_runs --ignored
+          fi

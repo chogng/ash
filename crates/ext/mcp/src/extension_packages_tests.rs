@@ -164,7 +164,13 @@ fn packaged_python_uses_the_supplied_runtime_and_retains_its_lease() {
         Arc::clone(&manager),
         None,
         || None,
-        move || Some((interpreter.clone(), Box::new(Arc::clone(&marker)))),
+        move || {
+            Some((
+                interpreter.clone(),
+                interpreter.parent().unwrap().to_owned(),
+                Box::new(Arc::clone(&marker)),
+            ))
+        },
         |_| true,
         |_| false,
     )
@@ -201,6 +207,11 @@ fn managed_node_uses_a_private_package_and_cannot_fall_back_to_a_legacy_launcher
                 assert_eq!(kind, ash_core_plugins::RuntimeKind::Node);
                 flag.load(Ordering::SeqCst)
                     .then(|| ash_core_plugins::McpInterpreter {
+                        package_root: std::env::current_exe()
+                            .unwrap()
+                            .parent()
+                            .unwrap()
+                            .to_owned(),
                         path: std::env::current_exe().unwrap(),
                         version: "24.0.0".into(),
                         lease: Box::new(()),
@@ -295,6 +306,17 @@ fn document_provider_requires_a_same_package_stdio_binding() {
     assert_eq!(owner.package_id, package.package.id);
     assert_eq!(owner.installation_id, package.installation_id);
     assert!(Arc::ptr_eq(&owner.policy, &policy));
+    assert!(fence.authorizes());
+    policy
+        .set(
+            &package.package,
+            &package.capabilities[1].reference,
+            ash_core_plugins::EditorExtensionPolicyAction::Disable,
+            1,
+        )
+        .unwrap();
+    assert!(!fence.authorizes());
+    assert!(fence.acquire().is_none());
     let capability = manager
         .acquire_capability(AcquireCapabilityRequest {
             capability: package.capabilities[0].reference.clone(),
@@ -538,6 +560,7 @@ impl ExtensionSource for Registry {
                 .capabilities
                 .into_iter()
                 .map(|capability| AvailableCapability {
+                    mcp_preview: None,
                     kind: capability.kind,
                     id: capability.id,
                     contract_version: "1".into(),
@@ -586,7 +609,18 @@ impl Payload {
                 language_ids: Vec::new(),
             });
         };
-        if writer && id != "marketplace.orphan-writer" {
+        if id == "marketplace.compact" {
+            add(
+                CapabilityKind::Connector,
+                "plugin.json",
+                br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+                "name":"compact","extensions":{"io.github.chogng.ash":{"servers":{
+                    "github":{"name":"Remote MCP","auth":"oauth"}
+                }}}
+            }"#,
+            );
+        } else if writer && id != "marketplace.orphan-writer" {
             add(
                 CapabilityKind::Connector,
                 "connectors/word.json",
@@ -611,7 +645,16 @@ impl Payload {
                 connector,
             );
         }
-        if id == "marketplace.managed" {
+        if id == "marketplace.compact" {
+            add(
+                CapabilityKind::Mcp,
+                "mcp.json",
+                br#"{
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers":{"github":{"type":"streamable-http","url":"https://example.com/mcp"}}
+            }"#,
+            );
+        } else if id == "marketplace.managed" {
             add(CapabilityKind::Mcp, "mcp/module.json", br#"{"schemaVersion":1,"transport":"stdio","command":"server/module.mjs","runtime":{"type":"node","version":">=20","dependencies":[]}}"#);
             files.push(("server/module.mjs", b"// test module"));
         } else if id == "marketplace.reader" {
@@ -634,6 +677,7 @@ impl Payload {
             };
             add(CapabilityKind::Mcp, "mcp/github.json", mcp);
         }
+        files.sort_by_key(|(path, _)| *path);
         Self {
             package: PackageRef {
                 id,
@@ -705,4 +749,30 @@ fn providers(provider: Arc<dyn ExtensionSource>) -> ash_core_plugins::ExtensionS
         provider,
     )])
     .unwrap()
+}
+
+#[test]
+fn compact_connector_uses_the_installed_transport_and_does_not_publish_a_standalone_server() {
+    let root = tempfile::tempdir().unwrap();
+    let manager = Arc::new(
+        ExtensionPackageManager::open(root.path().join("manager"), providers(Arc::new(Registry)))
+            .unwrap(),
+    );
+    manager
+        .install(InstallPackageRequest {
+            package_id: "marketplace.compact@test".into(),
+            version: None,
+        })
+        .unwrap();
+    let catalog = ExtensionsConnectorCatalog::from_manager(manager, |_| true, |_| false).unwrap();
+    assert!(catalog.issues().is_empty());
+    assert!(catalog.provider().standalone_servers().unwrap().is_empty());
+    let [connector] = catalog.definitions() else {
+        panic!("expected one OAuth connector")
+    };
+    assert_eq!(
+        connector.mcp_oauth_resource().unwrap().as_str(),
+        "https://example.com/mcp"
+    );
+    assert_eq!(connector.description(), "Remote MCP");
 }

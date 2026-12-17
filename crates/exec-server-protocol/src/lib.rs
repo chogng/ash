@@ -5,7 +5,7 @@ pub mod terminal;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_FILE_CHUNK_BYTES: usize = 256 * 1024;
@@ -123,7 +123,14 @@ impl ExecutionConstraints {
 pub enum ProcessInput {
     Closed,
     Open,
-    Terminal { rows: u16, cols: u16 },
+    Terminal {
+        rows: u16,
+        cols: u16,
+    },
+    /// Predeployed service entry relative to a dedicated read-only execution root.
+    IsolatedStdio {
+        sha256: [u8; 32],
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
@@ -154,6 +161,16 @@ impl ProcessStart {
         }
         if let ProcessInput::Terminal { rows, cols } = self.input {
             if rows == 0 || cols == 0 {
+                return Err(ExecError::InvalidInput);
+            }
+        }
+        if matches!(self.input, ProcessInput::IsolatedStdio { .. }) {
+            let entry = self
+                .program
+                .strip_prefix("./")
+                .ok_or(ExecError::InvalidInput)?;
+            validate_path(entry)?;
+            if self.cwd != "." || entry.split('/').any(|name| name.is_empty() || name == ".") {
                 return Err(ExecError::InvalidInput);
             }
         }

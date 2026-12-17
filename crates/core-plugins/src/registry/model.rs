@@ -56,9 +56,26 @@ pub struct CapabilityDescriptor {
     pub authentication_provider: Option<String>,
 }
 
+/// Optional signed release metadata. Only the runtime supplies executable tools.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpPreview {
+    #[serde(rename = "api_url", skip_serializing_if = "Option::is_none")]
+    pub api_url: Option<String>,
+    #[serde(rename = "mcp_url")]
+    pub mcp_url: Option<String>,
+    pub hosting: Option<String>,
+    pub label: std::collections::BTreeMap<String, String>,
+    pub description: std::collections::BTreeMap<String, String>,
+    pub tools: Vec<String>,
+    pub connectors: std::collections::BTreeMap<String, String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AvailableCapability {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_preview: Option<McpPreview>,
     pub kind: CapabilityKind,
     pub id: String,
     pub contract_version: String,

@@ -252,9 +252,9 @@ export const test = base.extend<PlaywrightFixtures>({
 export { expect } from '@playwright/test';
 
 /** Write portable metadata once and keep the Ash-specific fields namespaced. */
-export function pluginFixture({ version, description, ...ash }: { id: string; version: string; description?: string;[key: string]: unknown; }): string {
+export function pluginFixture({ version, description, displayName, ...ash }: { id: string; version: string; description?: string; displayName?: string;[key: string]: unknown; }): string {
 	return JSON.stringify({
-		$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: ash.id.split('/')[1], version, description,
+		$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name: ash.id.split('/')[1], displayName, version, description,
 		extensions: { 'io.github.chogng.ash': ash },
 	});
 }

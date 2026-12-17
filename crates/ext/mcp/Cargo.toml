@@ -25,7 +25,15 @@ log = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["rt", "sync", "io-util"] }
+tokio-util = { workspace = true, features = ["io-util"] }
+ash-install-context.workspace = true
+ash-sandboxing.workspace = true
+arg0.workspace = true
+exec-server-protocol.workspace = true
+exec-server = { workspace = true, features = ["local-sandbox"] }
+network-proxy = { workspace = true, features = ["server"] }
+tempfile.workspace = true
 url = { workspace = true }
 zeroize = { workspace = true }
 ash-async-utils = { workspace = true }
@@ -44,6 +52,3 @@ ash-tools = { workspace = true }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tempfile = { workspace = true }

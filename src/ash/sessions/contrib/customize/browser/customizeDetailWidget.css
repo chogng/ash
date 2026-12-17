@@ -279,6 +279,10 @@
 		var(--ash-sideBar-background),
 		var(--ash-foreground) 20%
 	);
+
+	.ash-button-secondary {
+		--ash-button-hoverBackground: inherit;
+	}
 }
 
 .ash-customize-resource-details .extension-connector-row,

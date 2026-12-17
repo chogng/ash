@@ -219,7 +219,12 @@ impl Filesystem {
                 manager.grant_directory_traversal(account, ancestor)?;
             }
             manager.grant_appcontainer_access(account, &writable, &readonly)?;
-            manager.grant_appcontainer_access(capability, &writable, &[])?;
+            let read_grants = if request.minimal_read {
+                readonly.as_slice()
+            } else {
+                &[]
+            };
+            manager.grant_appcontainer_access(capability, &writable, read_grants)?;
             manager.deny_write_access(capability, &readonly)
         })?;
         Ok(Self {

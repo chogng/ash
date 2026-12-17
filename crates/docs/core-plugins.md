@@ -185,7 +185,14 @@ Editor family 在市场扩展中使用 `packageType: "editor"`，恰好一个 `a
 Ash 的可选 `editor/ash/editor-extensions.json` sidecar 由本地 product adapter 解释；既有包根
 `ash/editor-extensions.json` 只保留已有包兼容。
 
-新版市场包和本地包共用根目录的 Agent Plugins 1.0 清单 `plugin.json`。发布者从 `extensions["io.github.chogng.extensions"]`、`skills/<id>/SKILL.md` 和 `mcp.json` 生成签名目录。已发布旧版保留原始文件和下载地址。
+根目录的 `plugin.json` 使用 [Agent Plugins 1.1.0](https://agent-plugins.org/specification)。`name` 是可移植名称，`displayName` 是可选显示名。作者名和发布来源不授予市场身份。市场按登记信息生成签名索引，已发布旧版保留原始文件和下载地址。
+
+`mcp.json` 的 `mcpServers` 按服务 ID 声明传输配置。远程服务使用 `streamable-http` 和 HTTPS 地址。本地 `stdio` 服务使用包内启动命令，`args`、`env` 的值和 `cwd` 支持 `${PLUGIN_ROOT}` 和 `${PLUGIN_DATA}`。数据目录按安装身份隔离，升级时保留。文件和网络限制见[本地 MCP 的运行边界](../../docs/plugins.md#本地-mcp-的运行边界)。
+
+Ash 为 `auth: "oauth"` 的远程服务生成独立的连接器和凭据槽，凭据只绑定对应的连接器和服务。无需认证的独立服务默认没有连接器，绑定本地应用时可显式声明 `connector`。官方 GitHub 插件的 `auth: "github"` 仅说明原生 API，宿主控制账号权限。
+
+需要 Ash 专有能力时，插件在 `extensions["io.github.chogng.ash"]` 中保存包标识、展示设置、权限和 `servers`。Ash 按服务 ID 匹配 `mcp.json` 中的传输配置。远程地址、命令和参数只出现在传输配置中。Ash 从远程端点提取网络主机，从本地 stdio 命令提取包内可执行文件路径，生成待批准的权限请求。市场展示字段不能授予这些权限。
+
 没有 sidecar 的 executable 可以继续被 Language 等其他 consumer 使用；
 有 sidecar 但没有产品 admission grant 时也不会执行。`ash-editor-extension-host` 只消费已经规范化并
 授权的 deployment，不解析 Extensions 或 Plugin manifest。
@@ -207,9 +214,21 @@ Registry record 转换成固定版本 package，经审核后写入 signed catalo
 digest 验证的 Extensions target。catalog 中可选的 `upstream` 字段保留精确 Registry record 和
 repository 链接用于展示与审计，但不会让 Renderer 绕过 Core Plugins 直接下载或执行上游内容。
 
+### MCP 权限审核
+
+发布工具从已校验的传输配置生成 `marketplaceMcpPermissions`，按服务 ID 保存网络主机或包内进程路径。本地命令额外声明的网络主机和工作区访问也进入审核列表。签名目标只记录主机名，带查询参数的地址仍可在安装前核对主机。
+
+Ash 在安装前展示权限，并在准备运行时依赖前核对下载包和签名记录。自动更新遇到新主机、新进程路径、新工作区访问或缺失的 MCP 权限信息时，保留当前版本，等待用户确认更新。权限声明本身无法限制子进程的网络访问。
+
+### MCP 详情卡片
+
+市场签名目标的可选字段 `marketplaceMcpPreviews` 按 MCP 能力 ID 提供本地化名称、说明、工具名称和关联连接器。发布工具从服务定义生成 `hosting` 和 `mcp_url`。本地进程使用 `local`，远程服务使用 `<服务 ID>_hosted`。没有可公开的 HTTPS 地址时，`mcp_url` 为 `null`。
+
+注册表校验后通过 `extensions/get` 的 `capabilities[].mcpPreview` 返回展示数据，保留兼容字段 `mcpUrl` 和 `apiUrl`。每个服务只显示一个地址，远程服务优先展示 MCP 地址，原生或本地服务展示公开 API 地址。地址仅供展示和复制，不授予网络权限，也不决定认证方式。客户端按来源、包、版本和摘要匹配安装记录。独立服务单独展示，已绑定服务归入连接器。预览不启动服务，也不授予工具权限。运行时就绪后以实际工具目录为准。
+
 ### 本地 MCP 的 Python 和 Node.js 环境
 
-每个 stdio MCP 可以在市场扩展的 `mcpRuntimes` 中按服务 ID 声明运行时锁。App Server 通过
+插件源清单按服务填写 `runtime` 运行时锁与 `tools` 原始工具名。打包后保留在对应的 `servers` 条目中。Ash 仍能读取旧包中的 `mcp_runtimes` 和 `mcpRuntimes`。App Server 通过
 `with_mcp_interpreters` 提供当前配置下已验证的解释器、版本和租约。
 安装或更新时，Core Plugins 检查解释器版本和锁定的直接、间接依赖。
 省略 `runtime.dependencySource` 或设为 `registry` 时，缺少的 wheel 和 npm 压缩包

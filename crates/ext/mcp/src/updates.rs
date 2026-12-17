@@ -46,6 +46,7 @@ where
 /// catalog in place.
 #[derive(Clone, Default)]
 pub struct McpCatalogUpdates {
+    pub(crate) placement: crate::remote_stdio::Placement,
     subscribers: Arc<Mutex<Vec<mpsc::Sender<()>>>>,
     extensions: Arc<Mutex<Option<Arc<extension_api::ExtensionRegistry>>>>,
     hooks: Arc<RwLock<Option<Arc<dyn HookService>>>>,
@@ -53,6 +54,15 @@ pub struct McpCatalogUpdates {
 }
 
 impl McpCatalogUpdates {
+    /// Resolve operator-selected routes once for this host, including future generations.
+    pub fn with_execution_environments(
+        mut self,
+        environments: &[exec_server::ExecutionEnvironment],
+    ) -> Result<Self, String> {
+        self.placement = crate::remote_stdio::Placement::from_host(environments)?;
+        Ok(self)
+    }
+
     pub fn with_metrics(mut self, metrics: diagnostics::Metrics) -> Self {
         self.metrics = metrics;
         self

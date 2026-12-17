@@ -53,7 +53,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 	const contributions: Record<string, unknown[]> = {};
 	const files: Record<string, string> = {};
 	const permissions = [];
-	if (rust) permissions.push(addRustTool(files, contributions, json));
+	if (rust) addRustTool(files, json);
 	if (kind === 'ide' || typescript || kind === 'both') {
 		const command = 'local.__extension_name__.' + (hybrid ? 'countWords' : 'hello');
 		contributions.editorExtensions = [{
@@ -96,7 +96,7 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 		const url = await ash.commands.execute<string>('ash.extensions.requestDevelopmentEndpoint');
 		if (!url) return;
 		files['extension/mcp.json'] = json({
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json',
 			mcpServers: { tools: { type: 'streamable-http', url } },
 		});
 	}
@@ -108,11 +108,11 @@ async function create(request?: { template: Exclude<Template, 'mcp'>; }) {
 		].join('\n');
 	}
 	files['extension/plugin.json'] = json({
-		$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: '__extension_name__', version: '0.1.0',
-		extensions: {
+		$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name: '__extension_name__', version: '0.1.0',
+		extensions: kind === 'skill' || kind === 'mcp' ? undefined : {
 			'io.github.chogng.ash': {
 				id: 'local/__extension_name__', compatibility: { ash: '>=0.1.0' },
-				uiTargets, contributions, permissions,
+				uiTargets, contributions, permissions: permissions.length ? permissions : undefined,
 			},
 		},
 	});
@@ -143,12 +143,24 @@ async function inspect(folder: Pick<ash.WorkspaceFolder, 'uri'>) {
 		}
 	};
 	const plugin = JSON.parse(await read('plugin.json'));
-	const settings = plugin?.extensions?.['io.github.chogng.ash'];
-	const manifest = { ...settings, version: plugin?.version, contributions: { ...settings?.contributions } };
-	const targets = manifest?.uiTargets ?? ['ide', 'agents'];
-	if (plugin?.$schema !== 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json' || typeof plugin.name !== 'string' || typeof manifest.id !== 'string' || manifest.id.length > 128
+	const settings = plugin?.extensions?.['io.github.chogng.ash'] ?? {};
+	if (plugin?.$schema !== 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json' || typeof plugin.name !== 'string'
+		|| !/^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/u.test(plugin.name)) {
+		throw new Error(ash.l10n.t('Check the schema, name, version and Ash settings in plugin.json.'));
+	}
+	let id = settings.id;
+	if (id === undefined) {
+		id = 'agent/' + plugin.name;
+		if (plugin.name.includes('.')) {
+			const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(plugin.name));
+			id = 'agent-dot/' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+		}
+	}
+	const manifest = { ...settings, id, version: plugin.version === undefined ? '0.0.0' : plugin.version, contributions: { ...settings.contributions } };
+	const targets = settings.supported_windows ?? settings.uiTargets ?? ['ide', 'agents'];
+	if (typeof manifest.id !== 'string' || manifest.id.length > 128
 		|| !/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(manifest.id)
-		|| typeof manifest.version !== 'string' || !manifest.version.trim()
+		|| typeof manifest.version !== 'string'
 		|| (settings.compatibility !== undefined && typeof settings.compatibility?.ash !== 'string')
 		|| !Array.isArray(targets) || !targets.length || targets.some(target => target !== 'ide' && target !== 'agents')
 		|| new Set(targets).size !== targets.length || Array.isArray(settings.contributions)) {
@@ -165,9 +177,15 @@ async function inspect(folder: Pick<ash.WorkspaceFolder, 'uri'>) {
 		}
 		if (skills.length) manifest.contributions.skills = skills;
 	}
+	const programs = new Set<string>();
 	if (files.some(([name]) => name === 'mcp.json')) {
 		const config = JSON.parse(await read('mcp.json'));
-		if (config?.$schema === 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json') {
+		if (config?.$schema === 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json') {
+			for (const server of Object.values<{ type?: string; command?: string; }>(config.mcpServers ?? {})) {
+				if (server?.type === 'stdio' && typeof server.command === 'string' && server.command.startsWith('./')) {
+					programs.add(server.command.slice(2));
+				}
+			}
 			manifest.contributions.mcpServers = [...mcpServers, ...Object.keys(config.mcpServers ?? {}).map(id => ({ id }))];
 		}
 	}
@@ -180,12 +198,15 @@ async function inspect(folder: Pick<ash.WorkspaceFolder, 'uri'>) {
 	for (const server of mcpServers) {
 		const { transport } = JSON.parse(await read(server.definition));
 		if (transport?.type !== 'stdio') continue;
-		const file = resolve(transport.executable);
 		if (!Array.isArray(manifest.permissions) || !manifest.permissions.some((p: { type: string; executable?: string; }) =>
 			p.type === 'process' && p.executable === transport.executable)) {
 			throw new Error(ash.l10n.t('Declare a matching process permission for {0}.', transport.executable));
 		}
-		if (path === 'extension' && /^bin\/ash-tools(?:\.exe)?$/u.test(transport.executable) && entries.some(([name]) => name === 'Cargo.toml')) {
+		programs.add(transport.executable);
+	}
+	for (const executable of programs) {
+		const file = resolve(executable);
+		if (path === 'extension' && /^bin\/ash-tools(?:\.exe)?$/u.test(executable) && entries.some(([name]) => name === 'Cargo.toml')) {
 			for (const file of ['src/main.rs', 'xtask/Cargo.toml', 'xtask/src/main.rs', '.vscode/tasks.json']) await ash.workspace.fs.stat(ash.Uri.joinPath(folder.uri, file));
 			rust = true;
 		} else {

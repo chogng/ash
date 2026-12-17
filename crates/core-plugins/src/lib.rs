@@ -88,6 +88,7 @@ pub use registry::LanguageActivationSpec;
 pub use registry::ListInstalledRequest;
 pub use registry::LocalizationActivationSpec;
 pub use registry::McpActivationSpec;
+pub use registry::McpPreview;
 pub use registry::McpTransportSpec;
 pub use registry::OpenResourceRequest;
 pub use registry::PackageDetails;

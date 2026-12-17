@@ -7,11 +7,11 @@ fn package(root: &Path, body: &str) {
     fs::write(
         root.join("plugin.json"),
         br#"{
-          "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+          "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
           "name": "review", "version": "1.2.0",
+          "displayName": "Acme Review",
           "extensions": {"io.github.chogng.ash": {
               "id": "acme/review",
-              "displayName": "Acme Review",
               "compatibility": {"ash": ">=0.1.0"},
               "permissions": []
           }}

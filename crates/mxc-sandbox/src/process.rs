@@ -10,6 +10,8 @@ use std::io::Write;
 use std::path::PathBuf;
 
 pub(super) struct Launch {
+    #[cfg(target_os = "linux")]
+    pub cgroup: Option<crate::service_cgroup::Group>,
     pub request: crate::request::Request,
     pub scope: SandboxScope,
     pub cwd: PathBuf,
@@ -54,6 +56,8 @@ impl SandboxLaunch for Launch {
             inner,
             exit: None,
             closed: false,
+            #[cfg(target_os = "linux")]
+            _cgroup: self.cgroup,
             stdin,
             stdout,
             stderr,
@@ -114,11 +118,19 @@ struct Process {
     inner: SdkProcess,
     exit: Option<SandboxProcessExitStatus>,
     closed: bool,
+    #[cfg(target_os = "linux")]
+    _cgroup: Option<crate::service_cgroup::Group>,
     stdin: Option<Box<dyn Write + Send>>,
     stdout: Option<Box<dyn Read + Send>>,
     stderr: Option<Box<dyn Read + Send>>,
 }
 impl SandboxProcess for Process {
+    fn leader_pid(&self) -> Option<u32> {
+        match &self.inner {
+            SdkProcess::Pipes(child) => Some(child.id()),
+            SdkProcess::Pty(_) => None,
+        }
+    }
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {
         self.stdin.take()
     }

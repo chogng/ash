@@ -2,14 +2,19 @@
 
 mod auth;
 mod chat;
+mod child_launcher;
 mod composition;
 mod connector;
 mod control;
 mod elicitation;
 mod plugin;
+mod plugin_process;
 mod plugin_tools;
+mod remote_stdio;
 mod runtime;
 mod status;
+mod stdio_executor;
+mod stdio_server_launcher;
 mod updates;
 
 pub use auth::McpConnectorOAuth;

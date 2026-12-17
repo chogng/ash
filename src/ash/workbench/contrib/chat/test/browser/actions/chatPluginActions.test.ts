@@ -51,11 +51,14 @@ suite('Chat plugin commands', () => {
 		assert.equal(importedWithoutCommands, true);
 		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 		assert.ok(item && 'command' in item);
-		assert.equal(commandActionLabel(item.command.title), '插件');
-		assert.equal(commandActionLabel(item.command.category!), '聊天');
-		const update = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === updateId);
-		assert.ok(update && 'command' in update);
-		assert.equal(commandActionLabel(update.command.title), '更新插件');
+		setNlsMessages('zh-CN', chinese);
+		try {
+			assert.equal(commandActionLabel(item.command.title), '插件');
+			assert.equal(commandActionLabel(item.command.category!), '聊天');
+			const update = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === updateId);
+			assert.ok(update && 'command' in update);
+			assert.equal(commandActionLabel(update.command.title), '更新插件');
+		} finally { resetNlsResolver(); }
 		using context = new ContextKeyService();
 		const enabled = ChatContextKeys.enabled.bindTo(context);
 		enabled.set(false); assert.equal(context.contextMatchesRules(item.command.precondition), false);
@@ -97,6 +100,7 @@ suite('Chat plugin commands', () => {
 		const f = fixture(); using services = f.services;
 		const entries = [
 			{ id: 'plugin', kind: 'plugin', current: '1.2.0', latest: '1.10.0' },
+			{ id: 'review', kind: 'plugin', current: '1.0.0', latest: '2.0.0' },
 			{ id: 'editor', kind: 'editor', current: '1.0.0', latest: '2.0.0' },
 			{ id: 'prerelease', kind: 'plugin', current: '1.0.0', latest: '2.0.0-beta.1' },
 			{ id: 'ahead', kind: 'plugin', current: '2.0.0', latest: '1.0.0' },
@@ -120,7 +124,10 @@ suite('Chat plugin commands', () => {
 			return {
 				package: { id, version: version ?? entry.latest, digest: id === 'wrong-digest' ? 'other' : id },
 				packageType: id === 'changed-type' && !version ? 'editor' : entry.kind,
-				displayName: id, description: '', license: '', source: 'official', upstream: null, capabilities: [],
+				displayName: id, description: '', license: '', source: 'official', upstream: null,
+				capabilities: id === 'review' && !version ? [{
+					kind: 'mcp', id: 'search', contractVersion: '1', permissions: ['process:server/run'], authenticationProvider: null,
+				}] : [],
 			};
 		};
 		const extensions = {
@@ -132,15 +139,20 @@ suite('Chat plugin commands', () => {
 			},
 		} satisfies Pick<IExtensionManagementService, 'listInstalled' | 'get' | 'update'>;
 		services.registerInstance(IExtensionManagementService, extensions as unknown as IExtensionManagementService);
-		services.registerInstance(IDialogService, {
+		const reviews: string[] = [];
+		const dialogs: Pick<IDialogService, 'confirm' | 'info'> = {
+			confirm: async options => { reviews.push(options.detail ?? ''); return { confirmed: false }; },
 			info: async (summary: string, detail?: string) => { results.push([summary, detail]); },
-		} as IDialogService);
+		};
+		services.registerInstance(IDialogService, dialogs as IDialogService);
 		const run = () => services.invokeFunction(CommandsRegistry.getCommand(updateId)!);
 
 		setNlsMessages('zh-CN', chinese);
 		try {
 			await Promise.all([run(), run()]);
 			assert.equal(lists, 1);
+			assert.equal(reviews.length, 1);
+			assert.match(reviews[0]!, /运行 server\/run/);
 			assert.deepEqual(updates, [['plugin', '1.10.0']]);
 			assert.deepEqual(results, [['已更新 1 个插件。无法验证或更新 2 个包。', 'plugin：1.2.0 → 1.10.0\n无法验证或更新：wrong-digest, unavailable']]);
 			f.state.disabled = true;

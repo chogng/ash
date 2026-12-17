@@ -22,11 +22,11 @@ fn package(root: &std::path::Path, id: &str, version: &str) -> LocalPluginPackag
         root.join("plugin.json"),
         format!(
             r#"{{
-                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
                 "name": "review", "version": "{version}",
+                "displayName": "Test Plugin",
                 "extensions": {{"io.github.chogng.ash": {{
                     "id": "{id}",
-                    "displayName": "Test Plugin",
                     "compatibility": {{"ash": ">=0.1.0"}},
                     "contributions": {{
                         "mcpServers": [{{"id": "test", "definition": "mcp/test.json"}}]
@@ -1107,6 +1107,64 @@ fn unrelated_activation_change_does_not_revoke_an_exact_package_fence() {
         .unwrap();
     assert!(fence.authorizes());
     assert!(fence.acquire().is_some());
+}
+
+#[test]
+fn only_new_stdio_requests_require_fresh_consent_on_upgrade() {
+    let profile = tempdir().unwrap();
+    let source = tempdir().unwrap();
+    let store = PluginPackageStore::open(profile.path()).unwrap();
+    let installed = ["inferred", "explicit"].map(|name| {
+        let root = source.path().join(name);
+        fs::create_dir_all(root.join("skills/sample")).unwrap();
+        fs::write(root.join("skills/sample/SKILL.md"), "Sample").unwrap();
+        fs::write(root.join("run"), "fixture").unwrap();
+        let mut plugin = serde_json::json!({"$schema": ash_plugin::PLUGIN_SCHEMA, "name": name});
+        if name == "explicit" {
+            plugin["extensions"] = serde_json::json!({"io.github.chogng.ash":{
+                "permissions":[{"type":"process","executable":"run"}]
+            }});
+        }
+        fs::write(root.join("plugin.json"), plugin.to_string()).unwrap();
+        fs::write(
+            root.join("mcp.json"),
+            serde_json::json!({
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers":{"sample":{"type":"stdio","command":"./run"}}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        store
+            .install_local(&LocalPluginPackage::load(&root).unwrap())
+            .unwrap()
+    });
+    let durable = serde_json::json!({
+        "schemaVersion": 3, "nodeExecutionContractVersion": 2, "revision": 6, "activationGeneration": 3,
+        "installed": installed, "enabled": installed, "granted": installed, "revoked": [],
+        "active": installed.iter().map(|package| serde_json::json!({"package": package, "activationRevision": 3})).collect::<Vec<_>>(),
+        "receipts": {}
+    });
+    fs::write(profile.path().join("authority.json"), durable.to_string()).unwrap();
+    let reopened = PluginActivationAuthority::open(profile.path()).unwrap();
+    let after = reopened.snapshot();
+    assert_eq!(after.enabled().len(), 2);
+    assert_eq!(after.granted(), &[installed[1].clone()]);
+    assert_eq!(after.activation().packages().len(), 1);
+    assert_eq!(after.revision(), 7);
+    assert_eq!(after.activation().generation(), 4);
+    reopened
+        .apply(request(
+            &reopened,
+            "new-stdio-grant",
+            PluginAuthorityCommand::Grant {
+                package: installed[0].clone(),
+            },
+        ))
+        .unwrap();
+    drop(reopened);
+    let again = PluginActivationAuthority::open(profile.path()).unwrap();
+    assert_eq!(again.snapshot().activation().packages().len(), 2);
 }
 
 #[test]

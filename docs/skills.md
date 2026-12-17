@@ -69,7 +69,7 @@ catalog generation。内置内容存放在 `crates/skills/assets/`，release sta
 
 `github-workflow` 只在 [Extensions 仓库](https://github.com/chogng/extensions/tree/main/src/plugins/github) 的
 `src/plugins/github/<版本>/skills/github-workflow/SKILL.md` 维护。审核目标版本后，在 Ash 根目录运行
-`python3 -B build/builtin/sync_github_workflow.py ../extensions 0.1.3`，将路径和版本换成目标值。
+`python3 -B build/builtin/sync_github_workflow.py ../extensions 0.3.0`，将路径和版本换成目标值。
 脚本同步工作流、许可证和[版本摘要](../crates/skills/github-workflow.lock.json)。加上 `--check` 可只比较文件。
 Ash 的打包测试会离线校验副本。构建和启动都不依赖旁边的仓库，也不会自动连接 MCP。
 

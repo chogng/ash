@@ -5,6 +5,8 @@ mod process;
 mod request;
 #[cfg(target_os = "macos")]
 mod seatbelt;
+#[cfg(target_os = "linux")]
+mod service_cgroup;
 #[cfg(windows)]
 mod windows;
 
@@ -96,13 +98,24 @@ impl SandboxBackend for MxcSandbox {
             return Ok(PreparedCommand::unrestricted(command));
         }
         let mut request = policy::request(command, policy, scope)?;
-        if let Some(path) = bubblewrap(&self.runtime)? {
+        let executable = bubblewrap(&self.runtime)?;
+        #[cfg(target_os = "linux")]
+        let cgroup = service_cgroup::Group::prepare(policy.service_limits(), executable.as_deref())
+            .map_err(|error| unavailable(error.to_string()))?;
+        #[cfg(target_os = "linux")]
+        let executable = cgroup
+            .as_ref()
+            .map(|group| group.executable())
+            .or(executable);
+        if let Some(path) = executable {
             request.set_bubblewrap_executable(&path);
         }
         request.prepare()?;
         Ok(PreparedCommand::sandboxed(
             command,
             process::Launch {
+                #[cfg(target_os = "linux")]
+                cgroup,
                 request,
                 scope: scope.clone(),
                 cwd: command.working_directory().to_owned(),

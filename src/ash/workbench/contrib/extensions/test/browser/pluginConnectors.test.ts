@@ -9,7 +9,7 @@ import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { ExtensionUiTarget, type ExtensionsInstalledPackage, type IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
+import { ExtensionUiTarget, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, type IExtensionManagementService } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IAccountService, type AccountState } from '../../../../../platform/accounts/common/accountService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { type ConnectorView, IConnectorService } from '../../../../../platform/connectors/common/connectorService.js';
@@ -24,7 +24,6 @@ import { createTestLanguageModelToolsService } from '../../../chat/test/common/t
 import type { IMcpServerStatusService } from '../../../../../platform/mcp/common/mcpServerStatusService.js';
 import { ExtensionsInput, ExtensionsInputSource } from '../../common/extensionsInput.js';
 import { PluginConnections, registerLocalPluginConnection } from '../../browser/agentPluginEditor/pluginConnections.js';
-import { registerPluginToolPreview } from '../../browser/agentPluginEditor/pluginToolPreview.js';
 import { getConnectorActions, getHiddenMcpServerIds } from '../../browser/extensionsActions.js';
 import { builtInPluginRegistry } from '../../browser/agentPluginEditor/builtInPluginRegistry.js';
 import { getBuiltInAgentPlugin } from '../../browser/agentPluginEditor/agentPluginItems.js';
@@ -104,7 +103,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 		}),
 	});
 	services.registerInstance(ILanguageModelToolsService, catalog);
-	const connector = { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github', mcp } as const;
+	const connector = { accountProvider: 'github', apiUrl: 'https://api.github.com', toolSet: 'core.github', mcp } as const;
 	const mount = async (state: { enabled: boolean; connectorId?: string; }) => {
 		const item = await builtInPluginConnector(connector, constObservable({ id: 'ash.github', running: true, ...state }), 'GitHub', Lxicon.github, services.get(IConnectorService), services);
 		assert.ok(item);
@@ -187,16 +186,15 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 	assert.equal(signIn.textContent, 'Pending sign-in');
 	assert.equal(signIn.querySelector('img'), null);
 	assert.equal(parent.querySelectorAll('.extension-connector').length, 1);
-	assert.deepEqual(Array.from(parent.querySelectorAll('dt'), item => item.textContent), ['Connector URL', 'MCP URL', 'Tools', 'Status']);
+	assert.deepEqual(Array.from(parent.querySelectorAll('dt'), item => item.textContent), ['API URL', 'Tools', 'Status']);
 	const copies = parent.querySelectorAll<HTMLButtonElement>('.extension-connector-address button');
 	copies[0].click();
 	await setImmediate();
-	copies[1].click();
-	await setImmediate();
-	assert.deepEqual(actions, ['connect', 'cancel', 'connect', 'github', user.id, connector.url, mcp.url]);
+	assert.equal(copies.length, 1);
+	assert.deepEqual(actions, ['connect', 'cancel', 'connect', 'github', user.id, connector.apiUrl]);
 	assert.equal(action.textContent, 'Connect');
 	assert.equal(parent.querySelector('dl')?.hidden, false);
-	assert.deepEqual(Array.from(parent.querySelectorAll('.extension-connector-address > span'), item => item.textContent), [connector.url, mcp.url]);
+	assert.deepEqual(Array.from(parent.querySelectorAll('.extension-connector-address > span'), item => item.textContent), [connector.apiUrl]);
 	assert.equal(catalogReads, 0);
 	card.dispose();
 	const lastRead = reads;
@@ -402,7 +400,11 @@ test('a local connector shows application status independently of MCP processes 
 		assert.equal(button.disabled, state === 'unavailable');
 		assert.equal(parent.querySelector('dt')?.textContent, 'Status');
 		assert.equal(parent.querySelector('.extension-connector-account')?.textContent, text);
-		assert.equal(parent.querySelector('.extension-connector-tools'), null);
+		const cards = parent.querySelectorAll('.extension-connector');
+		assert.equal(cards.length, 2);
+		assert.equal(cards[0]!.querySelector('.extension-connector-tools'), null);
+		assert.equal(cards[1]!.querySelector('.extension-connector-name')?.textContent, 'other');
+		assert.equal(cards[1]!.querySelectorAll('button').length, 1);
 	}
 	assert.equal(reads, 0);
 	assert.deepEqual((await resolve(ExtensionUiTarget.IDE))?.section?.rows.map(row => row.label), ['other']);
@@ -410,6 +412,83 @@ test('a local connector shows application status independently of MCP processes 
 	controller.abort();
 	assert.equal(await stale, undefined);
 	assert.equal(reads, 1);
+});
+
+test('a standalone MCP server previews without activation and switches to its own runtime tools', async () => {
+	const { window } = new JSDOM();
+	using cleanup = { [Symbol.dispose]: () => window.close() };
+	using services = new InstantiationService();
+	using notifications = new TestNotificationService();
+	const parent = window.document.body;
+	const pkg = { id: 'sample.search@source', version: '1.2.3', digest: 'c'.repeat(64) };
+	const summary = { ...pkg, packageType: 'plugin', displayName: 'Search', description: '' };
+	using input = new ExtensionsInput(summary);
+	const serverId = 'marketplace:sample.search@source:mcp:public';
+	const capability = { kind: 'mcp' as const, id: 'public', contractVersion: '1', permissions: [], authenticationProvider: null };
+	const installed = { installationId: 'search', package: pkg, state: 'installed' as const, capabilities: [{ ...capability, reference: { id: 'server' } }] };
+	const details = {
+		...summary, package: pkg, license: '', source: 'official' as const, upstream: null,
+		capabilities: [{ ...capability, mcpPreview: { apiUrl: 'https://api.example.org', mcpUrl: null, hosting: 'local', connectors: {}, tools: ['offline_preview'] } }],
+	};
+	let toolReads = 0;
+	let statusReads = 0;
+	using tools = createTestLanguageModelToolsService({
+		isAvailable: true,
+		read: async () => {
+			toolReads++;
+			return {
+				tools: ['live', 'hidden', 'unrelated'].map(name => ({
+					name, description: '', source: 'mcp', exposure: name === 'hidden' ? 'hidden' : 'direct', authority: 'productService', sourceDetails: [],
+				})),
+				sourceGroups: [
+					{ id: 'other', source: 'mcp', sourceId: serverId + '-other', tools: ['unrelated'] },
+					{ id: 'public', source: 'mcp', sourceId: serverId, tools: ['live', 'hidden'] },
+				],
+			};
+		},
+	});
+	services.registerInstance(ILanguageModelToolsService, tools);
+	services.registerInstance(IConnectorService, {} as IConnectorService);
+	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IClipboardService, {} as IClipboardService);
+	services.registerInstance(INotificationService, notifications);
+	const reader = { getPackageIcon: async () => undefined } as Partial<IExtensionManagementService> as IExtensionManagementService;
+	const connections = new PluginConnections(services, reader, {} as IConnectorService, {
+		isAvailable: true, read: async () => {
+			statusReads++;
+			return {
+				catalogGeneration: 1, servers: [{
+					id: serverId, displayName: 'public', httpOrigin: null, state: { status: 'connected' }, catalogGeneration: 1, connectionGeneration: 1, toolCount: 1,
+				}]
+			};
+		},
+	});
+	const render = async (installation?: ExtensionsInstalledPackage, enabled = true, release: ExtensionsPackageDetails = details) => {
+		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, installation, details: release, enabled }, input, {
+			target: ExtensionUiTarget.Agents, sessionId: undefined, signal: new AbortController().signal,
+			isCurrent: () => true, open: async () => { }, refresh: async () => { },
+		});
+		assert.ok(feature?.overview);
+		assert.equal(feature.section, undefined);
+		using panel = feature.overview.mount(parent);
+		await setImmediate();
+		assert.equal(parent.querySelectorAll('.extension-connector').length, 1);
+		assert.equal(parent.querySelectorAll('.extension-connector-row button').length, 1);
+		assert.deepEqual([...parent.querySelectorAll('.extension-connector-address > span')].map(node => node.textContent),
+			release === details ? ['https://api.example.org'] : []);
+		assert.equal(parent.querySelector('.extension-connector-name')?.textContent, 'Search');
+		return [parent.querySelector('.extension-connector-account')?.textContent, parent.querySelector('.extension-connector-tools div')?.textContent];
+	};
+	const legacy = { ...details, capabilities: [capability] };
+	assert.deepEqual(await render(undefined, true, legacy), ['Not installed', undefined]);
+	assert.deepEqual(await render(), ['Not installed', 'offline_preview']);
+	assert.deepEqual(await render(installed, false), ['Disabled', 'offline_preview']);
+	assert.deepEqual(await render({ ...installed, state: 'pendingRemoval' }), ['Removal pending', 'offline_preview']);
+	assert.equal(statusReads, 0);
+	assert.equal(toolReads, 0);
+	assert.deepEqual(await render(installed), ['Connected', 'live']);
+	assert.equal(statusReads, 1);
+	assert.equal(toolReads, 1);
 });
 
 test('declared connectors keep their order and only exact installed bindings supply actions', async () => {
@@ -447,7 +526,12 @@ test('declared connectors keep their order and only exact installed bindings sup
 	const connections = new PluginConnections(services, reader, connectors, { isAvailable: false } as IMcpServerStatusService);
 	const summary = { ...installation.package, packageType: 'plugin', displayName: 'Linear', description: '' };
 	using input = new ExtensionsInput(summary);
-	const details = { ...summary, package: entry.package, license: '', source: 'official' as const, upstream: null, capabilities: entry.capabilities };
+	const details = {
+		...summary, package: entry.package, license: '', source: 'official' as const, upstream: null,
+		capabilities: entry.capabilities.map(item => item.kind === 'mcp' ? {
+			...item, mcpPreview: { apiUrl: 'https://api.example.org', mcpUrl: 'https://example.org/mcp', hosting: 'linear_hosted', connectors: { team: 'team' }, tools: ['search', 'list'] },
+		} : item),
+	};
 	const parent = window.document.body;
 	const render = async (installed?: ExtensionsInstalledPackage, enabled = true) => {
 		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, installation: installed, details, enabled }, input, {
@@ -462,22 +546,19 @@ test('declared connectors keep their order and only exact installed bindings sup
 			card.querySelector<HTMLButtonElement>('.extension-connector-row button')?.disabled,
 		]);
 	};
-	registerPluginToolPreview(entry.package.id, {
-		version: entry.package.version, connector: 'test-offline', servers: new Map([['linear', { tools: ['search', 'list'] }]]),
-	});
 	const preview = async () => {
-		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, details, enabled: true }, input, {
+		const feature = await connections.resolve({ source: ExtensionsInputSource.Registry, installation: entry, details, enabled: false }, input, {
 			target: ExtensionUiTarget.Agents, sessionId: undefined, signal: new AbortController().signal,
 			isCurrent: () => true, open: async () => { }, refresh: async () => { },
 		});
 		using panel = feature!.overview!.mount(parent);
-		return [...parent.querySelectorAll('.extension-connector-tools div')].map(node => node.textContent);
+		return [...parent.querySelectorAll('.extension-connector-address > span, .extension-connector-tools div')].map(node => node.textContent);
 	};
-	assert.deepEqual(await preview(), ['list, search']);
-	details.package = { ...entry.package, version: '2.0.0' };
-	assert.deepEqual(await preview(), []);
-	details.package = { ...entry.package, id: 'ash.linear@other' };
-	assert.deepEqual(await preview(), []);
+	assert.deepEqual(await preview(), ['https://example.org/mcp', 'list, search']);
+	for (const change of [{ version: '2.0.0' }, { id: 'ash.linear@other' }, { digest: 'b'.repeat(64) }]) {
+		details.package = { ...entry.package, ...change };
+		assert.deepEqual(await preview(), []);
+	}
 	details.package = entry.package;
 	const inactive = (status: string) => ['team', 'other', 'test-offline'].map(id => [id, status, true]);
 	assert.deepEqual(await render(), inactive('Install the plugin to connect.'));
@@ -561,10 +642,10 @@ test('marketplace addresses omit private or unrelated data and always release th
 	const released: string[] = [];
 	for (const url of ['https://user@example.test/', 'https://example.test/?key=value', 'https://example.test/#link', 'file:///path', 'http://example.test/']) {
 		const [item] = await marketplacePluginConnectors(installation, catalog, extensionReader(released, url));
-		assert.equal(item.mcpUrl, undefined);
+		assert.equal(item.url, undefined);
 	}
 	const reader = extensionReader(released, 'https://other.example.test/', 'another-installation');
-	assert.equal((await marketplacePluginConnectors(installation, catalog, reader))[0].mcpUrl, undefined);
+	assert.equal((await marketplacePluginConnectors(installation, catalog, reader))[0].url, undefined);
 	assert.equal(released.length, 6);
 	assert.deepEqual(await marketplacePluginConnectors({ ...installation, state: 'pendingRemoval' }, catalog, reader), []);
 	assert.deepEqual(await marketplacePluginConnectors(installation, { ...catalog, packageIssues: new Map([[installation.package.id, 'missingService']]) }, reader), []);
@@ -621,11 +702,11 @@ test('a catalog-backed built-in uses its own provider binding without a product 
 	const service = { list: async () => catalog } as Partial<IConnectorService> as IConnectorService;
 	const item = await builtInPluginConnector(plugin.connector, constObservable(provider), 'Library', plugin.icon, service, services);
 	assert.equal(item?.name, 'Team');
-	assert.equal(item?.url, url);
-	assert.equal(item?.mcpUrl, mcp.url);
+	assert.equal(item?.url, mcp.url);
+	assert.equal(item?.urlType, 'mcp');
 	assert.deepEqual(item?.tools, { kind: 'mcp', id: 'runtime:team' });
 	assert.deepEqual(item?.account, { kind: 'catalog', connector, generation: 33 });
 	const other = await builtInPluginConnector(plugin.connector, constObservable({ ...provider, id: 'ash.other' }), 'Other', plugin.icon, service, services);
 	assert.equal(other?.account, undefined);
-	assert.equal(other?.mcpUrl, undefined);
+	assert.equal(other?.url, undefined);
 });

@@ -22,6 +22,9 @@ pub use rmcp::model::{
     ProgressNotificationParam, ReadResourceRequestParams, ReadResourceResult, ResourceContents,
     Tool,
 };
+pub use transport::LocalStdioServerLauncher;
+pub use transport::StdioServerLauncher;
+pub use transport::StdioTransport;
 pub use transport::{BearerToken, HttpAuthorization, StdioServerCommand, StreamableHttpServer};
 
 #[cfg(test)]

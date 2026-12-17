@@ -246,11 +246,11 @@ fn ash_sdk_commands_use_rust_workspace_grants_and_retire_on_cancellation_and_dis
         let (launcher, _) = install_node_fixture(directory.path());
         let package = directory.path().join("extension");
         std::fs::write(package.join("plugin.json"), json!({
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "ash-sdk", "version": "1.0.0",
+            "displayName": "Ash SDK",
             "extensions": {"io.github.chogng.ash": {
-                "id": "acme/ash-sdk", "displayName": "Ash SDK",
-                "compatibility": {"ash": ">=0.1.0"},
+                "id": "acme/ash-sdk", "compatibility": {"ash": ">=0.1.0"},
                 "permissions": if package_read { json!([{"type": "directory", "access": "read"}]) } else { json!([]) },
                 "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
                     "entrypoint": "extension.mjs", "runtimeApiVersion": 1,
@@ -1212,11 +1212,12 @@ fn admitted_plugin_terminal_resources_survive_factory_disposal_and_retire_on_rev
     let (launcher, _) = install_node_fixture(directory.path());
     let package = directory.path().join("extension");
     std::fs::write(package.join("plugin.json"), json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "terminal-followup", "version": "1.0.0",
+        "displayName": "Terminal followup",
         "extensions": {"io.github.chogng.ash": {
             "id": "acme/terminal-followup",
-            "displayName": "Terminal followup", "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+            "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
             "contributions": {"editorExtensions": [{"id": "runtime", "runtime": "javascript", "api": "ash",
                 "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
                 "activationEvents": [{"type": "onCommand", "id": "test.node"}],

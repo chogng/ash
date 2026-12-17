@@ -169,7 +169,8 @@ fn run_restricted_client(capability: &str, target_port: u16) -> (i32, String, St
         "\"{system}\\System32\\curl.exe\" -s -S --connect-timeout 2 --max-time 3 http://127.0.0.1:{target_port}"
     );
     let request = process::Request {
-        version: 5,
+        version: process::WORKER_VERSION,
+        minimal_read: false,
         owner: owner.clone(),
         account: owner,
         capability: capability.into(),

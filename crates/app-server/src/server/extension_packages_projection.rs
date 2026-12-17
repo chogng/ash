@@ -15,6 +15,7 @@ use ash_app_server_protocol::protocol::extension_packages::ExtensionsInstalledPa
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsLanguageActivationSpecDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsLocalizationActivationSpecDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsMcpActivationSpecDto;
+use ash_app_server_protocol::protocol::extension_packages::ExtensionsMcpPreviewDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsMcpTransportDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageDetailsDto;
 use ash_app_server_protocol::protocol::extension_packages::ExtensionsPackageRefDto;
@@ -238,6 +239,15 @@ fn capability_descriptor(value: CapabilityDescriptor) -> ExtensionsCapabilityDes
 
 fn available_capability(value: AvailableCapability) -> ExtensionsAvailableCapabilityDto {
     ExtensionsAvailableCapabilityDto {
+        mcp_preview: value.mcp_preview.map(|preview| ExtensionsMcpPreviewDto {
+            api_url: preview.api_url,
+            mcp_url: preview.mcp_url,
+            hosting: preview.hosting,
+            label: preview.label,
+            description: preview.description,
+            tools: preview.tools,
+            connectors: preview.connectors,
+        }),
         kind: capability_kind(value.kind),
         id: value.id,
         contract_version: value.contract_version,

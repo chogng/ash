@@ -172,13 +172,44 @@ Plugin authority、runtime generation、并发 elicitation task-local 隔离和 
 - binding 或 generation：同时检查 review、dispatch fence、prepared-call retention 与 disconnect test；
 - status state：同步更新 App Server DTO projection，不能加入 endpoint、credential 或 provider raw error。
 
+## stdio 启动与策略协商
+
+`StdioServerLauncher` 由宿主选择。插件包不能指定启动器。第三方包默认通过 `ExecutorStdioServerLauncher` 调用本机沙箱。显式映射到远程执行环境的服务由 `RemoteLauncher` 通过执行协议启动。任一后端失败都不会重试直接启动。受信任的本地命令使用 `LocalStdioServerLauncher`。文件和网络规则见[本地 MCP 的运行边界](../../../docs/plugins.md#本地-mcp-的运行边界)。
+
+沙箱内的服务可在初始化响应的 `capabilities.experimental` 中声明 `"io.github.chogng.ash/sandbox-state": {}`。宿主在每次 `tools/call` 的 `params._meta` 中以同名键附上当前进程的策略摘要。例如，离线服务收到以下值。
+
+```json
+{
+  "version": 1,
+  "limits": { "cpuPercent": 50, "memoryBytes": 1073741824, "storageBytes": 536870912 },
+  "filesystem": { "pluginRoot": "readOnly", "pluginData": "readWrite", "workspace": "none" },
+  "network": { "mode": "denied" }
+}
+```
+
+受控网络使用 `{"mode":"managed","protocol":"https-connect","hosts":["api.example.org"],"port":443}`。远程执行的摘要带有 `"execution":"remote"`，且 `pluginData` 为 `none`。宿主过滤调用方提交的策略、启动器和 Codex 专用字段。未声明支持、远程 HTTP 和直接启动的服务均不接收策略摘要。
+
+本地宿主支持子进程角色时，摘要还包含 `session`。同一次调用的 `_meta["io.github.chogng.ash/sandbox-launcher"]` 提供 `executable` 和 `argument`。服务应直接传入参数数组。例如，以下 Python 代码启动包内的辅助程序。
+
+```python
+state = meta["io.github.chogng.ash/sandbox-state"]
+launcher = meta.get("io.github.chogng.ash/sandbox-launcher")
+if launcher and "session" in state:
+    subprocess.run(
+        [launcher["executable"], launcher["argument"], state["session"], "--", "bin/helper", "input"],
+        check=True,
+    )
+```
+
+启动器检查会话标识、入口路径和包目录，Windows 只接受 `.exe`。子进程继承既有沙箱、网络和资源限制。会话标识用于识别过期调用，不能授予新权限。该机制不会阻止插件自行创建沙箱内的子进程。服务不得持久化启动路径或会话标识。远程执行端不提供本机启动器。
+
 ## 当前限制与扩展点
 
 - 当前没有 resources、prompts、roots、sampling 或 tasks 的产品 adapter。
 - 当前没有自动 reconnect/backoff、完整 health state machine 或 runtime log RPC。
 - 当前不拥有通用 MCP OAuth metadata discovery 或 concrete provider；必须由 host 注入 provider adapter。
 - URL elicitation、数组/多选和完整 JSON Schema format validation 尚未支持。
-- stdio 仍需要更完整的 sandbox/process-tree supervisor。
+- 进程预算、各平台的强制措施和远程执行条件见[宿主配置](../../../docs/plugins.md#宿主配置)。
 - progress 可以在低层接收，但尚未投影为产品级 durable/transient update。
 
 - Extensions Connector/MCP 绑定与 invocation lease 由本 crate 的 `extensions` 模块持有；声明读取委托 `connectors`。

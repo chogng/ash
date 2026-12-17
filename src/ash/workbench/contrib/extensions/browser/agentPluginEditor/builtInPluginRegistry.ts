@@ -12,7 +12,6 @@ interface BuiltInPluginContribution {
 		readonly id: string;
 		readonly connectorId?: string;
 		readonly mcpServerId?: string;
-		readonly mcpHint?: string;
 		bind(service: IInstantiationService, update: (account: PluginAccount) => void): IDisposable;
 	};
 }

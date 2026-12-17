@@ -12,7 +12,7 @@
     ],
     "connector": {
       "accountProvider": "github",
-      "url": "https://api.github.com",
+      "apiUrl": "https://api.github.com",
       "toolSet": "core.github",
       "mcp": {
         "connectorId": "builtin:ash.github:connector:github",

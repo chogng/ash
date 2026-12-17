@@ -167,7 +167,7 @@ exercise the same offline service through a local connector and a signed
 standalone package. Both paths work with the shared native chat UI. For an
 online service, verify that its authorization covers each operation.
 
-An Agent Plugins 1.0 marketplace package can register a session provider directly through
+An Agent Plugins 1.1.0 marketplace package can register a session provider directly through
 MCP. The Agent Window watches installed packages. It checks the installation,
 package digest, plugin type and explicit `agents` target before registering
 **New Chat with …**. The release supplies its display name and optional
@@ -185,7 +185,7 @@ execute permission when used as a packaged command. A root `mcp.json` can declar
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": { "chat-session": { "type": "stdio", "command": "./mcp/server.cjs" } }
 }
 ```
@@ -210,7 +210,7 @@ An HTTPS definition has the following shape. Replace the example URL with the se
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": { "chat-session": { "type": "streamable-http", "url": "https://example.org/mcp" } }
 }
 ```
@@ -283,7 +283,7 @@ Set `uiTargets` to `["agents"]` in the registry listing and declare the reader i
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": { "chat-archive": { "type": "stdio", "command": "./server/reader" } }
 }
 ```
@@ -343,13 +343,14 @@ a built-in glyph for the local project. Marketplace SVGs use the signed distribu
 pnpm package:local-mcp /path/to/payload chat-archive /tmp/reader-project book
 ```
 
-The [builder](../../build/builtin/localMcpPackage.ts) writes an Agent Plugins 1.0
+The [builder](../../build/builtin/localMcpPackage.ts) writes an Agent Plugins 1.1.0
 manifest at `extension/plugin.json` and copies the self-contained `server/`
 directory, `LICENSE` and `README.md`. The manifest's `license` field is optional.
 For example, `ash/chatgpt-web` becomes `local/chatgpt-web` in the development
 project. The local installation has its own permissions.
 
-The selected server in `mcp.json` must use a packaged stdio executable under
+Select the server by ID from the source `plugin.json` or packaged `mcp.json`.
+An inline service needs a matching process permission. Use a packaged stdio executable under
 `server/` with its execute bit set. The builder preserves command arguments.
 Definitions that require a managed `runtime` use the signed Marketplace installation.
 

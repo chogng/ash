@@ -12,6 +12,7 @@ use crate::ExtensionPackageCapability;
 use crate::ExtensionPackagePayload;
 use crate::ExtensionUiTarget;
 use crate::ExtensionsClientError;
+use crate::McpPreview;
 use crate::PackageDetails;
 use crate::PackageDeveloper;
 use crate::PackageRef;
@@ -108,6 +109,7 @@ impl OfflineRelease {
                 .summary(Some(&self.listing), self.manifest.icon.is_some()),
             package: self.package.clone(),
             capabilities: self.manifest.install_capabilities(),
+            mcp_permissions: BTreeMap::new(),
             contents,
         }
     }
@@ -214,6 +216,10 @@ impl PackageType {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CatalogCapability {
+    #[serde(skip)]
+    pub mcp_preview: Option<McpPreview>,
+    #[serde(skip)]
+    mcp_permissions: Vec<String>,
     pub kind: CatalogCapabilityKind,
     pub id: String,
     pub path: String,
@@ -256,6 +262,28 @@ pub(crate) enum CatalogCapabilityKind {
 }
 
 impl CatalogCapability {
+    fn review_permissions(&self) -> Vec<String> {
+        if self.kind == CatalogCapabilityKind::Cli {
+            return vec!["process".into()];
+        }
+        if !self.mcp_permissions.is_empty() {
+            return self.mcp_permissions.clone();
+        }
+        let Some(preview) = &self.mcp_preview else {
+            return Vec::new();
+        };
+        if preview.hosting.as_deref() == Some("local") {
+            return vec!["process".into()];
+        }
+        preview
+            .mcp_url
+            .as_deref()
+            .and_then(|raw| url::Url::parse(raw).ok())
+            .and_then(|url| url.host_str().map(str::to_owned))
+            .into_iter()
+            .collect()
+    }
+
     fn public_kind(&self, package_type: PackageType) -> CapabilityKind {
         match (self.kind, package_type) {
             (CatalogCapabilityKind::Asset, PackageType::Plugin) => match self.path.as_str() {
@@ -290,6 +318,7 @@ pub(crate) struct ExtensionsDownloadedPackage {
     package: PackageRef,
     capabilities: Vec<ExtensionPackageCapability>,
     contents: RemoteBundle,
+    mcp_permissions: BTreeMap<String, Vec<String>>,
 }
 
 impl ExtensionsDownloadedPackage {
@@ -306,12 +335,28 @@ impl ExtensionsDownloadedPackage {
             summary: release.summary(),
             package,
             capabilities: release.manifest.install_capabilities(),
+            mcp_permissions: release
+                .manifest
+                .capabilities
+                .iter()
+                .filter(|c| c.kind == CatalogCapabilityKind::Mcp)
+                .filter_map(|c| {
+                    let permissions = c.review_permissions();
+                    // Older targets only advertise the transport, without an exact command.
+                    (!permissions.is_empty() && permissions != ["process"])
+                        .then(|| (c.id.clone(), permissions))
+                })
+                .collect(),
             contents,
         })
     }
 }
 
 impl ExtensionPackagePayload for ExtensionsDownloadedPackage {
+    fn mcp_permissions(&self, id: &str) -> Option<&[String]> {
+        self.mcp_permissions.get(id).map(Vec::as_slice)
+    }
+
     fn summary(&self) -> Option<&PackageSummary> {
         Some(&self.summary)
     }
@@ -573,14 +618,11 @@ impl CatalogManifest {
         self.capabilities
             .iter()
             .map(|capability| AvailableCapability {
+                mcp_preview: capability.mcp_preview.clone(),
                 kind: capability.public_kind(self.package_type),
                 id: capability.id.clone(),
                 contract_version: "1".into(),
-                permissions: if capability.kind == CatalogCapabilityKind::Cli {
-                    vec!["process".into()]
-                } else {
-                    Vec::new()
-                },
+                permissions: capability.review_permissions(),
                 authentication_provider: None,
             })
             .collect()
@@ -645,6 +687,123 @@ pub(super) fn apply_cli_metadata(
         cli.kind = CatalogCapabilityKind::Cli;
     }
     Ok(())
+}
+
+pub(super) fn apply_mcp_permissions(
+    manifest: &mut CatalogManifest,
+    value: &serde_json::Value,
+) -> Result<(), ExtensionsClientError> {
+    let invalid = ExtensionsClientError::package_untrusted;
+    let entries = value.as_object().ok_or_else(invalid)?;
+    for (id, entry) in entries {
+        let capability = manifest
+            .capabilities
+            .iter_mut()
+            .find(|cap| cap.id == *id && cap.kind == CatalogCapabilityKind::Mcp)
+            .ok_or_else(invalid)?;
+        let requests = Vec::<ash_plugin::Permission>::deserialize(entry).map_err(|_| invalid())?;
+        capability.mcp_permissions = match requests.as_slice() {
+            [ash_plugin::Permission::Network { hosts }] if hosts.len() == 1 => {
+                vec![hosts[0].to_string()]
+            }
+            [ash_plugin::Permission::Process { executable }, extra @ ..]
+                if !extra
+                    .iter()
+                    .any(|request| matches!(request, ash_plugin::Permission::Process { .. })) =>
+            {
+                crate::extension_packages_activation::stdio_permissions(executable.as_str(), extra)
+            }
+            _ => return Err(invalid()),
+        };
+    }
+    Ok(())
+}
+
+// Ignore malformed optional copy independently of the installable manifest.
+pub(super) fn apply_mcp_previews(manifest: &mut CatalogManifest, value: &serde_json::Value) {
+    let Some(entries) = value.as_object() else {
+        return;
+    };
+    let mut connectors = manifest
+        .capabilities
+        .iter()
+        .filter(|cap| cap.kind == CatalogCapabilityKind::Connector)
+        .map(|cap| cap.id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    for capability in &mut manifest.capabilities {
+        if capability.kind != CatalogCapabilityKind::Mcp {
+            continue;
+        }
+        let Some(entry) = entries.get(&capability.id) else {
+            continue;
+        };
+        let Ok(mut preview) = McpPreview::deserialize(entry) else {
+            continue;
+        };
+        // A display URL is public copy. It must never contain connection credentials.
+        let public_url = |raw: &String| {
+            raw.len() <= 4096
+                && raw.starts_with("https://")
+                && !raw.contains(['?', '#', '\\'])
+                && !raw.chars().any(char::is_whitespace)
+                && url::Url::parse(raw).is_ok_and(|url| {
+                    url.has_host() && url.username().is_empty() && url.password().is_none()
+                })
+        };
+        preview.api_url = preview.api_url.filter(public_url);
+        let hosted = format!("{}_hosted", capability.id);
+        if preview.hosting.as_deref() == Some(hosted.as_str()) {
+            preview.mcp_url = preview.mcp_url.filter(public_url);
+        } else {
+            preview.mcp_url = None;
+            if preview.hosting.as_deref() != Some("local") {
+                preview.hosting = None;
+            }
+        }
+        let valid_text = |text: &str, max: usize| {
+            !text.trim().is_empty() && text.len() <= max && !text.chars().any(char::is_control)
+        };
+        let valid_copy = |values: &BTreeMap<String, String>, max| {
+            values.is_empty()
+                || (values.len() <= 32
+                    && values.contains_key("en")
+                    && values.iter().all(|(locale, text)| {
+                        !locale.is_empty()
+                            && locale.len() <= 35
+                            && locale
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                            && valid_text(text, max)
+                    }))
+        };
+        if !valid_copy(&preview.label, 128)
+            || !valid_copy(&preview.description, 512)
+            || preview.tools.len() > 256
+            || preview.tools.iter().any(|tool| {
+                tool.is_empty()
+                    || tool.len() > 128
+                    || !tool
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            })
+            || preview
+                .tools
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != preview.tools.len()
+            || preview
+                .connectors
+                .iter()
+                .any(|(id, name)| !connectors.contains(id) || !valid_text(name, 128))
+        {
+            continue;
+        }
+        for id in preview.connectors.keys() {
+            connectors.remove(id);
+        }
+        capability.mcp_preview = Some(preview);
+    }
 }
 
 pub(crate) fn validate_manifest(manifest: &CatalogManifest) -> Result<(), ExtensionsClientError> {

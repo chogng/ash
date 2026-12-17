@@ -34,6 +34,39 @@ impl Job {
         }
         Ok(job)
     }
+    /// Install limits before the first worker is assigned to the job.
+    pub(super) fn limit_service(&self, limits: ash_sandboxing::ServiceLimits) -> Result<()> {
+        if !(1..=100).contains(&limits.cpu_percent) || limits.memory_bytes == 0 {
+            return Err("invalid service resource limits".into());
+        }
+        let mut memory = unsafe { std::mem::zeroed::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() };
+        memory.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY;
+        memory.JobMemoryLimit =
+            usize::try_from(limits.memory_bytes).map_err(|_| "invalid memory limit")?;
+        let mut cpu = unsafe { std::mem::zeroed::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() };
+        cpu.ControlFlags =
+            JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        cpu.Anonymous.CpuRate = limits.cpu_percent * 100;
+        if unsafe {
+            SetInformationJobObject(
+                self.0.0,
+                JobObjectExtendedLimitInformation,
+                (&memory as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                size_of_val(&memory) as u32,
+            ) == 0
+                || SetInformationJobObject(
+                    self.0.0,
+                    JobObjectCpuRateControlInformation,
+                    (&cpu as *const JOBOBJECT_CPU_RATE_CONTROL_INFORMATION).cast(),
+                    size_of_val(&cpu) as u32,
+                ) == 0
+        } {
+            return Err(win::error("SetInformationJobObject(service limits)"));
+        }
+        Ok(())
+    }
+
     pub(super) fn handle_value(&self) -> HANDLE {
         self.0.0
     }

@@ -250,7 +250,7 @@ test.describe('Signed Agent plugins', () => {
 		});
 	}
 
-	test('Signed plugins separate the identifier from the installation source', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
+	test('Signed plugins show standalone and connected MCP servers without exposing internal IDs', { tag: '@electron-app-server' }, async ({ target, workbench, backendFixture }) => {
 		const registry = backendFixture as SignedExtensionRegistry;
 		const page = await workbench.openAgentsWindow(target.kind, 'chat');
 		await page.locator('[data-action-id="sessions.open.customize"] button').click();
@@ -262,18 +262,19 @@ test.describe('Signed Agent plugins', () => {
 			await row.click();
 			const info = details.locator('.extension-detail-info');
 			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', 'Verified']);
-			await expect(info.getByText(id, { exact: true })).toBeVisible();
+			await expect(info.getByText(id, { exact: true })).toHaveCount(0);
 			await expect(info.getByText('Marketplace', { exact: true })).toHaveCount(0);
 			await expect(info).not.toContainText('@ash');
 			await test.info().attach(`${id}-details.png`, { body: await info.screenshot(), contentType: 'image/png' });
 		};
-		for (const [name, id] of [['Linear', 'ash.linear'], ['Word', 'ash.docs']]) {
+		for (const [name, id, connector] of [['Linear', 'ash.linear', 'Linear'], ['Word', 'ash.docs', 'Microsoft Word']]) {
 			await openPlugin(name, id);
 			const overview = details.getByRole('tabpanel', { name: 'Overview' });
 			await expect(overview.getByRole('heading', { name: 'Connectors' })).toBeVisible();
-			const card = overview.locator('.extension-connector');
-			// Before installation only the signed package name is available for a single connector.
-			await expect(card.locator('.extension-connector-name')).toHaveText(name);
+			const card = overview.locator('.extension-connector').filter({ has: page.getByRole('button', { name: 'Connect', exact: true }) });
+			await expect(card.locator('.extension-connector-name')).toHaveText(connector);
+			await expect(overview.getByRole('heading', { name: 'MCP Servers' })).toBeVisible();
+			await expect(overview.locator('.extension-connector')).toHaveCount(2);
 			await expect(card.getByRole('button', { name: 'Connect', exact: true })).toBeDisabled();
 			await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
 			await expect(details.locator('.extension-detail-icon img')).toBeVisible();
@@ -282,7 +283,8 @@ test.describe('Signed Agent plugins', () => {
 			await root.getByRole('button', { name: /^Back to / }).click();
 		}
 		await openPlugin('ChatGPT Web', 'ash.chatgpt-web');
-		await expect(details.locator('.extension-plugin-connectors')).toHaveCount(0);
+		await expect(details.locator('.extension-connector')).toHaveCount(3);
+		await expect(details.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
 		const { version, digest } = await listedRelease('ash/chatgpt-web');
 		await expect.poll(() => registry.installations()).toMatchObject([{ package: { id: registry.packageId, version, digest }, state: 'installed' }]);
@@ -300,7 +302,7 @@ test.describe('Signed Agent plugins', () => {
 		const root = page.locator('.ash-customize');
 		await root.getByRole('button', { name: 'Linear', exact: true }).click();
 		const details = root.locator('.ash-customize-resource-details:visible');
-		const card = details.locator('.extension-connector');
+		const card = details.locator('.extension-plugin-connectors').filter({ has: page.getByRole('heading', { name: 'Connectors' }) });
 		const connect = card.getByRole('button', { name: /^Connect( with API token)?$/u });
 		await expect(connect).toBeDisabled();
 		await details.getByRole('button', { name: 'Install', exact: true }).click();
@@ -313,7 +315,7 @@ test.describe('Signed Agent plugins', () => {
 		await page.getByRole('dialog').getByRole('button', { name: 'Uninstall', exact: true }).click();
 		await expect(card.locator('.extension-connector-account')).toHaveText('Install the plugin to connect.');
 		await expect(connect).toBeDisabled();
-		await expect(card.locator('.extension-connector-address')).toHaveCount(0);
+		await expect(card.locator('.extension-connector-address > span')).toHaveText('https://mcp.linear.app/mcp');
 	});
 });
 
@@ -355,7 +357,7 @@ test.describe('Offline Agent plugins', () => {
 
 	const pluginFiles = (version: string) => new Map([
 		['plugin.json', Buffer.from(JSON.stringify({
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name: 'offline-notes', version,
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name: 'offline-notes', version,
 			description: 'Organize notes into decisions and next steps.',
 		}))],
 		['skills/offline-notes/SKILL.md', Buffer.from([
@@ -464,7 +466,7 @@ test.describe('Offline Agent plugins', () => {
 		const more = details.getByRole('button', { name: '更多操作', exact: true });
 		const menu = (name: string) => page.getByRole('menuitem', { name, exact: true });
 		await more.click();
-		await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['更新', '导出', '卸载']);
+		await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['更新', '导出', '复制标识符', '卸载']);
 		await page.screenshot({ path: testInfo.outputPath('plugin-menu-zh.png') });
 		const path = testInfo.outputPath('exported.zip');
 		await exportArchive(application, page, path, menu('导出'));
@@ -547,8 +549,8 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(more).toBeFocused();
 		await expect(detail.locator('.extension-summary')).toHaveText('处理议题和拉取请求，查看 CI 状态。');
 		const info = detail.getByRole('complementary');
-		await expect(info).toContainText('ash.github');
-		await expect(info.locator('dt')).toHaveText(['开发者', '标识符', '版本', '适用窗口', '更新日期', '来源']);
+		await expect(info).not.toContainText('ash.github');
+		await expect(info.locator('dt')).toHaveText(['开发者', '版本', '适用窗口', '更新日期', '来源']);
 		const developer = info.locator('.extension-info-developer');
 		await expect(developer.locator(':scope > span')).toHaveText(['Ash', '已验证']);
 		const verified = developer.locator('.extension-info-verified');
@@ -562,7 +564,7 @@ test.describe('Built-in Agent plugins', () => {
 		}
 		await expect(info).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(info.getByRole('heading', { name: '安装', exact: true })).toHaveCount(0);
-		await expect(info.locator('dd').nth(4)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+		await expect(info.locator('dd').nth(3)).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
 		await expect(info.locator('dd').last()).toHaveText('内置');
 		await test.info().attach('ash.github-details.png', { body: await info.screenshot(), contentType: 'image/png' });
 		await expect(info.getByRole('link', { name: 'README.md' })).toHaveCount(0);
@@ -578,12 +580,12 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connect).toHaveCSS('padding', '2px 8px');
 		await expect(connect).toHaveCSS('min-height', '28px');
 		await expect(connect).toHaveCSS('border-radius', '8px');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '状态']);
+		await expect(connector.locator('dt')).toHaveText(['API URL', '工具', '状态']);
 		await expect(connector.getByRole('button', { name: '使用 API 令牌连接' })).toHaveCount(0);
-		await expect(connector.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
+		await expect(connector.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com']);
 		const copyMcp = connector.getByRole('button', { name: '复制 MCP URL' });
-		await expect(copyMcp).toBeEnabled();
-		const copy = connector.getByRole('button', { name: '复制连接器 URL' });
+		await expect(copyMcp).toHaveCount(0);
+		const copy = connector.getByRole('button', { name: '复制 API URL' });
 		await expect(copy).toBeEnabled();
 		await copy.hover();
 		await expect(copy).toHaveCSS('width', '28px');
@@ -617,8 +619,9 @@ test.describe('Built-in Agent plugins', () => {
 				const card = button.closest('.extension-connector')!;
 				const context = document.createElement('canvas').getContext('2d')!;
 				const hoverBackground = getComputedStyle(button).backgroundColor;
+				// Composite both button states over the card, including translucent theme colors.
 				context.fillStyle = getComputedStyle(card).backgroundColor;
-				context.fillRect(0, 0, 1, 1);
+				context.fillRect(0, 0, 3, 1);
 				context.fillStyle = restingBackground;
 				context.fillRect(1, 0, 1, 1);
 				context.fillStyle = hoverBackground;
@@ -638,8 +641,6 @@ test.describe('Built-in Agent plugins', () => {
 			await expect(connect).toHaveCSS('background-color', restingBackground);
 		}
 		await copy.press('Tab');
-		await expect(copyMcp).toBeFocused();
-		await copyMcp.press('Tab');
 		await expect(toolCount).toBeFocused();
 		await expect(toolCount).toHaveCSS('outline-style', 'solid');
 		await toolCount.click();
@@ -727,7 +728,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(connector.locator('.extension-connector-tools')).toHaveText('启用插件后即可使用工具。');
 		await expect(toggle).toBeFocused();
 		await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-		await expect(connector.locator('dt')).toHaveText(['连接器 URL', 'MCP URL', '工具', '状态']);
+		await expect(connector.locator('dt')).toHaveText(['API URL', '工具', '状态']);
 		await page.getByRole('button', { name: '返回插件' }).click();
 		await expect(row).toBeFocused();
 		await expect(row).not.toContainText('已禁用');
@@ -757,6 +758,7 @@ test.describe('Built-in Agent plugins', () => {
 		await expect(workflow.locator('[data-ash-icon-id="skill"]')).toHaveCSS('width', '32px');
 		const openWorkflow = skills.getByRole('toolbar', { name: 'github-workflow' }).getByRole('button', { name: '查看“github-workflow”的详情' });
 		await expect(openWorkflow.locator('[data-ash-icon-id="arrow-right"]')).toBeVisible();
+		await workflow.hover();
 		await openWorkflow.hover();
 		await expect(openWorkflow).not.toHaveCSS('background-color', await workflow.evaluate(row => getComputedStyle(row).backgroundColor));
 		await expect(workflow.locator('.ash-customize-row-metadata')).toHaveCount(0);

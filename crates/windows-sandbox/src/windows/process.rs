@@ -19,10 +19,13 @@ use windows_sys::Win32::System::JobObjects::IsProcessInJob;
 use windows_sys::Win32::System::Pipes::*;
 use windows_sys::Win32::System::Threading::*;
 
+pub(super) const WORKER_VERSION: u32 = 6;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
     pub(super) version: u32,
+    pub(super) minimal_read: bool,
     pub(super) owner: String,
     pub(super) account: String,
     pub(super) capability: String,
@@ -314,7 +317,7 @@ pub(super) fn spawn(
     if win::token_user(token.0)? != account.sid || unsafe { IsTokenRestricted(token.0) } == 0 {
         return Err("prepared child does not have the expected restricted account identity".into());
     }
-    verify_capability(token.0, &request.capability)?;
+    verify_capability(token.0, &request.capability, request.minimal_read)?;
     // Windows libraries and ConPTY initialize before UI limits are applied.
     // The terminal worker has already protected its process, token and threads
     // against the account child; the command is still suspended at this point.
@@ -341,7 +344,11 @@ pub(super) fn spawn(
     })
 }
 
-fn verify_capability(token: HANDLE, expected: &str) -> Result<()> {
+fn baseline_sid(minimal_read: bool) -> &'static str {
+    if minimal_read { "S-1-5-12" } else { "S-1-1-0" }
+}
+
+fn verify_capability(token: HANDLE, expected: &str, minimal_read: bool) -> Result<()> {
     let mut size = 0;
     unsafe {
         GetTokenInformation(
@@ -379,7 +386,7 @@ fn verify_capability(token: HANDLE, expected: &str) -> Result<()> {
     let mut wanted = vec![
         expected.to_owned(),
         win::logon_sid(token)?,
-        "S-1-1-0".to_owned(),
+        baseline_sid(minimal_read).to_owned(),
     ];
     actual.sort();
     wanted.sort();
@@ -395,7 +402,7 @@ pub(super) fn run(path: &Path) -> Result<()> {
         return Err("worker request exceeds 1 MiB".into());
     }
     let request: Request = serde_json::from_slice(&data).map_err(|_| "invalid worker request")?;
-    if request.version != 5 || win::current_user()? != request.account {
+    if request.version != WORKER_VERSION || win::current_user()? != request.account {
         return Err("worker request identity or protocol mismatch".into());
     }
     if request.account == request.owner {
@@ -455,7 +462,12 @@ pub(super) fn run(path: &Path) -> Result<()> {
     Err("failed to prepare restricted child".into())
 }
 
-pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> Result<Handle> {
+pub(super) fn restricted_token(
+    owner: &str,
+    account: &str,
+    capability: &str,
+    minimal_read: bool,
+) -> Result<Handle> {
     let sid = win::sid(capability)?;
     let mut base = std::ptr::null_mut();
     if unsafe {
@@ -475,7 +487,9 @@ pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> 
     }
     let base = Handle::new(base, "worker token")?;
     let logon = win::sid(&win::logon_sid(base.0)?)?;
-    let everyone = win::sid("S-1-1-0")?;
+    // The restricted-code SID grants access to system resources marked for
+    // restricted code. Everyone would also satisfy arbitrary public file ACLs.
+    let baseline = win::sid(baseline_sid(minimal_read))?;
     let restricting = [
         SID_AND_ATTRIBUTES {
             Sid: sid.as_ptr(),
@@ -486,7 +500,7 @@ pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> 
             Attributes: 0,
         },
         SID_AND_ATTRIBUTES {
-            Sid: everyone.as_ptr(),
+            Sid: baseline.as_ptr(),
             Attributes: 0,
         },
     ];
@@ -494,7 +508,7 @@ pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> 
     if unsafe {
         CreateRestrictedToken(
             base.0,
-            DISABLE_MAX_PRIVILEGE | LUA_TOKEN | WRITE_RESTRICTED,
+            DISABLE_MAX_PRIVILEGE | LUA_TOKEN | if minimal_read { 0 } else { WRITE_RESTRICTED },
             0,
             std::ptr::null(),
             0,
@@ -579,7 +593,12 @@ pub(super) fn restricted_token(owner: &str, account: &str, capability: &str) -> 
 }
 
 pub(super) fn prepare_child(request: &Request) -> Result<(Handle, Handle, u32, u32)> {
-    let token = restricted_token(&request.owner, &request.account, &request.capability)?;
+    let token = restricted_token(
+        &request.owner,
+        &request.account,
+        &request.capability,
+        request.minimal_read,
+    )?;
     let mut handles = Vec::new();
     if let Some(pipes) = &request.pipes {
         for (index, pipe) in pipes.iter().enumerate() {

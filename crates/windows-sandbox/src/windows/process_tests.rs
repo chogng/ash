@@ -2,6 +2,46 @@ use super::*;
 use std::io::Read;
 
 #[test]
+fn minimal_read_requires_capability_even_for_public_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let owner = win::current_user().unwrap();
+    let capability = "S-1-5-21-411-412-413-414";
+    let public = temp.path().join("public");
+    let granted = temp.path().join("granted");
+    for (path, grant) in [
+        (&public, String::new()),
+        (&granted, format!("(A;;GR;;;{capability})")),
+    ] {
+        std::fs::write(path, "fixture").unwrap();
+        let sd = win::descriptor(&format!("D:P(A;;GA;;;{owner})(A;;GR;;;WD){grant}")).unwrap();
+        assert_ne!(
+            unsafe {
+                SetFileSecurityW(
+                    win::wide(path).as_ptr(),
+                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                    sd.as_ptr(),
+                )
+            },
+            0
+        );
+    }
+    let token = restricted_token(&owner, &owner, capability, true).unwrap();
+    verify_capability(token.0, capability, true).unwrap();
+    assert!(verify_capability(token.0, capability, false).is_err());
+    assert_ne!(unsafe { ImpersonateLoggedOnUser(token.0) }, 0);
+    let denied = std::fs::read(&public);
+    let allowed = std::fs::read(&granted);
+    if unsafe { RevertToSelf() } == 0 {
+        std::process::abort();
+    }
+    assert_eq!(
+        denied.unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(allowed.unwrap(), b"fixture");
+}
+
+#[test]
 fn audited_world_writable_files_are_denied_by_the_execution_acl() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("outside-scope");
@@ -24,7 +64,7 @@ fn audited_world_writable_files_are_denied_by_the_execution_acl() {
             .unwrap();
     acl.deny_write_access("S-1-5-21-411-412-413-414", std::slice::from_ref(&path))
         .unwrap();
-    let token = restricted_token(&owner, &owner, "S-1-5-21-411-412-413-414").unwrap();
+    let token = restricted_token(&owner, &owner, "S-1-5-21-411-412-413-414", false).unwrap();
     assert_ne!(unsafe { ImpersonateLoggedOnUser(token.0) }, 0);
     struct Revert;
     impl Drop for Revert {
@@ -221,7 +261,8 @@ fn restricted_child_attaches_to_execution_owned_conpty() {
         })
         .unwrap();
     let request = Request {
-        version: 5,
+        version: WORKER_VERSION,
+        minimal_read: false,
         owner: owner.clone(),
         account: owner,
         capability: capability.into(),
@@ -284,7 +325,8 @@ fn check_child(command: String) -> (String, String) {
     let pipes = Pipes::new(&owner, &owner).unwrap();
     let system = std::env::var("SystemRoot").unwrap();
     let request = Request {
-        version: 5,
+        version: WORKER_VERSION,
+        minimal_read: false,
         owner: owner.clone(),
         account: owner,
         capability: capability.into(),

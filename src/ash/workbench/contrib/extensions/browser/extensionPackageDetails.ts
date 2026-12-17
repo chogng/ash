@@ -8,6 +8,7 @@ import { autorun } from '../../../../base/common/observable.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -61,6 +62,7 @@ class PackageDetailsProviders {
 		@IOpenerService private readonly opener: IOpenerService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ICommandService private readonly commands: ICommandService,
+		@IClipboardService private readonly clipboard: IClipboardService,
 	) {
 		this.localization = instantiation.createInstance(MainThreadLocalization);
 	}
@@ -122,7 +124,7 @@ class PackageDetailsProviders {
 		context.update({
 			facts, status: '', overview: plugin?.overview,
 			secondaryActions: plugin && context.target === ExtensionUiTarget.Agents
-				? pluginMenu({
+				? this.pluginMenu({
 					update: () => this.updateBuiltIn(context, extension.id),
 					unavailable: localize({ bundle: 'ash.extensions', key: 'pluginBundled' }, 'Built-in plugins are included with Ash and cannot be exported or uninstalled separately.'),
 				}) : undefined,
@@ -260,7 +262,7 @@ class PackageDetailsProviders {
 				},
 			},
 			actions,
-			secondaryActions: context.target === ExtensionUiTarget.Agents ? pluginMenu({
+			secondaryActions: context.target === ExtensionUiTarget.Agents ? this.pluginMenu({
 				update: plugin.revoked ? undefined : () => this.updateLocal(context, plugin),
 				updateUnavailable: plugin.revoked ? localize({ bundle: 'ash.extensions', key: 'pluginRevoked' }, 'Revoked plugins cannot be updated.') : undefined,
 				export: () => exportPluginArchive(this.plugins, plugin, `${plugin.id}-${plugin.version}`, context.document, context.signal),
@@ -311,7 +313,7 @@ class PackageDetailsProviders {
 		};
 		if (installation && context.target === ExtensionUiTarget.Agents && packageType !== 'skill') {
 			const active = installation.state === 'installed';
-			secondaryActions = pluginMenu({
+			secondaryActions = this.pluginMenu({
 				update: active ? () => mutate('update') : undefined,
 				export: active ? () => exportPluginArchive(this.plugins, installation, `${installation.package.id}-${installation.package.version}`, context.document, context.signal) : undefined,
 				uninstall: active ? () => mutate('uninstall') : undefined,
@@ -467,6 +469,22 @@ class PackageDetailsProviders {
 		await addDocument('NOTICE.md', ['NOTICE.md']);
 	}
 
+	private pluginMenu(options: {
+		readonly update?: () => Promise<void>;
+		readonly updateUnavailable?: string;
+		readonly export?: () => Promise<void>;
+		readonly uninstall?: () => Promise<void>;
+		readonly unavailable: string;
+	}): IAction[] {
+		return [
+			{ id: 'plugin.update', label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), icon: Lxicon.refresh, run: options.update, tooltip: options.updateUnavailable },
+			{ id: 'plugin.export', label: localize({ bundle: 'ash.extensions', key: 'exportPlugin' }, 'Export'), icon: Lxicon.downloadTray, run: options.export },
+			{ id: 'plugin.copyIdentifier', label: localize({ bundle: 'ash.extensions', key: 'copyPluginIdentifier' }, 'Copy identifier'), icon: Lxicon.copy, run: () => this.clipboard.writeText(getPackageDisplayIdentity(this.input.summary.id).identifier) },
+			{ id: 'plugin.uninstall', label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), icon: Lxicon.trash, destructive: true, run: options.uninstall },
+		].map(action => ({
+			...action, enabled: !!action.run, tooltip: action.run ? '' : action.tooltip ?? options.unavailable, run: () => action.run?.(),
+		}));
+	}
 }
 
 function packageSections(target: ExtensionUiTarget, digest?: string): ExtensionDetailSection[] {
@@ -481,22 +499,6 @@ function updateAction(run: () => Promise<void>, enabled = true): ExtensionDetail
 
 function manifestString(value: unknown): string | undefined {
 	return typeof value === 'string' && !value.startsWith('%') ? value : undefined;
-}
-
-function pluginMenu(options: {
-	readonly update?: () => Promise<void>;
-	readonly updateUnavailable?: string;
-	readonly export?: () => Promise<void>;
-	readonly uninstall?: () => Promise<void>;
-	readonly unavailable: string;
-}): IAction[] {
-	return [
-		{ id: 'plugin.update', label: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'), icon: Lxicon.refresh, run: options.update, tooltip: options.updateUnavailable },
-		{ id: 'plugin.export', label: localize({ bundle: 'ash.extensions', key: 'exportPlugin' }, 'Export'), icon: Lxicon.downloadTray, run: options.export },
-		{ id: 'plugin.uninstall', label: localize({ bundle: 'ash.extensions', key: 'uninstall' }, 'Uninstall'), icon: Lxicon.trash, destructive: true, run: options.uninstall },
-	].map(action => ({
-		...action, enabled: !!action.run, tooltip: action.run ? '' : action.tooltip ?? options.unavailable, run: () => action.run?.(),
-	}));
 }
 
 export function registerExtensionPackageDetails(): void {

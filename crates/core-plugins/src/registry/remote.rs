@@ -708,6 +708,12 @@ fn collect_delegated_targets(
             }
             crate::registry::catalog::validate_manifest(&catalog.manifest)
                 .map_err(|_| ExtensionsClientError::package_untrusted())?;
+            if let Some(previews) = target.custom.get("marketplaceMcpPreviews") {
+                crate::registry::catalog::apply_mcp_previews(&mut catalog.manifest, previews);
+            }
+            if let Some(requests) = target.custom.get("marketplaceMcpPermissions") {
+                crate::registry::catalog::apply_mcp_permissions(&mut catalog.manifest, requests)?;
+            }
             let _ = catalog.consumer_metadata;
             publishers.insert(publisher.to_owned());
             if revoked.contains(&(

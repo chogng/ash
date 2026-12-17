@@ -37,6 +37,7 @@ pub use model::LanguageActivationSpec;
 pub use model::ListInstalledRequest;
 pub use model::LocalizationActivationSpec;
 pub use model::McpActivationSpec;
+pub use model::McpPreview;
 pub use model::McpTransportSpec;
 pub use model::OpenResourceRequest;
 pub use model::PackageDetails;

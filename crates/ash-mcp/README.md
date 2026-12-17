@@ -160,8 +160,7 @@ App Server adapter 当前已负责 tools vertical slice 的：
 - 把 `catalog().model_definitions()` 与 frozen binding 接入 Core `ToolService`；
 - 执行 approval、durable Tool Call/Result、unknown-outcome recovery；
 
-App Server 尚未负责 Plugin/directory capability、credential materialization、sandboxed stdio launcher、
-config/list-changed 后的自动 safe-point rebuild，以及 progress/elicitation/diagnostic delivery。
+插件的启动授权、凭据注入和沙箱由[宿主 MCP 扩展](../ext/mcp/README.md#stdio-启动与策略协商)处理。`ash-mcp` 消费已绑定启动器的服务器定义。
 
 ## 测试与修改影响
 

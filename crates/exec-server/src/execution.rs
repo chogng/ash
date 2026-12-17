@@ -405,7 +405,32 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 "the backend did not enforce managed network access".into(),
             ));
         }
+        if authority.sandbox_policy().service_limits().is_some()
+            && prepared_kind != ash_sandboxing::SandboxKind::Restricted
+        {
+            return Err(ExecutionError::Spawn(
+                "service isolation is unavailable".into(),
+            ));
+        }
         let mut environment = execution_environment();
+        if authority.sandbox_policy().service_limits().is_some() {
+            environment.retain(|(key, _)| {
+                matches!(
+                    key.as_str(),
+                    "PATH" | "SystemRoot" | "WINDIR" | "LANG" | "LC_CTYPE"
+                )
+            });
+            if let Some(scope) = scope {
+                environment.push((
+                    "PLUGIN_ROOT".into(),
+                    scope
+                        .command_dir()
+                        .canonical_path()
+                        .to_string_lossy()
+                        .into_owned(),
+                ));
+            }
+        }
         for (name, value) in overrides.0 {
             environment.retain(|(key, _)| !environment_key_matches(key, &name));
             environment.push((name, value));
@@ -431,6 +456,18 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 })
                 .unwrap_or_default(),
         );
+        let monitor = authority
+            .sandbox_policy()
+            .service_limits()
+            .map(|limits| {
+                ash_sandboxing::ServiceMonitor::new(
+                    limits,
+                    runtime_dir.iter().map(|dir| dir.path().to_owned()),
+                )
+            })
+            .transpose()
+            .map_err(|e| ExecutionError::Spawn(e.to_string()))?;
+        check_cancellation_before_start(cancellation)?;
         let child = match prepared.spawn(&environment) {
             Ok(child) => child,
             Err(
@@ -454,6 +491,12 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
                 ));
             }
             Err(error) => return Err(ExecutionError::Sandbox(error)),
+        };
+        let child = match monitor {
+            Some(monitor) => child
+                .with_monitor(monitor)
+                .map_err(|e| ExecutionError::Spawn(e.to_string()))?,
+            None => child,
         };
         Ok(StartResult::Started(StartedCommand {
             child,

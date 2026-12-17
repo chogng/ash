@@ -25,6 +25,28 @@ use crate::manager::CapabilityRecord;
 use crate::manager::InstallationRecord;
 use crate::mcp_runtime::RuntimeLock;
 
+/// Keep the review for signed listings and verified package contents identical.
+/// Only the selected transport determines which process can be launched.
+pub(crate) fn stdio_permissions(command: &str, requests: &[ash_plugin::Permission]) -> Vec<String> {
+    use ash_plugin::{DirectoryAccess, Permission};
+    let mut permissions = vec![format!("process:{command}")];
+    for request in requests {
+        match request {
+            Permission::Process { .. } => {}
+            Permission::Directory { access } => permissions.push(match access {
+                DirectoryAccess::Read => "directory:read".into(),
+                DirectoryAccess::Write => "directory:write".into(),
+            }),
+            Permission::Network { hosts } => {
+                permissions.extend(hosts.iter().map(ToString::to_string))
+            }
+        }
+    }
+    permissions.sort();
+    permissions.dedup();
+    permissions
+}
+
 pub(crate) fn descriptor(
     store: &Store,
     package: &PackageRef,
@@ -34,7 +56,7 @@ pub(crate) fn descriptor(
     let (permissions, authentication_provider) = match record.descriptor.kind {
         CapabilityKind::Mcp => {
             let definition = parse_mcp(store, package, &record.path, &record.descriptor.id)?;
-            let host = match definition {
+            let requests = match definition {
                 McpDefinition::Http {
                     schema_version,
                     url,
@@ -48,20 +70,22 @@ pub(crate) fn descriptor(
                     runtime,
                     command,
                     args,
+                    requests,
+                    ..
                 } => {
+                    validate_mcp_command(&command, &args)?;
+                    store.read_package_file(package, &command)?;
                     if let Some(runtime) = runtime {
-                        validate_mcp_command(&command, &args)?;
                         runtime
                             .validate(&command)
                             .map_err(crate::mcp_runtime::invalid)?;
-                        store.read_package_file(package, &command)?;
                         lock = Some(runtime);
                     }
-                    Vec::new()
+                    stdio_permissions(&command, &requests)
                 }
                 _ => return Err(unsupported()),
             };
-            (host, None)
+            (requests, None)
         }
         CapabilityKind::Cli => {
             if !matches!(record.runtime.as_deref(), Some("direct" | "node"))
@@ -73,7 +97,7 @@ pub(crate) fn descriptor(
             (vec!["process".into()], None)
         }
         CapabilityKind::Connector => {
-            let connector = parse_connector(store, package, &record.path)?;
+            let connector = parse_connector(store, package, &record.path, &record.descriptor.id)?;
             let provider = (connector.authentication.as_deref() == Some("oauth")).then(|| {
                 connector
                     .provider
@@ -145,7 +169,12 @@ pub(crate) fn acquire_spec(
             }))
         }
         CapabilityKind::Connector => {
-            let connector = parse_connector(store, &installation.package, &capability.path)?;
+            let connector = parse_connector(
+                store,
+                &installation.package,
+                &capability.path,
+                &capability.descriptor.id,
+            )?;
             let authentication_provider = (connector.authentication.as_deref() == Some("oauth"))
                 .then(|| {
                     connector
@@ -316,6 +345,10 @@ pub enum McpDefinition {
         command: String,
         #[serde(default, rename = "args")]
         args: Vec<String>,
+        #[serde(skip)]
+        options: ash_plugin::AgentStdioOptions,
+        #[serde(skip)]
+        requests: Vec<ash_plugin::Permission>,
         #[serde(default)]
         runtime: Option<RuntimeLock>,
     },
@@ -339,29 +372,53 @@ impl McpDefinition {
         }
         let plugin: serde_json::Value =
             serde_json::from_slice(plugin).map_err(|_| unsupported())?;
-        if plugin["$schema"] != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json" {
+        let key = ash_plugin::ManifestLocalId::new(id).map_err(|_| unsupported())?;
+        let (mut servers, runtimes) = match ash_plugin::InlineMcp::from_package(&plugin, config)
+            .map_err(|_| unsupported())?
+        {
+            Some(bindings) => (bindings.servers, bindings.runtimes),
+            None => (ash_plugin::agent_mcp_servers(config), Default::default()),
+        };
+        let listing = &plugin["extensions"]["io.github.chogng.extensions"];
+        let flat = listing.get("mcp_runtimes");
+        let server = servers.remove(&key).ok_or_else(unsupported)?;
+        if flat.is_some()
+            && (!servers.is_empty()
+                || !matches!(server, ash_plugin::AgentMcpServer::Stdio { .. })
+                || listing.get("mcpRuntimes").is_some())
+        {
             return Err(unsupported());
         }
-        let key = ash_plugin::ManifestLocalId::new(id).map_err(|_| unsupported())?;
-        match ash_plugin::agent_mcp_servers(config)
-            .remove(&key)
-            .ok_or_else(unsupported)?
-        {
+        match server {
             ash_plugin::AgentMcpServer::Http(url) => Ok(Self::Http {
                 schema_version: 1,
                 url: url.to_string(),
             }),
-            ash_plugin::AgentMcpServer::Stdio { executable, args } => {
+            ash_plugin::AgentMcpServer::Stdio {
+                executable,
+                args,
+                options,
+            } => {
                 let command = executable.as_str();
-                let runtime = plugin["extensions"]["io.github.chogng.extensions"]["mcpRuntimes"]
-                    .get(id)
+                let runtime = runtimes
+                    .get(&key)
+                    .or(flat)
+                    .or_else(|| listing["mcpRuntimes"].get(id))
                     .map(|value| serde_json::from_value(value.clone()))
                     .transpose()
                     .map_err(|_| unsupported())?;
+                let requests = plugin["extensions"]["io.github.chogng.ash"]
+                    .get("permissions")
+                    .map(Vec::<ash_plugin::Permission>::deserialize)
+                    .transpose()
+                    .map_err(|_| unsupported())?
+                    .unwrap_or_default();
                 Ok(Self::Stdio {
+                    requests,
                     schema_version: 1,
                     command: command.to_owned(),
                     args,
+                    options,
                     runtime,
                 })
             }
@@ -411,10 +468,18 @@ fn parse_connector(
     store: &Store,
     package: &PackageRef,
     path: &str,
+    id: &str,
 ) -> Result<ConnectorDefinition, ExtensionsClientError> {
     let bytes = store.read_package_file(package, path)?;
-    let definition: ConnectorDefinition =
-        serde_json::from_slice(&bytes).map_err(|_| unsupported())?;
+    let definition: ConnectorDefinition = if path == "plugin.json" {
+        let config = store.read_package_file(package, ash_plugin::AGENT_MCP_PATH)?;
+        let declaration = ash_plugin::InlineMcp::connector_declaration(&bytes, &config, id)
+            .map_err(|_| unsupported())?;
+        serde_json::from_value(declaration)
+    } else {
+        serde_json::from_slice(&bytes)
+    }
+    .map_err(|_| unsupported())?;
     if definition.schema_version != 1
         || definition.id.is_empty()
         || definition.display_name.is_empty()

@@ -32,8 +32,7 @@ export async function buildDeclarativePackage(source: string, output: string, la
 			throw new Error('Ash submissions require author Ash and localized descriptions and overviews');
 		}
 		listing = {
-			translations: { 'zh-CN': zh.description },
-			overview: { en: messages.overview, 'zh-CN': zh.overview },
+			overview: messages.overview,
 		};
 	}
 	try { await lstat(output); throw new Error('Refusing to replace an existing package'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; } }
@@ -57,15 +56,15 @@ export async function buildDeclarativePackage(source: string, output: string, la
 		const license = manifest.license === 'MIT' ? resolve(assets, 'LICENSE') : resolve(import.meta.dirname, '../../LICENSE');
 		await writeFile(resolve(staging, 'package/LICENSE'), (await readFile(license, 'utf8')).replaceAll('\r\n', '\n'));
 		const listingFields = {
-			packageType: kind, source: 'official', publisher: manifest.publisher,
-			displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName,
+			packageType: 'plugin', source: 'official', publisher: manifest.publisher,
 			...listing,
 			uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities: [{ kind: 'asset', id: `${kind}-resources`, path: kind }],
 			...(languages.length ? { languages: languages.map((language: { id: string; aliases?: string[]; extensions?: string[]; }) => ({ id: language.id, displayName: languageDisplayNames?.get(language.id) ?? language.aliases?.[0] ?? language.id, aliases: language.aliases ?? [], fileExtensions: language.extensions ?? [] })) } : {}),
 		};
 		const plugin = {
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
-			name: manifest.name, version: manifest.version, description,
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json',
+			name: manifest.name, version: manifest.version,
+			displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName, description,
 			author: listing ? { name: manifest.author } : undefined,
 			extensions: { 'io.github.chogng.extensions': listingFields },
 		};

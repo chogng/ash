@@ -1896,6 +1896,8 @@ use crate::protocol::extension_packages::ExtensionsLookupParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsMcpActivationSpecDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::extension_packages::ExtensionsMcpPreviewDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsMcpTransportDto;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::extension_packages::ExtensionsOpenResourceParams;
@@ -7317,6 +7319,7 @@ typescript_bindings! {
     ExtensionsSkillActivationSpecDto,
     ExtensionsThemeActivationSpecDto,
     ExtensionsMcpActivationSpecDto,
+    ExtensionsMcpPreviewDto,
     ExtensionsMcpTransportDto,
     ExtensionsConnectorActivationSpecDto,
     ExtensionsLanguageActivationSpecDto,

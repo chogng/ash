@@ -99,13 +99,13 @@ fn declarative_extensions_are_manageable_without_becoming_effective_on_install()
     fs::write(
         source.path().join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "matcher", "version": "1.0.0",
             "description": "Match workspace items.",
             "author": {"name": "Ash"},
+            "displayName":"Matcher",
             "extensions": {"io.github.chogng.ash": {
-                "id": "acme/matcher","displayName":"Matcher",
-                "compatibility":{"ash":">=0.1.0"},
+                "id": "acme/matcher","compatibility":{"ash":">=0.1.0"},
                 "metadata":{"ash/icon":"book"},
                 "updatedAt":"2026-12-12",
                 "contributions":{"declarativeExtensions":[{"id":"matcher","path":"matcher"}]},
@@ -207,11 +207,11 @@ fn app_server_projects_and_mutates_distinct_plugin_authority_layers() {
     fs::write(
         source.path().join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "review", "version": "1.0.0",
+            "displayName": "Review",
             "extensions": {"io.github.chogng.ash": {
                 "id": "acme/review",
-                "displayName": "Review",
                 "compatibility": {"ash": ">=0.1.0"},
                 "permissions": []
             }}
@@ -546,11 +546,11 @@ fn write_sdk_package(root: &std::path::Path) {
     fs::create_dir_all(root).unwrap();
     fs::write(root.join("extension.js"), "export function activate() {}\n").unwrap();
     fs::write(root.join("plugin.json"), r#"{
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "sdk", "version": "1.0.0",
+        "displayName":"SDK fixture",
         "extensions": {"io.github.chogng.ash": {
-            "id": "acme/sdk","displayName":"SDK fixture",
-            "compatibility":{"ash":">=0.1.0"},
+            "id": "acme/sdk","compatibility":{"ash":">=0.1.0"},
             "contributions":{"editorExtensions":[{"id":"inspect","runtime":"javascript","api":"ash","entrypoint":"extension.js","runtimeApiVersion":1,"activationEvents":[{"type":"onCommand","id":"acme.inspect"}],"capabilities":["command"]}]},
             "permissions":[{"type":"directory","access":"read"}]
         }}

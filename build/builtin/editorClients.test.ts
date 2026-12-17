@@ -43,11 +43,12 @@ test('Academy publishes closed client resources and platform-specific executable
 		await buildEditorPackage(join(repository, 'extensions/academy'), [{ targetPlatform: 'darwin-arm64', path: binary }, { targetPlatform: 'win32-x64', path: binary }], output);
 		const plugin = JSON.parse(await readFile(join(output, 'package/plugin.json'), 'utf8'));
 		const catalog = plugin.extensions['io.github.chogng.extensions'];
-		assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
+		assert.equal(plugin.$schema, 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json');
 		assert.equal([catalog.publisher, plugin.name].join('/'), 'ash/academy');
-		assert.equal(catalog.packageType, 'editor');
+		assert.equal(catalog.packageType, 'plugin');
 		assert.equal(plugin.author.name, 'Ash');
-		assert.ok(catalog.translations['zh-CN'] && catalog.overview['zh-CN']);
+		assert.ok(plugin.displayName && !('displayName' in catalog));
+		assert.equal(typeof catalog.overview, 'string');
 		assert.deepEqual(catalog.uiTargets, ['agents']);
 		const adapter = JSON.parse(await readFile(join(output, 'package/editor/ash/editor-extensions.json'), 'utf8'));
 		assert.ok(adapter.editorExtensions.every((entry: { activationEvents: unknown; }) => JSON.stringify(entry.activationEvents) === JSON.stringify([{ type: 'onDemand', capability: 'dataChannel' }])));

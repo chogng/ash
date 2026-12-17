@@ -439,6 +439,10 @@ fn contribution_references(manifest: &PluginManifest) -> BTreeSet<ContributionRe
         .collect()
 }
 
+pub(super) fn valid_display_name(name: &str) -> bool {
+    validate_plain_text(name, "displayName", MAX_DISPLAY_NAME_BYTES).is_ok()
+}
+
 fn validate_plain_text(value: &str, field: &str, max: usize) -> Result<(), PluginError> {
     if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
         return invalid(format!(
@@ -448,7 +452,11 @@ fn validate_plain_text(value: &str, field: &str, max: usize) -> Result<(), Plugi
     Ok(())
 }
 
-fn validate_description(value: &str) -> Result<(), PluginError> {
+pub(super) fn valid_license(license: &str) -> bool {
+    validate_plain_text(license, "license", MAX_LICENSE_BYTES).is_ok()
+}
+
+pub(super) fn validate_description(value: &str) -> Result<(), PluginError> {
     if value.trim().is_empty()
         || value.len() > MAX_DESCRIPTION_BYTES
         || value

@@ -14,6 +14,7 @@ import { ILanguageModelToolsService } from '../../chat/common/tools/languageMode
 import { ExtensionsCapabilityInput, ExtensionsInput, type ExtensionsCapabilityTarget } from '../common/extensionsInput.js';
 import { releaseMetadata, skillFacts } from './extensionReleaseFacts.js';
 import { extensionDetailRegistry, type ExtensionDetailAction, type ExtensionDetailContext, type ExtensionDetailEnablement, type ExtensionDetailProvider, type ExtensionDetailSection, type ExtensionDetails } from './extensionDetails.js';
+import { describePackagePermissions } from './extensionPackageActions.js';
 import { configureMcpServer, describeMcpServerState, getConnectorActions, getSkillSummary } from './extensionsActions.js';
 
 type SkillTarget = Extract<ExtensionsCapabilityTarget, { kind: 'skill'; }>;
@@ -308,7 +309,7 @@ class McpDetailsProvider implements ExtensionDetailProvider {
 			tabs: [{
 				id: 'tools', label: toolsLabel, content: {
 					kind: 'text', heading: toolsLabel, text: [
-						...(capability ? [localize({ bundle: 'ash.extensions', key: 'mcpContract' }, 'Contract version: {0}', capability.contractVersion), localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', capability.permissions.join(', '))] : []),
+						...(capability ? [localize({ bundle: 'ash.extensions', key: 'mcpContract' }, 'Contract version: {0}', capability.contractVersion), localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', describePackagePermissions(capability.permissions))] : []),
 						catalogResult.status === 'rejected' ? localize({ bundle: 'ash.extensions', key: 'mcpToolsReadFailed' }, 'Could not load tool descriptions: {0}', String(catalogResult.reason)) : '',
 						server?.toolCount === 0 ? localize({ bundle: 'ash.extensions', key: 'mcpNoTools' }, 'No tools are currently registered for this server.') : '',
 						...tools.map(tool => `${tool.displayName}\n${tool.modelDescription}`),

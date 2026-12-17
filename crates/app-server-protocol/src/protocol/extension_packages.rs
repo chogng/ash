@@ -59,7 +59,23 @@ pub struct ExtensionsCapabilityDescriptorDto {
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct ExtensionsMcpPreviewDto {
+    pub api_url: Option<String>,
+    pub mcp_url: Option<String>,
+    pub hosting: Option<String>,
+    pub label: std::collections::BTreeMap<String, String>,
+    pub description: std::collections::BTreeMap<String, String>,
+    pub tools: Vec<String>,
+    pub connectors: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ExtensionsAvailableCapabilityDto {
+    /// Display only. Never authorizes a connection or a tool call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mcp_preview: Option<ExtensionsMcpPreviewDto>,
     pub kind: ExtensionsCapabilityKindDto,
     pub id: String,
     pub contract_version: String,

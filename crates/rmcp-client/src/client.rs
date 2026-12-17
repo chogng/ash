@@ -19,6 +19,39 @@ use crate::error::RmcpClientError;
 use crate::handler::{ClientRuntimeHandler, McpClientHost, NoopMcpClientHost, SessionHost};
 use crate::transport::{HttpAuthorization, StdioServerCommand, StreamableHttpServer};
 
+const SANDBOX_LAUNCHER: &str = "io.github.chogng.ash/sandbox-launcher";
+const SANDBOX_STATE: &str = "io.github.chogng.ash/sandbox-state";
+
+fn apply_sandbox_state(
+    request: &mut CallToolRequestParams,
+    state: Option<&serde_json::Value>,
+    launcher: Option<&serde_json::Value>,
+) {
+    // These keys describe host enforcement. A caller cannot delegate a launcher
+    // or invent a policy for HTTP, direct stdio, or a non-participating peer.
+    if let Some(meta) = request.meta.as_mut() {
+        for key in [
+            SANDBOX_STATE,
+            SANDBOX_LAUNCHER,
+            "codex/sandbox-state",
+            "codex/sandbox-state-meta",
+            "codex/sandbox-launcher",
+        ] {
+            meta.remove(key);
+        }
+        if meta.is_empty() {
+            request.meta = None;
+        }
+    }
+    if let Some(state) = state {
+        let meta = request.meta.get_or_insert_with(Default::default);
+        meta.insert(SANDBOX_STATE.to_owned(), state.clone());
+        if let Some(launcher) = launcher {
+            meta.insert(SANDBOX_LAUNCHER.to_owned(), launcher.clone());
+        }
+    }
+}
+
 /// Deadlines applied independently to initialize, normal requests, and shutdown.
 #[derive(Clone, Copy, Debug)]
 pub struct RmcpTimeouts {
@@ -129,6 +162,8 @@ impl RmcpClientOptions {
 pub struct RmcpClient {
     service: RunningService<RoleClient, ClientRuntimeHandler>,
     server_info: ServerInfo,
+    sandbox_state: Option<serde_json::Value>,
+    sandbox_launcher: Option<serde_json::Value>,
     timeouts: RmcpTimeouts,
     host: Arc<SessionHost>,
     elicitation_calls: Option<tokio::sync::Mutex<()>>,
@@ -137,8 +172,8 @@ pub struct RmcpClient {
 impl RmcpClient {
     /// Initialize a client over a caller-provided RMCP transport.
     ///
-    /// This is the integration point for sandboxed or remote process launchers and custom HTTP
-    /// stacks. Convenience constructors below only cover direct local stdio and reqwest HTTP.
+    /// Use this integration point for custom transports. Process placement and
+    /// stdio policy negotiation are handled by `Self::connect_stdio`.
     pub async fn connect<T, E, A>(
         transport: T,
         options: RmcpClientOptions,
@@ -183,20 +218,42 @@ impl RmcpClient {
         Ok(Self {
             service,
             server_info,
+            sandbox_state: None,
+            sandbox_launcher: None,
             timeouts,
             host,
             elicitation_calls,
         })
     }
 
-    /// Spawn a local child process and initialize an MCP session over stdio.
+    /// Start a host-selected process and initialize a session within one deadline.
     pub async fn connect_stdio(
         command: StdioServerCommand,
         options: RmcpClientOptions,
     ) -> Result<Self, RmcpClientError> {
-        let transport = crate::transport::StdioTransport::spawn(command)
-            .map_err(RmcpClientError::TransportStart)?;
-        Self::connect(transport, options).await
+        let budget = options.timeouts.initialize;
+        tokio::time::timeout(budget, async move {
+            let mut transport = command
+                .launch()
+                .await
+                .map_err(RmcpClientError::TransportStart)?;
+            let state = transport.sandbox_state.take();
+            let launcher = transport.sandbox_launcher.take();
+            let mut client = Self::connect(transport, options).await?;
+            if client
+                .server_info
+                .capabilities
+                .experimental
+                .as_ref()
+                .is_some_and(|extensions| extensions.contains_key(SANDBOX_STATE))
+            {
+                client.sandbox_state = state;
+                client.sandbox_launcher = launcher;
+            }
+            Ok(client)
+        })
+        .await
+        .map_err(|_| RmcpClientError::InitializeTimeout(budget))?
     }
 
     /// Initialize an MCP session over Streamable HTTP using RMCP's reqwest transport.
@@ -291,12 +348,17 @@ impl RmcpClient {
     /// Call a tool and send protocol cancellation when the supplied future resolves.
     pub async fn call_tool_with_cancellation<F>(
         &self,
-        request: CallToolRequestParams,
+        mut request: CallToolRequestParams,
         cancellation: F,
     ) -> Result<CallToolResult, RmcpClientError>
     where
         F: Future<Output = String>,
     {
+        apply_sandbox_state(
+            &mut request,
+            self.sandbox_state.as_ref(),
+            self.sandbox_launcher.as_ref(),
+        );
         match self
             .send_request_with_cancellation(
                 "tools/call",

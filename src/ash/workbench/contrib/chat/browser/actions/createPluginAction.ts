@@ -86,7 +86,7 @@ class CreatePluginAction extends Action2 {
 			await files.copy(source, URI.joinPath(staging, 'skills', skillName));
 			await files.writeFile({
 				resource: URI.joinPath(staging, 'plugin.json'), content: JSON.stringify({
-					$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version: '0.1.0',
+					$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name, version: '0.1.0',
 					extensions: { 'io.github.chogng.ash': { id } },
 				}, null, '\t') + '\n'
 			}, { create: true, overwrite: false });

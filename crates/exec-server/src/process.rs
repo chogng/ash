@@ -54,6 +54,7 @@ struct Record {
     state: Mutex<LaunchState>,
     launched: Condvar,
     finished: Mutex<Option<Instant>>,
+    last_read: Mutex<Instant>,
 }
 // Only preparation failures lack a process session. Running and completed process data live
 // exclusively in ProcessExecutor; this table owns RPC idempotency and expiration.
@@ -132,6 +133,45 @@ impl Processes {
             .grant
             .authorize(Permission::ExecuteCommands)
             .map_err(|_| ExecError::PermissionDenied)?;
+        let service = matches!(
+            request.input,
+            exec_server_protocol::ProcessInput::IsolatedStdio { .. }
+        );
+        if let exec_server_protocol::ProcessInput::IsolatedStdio { sha256 } = request.input {
+            use sha2::Digest;
+            // An executor root for a service must be read-only at the host,
+            // independently of the narrower envelope supplied by the caller.
+            if self.policy.file_system() != ash_sandboxing::FileSystemAccess::ReadOnly {
+                return Err(ExecError::PermissionDenied);
+            }
+            let read = self
+                .grant
+                .authorize(Permission::ReadFiles)
+                .map_err(|_| ExecError::PermissionDenied)?
+                .constrained_by(&constraints.path_policy()?);
+            let relative = std::path::Path::new(&request.program);
+            let requested = read.dir().canonical_path().join(relative);
+            if !read.allows_read_path(&requested) {
+                return Err(ExecError::PermissionDenied);
+            }
+            read.execute(read.subject(), read.dir(), Permission::ReadFiles, || {
+                let path = read
+                    .dir()
+                    .resolve_existing(relative)
+                    .map_err(|_| ExecError::PermissionDenied)?;
+                if path != requested || !path.is_file() {
+                    return Err(ExecError::PermissionDenied);
+                }
+                let mut file = std::fs::File::open(path).map_err(|_| ExecError::NotFound)?;
+                let mut hash = sha2::Sha256::new();
+                std::io::copy(&mut file, &mut hash).map_err(|_| ExecError::Io)?;
+                if <[u8; 32]>::from(hash.finalize()) != sha256 {
+                    return Err(ExecError::Conflict);
+                }
+                Ok(())
+            })
+            .map_err(|_| ExecError::PermissionDenied)??;
+        }
         let mut records = self.records.lock().map_err(|_| ExecError::Busy)?;
         records.retain(|_, record| {
             let expired = record
@@ -170,8 +210,8 @@ impl Processes {
             state: Mutex::new(LaunchState::Starting),
             launched: Condvar::new(),
             finished: Mutex::new(None),
+            last_read: Mutex::new(Instant::now()),
         });
-        records.insert(request.operation_id, record.clone());
         let worker = record.clone();
         let executor = self.executor.clone();
         let policy = ash_sandboxing::SandboxPolicy::new(
@@ -192,6 +232,15 @@ impl Processes {
                 self.policy.network()
             },
         );
+        let policy = if service {
+            SandboxPolicy::new(
+                ash_sandboxing::FileSystemAccess::ReadOnly,
+                ash_sandboxing::NetworkAccess::Denied,
+            )
+            .with_service_limits(ash_sandboxing::ServiceLimits::default())
+        } else {
+            policy
+        };
         let dir = self.grant.dir().clone();
         let access = if policy.file_system() == ash_sandboxing::FileSystemAccess::ReadOnly {
             ash_sandboxing::SandboxDirAccess::ReadOnly
@@ -227,15 +276,22 @@ impl Processes {
         )
         .and_then(|scope| {
             scope
-                .with_host_read(match constraints.host_read {
-                    ash_file_access::HostReadAccess::Host => ash_sandboxing::HostReadScope::Host,
-                    ash_file_access::HostReadAccess::GrantedRoots => {
-                        ash_sandboxing::HostReadScope::Minimal
+                .with_host_read(if service {
+                    ash_sandboxing::HostReadScope::Minimal
+                } else {
+                    match constraints.host_read {
+                        ash_file_access::HostReadAccess::Host => {
+                            ash_sandboxing::HostReadScope::Host
+                        }
+                        ash_file_access::HostReadAccess::GrantedRoots => {
+                            ash_sandboxing::HostReadScope::Minimal
+                        }
                     }
                 })
                 .with_path_rules(rules)
         })
         .map_err(|_| ExecError::PermissionDenied)?;
+        records.insert(request.operation_id, record.clone());
         let handle = thread::Builder::new()
             .name("exec-process".into())
             .spawn(move || {
@@ -333,8 +389,10 @@ impl Processes {
         if request.wait_millis > exec_server_protocol::MAX_READ_WAIT_MILLIS {
             return Err(ExecError::InvalidInput);
         }
+        let record = self.record(&request.operation_id)?;
+        *record.last_read.lock().map_err(|_| ExecError::Busy)? = Instant::now();
         self.snapshot(
-            self.record(&request.operation_id)?.as_ref(),
+            record.as_ref(),
             request.stdout_cursor,
             request.stderr_cursor,
             Duration::from_millis(request.wait_millis),
@@ -397,6 +455,20 @@ impl Processes {
     ) -> Result<(), ExecError> {
         let record = self.record(id)?;
         let state = record.state.lock().map_err(|_| ExecError::Busy)?;
+        let state = if matches!(
+            record.request.input,
+            exec_server_protocol::ProcessInput::IsolatedStdio { .. }
+        ) {
+            record
+                .launched
+                .wait_timeout_while(state, Duration::from_secs(3), |value| {
+                    matches!(value, LaunchState::Starting)
+                })
+                .map_err(|_| ExecError::Busy)?
+                .0
+        } else {
+            state
+        };
         let LaunchState::Session(id) = &*state else {
             return Err(ExecError::Conflict);
         };
@@ -513,6 +585,27 @@ fn run(
         *state = LaunchState::Session(id.clone());
     }
     record.launched.notify_all();
+    // A disconnected service owner cannot leave an executor workload running
+    // until the absolute deadline. Output polling doubles as the lease renewal.
+    if matches!(
+        record.request.input,
+        exec_server_protocol::ProcessInput::IsolatedStdio { .. }
+    ) {
+        loop {
+            if record
+                .last_read
+                .lock()
+                .map_or(true, |last| last.elapsed() > Duration::from_secs(30))
+            {
+                record.cancellation.cancel();
+                break;
+            }
+            if !executor.session_running(&owner, &id).unwrap_or(false) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
     // Observe completion without copying output or maintaining a second process state machine.
     let observation = CancellationSource::new();
     let _ = ash_async_utils::block_on(executor.wait_session(

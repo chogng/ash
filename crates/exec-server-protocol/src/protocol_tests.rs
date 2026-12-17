@@ -254,3 +254,36 @@ fn terminal_read_cwd_is_optional_for_old_frames_and_preserves_command_context() 
         read
     );
 }
+
+#[test]
+fn isolated_stdio_requires_an_explicit_package_entry_and_root_working_directory() {
+    let mut request = ProcessStart {
+        operation_id: "mcp-1".into(),
+        program: "./bin/entry".into(),
+        arguments: vec![],
+        cwd: ".".into(),
+        timeout_millis: 43_200_000,
+        input: ProcessInput::IsolatedStdio { sha256: [7; 32] },
+    };
+    request.validate().unwrap();
+    assert_eq!(
+        serde_json::from_value::<ProcessStart>(serde_json::to_value(&request).unwrap()).unwrap(),
+        request
+    );
+    request.cwd = "bin".into();
+    assert!(request.validate().is_err());
+    request.cwd = ".".into();
+    for program in [
+        "entry",
+        "/bin/sh",
+        "./",
+        "././entry",
+        "./bin//entry",
+        "./../entry",
+        "./C:/entry",
+        "./bin\\entry",
+    ] {
+        request.program = program.into();
+        assert!(request.validate().is_err(), "{program}");
+    }
+}

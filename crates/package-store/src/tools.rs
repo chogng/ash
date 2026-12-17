@@ -428,8 +428,14 @@ pub fn resolve(home: &Path, name: &str) -> io::Result<InstalledExecutable> {
         .ok_or_else(|| io::Error::other("agent tool is not installed"))?;
     let lease = PackageLease::acquire(&selected.package_root)?;
     tool.verify(&selected)?;
+    let package_root = selected.package_root.canonicalize()?;
+    let path = package_root.join(tool.entry).canonicalize()?;
+    if !path.starts_with(&package_root) {
+        return Err(io::Error::other("agent tool escaped its package"));
+    }
     Ok(InstalledExecutable {
-        path: selected.package_root.join(tool.entry).canonicalize()?,
+        package_root,
+        path,
         lease,
     })
 }

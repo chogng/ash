@@ -551,6 +551,65 @@ fn javascript_terminal_providers_preserve_the_admitted_capability_ceiling() {
 }
 
 #[test]
+fn standard_manifest_needs_no_ash_namespace_and_rejects_other_versions() {
+    let mut plugin = json!({
+        "$schema": crate::PLUGIN_SCHEMA, "name":"books", "displayName":"Book search",
+        "privacyPolicyUrl":"https://example.org/privacy", "termsOfServiceUrl":"https://example.org/terms",
+        "unknownField": "ignored"
+    });
+    let load = |value: &Value| {
+        PluginManifest::from_agent_plugin(
+            value.to_string().as_bytes(),
+            ["skills/read/SKILL.md", "hooks.json"].into_iter(),
+            None,
+        )
+    };
+    let manifest = load(&plugin).unwrap();
+    assert_eq!(manifest.id.as_str(), "agent/books");
+    assert_eq!(manifest.display_name, "Book search");
+    assert!(manifest.permissions.is_empty());
+    plugin["author"] = json!({"name":"A".repeat(256)});
+    plugin["description"] = json!("A".repeat(5000));
+    plugin["license"] = json!("A".repeat(500));
+    plugin["version"] = json!("release candidate");
+    plugin["displayName"] = json!("   ");
+    assert_eq!(load(&plugin).unwrap().display_name, "books");
+    for field in [
+        "privacyPolicyUrl",
+        "termsOfServiceUrl",
+        "displayName",
+        "extensions",
+    ] {
+        let mut invalid = plugin.clone();
+        invalid[field] = json!(3);
+        assert!(load(&invalid).is_err(), "{field}");
+    }
+    plugin["extensions"] = json!({"com.example.unimplemented":{"abc":false}});
+    assert!(load(&plugin).is_ok());
+    plugin["$schema"] = json!("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+    assert!(load(&plugin).is_err());
+    assert!(load(&json!({"id":"books","type":"plugin","name":"Books"})).is_err());
+}
+
+#[test]
+fn mismatched_mcp_does_not_disable_independent_skills() {
+    let plugin = json!({"$schema":crate::PLUGIN_SCHEMA, "name":"books",
+        "extensions":{"io.github.chogng.ash":{"servers":{"search":{"name":"Search","auth":"oauth"}}}}});
+    let config = br#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "mcpServers":{"search":{"type":"streamable-http","url":"https://example.org/mcp"}}}"#;
+    let manifest = PluginManifest::from_agent_plugin(
+        plugin.to_string().as_bytes(),
+        ["skills/read/SKILL.md", "mcp.json"].into_iter(),
+        Some(config),
+    )
+    .unwrap();
+    assert_eq!(manifest.contributions.skills.len(), 1);
+    assert!(manifest.contributions.mcp_servers.is_empty());
+    assert!(manifest.contributions.connectors.is_empty());
+    assert!(manifest.credential_slots.is_empty());
+}
+
+#[test]
 fn sdk_example_manifest_declares_the_supported_javascript_contract() {
     let manifest = PluginManifest::from_agent_plugin(
         include_bytes!("../../../../examples/extensions/inspect/plugin.json"),
@@ -641,4 +700,139 @@ fn javascript_accepts_ash_and_preserves_legacy_default_for_installed_packages() 
     value["contributions"]["editorExtensions"][0]["runtime"] = json!("hostRpc");
     value["permissions"] = json!([{"type": "process", "executable": "extension.js"}]);
     assert!(parse(&value).is_ok());
+}
+
+#[test]
+fn server_bindings_scope_oauth_and_never_authorize_a_product_account() {
+    let mut plugin = json!({"$schema":crate::PLUGIN_SCHEMA,"name":"github","extensions":{"io.github.chogng.ash":{
+        "id":"ash/github",
+        "servers":{
+            "github-api":{"name":"GitHub API","url":"https://api.github.com","urlType":"api","auth":"github"},
+            "alpha":{"name":"Alpha","auth":"oauth"},
+            "beta":{"name":"Beta","auth":"oauth","connector":{"id":"team","name":"Team"}},
+            "public":{"name":"Public"}
+        }
+    }}});
+    let config =
+        json!({"$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+            "alpha":{"type":"streamable-http","url":"https://example.org/alpha"},
+            "beta":{"type":"streamable-http","url":"https://example.org/beta"},
+            "public":{"type":"streamable-http","url":"https://example.org/public"}
+        }})
+        .to_string();
+    let load = |v: &Value| {
+        PluginManifest::from_agent_plugin(
+            v.to_string().as_bytes(),
+            std::iter::empty(),
+            Some(config.as_bytes()),
+        )
+    };
+    let manifest = load(&plugin).unwrap();
+    assert_eq!(manifest.contributions.mcp_servers.len(), 3);
+    assert_eq!(manifest.contributions.connectors.len(), 2);
+    assert_eq!(manifest.credential_slots.len(), 2);
+    let parsed = crate::InlineMcp::from_package(&plugin, config.as_bytes())
+        .unwrap()
+        .unwrap();
+    assert!(
+        parsed
+            .oauth
+            .iter()
+            .any(|(key, server)| key.as_str() == "team" && server.as_str() == "beta")
+    );
+    assert!(
+        !parsed
+            .oauth
+            .values()
+            .any(|server| server.as_str() == "public")
+    );
+    for (id, key, value) in [
+        ("github-api", "url", json!("https://example.org")),
+        ("github-api", "command", json!("./server/go")),
+        ("beta", "auth", json!("secret")),
+        ("alpha", "mcp_url", json!("https://example.org/legacy")),
+    ] {
+        let mut changed = plugin.clone();
+        changed["extensions"]["io.github.chogng.ash"]["servers"][id][key] = value;
+        assert!(load(&changed).is_err());
+    }
+    plugin["name"] = json!("unrelated");
+    assert!(load(&plugin).is_err());
+}
+
+#[test]
+fn compact_package_matches_transports_and_scopes_oauth_to_remote_only() {
+    let plugin = json!({
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        "name":"library","version":"0.1.0","extensions":{"io.github.chogng.ash":{
+            "icon":"assets/icon.svg", "permissions":[{"type":"network","hosts":["api.example.org"]}],
+            "servers":{
+                "remote":{"name":"Library MCP","auth":"oauth","connector":{"id":"account"}},
+                "public":{"name":"Public search","url":"https://api.example.org","urlType":"api",
+                    "runtime":{"type":"python","version":"~3.13.0","dependencies":[]}}
+            }
+        }}
+    });
+    let config = br#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+            "remote":{"type":"streamable-http","url":"https://example.org/mcp"},
+            "public":{"type":"stdio","command":"./server/search.py","args":["--public"]}
+        }
+    }"#;
+    let load = |v: &Value| {
+        PluginManifest::from_agent_plugin(
+            v.to_string().as_bytes(),
+            ["mcp.json", "server/search.py"].into_iter(),
+            Some(config),
+        )
+    };
+    let mut windows = plugin.clone();
+    windows["extensions"]["io.github.chogng.ash"]["supported_windows"] = json!(["ide"]);
+    let m = load(&windows).unwrap();
+    assert_eq!(
+        serde_json::to_value(&m.permissions).unwrap(),
+        json!([
+            {"type":"network","hosts":["api.example.org"]},
+            {"type":"process","executable":"server/search.py"},
+            {"type":"network","hosts":["example.org"]}
+        ])
+    );
+    assert_eq!(serde_json::to_value(&m.ui_targets).unwrap(), json!(["ide"]));
+    windows["extensions"]["io.github.chogng.ash"]["uiTargets"] = json!(["agents"]);
+    assert!(load(&windows).is_err());
+    let mut legacy = plugin.clone();
+    legacy["extensions"]["io.github.chogng.ash"]["uiTargets"] = json!(["ide"]);
+    assert_eq!(load(&legacy).unwrap().ui_targets, m.ui_targets);
+    assert_eq!(m.contributions.mcp_servers.len(), 2);
+    assert!(
+        m.contributions
+            .mcp_servers
+            .iter()
+            .all(|s| s.definition.as_str() == "mcp.json")
+    );
+    assert_eq!(m.credential_slots.len(), 1);
+    assert_eq!(m.credential_slots[0].name.as_str(), "account");
+    assert_eq!(m.contributions.connectors[0].mcp_server.as_str(), "remote");
+    for (pointer, value) in [
+        ("/servers/public", json!({"name":"Public","auth":"oauth"})),
+        (
+            "/servers/remote",
+            json!({"name":"Remote","urlType":"mcp","url":"https://other.example.org"}),
+        ),
+        ("/servers", json!({"remote":{"name":"Remote"}})),
+    ] {
+        let mut changed = plugin.clone();
+        *changed["extensions"]["io.github.chogng.ash"]
+            .pointer_mut(pointer)
+            .unwrap() = value;
+        assert!(load(&changed).is_err());
+    }
+    assert!(
+        PluginManifest::from_agent_plugin(
+            plugin.to_string().as_bytes(),
+            ["connectors/account.json"].into_iter(),
+            Some(config)
+        )
+        .is_err()
+    );
 }

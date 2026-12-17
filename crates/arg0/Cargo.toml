@@ -9,6 +9,10 @@ publish.workspace = true
 name = "arg0"
 doctest = false
 
+[[test]]
+name = "mcp_child"
+harness = false
+
 [dependencies]
 ash-hook-actions.workspace = true
 ash-utils-process = { workspace = true, features = ["process-tree"] }

@@ -93,33 +93,43 @@ impl PluginConnectorMcpRuntimeProvider {
                         contribution.id.as_str(),
                     ))
                     .map_err(|error| runtime_error(error.to_string()))?;
-                let definition = if contribution.definition.as_str() == ash_plugin::AGENT_MCP_PATH {
-                    if portable.is_none() {
-                        let contents = package
-                            .read_utf8_file(
-                                &contribution.definition,
-                                ash_plugin::MAX_MCP_DEFINITION_BYTES,
-                            )
-                            .map_err(|error| runtime_error(error.to_string()))?;
-                        portable = Some(ash_plugin::agent_mcp_servers(contents.as_bytes()));
+                let agent_server = match contribution.definition.as_str() {
+                    ash_plugin::AGENT_MCP_PATH => {
+                        if portable.is_none() {
+                            let contents = package
+                                .read_utf8_file(
+                                    &contribution.definition,
+                                    ash_plugin::MAX_MCP_DEFINITION_BYTES,
+                                )
+                                .map_err(|e| runtime_error(e.to_string()))?;
+                            portable = Some(ash_plugin::agent_mcp_servers(contents.as_bytes()));
+                        }
+                        Some(
+                            portable
+                                .as_mut()
+                                .and_then(|servers| servers.remove(&contribution.id))
+                                .ok_or_else(|| runtime_error("Missing Agent Plugins MCP server"))?,
+                        )
                     }
-                    let server = portable
-                        .as_mut()
-                        .and_then(|servers| servers.remove(&contribution.id))
-                        .ok_or_else(|| runtime_error("Missing Agent Plugins MCP server"))?;
+                    _ => None,
+                };
+                let definition = if let Some(server) = agent_server {
                     let transport = match server {
                         ash_plugin::AgentMcpServer::Http(url) => {
                             PluginMcpTransport::StreamableHttp {
                                 url: url.to_string(),
                             }
                         }
-                        ash_plugin::AgentMcpServer::Stdio { executable, args } => {
-                            PluginMcpTransport::Stdio {
-                                executable,
-                                args,
-                                credential_env: None,
-                            }
-                        }
+                        ash_plugin::AgentMcpServer::Stdio {
+                            executable,
+                            args,
+                            options,
+                        } => PluginMcpTransport::Stdio {
+                            executable,
+                            args,
+                            options,
+                            credential_env: None,
+                        },
                     };
                     PluginMcpDefinition { transport }
                 } else {
@@ -208,14 +218,29 @@ impl ConnectorMcpRuntimeProvider for PluginConnectorMcpRuntimeProvider {
         }
         let credential = std::str::from_utf8(credential.expose())
             .map_err(|_| runtime_error("Connector credential is not UTF-8 secret text"))?;
-        materialize_transport(&server.package, &server.definition, Some(credential))
+        materialize_transport(
+            &server.package,
+            &server.definition,
+            Some(credential),
+            server.invocation_fence.clone(),
+        )
     }
 
     fn standalone_servers(&self) -> Result<Vec<StandaloneMcpServer>, ConnectorMcpRuntimeError> {
         self.standalone
             .iter()
-            .map(|server| {
-                let transport = materialize_transport(&server.package, &server.definition, None)?;
+            .filter_map(|server| {
+                let transport = materialize_transport(
+                    &server.package,
+                    &server.definition,
+                    None,
+                    server.invocation_fence.clone(),
+                )
+                .map_err(|error| log::warn!("MCP {} is unavailable: {error}", server.server_id))
+                .ok()?;
+                Some((server, transport))
+            })
+            .map(|(server, transport)| {
                 let invocation_fence = server.invocation_fence.clone();
                 let definition = McpServerDefinition::new(
                     server.server_id.clone(),
@@ -304,6 +329,8 @@ enum PluginMcpTransport {
         executable: PluginPath,
         #[serde(default)]
         args: Vec<String>,
+        #[serde(skip)]
+        options: ash_plugin::AgentStdioOptions,
         #[serde(rename = "credentialEnv")]
         credential_env: Option<String>,
     },
@@ -403,6 +430,7 @@ fn validate_definition_permissions(
             executable,
             args,
             credential_env,
+            ..
         } => {
             if !package
                 .manifest()
@@ -463,9 +491,11 @@ fn validate_definition_permissions(
 
 fn valid_environment_name(value: &str) -> bool {
     let mut bytes = value.bytes();
-    bytes
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
+    !value.eq_ignore_ascii_case("PLUGIN_ROOT")
+        && !value.eq_ignore_ascii_case("PLUGIN_DATA")
+        && bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
@@ -473,19 +503,25 @@ fn materialize_transport(
     package: &InstalledPluginPackage,
     definition: &PluginMcpDefinition,
     credential: Option<&str>,
+    fence: Arc<dyn RuntimeInvocationFence>,
 ) -> Result<McpServerTransport, ConnectorMcpRuntimeError> {
     match &definition.transport {
         PluginMcpTransport::Stdio {
             executable,
             args,
             credential_env,
+            options,
         } => {
             let executable = package
                 .resolve_file(executable)
                 .map_err(|error| runtime_error(error.to_string()))?;
-            let command = StdioServerCommand::new(executable)
-                .with_args(args)
-                .with_current_dir(package.package_root());
+            let command = crate::plugin_process::configure(
+                StdioServerCommand::new(executable),
+                package.package_root(),
+                package.data_root(),
+                args,
+                options,
+            )?;
             let command = match (credential_env, credential) {
                 (Some(environment), Some(credential)) => command.with_env(environment, credential),
                 (None, None) => command,
@@ -495,7 +531,14 @@ fn materialize_transport(
                     ));
                 }
             };
-            Ok(McpServerTransport::Stdio(command))
+            let sandbox = crate::stdio_server_launcher::PluginSandbox::new(
+                package.package_root(),
+                package.data_root(),
+                package.package().declared_permissions(),
+            );
+            Ok(McpServerTransport::Stdio(
+                crate::stdio_server_launcher::bind(command, Some(sandbox), fence),
+            ))
         }
         PluginMcpTransport::StreamableHttp { url } => {
             let server =

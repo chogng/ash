@@ -21,6 +21,7 @@ use ash_tools::DiscoverableConnectorInfo;
 use ash_tools::DiscoveryAction;
 use ash_tools::DiscoveryValueError;
 use ash_utils_plugins::PluginPackageId;
+use ash_utils_plugins::plugin_namespace::PLUGIN_MANIFEST_PATH;
 
 /// Plugin-projected Connector definitions plus their backend-neutral domain snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -117,6 +118,7 @@ impl ConnectorCatalog {
                 continue;
             }
             let mut servers = BTreeMap::new();
+            let mut inline_oauth = None;
             if let Some(package) = package
                 && let Some(server) = manifest
                     .contributions
@@ -127,7 +129,21 @@ impl ConnectorCatalog {
                 let config = package
                     .read_utf8_file(&server.definition, ash_plugin::MAX_MCP_DEFINITION_BYTES)
                     .map_err(|error| ConnectorCatalogError(error.to_string()))?;
-                servers = ash_plugin::agent_mcp_servers(config.as_bytes());
+                let path = ash_plugin::PluginPath::new(PLUGIN_MANIFEST_PATH).expect("fixed path");
+                let plugin = package
+                    .read_utf8_file(&path, ash_plugin::MAX_MANIFEST_BYTES)
+                    .map_err(|error| ConnectorCatalogError(error.to_string()))?;
+                let plugin = serde_json::from_str(&plugin)
+                    .map_err(|e| ConnectorCatalogError(e.to_string()))?;
+                if let Some(bindings) =
+                    ash_plugin::InlineMcp::from_package(&plugin, config.as_bytes())
+                        .map_err(|e| ConnectorCatalogError(e.to_string()))?
+                {
+                    servers = bindings.servers;
+                    inline_oauth = Some(bindings.oauth);
+                } else {
+                    servers = ash_plugin::agent_mcp_servers(config.as_bytes());
+                }
             }
             for connector in &manifest.contributions.connectors {
                 let id = ConnectorId::new(format!("{}:connector:{}", manifest.id, connector.id))?;
@@ -145,7 +161,10 @@ impl ConnectorCatalog {
                 .with_authorization_revision(authorization_revision.clone())?;
                 let definition = match servers.get(&connector.mcp_server) {
                     Some(ash_plugin::AgentMcpServer::Http(resource))
-                        if package.is_some_and(|package| declares_oauth(package, connector)) =>
+                        if inline_oauth.as_ref().map_or_else(
+                            || package.is_some_and(|package| declares_oauth(package, connector)),
+                            |bindings| bindings.get(&connector.id) == Some(&connector.mcp_server),
+                        ) =>
                     {
                         definition.with_mcp_oauth_resource(resource.clone())?
                     }

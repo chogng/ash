@@ -1,13 +1,13 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "inspect-example",
   "version": "0.1.0",
   "license": "Apache-2.0",
   "description": "Read an authorized workspace file through the Rust filesystem service.",
+  "displayName": "Ash TypeScript SDK example",
   "extensions": {
     "io.github.chogng.ash": {
       "id": "ash/inspect-example",
-      "displayName": "Ash TypeScript SDK example",
       "compatibility": {
         "ash": ">=0.1.0"
       },

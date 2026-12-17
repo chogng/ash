@@ -12,11 +12,11 @@ fn package(root: &std::path::Path, version: &str) -> LocalPluginPackage {
         root.join("plugin.json"),
         format!(
             r#"{{
-                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
                 "name": "review", "version": "{version}",
+                "displayName": "Review",
                 "extensions": {{"io.github.chogng.ash": {{
                     "id": "acme/review",
-                    "displayName": "Review",
                     "compatibility": {{"ash": ">=0.1.0"}},
                     "contributions": {{
                         "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}]

@@ -273,6 +273,7 @@ impl PluginActivationAuthority {
         persistence: Persistence,
     ) -> Result<Self, PluginError> {
         persisted.validate()?;
+        let legacy_stdio_consent = persisted.predates_stdio_requests();
         let mut persisted = persisted.migrate();
         let legacy_node_consent =
             persisted.node_execution_contract_version < NODE_EXECUTION_CONTRACT_VERSION;
@@ -282,31 +283,30 @@ impl PluginActivationAuthority {
                 "Unsupported Node execution consent contract",
             ));
         }
-        if legacy_node_consent {
-            let mut node_packages = Vec::new();
+        let migrate_consent = legacy_node_consent || legacy_stdio_consent;
+        if migrate_consent {
+            let mut expired = Vec::new();
             for package in &persisted.granted {
-                if store
-                    .read(package)?
-                    .manifest()
-                    .contributions
-                    .editor_extensions
-                    .iter()
-                    .any(|extension| {
-                        extension.runtime == ash_plugin::EditorExtensionRuntime::JavaScript
-                    })
+                let local = store.read(package)?;
+                if (legacy_stdio_consent && local.has_inferred_process())
+                    || (legacy_node_consent
+                        && local.manifest().contributions.editor_extensions.iter().any(
+                            |extension| {
+                                extension.runtime == ash_plugin::EditorExtensionRuntime::JavaScript
+                            },
+                        ))
                 {
-                    node_packages.push(package.clone());
+                    expired.push(package.clone());
                 }
             }
-            let removed_node_grants = !node_packages.is_empty();
             persisted
                 .granted
-                .retain(|package| !node_packages.contains(package));
+                .retain(|package| !expired.contains(package));
             persisted
                 .active
-                .retain(|record| !node_packages.contains(&record.package));
+                .retain(|record| !expired.contains(&record.package));
             persisted.node_execution_contract_version = NODE_EXECUTION_CONTRACT_VERSION;
-            if removed_node_grants {
+            if !expired.is_empty() {
                 // Retiring the old authority also invalidates its command receipts and generations.
                 persisted.revision = persisted.revision.checked_add(1).ok_or_else(|| {
                     authority_error(
@@ -326,7 +326,7 @@ impl PluginActivationAuthority {
                 persisted.receipts.clear();
             }
         }
-        let migration_record = legacy_node_consent.then(|| persisted.clone());
+        let migration_record = migrate_consent.then(|| persisted.clone());
         let mut installed = BTreeMap::new();
         for package in persisted.installed {
             store.read(&package)?;

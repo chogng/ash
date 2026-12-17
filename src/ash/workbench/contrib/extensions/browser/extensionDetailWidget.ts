@@ -586,9 +586,12 @@ export class ExtensionDetailWidget extends Disposable {
 		if (facts?.developer && !this.standalone) {
 			row(identity, localize({ bundle: 'ash.extensions', key: 'detailDeveloperHeading' }, 'Developer'), this.renderDeveloper(facts.developer));
 		}
-		row(identity, localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), facts?.identifier);
+		const isPackage = facts && 'windows' in facts;
+		if (this.standalone || !isPackage) {
+			row(identity, localize({ bundle: 'ash.extensions', key: 'detailIdentifier' }, 'Identifier'), facts?.identifier);
+		}
 		row(identity, localize({ bundle: 'ash.extensions', key: 'detailVersion' }, 'Version'), facts?.version);
-		if (this.standalone && facts && 'windows' in facts) {
+		if (this.standalone && isPackage) {
 			row(identity, localize({ bundle: 'ash.extensions', key: 'uiTargetsHeading' }, 'Applicable windows'), extensionUiTargetsLabel(facts.windows));
 		} else if (facts?.windows?.length) {
 			const labels = [];

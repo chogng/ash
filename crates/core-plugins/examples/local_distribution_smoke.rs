@@ -178,6 +178,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         let interpreter = tools::resolve(&home, name).ok()?;
         Some(McpInterpreter {
+            package_root: interpreter.package_root,
             path: interpreter.path,
             version: tool.release().version.clone(),
             lease: Box::new(interpreter.lease),

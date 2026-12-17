@@ -5,6 +5,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IExtensionManagementService, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { confirmExtensionUpdate } from '../../extensions/browser/extensionPackageActions.js';
 import { ChatContextKeys } from '../common/actions/chatContextKeys.js';
 import { CHAT_CATEGORY } from './actions/chatActions.js';
 
@@ -51,6 +52,7 @@ async function updateSignedPlugins(extensions: IExtensionManagementService, dial
 			}
 			const latest = await extensions.get(installed.successorId ?? id, undefined, { forceRefresh: true });
 			if (latest.packageType !== 'plugin' || !isNewerStableVersion(latest.package.version, version)) continue;
+			if (!await confirmExtensionUpdate(dialogs, latest, installed)) continue;
 			const result = await extensions.update(installed.installationId, latest.package.version);
 			updated.push(localize('chat.plugins.updatedVersion', '{0}: {1} → {2}', id, version, result.package.version));
 		} catch {

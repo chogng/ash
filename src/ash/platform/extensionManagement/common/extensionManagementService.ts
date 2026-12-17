@@ -76,7 +76,19 @@ export interface ExtensionsCapabilityDescriptor {
 	readonly authenticationProvider: string | null;
 }
 
+/** Signed presentation data for one declared server. Never grants a connection or tool. */
+export interface ExtensionsMcpPreview {
+	readonly apiUrl: string | null;
+	readonly mcpUrl: string | null;
+	readonly hosting: string | null;
+	readonly label?: string;
+	readonly description?: string;
+	readonly tools: readonly string[];
+	readonly connectors: Readonly<Record<string, string>>;
+}
+
 export interface ExtensionsAvailableCapability {
+	readonly mcpPreview?: ExtensionsMcpPreview;
 	readonly kind: ExtensionsCapabilityKind;
 	readonly id: string;
 	readonly contractVersion: string;

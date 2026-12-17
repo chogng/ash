@@ -38,6 +38,7 @@ pub struct PackageFileStats {
 pub struct LocalPluginPackage {
     source: PluginPackageSource,
     manifest: PluginManifest,
+    declared_permissions: usize,
     package_digest: PluginPackageDigest,
     manifest_digest: PluginPackageDigest,
     stats: PackageFileStats,
@@ -58,7 +59,7 @@ impl LocalPluginPackage {
             .entries
             .iter()
             .filter_map(|(path, kind)| (*kind == ScannedEntryKind::File).then_some(path.as_str()));
-        let manifest = PluginManifest::from_agent_plugin(
+        let (manifest, declared_permissions) = PluginManifest::discover_agent_plugin(
             &manifest_bytes,
             files,
             scanned.mcp_bytes.as_deref(),
@@ -69,6 +70,7 @@ impl LocalPluginPackage {
                 canonical_path: root,
             },
             manifest,
+            declared_permissions,
             package_digest: scanned.digest,
             manifest_digest: PluginPackageDigest::sha256(&manifest_bytes),
             stats: scanned.stats,
@@ -81,6 +83,18 @@ impl LocalPluginPackage {
 
     pub fn manifest(&self) -> &PluginManifest {
         &self.manifest
+    }
+
+    /// Whether legacy grants predate one or more stdio process requests.
+    pub fn has_inferred_process(&self) -> bool {
+        self.manifest.permissions[self.declared_permissions..]
+            .iter()
+            .any(|p| matches!(p, ash_plugin::Permission::Process { .. }))
+    }
+
+    /// Explicit requests, excluding e.g. a different server's remote endpoint.
+    pub fn declared_permissions(&self) -> &[ash_plugin::Permission] {
+        &self.manifest.permissions[..self.declared_permissions]
     }
 
     pub fn package_digest(&self) -> &PluginPackageDigest {

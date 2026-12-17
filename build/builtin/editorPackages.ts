@@ -20,8 +20,7 @@ export async function buildEditorPackage(packageRoot: string, binaries: readonly
 	const descriptionKey = manifest.description?.slice(1, -1);
 	const description = messages[descriptionKey] ?? manifest.description ?? manifest.name;
 	const listing = manifest.publisher === 'ash' ? {
-		translations: { 'zh-CN': zh[descriptionKey] },
-		overview: { en: messages.overview, 'zh-CN': zh.overview },
+		overview: messages.overview,
 	} : undefined;
 	if (listing && (manifest.author !== 'Ash' || ![description, zh[descriptionKey], messages.overview, zh.overview].every(value => typeof value === 'string' && value.trim()))) {
 		throw new Error('Ash submissions require author Ash and localized descriptions and overviews');
@@ -62,13 +61,13 @@ export async function buildEditorPackage(packageRoot: string, binaries: readonly
 		await mkdir(resolve(assets, 'ash'));
 		await writeFile(resolve(assets, 'ash/editor-extensions.json'), JSON.stringify({ schemaVersion: 1, editorExtensions: declarations }, null, 2) + '\n');
 		const plugin = {
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
-			name: manifest.name, version: manifest.version, license: 'LicenseRef-Ash',
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json',
+			name: manifest.name, version: manifest.version,
+			displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName ?? manifest.name, license: 'LicenseRef-Ash',
 			description, author: listing ? { name: manifest.author } : undefined,
 			extensions: {
 				'io.github.chogng.extensions': {
-					packageType: 'editor', source: 'official', publisher: manifest.publisher, ...listing,
-					displayName: messages[manifest.displayName?.slice(1, -1)] ?? manifest.displayName ?? manifest.name,
+					packageType: 'plugin', source: 'official', publisher: manifest.publisher, ...listing,
 					uiTargets: readExtensionUiTargets(manifest.ashUiTargets), capabilities,
 				},
 			},

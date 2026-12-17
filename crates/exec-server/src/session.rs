@@ -620,6 +620,21 @@ impl<B: SandboxBackend> ProcessExecutor<B> {
         Ok(())
     }
 
+    /// Lease checks only need the terminal flag, never a copy of retained output.
+    pub(crate) fn session_running(
+        &self,
+        owner: &ProcessSessionOwner,
+        id: &CommandSessionId,
+    ) -> Result<bool, ExecutionError> {
+        let record = self.record(owner, id)?;
+        let state = record
+            .data
+            .0
+            .lock()
+            .map_err(|_| session_error("command session output is unavailable"))?;
+        Ok(state.final_state.is_none())
+    }
+
     fn record(
         &self,
         owner: &ProcessSessionOwner,

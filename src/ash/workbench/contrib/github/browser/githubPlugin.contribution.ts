@@ -95,7 +95,6 @@ builtInPluginRegistry.register({
 		id: 'github',
 		connectorId: 'builtin:ash.github:connector:github',
 		mcpServerId: 'builtin:ash.github:mcp:github',
-		mcpHint: localize({ bundle: 'ash.extensions', key: 'pluginRemoteMcpUrl' }, 'Public GitHub MCP address for other clients. Ash runs GitHub MCP locally.'),
 		bind: (service, update) => service.createInstance(GitHubPluginAccount, update).watch(),
 	},
 });

@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { generateTreeSitterRegistry, readGrammarPackages } from './treeSitterRegistry.ts';
+import { generateTreeSitterRegistry, readGrammarPackages, treeSitterPackageName } from './treeSitterRegistry.ts';
+
+test('grammar packages use the language plugin name', () => {
+	assert.equal(treeSitterPackageName('python'), 'python');
+	assert.equal(treeSitterPackageName('typescript-basics'), 'typescript');
+	assert.equal(treeSitterPackageName('markdown-basics'), 'markdown');
+	assert.equal(treeSitterPackageName('git-base'), 'git');
+});
 
 test('one package declaration generates both runtimes and detects stale registration', async t => {
 	const root = await fixture(t);

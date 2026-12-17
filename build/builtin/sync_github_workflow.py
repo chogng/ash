@@ -35,27 +35,22 @@ def main() -> None:
     if any(item["id"] == PACKAGE and item["version"] == version for item in revoked):
         parser.error(f"{PACKAGE}@{version} has been revoked")
     package = f"src/plugins/github/{version}"
-    if (root / package / "plugin.json").exists():
-        manifest = json.loads(read_source(root, f"{package}/plugin.json"))
-        listing = manifest["extensions"]["io.github.chogng.extensions"]
-        if (
-            manifest["$schema"]
-            != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
-        ):
-            parser.error("Expected Agent Plugins 1.0")
-        identity = f"{listing['publisher']}/{manifest['name']}"
-    else:
-        manifest = listing = json.loads(
-            read_source(root, f"catalog/plugins/github/{version}.json")
-        )
-        identity = manifest["id"]
-        if SKILL not in listing["capabilities"]:
-            parser.error("Archived release lacks github-workflow")
+    manifest = json.loads(read_source(root, f"{package}/plugin.json"))
+    if (
+        manifest.get("$schema")
+        != "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json"
+    ):
+        parser.error("Expected Agent Plugins 1.1.0")
+    owners = json.loads(read_source(root, "policy/plugin-owners.json"))
+    owner = owners["github"]
+    identity = f"{owner['publisher']}/{manifest['name']}"
+    ash = manifest.get("extensions", {}).get("io.github.chogng.ash", {})
+    if ash.get("id", identity) != identity:
+        parser.error("Unexpected GitHub plugin ID")
     if (
         identity != PACKAGE
         or manifest["version"] != version
-        or listing["packageType"] != "plugin"
-        or listing["source"] != "official"
+        or owner["source"] != "official"
     ):
         parser.error(f"Expected {PACKAGE}@{version} with github-workflow")
     workflow = f"{package}/{SKILL['path']}"

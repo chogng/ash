@@ -24,13 +24,16 @@ rustix = { workspace = true, features = ["process"] }
 [target.'cfg(windows)'.dependencies]
 ash-file-identity = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+tempfile.workspace = true
+
 [dev-dependencies]
+tempfile.workspace = true
 libtest-mimic = { workspace = true }
 ash-protocol = { workspace = true }
 ash-tool-executor = { workspace = true }
 ash-async-utils = { workspace = true }
 network-proxy = { workspace = true, features = ["server"] }
-tempfile = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 libc = { workspace = true }

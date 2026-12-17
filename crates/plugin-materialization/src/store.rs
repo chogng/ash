@@ -18,6 +18,7 @@ pub struct InstalledPluginPackage {
     package: LocalPluginPackage,
     object_root: PathBuf,
     object_boundary: CanonicalPathRoot,
+    data_root: PathBuf,
 }
 
 impl InstalledPluginPackage {
@@ -40,6 +41,11 @@ impl InstalledPluginPackage {
     /// or [`Self::resolve_directory`] and must not use this accessor to bypass path validation.
     pub fn package_root(&self) -> &Path {
         &self.object_root
+    }
+
+    /// Persistent data for this local plugin, separate from its immutable versions.
+    pub fn data_root(&self) -> &Path {
+        &self.data_root
     }
 
     /// Resolves one validated regular file inside this immutable object.
@@ -238,7 +244,9 @@ impl PluginPackageStore {
         let package = self.read(installed)?;
         let object_root = self.object_path(&installed.digest);
         let object_boundary = CanonicalPathRoot::new(&object_root).map_err(store_io)?;
+        let identity = PluginPackageDigest::sha256(package.manifest().id.as_str());
         Ok(InstalledPluginPackage {
+            data_root: self.root.join("plugin-data").join(&identity.as_str()[7..]),
             package,
             object_root,
             object_boundary,

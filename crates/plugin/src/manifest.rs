@@ -5,7 +5,10 @@ mod validation;
 
 pub use agent::AGENT_MCP_PATH;
 pub use agent::AgentMcpServer;
+pub use agent::AgentStdioOptions;
+pub use agent::InlineMcp;
 pub use agent::MAX_MCP_DEFINITION_BYTES;
+pub use agent::PLUGIN_SCHEMA;
 pub use agent::agent_mcp_servers;
 pub use editor_extension::EditorExtensionActivationEvent;
 pub use editor_extension::EditorExtensionApi;
@@ -20,7 +23,7 @@ pub use model::{
     PluginCompatibility, PluginContributions, PluginManifest, SkillContribution,
 };
 
-pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 pub use editor_extension::EditorExtensionRuntime;
 pub use model::ExtensionUiTarget;

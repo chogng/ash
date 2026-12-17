@@ -28,11 +28,11 @@ fn effective_plugin_contributions_project_only_direct_skill_directories() {
     fs::write(
         source.join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "review", "version": "1.0.0",
+            "displayName": "Review",
             "extensions": {"io.github.chogng.ash": {
                 "id": "acme/review",
-                "displayName": "Review",
                 "compatibility": {"ash": ">=0.1.0"}
             }}
         }"#,

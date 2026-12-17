@@ -24,6 +24,8 @@ pub use lock::RuntimeLock;
 
 /// Supplied exclusively by the product's verified agent tool resolver.
 pub struct McpInterpreter {
+    /// Read-only distribution supplied by the same resolver as the executable lease.
+    pub package_root: PathBuf,
     pub path: PathBuf,
     pub version: String,
     pub lease: Box<dyn Send + Sync>,
@@ -39,6 +41,7 @@ pub(crate) enum Preparation {
 pub(crate) struct Environment {
     pub(crate) size_bytes: Option<u64>,
     interpreter: PathBuf,
+    interpreter_root: PathBuf,
     version: String,
     kind: RuntimeKind,
     program: PathBuf,
@@ -59,6 +62,15 @@ impl McpLaunch {
 
     pub fn program(&self) -> &Path {
         &self.environment.program
+    }
+
+    pub fn interpreter_root(&self) -> &Path {
+        &self.environment.interpreter_root
+    }
+
+    /// Private dependency tree for this exact interpreter, package and lock.
+    pub fn runtime_root(&self) -> &Path {
+        self.environment._workspace.path()
     }
 
     pub fn package_root(&self) -> &Path {
@@ -96,7 +108,9 @@ impl RuntimeLock {
         })?;
         let version = Version::parse(&interpreter.version)
             .map_err(|_| invalid("Invalid interpreter version"))?;
-        if !interpreter.path.is_absolute()
+        if !interpreter.package_root.is_absolute()
+            || interpreter.package_root.parent().is_none()
+            || !interpreter.path.starts_with(&interpreter.package_root)
             || !VersionReq::parse(&self.version).is_ok_and(|req| req.matches(&version))
         {
             return Err(invalid(
@@ -183,6 +197,7 @@ impl RuntimeLock {
         Ok(Arc::new(Environment {
             size_bytes: directory_bytes(private),
             interpreter: interpreter.path.clone(),
+            interpreter_root: interpreter.package_root.clone(),
             version: interpreter.version.clone(),
             kind: self.kind,
             program,
@@ -212,7 +227,9 @@ pub(crate) fn directory_bytes(root: &Path) -> Option<u64> {
 
 impl Environment {
     pub(crate) fn matches(&self, interpreter: &McpInterpreter) -> bool {
-        self.interpreter == interpreter.path && self.version == interpreter.version
+        self.interpreter == interpreter.path
+            && self.interpreter_root == interpreter.package_root
+            && self.version == interpreter.version
     }
 }
 

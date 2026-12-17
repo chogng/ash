@@ -2,9 +2,15 @@
 
 use std::ffi::OsString;
 
+mod mcp_child;
+pub use mcp_child::registered_host;
+
 /// The parent holds its product lease while this sandboxed child runs. Enter before
 /// the regular launcher tries to open the installation lock for writing.
 pub fn dispatch_hook() -> Option<Result<(), String>> {
+    if let Some(result) = mcp_child::dispatch() {
+        return Some(result);
+    }
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() != Some(std::ffi::OsStr::new(ash_hook_actions::ARGUMENT)) {
         return None;

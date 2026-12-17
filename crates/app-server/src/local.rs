@@ -824,7 +824,7 @@ impl LocalConnectorRuntime {
                     move || {
                         let python =
                             ash_package_store::tools::resolve(home.as_deref()?, "python").ok()?;
-                        Some((python.path, Box::new(python.lease)))
+                        Some((python.path, python.package_root, Box::new(python.lease)))
                     },
                     |package| {
                         self.apps.accepts_package(package)
@@ -1413,6 +1413,7 @@ fn open_plugin_manager(
         let tool = ash_package_store::tools::Tool::for_host(&home, name)?;
         let interpreter = ash_package_store::tools::resolve(&home, name).ok()?;
         Some(ash_core_plugins::McpInterpreter {
+            package_root: interpreter.package_root,
             path: interpreter.path,
             version: tool.release().version.clone(),
             lease: Box::new(interpreter.lease),
@@ -2504,7 +2505,10 @@ pub fn open_app_server_with_codebase_providers(
     drop(extension_sources);
     drop(server_services);
     let extension_host = StartupTrace::span("directory-extension-host");
-    let mcp_updates = McpCatalogUpdates::default().with_metrics(diagnostics.metrics());
+    let mcp_updates = McpCatalogUpdates::default()
+        .with_execution_environments(&options.execution_environments)
+        .map_err(OpenAppServerError)?
+        .with_metrics(diagnostics.metrics());
     mcp_updates.bind_extensions(server.agent_extension_registry());
     let mcp_changes = mcp_updates.subscribe();
     let mcp_runtime = server.mcp_runtime.clone();

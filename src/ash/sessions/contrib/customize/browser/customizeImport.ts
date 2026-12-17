@@ -79,7 +79,7 @@ function mountImport(
 		instructions.textContent = formats();
 		trust.textContent = trustLabel();
 		prompt.textContent = localize('customize.importDrop', 'Drop a file or folder here, or click to browse');
-		if (manifest) manifest.textContent = localize('customize.pluginManifest', 'Plugin archives can be up to 64 MB. Plugin folders require an Agent Plugins 1.0 manifest (plugin.json) at the root.');
+		if (manifest) manifest.textContent = localize('customize.pluginManifest', 'Plugin archives can be up to 64 MB. Plugin folders require an Agent Plugins 1.1.0 manifest (plugin.json) at the root.');
 		if (git) git.label = localize('customize.installGit', 'Install plugin from Git repository');
 	};
 	const run = async (trigger: HTMLElement, action: () => Promise<void>) => {

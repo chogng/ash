@@ -56,6 +56,25 @@ pub enum HostAclChanges {
     ScopedWithTraversal,
 }
 
+/// Host-selected resource ceilings for an entire long-lived service tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ServiceLimits {
+    /// Percentage of total machine capacity.
+    pub cpu_percent: u32,
+    pub memory_bytes: u64,
+    pub storage_bytes: u64,
+}
+
+impl Default for ServiceLimits {
+    fn default() -> Self {
+        Self {
+            cpu_percent: 50,
+            memory_bytes: 1024 * 1024 * 1024,
+            storage_bytes: 512 * 1024 * 1024,
+        }
+    }
+}
+
 /// Immutable filesystem and network authority for one local process.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SandboxPolicy {
@@ -63,6 +82,7 @@ pub struct SandboxPolicy {
     network: NetworkAccess,
     host_acl_changes: HostAclChanges,
     file_system_isolation: FileSystemIsolation,
+    service_limits: Option<ServiceLimits>,
 }
 
 impl SandboxPolicy {
@@ -72,7 +92,17 @@ impl SandboxPolicy {
             network,
             host_acl_changes: HostAclChanges::Denied,
             file_system_isolation: FileSystemIsolation::Strict,
+            service_limits: None,
         }
+    }
+
+    pub fn with_service_limits(mut self, limits: ServiceLimits) -> Self {
+        self.service_limits = Some(limits);
+        self
+    }
+
+    pub fn service_limits(self) -> Option<ServiceLimits> {
+        self.service_limits
     }
 
     pub fn file_system(self) -> FileSystemAccess {

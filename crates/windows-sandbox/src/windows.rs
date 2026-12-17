@@ -43,6 +43,8 @@ use windows_sys::Win32::System::Threading::GetExitCodeProcess;
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
 struct Execution {
+    minimal_read: bool,
+    limits: Option<ash_sandboxing::ServiceLimits>,
     runner_hash: String,
     files: FilesystemPolicy,
     host_acl_scope: Option<HostAclScope>,
@@ -87,9 +89,15 @@ pub(super) fn prepare(
         ));
     }
     let resolved_filesystem = scope.resolve_filesystem(policy.file_system())?;
-    if resolved_filesystem.host_read() == HostReadScope::Minimal {
+    let minimal_read = resolved_filesystem.host_read() == HostReadScope::Minimal;
+    // Minimal access needs a read-restricting token as well as the account's ACLs.
+    // This path accepts only dedicated service pipes, never an interactive shell.
+    if minimal_read
+        && (policy.service_limits().is_none()
+            || !matches!(command.io(), ash_sandboxing::ProcessIo::Pipes))
+    {
         return Err(SandboxError::UnsupportedPolicy(
-            "Windows account isolation cannot enforce a minimal host-read scope".into(),
+            "minimal account access requires a limited service".into(),
         ));
     }
     let mut files = FilesystemPolicy::default();
@@ -165,6 +173,8 @@ pub(super) fn prepare(
     Ok(PreparedCommand::sandboxed(
         command,
         Execution {
+            minimal_read,
+            limits: policy.service_limits(),
             runner_hash,
             files,
             host_acl_scope: Some(authority),
@@ -323,6 +333,9 @@ fn spawn(request: &Execution) -> Result<Process, String> {
         })
         .transpose()?;
     let job = job::Job::new(&lease.account.name)?;
+    if let Some(limits) = request.limits {
+        job.limit_service(limits)?;
+    }
     let pipes = process::Pipes::new(&owner, &lease.account.sid)?;
     let mut environment = BTreeMap::new();
     for entry in &request.env {
@@ -354,7 +367,8 @@ fn spawn(request: &Execution) -> Result<Process, String> {
         environment.insert("NO_PROXY".into(), String::new());
     }
     let worker = process::Request {
-        version: 5,
+        version: process::WORKER_VERSION,
+        minimal_read: request.minimal_read,
         owner,
         account: lease.account.sid.clone(),
         capability,
@@ -425,6 +439,9 @@ impl Process {
 }
 
 impl SandboxProcess for Process {
+    fn leader_pid(&self) -> Option<u32> {
+        Some(self.pid)
+    }
     fn take_stdin(&mut self) -> Option<Box<dyn Write + Send>> {
         self.stdin.take()
     }

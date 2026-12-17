@@ -15,7 +15,7 @@ Streamable HTTP transport convenience connector；它不拥有 server 配置解�
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `client.rs` / `RmcpClient`                               | 一个已经 initialize 的 session；并发发送原始 `tools/list` / `tools/call`                   |
 | `client.rs` / `RmcpClient::connect`                      | caller-provided RMCP transport 接入点，供 sandbox/remote launcher 或自定义 HTTP stack 使用 |
-| `client.rs` / `connect_stdio`、`connect_streamable_http` | direct local child 与 reqwest HTTP convenience connector                                   |
+| `client.rs` / `connect_stdio`、`connect_streamable_http` | 宿主选择的 stdio 启动器与 reqwest HTTP 连接器                                              |
 | `client.rs` / `RmcpClientOptions`、`RmcpTimeouts`        | client identity、host callback 与 initialize/request/shutdown deadline                     |
 | `handler.rs` / `McpClientHost`                           | server notification 与 elicitation 的 host-owned delivery contract                         |
 | `handler.rs` / `McpClientEvent`                          | progress、server cancellation 与 catalog invalidation notification                         |
@@ -32,8 +32,8 @@ provider-neutral catalog、冻结 binding 与 result。
 
 ```text
 RmcpClient::connect_stdio
-→ StdioTransport::spawn / StdioServerCommand::into_command
-→ 独立 Unix session 或 Windows Job Object
+→ StdioServerCommand::launch → StdioServerLauncher
+→ 本地进程组、Windows Job Object 或执行器提供的管道和进程守卫
 → rmcp::transport::async_rw::AsyncRwTransport
 → RmcpClient::connect
 
@@ -77,8 +77,10 @@ cleanup 完成。
 - `McpClientHost::on_event` 是同步、非阻塞 callback；实现需要把 UI/RPC delivery 放入有界队列。
 - `handle_elicitation` 可以异步等待交互。`NoopMcpClientHost` 会明确 decline，不会自动批准。
 - `BearerToken` 由 auth/secret owner 在连接时注入，不持久化、不实现 `Clone`，`Debug` 永远脱敏。
-- `StdioServerCommand` convenience connector 继承宿主环境，再叠加显式 env。需要 allowlist、
-  sandbox 或 remote execution 的 host 应自行构造 transport，再调用 `RmcpClient::connect`。
+- `StdioServerCommand` 默认启动受信任的本地命令。`with_clean_environment` 禁止继承宿主环境。
+  `with_launcher` 选择执行器，启动失败后不会自动切换为直接执行。启动和初始化共用一个超时预算。
+- `with_authority` 绑定当前授权。宿主在启动前后和发送消息前复核授权，空闲期间定期复核。
+  执行器提供的守卫负责在会话结束或授权撤销时清理进程树。插件策略见[stdio 启动与策略协商](../ext/mcp/README.md#stdio-启动与策略协商)。
 - Streamable HTTP 默认 transport 禁止 reqwest redirect（客户端构建时显式设置，同时保留 SDK 的禁用空闲连接池设置），但 OAuth、
   credential refresh 与 credential store 不在本 crate。Managed provider 可提供登录绑定的
   `HttpCredentialScope`；关闭时拒绝新请求、取消等待中的 HTTP／GET 和 POST SSE，排空等待直到

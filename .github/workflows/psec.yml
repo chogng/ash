@@ -9,6 +9,7 @@ on:
       - "scripts/probe-psec-network.py"
       - "scripts/test-windows-sandbox.ps1"
       - "crates/windows-sandbox/**"
+      - "crates/ext/mcp/**"
       - "crates/windows-sandbox-service/**"
       - "crates/hooks/**"
       - "crates/exec-server/**"

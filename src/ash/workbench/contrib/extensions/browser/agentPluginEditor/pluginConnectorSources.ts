@@ -19,9 +19,7 @@ export async function builtInPluginConnector(
 		const account = builtInPluginRegistry.get(id)?.account;
 		if (!account || account.id !== declaration.accountProvider) { return undefined; }
 		return {
-			name, icon, tools, url: declaration.url,
-			mcpUrl: mcp && mcp.connectorId === account.connectorId ? mcp.url : undefined,
-			mcpHint: account.mcpHint,
+			name, icon, tools, url: declaration.apiUrl ?? declaration.url, urlType: declaration.apiUrl ? 'api' : undefined,
 			account: { kind: 'provider', bind: update => account.bind(instantiation, update) },
 		};
 	}
@@ -31,8 +29,7 @@ export async function builtInPluginConnector(
 	const catalog = enabled ? await connectors.list().catch(() => undefined) : undefined;
 	const entry = catalog?.connectors.find(item => item.id === connectorId && item.mcpDeclarationId?.startsWith(`builtin:${id}:mcp:`));
 	return {
-		name: entry?.displayName ?? name, icon, mcpUrl: mcp.url,
-		url: declaration.accountProvider ? undefined : declaration.url,
+		name: entry?.displayName ?? name, icon, url: mcp.url, urlType: 'mcp',
 		tools: tools ?? mcpTools(entry),
 		account: entry && catalog ? { kind: 'catalog', connector: entry, generation: catalog.generation } : undefined,
 	};
@@ -76,7 +73,7 @@ export async function marketplacePluginConnectors(
 		}
 		return {
 			name: entry.displayName, icon: getRegistryPluginIcon(id),
-			mcpUrl: declaration ? await urls.get(declaration.id) : undefined,
+			url: declaration ? await urls.get(declaration.id) : undefined, urlType: 'mcp',
 			tools: mcpTools(entry),
 			account: { kind: 'catalog', connector: entry, generation: catalog.generation },
 		};

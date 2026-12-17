@@ -12,14 +12,11 @@ export function rustConfigurations(): ash.DebugConfiguration[] {
 	}];
 }
 
-export function addRustTool(
-	files: Record<string, string>,
-	contributions: Record<string, unknown[]>,
-	json: (value: unknown) => string,
-) {
-	contributions.mcpServers = [{ id: 'tools', definition: 'mcp/tools.json' }];
-	files['extension/mcp/tools.json'] = json({ transport: { type: 'stdio', executable, args: [] } });
-	return { type: 'process', executable };
+export function addRustTool(files: Record<string, string>, json: (value: unknown) => string) {
+	files['extension/mcp.json'] = json({
+		$schema: 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json',
+		mcpServers: { tools: { type: 'stdio', command: './' + executable } },
+	});
 }
 
 // Keep Node-only imports in the JavaScript entrypoint. The TypeScript author

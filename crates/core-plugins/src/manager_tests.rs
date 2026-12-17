@@ -872,6 +872,71 @@ fn local_capability_sources_revalidate_the_immutable_artifact() {
 }
 
 #[test]
+fn automatic_updates_require_review_for_new_or_unadvertised_mcp_processes() {
+    struct ChangedProcess(bool);
+    impl ExtensionSource for ChangedProcess {
+        fn search(
+            &self,
+            request: SearchPackagesRequest,
+        ) -> Result<SearchPackagesResult, ExtensionsClientError> {
+            FakeRegistry.search(request)
+        }
+        fn get(&self, request: GetPackageRequest) -> Result<PackageDetails, ExtensionsClientError> {
+            let mut details = FakeRegistry.get(request)?;
+            details.package = StdioPayload::new(true).package;
+            details.capabilities[0].kind = CapabilityKind::Mcp;
+            details.capabilities[0].permissions = vec![if self.0 {
+                "process:server/demo.mjs".into()
+            } else {
+                "process:server/demo".into()
+            }];
+            Ok(details)
+        }
+        fn download(
+            &self,
+            request: DownloadPackageRequest,
+        ) -> Result<Box<dyn ExtensionPackagePayload>, ExtensionsClientError> {
+            StdioRegistry.download(request)
+        }
+    }
+    for advertised in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let manager = ExtensionPackageManager::open(
+            root.path(),
+            providers(Arc::new(ChangedProcess(advertised))),
+        )
+        .unwrap();
+        let installed = manager
+            .install(InstallPackageRequest {
+                package_id: "demo-mcp@test".into(),
+                version: Some("1.0.0".into()),
+            })
+            .unwrap();
+        assert_eq!(
+            installed.capabilities[0].permissions,
+            ["process:server/demo"]
+        );
+        manager
+            .set_update_policy(
+                crate::ExtensionUpdatePolicy {
+                    auto_check_updates: true,
+                    auto_update: true,
+                },
+                manager.updates().unwrap().revision,
+            )
+            .unwrap();
+        let checked = manager.check_for_updates().unwrap();
+        assert!(checked.updated.is_empty());
+        assert_eq!(checked.available.len(), 1);
+        assert_eq!(checked.failures.is_empty(), advertised);
+        assert_eq!(
+            manager.list_installed(ListInstalledRequest {}).unwrap(),
+            vec![installed]
+        );
+    }
+}
+
+#[test]
 fn packaged_stdio_mcp_uses_a_path_free_executable_resource() {
     let root = tempfile::tempdir().unwrap();
     let manager =
@@ -1005,6 +1070,7 @@ impl ExtensionSource for FakeRegistry {
             source: crate::PackageSource::ThirdParty,
             upstream: None,
             capabilities: vec![AvailableCapability {
+                mcp_preview: None,
                 kind: CapabilityKind::Skill,
                 id: "demo".into(),
                 contract_version: "1".into(),
@@ -1055,6 +1121,11 @@ fn managed_mcp_update_is_atomic_and_runtime_lives_until_the_last_user() {
     let resolve = |kind| {
         assert_eq!(kind, crate::RuntimeKind::Node);
         Some(crate::McpInterpreter {
+            package_root: std::env::current_exe()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .to_owned(),
             path: std::env::current_exe().unwrap(),
             version: "24.0.0".into(),
             lease: Box::new(()),
@@ -1121,6 +1192,11 @@ fn shared_mcp_cache_survives_restart_and_last_lease_then_is_collected() {
             .unwrap()
             .with_mcp_interpreters(|_| {
                 Some(crate::McpInterpreter {
+                    package_root: std::env::current_exe()
+                        .unwrap()
+                        .parent()
+                        .unwrap()
+                        .to_owned(),
                     path: std::env::current_exe().unwrap(),
                     version: "24.0.0".into(),
                     lease: Box::new(()),
@@ -2494,20 +2570,112 @@ fn failed_deferred_removal_preserves_the_last_lease_for_retry() {
 #[test]
 fn signed_agent_servers_are_selected_by_capability_id() {
     use crate::McpDefinition;
-    let plugin=br#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"example"}"#;
+    let plugin=br#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"example"}"#;
     let config =
-        br#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
-        "local":{"type":"stdio","command":"./server/start","args":["--reader"]},
+        br#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+        "local":{"type":"stdio","command":"./server/start","args":["${PLUGIN_ROOT}/--reader"],
+            "env":{"CACHE":"${PLUGIN_DATA}/cache"},"cwd":"${PLUGIN_DATA}"},
         "remote":{"type":"streamable-http","url":"https://example.org/mcp"},
         "invalid":{"type":"stdio","command":"./../start"}
     }}"#;
     let parse = |id| McpDefinition::from_agent_plugin(config, plugin, id);
     assert!(
-        matches!(parse("local"), Ok(McpDefinition::Stdio{command,args,runtime:None,..}) if command=="server/start" && args==["--reader"])
+        matches!(parse("local"), Ok(McpDefinition::Stdio{command,args,options,runtime:None,..})
+            if command=="server/start" && args==["${PLUGIN_ROOT}/--reader"] && options.env["CACHE"] == "${PLUGIN_DATA}/cache"
+                && options.cwd.as_deref()==Some("${PLUGIN_DATA}"))
     );
     assert!(
         matches!(parse("remote"), Ok(McpDefinition::Http{url,..}) if url=="https://example.org/mcp")
     );
     assert!(parse("missing").is_err());
     assert!(parse("invalid").is_err());
+    for invalid in [
+        serde_json::json!({"$schema":ash_plugin::PLUGIN_SCHEMA}),
+        serde_json::json!({"$schema":ash_plugin::PLUGIN_SCHEMA,"name":"invalid--name"}),
+    ] {
+        assert!(
+            McpDefinition::from_agent_plugin(config, invalid.to_string().as_bytes(), "remote")
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn flat_runtime_requires_one_stdio_server_and_no_named_lock() {
+    use crate::McpDefinition;
+    let lock = serde_json::json!({"type":"python","version":"~3.13.0","dependencies":[]});
+    let local = serde_json::json!({"type":"stdio","command":"./server/example.py"});
+    let http = serde_json::json!({"type":"streamable-http","url":"https://example.org/mcp"});
+    let parse = |listing: serde_json::Value, servers: serde_json::Value| {
+        let plugin = serde_json::json!({
+            "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+            "name":"example","extensions":{"io.github.chogng.extensions":listing}
+        });
+        let config = serde_json::json!({
+            "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+            "mcpServers":servers
+        });
+        McpDefinition::from_agent_plugin(
+            config.to_string().as_bytes(),
+            plugin.to_string().as_bytes(),
+            "service",
+        )
+    };
+    let flat = serde_json::json!({"mcp_runtimes":lock});
+    let single = serde_json::json!({"service":local});
+    let mixed = serde_json::json!({"service":local, "other":http});
+    assert!(matches!(
+        parse(flat.clone(), single.clone()),
+        Ok(McpDefinition::Stdio {
+            runtime: Some(_),
+            ..
+        })
+    ));
+    assert!(parse(flat.clone(), mixed.clone()).is_err());
+    assert!(parse(flat, serde_json::json!({"service":http})).is_err());
+    assert!(
+        parse(
+            serde_json::json!({"mcp_runtimes":lock, "mcpRuntimes":{"service":lock}}),
+            single
+        )
+        .is_err()
+    );
+    assert!(matches!(
+        parse(serde_json::json!({"mcpRuntimes":{"service":lock}}), mixed),
+        Ok(McpDefinition::Stdio {
+            runtime: Some(_),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn compact_package_resolves_runtime_and_oauth_by_server_id() {
+    use crate::McpDefinition;
+    let plugin = br#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        "name":"openalex","extensions":{"io.github.chogng.ash":{"servers":{
+           "openalex":{"name":"OpenAlex MCP","auth":"oauth"},
+           "openalex-public":{"name":"Public search","url":"https://api.openalex.org","urlType":"api",
+               "runtime":{"type":"python","version":"~3.13.0","dependencies":[]}}
+        }}}
+    }"#;
+    let config = br#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
+           "openalex":{"type":"streamable-http","url":"https://mcp.openalex.org/mcp"},
+           "openalex-public":{"type":"stdio","command":"./server/openalex.py","args":["--public"]}
+        }
+    }"#;
+    assert!(matches!(
+        McpDefinition::from_agent_plugin(config,plugin,"openalex-public"),
+        Ok(McpDefinition::Stdio{command,args,runtime:Some(lock),..})
+        if command=="server/openalex.py" && args==["--public"] && lock.validate(&command).is_ok()
+    ));
+    let connector =
+        ash_plugin::InlineMcp::connector_declaration(plugin, config, "openalex").unwrap();
+    assert_eq!(connector["authentication"], "oauth");
+    assert_eq!(connector["mcpServer"], "openalex");
+    assert!(
+        ash_plugin::InlineMcp::connector_declaration(plugin, config, "openalex-public").is_err()
+    );
 }

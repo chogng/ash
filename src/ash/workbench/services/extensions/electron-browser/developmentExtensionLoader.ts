@@ -119,7 +119,7 @@ export class DevelopmentExtensionLoader extends Disposable {
 		try {
 			if (!hasDevelopmentPermissions(await this.grants.readWorkspaceDirectory(folder.id)) || !active()) return;
 			const manifest = URI.joinPath(folder.uri, this.project.path, 'plugin.json');
-			const data = validateDevelopmentManifest(JSON.parse((await this.files.readFile(manifest)).content),
+			const data = await validateDevelopmentManifest(JSON.parse((await this.files.readFile(manifest)).content),
 				this.project.target === 'both' ? ['ide', 'agents'] : [this.project.target]);
 			const catalog = await this.plugins.list();
 			if (!active()) return;

@@ -960,7 +960,7 @@ suite('Customize page', () => {
 			await native.getByRole('button', { name: 'GitHub', exact: true }).press('Enter');
 			await expect(root.locator('.extension-summary')).toContainText(description);
 			if (artwork) await expect(root.locator('.extension-detail-icon img')).toHaveAttribute('src', artwork);
-			await expect(root.locator('.extension-detail-info dd').nth(1)).toHaveText('ash.github');
+			await expect(root.locator('.extension-detail-info')).not.toContainText('ash.github');
 			await expect(root.locator('.extension-info-verified')).toHaveText('Verified');
 			await expect(root.locator('.extension-detail-info dd').last()).toHaveText('Built-in');
 			await expect(root.getByRole('switch')).toBeChecked({ checked: enabled });
@@ -972,7 +972,7 @@ suite('Customize page', () => {
 			expect(moreBox.x).toBeGreaterThanOrEqual(toggleBox.x + toggleBox.width);
 			expect(moreBox.y + moreBox.height / 2).toBeCloseTo(toggleBox.y + toggleBox.height / 2, 0);
 			await more.press('Enter');
-			await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['Update', 'Export', 'Uninstall']);
+			await expect(page.locator('.ash-menu').getByRole('menuitem')).toHaveText(['Update', 'Export', 'Copy identifier', 'Uninstall']);
 			await expect(page.getByRole('menuitem', { name: 'Update' })).toBeEnabled();
 			await expect(page.getByRole('menuitem', { name: 'Uninstall' })).toBeDisabled();
 			await page.keyboard.press('Escape');
@@ -980,7 +980,7 @@ suite('Customize page', () => {
 			await expect(root.getByText('Native GitHub overview', { exact: true })).toBeVisible();
 			const card = root.locator('.extension-connector');
 			await expect(card.locator('.extension-connector-name')).toHaveText('GitHub');
-			await expect(card.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com', 'https://api.githubcopilot.com/mcp/']);
+			await expect(card.locator('.extension-connector-address > span')).toHaveText(['https://api.github.com']);
 			if (!enabled) {
 				await expect(card).toContainText('Enable the plugin to use its tools.');
 				await more.click();
@@ -1051,7 +1051,7 @@ suite('Customize page', () => {
 			await expect(developer.locator(':scope > span')).toHaveText(['Orion', locale === 'en' ? 'Community' : '社区']);
 			await expect(info.getByText('2.00KB', { exact: true })).toBeVisible();
 			await expect(info.getByText(locale === 'en' ? 'Marketplace (other)' : '扩展市场（other）', { exact: true })).toBeVisible();
-			await expect(info.locator('dd').nth(1)).toHaveText('ash.github');
+			await expect(info).not.toContainText('ash.github');
 			await expect(info.locator('.extension-info-verified')).toHaveCount(0);
 			const badge = developer.locator('.extension-info-community');
 			const icon = badge.locator('[data-ash-icon-id="community"]');
@@ -1098,9 +1098,9 @@ suite('Customize page', () => {
 			await expect(body).toHaveText(locale === 'en' ? 'Open an existing chat.\n\nReload after installation.' : '打开已有对话。\n\n安装后重新加载窗口。');
 			const info = root.locator('.extension-detail-info');
 			await expect(info.locator('.extension-info-developer > span')).toHaveText(['Ash', locale === 'en' ? 'Verified' : '已验证']);
-			await expect(info.locator('dd').nth(1)).toHaveText('ash.chatgpt-web');
+			await expect(info).not.toContainText('ash.chatgpt-web');
 			await expect(info).not.toContainText('@ash');
-			await expect(info.locator('dd').nth(4)).toHaveText('2026-12-12');
+			await expect(info.getByText('2026-12-12', { exact: true })).toBeVisible();
 			await expect(info.locator('dt').last()).toHaveText(locale === 'en' ? 'Download size' : '下载大小');
 			await expect(info.locator('dd').last()).toHaveText('11.50MB');
 			await expect(info.getByText(locale === 'en' ? 'Source' : '来源', { exact: true })).toHaveCount(0);
@@ -2048,15 +2048,13 @@ suite('Customize page', () => {
 		await root.getByRole('button', { name: 'Update', exact: true }).click();
 		await expect(page.getByRole('dialog', { name: 'Update', exact: true })).toHaveCount(0);
 		await expect(root).toContainText('0.9.0');
-		await expect(root).toContainText('ash.docs');
+		await expect(root.locator('.extension-detail-info')).not.toContainText('ash.docs');
 		await expect(root.getByRole('heading', { name: 'Word', exact: true })).toBeVisible();
-		await root.locator('.extension-connector-tools summary').click();
+		await expect(root.locator('.extension-connector-name')).toHaveText(['Microsoft Word', 'Word file editing']);
 		const tools = root.locator('.extension-connector-tools');
-		await expect(tools.locator('summary')).toContainText('27');
-		await expect(tools).toContainText('mcp_ash_word_read_file');
-		await expect(tools).toContainText('mcp_ash_word_add_comment');
-		await expect(tools).toContainText('mcp_ash_word_accept_revision');
-		await expect(tools).not.toContainText('document_provider');
+		await expect(tools.locator('summary')).toHaveText(['2 tools', '3 tools']);
+		for (const toggle of await tools.locator('summary').all()) { await toggle.click(); }
+		await expect(tools.locator('div')).toHaveText(['accept_revision, add_comment', 'create_document, edit_copy, read_file']);
 		await root.getByRole('tab', { name: 'Features', exact: true }).click();
 		const features = root.getByRole('tabpanel', { name: 'Features', exact: true });
 		await expect(features).toContainText('Connector: document-provider');
@@ -2149,6 +2147,23 @@ suite('Customize page', () => {
 		await root.getByRole('button', { name: 'Document studio', exact: true }).click();
 		await expect(root.getByRole('tab', { name: 'Features' })).toBeVisible();
 		await expect(root.getByRole('tab', { name: 'Permissions' })).toHaveCount(0);
+		await root.getByRole('button', { name: 'Back to Discover' }).click();
+		await root.getByRole('button', { name: 'Data explorer', exact: true }).click();
+		const card = root.locator('.extension-connector');
+		await expect(card).toHaveCount(1);
+		await expect(card.locator('.extension-connector-name')).toHaveText('Data service');
+		await expect(card).toContainText('Search records');
+		await expect(card.locator('dt')).toHaveText(['Description', 'Tools', 'Status']);
+		await expect(card.locator('.extension-connector-address')).toHaveCount(0);
+		await expect(card.locator('.extension-connector-account')).toHaveText('Not installed');
+		await expect(card.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(0);
+		const toggle = card.getByRole('button', { name: 'Data service MCP server details' });
+		await toggle.press('Space');
+		await expect(card.locator('dl')).toBeHidden();
+		await toggle.press('Enter');
+		await card.locator('summary').click();
+		await expect(card.locator('.extension-connector-tools div')).toHaveText('find, read');
+		await page.screenshot({ path: browser.info.outputPath('plugin-standalone-mcp.png') });
 		await root.getByRole('button', { name: 'Back to Discover' }).click();
 		for (const name of ['Data explorer', 'Document studio']) {
 			const toolbar = root.getByRole('toolbar', { name, exact: true });

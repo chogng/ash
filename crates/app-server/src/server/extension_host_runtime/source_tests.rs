@@ -22,11 +22,11 @@ fn local_ash_package_waits_for_manifest_activation_and_revocation_retires_author
     for valid_activation in [true, false] {
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join("plugin.json"), serde_json::json!({
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "standard", "version": "1.0.0",
+            "displayName": "Standard",
             "extensions": {"io.github.chogng.ash": {
-                "id": "acme/standard", "displayName": "Standard",
-                "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
+                "id": "acme/standard", "compatibility": {"ash": ">=0.1.0"}, "permissions": [],
                 "contributions": {"editorExtensions": [{"id": "tasks", "runtime": "javascript", "api": "ash",
                     "entrypoint": "extension.cjs", "runtimeApiVersion": 1,
                     "activationEvents": [{"type": "onCommand", "id": "acme.run"}], "capabilities": ["command", "taskProvider"]}]}

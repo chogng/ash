@@ -1,5 +1,7 @@
+use file_system::FileSystem;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::ConnectorMcpRuntimeError;
@@ -33,7 +35,7 @@ use self::contract::parse_transport;
 
 mod contract;
 
-type PythonRuntime = (std::path::PathBuf, Box<dyn Send + Sync>);
+type PythonRuntime = (std::path::PathBuf, std::path::PathBuf, Box<dyn Send + Sync>);
 
 pub struct ExtensionsConnectorCatalog {
     definitions: Vec<ConnectorDefinition>,
@@ -338,7 +340,24 @@ fn read_connector(
         file_access::GrantSource::HostConfiguration,
         file_access::Permissions::new([file_access::Permission::ReadFiles]),
     ));
-    connectors::load_connector_declaration(&files, std::path::Path::new(source.relative_path()))
+    if source.relative_path() == "plugin.json" {
+        let read = |path: &str, limit: u64| {
+            files
+                .read_file(Path::new(path), limit as usize)
+                .map_err(|_| ConnectorPackageIssue::PackageUnavailable)
+        };
+        let plugin = read("plugin.json", ash_plugin::MAX_MANIFEST_BYTES)?;
+        let config = read(
+            ash_plugin::AGENT_MCP_PATH,
+            ash_plugin::MAX_MCP_DEFINITION_BYTES,
+        )?;
+        let declaration =
+            ash_plugin::InlineMcp::connector_declaration(&plugin, &config, source.id())
+                .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
+        return serde_json::from_value(declaration)
+            .map_err(|_| ConnectorPackageIssue::InvalidDeclaration);
+    }
+    connectors::load_connector_declaration(&files, Path::new(source.relative_path()))
         .map_err(|_| ConnectorPackageIssue::InvalidDeclaration)
 }
 
@@ -377,12 +396,19 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
             .filter(|(id, _)| !self.referenced_servers.contains(*id))
             .filter_map(|(id, server)| {
                 let mut runtime_lease: Option<Box<dyn Send + Sync>> = None;
+                let mut sandbox = match &server.transport {
+                    ExtensionsMcpTransport::Stdio { sandbox, .. } => sandbox.clone(),
+                    ExtensionsMcpTransport::StreamableHttp { .. } => None,
+                };
                 let transport = match &server.transport {
                     ExtensionsMcpTransport::Stdio {
                         executable,
                         args,
                         current_dir,
+                        data_root,
+                        options,
                         managed: Some(source),
+                        ..
                     } => {
                         // A disabled runtime affects only its own server. Never
                         // fall through to the legacy interpreter or a shebang.
@@ -404,31 +430,46 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                                 .with_env("NODE_OPTIONS", "")
                                 .with_env("NODE_PATH", ""),
                         };
-                        let command = command
-                            .with_arg(entry)
-                            .with_args(args)
-                            .with_current_dir(launch.package_root());
+                        let command = crate::plugin_process::configure(
+                            command.with_arg(entry),
+                            launch.package_root(),
+                            data_root,
+                            args,
+                            options,
+                        );
+                        sandbox = sandbox.map(|scope| {
+                            scope
+                                .with_dependencies(launch.runtime_root(), launch.package_root())
+                                .with_interpreter(launch.interpreter_root())
+                        });
                         runtime_lease = Some(Box::new(launch));
-                        Ok(McpServerTransport::Stdio(command))
+                        command.map(McpServerTransport::Stdio)
                     }
                     ExtensionsMcpTransport::Stdio {
                         executable,
                         args,
                         current_dir,
+                        data_root,
+                        options,
                         managed: None,
+                        ..
                     } if executable.extension().is_some_and(|ext| ext == "py") => {
                         // Windows cannot execute a shebang. Never fall back to a file
                         // association or an interpreter chosen by the plugin.
                         match (self.python)() {
-                            Some((python, lease)) => {
+                            Some((python, root, lease)) => {
+                                sandbox = sandbox.map(|scope| scope.with_interpreter(&root));
                                 runtime_lease = Some(lease);
-                                Ok(McpServerTransport::Stdio(
+                                crate::plugin_process::configure(
                                     StdioServerCommand::new(python)
                                         .with_args(["-I", "-B", "-X", "utf8"])
-                                        .with_arg(executable)
-                                        .with_args(args)
-                                        .with_current_dir(current_dir),
-                                ))
+                                        .with_arg(executable),
+                                    current_dir,
+                                    data_root,
+                                    args,
+                                    options,
+                                )
+                                .map(McpServerTransport::Stdio)
                             }
                             None if cfg!(windows) => return None,
                             None => server.transport.materialize(None),
@@ -438,32 +479,50 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                         executable,
                         args,
                         current_dir,
+                        data_root,
+                        options,
                         managed: None,
+                        ..
                     } if id.as_str().ends_with(":mcp:document-provider")
                         && executable.extension().is_some_and(|ext| ext == "cjs") =>
                     {
                         let (node, electron) = (self.node)()?;
                         let mut command = StdioServerCommand::new(node)
                             .with_arg(executable)
-                            .with_args(args)
                             .with_env("NODE_OPTIONS", "")
-                            .with_env("NODE_PATH", "")
-                            .with_current_dir(current_dir);
+                            .with_env("NODE_PATH", "");
                         if electron {
                             command = command.with_env("ELECTRON_RUN_AS_NODE", "1");
                         }
-                        Ok(McpServerTransport::Stdio(command))
+                        crate::plugin_process::configure(
+                            command,
+                            current_dir,
+                            data_root,
+                            args,
+                            options,
+                        )
+                        .map(McpServerTransport::Stdio)
                     }
                     _ => server.transport.materialize(None),
                 };
-                Some((id, server, transport, runtime_lease))
+                let transport = transport
+                    .map_err(|error| log::warn!("MCP {id} is unavailable: {error}"))
+                    .ok()?;
+                Some((id, server, transport, runtime_lease, sandbox))
             })
-            .map(|(id, server, transport, runtime_lease)| {
+            .map(|(id, server, transport, runtime_lease, sandbox)| {
+                let fence: Arc<dyn RuntimeInvocationFence> =
+                    Arc::new(self.fence(server, runtime_lease));
+                let transport = match transport {
+                    McpServerTransport::Stdio(command) => McpServerTransport::Stdio(
+                        crate::stdio_server_launcher::bind(command, sandbox, fence.clone()),
+                    ),
+                    remote => remote,
+                };
                 let definition =
-                    McpServerDefinition::new(id.clone(), &server.display_name, transport?)
+                    McpServerDefinition::new(id.clone(), &server.display_name, transport)
                         .map_err(|error| runtime_error(error.to_string()))?;
-                Ok(StandaloneMcpServer::new(definition)
-                    .with_invocation_fence(Arc::new(self.fence(server, runtime_lease))))
+                Ok(StandaloneMcpServer::new(definition).with_invocation_fence(fence))
             })
             .collect()
     }
@@ -535,11 +594,18 @@ impl RuntimeInvocationFence for ExtensionsInvocationFence {
     }
 
     fn authorizes(&self) -> bool {
-        self.manager
-            .is_installed_mcp(&self.installation_id, &self.capability)
+        self.owner
+            .as_ref()
+            .is_none_or(|owner| owner.policy.is_extension_enabled(&owner.package_id))
+            && self
+                .manager
+                .is_installed_mcp(&self.installation_id, &self.capability)
     }
 
     fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
+        if !self.authorizes() {
+            return None;
+        }
         let acquired = self
             .manager
             .acquire_capability(AcquireCapabilityRequest {

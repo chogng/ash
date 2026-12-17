@@ -267,11 +267,12 @@ fn fixture_package(root: &Path) -> LocalPluginPackage {
         fs::set_permissions(root.join(launcher), fs::Permissions::from_mode(0o700)).unwrap();
     }
     fs::write(root.join("plugin.json"), json!({
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "revocation", "version": "1.0.0",
+        "displayName": "Revocation fixture",
         "extensions": {"io.github.chogng.ash": {
             "id": "acme/revocation",
-            "displayName": "Revocation fixture", "compatibility": {"ash": ">=0.1.0"},
+            "compatibility": {"ash": ">=0.1.0"},
             "contributions": {
                 "mcpServers": [{"id": "fixture", "definition": "fixture-mcp.json"}],
                 "connectors": [{

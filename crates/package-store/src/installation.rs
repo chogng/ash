@@ -67,6 +67,8 @@ pub struct ExecutableRelease {
 
 /// The lease must outlive all child processes using this immutable executable.
 pub struct InstalledExecutable {
+    /// Exact leased distribution, including the interpreter's standard library.
+    pub package_root: PathBuf,
     pub path: PathBuf,
     pub lease: crate::PackageLease,
 }
@@ -127,7 +129,17 @@ pub fn install_executable(
             .join(&name)
             .canonicalize()
             .map_err(|_| CapabilityInstallError::Invalid)?;
-        Ok(InstalledExecutable { path, lease })
+        let package_root = root
+            .canonicalize()
+            .map_err(|_| CapabilityInstallError::Invalid)?;
+        if !path.starts_with(&package_root) {
+            return Err(CapabilityInstallError::Invalid);
+        }
+        Ok(InstalledExecutable {
+            package_root,
+            path,
+            lease,
+        })
     };
     let selected = match store.current() {
         Ok(selected) => selected,

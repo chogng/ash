@@ -74,6 +74,17 @@ impl PluginTool {
                             None,
                         )
                     };
+                let revision = match &authority.transport {
+                    crate::composition::McpInvocationTransport::Executor {
+                        environment,
+                        incarnation,
+                    } => ActionDigest::from_canonical_bytes(
+                        serde_json::to_vec(&(revision, environment, incarnation))
+                            .expect("executor tool identity"),
+                    )
+                    .to_string(),
+                    _ => revision,
+                };
                 let title = binding.title().unwrap_or(binding.remote().remote_name());
                 let read_only = binding.read_only_hint();
                 // Reconnecting an unchanged tool preserves its grant. A different endpoint,

@@ -20,7 +20,7 @@ export function registerPluginFeatures(): void {
 			let text: string | undefined;
 			if (pkg.source === ExtensionsInputSource.Registry) {
 				const source = context.target === ExtensionUiTarget.Agents ? pkg.installation ?? pkg.details : pkg.details ?? pkg.installation;
-				text = source && describeExtensionCapabilities(source);
+				text = source && describeExtensionCapabilities(source, pkg.details);
 			} else {
 				const capabilities = [...pkg.capabilities];
 				if (!pkg.backend && pkg.enabled && pkg.plugin?.tools.size && context.target === ExtensionUiTarget.IDE) {

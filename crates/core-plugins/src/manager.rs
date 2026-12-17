@@ -181,6 +181,7 @@ pub struct LocalCapabilitySource {
     runtime: Option<String>,
     language_ids: Vec<String>,
     package_root: PathBuf,
+    data_root: PathBuf,
     relative_path: String,
     host_path: PathBuf,
     product_runtime: bool,
@@ -195,6 +196,11 @@ pub struct LocalCapabilitySourceSnapshot {
 }
 
 impl LocalCapabilitySource {
+    /// Stable across upgrades and scoped to the profile and source-qualified package ID.
+    pub fn data_root(&self) -> &std::path::Path {
+        &self.data_root
+    }
+
     /// Describes an exact Skill without exposing package naming conventions to its consumer.
     pub fn skill_root(&self) -> Option<ash_utils_plugins::PluginSkillRoot> {
         (self.kind == CapabilityKind::Skill).then(|| ash_utils_plugins::PluginSkillRoot {
@@ -333,7 +339,13 @@ impl RuntimeState {
 
 enum InstallationOperation<'a> {
     Install,
-    Update(&'a InstallationRecord),
+    Update(&'a InstallationRecord, UpdateMode),
+}
+
+#[derive(Clone, Copy)]
+enum UpdateMode {
+    Manual,
+    Automatic,
 }
 
 impl ExtensionPackageManager {
@@ -772,7 +784,7 @@ impl ExtensionPackageManager {
                 package_id: update_id(&installation.package.id).to_owned(),
                 version: None,
             }) {
-                Ok(details) => details.package,
+                Ok(details) => details,
                 Err(_) => {
                     failures.push(installation.package.id.clone());
                     continue;
@@ -780,7 +792,7 @@ impl ExtensionPackageManager {
             };
             let (Ok(current), Ok(next)) = (
                 semver::Version::parse(&installation.package.version),
-                semver::Version::parse(&candidate.version),
+                semver::Version::parse(&candidate.package.version),
             ) else {
                 failures.push(installation.package.id.clone());
                 continue;
@@ -807,10 +819,18 @@ impl ExtensionPackageManager {
             let update = AvailableExtensionUpdate {
                 installation_id: installation.installation_id.clone(),
                 current: installation.package.clone(),
-                available: candidate.clone(),
+                available: candidate.package.clone(),
             };
-            if apply && !cancelled() {
-                match self.update_installation(&installation, Some(candidate.version)) {
+            let review = candidate.capabilities.iter().any(|cap| {
+                (cap.kind == CapabilityKind::Mcp && cap.permissions.is_empty())
+                    || installation.needs_review(cap.kind, &cap.id, &cap.permissions)
+            });
+            if apply && !review && !cancelled() {
+                match self.update_installation(
+                    &installation,
+                    Some(candidate.package.version),
+                    UpdateMode::Automatic,
+                ) {
                     Ok(installed) => updated.push(installed.package),
                     Err(_) => {
                         failures.push(installation.package.id);
@@ -925,6 +945,7 @@ impl ExtensionPackageManager {
                         runtime: capability.runtime.clone(),
                         language_ids: capability.language_ids.clone(),
                         package_root: self.store.verified_package_root(&installation.package)?,
+                        data_root: self.store.data_root(&installation.package),
                         relative_path: capability.path.clone(),
                         host_path: self
                             .store
@@ -1025,6 +1046,19 @@ impl ExtensionPackageManager {
         for capability in &mut installation.capabilities {
             let (descriptor, lock) =
                 activation::descriptor(&self.store, &installation.package, capability)?;
+            if descriptor.kind == CapabilityKind::Mcp
+                && downloaded
+                    .mcp_permissions(&descriptor.id)
+                    .is_some_and(|signed| signed != descriptor.permissions)
+            {
+                return Err(ExtensionsClientError::package_untrusted());
+            }
+            // Recheck the actual package before preparing or running any dependencies.
+            if let InstallationOperation::Update(previous, UpdateMode::Automatic) = &operation
+                && previous.needs_review(descriptor.kind, &descriptor.id, &descriptor.permissions)
+            {
+                return Err(ExtensionsClientError::package_untrusted());
+            }
             if let Some(lock) = lock {
                 installation
                     .cache_keys
@@ -1063,7 +1097,7 @@ impl ExtensionPackageManager {
         }
         // Revalidate and retire the old installation in the same transaction that publishes
         // its replacement. Downloading or materializing bytes alone never reinstalls a package.
-        if let InstallationOperation::Update(expected) = &operation {
+        if let InstallationOperation::Update(expected, _) = &operation {
             let current = runtime
                 .durable
                 .installations
@@ -1089,7 +1123,7 @@ impl ExtensionPackageManager {
         // Stamp the commit, not the download. Updates can replace both the ID and the digest.
         installation.first_installed_at = match operation {
             InstallationOperation::Install => Some(unix_millis()?),
-            InstallationOperation::Update(previous) => previous.first_installed_at,
+            InstallationOperation::Update(previous, _) => previous.first_installed_at,
         };
         installation.generation = runtime.generation;
         let mut durable = runtime.durable.clone();
@@ -1098,7 +1132,7 @@ impl ExtensionPackageManager {
             .entry(installation_id)
             .or_insert(installation)
             .clone();
-        if let InstallationOperation::Update(previous) = operation
+        if let InstallationOperation::Update(previous, _) = operation
             && previous.installation_id != installation.installation_id
         {
             let in_use = runtime
@@ -1125,6 +1159,7 @@ impl ExtensionPackageManager {
         &self,
         installation: &InstallationRecord,
         version: Option<String>,
+        mode: UpdateMode,
     ) -> Result<InstalledPackage, ExtensionsClientError> {
         if installation.state != InstallationState::Installed {
             return Err(installation_in_use());
@@ -1135,7 +1170,7 @@ impl ExtensionPackageManager {
         })?;
         self.install_downloaded(
             downloaded.as_ref(),
-            InstallationOperation::Update(installation),
+            InstallationOperation::Update(installation, mode),
         )
     }
 
@@ -1375,7 +1410,7 @@ impl ExtensionPackageService for ExtensionPackageManager {
                 .ok_or_else(installation_not_found)?
                 .clone()
         };
-        self.update_installation(&installation, request.version)
+        self.update_installation(&installation, request.version, UpdateMode::Manual)
     }
 
     fn uninstall(&self, request: UninstallPackageRequest) -> Result<(), ExtensionsClientError> {
@@ -1498,6 +1533,16 @@ impl ExtensionPackageService for ExtensionPackageManager {
 }
 
 impl InstallationRecord {
+    fn needs_review(&self, kind: CapabilityKind, id: &str, permissions: &[String]) -> bool {
+        !permissions.is_empty()
+            && !self.capabilities.iter().any(|cap| {
+                let old = &cap.descriptor;
+                old.kind == kind
+                    && old.id == id
+                    && permissions.iter().all(|p| old.permissions.contains(p))
+            })
+    }
+
     fn public(&self, runtime: &RuntimeState) -> InstalledPackage {
         let installed_size_bytes = self.payload_bytes.and_then(|payload| {
             self.capabilities

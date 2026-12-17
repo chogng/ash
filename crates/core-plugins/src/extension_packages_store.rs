@@ -21,6 +21,12 @@ pub(crate) struct Store {
 }
 
 impl Store {
+    pub(crate) fn data_root(&self, package: &PackageRef) -> PathBuf {
+        self.root
+            .join("plugin-data")
+            .join(format!("{:x}", Sha256::digest(package.id.as_bytes())))
+    }
+
     pub(crate) fn runtime_root(&self) -> PathBuf {
         self.root.join("mcp-runtimes")
     }

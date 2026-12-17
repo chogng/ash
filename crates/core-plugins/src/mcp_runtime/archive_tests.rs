@@ -50,6 +50,11 @@ fn bundled_node_install_and_restart_ignore_the_registry_and_cache() {
     .unwrap();
     lock.validate("entry.mjs").unwrap();
     let interpreter = McpInterpreter {
+        package_root: std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_owned(),
         path: std::env::current_exe().unwrap(),
         version: "24.0.0".into(),
         lease: Box::new(()),

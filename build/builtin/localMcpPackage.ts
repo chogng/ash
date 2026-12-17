@@ -30,28 +30,57 @@ async function copyServer(source: string, output: string): Promise<void> {
 	}
 }
 
+function isMap(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validExtensions(value: unknown): boolean {
+	return value === undefined || (isMap(value) && Object.entries(value).every(([name, data]) =>
+		/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/u.test(name) && isMap(data)));
+}
+
+function validEnvironment(value: unknown): boolean {
+	return value === undefined || (isMap(value) && Object.entries(value).every(([key, content]) =>
+		key.length > 0 && !/[=\0]/u.test(key) && !/^(?:PLUGIN_ROOT$|PLUGIN_DATA$|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$|LD_|DYLD_)/iu.test(key)
+		&& typeof content === 'string' && !content.includes('\0')));
+}
+
+function validWorkingDirectory(value: unknown): boolean {
+	return value === undefined || (typeof value === 'string' && !/[\\\0]/u.test(value) && !value.split('/').includes('..')
+		&& (value.startsWith('./') || /^\$\{PLUGIN_(?:ROOT|DATA)\}(?:\/|$)/u.test(value)));
+}
+
+const mcpSchema = 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json';
+
 /** Stage one standalone development target from a source payload. Local grants and
  * identities remain independent of signed registry installations. Never runs package code. */
 export async function stageLocalMcpProject(source: string, id: string, output: string, iconSlug?: string): Promise<void> {
 	const manifest = await readObject(resolve(source, 'plugin.json'));
-	const { name, version, description, license } = manifest;
-	const listing = (manifest.extensions as Record<string, Record<string, unknown>> | undefined)?.['io.github.chogng.extensions'];
-	const { displayName, capabilities, mcpRuntimes } = listing ?? {};
-	const uiTargets = readExtensionUiTargets(listing?.uiTargets);
-	if (manifest.$schema !== 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
-		|| (listing?.packageType !== 'plugin' && listing?.packageType !== 'mcp')
+	const { name, version, license, description } = manifest;
+	const extensions = manifest.extensions as Record<string, Record<string, unknown>> | undefined;
+	const settings = extensions?.['io.github.chogng.ash'];
+	const service = (settings?.servers as Record<string, Record<string, unknown>> | undefined)?.[id];
+	const listing = extensions?.['io.github.chogng.extensions'];
+	const { capabilities, mcpRuntimes } = listing ?? {};
+	const displayName = manifest.displayName ?? name;
+	const uiTargets = readExtensionUiTargets(listing?.uiTargets ?? settings?.supported_windows ?? settings?.uiTargets) ?? ['ide', 'agents'];
+	if (manifest.$schema !== 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json'
+		|| !validExtensions(extensions) || (listing !== undefined && listing.packageType !== 'plugin')
+		|| (settings?.servers !== undefined && (!isMap(service) || Object.keys(service).some(key => !['name', 'url', 'urlType', 'tools'].includes(key))
+			|| ((service.url !== undefined || service.urlType !== undefined) && (service.urlType !== 'api' || typeof service.url !== 'string'))))
+		|| settings?.credentialSlots !== undefined || settings?.contributions !== undefined
 		|| typeof name !== 'string' || name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name)
-		|| typeof version !== 'string' || !/^\d+\.\d+\.\d+$/u.test(version)
+		|| (version !== undefined && typeof version !== 'string')
 		|| typeof displayName !== 'string' || !displayName.trim()
 		|| (license !== undefined && (typeof license !== 'string' || !license.trim()))
 		|| (description !== undefined && (typeof description !== 'string' || !description.trim() || Buffer.byteLength(description) > 4096))
 		|| (iconSlug !== undefined && !/^[a-z][a-z0-9-]{0,63}$/u.test(iconSlug))
-		|| !uiTargets?.length || mcpRuntimes !== undefined || (capabilities !== undefined && (!Array.isArray(capabilities) || capabilities.length))) {
-		throw new Error('Expected an MCP-only Agent Plugin with explicit window targets');
+		|| mcpRuntimes !== undefined || listing?.mcp_runtimes !== undefined || (capabilities !== undefined && (!Array.isArray(capabilities) || capabilities.length))) {
+		throw new Error('Expected an independent MCP-only Agent Plugin');
 	}
 	const config = await readObject(resolve(source, 'mcp.json'));
 	const servers = config.mcpServers;
-	if (config.$schema !== 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+	if (config.$schema !== mcpSchema || Object.keys(config).length !== 2
 		|| id.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(id)
 		|| !servers || typeof servers !== 'object' || Array.isArray(servers) || !Object.hasOwn(servers, id)) {
 		throw new Error('Expected a named server in mcp.json');
@@ -59,12 +88,16 @@ export async function stageLocalMcpProject(source: string, id: string, output: s
 	const spec = (servers as Record<string, Record<string, unknown>>)[id];
 	const command = typeof spec?.command === 'string' && spec.command.startsWith('./') ? spec.command.slice(2) : undefined;
 	const args = spec?.args === undefined ? [] : spec.args;
-	if (spec?.type !== 'stdio' || Object.keys(spec).some(key => !['type', 'command', 'args'].includes(key))
+	if (spec?.type !== 'stdio' || Object.keys(spec).some(key => !['type', 'command', 'args', 'cwd', 'env', 'extensions'].includes(key))
+		|| !validWorkingDirectory(spec.cwd) || !validEnvironment(spec.env) || !validExtensions(spec.extensions)
+		|| (settings?.permissions !== undefined && !Array.isArray(settings.permissions))
 		|| !command || !/^server\/(?:[a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*$/iu.test(command)
-		|| !Array.isArray(args) || args.length > 128 || args.some(arg => typeof arg !== 'string' || /[\r\n\0]/u.test(arg) || arg.includes('${PLUGIN_ROOT}') || arg.includes('${PLUGIN_DATA}'))
+		|| !Array.isArray(args) || args.length > 128 || args.some(arg => typeof arg !== 'string' || /[\r\n\0]/u.test(arg))
 		|| Buffer.byteLength(args.join('')) > 16384) {
 		throw new Error('Expected a packaged stdio command under server/');
 	}
+	const permissions = Array.isArray(settings?.permissions)
+		? settings.permissions.filter(request => request?.type !== 'process') : [];
 	const parent = await realpath(dirname(resolve(output)));
 	const destination = resolve(parent, basename(resolve(output)));
 	if (inside(await realpath(source), destination)) throw new Error('Choose an output outside the source payload');
@@ -87,12 +120,12 @@ export async function stageLocalMcpProject(source: string, id: string, output: s
 		};
 		await json(resolve(extension, 'mcp.json'), { $schema: config.$schema, mcpServers: { [id]: spec } });
 		await json(resolve(extension, 'plugin.json'), {
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json', name, version, description, license,
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json', name, displayName, version, description, license,
 			extensions: {
 				'io.github.chogng.ash': {
-					id: 'local/' + name, displayName, uiTargets,
+					id: 'local/' + name, uiTargets,
 					metadata: iconSlug ? { 'ash/icon': iconSlug } : undefined, compatibility: { ash: '>=0.1.0' },
-					permissions: [{ type: 'process', executable: command }],
+					permissions: permissions.length ? permissions : undefined,
 				},
 			},
 		});

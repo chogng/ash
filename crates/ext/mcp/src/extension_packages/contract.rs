@@ -22,7 +22,10 @@ pub(super) enum ExtensionsMcpTransport {
         executable: PathBuf,
         args: Vec<String>,
         current_dir: PathBuf,
+        data_root: PathBuf,
+        options: ash_plugin::AgentStdioOptions,
         managed: Option<Box<LocalCapabilitySource>>,
+        sandbox: Option<crate::stdio_server_launcher::PluginSandbox>,
     },
     StreamableHttp {
         url: String,
@@ -39,7 +42,10 @@ impl ExtensionsMcpTransport {
                 executable,
                 args,
                 current_dir,
+                data_root,
+                options,
                 managed,
+                ..
             } => {
                 if managed.is_some() {
                     return Err(runtime_error("A managed MCP requires its private runtime"));
@@ -49,11 +55,13 @@ impl ExtensionsMcpTransport {
                         "Extensions stdio MCP does not declare a credential injection slot",
                     ));
                 }
-                Ok(McpServerTransport::Stdio(
-                    StdioServerCommand::new(executable)
-                        .with_args(args)
-                        .with_current_dir(current_dir),
-                ))
+                Ok(McpServerTransport::Stdio(crate::plugin_process::configure(
+                    StdioServerCommand::new(executable),
+                    current_dir,
+                    data_root,
+                    args,
+                    options,
+                )?))
             }
             Self::StreamableHttp { url } => {
                 let endpoint = StreamableHttpServer::new(url)
@@ -88,12 +96,23 @@ pub(super) fn parse_transport(
             schema_version: 1,
             command,
             args,
+            options,
             runtime,
+            requests,
         } => Ok(ExtensionsMcpTransport::Stdio {
             executable: resolve_executable(source.package_root(), &command)?,
             args: validate_args(args)?,
+            options,
+            data_root: source.data_root().to_path_buf(),
             current_dir: source.package_root().to_path_buf(),
             managed: runtime.map(|_| Box::new(source.clone())),
+            sandbox: (!source.is_product_runtime()).then(|| {
+                crate::stdio_server_launcher::PluginSandbox::new(
+                    source.package_root(),
+                    source.data_root(),
+                    &requests,
+                )
+            }),
         }),
         McpDefinition::Http {
             schema_version: 1,

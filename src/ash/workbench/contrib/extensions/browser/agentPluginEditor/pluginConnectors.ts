@@ -29,17 +29,24 @@ export interface PluginAccount {
 type PluginToolSource =
 	| { readonly kind: 'preview'; readonly names: readonly string[]; }
 	| { readonly kind: 'capability'; readonly id: string; readonly enabled: IObservable<boolean>; }
-	| { readonly kind: 'mcp'; readonly id: string; };
+	| { readonly kind: 'mcp'; readonly id: string; readonly preview?: readonly string[]; };
 
 export type LocalConnectionStatus = 'connected' | 'disconnected' | 'unavailable';
 
-export interface PluginConnector {
+interface PluginCard {
 	readonly name: string;
 	readonly icon: Icon;
-	readonly url?: string;
-	readonly mcpUrl?: string;
-	readonly mcpHint?: string;
 	readonly tools?: PluginToolSource;
+	readonly description?: string;
+	readonly url?: string;
+	readonly urlType?: 'api' | 'mcp';
+}
+
+export interface PluginMcpServer extends PluginCard {
+	readonly serverStatus: string;
+}
+
+export interface PluginConnector extends PluginCard {
 	readonly account?:
 	| { readonly kind: 'preview'; readonly status: string; }
 	| { readonly kind: 'catalog'; readonly connector: ConnectorView; readonly generation: number; }
@@ -47,7 +54,7 @@ export interface PluginConnector {
 	| { readonly kind: 'provider'; bind(update: (account: PluginAccount) => void): IDisposable; };
 }
 
-/** All connections in one plugin overview share a heading and the lifetime of the current detail snapshot. */
+/** Connections and standalone servers share the disclosure, artwork and tools view. */
 export class PluginConnectors extends Disposable {
 	constructor(
 		@IConnectorService private readonly connectors: IConnectorService,
@@ -57,17 +64,22 @@ export class PluginConnectors extends Disposable {
 		@INotificationService private readonly notifications: INotificationService,
 	) { super(); }
 
-	public mount(parent: HTMLElement, items: readonly PluginConnector[], artwork?: Promise<string | undefined>): this {
-		const doc = parent.ownerDocument;
-		const section = h(doc, 'section', { className: 'extension-plugin-connectors' });
-		section.append(h(doc, 'h2', localize({ bundle: 'ash.extensions', key: 'pluginConnectors' }, 'Connectors')));
-		this._register(toDisposable(() => section.remove()));
-		for (const item of items) { this.addCard(section, item, artwork); }
-		parent.append(section);
+	public mount(parent: HTMLElement, items: readonly PluginConnector[], artwork?: Promise<string | undefined>, servers: readonly PluginMcpServer[] = []): this {
+		if (items.length) { this.addSection(parent, localize({ bundle: 'ash.extensions', key: 'pluginConnectors' }, 'Connectors'), items, artwork); }
+		if (servers.length) { this.addSection(parent, localize({ bundle: 'ash.extensions', key: 'pluginMcpServers' }, 'MCP Servers'), servers, artwork); }
 		return this;
 	}
 
-	private addCard(section: HTMLElement, item: PluginConnector, artwork?: Promise<string | undefined>): void {
+	private addSection(parent: HTMLElement, heading: string, items: readonly (PluginConnector | PluginMcpServer)[], artwork?: Promise<string | undefined>): void {
+		const doc = parent.ownerDocument;
+		const section = h(doc, 'section', { className: 'extension-plugin-connectors' });
+		section.append(h(doc, 'h2', heading));
+		this._register(toDisposable(() => section.remove()));
+		for (const item of items) { this.addCard(section, item, artwork); }
+		parent.append(section);
+	}
+
+	private addCard(section: HTMLElement, item: PluginConnector | PluginMcpServer, artwork?: Promise<string | undefined>): void {
 		const doc = section.ownerDocument;
 		const card = h(doc, 'div', { className: 'extension-connector' });
 		const row = h(doc, 'div', { className: 'extension-connector-row' });
@@ -82,11 +94,13 @@ export class PluginConnectors extends Disposable {
 			setRegistryIcon(image, src);
 		});
 		row.append(h(doc, 'span', { className: 'extension-connector-name' }, item.name));
-		const button = this._register(new Button(row, {
+		const button = 'serverStatus' in item ? undefined : this._register(new Button(row, {
 			...defaultButtonStyles, presentation: 'secondary', size: 'small', enabled: false,
 			label: getConnectorActionLabel('connect'),
 		}));
-		const toggleLabel = localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', item.name);
+		const toggleLabel = 'serverStatus' in item
+			? localize({ bundle: 'ash.extensions', key: 'pluginMcpDetails' }, '{0} MCP server details', item.name)
+			: localize({ bundle: 'ash.extensions', key: 'pluginConnectorDetails' }, '{0} connector details', item.name);
 		const toggle = this._register(new Button(row, {
 			...defaultButtonStyles, iconOnly: true, icon: Lxicon.chevronDownCompact, label: toggleLabel, title: toggleLabel,
 		}));
@@ -99,20 +113,26 @@ export class PluginConnectors extends Disposable {
 
 		this._register(addDisposableListener(row, 'click', event => {
 			const path = event.composedPath();
-			if (!path.includes(button.element) && !path.includes(toggle.element)) {
+			if ((!button || !path.includes(button.element)) && !path.includes(toggle.element)) {
 				toggle.element.click();
 			}
 		}));
 
-		if (item.url) {
+		if (item.description) {
+			details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'pluginServerDescription' }, 'Description')), h(doc, 'dd', item.description));
+		}
+		if (item.url && !item.urlType) {
 			this.addAddress(details, item.url,
 				localize({ bundle: 'ash.extensions', key: 'pluginConnectorUrl' }, 'Connector URL'),
 				localize({ bundle: 'ash.extensions', key: 'pluginCopyUrl' }, 'Copy connector URL'));
-		}
-		if (item.mcpUrl) {
-			this.addAddress(details, item.mcpUrl,
+		} else if (item.url && item.urlType === 'api') {
+			this.addAddress(details, item.url,
+				localize({ bundle: 'ash.extensions', key: 'pluginApiUrl' }, 'API URL'),
+				localize({ bundle: 'ash.extensions', key: 'pluginCopyApiUrl' }, 'Copy API URL'));
+		} else if (item.url) {
+			this.addAddress(details, item.url,
 				localize({ bundle: 'ash.extensions', key: 'pluginMcpUrl' }, 'MCP URL'),
-				localize({ bundle: 'ash.extensions', key: 'pluginCopyMcpUrl' }, 'Copy MCP URL'), item.mcpHint);
+				localize({ bundle: 'ash.extensions', key: 'pluginCopyMcpUrl' }, 'Copy MCP URL'));
 		}
 		if (item.tools) {
 			const names = h(doc, 'dd', { className: 'extension-connector-tools' });
@@ -121,7 +141,11 @@ export class PluginConnectors extends Disposable {
 		}
 		const status = h(doc, 'dd', { className: 'extension-connector-account', attributes: { 'aria-live': 'polite' } });
 		details.append(h(doc, 'dt', localize({ bundle: 'ash.extensions', key: 'mcpState' }, 'Status')), status);
-		if (!item.account || (item.account.kind === 'local' && item.account.status === 'unavailable')) {
+		if ('serverStatus' in item) {
+			status.textContent = item.serverStatus;
+			return;
+		}
+		if (!button || !item.account || (item.account.kind === 'local' && item.account.status === 'unavailable')) {
 			status.textContent = localize({ bundle: 'ash.extensions', key: 'mcpUnavailable' }, 'Unavailable');
 			return;
 		}
@@ -189,33 +213,32 @@ export class PluginConnectors extends Disposable {
 			show([...source.names]);
 			return;
 		}
+		const fallback = () => {
+			if (source.kind === 'mcp' && source.preview?.length) { show([...source.preview]); }
+			else { container.textContent = unavailable; }
+		};
 		const render = () => {
 			const set = [...this.tools.toolSets.get()].find(set => source.kind === 'capability'
 				? set.kind === 'capability' && set.id === source.id
 				: set.kind === 'source' && set.source === 'mcp' && set.sourceId === source.id);
-			show(set ? [...set.getTools()].map(tool => tool.id) : []);
+			if (set) { show([...set.getTools()].map(tool => tool.id)); } else { fallback(); }
 		};
 		this._register(autorunWithStore((reader, store) => {
 			if (source.kind === 'capability' && !source.enabled.read(reader)) {
 				container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsDisabled' }, 'Enable the plugin to use its tools.');
 				return;
 			}
-			if (!this.tools.isAvailable) { container.textContent = unavailable; return; }
+			if (!this.tools.isAvailable) { fallback(); return; }
 			container.textContent = localize({ bundle: 'ash.extensions', key: 'pluginToolsLoading' }, 'Loading tools…');
 			const listener = store.add(this.tools.onDidChangeTools(render));
-			void this.tools.refresh().catch(() => { if (store.has(listener)) { container.textContent = unavailable; } });
+			void this.tools.refresh().then(() => { if (store.has(listener)) { render(); } }, () => { if (store.has(listener)) { fallback(); } });
 		}));
 	}
 
-	private addAddress(details: HTMLElement, url: string, heading: string, label: string, hint?: string): void {
+	private addAddress(details: HTMLElement, url: string, heading: string, label: string): void {
 		const doc = details.ownerDocument;
 		const parent = h(doc, 'dd', { className: 'extension-connector-address' });
-		const address = h(doc, 'span', url);
-		if (hint) {
-			address.title = hint;
-			address.setAttribute('aria-description', hint);
-		}
-		parent.append(address);
+		parent.append(h(doc, 'span', url));
 		details.append(h(doc, 'dt', heading), parent);
 		const action = this._register(new Action('plugin.copyAddress', label));
 		action.icon = Lxicon.copy;

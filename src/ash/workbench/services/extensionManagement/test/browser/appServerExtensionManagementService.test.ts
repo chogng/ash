@@ -246,6 +246,24 @@ test('Legacy summaries and details keep their missing UI declaration through the
 	assert.deepEqual(await service.get(summary.id), details);
 });
 
+test('package details localize signed server copy and preserve connector bindings and tool names', async () => {
+	const api: Pick<IExtensionManagementApi, 'get'> = {
+		get: async () => ({
+			package: { id: 'sample.public@source', version: '1.0.0', digest: 'digest' },
+			packageType: 'plugin', displayName: 'Sample', description: '', license: 'MIT', source: 'official', upstream: null,
+			capabilities: [{
+				kind: 'mcp', id: 'search', contractVersion: '1', permissions: [], authenticationProvider: null,
+				mcpPreview: { apiUrl: 'https://api.example.org', mcpUrl: 'https://example.org/mcp', hosting: 'search_hosted', label: { en: 'Search' }, description: { en: 'Find records' }, tools: ['find'], connectors: { team: 'Team' } },
+			}],
+		}),
+	};
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	const result = await service.get('sample.public@source');
+	assert.deepEqual(result.capabilities[0]?.mcpPreview, {
+		apiUrl: 'https://api.example.org', mcpUrl: 'https://example.org/mcp', hosting: 'search_hosted', label: 'Search', description: 'Find records', tools: ['find'], connectors: { team: 'Team' },
+	});
+});
+
 test('Tool recommendations read the current host through the API without keeping a second environment snapshot', async () => {
 	let executables = ['python3'];
 	const api: Pick<IExtensionManagementApi, 'recommendationEnvironment'> = { recommendationEnvironment: async () => ({ platform: 'linux', executables }) };

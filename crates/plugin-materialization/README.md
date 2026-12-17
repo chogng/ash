@@ -12,5 +12,5 @@ records and owns activation and leases.
   private directory and checks the expanded digest, file count and byte count. The artifact
   store checks every provider's payload again before publication or reuse.
 - Local and registry packages use the same file order and size limits when copying and
-  hashing. Local packages require a root Agent Plugins 1.0 manifest and use the `ash-plugin-package-v1`
+  hashing. Local packages require a root Agent Plugins 1.1.0 manifest and use the `ash-plugin-package-v1`
   digest domain. Registry packages use `marketplace-package-v1` across all package families.

@@ -135,6 +135,10 @@ fn app_server_exposes_only_the_manager_business_contract() {
         details["result"]["localizedOverviews"]["en"],
         "Find examples in the documentation."
     );
+    assert_eq!(
+        details["result"]["capabilities"][0]["mcpPreview"],
+        json!({"apiUrl":"https://api.example.org","mcpUrl":null,"hosting":"local","label":{"en":"Docs"},"description":{},"tools":["search"],"connectors":{}})
+    );
     assert_eq!(details["result"]["upstream"]["registry"], "officialMcp");
     assert_eq!(details["result"]["uiTargets"], json!(["ide", "agents"]));
     assert_eq!(details["result"]["upstream"]["name"], "ac.example/docs-mcp");
@@ -361,7 +365,20 @@ impl ExtensionPackageService for FakeExtensionPackageManager {
                 record_url: "https://registry.modelcontextprotocol.io/v0.1/servers/ac.example%2Fdocs-mcp/versions/1.2.3".to_owned(),
                 repository_url: Some("https://github.com/example/docs-mcp".to_owned()),
             }),
-            capabilities: Vec::new(),
+            capabilities: vec![ash_core_plugins::AvailableCapability {
+                kind: ash_core_plugins::CapabilityKind::Mcp,
+                id: "docs".into(),
+                contract_version: "1".into(),
+                permissions: Vec::new(),
+                authentication_provider: None,
+                mcp_preview: Some(ash_core_plugins::McpPreview {
+                    api_url: Some("https://api.example.org".into()),
+                    hosting: Some("local".into()),
+                    label: std::collections::BTreeMap::from([("en".into(), "Docs".into())]),
+                    tools: vec!["search".into()],
+                    ..Default::default()
+                }),
+            }],
         })
     }
 

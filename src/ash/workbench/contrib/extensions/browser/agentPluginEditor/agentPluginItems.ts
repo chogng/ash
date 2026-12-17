@@ -64,6 +64,7 @@ function hasSameToolDefinitions(previous: readonly PluginTool[] = [], next: read
 export interface BuiltInPluginConnector {
 	readonly accountProvider?: string;
 	readonly url?: string;
+	readonly apiUrl?: string;
 	readonly toolSet?: string;
 	readonly mcp?: { readonly connectorId: string; readonly url: string; };
 }
@@ -133,12 +134,15 @@ export function isPublicConnectorUrl(value: unknown): value is string {
 // Account providers are product adapters. Other built-ins use their host-selected catalog connection.
 function pluginConnector(value: unknown): BuiltInPluginConnector | undefined {
 	if (!isRecord(value)) { return undefined; }
-	const { accountProvider, url, toolSet, mcp } = value;
+	const { accountProvider, url, apiUrl, toolSet, mcp } = value;
 	if (accountProvider !== undefined && (typeof accountProvider !== 'string' || ![...builtInPluginRegistry.all].some(item => item.account?.id === accountProvider))) { return undefined; }
-	if ((url !== undefined || accountProvider) && !isPublicConnectorUrl(url)) { return undefined; }
+	if (url !== undefined && !isPublicConnectorUrl(url)) { return undefined; }
+	if (apiUrl != null && !isPublicConnectorUrl(apiUrl)) { return undefined; }
+	if (accountProvider && !url && !apiUrl) { return undefined; }
 	if ((toolSet !== undefined || accountProvider) && (typeof toolSet !== 'string' || !/^core\.[a-z0-9.-]+$/u.test(toolSet))) { return undefined; }
 	const result: BuiltInPluginConnector = {
-		accountProvider, url: typeof url === 'string' ? url : undefined, toolSet: typeof toolSet === 'string' ? toolSet : undefined,
+		accountProvider, toolSet: typeof toolSet === 'string' ? toolSet : undefined,
+		...(url && { url }), ...(apiUrl && { apiUrl }),
 	};
 	if (!isRecord(mcp) || typeof mcp.connectorId !== 'string' || !/^builtin:[^:]+:connector:[^:]+$/u.test(mcp.connectorId)
 		|| !isPublicConnectorUrl(mcp.url)) { return accountProvider ? result : undefined; }

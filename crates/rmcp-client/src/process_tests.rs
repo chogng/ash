@@ -155,3 +155,155 @@ async fn repeated_shutdown_and_drop_terminate_launcher_and_descendant() {
         assert_stopped(probes).await;
     }
 }
+
+#[tokio::test]
+async fn revoked_authority_stops_an_idle_launcher_and_its_descendant() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::Ordering;
+    let root = tempfile::tempdir().unwrap();
+    let live = Arc::new(AtomicBool::new(true));
+    let check = Arc::clone(&live);
+    let command =
+        command(root.path(), "serve").with_authority(move || check.load(Ordering::Acquire));
+    let client = RmcpClient::connect_stdio(command, options()).await.unwrap();
+    let probes = probes(root.path()).await;
+    live.store(false, Ordering::Release);
+    assert_stopped(probes).await;
+    drop(client);
+}
+
+#[tokio::test]
+async fn expired_authority_and_failed_placement_never_launch_locally() {
+    struct Unavailable;
+
+    impl crate::StdioServerLauncher for Unavailable {
+        fn launch(
+            &self,
+            _: StdioServerCommand,
+        ) -> futures::future::BoxFuture<'static, std::io::Result<crate::StdioTransport>> {
+            Box::pin(async {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "No sandbox",
+                ))
+            })
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let direct = command(root.path(), "serve");
+    for command in [
+        direct.clone().with_authority(|| false),
+        direct.with_launcher(std::sync::Arc::new(Unavailable)),
+    ] {
+        assert!(RmcpClient::connect_stdio(command, options()).await.is_err());
+        assert!(!root.path().join("parent").exists());
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn sandbox_metadata_is_negotiated_per_session_and_never_taken_from_the_caller() {
+    struct Isolated;
+
+    impl crate::StdioServerLauncher for Isolated {
+        fn launch(
+            &self,
+            command: StdioServerCommand,
+        ) -> futures::future::BoxFuture<'static, std::io::Result<crate::StdioTransport>> {
+            Box::pin(async move {
+                let transport =
+                    crate::StdioServerLauncher::launch(&crate::LocalStdioServerLauncher, command)
+                        .await?;
+                Ok(transport
+                    .with_sandbox_state(Some(serde_json::json!({"version":1})))
+                    .with_sandbox_launcher(Some(serde_json::json!({"executable":"fixture"}))))
+            })
+        }
+    }
+
+    for (isolated, opted_in) in [(true, true), (true, false), (false, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let script = r#"
+            IFS= read -r init
+            printf '%s\n' "$REPLY"
+            IFS= read -r initialized
+            IFS= read -r call
+            printf '%s\n' "$call" > "request"
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"content":[]}}'
+            while IFS= read -r line; do :; done
+        "#;
+        let key = "io.github.chogng.ash/sandbox-state";
+        let launcher = "io.github.chogng.ash/sandbox-launcher";
+        let caps = if opted_in {
+            serde_json::json!({"experimental":{(key):{}}})
+        } else {
+            serde_json::json!({})
+        };
+        let reply = serde_json::json!({"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-03-26","capabilities":caps,"serverInfo":{"name":"fixture","version":"1"}}});
+        let mut command = StdioServerCommand::new("/bin/sh")
+            .with_args(["-c", script])
+            .with_current_dir(root.path())
+            .with_env("REPLY", reply.to_string());
+        if isolated {
+            command = command.with_launcher(std::sync::Arc::new(Isolated));
+        }
+        let client = RmcpClient::connect_stdio(command, options()).await.unwrap();
+        let mut request = crate::CallToolRequestParams::new("check");
+        let mut meta = crate::JsonObject::new();
+        for reserved in [
+            key,
+            launcher,
+            "codex/sandbox-state",
+            "codex/sandbox-launcher",
+            "codex/sandbox-state-meta",
+        ] {
+            meta.insert(reserved.to_owned(), "spoof".into());
+        }
+        meta.insert("ash/document".into(), "keep".into());
+        request.meta = Some(meta.into());
+        client.call_tool(request).await.unwrap();
+        let wire: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.path().join("request")).unwrap()).unwrap();
+        let meta = &wire["params"]["_meta"];
+        assert_eq!(meta["ash/document"], "keep");
+        assert!(meta.get("codex/sandbox-launcher").is_none());
+        assert!(meta.get("codex/sandbox-state").is_none());
+        assert!(meta.get("codex/sandbox-state-meta").is_none());
+        if isolated && opted_in {
+            assert_eq!(meta[key], serde_json::json!({"version":1}));
+            assert_eq!(meta[launcher]["executable"], "fixture");
+        } else {
+            assert!(meta.get(launcher).is_none());
+            assert!(meta.get(key).is_none());
+        }
+        client.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn initialization_deadline_includes_executor_startup() {
+    struct Pending;
+    impl crate::StdioServerLauncher for Pending {
+        fn launch(
+            &self,
+            _: StdioServerCommand,
+        ) -> futures::future::BoxFuture<'static, std::io::Result<crate::StdioTransport>> {
+            Box::pin(std::future::pending())
+        }
+    }
+    let budget = Duration::from_millis(40);
+    let command =
+        StdioServerCommand::new("never-executed").with_launcher(std::sync::Arc::new(Pending));
+    let options = options().with_timeouts(RmcpTimeouts {
+        initialize: budget,
+        ..Default::default()
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(2),
+        RmcpClient::connect_stdio(command, options),
+    )
+    .await
+    .expect("executor startup outlived the initialization deadline");
+    assert!(matches!(result, Err(RmcpClientError::InitializeTimeout(actual)) if actual == budget));
+}

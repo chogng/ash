@@ -24,11 +24,11 @@ fn package(root: &std::path::Path, executable_permission: &str) -> LocalPluginPa
         root.join("plugin.json"),
         format!(
             r#"{{
-                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
                 "name": "review", "version": "1.0.0",
+                "displayName": "Review",
                 "extensions": {{"io.github.chogng.ash": {{
                     "id": "acme/review",
-                    "displayName": "Review",
                     "compatibility": {{"ash": ">=0.1.0"}},
                     "contributions": {{
                         "mcpServers": [{{"id": "review", "definition": "mcp/review.json"}}],
@@ -74,11 +74,11 @@ fn standalone_package(root: &std::path::Path) -> LocalPluginPackage {
     fs::write(
         root.join("plugin.json"),
         r#"{
-            "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+            "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
             "name": "local-tools", "version": "1.0.0",
+            "displayName": "Local tools",
             "extensions": {"io.github.chogng.ash": {
                 "id": "acme/local-tools",
-                "displayName": "Local tools",
                 "compatibility": {"ash": ">=0.1.0"},
                 "contributions": {
                     "mcpServers": [{"id": "local", "definition": "mcp/local.json"}]
@@ -300,7 +300,7 @@ fn portable_mcp_selects_each_https_endpoint_from_one_definition() {
     fs::write(
         source.path().join("plugin.json"),
         r#"{
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
         "name": "reader"
     }"#,
     )
@@ -308,7 +308,7 @@ fn portable_mcp_selects_each_https_endpoint_from_one_definition() {
     fs::write(
         source.path().join("mcp.json"),
         r#"{
-        "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
         "mcpServers": {
             "one": {"type": "streamable-http", "url": "https://docs.example.com/one"},
             "two": {"type": "streamable-http", "url": "https://docs.example.com/two"},
@@ -325,6 +325,8 @@ fn portable_mcp_selects_each_https_endpoint_from_one_definition() {
     };
     assert_eq!(hosts.len(), 1);
     assert_eq!(hosts[0].as_str(), "docs.example.com");
+    // An HTTP endpoint does not grant network access to sibling processes.
+    assert!(package.declared_permissions().is_empty());
     let snapshot = activation(package);
     let provider = PluginConnectorMcpRuntimeProvider::from_activation(&snapshot).unwrap();
     let servers = provider.standalone_servers().unwrap();
@@ -342,34 +344,84 @@ fn portable_mcp_selects_each_https_endpoint_from_one_definition() {
 }
 
 #[test]
-fn portable_stdio_requires_the_exact_packaged_process_permission() {
+fn portable_stdio_infers_one_request_per_packaged_executable() {
     let source = tempdir().unwrap();
     fs::create_dir(source.path().join("server")).unwrap();
     fs::write(source.path().join("server/start"), "fixture").unwrap();
-    fs::write(source.path().join("plugin.json"),r#"{
-        "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"reader",
-        "extensions":{"io.github.chogng.ash":{"permissions":[{"type":"process","executable":"server/start"}]}}
-    }"#).unwrap();
+    fs::write(
+        source.path().join("plugin.json"),
+        r#"{
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/plugin.schema.json","name":"reader"
+    }"#,
+    )
+    .unwrap();
     fs::write(
         source.path().join("mcp.json"),
         r#"{
-        "$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+        "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
         "mcpServers":{
             "reader":{"type":"stdio","command":"./server/start","args":["--reader"]},
-            "unrequested":{"type":"stdio","command":"./server/other"},
+            "shared":{"type":"stdio","command":"./server/start"},
+            "missing":{"type":"stdio","command":"./server/other"},
+            "directory":{"type":"stdio","command":"./server"},
             "outside":{"type":"stdio","command":"./../server/start"}
         }
     }"#,
     )
     .unwrap();
     let package = LocalPluginPackage::load(source.path()).unwrap();
-    assert_eq!(package.manifest().contributions.mcp_servers.len(), 1);
+    assert_eq!(package.manifest().contributions.mcp_servers.len(), 2);
+    assert!(matches!(package.manifest().permissions.as_slice(),
+        [ash_plugin::Permission::Process { executable }] if executable.as_str() == "server/start"));
     let snapshot = activation(package);
     let provider = PluginConnectorMcpRuntimeProvider::from_activation(&snapshot).unwrap();
     let servers = provider.standalone_servers().unwrap();
-    assert_eq!(servers.len(), 1);
+    assert_eq!(servers.len(), 2);
     let McpServerTransport::Stdio(command) = servers[0].definition().transport() else {
         panic!("expected stdio");
     };
     assert!(std::path::Path::new(command.program()).ends_with("server/start"));
+}
+
+#[test]
+fn standard_servers_keep_the_plugin_id_and_transport_through_activation() {
+    let source = tempdir().unwrap();
+    fs::create_dir(source.path().join("server")).unwrap();
+    fs::write(source.path().join("server/start"), "fixture").unwrap();
+    for remote in [false, true] {
+        let plugin = serde_json::json!({"$schema":ash_plugin::PLUGIN_SCHEMA, "name":"reader"});
+        let server = if remote {
+            serde_json::json!({"type":"streamable-http","url":"https://docs.example.com/mcp"})
+        } else {
+            serde_json::json!({"type":"stdio","command":"./server/start","args":["--read","${PLUGIN_ROOT}/config"],"env":{"CACHE_DIR":"${PLUGIN_DATA}/cache"},"cwd":"${PLUGIN_DATA}"})
+        };
+        fs::write(source.path().join("plugin.json"), plugin.to_string()).unwrap();
+        fs::write(
+            source.path().join("mcp.json"),
+            serde_json::json!({
+                "$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+                "mcpServers":{"reader":server}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let snapshot = activation(LocalPluginPackage::load(source.path()).unwrap());
+        let provider = PluginConnectorMcpRuntimeProvider::from_activation(&snapshot).unwrap();
+        let servers = provider.standalone_servers().unwrap();
+        assert_eq!(servers.len(), 1);
+        let definition = servers[0].definition();
+        assert_eq!(definition.id().as_str(), "plugin:agent/reader:mcp:reader");
+        match definition.transport() {
+            McpServerTransport::Stdio(command) if !remote => {
+                assert!(std::path::Path::new(command.program()).ends_with("server/start"));
+                let cwd = command.current_dir().unwrap();
+                assert!(cwd.is_dir());
+                assert!(cwd.parent().unwrap().ends_with("plugin-data"));
+            }
+            McpServerTransport::StreamableHttp(endpoint) if remote => {
+                assert_eq!(endpoint.uri(), "https://docs.example.com/mcp")
+            }
+            _ => panic!("unexpected MCP transport"),
+        }
+    }
 }

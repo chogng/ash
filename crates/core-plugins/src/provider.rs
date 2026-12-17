@@ -30,6 +30,11 @@ pub struct ExtensionPackageCapability {
 /// Implementations must keep source paths private and may only copy into an empty
 /// Manager-owned staging directory.
 pub trait ExtensionPackagePayload: Send {
+    /// Exact requests advertised by this signed release, when available.
+    fn mcp_permissions(&self, _id: &str) -> Option<&[String]> {
+        None
+    }
+
     /// Presentation from the same verified release as the downloaded contents.
     fn summary(&self) -> Option<&crate::PackageSummary> {
         None
@@ -397,6 +402,10 @@ struct SourcePackage {
 }
 
 impl ExtensionPackagePayload for SourcePackage {
+    fn mcp_permissions(&self, id: &str) -> Option<&[String]> {
+        self.payload.mcp_permissions(id)
+    }
+
     fn summary(&self) -> Option<&crate::PackageSummary> {
         self.payload.summary()
     }

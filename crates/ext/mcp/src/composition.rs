@@ -58,7 +58,13 @@ const MCP_POLICY_REVISION: &str = "mcp-user-approval-v1";
 
 #[derive(Clone)]
 pub(crate) enum McpInvocationTransport {
-    Stdio { executable: String },
+    Stdio {
+        executable: String,
+    },
+    Executor {
+        environment: String,
+        incarnation: String,
+    },
     StreamableHttp,
 }
 
@@ -426,6 +432,13 @@ fn start_mcp_tools_with_updates(
     factory: Option<Arc<dyn McpSessionFactory>>,
     updates: Option<McpCatalogUpdates>,
 ) -> Result<McpToolComposition, McpToolCompositionError> {
+    let mut definitions = definitions;
+    let mut authorities = authorities;
+    if let Some(updates) = &updates {
+        updates
+            .placement
+            .apply(&mut definitions, &mut authorities)?;
+    }
     // Optional servers can be offline at cold start. Keep their diagnostics and the
     // healthy catalog without turning one connection failure into a directory failure.
     let mut options = McpRuntimeOptions::new("ash-app-server", env!("CARGO_PKG_VERSION"))
@@ -727,6 +740,12 @@ impl McpToolService {
         let authority_scope = match &authority.transport {
             McpInvocationTransport::Stdio { executable } => {
                 json!({"type": "stdio", "executable": executable})
+            }
+            McpInvocationTransport::Executor {
+                environment,
+                incarnation,
+            } => {
+                json!({"type":"executor","environment":environment,"incarnation":incarnation})
             }
             McpInvocationTransport::StreamableHttp => {
                 json!({"type": "streamable_http", "server": server.as_str()})
@@ -1045,6 +1064,9 @@ impl McpToolService {
             && grants.handle(&session, &thread).as_ref() != Some(&handle)
         {
             return Err(CoreError::Policy("The document was disconnected".into()));
+        }
+        if let Some(tool) = self.plugin_tools.get(call.name.as_str()) {
+            tool.validate(authorization)?;
         }
         self.review_request(call)?;
         mcp_invocation_output(invocation)

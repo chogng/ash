@@ -14,7 +14,7 @@ export async function buildPdfReadingPackage(source: string, output: string): Pr
 	try {
 		await stagePdfReadingRuntime(source, payload);
 		await writeFile(join(payload, 'mcp.json'), JSON.stringify({
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/mcp.schema.json',
 			mcpServers: { pdf: { type: 'stdio', command: './server/launch' } },
 		}, null, 2) + '\n');
 		await cp(join(source, 'ai/skill'), join(payload, 'skills/pdf-reading'), { recursive: true });
@@ -23,18 +23,15 @@ export async function buildPdfReadingPackage(source: string, output: string): Pr
 		const require = createRequire(join(source, 'package.json'));
 		await cp(join(dirname(require.resolve('@modelcontextprotocol/sdk/server/index.js')), '../../..', 'LICENSE'), join(payload, 'MCP-SDK-LICENSE'));
 		await writeFile(join(payload, 'plugin.json'), JSON.stringify({
-			$schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+			$schema: 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json',
+			displayName: 'PDF Reading',
 			name: 'pdf-reading', version: '1.0.0', author: { name: 'Ash' }, license: 'LicenseRef-Ash',
 			description: 'Read PDF text and page images with page citations and source version checks.',
 			extensions: {
 				'io.github.chogng.extensions': {
-					publisher: 'ash', packageType: 'plugin', source: 'official', displayName: 'PDF Reading',
-					uiTargets: ['ide', 'agents'], updatedAt: '2026-12-14',
-					translations: { 'zh-CN': '读取 PDF 文字和页面图像，引用页码并检查文件版本。' },
-					overview: {
-						en: 'Ask about a local PDF. Ash can inspect a page or a selected area and cite the physical page number.',
-						'zh-CN': '针对本地 PDF 提问时，Ash 可以查看整页或指定区域，并在回答中标注文件页码。',
-					},
+					publisher: 'ash', packageType: 'plugin', source: 'official',
+					uiTargets: ['ide', 'agents'],
+					overview: 'Ask about a local PDF. Ash can inspect a page or a selected area and cite the physical page number.',
 				},
 			},
 		}, null, 2) + '\n');

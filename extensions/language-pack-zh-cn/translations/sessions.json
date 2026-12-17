@@ -1006,7 +1006,7 @@
     "customize.importTrust": "请仅导入来源可信的内容。插件会立即安装，安装后可在详情页查看权限并启用。",
     "customize.skillTrust": "请仅导入来源可信的技能。导入的技能会保存为个人技能。",
     "customize.importDrop": "将文件或文件夹拖到此处，或点击浏览",
-    "customize.pluginManifest": "插件包不能超过 64 MB。插件文件夹根目录须包含符合 Agent Plugins 1.0 规范的 plugin.json。",
+    "customize.pluginManifest": "插件包不能超过 64 MB。插件文件夹根目录须包含符合 Agent Plugins 1.1.0 规范的 plugin.json。",
     "customize.importing": "正在导入 {0}…",
     "customize.addConnection": "添加连接",
     "customize.chooseFile": "选择文件…",

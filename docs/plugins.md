@@ -83,7 +83,7 @@ Plugin 的定义与产品生命周期分别由两个 crate 拥有，来源不会
 | 来源                                       | Package lifecycle owner | Capability activation owner                                    |
 | ------------------------------------------ | ----------------------- | -------------------------------------------------------------- |
 | Built-in / remote Extensions Plugin bundle | `ash-core-plugins`      | Skill/MCP/Connector/Theme/Language/Editor Extension 各领域     |
-| Agent Plugins 1.0                          | `ash-core-plugins`      | App Server 交给各领域；enable/grant 后形成 activation snapshot |
+| Agent Plugins 1.1.0                        | `ash-core-plugins`      | App Server 交给各领域；enable/grant 后形成 activation snapshot |
 
 所有来源都可以提供 Skill、Connector、MCP、可执行 Editor Extension 或静态资源。目标 Rust 能力扩展由 Ash 来源 adapter 或产品预装包接入，同样复用 Manager 的精确包安装与租约，不新建一套安装、启用或授权 authority。
 `ash-core-plugins` 先形成统一 installed Plugin 与 activation，再按 capability 交给各领域。
@@ -275,10 +275,10 @@ App Server 不再解析插件技能声明或自行拼接其身份。
 
 ## 5. 本地插件格式
 
-### 5.1 [Agent Plugins 1.0](https://agent-plugins.org/specification)
+### 5.1 [Agent Plugins 1.1.0](https://agent-plugins.org/specification)
 
 文件夹、ZIP、Git 和新版市场包使用同一套包结构。根目录的 `plugin.json` 必须声明 `$schema` 和 `name`。
-加载时只匹配已知的 schema 标识，不访问网络。以下示例无需 Ash 专有配置。
+只接受 1.1.0 的固定 schema 标识，加载时不访问网络。`displayName` 可选，缺省时使用 `name`。以下示例无需 Ash 专有配置。
 
 ```text
 code-review/
@@ -292,8 +292,9 @@ code-review/
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "code-review",
+  "displayName": "Code Review",
   "version": "1.2.0",
   "description": "Review changes and suggest tests.",
   "author": { "name": "Acme" }
@@ -307,7 +308,7 @@ Ash 自动发现 `skills/<名称>/SKILL.md`。技能目录名使用小写字母�
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": {
     "review": { "type": "streamable-http", "url": "https://api.example.com/mcp" }
   }
@@ -315,43 +316,76 @@ Ash 自动发现 `skills/<名称>/SKILL.md`。技能目录名使用小写字母�
 ```
 
 每个支持的端点会生成相应主机的网络权限请求。安装不会自动授权或启用。
-本地 stdio 服务要求可执行文件在包内，且清单显式申请对应的进程权限。无效服务、未声明进程权限的 stdio 服务、SSE 和自定义请求头会被跳过，其余服务和技能仍可加载。
+本地 stdio 服务按包内的实际 `command` 路径申请进程权限。多个服务共用同一文件时只申请一次。缺失文件、越界路径、SSE 和自定义请求头会被跳过，其余服务和技能仍可加载。旧版未识别的进程请求需要用户重新批准。
 包内至少要有一项 Ash 支持的能力。包路径必须相对于包根目录，拒绝绝对路径、空路径段、`..` 和符号链接。
+
+#### 本地 MCP 的运行边界
+
+Ash 在启动第三方 stdio 进程前检查安装或激活授权，并在服务发现前建立沙箱。包、受管解释器和私有依赖只读。插件可写自己的 `PLUGIN_DATA` 和进程临时目录。工作区不会随服务启动挂载。`HOME` 和系统临时变量指向进程临时目录，持久数据应写入 `PLUGIN_DATA`。
+
+默认禁止联网。包内脚本需要访问外部 API 时，在 Ash 扩展中显式申请精确主机名。获批后，脚本通过 `HTTPS_PROXY` 使用 HTTP CONNECT 访问这些主机的 443 端口。远程 MCP 地址生成的请求只供对应的远程连接使用。代理禁止 IP 字面量、私有地址和未授权目标。沙箱不支持所需策略时，该服务启动失败。代理地址由宿主分配。Linux 网络命名空间内的代理可能使用网关地址，客户端应读取完整的 `HTTPS_PROXY`。
+
+安装授权只允许启动服务。每次工具调用还要检查当前工具权限。停用插件或撤销启动授权后，宿主会清理进程树和代理。用户直接配置的 MCP 命令及宿主验证并明确授权的产品服务保留原启动方式。远程 HTTP 服务的进程由远端管理。
+
+#### 宿主配置
+
+以下设置由 App Server 或执行服务的启动环境提供。修改后需重启对应服务。插件清单和插件进程的 `env` 无法改变宿主策略。
+
+- Windows 默认要求严格隔离。PSEC 无法仅开放指定的代理端口时，受控网络启动失败。管理员部署与当前版本匹配的 Windows 沙箱账户、执行程序和防火墙规则后，可在 App Server 设置 `ASH_MCP_WINDOWS_ACCOUNT=1`，允许使用账户后端及受限范围的 ACL 修改。该后端需要目录遍历授权，使用受限令牌、独立能力 SID 和 Job Object。安装缺失或隔离准备失败时，不会直接启动插件。
+- Linux 可在执行宿主设置 `ASH_MCP_CGROUP_ROOT`，指向 `/sys/fs/cgroup` 下已委派、已启用 `cpu` 和 `memory` 控制器的 cgroup v2 子树。宿主在 Bubblewrap 启动前将进程移入独立的子组。配置无效或无法设置上限时，服务启动失败。
+- 每个服务进程树的默认预算为可用 CPU 总量的 50% 和 1 GiB 内存。Windows 账户后端和启用委派的 Linux 宿主使用系统上限。所有后端约每秒采样一次，内存超限或 CPU 连续 10 次超限时结束服务。macOS 和未启用委派的 Linux 依赖采样，短时峰值可能超出预算。
+- 本地 `PLUGIN_DATA` 和进程临时目录合计允许 512 MiB 逻辑文件大小和 10 万个目录项。宿主在启动前检查，运行中约每 5 秒复查。超限时拒绝启动或终止进程，保留已有的持久数据。采样期间写入可能超过预算，部署方可在独立文件系统上另设硬配额。
+
+#### 远程执行包内 stdio 服务
+
+宿主可通过 `ASH_MCP_EXECUTORS='{"marketplace:ash.review@ash:mcp:review":"review-host"}'` 将完整的 MCP 服务 ID 映射到已注册的远程执行环境 ID。只写清单内的服务短名会导致配置校验失败。App Server 与执行端必须同时使用执行协议 v7。执行端应使用仅含该服务完整包的独立只读目录，管理员负责保证目录内容不可变。宿主校验入口文件的 SHA-256，不验证远端整个依赖树。
+
+只支持独立插件的包内可执行入口，工作目录必须是包根目录。参数不能包含本地包路径、数据路径或绝对路径。远程服务使用执行端的 `PLUGIN_ROOT` 和最小环境，禁止联网，不挂载本地数据、工作区或凭据。额外环境变量、托管解释器和连接器绑定不支持远程执行。执行端按同一预算监控进程和私有临时目录。
+
+审批绑定执行环境及其实例。远端不可用、摘要不符或通信中断时，宿主不会改用本机执行。关闭会话会请求终止远端进程，执行端在超过 30 秒未收到读取请求时回收进程，单次会话最长 12 小时。
 
 ### 5.2 Ash 专有配置
 
-编辑器扩展、进程权限、凭据槽和窗口目标写入 `extensions["io.github.chogng.ash"]`。
+编辑器扩展、额外网络权限、工作区访问权限、凭据槽和窗口目标写入 `extensions["io.github.chogng.ash"]`。
 例如，下面的包申请运行 bin/review-server。安装后需要单独批准权限。
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "local-review",
   "version": "1.2.0",
+  "displayName": "Acme Review",
   "extensions": {
     "io.github.chogng.ash": {
       "id": "acme/local-review",
-      "displayName": "Acme Review",
       "uiTargets": ["agents"],
-      "compatibility": { "ash": ">=0.1.0" },
-      "permissions": [{ "type": "process", "executable": "bin/review-server" }]
+      "compatibility": { "ash": ">=0.1.0" }
     }
   }
 }
 ```
 
-对应的 `mcp.json` 如下。`command` 以 `./` 开头，工作目录为包根目录。本地服务只支持固定参数。
+对应的 `mcp.json` 如下。`command` 以 `./` 开头，默认工作目录为包根目录。
 
 ```json
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
   "mcpServers": {
-    "review": { "type": "stdio", "command": "./bin/review-server" }
+    "review": {
+      "type": "stdio",
+      "command": "./bin/review-server",
+      "args": ["--config", "${PLUGIN_ROOT}/config.json"],
+      "env": { "CACHE_DIR": "${PLUGIN_DATA}/cache" },
+      "cwd": "${PLUGIN_DATA}"
+    }
   }
 }
 ```
 
-市场发布信息写在 `extensions["io.github.chogng.extensions"]`。发布工具根据包内文件和发布信息生成签名目录。单独上传 ZIP 不会取得市场发布身份。
+`PLUGIN_ROOT` 是解析后的包根目录，`PLUGIN_DATA` 是当前安装实例的可写目录，更新时保留。Ash 启动 stdio 服务前创建数据目录，并为子进程设置这两个环境变量。`args`、`env` 的值和 `cwd` 中的 `${PLUGIN_ROOT}` 与 `${PLUGIN_DATA}` 只展开一遍，其他占位符保持原文。`command` 和变量名不展开。
+`cwd` 必须以 `./` 或这两个路径变量之一为根，解析后不得越界。`env` 随包公开，不能声明这两个保留变量，也不能保存密钥。宿主只传递必要的系统环境变量，凭据由宿主单独管理。
+
+市场根据插件名登记发布者，使用签名目录提供发布信息。需要额外的市场元数据时使用 `extensions["io.github.chogng.extensions"]`。单独上传 ZIP 不会取得市场发布身份。
 
 未知的顶层字段会记录警告并忽略。其他客户端的命名空间不会参与授权。
 Ash 专有字段严格校验，不能重复声明自动发现的技能或将 `mcp.json` 用作单个服务的定义文件。

@@ -10,10 +10,33 @@ use rmcp::transport::Transport;
 use rmcp::transport::async_rw::AsyncRwTransport;
 use std::io;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::AsyncRead;
+use tokio::io::AsyncWrite;
 use tokio::process::Child;
-use tokio::process::ChildStdin;
-use tokio::process::ChildStdout;
+
+/// Host-selected process placement. The transport never retries a failed launch locally.
+pub trait StdioServerLauncher: Send + Sync {
+    fn launch(
+        &self,
+        command: StdioServerCommand,
+    ) -> futures::future::BoxFuture<'static, io::Result<StdioTransport>>;
+}
+
+/// Direct child process for explicitly trusted services.
+pub struct LocalStdioServerLauncher;
+
+impl StdioServerLauncher for LocalStdioServerLauncher {
+    fn launch(
+        &self,
+        command: StdioServerCommand,
+    ) -> futures::future::BoxFuture<'static, io::Result<StdioTransport>> {
+        Box::pin(async move { StdioTransport::spawn_local(command) })
+    }
+}
+
+type Authority = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// Local child-process command used by the stdio convenience connector.
 #[derive(Clone)]
@@ -23,6 +46,8 @@ pub struct StdioServerCommand {
     env: BTreeMap<OsString, OsString>,
     current_dir: Option<PathBuf>,
     clear_env: bool,
+    launcher: Arc<dyn StdioServerLauncher>,
+    authority: Option<Authority>,
 }
 
 // A trusted account-bound process can receive a credential in its environment.
@@ -43,6 +68,8 @@ impl StdioServerCommand {
             env: BTreeMap::new(),
             current_dir: None,
             clear_env: false,
+            launcher: Arc::new(LocalStdioServerLauncher),
+            authority: None,
         }
     }
 
@@ -76,6 +103,38 @@ impl StdioServerCommand {
         self
     }
 
+    pub fn with_launcher(mut self, launcher: Arc<dyn StdioServerLauncher>) -> Self {
+        self.launcher = launcher;
+        self
+    }
+
+    /// A live installation or activation check, independent of tool invocation approval.
+    pub fn with_authority(mut self, check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.authority = Some(Arc::new(check));
+        self
+    }
+
+    pub fn check_authority(&self) -> io::Result<()> {
+        check(self.authority.as_ref())
+    }
+
+    pub fn arguments(&self) -> &[OsString] {
+        &self.args
+    }
+
+    pub fn environment(&self) -> &BTreeMap<OsString, OsString> {
+        &self.env
+    }
+
+    pub(crate) async fn launch(self) -> io::Result<StdioTransport> {
+        self.check_authority()?;
+        let authority = self.authority.clone();
+        let mut transport = self.launcher.clone().launch(self).await?;
+        check(authority.as_ref())?;
+        transport.authority = authority;
+        Ok(transport)
+    }
+
     fn into_command(self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new(self.program);
         if self.clear_env {
@@ -97,17 +156,78 @@ impl StdioServerCommand {
     }
 }
 
-/// Owns the stdio launcher's entire process tree, including npm/npx descendants.
-/// Cleanup lives with the transport so failed or cancelled initialization is covered too.
-pub(crate) struct StdioTransport {
+fn check(authority: Option<&Authority>) -> io::Result<()> {
+    if authority.is_some_and(|current| !current()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "MCP server authority was revoked",
+        ));
+    }
+    Ok(())
+}
+
+struct LocalProcess {
     child: Child,
     #[cfg(windows)]
     job: ash_utils_process::JobObject,
-    transport: AsyncRwTransport<RoleClient, ChildStdout, ChildStdin>,
+}
+
+enum Owner {
+    Local(LocalProcess),
+    Executor(Box<dyn Send>),
+}
+
+type Reader = Box<dyn AsyncRead + Send + Unpin>;
+type Writer = Box<dyn AsyncWrite + Send + Unpin>;
+
+/// Keeps the process owner alive through initialization, messaging and shutdown.
+pub struct StdioTransport {
+    transport: AsyncRwTransport<RoleClient, Reader, Writer>,
+    owner: Option<Owner>,
+    pub(crate) sandbox_state: Option<serde_json::Value>,
+    pub(crate) sandbox_launcher: Option<serde_json::Value>,
+    authority: Option<Authority>,
+    next_check: tokio::time::Instant,
 }
 
 impl StdioTransport {
-    pub(crate) fn spawn(command: StdioServerCommand) -> io::Result<Self> {
+    /// The executor guard must terminate its process tree on drop, including cancelled startup.
+    pub fn from_executor(
+        stdout: impl AsyncRead + Send + Unpin + 'static,
+        stdin: impl AsyncWrite + Send + Unpin + 'static,
+        guard: impl Send + 'static,
+    ) -> Self {
+        Self::new(
+            Box::new(stdout),
+            Box::new(stdin),
+            Owner::Executor(Box::new(guard)),
+        )
+    }
+
+    /// Only the executor which installed the policy can report enforced limits.
+    pub fn with_sandbox_state(mut self, state: Option<serde_json::Value>) -> Self {
+        self.sandbox_state = state;
+        self
+    }
+
+    /// A launcher is meaningful only for an isolated process on this same host.
+    pub fn with_sandbox_launcher(mut self, launcher: Option<serde_json::Value>) -> Self {
+        self.sandbox_launcher = launcher;
+        self
+    }
+
+    fn new(stdout: Reader, stdin: Writer, owner: Owner) -> Self {
+        Self {
+            transport: AsyncRwTransport::new(stdout, stdin),
+            owner: Some(owner),
+            sandbox_state: None,
+            sandbox_launcher: None,
+            authority: None,
+            next_check: tokio::time::Instant::now() + Duration::from_millis(500),
+        }
+    }
+
+    fn spawn_local(command: StdioServerCommand) -> io::Result<Self> {
         let mut command = command.into_command();
         command
             .stdin(Stdio::piped())
@@ -123,14 +243,29 @@ impl StdioTransport {
         let mut child = command.spawn()?;
         let stdout = child.stdout.take().expect("piped MCP stdout");
         let stdin = child.stdin.take().expect("piped MCP stdin");
-        Ok(Self {
-            child,
-            #[cfg(windows)]
-            job,
-            transport: AsyncRwTransport::new(stdout, stdin),
-        })
+        Ok(Self::new(
+            Box::new(stdout),
+            Box::new(stdin),
+            Owner::Local(LocalProcess {
+                child,
+                #[cfg(windows)]
+                job,
+            }),
+        ))
     }
 
+    async fn shutdown(&mut self) -> io::Result<()> {
+        let closed = self.transport.close().await;
+        match self.owner.take() {
+            Some(Owner::Local(mut process)) => process.shutdown().await?,
+            Some(Owner::Executor(guard)) => drop(guard),
+            None => {}
+        }
+        closed
+    }
+}
+
+impl LocalProcess {
     fn terminate_tree(&mut self) -> io::Result<()> {
         #[cfg(windows)]
         self.job.terminate()?;
@@ -143,7 +278,6 @@ impl StdioTransport {
     }
 
     async fn shutdown(&mut self) -> io::Result<()> {
-        let closed = self.transport.close().await;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
         while tokio::time::Instant::now() < deadline {
             #[cfg(unix)]
@@ -162,11 +296,11 @@ impl StdioTransport {
         let reaped = self.child.wait().await;
         terminated?;
         reaped?;
-        closed
+        Ok(())
     }
 }
 
-impl Drop for StdioTransport {
+impl Drop for LocalProcess {
     fn drop(&mut self) {
         // Synchronous signalling still works when the Tokio runtime is already shutting down.
         // Tokio's child owner handles reaping after start_kill; no cleanup task must be spawned.
@@ -181,13 +315,36 @@ impl Transport<RoleClient> for StdioTransport {
         &mut self,
         item: TxJsonRpcMessage<RoleClient>,
     ) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send + 'static {
-        self.transport.send(item)
+        if let Err(error) = check(self.authority.as_ref()) {
+            self.owner.take();
+            return futures::future::Either::Left(std::future::ready(Err(error)));
+        }
+        futures::future::Either::Right(self.transport.send(item))
     }
 
     fn receive(
         &mut self,
     ) -> impl std::future::Future<Output = Option<RxJsonRpcMessage<RoleClient>>> + Send {
-        self.transport.receive()
+        async move {
+            let Some(authority) = self.authority.as_ref() else {
+                return self.transport.receive().await;
+            };
+            let receive = self.transport.receive();
+            tokio::pin!(receive);
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = tokio::time::sleep_until(self.next_check) => {
+                        if !authority() {
+                            self.owner.take();
+                            return None;
+                        }
+                        self.next_check = tokio::time::Instant::now() + Duration::from_millis(500);
+                    }
+                    item = &mut receive => return item,
+                }
+            }
+        }
     }
 
     fn close(&mut self) -> impl std::future::Future<Output = Result<(), Self::Error>> + Send {

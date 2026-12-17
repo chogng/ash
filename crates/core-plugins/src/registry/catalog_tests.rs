@@ -449,3 +449,104 @@ fn plugin_asset_roots_determine_search_and_installation_kinds() {
     manifest.languages.clear();
     assert!(validate_manifest(&manifest).is_err());
 }
+
+#[test]
+fn signed_mcp_previews_only_decorate_declared_servers() {
+    let mut manifest: CatalogManifest = serde_json::from_value(serde_json::json!({
+        "schemaVersion": 2, "packageType": "plugin", "source": "official",
+        "id": "ash/demo", "version": "1.0.0", "displayName": "Demo", "description": "Demo plugin",
+        "capabilities": [
+            {"kind":"connector", "id":"account", "path":"connectors/account.json"},
+            {"kind":"mcp", "id":"live", "path":"mcp.json"},
+            {"kind":"mcp", "id":"local", "path":"mcp.json"}
+        ]
+    }))
+    .unwrap();
+    validate_manifest(&manifest).unwrap();
+    for invalid in [
+        serde_json::json!({"tools":["search","search"]}),
+        serde_json::json!({"tools":["https://private"]}),
+        serde_json::json!({"connectors":{"missing":"Account"}}),
+        serde_json::json!({"label":{"en":"bad\ntext"}}),
+    ] {
+        super::apply_mcp_previews(&mut manifest, &serde_json::json!({"live":invalid}));
+        assert!(manifest.available_capabilities()[1].mcp_preview.is_none());
+    }
+    super::apply_mcp_previews(
+        &mut manifest,
+        &serde_json::json!({
+            "live":{"tools":["sync"],"connectors":{"account":"Account"},"hosting":"live_hosted","mcp_url":"https://service.example/mcp"},
+            "local":{"label":{"en":"Search"},"tools":["search"],"hosting":"local","mcp_url":null,"api_url":"https://api.example.org"},
+            "missing":{"tools":["extra"]}, "account":{"tools":["other"]}
+        }),
+    );
+    for url in [
+        "http://service.example",
+        "https://user:pass@example.org",
+        "https://example.org/mcp?key=private",
+    ] {
+        let mut invalid = manifest.clone();
+        super::apply_mcp_previews(
+            &mut invalid,
+            &serde_json::json!({"live":{"hosting":"live_hosted","mcp_url":url,"api_url":url}}),
+        );
+        let capabilities = invalid.available_capabilities();
+        let preview = capabilities[1].mcp_preview.as_ref().unwrap();
+        assert!(preview.mcp_url.is_none());
+        assert!(preview.api_url.is_none());
+        super::apply_mcp_permissions(
+            &mut invalid,
+            &serde_json::json!({
+                "live":[{"type":"network","hosts":["service.example"]}]
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            invalid.available_capabilities()[1].permissions,
+            ["service.example"]
+        );
+    }
+    let capabilities = manifest.available_capabilities();
+    assert_eq!(capabilities.len(), 3);
+    assert_eq!(capabilities[1].permissions, ["service.example"]);
+    assert_eq!(capabilities[2].permissions, ["process"]);
+    for invalid in [
+        serde_json::json!({"bad":[{"type":"process","executable":"server/run"}]}),
+        serde_json::json!({"local":[{"type":"process","executable":"../run"}]}),
+        serde_json::json!({"local":[{"type":"process","executable":"server/run"},{"type":"network","hosts":["*"]}]}),
+    ] {
+        assert!(super::apply_mcp_permissions(&mut manifest.clone(), &invalid).is_err());
+    }
+    super::apply_mcp_permissions(
+        &mut manifest,
+        &serde_json::json!({"local":[
+            {"type":"process","executable":"server/run"},
+            {"type":"network","hosts":["other.example"]},
+            {"type":"directory","access":"read"}
+        ]}),
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.available_capabilities()[2].permissions,
+        ["directory:read", "other.example", "process:server/run"]
+    );
+    let remote = capabilities[1].mcp_preview.as_ref().unwrap();
+    assert_eq!(
+        remote.mcp_url.as_deref(),
+        Some("https://service.example/mcp")
+    );
+    let local = capabilities[2].mcp_preview.as_ref().unwrap();
+    assert_eq!(local.hosting.as_deref(), Some("local"));
+    assert!(local.mcp_url.is_none());
+    assert_eq!(local.api_url.as_deref(), Some("https://api.example.org"));
+    assert!(capabilities[0].mcp_preview.is_none());
+    assert_eq!(
+        capabilities[1].mcp_preview.as_ref().unwrap().connectors["account"],
+        "Account"
+    );
+    assert_eq!(
+        capabilities[2].mcp_preview.as_ref().unwrap().tools,
+        ["search"]
+    );
+    assert_eq!(manifest.install_capabilities().len(), 3);
+}

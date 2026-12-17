@@ -1,6 +1,7 @@
 import { timeout, promiseWithResolvers } from '../../../../base/common/async.js';
 import { IConnectorService, type ConnectorCatalogView } from '../../../../platform/connectors/common/connectorService.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { describePluginPermission } from './agentPluginActions.js';
 import { getMarketplaceConnectorId, getMarketplaceMcpServerId } from './extensionsActions.js';
 import { getPluginToolPreviews } from './agentPluginEditor/pluginToolPreview.js';
 import { localize } from '../../../../nls.js';
@@ -8,8 +9,35 @@ import type { IDialogService } from '../../../../platform/dialogs/common/dialogs
 import { ExtensionUiTarget, type IExtensionManagementService, type ExtensionsInstalledPackage, type ExtensionsPackageDetails, isNewerStableVersion } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { type INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
 
-/** Rows and details update directly after checking the target package and version. */
-export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: IDialogService, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage, target = ExtensionUiTarget.IDE, instantiation?: IInstantiationService): Promise<ExtensionsInstalledPackage | null | undefined> {
+function needsReview(capability: ExtensionsPackageDetails['capabilities'][number]): boolean {
+	return capability.permissions.length > 0 || capability.kind === 'mcp';
+}
+
+export function describePackagePermissions(permissions: readonly string[]): string {
+	return permissions.map(value => {
+		if (value === 'process') return localize({ bundle: 'ash.extensions', key: 'permissionLocalProcess' }, 'Run a packaged program');
+		if (value.startsWith('process:')) return describePluginPermission({ type: 'process', executable: value.slice('process:'.length) });
+		if (value === 'directory:read' || value === 'directory:write') return describePluginPermission({ type: 'directory', access: value === 'directory:read' ? 'read' : 'write' });
+		return describePluginPermission({ type: 'network', hosts: [value] });
+	}).join(', ');
+}
+
+export async function confirmExtensionUpdate(dialogs: Pick<IDialogService, 'confirm'>, details: ExtensionsPackageDetails, installation: ExtensionsInstalledPackage): Promise<boolean> {
+	const added = details.capabilities.filter(needsReview).flatMap(capability => {
+		const previous = installation.capabilities.find(item => item.kind === capability.kind && item.id === capability.id);
+		const permissions = capability.permissions.filter(value => !previous?.permissions.includes(value));
+		return permissions.length || !capability.permissions.length ? [{ ...capability, permissions }] : [];
+	});
+	if (!added.length) return true;
+	const review = await dialogs.confirm({
+		message: localize({ bundle: 'ash.extensions', key: 'reviewUpdatePermissions' }, 'Review permissions before updating {0} to {1}', details.displayName, details.package.version),
+		detail: describeExtensionCapabilities({ ...details, capabilities: added }),
+		primaryButton: localize({ bundle: 'ash.extensions', key: 'update' }, 'Update'),
+	});
+	return review.confirmed;
+}
+
+export async function changeExtensionPackage(service: IExtensionManagementService, dialogs: Pick<IDialogService, 'confirm'>, notifications: INotificationService, operation: 'install' | 'update' | 'uninstall', details: ExtensionsPackageDetails | undefined, installation?: ExtensionsInstalledPackage, target = ExtensionUiTarget.IDE, instantiation?: IInstantiationService): Promise<ExtensionsInstalledPackage | null | undefined> {
 	if (operation === 'uninstall' && installation) {
 		const review = await dialogs.confirm({
 			title: localize({ bundle: 'ash.extensions', key: 'uninstallTitle' }, 'Uninstall extension'),
@@ -30,10 +58,11 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 			notifications.info(localize({ bundle: 'ash.extensions', key: 'noNewerRelease' }, 'No newer stable version is available for {0}.', details.displayName));
 			return undefined;
 		}
+		if (!await confirmExtensionUpdate(dialogs, details, installation)) return undefined;
 		return service.update(installation.installationId, details.package.version);
 	}
 	if (operation !== 'install' || !details) { return undefined; }
-	if (target !== ExtensionUiTarget.Agents) {
+	if (target !== ExtensionUiTarget.Agents || details.capabilities.some(needsReview)) {
 		const label = localize({ bundle: 'ash.extensions', key: 'install' }, 'Install');
 		const review = await dialogs.confirm({
 			title: label,
@@ -59,7 +88,7 @@ export async function changeExtensionPackage(service: IExtensionManagementServic
 }
 
 /** Installation and public lookups never depend on completing the browser flow. */
-export function offerPackageSignIn(id: string, source: 'marketplace' | 'local', instantiation: IInstantiationService, dialogs: IDialogService, notifications: INotificationService): void {
+export function offerPackageSignIn(id: string, source: 'marketplace' | 'local', instantiation: IInstantiationService, dialogs: Pick<IDialogService, 'confirm'>, notifications: INotificationService): void {
 	if (id !== (source === 'marketplace' ? 'ash.openalex@ash' : 'ash/openalex')) { return; }
 	const connector = source === 'marketplace' ? getMarketplaceConnectorId(id, 'openalex') : `${id}:connector:openalex`;
 	const server = source === 'marketplace' ? getMarketplaceMcpServerId(id, 'openalex') : `plugin:${id}:mcp:openalex`;
@@ -100,17 +129,18 @@ export async function offerOptionalSignIn(connections: Pick<IConnectorService, '
 	}
 }
 
-export function describeExtensionCapabilities(details: ExtensionsPackageDetails | ExtensionsInstalledPackage): string {
-	const previews = getPluginToolPreviews(details.package);
+export function describeExtensionCapabilities(details: ExtensionsPackageDetails | ExtensionsInstalledPackage, release?: ExtensionsPackageDetails): string {
+	const previews = getPluginToolPreviews(details, release);
 	const notice = 'packageType' in details && details.packageType === 'editorExtension' ? localize({ bundle: 'ash.extensions', key: 'declarativeOnly' }, 'Installation loads supported themes, syntax and snippets without running scripts. Enable or disable the whole extension in its details. JavaScript execution requires separate authorization.') : '';
 	const rows = details.capabilities.map(({ kind, id, permissions }) => {
-		const server = kind === 'mcp' ? previews.find(entry => entry.servers.has(id))?.servers.get(id) : undefined;
+		const server = kind === 'mcp' ? previews.get(id) : undefined;
 		const label = kind === 'connector' ? localize({ bundle: 'ash.extensions', key: 'connectorCapability' }, 'Connector: {0}', id)
 			: kind === 'skill' ? localize({ bundle: 'ash.extensions', key: 'skillCapability' }, 'Skill: {0}', id)
 				: server?.label ? localize({ bundle: 'ash.extensions', key: 'mcpCapabilityDescription' }, 'MCP: {0} — {1}', id, server.label)
 					: `${kind}: ${id}`;
 		const line = server?.description ? label + '\n' + server.description : label;
-		return permissions.length ? line + '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', permissions.join(', ')) : line;
+		if (kind === 'mcp' && !permissions.length) return line + '\n' + localize({ bundle: 'ash.extensions', key: 'unknownMcpPermissions' }, 'The registry did not provide the permissions for this MCP server.');
+		return permissions.length ? line + '\n' + localize({ bundle: 'ash.extensions', key: 'localExtensionPermissions' }, 'Requested permissions: {0}', describePackagePermissions(permissions)) : line;
 	});
 	return [notice, ...rows].filter(Boolean).join('\n');
 }

@@ -711,11 +711,12 @@ fn plugin_commands_preserve_version_and_permission_boundaries() {
         std::fs::write(
             root.join("plugin.json"),
             serde_json::to_vec(&serde_json::json!({
-                "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+                "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
                 "name": "review", "version": version,
+                "displayName": "Review",
                 "extensions": {"io.github.chogng.ash": {
                     "id": "acme/review",
-                    "displayName": "Review", "compatibility": { "ash": ">=0.1.0" }
+                    "compatibility": { "ash": ">=0.1.0" }
                 }}
             }))
             .unwrap(),

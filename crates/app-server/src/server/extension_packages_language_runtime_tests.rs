@@ -552,6 +552,7 @@ impl ExtensionSource for LanguageRegistry {
                 .capabilities
                 .into_iter()
                 .map(|capability| AvailableCapability {
+                    mcp_preview: None,
                     kind: capability.kind,
                     id: capability.id,
                     contract_version: "1".into(),

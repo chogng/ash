@@ -581,7 +581,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		...githubIdentity, author: 'Ash', description: 'Native GitHub tools', ashUiTargets: ['agents'], ashRuntime: { kind: 'rust' },
 		ashAgentPlugin: {
 			icon: 'github', updatedAt: '2026-12-12', overview: 'Native GitHub overview',
-			connector: { accountProvider: 'github', url: 'https://api.github.com', toolSet: 'core.github',
+			connector: { accountProvider: 'github', apiUrl: 'https://api.github.com', toolSet: 'core.github',
 				mcp: { connectorId: 'builtin:ash.github:connector:github', url: 'https://api.githubcopilot.com/mcp/' } },
 		},
 	});
@@ -797,12 +797,32 @@ if (new URL(location.href).searchParams.has('customize')) {
 			get: async ({ packageId }) => {
 				const summary = summaries.find(item => item.id === packageId);
 				if (!summary) throw new Error('Release unavailable');
+				const word = upgradeDocs && packageId === 'ash.docs@ash';
+				const release = installed.find(entry => entry.package.id === packageId && entry.package.version === summary.version);
+				const local = { hosting: 'local', apiUrl: null, mcpUrl: null };
+				const previews: Record<string, { hosting: string; apiUrl: string | null; mcpUrl: string | null; label: Record<string, string>; description: Record<string, string>; tools: string[]; connectors: Record<string, string> }> = word ? {
+					'word-files': {
+						...local, label: { en: 'Word file editing' }, description: { en: 'Read local DOCX files, create files and edit copies' },
+						tools: ['read_file', 'create_document', 'edit_copy'], connectors: {},
+					},
+					'word-live': {
+						...local, label: { en: 'Word live editing' }, description: { en: 'Read and edit the document open in Microsoft Word on Windows' },
+						tools: ['add_comment', 'accept_revision'], connectors: { 'document-provider': 'Microsoft Word' },
+					},
+				} : docsPlugin ? {
+					docs: { ...local, label: {}, description: {}, tools: ['docs_read'], connectors: { 'word-app': 'Word' } },
+				} : withPackageConnector ? {
+					'fixture.mcp': { apiUrl: null, mcpUrl: null, hosting: 'fixture.mcp_hosted', label: {}, description: {}, tools: [], connectors: { library: 'Team library' } },
+				} : {
+					data: { ...local, label: { en: 'Data service' }, description: { en: 'Search records' }, tools: ['find', 'read'], connectors: {} },
+				};
 				return { ...summary,
 					...(packageId === 'ash.github@other' && { developer: { name: 'Orion', verified: false }, archiveSizeBytes: 2048 }),
 					...(packageId === 'ash.chatgpt-web@ash' && { developer: { name: 'Ash', verified: true }, updatedAt: '2026-12-12', archiveSizeBytes: 35077, downloadSizeBytes: 12058624, uiTargets: ['agents'] as const, localizedOverviews: { en: 'Open an existing chat.\n\nReload after installation.', 'zh-CN': '打开已有对话。\n\n安装后重新加载窗口。' } }),
-					package: { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
-					capabilities: upgradeDocs && packageId === 'ash.docs@ash' ? docsCapabilities
-						: summary.packageType === 'mcp' ? [{ kind: 'mcp', id: 'data', contractVersion: '1', permissions: [], authenticationProvider: null }]
+					package: release?.package ?? { id: summary.id, version: summary.version, digest: 'a'.repeat(64) }, license: 'MIT', source: 'official', upstream: null,
+					capabilities: word || release && (docsPlugin || withPackageConnector) ? (word ? docsCapabilities : release!.capabilities)
+						.map(item => item.kind === 'mcp' ? { ...item, mcpPreview: previews[item.id] } : item)
+						: summary.packageType === 'mcp' ? [{ kind: 'mcp', id: 'data', contractVersion: '1', permissions: [], authenticationProvider: null, mcpPreview: previews.data }]
 						: [{ kind: 'skill', id: 'fixture-skill', contractVersion: '1', permissions: [], authenticationProvider: null }] };
 			},
 		},
