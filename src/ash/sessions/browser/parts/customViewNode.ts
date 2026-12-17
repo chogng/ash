@@ -55,7 +55,7 @@ export class CustomViewNode extends Disposable {
 		const actions = h(document, 'div', { className: 'ash-custom-view-actions' });
 		const header = catalog?.header ?? h(document, 'header', { className: 'ash-custom-view-header' }, title);
 		if (catalog) {
-			catalog.toolbar.append(actions);
+			if (actionOptions) catalog.toolbar.append(actions);
 			header.append(description);
 		} else {
 			header.append(description, actions);
@@ -120,13 +120,13 @@ export class CustomViewNode extends Disposable {
 			update();
 		}
 
-		this.mount(container, content);
+		this.mount(container, content, catalog?.toolbar);
 	}
 
-	private mount(container: HTMLElement, content: HTMLElement): void {
+	private mount(container: HTMLElement, content: HTMLElement, catalogToolbar?: HTMLElement): void {
 		container.append(this.element);
 		try {
-			this.view.render(content);
+			this.view.render(content, catalogToolbar);
 		} catch (error) {
 			this.dispose();
 			throw error;

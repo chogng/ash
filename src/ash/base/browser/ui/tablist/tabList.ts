@@ -187,7 +187,7 @@ export class TabList<T> extends Disposable {
 	}
 
 	focusSelected(): void {
-		this.selectedTab?.focus({ preventScroll: true });
+		this.selectedTab?.querySelector<HTMLElement>('[role="tab"]')?.focus({ preventScroll: true });
 	}
 
 	setAriaLabel(label: string): void {

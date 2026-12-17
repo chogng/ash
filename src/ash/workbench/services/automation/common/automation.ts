@@ -51,6 +51,14 @@ export interface IAutomationRun {
 	readonly message: string | null;
 }
 
+export function isTerminalAutomationRun(run: Pick<IAutomationRun, 'status'>): boolean {
+	return ['completed', 'failed', 'stopped', 'skipped'].includes(run.status);
+}
+
+export function getActiveAutomationRun(id: string, runs: readonly IAutomationRun[]): IAutomationRun | undefined {
+	return runs.find(run => run.automationId === id && !isTerminalAutomationRun(run));
+}
+
 export interface IAutomationRunResult {
 	readonly output: string;
 	readonly files: readonly { readonly path: string; readonly kind: 'added' | 'modified' | 'deleted' | 'renamed' | 'typeChanged'; readonly additions: number; readonly deletions: number; }[] | undefined;

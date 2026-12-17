@@ -1,3 +1,4 @@
+import { IProjectsViewService, ProjectsViewService } from '../../../../projects/browser/projectsViewService.js';
 import { ILanguageModelsService } from '../../../../../../workbench/contrib/chat/common/languageModels.js';
 import type { ModelCatalogEntry } from '../../../../../../workbench/services/chat/common/modelCatalog.js';
 import { IProjectService } from '../../../../../../platform/projects/common/projectService.js';
@@ -187,7 +188,7 @@ let run: AutomationRun = {
 	revision: 1,
 	definition: plans[0]!.definition,
 	turnId: 'automation-turn',
-	status: 'needsInput',
+	status: parameters.has('stopping') ? 'stopping' : 'needsInput',
 	scheduledAt: Date.parse('2026-10-14T16:00:00Z'),
 	startedAt: Date.parse('2026-10-14T16:00:03Z'),
 	finishedAt: null,
@@ -344,8 +345,10 @@ services.registerInstance(ILanguageModelsService, {
 } as unknown as ILanguageModelsService);
 services.registerInstance(INativeChatModelPreferencesService, resources.add(services.createInstance(NativeChatModelPreferencesService)));
 services.registerInstance(IProjectService, {
+	onDidChange: Event.None,
 	list: async () => [{ id: 'brief', name: 'Briefings', archived: false }, { id: 'old', name: 'Archived project', archived: true }],
 } as unknown as IProjectService);
+services.registerInstance(IProjectsViewService, resources.add(services.createInstance(ProjectsViewService)));
 services.registerInstance(IAgentHostConnectionsService, resources.add(services.createInstance(AgentHostConnectionsService)));
 
 const registry = resources.add(new SessionsProvidersService());

@@ -34,7 +34,8 @@ suite('TabList incremental updates', () => {
 				button.parentElement!.getBoundingClientRect = () =>
 					rect(index * 100 - viewport.scrollLeft, 0, index * 100 + 100 - viewport.scrollLeft, 24);
 			});
-			buttons[0]!.focus();
+			tabs.focusSelected();
+			assert.equal(dom.window.document.activeElement, buttons[0]);
 			buttons[0]!.dispatchEvent(keyboardEvent(dom.window, 'End'));
 			assert.equal(viewport.scrollLeft, 200);
 			tabs.setTabs(

@@ -50,3 +50,32 @@
 	line-height: 1.5;
 	overflow-wrap: anywhere;
 }
+
+.ash-tab-list.ash-catalog-tabs {
+	--ash-tab-height: var(--ash-spacing-size280);
+	--ash-tabList-itemContentInset: 0px;
+	--ash-tabList-hoverBackground: transparent;
+	--ash-description-foreground: var(--ash-foreground);
+	--ash-actionBar-gap: var(--ash-spacing-size240);
+	flex: 0 0 auto;
+	font-size: var(--ash-fontSize-body1);
+	font-weight: var(--ash-fontWeight-regular);
+	line-height: var(--ash-spacing-size200);
+}
+
+.ash-catalog-tabs.ash-tab-list-underline .ash-tab {
+	border-bottom: 0;
+	padding-bottom: var(--ash-spacing-size20);
+}
+
+/* Scale after pixel snapping so the 1.5px line paints three pixels at 2×. */
+.ash-catalog-tabs.ash-tab-list-underline .ash-tab.checked::after {
+	content: "";
+	position: absolute;
+	inset: auto 0 0;
+	height: 2px;
+	transform-origin: bottom;
+	transform: scaleY(0.75);
+	background: currentColor;
+	pointer-events: none;
+}

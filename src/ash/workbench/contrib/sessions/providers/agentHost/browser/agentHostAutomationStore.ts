@@ -6,7 +6,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { localize } from '../../../../../../nls.js';
 import type { Automation, AutomationDefinition, AutomationRun, IAutomationBackendService } from '../../../../../../platform/automations/common/automation.js';
-import type { AutomationTarget, IAutomationDescriptor, IAutomationRun, IAutomationRunResult, IAutomationSchedule } from '../../../../../services/automation/common/automation.js';
+import { getActiveAutomationRun, isTerminalAutomationRun, type AutomationTarget, type IAutomationDescriptor, type IAutomationRun, type IAutomationRunResult, type IAutomationSchedule } from '../../../../../services/automation/common/automation.js';
 import type { AutomationCatalogueState, ICreateAutomationOptions, IGuardedAutomationUpdateResult, IUpdateAutomationOptions, IAutomationRunRequestResult } from '../../../../../services/automation/common/automationService.js';
 import type { ISessionsProviderAutomations } from '../../../common/sessionsProvider.js';
 import { IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
@@ -112,15 +112,13 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 	getAutomation(id: string): IAutomationDescriptor | undefined { return this.automations.get().find(item => item.id === id); }
 	getAutomationByBackendId(id: string): IAutomationDescriptor | undefined { return this.getAutomation(this.identity(id)); }
 
-	private getActiveRunFor(id: string): IAutomationRun | undefined { return this.runs.get().find(item => item.automationId === id && !terminal(item)); }
-
-	canRunAutomation(id: string): boolean { return this.canUpdateAutomation(id) && !this.getActiveRunFor(id); }
+	canRunAutomation(id: string): boolean { return this.canUpdateAutomation(id) && !getActiveAutomationRun(id, this.runs.get()); }
 
 	canUpdateAutomation(id: string): boolean { return this.catalogueState.get() === 'ready' && !!this.getAutomation(id); }
 
-	canDeleteAutomation(id: string): boolean { return this.canUpdateAutomation(id) && !this.getAutomation(id)?.kind && !this.getActiveRunFor(id); }
+	canDeleteAutomation(id: string): boolean { return this.canUpdateAutomation(id) && !this.getAutomation(id)?.kind && !getActiveAutomationRun(id, this.runs.get()); }
 
-	canStopRun(run: IAutomationRun): boolean { return this.connection.get() === 'connected' && run.providerId === this.providerId && !terminal(run); }
+	canStopRun(run: IAutomationRun): boolean { return this.connection.get() === 'connected' && run.providerId === this.providerId && run.status !== 'stopping' && !isTerminalAutomationRun(run); }
 
 	async createAutomation(options: ICreateAutomationOptions): Promise<IAutomationDescriptor> {
 		this.assertReady();
@@ -255,7 +253,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 						// A run can leave the bounded history page as soon as it finishes.
 						const run = await this.backend.getRun(this.backendId(id));
 						if (watching.isDisposed) return;
-						if (terminal(run)) {
+						if (isTerminalAutomationRun(run)) {
 							watching.dispose();
 							resolve();
 							return;
@@ -275,7 +273,7 @@ export class AgentHostAutomationStore extends Disposable implements ISessionsPro
 				if (!this.isCurrentConnection(connectionEpoch)) {
 					watching.dispose();
 					reject(new Error(localize('automations.observationLost', 'The execution host is unavailable. Its run may still be active.')));
-				} else if (run && terminal(run)) {
+				} else if (run && isTerminalAutomationRun(run)) {
 					watching.dispose();
 					resolve();
 				} else {
@@ -369,5 +367,3 @@ function definition(options: ICreateAutomationOptions): AutomationDefinition {
 		schedule: options.schedule
 	};
 }
-
-function terminal(run: Pick<IAutomationRun, 'status'>): boolean { return ['completed', 'failed', 'stopped', 'skipped'].includes(run.status); }

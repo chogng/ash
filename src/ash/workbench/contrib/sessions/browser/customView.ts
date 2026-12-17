@@ -36,7 +36,7 @@ export abstract class AbstractCustomView extends Disposable {
 	readonly description: IObservable<string | undefined> = constObservable(undefined);
 	readonly maxWidth: number | undefined = undefined;
 
-	abstract render(container: HTMLElement): void;
+	abstract render(container: HTMLElement, catalogToolbar?: HTMLElement): void;
 
 	abstract layout(width: number, height: number): void;
 

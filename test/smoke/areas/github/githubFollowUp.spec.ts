@@ -5,7 +5,7 @@ import { connectProfile } from '../sessions/sessionProfileFixture.js';
 
 // The real profile host must retain and stop a conditional plan even with its optional account absent.
 // Provider observations and Turn recovery are exercised separately by the backend's deterministic tests.
-test('PR follow-up persists across Agents windows and pauses without dropping its condition', { tag: ['@electron-app-server'] }, async ({ workbench, target, application, webAppServer, testWorkspace }) => {
+test('PR follow-up persists across Agents windows and can be disabled without dropping its condition', { tag: ['@electron-app-server'] }, async ({ workbench, target, application, webAppServer, testWorkspace }) => {
 	const connection = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
 	try {
 		expect(connection.client.capabilities?.contracts?.automationConditions?.version).toBe(1);
@@ -32,8 +32,8 @@ test('PR follow-up persists across Agents windows and pauses without dropping it
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await openSidebarItem(page, 'Scheduled');
 		await expect(card()).toHaveAttribute('data-enabled', 'true');
-		const pause = card().getByRole('button', { name: 'Pause', exact: true });
-		await pause.focus(); await pause.press('Enter');
+		await card().getByRole('button', { name: 'More Actions', exact: true }).press('Enter');
+		await page.getByRole('menuitem', { name: 'Disable', exact: true }).press('Enter');
 		await expect(card()).toHaveAttribute('data-enabled', 'false');
 		await expect.poll(async () => (await connection.client.request(APP_SERVER_METHODS['automation/run/read'], { runId: run.id })).status).toBe('stopped');
 		const plans = await connection.client.request(APP_SERVER_METHODS['automation/list'], {});

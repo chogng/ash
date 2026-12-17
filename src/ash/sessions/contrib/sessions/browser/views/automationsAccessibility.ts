@@ -42,21 +42,19 @@ export function registerAutomationsAccessibility(): IDisposable {
 			const chatWidgets = type === AccessibleViewType.View ? accessor.get(IChatWidgetService) : undefined;
 			const providerScopes = type === AccessibleViewType.View ? accessor.get(ISessionProviderScopeService) : undefined;
 			const focused = getActiveElement(container.ownerDocument) as HTMLElement | undefined;
-			const kind = focused?.closest<HTMLElement>('[data-automation-kind]')?.dataset.automationKind;
-			const scope = kind === 'chat' || kind === 'code' ? kind : 'all';
 			return new AccessibleContentProvider(AccessibleViewProviderId.Automations, { type }, () => type === AccessibleViewType.Help
-				? localize('scheduled.help', 'Open Scheduled from Chat or Code. In New task, Create with Ash opens an unsent draft in the current mode. Set up manually opens a form in the current mode. Filter tasks and run history by Chat or Code. Search by name, instructions, or directory and filter by status. Tab and Shift+Tab move between controls. Select a task to edit, duplicate, pause, or run it. Select a run to review its results or open its chat or session. Back returns to the previous list. Pause prevents future runs. Stop run interrupts the current run. Closing the window leaves enabled tasks running on their host. Use <keybinding:editor.action.accessibleView> to read tasks and run history.') + ' ' + localize('automations.hostHelp', 'When plans come from multiple hosts, each card identifies its host. Select Run on before choosing a directory or session. Changing hosts clears the previous directory and session. Only sessions from the selected host are offered.')
+				? localize('scheduled.help', 'Yours lists Chat and Code tasks and their run history. Search by title, instructions, project, or directory. Filter scheduled tasks by status. Use Templates or New task to create a task in the current mode. Tab and Shift+Tab move between controls. Open a task for details or use More actions to enable, disable, edit, duplicate, or delete it. Disable prevents future scheduled runs. Stop run interrupts the current run. Open a run to review its result or return to its conversation. Closing the window leaves enabled tasks running on their host. Use <keybinding:editor.action.accessibleView> to read tasks and run history.') + ' ' + localize('automations.hostHelp', 'When plans come from multiple hosts, each card identifies its host. Select Run on before choosing a directory or session. Changing hosts clears the previous directory and session. Only sessions from the selected host are offered.')
 				+ '\n' + localize('automations.modelHelp', 'New local tasks use the model preference for new Chat or Code conversations. Changing the task model leaves that preference unchanged. Models hidden in chat are also available. Open the model picker and search by name, provider or model ID. Down Arrow moves to the results. Enter selects a model. Tasks with no model selected use the session model.')
-				: container.querySelector<HTMLElement>('.ash-automation-details:not([hidden])')?.innerText ?? [
+				: container.querySelector<HTMLElement>('.ash-automation-details:not([hidden]), .ash-automation-overview:not([hidden]) .ash-automation-templates:not([hidden])')?.innerText ?? [
 					getAutomationCatalogueMessage(automations.catalogueState.get()),
 					...(automations.historyState?.get() === 'error' ? [localize('automations.historyRefreshFailed', 'Could not load run history. Showing the last available history.')] : []),
-					...automations.automations.get().filter(plan => matchesScheduledScope(plan.target, scope)).map(plan => {
+					...automations.automations.get().filter(plan => matchesScheduledScope(plan.target)).map(plan => {
 						const state = automationPlanStatusLabel(automationPlanStatus(plan, automations.runs.get()));
 						if (plan.target.session.type === 'newChat') return localize('scheduled.planSummary', '{0} · {1} · {2}', plan.name, state, plan.prompt);
 						const host = automations.availableProviders.get().find(provider => provider.id === plan.target.providerId)?.label ?? localize('automations.hostOffline', 'Host unavailable');
 						return localize('automations.planSummary', '{0} · {1} · {2} · {3}', localize('automations.hostedTitle', '{0} · {1}', plan.name, host), state, plan.target.directory, plan.prompt);
 					}),
-					...automations.runs.get().filter(run => matchesScheduledScope(run.definition.target, scope)).map(run => {
+					...automations.runs.get().filter(run => matchesScheduledScope(run.definition.target)).map(run => {
 						const widgets = chatWidgets!.getAllWidgets();
 						const scope = widgets.length ? providerScopes!.getScopes().find(scope => scope.providerId === run.providerId) : undefined;
 						const display = automationRunWithLocalProgress(run, widgets, scope);
@@ -71,7 +69,7 @@ export function registerAutomationsAccessibility(): IDisposable {
 export function automationPlanStatusLabel(status: AutomationPlanStatus): string {
 	switch (status) {
 		case 'enabled': return localize('automations.enabled', 'Enabled');
-		case 'paused': return localize('automations.paused', 'Paused');
+		case 'disabled': return localize('automations.disabled', 'Disabled');
 		default: return automationRunStatusLabel(status);
 	}
 }

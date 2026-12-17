@@ -151,6 +151,7 @@ export class CustomizeWidget extends Disposable {
 				},
 			}),
 		);
+		this.tabs.element.classList.add('ash-catalog-tabs');
 		this.toolbar = this._register(this.instantiationService.createInstance(CustomizeToolbar, toolbar, {
 			types: [this.all, ...this.catalogs].map(section => ({ id: section.id, get label() { return section.label; } })),
 			onTypeChange: (id: string) => {

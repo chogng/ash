@@ -13,7 +13,9 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 	const original = 'Keep this Chat draft';
 	await composer.waitForEditorFocus();
 	await composer.waitForTypeInEditor(original);
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Scheduled', exact: true }).click();
+	const modes = page.locator('.ash-window-mode-control');
+	await modes.getByRole('button', { name: 'Code', exact: true }).click();
+	await openSidebarItem(page, 'Scheduled');
 	const newTask = page.getByRole('button', { name: 'New task', exact: true });
 	await newTask.click();
 	const create = page.getByRole('menuitem', { name: 'Create with Ash', exact: true });
@@ -28,7 +30,6 @@ test('Scheduled opens an unsent Ash draft in Code and preserves the Chat draft',
 		}
 	});
 	await create.click();
-	const modes = page.locator('.ash-window-mode-control');
 	await expect(modes.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await expect(composer.input).toBeFocused();
 	await composer.waitForEditorContents(text => text.includes('Help me create a scheduled task.'));
@@ -96,9 +97,16 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 		await chatScheduled.click();
 		const newTask = page.getByRole('button', { name: 'New task', exact: true });
 		await expect(newTask).toBeVisible();
+		await page.getByRole('tab', { name: 'Templates', exact: true }).click();
+		await page.getByRole('button', { name: 'Daily briefing', exact: true }).click();
+		await expect(page.locator('.ash-automation-form')).toHaveAttribute('data-automation-kind', 'chat');
+		await page.keyboard.press('Escape');
+		await page.getByRole('tab', { name: 'Yours', exact: true }).click();
 		// The dialog accepts local times with minute precision. Leave time to save both plans.
 		const due = Math.ceil((Date.now() + 25_000) / 60_000) * 60_000;
-		const localTime = new Date(due - new Date(due).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+		const date = new Date(due);
+		const localTime = date.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }) + ' '
+			+ date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 		for (const task of tasks) {
 			if (task.kind === 'code') {
 				await page.locator('.ash-window-mode-control').getByRole('button', { name: task.mode, exact: true }).click();
@@ -120,7 +128,7 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			}
 			await form.getByRole('combobox', { name: 'Schedule' }).click();
 			await page.locator('.ash-select-box-list').getByText('Once', { exact: true }).click();
-			await form.locator('input[type=datetime-local]').fill(localTime);
+			await form.getByLabel('Date and time', { exact: true }).fill(localTime);
 			await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
 			await expect(form).toHaveCount(0);
 			await expect(page.getByRole('article', { name: task.title }).getByRole('img', { name: 'Enabled' }).locator('.ash-icon-clockface')).toBeVisible();
@@ -166,14 +174,20 @@ test('Scheduled dispatches Chat and Code at the same deadline and opens both res
 			await expect(row(task.title).locator('.ash-automation-run-metadata span')).toHaveText(task.kind === 'chat' ? 'Chat' : 'Code');
 			const card = page.getByRole('article', { name: task.title });
 			await expect(card.getByRole('img', { name: 'Completed' }).locator('.ash-icon-pass-filled')).toBeVisible();
-			await expect(card.getByRole('button', { name: 'Pause', exact: true })).toBeHidden();
+			await expect(card.getByRole('button', { name: 'More Actions', exact: true })).toBeVisible();
+			await expect(card).toContainText(task.kind === 'chat' ? 'Run in Chat · Briefings' : 'Run in Code');
+			await expect(card).not.toContainText(testWorkspace.directory);
 			await expect(card.getByRole('button', { name: 'Run now', exact: true })).toBeEnabled();
 		}
-		await expect(page.locator('.ash-automation-summary')).toHaveText('0 enabled · 0 paused · 2 completed · 0 need input');
+		const filter = page.getByRole('button', { name: 'Filter scheduled tasks' });
 		await page.screenshot({ path: testInfo.outputPath('history.png') });
-		await page.getByRole('button', { name: 'Enabled', exact: true }).click();
+		await filter.click();
+		await expect(page.getByRole('menuitemradio')).toHaveText(['All', 'Running', 'Disabled', 'Completed']);
+		await page.screenshot({ path: testInfo.outputPath('scheduled-filters.png') });
+		await page.getByRole('menuitemradio', { name: 'Running', exact: true }).click();
 		await expect(page.getByRole('article')).toHaveCount(0);
-		await page.getByRole('button', { name: 'Completed', exact: true }).click();
+		await filter.click();
+		await page.getByRole('menuitemradio', { name: 'Completed', exact: true }).click();
 		await expect(page.getByRole('article')).toHaveCount(2);
 		await page.getByRole('article', { name: tasks[0].title }).getByRole('button', { name: tasks[0].title }).click();
 		await expect(page.locator('.ash-automation-details .ash-automation-state')).toHaveText('Completed');

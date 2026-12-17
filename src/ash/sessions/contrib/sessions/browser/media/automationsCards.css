@@ -28,7 +28,6 @@
 	margin: 0;
 	overflow-wrap: anywhere;
 }
-.ash-sessions-window .ash-automation-summary,
 .ash-sessions-window .ash-automation-section-description,
 .ash-sessions-window .ash-automation-empty-history {
 	color: var(--ash-description-foreground);
@@ -47,28 +46,20 @@
 	border-radius: var(--ash-cornerRadius-large);
 }
 .ash-sessions-window .ash-automation-controls {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	--ash-actionBar-gap: var(--ash-spacing-size80);
 	display: flex;
-	flex-wrap: wrap;
+	flex: 1 1 160px;
+	min-width: 0;
 	align-items: center;
-	justify-content: space-between;
-	gap: var(--ash-spacing-size120);
-}
-.ash-sessions-window .ash-automation-filters {
-	display: flex;
-	flex-wrap: wrap;
+	justify-content: flex-end;
 	gap: var(--ash-spacing-size40);
 }
-.ash-sessions-window .ash-automation-filters .ash-button {
-	color: var(--ash-description-foreground);
-}
-
-.ash-sessions-window .ash-automation-filters .ash-button.checked {
-	color: var(--ash-foreground);
+.ash-sessions-window .ash-automation-controls .ash-button.checked {
 	background: var(--ash-sessions-selectionBackground);
-	border-color: var(--ash-contrastBorder, transparent);
 }
 .ash-sessions-window .ash-automation-search {
-	flex: 0 1 260px;
+	flex: 0 1 240px;
 	min-width: 0;
 }
 .ash-sessions-window .ash-automation-empty {
@@ -95,29 +86,6 @@
 	font-size: var(--ash-fontSize-heading2);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
-.ash-sessions-window .ash-automation-templates {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-	gap: var(--ash-spacing-size120);
-	margin-top: var(--ash-spacing-size240);
-	text-align: start;
-}
-.ash-sessions-window .ash-automation-template {
-	padding: var(--ash-spacing-size120);
-	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-cornerRadius-large);
-}
-.ash-sessions-window .ash-automation-template .ash-button {
-	justify-content: flex-start;
-	width: 100%;
-	padding-inline: 0;
-	font-weight: var(--ash-fontWeight-semiBold);
-}
-.ash-sessions-window .ash-automation-template p {
-	margin-top: var(--ash-spacing-size40);
-	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
-}
 .ash-sessions-window .ash-automation-no-matches {
 	padding: var(--ash-spacing-size320) var(--ash-spacing-size160);
 	text-align: center;
@@ -126,33 +94,57 @@
 .ash-sessions-window .ash-automation-no-matches .ash-button {
 	margin-top: var(--ash-spacing-size80);
 }
-.ash-sessions-window .ash-automation-cards {
+.ash-sessions-window .ash-automation-overview {
+	container-type: inline-size;
+}
+.ash-sessions-window .ash-automation-cards,
+.ash-sessions-window .ash-automation-templates {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
-	gap: var(--ash-spacing-size160);
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--ash-spacing-size120);
+}
+@container (max-width: 600px) {
+	.ash-sessions-window .ash-automation-cards,
+	.ash-sessions-window .ash-automation-templates {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 .ash-sessions-window .ash-automation-card,
-.ash-sessions-window .ash-automation-run {
-	padding: var(--ash-spacing-size160);
-	border: var(--ash-strokeThickness) solid var(--ash-border);
-	border-radius: var(--ash-cornerRadius-large);
-	min-width: 0;
-}
-.ash-sessions-window .ash-automation-card {
+.ash-sessions-window .ash-automation-template {
+	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: var(--ash-spacing-size120);
+	gap: var(--ash-spacing-size80);
+	min-width: 0;
+	padding: var(--ash-spacing-size160);
+	border: 0;
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: color-mix(in srgb, var(--ash-foreground) 4%, transparent);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	outline-offset: -1px;
+	font: inherit;
+	color: inherit;
+	text-align: start;
+	cursor: pointer;
 }
-.ash-sessions-window .ash-automation-card:hover,
-.ash-sessions-window .ash-automation-card:focus-within {
-	border-color: var(--ash-widget-border);
-	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+.ash-sessions-window
+	.ash-automation-card:is(
+		:hover,
+		:focus-within,
+		:has([aria-expanded="true"])
+	),
+.ash-sessions-window .ash-automation-template:enabled:hover {
+	background: color-mix(in srgb, var(--ash-foreground) 7%, transparent);
+}
+.ash-sessions-window .ash-automation-template:disabled {
+	opacity: 0.6;
+	cursor: default;
 }
 .ash-sessions-window .ash-automation-card-header {
 	display: flex;
-	align-items: baseline;
-	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--ash-spacing-size80);
 }
 .ash-sessions-window .ash-automation-card h3,
@@ -164,12 +156,38 @@
 	font-size: var(--ash-fontSize-heading3);
 	font-weight: var(--ash-fontWeight-semiBold);
 }
-.ash-sessions-window .ash-automation-card h3 .ash-button {
-	padding-inline: 0;
-	justify-content: flex-start;
-	max-width: 100%;
-	font-size: inherit;
-	font-weight: inherit;
+.ash-sessions-window .ash-automation-card-title {
+	display: block;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: var(--ash-fontWeight-semiBold);
+	text-align: start;
+	cursor: inherit;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ash-sessions-window .ash-automation-template .ash-automation-card-title {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+.ash-sessions-window .ash-automation-card .ash-automation-card-title::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: var(--ash-cornerRadius-xLarge);
+}
+.ash-sessions-window .ash-automations .ash-automation-card-title:focus-visible {
+	outline: none;
+}
+.ash-sessions-window .ash-automation-card-title:focus-visible::after {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
 }
 .ash-sessions-window .ash-automation-state {
 	flex-shrink: 0;
@@ -182,20 +200,21 @@
 }
 .ash-sessions-window .ash-automation-plan-status {
 	display: inline-flex;
-	align-self: center;
-	color: var(--ash-description-foreground);
+	align-items: center;
+	gap: var(--ash-spacing-size40);
 }
-.ash-sessions-window .ash-automation-plan-status > .ash-icon {
-	font-size: var(--ash-lxiconFontSize-large);
-}
-.ash-sessions-window .ash-automation-plan-status[data-status="running"],
+.ash-sessions-window
+	.ash-automation-plan-status[data-status="running"]
+	> .ash-icon,
 .ash-sessions-window
 	.ash-automation-run[data-status="running"]
 	.ash-automation-run-status
 	> .ash-icon {
 	color: var(--ash-charts-yellow);
 }
-.ash-sessions-window .ash-automation-plan-status[data-status="completed"],
+.ash-sessions-window
+	.ash-automation-plan-status[data-status="completed"]
+	> .ash-icon,
 .ash-sessions-window
 	.ash-automation-run[data-status="completed"]
 	.ash-automation-run-status
@@ -208,38 +227,50 @@
 	.ash-automation-run-status {
 	color: var(--ash-error-foreground);
 }
-.ash-sessions-window .ash-automation-schedule {
-	font-size: var(--ash-fontSize-label1);
+.ash-sessions-window .ash-automation-overview .ash-automation-prompt {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
 	color: var(--ash-description-foreground);
 }
-.ash-sessions-window .ash-automation-card .ash-automation-prompt {
-	color: var(--ash-foreground);
-	white-space: pre-wrap;
-	min-height: 3em;
+.ash-sessions-window .ash-automation-card .ash-automation-directory {
+	margin-top: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .ash-sessions-window .ash-automation-metadata {
 	display: flex;
-	flex-direction: column;
-	gap: var(--ash-spacing-size40);
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size40) var(--ash-spacing-size120);
+	padding-top: var(--ash-spacing-size40);
+}
+.ash-sessions-window .ash-automation-template .ash-automation-schedule {
 	margin-top: auto;
 }
 .ash-sessions-window .ash-automation-directory,
-.ash-sessions-window .ash-automation-next,
+.ash-sessions-window .ash-automation-metadata,
+.ash-sessions-window .ash-automation-schedule,
 .ash-sessions-window .ash-automation-run-metadata {
 	color: var(--ash-description-foreground);
-	font-size: var(--ash-fontSize-body2);
+	font-size: calc(var(--ash-fontSize-body1) - 1px);
+	overflow-wrap: anywhere;
 }
 .ash-sessions-window .ash-automation-card-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size80);
 }
-.ash-sessions-window .ash-automation-card > .ash-automation-card-actions {
-	padding-top: var(--ash-spacing-size80);
-	border-top: var(--ash-strokeThickness) solid var(--ash-border);
-}
-.ash-sessions-window .ash-automation-card-actions .icon-only {
-	margin-inline-start: auto;
+.ash-sessions-window .ash-automation-card-header .ash-automation-card-actions {
+	--ash-lxiconFontSize: var(--ash-lxiconFontSize-large);
+	position: relative;
+	gap: var(--ash-spacing-size40);
+	margin-block: calc(-1 * var(--ash-spacing-size40));
+	margin-inline-end: calc(-1 * var(--ash-spacing-size40));
 }
 .ash-sessions-window .ash-automation-history {
 	display: flex;
@@ -251,9 +282,9 @@
 	align-items: center;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size160);
-	padding-inline: 0;
-	border-width: 0 0 var(--ash-strokeThickness);
-	border-radius: 0;
+	min-width: 0;
+	padding-block: var(--ash-spacing-size160);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
 }
 .ash-sessions-window .ash-automation-run-content {
 	flex: 1 1 240px;
@@ -282,15 +313,12 @@
 	color: var(--ash-warning-foreground);
 }
 
-.ash-sessions-window .ash-automation-card,
 .ash-sessions-window .ash-automation-run,
 .ash-sessions-window .ash-automation-empty {
 	outline: var(--ash-strokeThickness) solid
 		var(--ash-contrastBorder, transparent);
 }
-.ash-sessions-window:is(.hc-black, .hc-light) .ash-automation-card {
-	box-shadow: none;
-}
+.ash-sessions-window .ash-automation-search[hidden],
 .ash-sessions-window .ash-automations [hidden] {
 	display: none;
 }
@@ -298,13 +326,8 @@
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }
-.ash-sessions-window
-	.ash-automations
-	.ash-automation-search
-	input:focus-visible {
-	outline: none;
-}
 .ash-sessions-window .ash-automation-overview,
+.ash-sessions-window .ash-automation-yours,
 .ash-sessions-window .ash-automation-details {
 	display: flex;
 	flex-direction: column;
