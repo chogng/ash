@@ -446,6 +446,19 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 				projectChanges.fire();
 				return saved;
 			},
+			archive: async project => {
+				const current = projects.get(project.id);
+				if (!current || current.revision !== project.revision) throw new Error('Unexpected project revision');
+				const archived = { ...current, archived: true, revision: current.revision + 1 };
+				projects.set(project.id, archived);
+				projectChanges.fire();
+				return archived;
+			},
+			remove: async project => {
+				if (projects.get(project.id)?.revision !== project.revision) throw new Error('Unexpected project revision');
+				projects.delete(project.id);
+				projectChanges.fire();
+			},
 			setAppearance: async (project, field, value) => {
 				const current = projects.get(project.id);
 				if (!current || current.revision !== project.revision) throw new Error('Unexpected project revision');

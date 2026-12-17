@@ -1,8 +1,15 @@
-import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
+import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
+import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
+import { Action, type IAction } from '../../../../base/common/actions.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { combinedDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { combinedDisposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { autorun, observableFromEvent } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -10,12 +17,17 @@ import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/ac
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { IProjectService } from '../../../../platform/projects/common/projectService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
-import { CREATE_PROJECT_COMMAND } from './projectsActions.js';
+import { startRowRename } from '../../sessions/browser/views/sessionsListActions.js';
+import { projectNameLabel, validateProjectName } from './projectName.js';
+import { CREATE_PROJECT_COMMAND, renameProject } from './projectsActions.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { entryOpenOptions, pointerNavigation, IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
@@ -67,8 +79,7 @@ registerAction2(class extends Action2 {
 	constructor() {
 		super({
 			id: backToProjects,
-			title: localize2('projects.backToList', 'Back'),
-			icon: Lxicon.arrowLeft,
+			title: localize2('projects.title', 'Projects'),
 			menu: { id: Menus.TitleBarCenterLeft, group: 'navigation', when: ContextKeyExpr.and(ContextKeyExpr.has('sessions.activity.projectsSelected'), ContextKeyExpr.has(projectSelected)) },
 		});
 	}
@@ -79,6 +90,132 @@ registerAction2(class extends Action2 {
 	}
 });
 
+class ProjectBreadcrumbs extends ButtonActionViewItem {
+	constructor(
+		action: IAction, options: ActionViewItemOptions,
+		@IEditorPart private readonly editor: IEditorPart,
+		@IProjectService private readonly projects: IProjectService,
+		@INotificationService private readonly notifications: INotificationService,
+		@IContextMenuService private readonly menus: IContextMenuService,
+		@IActionWidgetService private readonly widgets: IActionWidgetService,
+	) {
+		super(action, { ...options, iconOnly: false, buttonPresentation: 'quiet' });
+	}
+
+	override render(container: HTMLElement): void {
+		const document = container.ownerDocument;
+		const trail = h(document, 'nav', {
+			className: 'ash-projects-breadcrumbs',
+			attributes: { 'aria-label': localize('projects.breadcrumbs', 'Project breadcrumbs') },
+		});
+		container.append(trail);
+		super.render(trail);
+		const activePane = observableFromEvent(this, this.editor.onDidChangeEditors, () => this.editor.activePane);
+		const switchLabel = localize('projects.switch', 'Switch project');
+		const searchLabel = localize('projects.search', 'Search projects');
+		const switcher = this._register(new ActionWidgetDropdown(trail, {
+			label: '', ariaLabel: switchLabel,
+			buttonOptions: { icon: Lxicon.chevronRightCompact, iconOnly: true, presentation: 'quiet', size: 'standard', title: switchLabel },
+			actionProvider: {
+				getActions: () => {
+					const pane = activePane.get();
+					return pane instanceof ProjectsEditor ? pane.getProjectChoices() : [];
+				},
+			},
+			listOptions: {
+				className: 'ash-project-switcher', presentation: 'details', menuIconPlacement: 'leading-with-trailing-check',
+				showFilter: true, focusFilterOnOpen: true, ariaLabel: searchLabel, filterPlaceholder: searchLabel,
+				minWidth: 256, maxWidth: 360,
+				filterStatus: count => count ? localize('projects.matchCount', 'Projects ({0})', count) : localize('projects.noMatches', 'No matching projects.'),
+			},
+		}, this.widgets));
+		switcher.element.classList.add('ash-titlebar-interactive-region');
+		const current = h(document, 'span', { className: 'ash-titlebar-interactive-region', attributes: { 'aria-current': 'page' } });
+		const menuHost = h(document, 'span', { className: 'ash-action-view-item icon ash-titlebar-interactive-region' });
+		trail.append(current, menuHost);
+		this._register(getHoverDelegate().setupDelayedHover(current, () => {
+			const name = current.textContent ?? '';
+			if (!current.classList.contains('editable')) return { content: name };
+			const hint = localize('projects.renameHint', 'Double-click to rename');
+			return { content: current.scrollWidth > current.clientWidth ? `${name}\n${hint}` : hint };
+		}));
+		const edit = this._register(new MutableDisposable<DisposableStore>());
+		const action = this._register(new Action('projects.titleMenu', localize('projects.titleMenu', 'Project menu')));
+		action.icon = Lxicon.chevronDownCompact;
+		action.tooltip = action.label;
+		const menu = this._register(new DropdownMenuActionViewItem(action, () => {
+			const pane = activePane.get();
+			if (!(pane instanceof ProjectsEditor)) return [];
+			const id = pane.projectTitle.get()?.id;
+			return pane.getTitleActions(beginRename, () => {
+				if (!trail.isConnected || activePane.get() !== pane || pane.projectTitle.get()?.id !== id) return false;
+				menu.focus();
+				return true;
+			});
+		}, textMenuProvider(this.menus), { iconOnly: true, buttonPresentation: 'quiet' }));
+		menu.render(menuHost);
+		const beginRename = () => {
+			const pane = activePane.get();
+			const title = pane instanceof ProjectsEditor ? pane.projectTitle.get() : undefined;
+			const target = title?.rename;
+			if (!title || title.busy || !target || edit.value) return;
+			menu.hide();
+			const store = edit.value = new DisposableStore();
+			const controller = new AbortController();
+			current.hidden = menuHost.hidden = true;
+			store.add(toDisposable(() => {
+				controller.abort();
+				current.hidden = false;
+				menuHost.hidden = !title.hasActions;
+			}));
+			startRowRename(trail, store, this.notifications, {
+				name: title.name, label: projectNameLabel(), validate: validateProjectName,
+				rename: name => renameProject(this.projects, target, name, controller.signal),
+				finish: restoreFocus => {
+					if (edit.value !== store) return;
+					edit.clear();
+					if (restoreFocus) menu.focus();
+				},
+			});
+		};
+		this._register(addDisposableListener(current, 'dblclick', beginRename));
+		this._register(addDisposableListener(trail, 'keydown', event => {
+			if (edit.value || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			if (event.key === 'ArrowRight' && event.target === this.button.element && !switcher.element.disabled) {
+				stopEvent(event);
+				switcher.focus();
+			} else if (event.target === switcher.element && event.key === 'ArrowRight' && action.enabled) {
+				stopEvent(event);
+				menu.focus();
+			} else if (event.key === 'ArrowLeft' && menuHost.contains(document.activeElement)) {
+				stopEvent(event);
+				switcher.focus();
+			} else if (event.target === switcher.element && event.key === 'ArrowLeft') {
+				stopEvent(event);
+				this.focus();
+			}
+		}));
+		let projectId: string | undefined;
+		this._register(autorun(reader => {
+			const pane = activePane.read(reader);
+			const title = pane instanceof ProjectsEditor ? pane.projectTitle.read(reader) : undefined;
+			if (projectId !== title?.id || title?.busy) {
+				switcher.hide();
+				menu.hide();
+				edit.clear();
+			}
+			projectId = title?.id;
+			switcher.element.hidden = !title;
+			switcher.setEnabled(!!title && !title.busy);
+			action.enabled = !!title?.hasActions && !title.busy;
+			current.hidden = !title || !!edit.value;
+			menuHost.hidden = !title?.hasActions || !!edit.value;
+			current.textContent = title?.name ?? '';
+			current.classList.toggle('editable', action.enabled && !!title?.rename);
+		}));
+	}
+}
+
 registerWorkbenchContribution('sessions.projects.titleBar', WorkbenchPhase.BlockRestore, accessor => {
 	const projects = accessor.get(IProjectsViewService);
 	const selected = accessor.get(IContextKeyService).createKey<boolean>(projectSelected, false);
@@ -87,8 +224,8 @@ registerWorkbenchContribution('sessions.projects.titleBar', WorkbenchPhase.Block
 			const state = projects.state.read(reader);
 			selected.set(state.selectedId !== undefined || state.conversationProjectId !== undefined);
 		}),
-		accessor.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, backToProjects, (action, options) =>
-			new ButtonActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary' })),
+		accessor.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, backToProjects, (action, options, instantiation) =>
+			instantiation.createInstance(ProjectBreadcrumbs, action, options)),
 	);
 });
 

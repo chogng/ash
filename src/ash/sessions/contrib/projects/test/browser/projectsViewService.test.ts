@@ -7,6 +7,17 @@ import { JSDOM } from 'jsdom';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { constObservable } from '../../../../../base/common/observable.js';
+import { dirname } from '../../../../../base/common/resources.js';
+import { FileService } from '../../../../../platform/files/common/fileService.js';
+import { IFileService, type IFileWriteOptions } from '../../../../../platform/files/common/files.js';
+import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
+import { projectMaterialFilesKey, projectMaterialFilesScheme } from '../../../../../platform/projects/common/projectMaterialFiles.js';
+import { IProjectMaterialFileService } from '../../browser/projectMaterialFileService.js';
+import { ProjectMaterialFileOperations, projectMaterialFile, ProjectMaterialFiles } from '../../browser/projectMaterialFiles.js';
+import { ITeamsManagementService } from '../../../../../workbench/services/teams/common/teamsManagement.js';
+import type { Team } from '../../../../../workbench/services/teams/common/team.js';
+import { IMemoriesService, type Memory } from '../../../../../platform/memories/common/memoriesService.js';
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { type IProjectsViewService, ProjectsViewService } from '../../browser/projectsViewService.js';
@@ -28,21 +39,31 @@ class ProjectsFixture extends Disposable {
 		this._register(toDisposable(() => browser.window.close()));
 		this.services.registerInstance(IStorageService, storage);
 		this.services.registerInstance(IProjectService, {
-			addSession: async () => { throw new Error('Unexpected project membership change'); },
+			addSession: async (project, sessionId) => {
+				const saved = { ...project, sessionIds: [...project.sessionIds, sessionId], sessionCount: project.sessionCount + 1, revision: project.revision + 1 };
+				this.projects = this.projects.map(value => value.id === project.id ? saved : value);
+				return saved;
+			},
 			moveSession: async () => { throw new Error('Unexpected project membership transfer'); },
-			moveExternalConversation: async () => { throw new Error('Unexpected conversation membership transfer'); },
+			moveExternalConversation: async (conversationId, from, to) => {
+				assert.equal(from, undefined);
+				this.projects = this.projects.map(project => project.id === to ? {
+					...project, revision: project.revision + 1, sessionCount: project.sessionCount + 1,
+					externalConversationIds: [...project.externalConversationIds ?? [], conversationId],
+				} : project);
+			},
 			setAppearance: async () => { throw new Error('Unexpected project appearance update'); },
 			onDidChange: this.changed.event,
 			list: async () => this.pending ? this.pending.p : [...this.projects],
 			read: async id => this.projects.find(project => project.id === id)!,
-			create: async (id, name, description, materials) => {
+			create: async (id, name, description, materials, _scope, appearance) => {
 				if (this.failure) { throw this.failure; }
-				const project: Project = { id, name, description, materials, revision: 1, archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0, sessionIds: [] };
+				const project: Project = { ...appearance, id, name, description, materials, revision: 1, archived: false, createdAtMs: 1, updatedAtMs: 1, sessionCount: 0, sessionIds: [] };
 				this.projects.push(project); this.changed.fire(); return project;
 			},
-			update: async (project, name, description, materials) => {
+			update: async (project, name, description, materials, primaryFolder) => {
 				if (this.failure) { throw this.failure; }
-				const saved = { ...project, name, description, materials, revision: project.revision + 1 };
+				const saved = { ...project, name, description, materials, primaryFolder, revision: project.revision + 1 };
 				this.projects = this.projects.map(value => value.id === project.id ? saved : value);
 				this.changed.fire(); return saved;
 			},
@@ -60,6 +81,7 @@ class ProjectsFixture extends Disposable {
 			},
 			remove: async project => {
 				if (this.failure) { throw this.failure; }
+				assert.equal(this.projects.find(value => value.id === project.id)?.revision, project.revision);
 				this.projects = this.projects.filter(value => value.id !== project.id);
 				this.changed.fire();
 			},
@@ -153,6 +175,177 @@ suite('Projects browsing', () => {
 		await restored.openProject('research');
 		assert.deepEqual(restored.state.get().selected, fixture.projects[0]);
 		assert.match(restored.getAccessibleContent(), /paper.pdf\nphoto.png\nbudget.xlsx/);
+	});
+
+	test('duplicates project details and conversation links under an independent identity', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		const root = URI.file('/repo');
+		const text = { kind: 'text', id: 'note', name: 'Sources', content: 'Evidence' } as const;
+		const source: Project = {
+			id: 'original', name: 'Research', description: 'Compare the evidence', revision: 7, archived: false,
+			icon: 'clockface', color: 'terminal.ansiRed', sessionIds: ['a', 'b'], externalConversationIds: ['external'], sessionCount: 3,
+			roots: [root], primaryFolder: root, materials: [
+				text, { kind: 'folder', name: 'Data', resource: URI.file('/data') },
+				{ kind: 'file', name: 'Reference', resource: URI.file('/paper.pdf'), sizeBytes: 100 },
+			],
+		};
+		fixture.projects = [source];
+		await view.openProject(source.id);
+		view.togglePinned(source.id);
+		const duplicating = view.duplicate(source.id);
+		assert.equal(await view.duplicate(source.id), false);
+		assert.equal(await duplicating, true);
+		const copy = view.state.get().selected!;
+		assert.notEqual(copy.id, source.id);
+		assert.equal(copy.name, 'Research copy');
+		assert.equal(copy.description, source.description);
+		assert.equal(copy.icon, source.icon);
+		assert.equal(copy.color, source.color);
+		assert.equal(view.isPinned(copy.id), false);
+		assert.deepEqual(copy.sessionIds, source.sessionIds);
+		assert.deepEqual(copy.externalConversationIds, source.externalConversationIds);
+		assert.equal(copy.primaryFolder?.path, root.path);
+		assert.deepEqual(copy.materials.slice(1), [...source.materials.slice(1), { kind: 'folder', resource: root, name: 'repo' }]);
+		const note = copy.materials[0];
+		assert.ok(note.kind === 'text');
+		assert.notEqual(note.id, text.id);
+		assert.deepEqual({ ...note, id: text.id }, text);
+		await view.update(copy, copy.name, 'New instructions', []);
+		await view.openProject(source.id);
+		assert.deepEqual(view.state.get().selected, source);
+		assert.equal(await view.duplicate(source.id), true);
+		assert.equal(view.state.get().selected?.name, 'Research copy 2');
+	});
+
+	test('a pending duplicate respects later navigation and keeps a long name valid', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		const prefix = 'a'.repeat(194);
+		await view.create('original', prefix + '🚀data', '', []);
+		const copying = view.duplicate('original');
+		view.openConversationProject('remote');
+		assert.equal(await copying, true);
+		assert.equal(view.state.get().conversationProjectId, 'remote');
+		assert.equal(view.state.get().selectedId, undefined);
+		assert.equal(fixture.projects[1].name, prefix + ' copy');
+	});
+
+	test('keeps saved offline PDF bytes under a separate project resource', async () => {
+		using fixture = new ProjectsFixture();
+		using files = new FileService();
+		using provider = new class extends InMemoryFileSystemProvider {
+			override async writeFile(uri: URI, bytes: Uint8Array, options: IFileWriteOptions) {
+				await this.createDirectory(dirname(uri));
+				return super.writeFile(uri, bytes, options);
+			}
+		}();
+		using registration = files.registerProvider(projectMaterialFilesScheme, provider);
+		using operations = new ProjectMaterialFileOperations(files);
+		const directory = { root: URI.file('/profile'), authority: projectMaterialFilesKey('/profile') };
+		const copies = (key: string) => new ProjectMaterialFiles(operations, directory, key);
+		const unused = async (): Promise<never> => assert.fail('Duplication must not move or remove the original');
+		fixture.services.registerInstance(IFileService, files);
+		fixture.services.registerInstance(IProjectMaterialFileService, {
+			directory: constObservable(directory), copies, removeCopy: unused, readCopyForTransfer: unused,
+		});
+		const material = { kind: 'file' as const, name: 'Title', resource: URI.file('/unavailable/paper.pdf'), sizeBytes: 5 };
+		const file = projectMaterialFile(material);
+		using original = copies('local:original');
+		const resource = await original.ensure(file, async () => new Blob(['saved']));
+		const view = fixture.projectsView;
+		await view.create('original', 'Research', '', [material]);
+		assert.equal(await view.duplicate('original'), true, view.state.get().message);
+		using duplicate = copies('local:' + view.state.get().selectedId);
+		const target = await duplicate.ensure(file, undefined);
+		assert.notEqual(target.toString(), resource.toString());
+		assert.equal((await files.readFile(target)).content, 'saved');
+		await duplicate.remove(file, async () => { });
+		assert.equal((await files.readFile(resource)).content, 'saved');
+	});
+
+	test('a copy has its own Bots and preserves the coordinator without sharing team history', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		await view.create('original', 'Research', '', []);
+		fixture.projects[0] = { ...fixture.projects[0], defaultTeamId: 'source' };
+		const source: Team = {
+			teamId: 'source', name: 'Research', description: '', revision: 3, status: 'active', coordinatorId: 'advisor',
+			members: [
+				{ agentId: 'advisor', name: 'Advisor', role: { type: 'exact', name: 'advisor', source: { type: 'builtIn' } }, responsibility: 'Plan' },
+				{ agentId: 'ash', name: 'Ash', role: { type: 'default' }, responsibility: 'Assist' },
+			],
+		};
+		let destination: Team;
+		fixture.services.get(IProjectService).ensureDefaultTeam = async (projectId, responsibility) => {
+			const project = fixture.projects.find(item => item.id === projectId)!;
+			assert.notEqual(projectId, 'original');
+			destination = {
+				...source, teamId: 'destination', name: project.name, revision: 1, coordinatorId: 'new-ash',
+				members: [{ agentId: 'new-ash', name: 'Ash', role: { type: 'default' }, responsibility }]
+			};
+			const saved = { ...project, defaultTeamId: 'destination', revision: project.revision + 1 };
+			fixture.projects = fixture.projects.map(item => item === project ? saved : item);
+			return saved;
+		};
+		const unused = async (): Promise<never> => assert.fail('Unexpected team operation');
+		fixture.services.registerInstance(ITeamsManagementService, {
+			teams: constObservable([]), read: async id => id === 'source' ? source : destination,
+			addMember: async (team, name, responsibility, role) => destination = {
+				...team, members: [...team.members, { agentId: 'new-advisor', name, responsibility, role: role! }],
+			},
+			setCoordinator: async (team, coordinatorId) => destination = { ...team, coordinatorId },
+			updateMember: unused, updateDetails: unused, removeMember: unused, archive: unused, restore: unused, create: unused,
+			refresh: unused, startRun: unused, listRuns: unused, listMessages: unused, postMessage: unused,
+		});
+		assert.equal(await view.duplicate('original'), true, view.state.get().message);
+		assert.equal(view.state.get().selected?.defaultTeamId, 'destination');
+		assert.equal(destination!.coordinatorId, 'new-advisor');
+		assert.deepEqual(destination!.members, [{ ...source.members[1], agentId: 'new-ash' }, { ...source.members[0], agentId: 'new-advisor' }]);
+	});
+
+	test('copies every page of Chat and Code memories and rolls back a failed copy', async () => {
+		using fixture = new ProjectsFixture();
+		const view = fixture.projectsView;
+		const saved = new Map<string, Memory>();
+		let fail = true;
+		const unused = async (): Promise<never> => assert.fail('Unexpected memory operation');
+		fixture.services.registerInstance(IMemoriesService, {
+			onDidChange: fixture.changed.event,
+			scopes: unused, readModelMemoryEnabled: unused, setModelMemoryEnabled: unused, setPolicy: unused, readReference: unused, update: unused,
+			list: async (scope, _query, cursor) => {
+				assert.ok('projectId' in scope && scope.projectId === 'original');
+				assert.equal(saved.size, 0, 'Writes invalidate the source pagination cursor');
+				const title = scope.type + (cursor ?? '1');
+				return {
+					memories: [{ scope, title, id: title, source: 'user', revision: 1 }],
+					cursor: !cursor && scope.type === 'chatProject' ? '2' : undefined,
+				};
+			},
+			read: async summary => ({ ...summary, body: summary.title + ' body' }),
+			add: async (scope, title, body, id) => {
+				if (fail && scope.type === 'project') throw new Error('Cannot save memory');
+				const memory = { scope, title, id, body, revision: 1, source: 'user' as const };
+				saved.set(id, memory);
+				return memory;
+			},
+			delete: async memory => { assert.ok(saved.delete(memory.id)); },
+		});
+		await view.create('original', 'Research', '', []);
+		assert.equal(await view.duplicate('original'), false);
+		assert.equal(view.state.get().message, 'Cannot save memory');
+		assert.equal(view.state.get().selectedId, 'original');
+		assert.equal(saved.size, 0);
+		assert.deepEqual(fixture.projects.map(project => project.id), ['original']);
+		fail = false;
+		assert.equal(await view.duplicate('original'), true);
+		const projectId = view.state.get().selectedId;
+		assert.notEqual(projectId, 'original');
+		assert.deepEqual([...saved.values()].map(memory => [memory.scope, memory.body]), [
+			[{ type: 'chatProject', projectId }, 'chatProject1 body'],
+			[{ type: 'chatProject', projectId }, 'chatProject2 body'],
+			[{ type: 'project', projectId }, 'project1 body'],
+		]);
 	});
 
 	test('ignores older reads after a creation and keeps the new project selected', async () => {

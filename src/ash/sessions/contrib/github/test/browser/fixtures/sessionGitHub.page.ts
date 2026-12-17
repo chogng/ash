@@ -315,7 +315,7 @@ if (inputStack) {
 }
 const listStorage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'github-list', flushInterval: 0 }));
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-const list = resources.add(new TestSessionsList(main, 'Sessions', 'chat', management, sessions, github, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage))));
+const list = resources.add(new TestSessionsList(main, 'Sessions', 'chat', management, sessions, github, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage, toolbarServices))));
 const submissions: Record<string, unknown>[] = [];
 if (new URL(location.href).searchParams.has('checks')) {
 	transport.failingChecks = true;

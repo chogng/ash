@@ -2,8 +2,9 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IProjectService, type Project, type ProjectAppearance, type ProjectMaterial, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { duplicateProject } from './duplicateProject.js';
 
 export type ProjectSortOrder = 'updated' | 'created' | 'name';
 
@@ -38,6 +39,7 @@ export interface IProjectsViewService {
 	showProjects(): void;
 	reload(): Promise<void>;
 	create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open?: boolean): Promise<boolean>;
+	duplicate(id: string): Promise<boolean>;
 	update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean>;
 	readProject(id: string): Promise<Project | undefined>;
 	archive(project: ProjectSummary): Promise<boolean>;
@@ -59,7 +61,11 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	private loadSequence = 0;
 	private reloadRequested = false;
 
-	constructor(@IProjectService private readonly projects: IProjectService, @IStorageService private readonly storage: IStorageService) {
+	constructor(
+		@IProjectService private readonly projects: IProjectService,
+		@IStorageService private readonly storage: IStorageService,
+		@IInstantiationService private readonly services: IInstantiationService,
+	) {
 		super();
 		this.patch({ sortOrder: this.readSortOrder() });
 		this._register(storage.onDidChangeValue(event => {
@@ -136,7 +142,12 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	}
 
 	public create(id: string, name: string, description: string, materials: readonly ProjectMaterial[], appearance?: ProjectAppearance, open = true): Promise<boolean> {
-		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance), open);
+		return this.mutate(() => this.projects.create(id, name, description, materials, 'chat', appearance), () => open);
+	}
+	public duplicate(id: string): Promise<boolean> {
+		const state = this.state.get();
+		if (state.selected?.id !== id) return Promise.resolve(false);
+		return this.mutate(() => duplicateProject(this.services, id, state.projects), current => current.selectedId === id);
 	}
 	public update(project: Project, name: string, description: string, materials: readonly ProjectMaterial[]): Promise<boolean> {
 		return this.mutate(() => this.projects.update(project, name, description, materials));
@@ -151,12 +162,12 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 	public archive(project: ProjectSummary): Promise<boolean> { return this.mutate(() => this.projects.archive(project)); }
 	public restore(project: ProjectSummary): Promise<boolean> { return this.mutate(() => this.projects.restore(project)); }
 	public async remove(project: ProjectSummary): Promise<boolean> {
-		const removed = await this.mutate(() => this.projects.remove(project), false, project.id);
+		const removed = await this.mutate(() => this.projects.remove(project), undefined, project.id);
 		if (removed) { this.storage.remove(`sessions.projects.pinned.${project.id}`, StorageScope.PROFILE); }
 		return removed;
 	}
 
-	private async mutate(operation: () => Promise<Project | void>, open = false, removedId?: string): Promise<boolean> {
+	private async mutate(operation: () => Promise<Project | void>, shouldOpen?: (state: ProjectsState) => boolean, removedId?: string): Promise<boolean> {
 		if (this.state.get().busy) { return false; }
 		this.loadSequence++;
 		this.patch({ busy: true, message: undefined });
@@ -167,7 +178,7 @@ export class ProjectsViewService extends Disposable implements IProjectsViewServ
 			if (project) {
 				this.patch({
 					projects: [...state.projects.filter(item => item.id !== project.id), project],
-					...(open || state.selectedId === project.id ? {
+					...(shouldOpen?.(state) || state.selectedId === project.id ? {
 						conversationProjectId: undefined,
 						selectedId: project.archived ? undefined : project.id,
 						selected: project.archived ? undefined : project,

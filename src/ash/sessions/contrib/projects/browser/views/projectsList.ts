@@ -17,14 +17,11 @@ import { defaultButtonStyles } from '../../../../../platform/theme/browser/defau
 import { groupChatList, IChatListCatalog, IChatWorkspaceListModel, type ChatListGroup } from '../../../chat/browser/chatListModel.js';
 import type { SessionsCatalogProject } from '../../../sessions/browser/views/sessionsCatalogList.js';
 import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IProjectService } from '../../../../../platform/projects/common/projectService.js';
 import { colorCssVariable } from '../../../../../platform/theme/common/colorUtils.js';
 import { IProjectDialogService } from '../projectDialogService.js';
-import { ARCHIVE_PROJECT_COMMAND, ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, confirmProjectDelete, getProjectMenuHelp, readCatalogProjectEdit, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
+import { ProjectsActions, bindProjectMenuContext, type SidebarProjectMenuTarget, getProjectMenuHelp, showSidebarProjectMenu, type ChatProjectEdit } from '../projectsActions.js';
 import type { ProjectsEditor } from '../projectsEditor.js';
 import { IProjectsViewService, type ProjectSortOrder, type ProjectsState } from '../projectsViewService.js';
 import '../media/projectsList.css';
@@ -44,6 +41,14 @@ export class ProjectsList extends Disposable {
 	private readonly query = observableValue(this, '');
 	private readonly date = new Intl.DateTimeFormat(getNLSLanguage(), { month: 'short', day: 'numeric' });
 
+	readonly sortedProjects = derived(reader => {
+		const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
+			id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
+		});
+		return this.chatList.snapshot.read(reader).sections.flatMap(section => section.projects)
+			.sort((a, b) => this.projects.compareProjectOrder(orderEntry(a), orderEntry(b)));
+	});
+
 	constructor(
 		parent: HTMLElement,
 		private readonly editor: ProjectsEditor,
@@ -56,9 +61,6 @@ export class ProjectsList extends Disposable {
 		@IProjectDialogService private readonly projectDialogs: IProjectDialogService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 		@IContextKeyService private readonly context: IContextKeyService,
-		@ICommandService private readonly commands: ICommandService,
-		@IProjectService private readonly service: IProjectService,
-		@IDialogService private readonly dialogs: IDialogService,
 	) {
 		super();
 		const document = parent.ownerDocument;
@@ -153,11 +155,8 @@ export class ProjectsList extends Disposable {
 			const archived = this.showArchived.read(reader);
 			this.create.enabled = !state.busy;
 			const query = this.query.read(reader);
-			const entries = chatList.snapshot.read(reader).sections.flatMap(section => section.projects);
+			const entries = this.sortedProjects.read(reader);
 			const hasProjects = !archived && entries.length > 0;
-			const orderEntry = ({ key, title, preview }: SessionsCatalogProject) => ({
-				id: key, name: title, createdAtMs: preview?.createdAt, updatedAtMs: preview?.updatedAt,
-			});
 			const initialLoad = state.loading && !state.hasLoaded;
 			empty.hidden = archived || hasProjects || initialLoad || !!state.message;
 			this.body.hidden = !empty.hidden;
@@ -170,8 +169,7 @@ export class ProjectsList extends Disposable {
 			if (archived) {
 				this.renderArchivedProjects(state, archivedGroups.read(reader));
 			} else if (hasProjects) {
-				const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query))
-					.sort((a, b) => projects.compareProjectOrder(orderEntry(a), orderEntry(b)));
+				const matches = entries.filter(project => project.title.toLocaleLowerCase().includes(query));
 				const grid = h(document, 'ul', { className: 'ash-projects-grid' });
 				for (const project of matches) grid.append(this.renderCard(project, state));
 				if (matches.length) feedback.append(grid);
@@ -202,7 +200,7 @@ export class ProjectsList extends Disposable {
 					return new AccessibleContentProvider(AccessibleViewProviderId.Projects, { type }, () =>
 						type === AccessibleViewType.View
 							? [this.showArchived.get() ? archivedTitle : title, this.body.innerText].filter(Boolean).join('\n')
-							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Back to return. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.')
+							: localize('projects.listHelp', 'Use Tab to reach the project actions toolbar. Search projects filters by name. Choose Sort projects to change the order, or New project to create a project. Use the arrow keys to move between cards. Press Enter to open details and choose Projects in the title bar to return to the list. Run Toggle Archived Projects in the Command Palette to switch between active and archived projects.')
 							+ '\n\n' + getProjectMenuHelp(),
 						() => {
 							if (focused.isConnected) focused.focus();
@@ -266,22 +264,11 @@ export class ProjectsList extends Disposable {
 				if (trigger === 'open') restore();
 			};
 			const rename = localProject ?? operations?.editDetails;
-			const remove = localProject ? { removesContents: false, run: () => this.projects.remove(localProject) } : operations?.remove;
 			return {
 				projectId: key, actions: {
 					pin: !pinned ? toggle : undefined, unpin: pinned ? toggle : undefined,
 					rename: rename && (() => this.actions.renameProject(title, rename, restore)),
-					edit: localProject || operations?.editDetails || project.appearance ? () => this.actions.editProject(
-						async signal => localProject ? { project: await this.service.read(key) }
-							: readCatalogProjectEdit(key, title, project.appearance, operations?.editDetails, signal), restore) : undefined,
-					archive: localProject || operations?.archive ? async () => {
-						if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'local' : 'catalog')) this.focus();
-					} : undefined,
-					remove: remove ? async () => {
-						if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents) || await remove.run() === false) return;
-						if (this.projects.isPinned(key)) this.projects.togglePinned(key);
-						this.focus();
-					} : undefined,
+					...this.actions.projectMenuActions(project, restore, () => this.focus()),
 				},
 			};
 		};

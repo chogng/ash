@@ -11,7 +11,7 @@ import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import { TabList, type TabListItem } from '../../../../base/browser/ui/tablist/tabList.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { Action } from '../../../../base/common/actions.js';
+import { Action, type IAction } from '../../../../base/common/actions.js';
 import { DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -33,7 +33,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ProjectChatInput } from './projectChatInput.js';
 import { IProjectDialogService } from './projectDialogService.js';
 import { ProjectMaterials } from './projectMaterials.js';
-import { ProjectsActions, bindProjectMenuContext, readCatalogProjectEdit, type ChatProjectEdit, type SidebarProjectMenuTarget } from './projectsActions.js';
+import { ProjectsActions, bindProjectMenuContext, readCatalogProjectEdit, type ChatProjectEdit, type ProjectRenameTarget, type SidebarProjectMenuTarget } from './projectsActions.js';
+import { resolveProjectAppearance } from './projectAppearance.js';
 import { ProjectsList } from './views/projectsList.js';
 import './projects.css';
 
@@ -51,6 +52,7 @@ interface ProjectDetail extends IDisposable {
 export class ProjectsEditor extends EditorPane implements IEditorPane {
 	public readonly id = 'sessions.editor.projects';
 	public readonly showEditorTab = false;
+	readonly projectTitle = observableValue<{ id: string; name: string; rename?: ProjectRenameTarget; hasActions: boolean; busy: boolean; } | undefined>(this, undefined);
 	public domNode!: HTMLElement;
 	private readonly content = this._register(new DisposableStore());
 	private readonly projectDetail = this._register(new MutableDisposable<ProjectDetail>());
@@ -203,6 +205,46 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const { selectedId, conversationProjectId } = this.projects.state.get();
 		this.projects.showProjects();
 		this.list.restoreProject(selectedId ?? conversationProjectId);
+	}
+
+	public getTitleActions(rename: () => void, restore: () => boolean): IAction[] {
+		const title = this.projectTitle.get();
+		if (!title || title.busy || !this.isVisible()) return [];
+		const current = this.list.sortedProjects.get().find(project => project.key === title.id);
+		if (!current) return [];
+		const target: SidebarProjectMenuTarget = {
+			projectId: title.id,
+			actions: {
+				rename: title.rename && rename,
+				copy: current.localProject && (async () => {
+					if (await this.projects.duplicate(title.id) && this.isVisible()) this.focusPage();
+				}),
+				...this.projectActions.projectMenuActions(current, restore, () => {
+					if (!this.isVisible()) return;
+					const { selectedId, conversationProjectId } = this.projects.state.get();
+					if (conversationProjectId === title.id) this.backToProjects();
+					else if (!selectedId && !conversationProjectId) this.list.focus();
+				}),
+			},
+		};
+		using context = this.contextKeys.createScoped(this.pageHeader);
+		bindProjectMenuContext(context, target);
+		return getFlatContextMenuActions(this.menus.getMenuActions(Menus.SidebarChatProjectContext, { arg: target }, context));
+	}
+
+	public getProjectChoices(): IAction[] {
+		const title = this.projectTitle.get();
+		if (!title || title.busy || !this.isVisible()) return [];
+		return this.list.sortedProjects.get().map(({ key, title: name, localProject, appearance }) => {
+			const { icon, color } = resolveProjectAppearance(this.domNode.ownerDocument, localProject ?? appearance);
+			return {
+				id: 'projects.open.' + key, label: name, tooltip: '', enabled: true, checked: key === title.id,
+				icon: icon ?? Lxicon.projects, iconColor: color,
+				run: () => {
+					if (key !== title.id && this.isVisible()) this.openProject(key, !!localProject);
+				},
+			};
+		});
 	}
 
 	private createPageHeader(main: HTMLElement): void {
@@ -391,6 +433,11 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			}
 		}
 		if (!sameProject) this.body.replaceChildren();
+		this.projectTitle.set(projectId && projectName ? {
+			id: projectId, name: projectName, rename: state.selected ?? selected?.project?.editDetails,
+			hasActions: !!(state.selected || selected?.project?.editDetails || selected?.project?.preferenceKey || selected?.project?.archive || selected?.project?.remove),
+			busy: state.busy || loadingProject || !this.shown.get(),
+		} : undefined);
 		this.pageHeader.hidden = projectId === undefined;
 		this.domNode.classList.toggle('project-detail-open', projectId !== undefined);
 		this.domNode.setAttribute('aria-label', projectName ?? localize('projects.title', 'Projects'));

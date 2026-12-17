@@ -75,6 +75,7 @@ export interface IActionListOptions {
 	readonly showRowTooltips?: boolean;
 	readonly showFilter?: boolean;
 	readonly filterPlaceholder?: string;
+	readonly filterStatus?: (count: number) => string;
 	readonly onDidChangeFilter?: (text: string) => void;
 	readonly focusFilterOnOpen?: boolean;
 	readonly focusItemOnOpen?: boolean;
@@ -574,10 +575,10 @@ export class ActionList<T> extends Disposable {
 		}
 		const count = visible.filter(entry => entry.kind === ActionListItemKind.Action).length;
 		this.statusDomNode.textContent = '';
-		if (count === 0) {
-			this.statusDomNode.textContent = localize('actionWidget.noMatches', 'No matching actions.');
-		} else if (terms.length > 0) {
-			this.statusDomNode.textContent = localize('actionWidget.matches', '{0} actions match.', count);
+		if (count === 0 || terms.length > 0) {
+			this.statusDomNode.textContent = this.options.filterStatus?.(count) ?? (count === 0
+				? localize('actionWidget.noMatches', 'No matching actions.')
+				: localize('actionWidget.matches', '{0} actions match.', count));
 		}
 		if (focused) {
 			this.focus();

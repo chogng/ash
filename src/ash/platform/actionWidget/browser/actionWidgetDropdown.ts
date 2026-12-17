@@ -21,7 +21,7 @@ export interface IActionWidgetDropdownActionProvider {
 
 export interface IActionWidgetDropdownOptions {
 	readonly onOpen?: () => void;
-	readonly buttonOptions?: Pick<IButtonOptions, 'icon' | 'presentation' | 'size' | 'title'>;
+	readonly buttonOptions?: Pick<IButtonOptions, 'icon' | 'iconOnly' | 'presentation' | 'size' | 'title'>;
 	readonly label: string;
 	readonly ariaLabel: string;
 	readonly actions?: readonly IActionWidgetDropdownAction[];

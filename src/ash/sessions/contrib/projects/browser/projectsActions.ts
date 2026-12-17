@@ -6,13 +6,13 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { SessionWorkspaceSelection } from '../../../../workbench/services/sessions/common/workspaceSelection.js';
 import type { AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
-import { CommandsRegistry, type ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { groupChatList, IChatListCatalog } from '../../chat/browser/chatListModel.js';
-import type { ConversationProjectEditor } from '../../sessions/browser/views/sessionsCatalogList.js';
+import type { ConversationProjectEditor, SessionsCatalogProject } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { projectNameLabel, validateProjectName } from './projectName.js';
 import { IProjectsViewService, type CatalogProjectAppearance } from './projectsViewService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -72,8 +72,9 @@ const sidebarProjectActions = [
 	{ key: 'pin', group: '2_organize', order: 0, icon: Lxicon.pin, title: localize2('sessions.list.pinProject', 'Pin') },
 	unpinProjectAction,
 	{ key: 'rename', group: '2_organize', order: 1, icon: Lxicon.edit, title: localize2('sessions.list.rename', 'Rename') },
-	{ key: 'edit', group: '2_organize', order: 2, icon: Lxicon.gear, title: localize2({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
-	{ key: 'manageBots', group: '2_organize', order: 3, icon: Lxicon.bot, title: localize2('sessions.projectBots.manage', 'Manage Bots') },
+	{ key: 'copy', group: '2_organize', order: 2, icon: Lxicon.copy, title: localize2('projects.copy', 'Duplicate') },
+	{ key: 'edit', group: '2_organize', order: 3, icon: Lxicon.gear, title: localize2({ bundle: 'ash.menu', key: 'edit' }, 'Edit') },
+	{ key: 'manageBots', group: '2_organize', order: 4, icon: Lxicon.bot, title: localize2('sessions.projectBots.manage', 'Manage Bots') },
 	{ key: 'archive', group: '4_manage', order: 1, icon: Lxicon.archive, title: localize2('projects.archive', 'Archive') },
 	{ key: 'remove', group: '4_manage', order: 2, icon: Lxicon.trash, title: localize2('projects.delete', 'Delete'), destructive: true },
 ] as const;
@@ -81,7 +82,7 @@ const sidebarProjectActions = [
 type SidebarProjectAction = typeof sidebarProjectActions[number]['key'];
 
 const projectMenuKeys: Record<SidebarProjectAction, string> = {
-	pin: 'P', unpin: 'P', rename: 'R', edit: 'E', manageBots: 'B', archive: 'A', remove: menuDeleteKey,
+	pin: 'P', unpin: 'P', rename: 'R', copy: 'D', edit: 'E', manageBots: 'B', archive: 'A', remove: menuDeleteKey,
 };
 
 export function getProjectMenuHelp(): string {
@@ -106,6 +107,7 @@ function registerSidebarProjectActions(menuId: MenuId): void {
 	const isChat = toolbar || menuId === Menus.SidebarChatProjectContext;
 	for (const { key, group, order, title, ...appearance } of sidebarProjectActions) {
 		if (isChat && key === 'manageBots') continue;
+		if (key === 'copy' && menuId !== Menus.SidebarChatProjectContext) continue;
 		const primary = toolbar && (key === 'pin' || key === 'unpin');
 		const label = primary
 			? key === 'pin' ? localize2('projects.pin', 'Pin project') : localize2('projects.unpin', 'Unpin project')
@@ -274,7 +276,7 @@ async function finishProjectAction(title: string, action: 'archive' | 'remove', 
 	throw new Error(message);
 }
 
-type ProjectRenameTarget = ProjectSummary | ((signal: AbortSignal) => Promise<ConversationProjectEditor>);
+export type ProjectRenameTarget = ProjectSummary | ((signal: AbortSignal) => Promise<ConversationProjectEditor>);
 
 /** Read the current details at submission so a rename preserves unrelated changes. */
 export async function renameProject(projects: IProjectService, target: ProjectRenameTarget, name: string, signal: AbortSignal): Promise<void> {
@@ -303,8 +305,29 @@ export class ProjectsActions extends Disposable {
 		@IProjectService private readonly projects: IProjectService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IProjectsViewService private readonly view: IProjectsViewService,
+		@ICommandService private readonly commands: ICommandService,
+		@IDialogService private readonly dialogs: IDialogService,
 	) {
 		super();
+	}
+
+	projectMenuActions(project: SessionsCatalogProject, restore: () => boolean, onRemoved: () => void): SidebarProjectMenuTarget['actions'] {
+		const { key, title, localProject, operations } = project;
+		const remove = localProject ? { removesContents: false, run: () => this.view.remove(localProject) } : operations?.remove;
+		return {
+			edit: localProject || operations?.editDetails || project.appearance ? () => this.editProject(
+				async signal => localProject ? { project: await this.projects.read(key) }
+					: readCatalogProjectEdit(key, title, project.appearance, operations?.editDetails, signal), restore) : undefined,
+			archive: localProject || operations?.archive ? async () => {
+				if (await this.commands.executeCommand<boolean>(ARCHIVE_PROJECT_COMMAND, key, localProject ? 'local' : 'catalog')) onRemoved();
+			} : undefined,
+			remove: remove ? async () => {
+				if (!await confirmProjectDelete(this.dialogs, title, remove.removesContents) || await remove.run() === false) return;
+				if (this.view.isPinned(key)) this.view.togglePinned(key);
+				onRemoved();
+			} : undefined,
+		};
 	}
 
 	cancelPendingEdit(): void {
