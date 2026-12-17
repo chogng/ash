@@ -24,6 +24,8 @@ Working sets use `sessions.singlePane.layoutState` in machine-targeted workspace
 
 Code saves documents and Editor and Details visibility per session. Chat saves them per chat. Switching threads within a Code session keeps the current documents and panel visibility.
 
+The Artifacts group stores its tabs separately in `sessions.artifacts.editors`. Opening the first artifact restores tab order. Only the selected tab prepares its associated Chat.
+
 Legacy page editors are removed from Code snapshots. Browser imports its former standalone snapshot and Terminal reconnects visible tabs after startup resolves the workspace. The working-set service saves the restored editors before removing the legacy Browser snapshot.
 
 Desktop Chat keeps file groups and panel visibility per chat, including when browser tabs are shared. A new chat inherits its draft’s files and panel state. Browser tabs follow the active chat by default. Code Browser tabs follow the editor working set. Both use the shared BrowserView implementation.

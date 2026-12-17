@@ -10,7 +10,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
 import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
@@ -54,7 +54,6 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 	const storage = accessor.get(IStorageService);
 	const agentWindow = accessor.get(IAgentWindowService);
 	const instantiation = accessor.get(IInstantiationService);
-	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	return async (resource: URI, options: { source?: 'restore'; label?: string; initialText?: string; bytes?: Uint8Array; } = {}) => {
 		const draft = resource.scheme === Schemas.untitled && /\.docx$/iu.test(resource.path);
 		if (!draft && !isDocsResource(resource) && !/\.md$/iu.test(resource.path)) {
@@ -71,23 +70,25 @@ export function createDocsOpener(accessor: ServicesAccessor) {
 			resource = target;
 		}
 		const source = { resource, label: options.label, initialText: options.initialText };
-		const input = createDocsInput(source);
-		const sessionEntry = instantiation.invokeFunction(boundArtifactSessionEntry, resource);
-		const entry = {
-			...artifactDetailEntry, ...sessionEntry, id: 'docs',
-			restoreCommand: 'sessions.restore.docs',
-			editorInput: input,
-			onEditorInputReplaced: (previous: IResourceEditorInput, replacement: IResourceEditorInput) => {
-				if (storage.get(activeDocsKey, StorageScope.WORKSPACE) === previous.resource.toString()) remember(replacement.resource);
-			},
-		} as const;
-		await agentWindow.openEntry(entry, () => {
-			remember(input.resource);
-			return entry;
-		}, { source: options.source });
+		const entry = instantiation.invokeFunction(docsEntry, source);
+		await agentWindow.openEntry(entry, undefined, { source: options.source });
 		if (draftSource) {
 			await storage.flush();
 			await instantiation.invokeFunction(accessor => accessor.get(IWorkingCopyBackupService)).delete(draftSource);
 		}
+	};
+}
+
+export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInput): IAgentWindowEntry {
+	const storage = accessor.get(IStorageService);
+	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	return {
+		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, source.resource), id: 'docs',
+		restoreCommand: 'sessions.restore.docs',
+		editorInput: createDocsInput(source),
+		onDidActivateEditor: current => remember(current.resource),
+		onEditorInputReplaced: (previous, replacement) => {
+			if (storage.get(activeDocsKey, StorageScope.WORKSPACE) === previous.resource.toString()) remember(replacement.resource);
+		},
 	};
 }

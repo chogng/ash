@@ -90,7 +90,7 @@ const { ArtifactCanvasEditorHost } = await import('../../contrib/artifact/browse
 const { ArtifactCanvasEditorService, IArtifactCanvasEditorService } = await import('../../contrib/artifact/browser/artifactCanvasEditorService.js');
 const { ArtifactCanvasLayersView, ArtifactCanvasPropertiesView } = await import('../../contrib/artifact/browser/artifactCanvasPanelViews.js');
 const { ArtifactWorkspaceId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
-const { ArtifactEditorView } = await import('../../contrib/artifact/browser/artifactEditor.js');
+const { ArtifactEditorView, ArtifactWorkspaceView } = await import('../../contrib/artifact/browser/artifactEditor.js');
 const { ArtifactPins, IArtifactPins } = await import('../../contrib/artifact/browser/artifactPins.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
 const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
@@ -1340,13 +1340,16 @@ test('Design reuses the exact Library version without importing again or duplica
 });
 
 class ArtifactFixture extends Disposable {
-	readonly page: InstanceType<typeof ArtifactEditorView>;
+	private readonly home: InstanceType<typeof ArtifactEditorView>;
+	private readonly child: InstantiationService;
+	private readonly workspaces = new Map<string, InstanceType<typeof ArtifactWorkspaceView>>();
+	page: InstanceType<typeof ArtifactEditorView> | InstanceType<typeof ArtifactWorkspaceView>;
 	private readonly commands: CommandService;
 	readonly editors: InstanceType<typeof ArtifactCanvasEditorService>;
 	constructor(parent = services) {
 		super();
 		setARIAContainer(browser.window.document.body);
-		const child = this._register(parent.createChild());
+		const child = this.child = this._register(parent.createChild());
 		this.editors = this._register(child.createInstance(ArtifactCanvasEditorService));
 		child.registerInstance(IArtifactCanvasEditorService, this.editors);
 		if (!child.has(IArtifactCatalogService)) child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
@@ -1365,7 +1368,13 @@ class ArtifactFixture extends Disposable {
 			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected,
 			conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 			open: unexpected,
-			openEntry: async (_entry, initialize) => { initialize?.(); },
+			openEntry: async (entry, initialize) => {
+				if (entry.editorTool === 'artifacts') {
+					const id = entry.editorInput!.resource.path.split('/').at(-1)!;
+					this.showDocument(this.editors.artifactDocuments.get().get(id)!);
+				}
+				initialize?.();
+			},
 			whenCustomViewReady: unexpected,
 			replaceEditorResource: unexpected, restore: unexpected,
 		});
@@ -1380,19 +1389,44 @@ class ArtifactFixture extends Disposable {
 		child.registerInstance(IAuxiliaryWindowService, this._register(child.createInstance(BrowserAuxiliaryWindowService, browser.window as unknown as Window, root)));
 		child.registerInstance(IArtifactPins, this._register(child.createInstance(ArtifactPins)));
 		this.commands = this._register(new CommandService(child));
-		this.page = this._register(child.createInstance(ArtifactEditorView, browser.window.document));
+		this.page = this.home = this._register(child.createInstance(ArtifactEditorView, browser.window.document));
 		browser.window.document.body.append(this.page.domNode);
-		browser.window.document.body.prepend(this.page.titlebarContent);
-		this.page.initialize();
 		this.page.layout({ width: 1000, height: 720 });
 		this.page.setVisible(true);
 	}
+	openMode(mode: Parameters<typeof this.editors.getDocument>[0]): void {
+		this.showDocument(this.editors.getDocument(mode));
+	}
+
+	private showDocument(document: InstanceType<typeof ArtifactCanvasDocumentController>): void {
+		const key = document.resource.toString();
+		let workspace = this.workspaces.get(key);
+		if (!workspace) {
+			workspace = this._register(this.child.createInstance(ArtifactWorkspaceView, browser.window.document, document, unexpected));
+			this.workspaces.set(key, workspace);
+			browser.window.document.body.append(workspace.domNode);
+		}
+		this.page.setVisible(false);
+		this.page.titlebarContent?.remove();
+		this.page = workspace;
+		browser.window.document.body.prepend(workspace.titlebarContent);
+		workspace.setVisible(true);
+		workspace.layout({ width: 1000, height: 720 });
+	}
+
+	showHome(): void {
+		this.page.setVisible(false);
+		this.page.titlebarContent?.remove();
+		this.page = this.home;
+		this.page.setVisible(true);
+	}
+
 	runCommand(id: string, ...args: unknown[]): Promise<unknown> {
 		return this.commands.executeCommand(id, ...args);
 	}
 
 	click(label: string): void {
-		const buttons = [this.page.domNode, this.page.titlebarContent].flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
+		const buttons = [this.page.domNode, this.page.titlebarContent!].flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"]')));
 		const button = buttons.find(element => element.getAttribute('aria-label') === label && !element.closest('[hidden]'));
 		assert.ok(button, label);
 		button.click();
@@ -1406,9 +1440,9 @@ test('switching Artifacts content leaves focus with the invoking control until t
 	document.body.append(trigger);
 	try {
 		trigger.focus();
-		fixture.page.openMode(ArtifactWorkspaceId.Design);
+		fixture.openMode(ArtifactWorkspaceId.Design);
 		assert.equal(document.activeElement, trigger);
-		fixture.page.showHome();
+		fixture.showHome();
 		assert.equal(document.activeElement, trigger);
 		fixture.page.focus();
 		assert.equal(document.activeElement, fixture.page.domNode);
@@ -1420,18 +1454,18 @@ test('switching Artifacts content leaves focus with the invoking control until t
 test('Artifacts offers Chat creation choices and retains each canvas document, selection and camera', () => {
 	using fixture = new ArtifactFixture();
 	assert.equal(fixture.page.domNode.querySelectorAll('.ash-new-artifact-button').length, 7);
-	assert.equal(fixture.page.detailsContainerId, undefined);
-	fixture.page.openMode(ArtifactWorkspaceId.Design);
+	assert.equal(fixture.page instanceof ArtifactEditorView, true);
+	fixture.openMode(ArtifactWorkspaceId.Design);
 	const design = fixture.editors.activeEditor.get()!;
 	pressCanvas(design, 'r');
 	pressCanvas(design, '+');
 	const selected = [...design.selection.ids];
 	const transform = projectedTransform(design);
-	fixture.page.showHome();
+	fixture.showHome();
 	assert.equal(fixture.editors.activeEditor.get(), undefined);
 	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
-	fixture.page.openMode(ArtifactWorkspaceId.Whiteboard);
+	fixture.openMode(ArtifactWorkspaceId.Whiteboard);
 	const whiteboardToolbar = fixture.editors.activeEditor.get()!.domNode.querySelector('.ash-artifact-toolbar')!;
 	assert.ok(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'));
 	assert.equal(whiteboardToolbar.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
@@ -1440,7 +1474,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(whiteboard.model.value.shapes[0].kind, 'group');
 	whiteboard.model.undo();
 	assert.equal(whiteboard.model.value.shapes.length, 0);
-	fixture.page.showHome();
+	fixture.showHome();
 	fixture.page.focus();
 	assert.equal(fixture.page.domNode.ownerDocument.activeElement, fixture.page.domNode);
 	assert.equal(design.documentController.model.value.shapes.length, 1);
@@ -1450,16 +1484,16 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 		[ArtifactWorkspaceId.Sites, 'page'],
 		[ArtifactWorkspaceId.Prototype, 'screen'],
 	] as const) {
-		fixture.page.openMode(mode);
+		fixture.openMode(mode);
 		const editor = fixture.editors.activeEditor.get()!;
 		assert.equal(editor.documentController.model.value.mode, mode);
 		const toolbar = editor.domNode.querySelector('.ash-artifact-toolbar')!;
 		assert.ok(toolbar.querySelector(`[data-action-id="sessions.artifacts.${mode}.${action}"]`));
 		assert.equal(toolbar.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
 		assert.equal(fixture.editors.getDocument(mode).model.value.shapes.length, 0);
-		assert.equal(fixture.page.detailsContainerId !== undefined, true);
+		assert.ok(fixture.page instanceof ArtifactWorkspaceView);
 	}
-	fixture.page.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(ArtifactWorkspaceId.Design);
 	assert.equal(fixture.editors.activeEditor.get(), design);
 	assert.deepEqual([...design.selection.ids], selected);
 	assert.deepEqual(projectedTransform(design), transform);
@@ -1471,7 +1505,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 
 test('Design owns HTML preview and retires the independent Make entry', () => {
 	using fixture = new ArtifactFixture();
-	fixture.page.openMode(ArtifactWorkspaceId.Design);
+	fixture.openMode(ArtifactWorkspaceId.Design);
 	const preview = fixture.page.domNode.querySelector<HTMLIFrameElement>('.ash-design-html-preview')!;
 	assert.equal(preview.hidden, true);
 	fixture.click('Preview HTML');
@@ -1557,7 +1591,7 @@ test('Artifacts reports generated file open failures and retains the published c
 
 test('Artifacts Slides order and Brand variants use their own complete undo history', () => {
 	using fixture = new ArtifactFixture();
-	fixture.page.openMode(ArtifactWorkspaceId.Slides);
+	fixture.openMode(ArtifactWorkspaceId.Slides);
 	const toolbar = fixture.page.domNode.querySelector('.ash-artifact-toolbar-workspace')!;
 	const earlier = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.earlier"] button')!;
 	const later = () => toolbar.querySelector<HTMLButtonElement>('[data-action-id="sessions.artifacts.slides.later"] button')!;
@@ -1583,7 +1617,7 @@ test('Artifacts Slides order and Brand variants use their own complete undo hist
 	assert.equal(later().disabled, true);
 	slides.undo();
 	assert.deepEqual(slides.value.shapes.map(shape => shape.id), order);
-	fixture.page.openMode(ArtifactWorkspaceId.Brand);
+	fixture.openMode(ArtifactWorkspaceId.Brand);
 	fixture.click('Square asset');
 	fixture.click('Create size variants');
 	const brand = fixture.editors.getDocument(ArtifactWorkspaceId.Brand).model;
@@ -1597,8 +1631,8 @@ test('Artifacts Slides order and Brand variants use their own complete undo hist
 test('Artifacts menu commands use their originating workspace and reject hidden workspaces', async () => {
 	using first = new ArtifactFixture();
 	using second = new ArtifactFixture();
-	first.page.openMode(ArtifactWorkspaceId.Slides);
-	second.page.openMode(ArtifactWorkspaceId.Slides);
+	first.openMode(ArtifactWorkspaceId.Slides);
+	second.openMode(ArtifactWorkspaceId.Slides);
 	const firstDocument = first.editors.getDocument(ArtifactWorkspaceId.Slides);
 	const firstSlides = firstDocument.model;
 	const secondSlides = second.editors.getDocument(ArtifactWorkspaceId.Slides).model;
@@ -1625,7 +1659,7 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 
 	first.click('More Actions');
 	assert.ok(contextMenu);
-	first.page.openMode(ArtifactWorkspaceId.Whiteboard);
+	first.openMode(ArtifactWorkspaceId.Whiteboard);
 	assert.equal(contextMenu, undefined);
 	await commandService.executeCommand(addSlide, source);
 	await commandService.executeCommand(addSlide);
@@ -2731,7 +2765,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	const unload = new browser.window.Event('beforeunload', { cancelable: true });
 	browser.window.dispatchEvent(unload);
 	assert.equal(unload.defaultPrevented, true);
-	view.page.showHome();
+	view.showHome();
 	view.page.focus();
 	assert.equal(view.page.domNode.ownerDocument.activeElement?.getAttribute('data-artifact-workspace'), `canvas:${id}`);
 	await view.runCommand('sessions.artifacts.openCanvasArtifact', view.editors.createArtifactDocument('slides', createSlides()).model.value.documentId);

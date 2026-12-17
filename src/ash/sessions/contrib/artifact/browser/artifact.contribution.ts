@@ -3,7 +3,7 @@ import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { entryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
@@ -26,7 +26,7 @@ import { chatCreationKinds } from '../../../../workbench/services/sessions/commo
 import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
 import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
-import { openArtifacts } from './artifactWorkspaceOpener.js';
+import { openArtifacts, openArtifactCanvas, restoreArtifactMode } from './artifactWorkspaceOpener.js';
 import { ArtifactPins, IArtifactPins } from './artifactPins.js';
 import { createArtifactSession } from './newArtifactAction.js';
 import './artifactCanvasWorkspaces.js';
@@ -45,19 +45,18 @@ CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => 
 	return true;
 });
 
-registerEditorPane({ id: 'sessions.editor.artifacts', name: 'Artifacts', canOpen: input => input.resource.scheme === 'ash-artifacts' && input.resource.path === '/page' ? EditorPaneMatch.Default : EditorPaneMatch.None, create: options => options.instantiationService!.createInstance(ArtifactEditorPane) });
+registerEditorPane({ id: 'sessions.editor.artifacts', name: 'Artifacts', canOpen: input => input.resource.scheme === 'ash-artifacts' && (input.resource.path === '/page' || input.editorId === 'sessions.editor.artifacts') ? EditorPaneMatch.Default : EditorPaneMatch.None, create: options => options.instantiationService!.createInstance(ArtifactEditorPane) });
 
-CommandsRegistry.register('sessions.show.artifacts', (accessor, source) => openArtifacts(accessor, page => page.showHome(), entryOpenOptions(source)));
-CommandsRegistry.register('sessions.restore.artifacts', (accessor, source) => openArtifacts(accessor, undefined, { source: source === 'restore' ? source : undefined, restoreCommand: 'sessions.restore.artifacts' }));
+CommandsRegistry.register('sessions.show.artifacts', (accessor, source) => openArtifacts(accessor, entryOpenOptions(source)));
+CommandsRegistry.register('sessions.restore.artifacts', restoreArtifactMode);
 CommandsRegistry.register('sessions.artifacts.openMode', (accessor, value) => {
 	if (typeof value !== 'string' || !getArtifactWorkspace(value)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
-	return openArtifacts(accessor, page => page.openMode(value as ArtifactWorkspaceId), { restoreCommand: 'sessions.restore.artifacts' });
+	return openArtifactCanvas(accessor, value as ArtifactWorkspaceId);
 });
 const openArtifactsCommand = 'sessions.open.artifacts';
-const newArtifactMenu = new MenuId('SessionsNewArtifact');
 for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 	MenusRegistry.appendMenuItem(menu, {
-		submenu: newArtifactMenu,
+		submenu: Menus.NewArtifact,
 		title: localize2('sessions.artifacts.new', 'New artifact'),
 		icon: Lxicon.add,
 		group: 'navigation',
@@ -68,7 +67,7 @@ for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 for (const [order, kind] of chatCreationKinds.entries()) {
 	const id = `${CREATE_ARTIFACT_SESSION_COMMAND_ID}.${kind}`;
 	CommandsRegistry.register(id, accessor => accessor.get(ICommandService).executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind));
-	MenusRegistry.appendMenuItem(newArtifactMenu, {
+	MenusRegistry.appendMenuItem(Menus.NewArtifact, {
 		command: { id, title: getArtifactTitle(kind), icon: creationIcons[kind] },
 		group: 'navigation',
 		order,
@@ -111,7 +110,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 			const page = ArtifactEditorView.getFocused(focused);
 			if (!page) { return undefined; }
-			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Artifacts\nUse Tab and Shift+Tab to reach filters, search, view options, creation cards and your existing work. Press Enter on a creation card to select its type in New Chat. Send the first message to create and open the artifact. When the title is a button, press Enter to open the available artifact actions. Use Up and Down to move through the menu and Escape to return to the title. If Rename is available, choose it or double-click the title to edit it in place. Press Enter to save or Escape to cancel. In an artifact editor, use Left and Right in the window title bar to reach Export, Maximize editor, Restore split view, or Close editor. Close editor returns to the chat. Show Secondary Side Bar opens canvas properties when available. Press Enter on a generated artifact to return to the chat that created it. Open its file from that chat. Other saved work opens in its editor. Use Left and Right to move between All, Yours and Shared with you. Press Enter or Space to apply the focused filter. Search filters titles. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner and Type filters combine with search. Reset filters restores the defaults. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Layout grid switches your work between grid and list views. The Artifacts navigation item returns home and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Artifacts\nUse Tab and Shift+Tab to reach filters, search, view options, creation cards and your existing work. Press Enter on a creation card to select its type in New Chat. Send the first message to create and open the artifact. Press Enter on the Artifact menu beside the title to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it or double-click the title to edit it in place. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Close editor. Add Tab lists the available artifact types. Find Export in the document toolbar below the tabs. Close editor returns to the chat. Show Secondary Side Bar opens canvas properties when available. Press Enter on a generated artifact to return to the chat that created it. Open its file from that chat. Other saved work opens in its editor. Use Left and Right to move between All, Yours and Shared with you. Press Enter or Space to apply the focused filter. Search filters titles. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner and Type filters combine with search. Reset filters restores the defaults. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Layout grid switches your work between grid and list views. The Artifacts navigation item returns home and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
 		},
 	});
 }

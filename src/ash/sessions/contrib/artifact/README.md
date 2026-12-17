@@ -10,22 +10,22 @@ IDE Chat 和 Agent Window Code 在输入框上方使用共享的 [`SessionArtifa
 
 作品是文件，canvas 是文件编辑器的承载区域，不表示 workspace。七种文件类型可复用编辑器和内部组件，文件内容及保存状态由对应模型持有。Artifacts 负责作品目录和打开入口。
 
-七类作品共用同一个 Sessions [`EditorPart`](../../browser/parts/editorPart.ts) 的产品页面组。打开作品时，`EditorPart` 切换活动 `EditorPane` 并给它分配正文区域。七类指作品类型，多个类型可以复用同一个 Pane 和正文组件。
+作品目录和 Projects 共用产品页面组。七类作品使用 [`EditorParts`](../../browser/parts/editorParts.ts) 中独立的 Artifacts 编辑组。每份作品按资源 URI 打开一个标签，重复打开会选中已有标签。从第一份作品开始，编辑组就和 Code 一样将标准标签栏挂到窗口顶栏。点击加号可选择作品类型。切换标签时，标题、操作、属性和关联对话跟随当前作品。
 
 | 作品类型                   | `EditorPane`                                          | 正文                                                                                                                                                                                                                                       |
 | -------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Docs                       | [`DocsEditorPane`](../docs/browser/docsEditorPane.ts) | 分页视图直接读写 DOCX 工作副本。                                                                                                                                                                                                           |
-| Slides、Design、Whiteboard | [`ArtifactEditorPane`](browser/artifactEditor.ts)     | `ArtifactEditorView` 保留对应工作区，`ArtifactEditorWidget` 组织编辑交互，[`ArtifactCanvasView`](browser/view/artifactCanvasView.ts) 渲染 SVG 图层。                                                                                       |
+| Slides、Design、Whiteboard | [`ArtifactEditorPane`](browser/artifactEditor.ts)     | `ArtifactWorkspaceView` 持有单个工作区，`ArtifactEditorWidget` 组织编辑交互，[`ArtifactCanvasView`](browser/view/artifactCanvasView.ts) 渲染 SVG 图层。                                                                                    |
 | Motion                     | `ArtifactEditorPane`                                  | 复用共享的 `ArtifactCanvasView`，以 Motion 模式打开，由 Motion contribution 提供时间线和关键帧编辑。                                                                                                                                       |
 | Sheet、Data                | `ArtifactTableEditor`                                 | [`ArtifactTableEditor`](browser/artifactTableEditor.ts) 按文件 URI 解析 `ArtifactTableModel`，以 `ArtifactTableEditorWidget` 复用基础 `Table` 编辑单元格。Sheets、Data 只注册各自目录入口，共用模型、文件服务和编辑器均归 Artifacts 持有。 |
 
-每个 Pane 通过 `titlebarContent` 提供自己的 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts)。桌面窗口的 `TitlebarPart` 将活动 Pane 的标题和操作放到 `EditorPart` 上方并对齐。标题栏和正文视觉上属于同一列，各自由窗口标题栏和编辑区挂载。左侧 `SessionsPart` 保留对话，作品注册的详情视图按需显示在 `EditorPart` 右侧停靠的 `AuxiliaryBarPart`。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
+窗口顶栏显示标签、加号和编辑区域的布局操作。每个 Pane 通过 `createEditorToolbar` 将 [`ArtifactTitleBarWidget`](browser/artifactTitleBarWidget.ts) 交给编辑组，在标签下方显示当前作品的标题、菜单和导出操作。左侧 `SessionsPart` 保留对话，作品注册的详情视图按需显示在 `EditorPart` 右侧停靠的 `AuxiliaryBarPart`。参见 [Sessions 布局](../../LAYOUT.md#artifacts-conversation-and-editor-composition)。
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`ArtifactCanvasView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
 创建卡片先保存对应类型的空白文件，再创建 Ash Chat Thread。工作区保存文件与 Thread 的关联，重新打开作品时恢复该 Thread。绑定的 Turn 只提供作品读取工具及一种编辑工具，范围由 Session 和 Thread 确定。文档按文本片段编辑，表格按单元格区块和行列编辑，画布按对象 ID 编辑。各模型验证当前版本和整批操作后，通过原有工作副本保存。
 
-[Docs](../docs/README.md) 在 Chat 中复用 Arkdown，默认创建 `.docx` 文件，草稿保存在个人配置目录的 `creator/<workspace-id>/docs/<document-id>/` 下。聊天工具与手动编辑共享文档工作副本。`IArtifactAutoSaveService` 负责自动保存，关闭前等待最新修改落盘。Code 的 Markdown 文件不进入作品列表。Sheet 和 Data 的草稿自动保存在当前工作区，重开后可从 Artifacts 继续编辑。导出 CSV 会生成独立文件。
+[Docs](../docs/README.md) 在 Chat 中复用 Arkdown，默认创建 `.docx` 文件，草稿保存在个人配置目录的 `Artifacts/docs/<document-id>/` 下。聊天工具与手动编辑共享文档工作副本。`IArtifactAutoSaveService` 负责自动保存，关闭前等待最新修改落盘。Code 的 Markdown 文件不进入作品列表。Sheet 和 Data 的草稿默认保存在 `Artifacts/tables/`，重开后可从 Artifacts 继续编辑。导出 CSV 会生成独立文件。
 
 ## 画布工作区
 
@@ -46,7 +46,7 @@ Sites 尚未提供网站布局重排、路由文档和发布，完整领域约�
 
 ### Design 画布布局
 
-Design 的标题和窗口操作使用共用的 Artifact 标题栏，编辑工具位于画布工具栏。保存副本和导出 SVG 可从标题栏的「导出」菜单打开，也可使用画布右键菜单。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧 Artifacts 导航返回创作主页。
+Design 的标题和作品操作位于标签下方，编辑工具位于画布工具栏。保存副本和导出 SVG 可从作品工具栏的「导出」菜单打开，也可使用画布右键菜单。添加画板和导入图片可使用快捷键或右键菜单；自动保存失败时，右键菜单提供重试保存。点击左侧 Artifacts 导航返回创作主页。
 
 画布工作区和 Docs 共用底部居中的 `ArtifactToolbar`，右键菜单使用 `ArtifactContextMenu`。基座拥有呈现、动作视图与菜单生命周期，编辑器拥有选区、命令和业务状态。画布显式选择黑色外观，Docs 跟随窗口主题。Slides 和 Sites 的页码导航由各自的页面导航组件挂载到工具栏。
 
@@ -91,7 +91,7 @@ Sessions 的 `artifact` contribution 负责 Agent Window 的作品目录、工�
 | [browser/artifactCanvasDocumentController.ts](browser/artifactCanvasDocumentController.ts)                                                                                     | `ArtifactCanvasDocumentController`，文件身份、读取版本、保存基准、异步文件操作和共享 `IWorkingCopy` 契约                         |
 | [browser/artifactCanvasEditorHost.ts](browser/artifactCanvasEditorHost.ts)                                                                                                     | `ArtifactCanvasEditorHost`，借用窗口文档，拥有编辑器装配、布局、焦点和浏览器关闭检查                                             |
 | [browser/artifactCanvasEditorService.ts](browser/artifactCanvasEditorService.ts)、[artifactCanvasPanelViews.ts](browser/artifactCanvasPanelViews.ts)                           | 按模式持有的窗口文档、工作副本注册与当前编辑器的可观察引用，以及借用该实例文档、选区和属性组件的 Layers 与 Shape properties 视图 |
-| [browser/artifactEditor.ts](browser/artifactEditor.ts)、[artifactWorkspaceRegistry.ts](browser/artifactWorkspaceRegistry.ts)                                                   | ArtifactEditorPane、模式导航、工作空间保留与模式注册契约                                                                         |
+| [browser/artifactEditor.ts](browser/artifactEditor.ts)、[artifactWorkspaceRegistry.ts](browser/artifactWorkspaceRegistry.ts)                                                   | 作品目录、画布编辑器、工作区挂载与模式注册契约                                                                                   |
 | [browser/artifact.contribution.ts](browser/artifact.contribution.ts)、[artifactCanvasEditor.contribution.ts](browser/artifactCanvasEditor.contribution.ts)                     | 前者注册 Artifacts 导航及帮助，后者注册共享画布面板、快捷键和帮助                                                                |
 
 一个文件可以承接紧密相关的完整职责。几何和文档序列化目前各自保持在小模块中；新增能力时按实际职责拆分。
@@ -110,7 +110,7 @@ Typography 面板面向整层或当前字符选区，显示混合值，支持字
 
 `common/core` 只定义空间值与计算，文档类型和可变模型依赖它。`common/model` 拥有文档及历史，命令依赖模型。`common` 使用基础 JavaScript 与所属公共服务契约；DOM、文件操作和页面装配留在 `browser`。
 
-编辑器组件使用本目录的公共模型、命令和文件控制器，通过公共契约调用贡献。窗口编辑器服务按 Artifacts 模式创建并注册文档控制器；`ArtifactEditorView` 的每个工作空间通过设计页面组件借用自己的文档，把能力装配函数传给 Widget，并转交编辑器布局与焦点。左右面板读取当前画布的同一份文档和选区；属性 View 只挂载 Widget 拥有的属性组件，视图切换不会创建第二份文档、选区或属性状态。Widget 创建 View、共享工具栏、输入控制器和一组贡献实例；各组件持有自己的 DOM、样式和订阅。宿主只定位直接挂载的组件根节点。
+编辑器组件使用本目录的公共模型、命令和文件控制器，通过公共契约调用贡献。窗口编辑器服务按作品身份创建并注册文档控制器。每个 `ArtifactWorkspaceView` 通过设计页面组件借用自己的文档，把能力装配函数传给 Widget，并转交编辑器布局与焦点。左右面板读取当前画布的同一份文档和选区；属性 View 只挂载 Widget 拥有的属性组件，视图切换不会创建第二份文档、选区或属性状态。Widget 创建 View、共享工具栏、输入控制器和一组贡献实例；各组件持有自己的 DOM、样式和订阅。宿主只定位直接挂载的组件根节点。
 
 | 状态                                     | 持有者                                      | 保存进文件                     |
 | ---------------------------------------- | ------------------------------------------- | ------------------------------ |
@@ -128,7 +128,7 @@ Typography 面板面向整层或当前字符选区，显示混合值，支持字
 | 当前工具与模式                           | 每个 Widget                                 | 否                             |
 | 文件 URI、读取版本、已保存内容和操作状态 | `ArtifactCanvasDocumentController`          | 否                             |
 
-多个 Widget 可以使用同一个文档控制器，共享已提交内容与历史，同时保留各自的选区和视口。Widget 借用控制器的模型；单独释放 Widget 会取消手势，释放 View、输入控制器、共享工具栏及该实例的全部贡献，并清理订阅和命令查找记录。View 释放画布的主题与配置订阅，Motion 释放播放时钟；文档仍由控制器持有。活动页切换隐藏对应编辑组或 EditorPane，`ArtifactEditorView` 保留页面组件与 Widget；隐藏画布会取消手势并停止动画播放，回到设计页时恢复原选区和视口。Artifacts 页面使用 EditorPart 中保留的产品编辑组，不进入会话 Code 工作集，页面切换不会触发关闭确认。画布工作区由控制器自动保存：未命名草稿以现有设计文件包格式保存在当前 UI profile 的兼容磁盘路径 `creator/<workspace-id>/<document-id>.ash-design`（运行时状态使用 `artifacts.*`）；工作空间机器状态只记录上次文档 URI，重新进入 Design 时加载该文件包。已打开的文件保留版本检查并自动写回。正常关闭等待全部修改保存，不询问保存；失败时保留画布内容并阻止关闭，可重试。保存副本、导出与发布仍需显式操作。窗口关闭后释放文档。
+多个 Widget 可以使用同一个文档控制器，共享已提交内容与历史，同时保留各自的选区和视口。Widget 借用控制器的模型；单独释放 Widget 会取消手势，释放 View、输入控制器、共享工具栏及该实例的全部贡献，并清理订阅和命令查找记录。View 释放画布的主题与配置订阅，Motion 释放播放时钟；文档仍由控制器持有。切换标签时，编辑组保留各自的 EditorPane 和 Widget。隐藏画布会取消手势并停止动画播放，回到设计页时恢复原选区和视口。切换页面会隐藏整个编辑组，作品标签独立于 Code 会话工作集。控制器自动保存画布工作区。未命名草稿以设计文件包格式默认保存在个人配置目录的 `Artifacts/<document-id>.ash-design`。工作区保存标签顺序和当前作品标识，重新进入 Design 时加载对应文件包。已打开的文件保留版本检查并自动写回。正常关闭等待全部修改保存，不询问保存；失败时保留画布内容并阻止关闭，可重试。保存副本、导出与发布仍需显式操作。窗口关闭后释放文档。
 
 文档文件保存所属模式；打开和恢复备份必须匹配当前工作空间。原有未记录模式的 Design 文件保持 Design 语义。每种模式的工作副本资源为 `ash-artifacts:/<mode>`，窗口导航迁移旧的 Design 命令顺序与页面选择。
 
@@ -186,7 +186,7 @@ Shift+A 为所选画板添加横向自动布局，或将同级选区包入新画
 
 Design 仍可导入版本 1 的 `.ash-design.json`，保留原对象、分组、文字、路径和动画；首次保存选择版本 2 包，不改写旧文件。配置和 UI 存储各自保存偏好，不承接文档内容。对象可携带 `motion`，包含毫秒时长、循环标记及从 0 到 1 严格递增的关键帧；每帧保存父坐标系中的位置、旋转和透明度。所有关键帧编辑经过同一个撤销历史。格式版本、模型编辑令牌和磁盘读取版本分别表示文件结构、当前编辑状态和文件写入依据。
 
-独立的 Slides 作品自动保存到当前 UI profile 的 `creator/<workspace-id>/slides/<document-id>.ash-design`。Artifacts 从这些文件包加载作品，可在「我的」重新打开。导出可编辑副本会创建独立文件包，导出 SVG 会生成单独文件。常规 Slides 工作区通过文件包打开已有幻灯片。
+独立的 Slides 作品默认保存到个人配置目录的 `Artifacts/slides/<document-id>.ash-design`。Artifacts 从这些文件包加载作品，可在「我的」重新打开。导出可编辑副本会创建独立文件包，导出 SVG 会生成单独文件。常规 Slides 工作区通过文件包打开已有幻灯片。
 
 `ArtifactCanvasDocumentController` 调用已有文件与对话框服务。桌面和连接 App Server 的浏览器沿已有文件服务访问工作区；独立浏览器通过用户选定的文件夹访问文件。手动保存模式在打开其他文档和桌面关闭时会提供保存、放弃或取消；浏览器关闭使用同步的未保存提示。跨窗口写入使用文件版本检查。
 

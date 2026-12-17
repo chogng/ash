@@ -31,7 +31,7 @@ export class SessionsEditorService extends BrowserEditorService {
 
 	override async openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<void> {
 		if (options?.onlyWhenEmpty && (this.preview.value || this.visibleEditors.length > 0)) return;
-		const pageEditor = typeof target === 'object' && target.groupId === this.parts.pageGroupId;
+		const pageEditor = typeof target === 'object' && this.parts.isProductGroup(target.groupId);
 		if (!pageEditor && !options?.inactive && !isResourceDiffEditorInput(input)
 			&& input.resource.scheme !== Schemas.untitled && input.initialText === undefined
 			&& (!input.editorId || input.editorId === IMAGE_PREVIEW_EDITOR_ID)

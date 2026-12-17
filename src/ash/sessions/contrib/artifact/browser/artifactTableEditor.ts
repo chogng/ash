@@ -14,7 +14,6 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import type { ISessionsEditorPage } from '../../../browser/parts/editorPart.js';
 import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPins } from './artifactPins.js';
@@ -27,7 +26,7 @@ import './widget/artifactSurface.css';
 const panes = new WeakMap<Element, ArtifactTableEditor>();
 
 /** Opens one persisted Sheet or Data file through the normal editor lifecycle. */
-export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPage {
+export class ArtifactTableEditor extends EditorPane {
 	public static readonly ID = 'sessions.editor.table';
 	public readonly id = ArtifactTableEditor.ID;
 	private body!: HTMLElement;
@@ -35,7 +34,6 @@ export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPa
 	private readonly widget = this._register(new MutableDisposable<ArtifactTableEditorWidget>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactTableModel | undefined;
-	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
 	public override getTitleControl(): HTMLElement | undefined { return this.titlebar?.domNode; }
 
 	constructor(
@@ -56,6 +54,7 @@ export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPa
 		super.create(this.body);
 		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument,
 			getArtifactTitle('sheet'), undefined));
+		this.createEditorToolbar(this.titlebar.domNode, parent, this.body);
 		panes.set(this.body, this);
 		panes.set(this.titlebar.domNode, this);
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
@@ -104,7 +103,7 @@ export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPa
 			source.title.read(reader);
 			const title = this.getDocumentTitle(source);
 			widget.setTitle(title);
-			this.titlebar.setTitle(title);
+			this.titlebar.setTitle(title, source.kind);
 			this.titlebar.refreshTitleActions();
 		});
 	}
@@ -126,11 +125,11 @@ export class ArtifactTableEditor extends EditorPane implements ISessionsEditorPa
 	}
 	override focus(): void { this.widget.value?.focus(); }
 	public static getFocused(element: HTMLElement): ArtifactTableEditor | undefined {
-		const root = element.closest('.ash-table-editor-pane, .ash-sessions-titlebar-editor-page');
+		const root = element.closest('.ash-table-editor-pane, .ash-artifact-editor-header');
 		return root ? panes.get(root) : undefined;
 	}
 	public getAccessibilityHelp(): string {
-		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Choose Export CSV from Export in the window title bar. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
+		return localize({ bundle: 'ash.artifacts', key: 'tableHelp' }, 'In an editable table, use Tab and Shift+Tab to move between cells. At the first and last cells, Tab leaves the table. Use Up, Down and Enter to move between rows. Left and Right move the text cursor. Paste tab-separated rows to fill a cell range; the table expands as needed. Add row and Add column extend the table. Delete row and Delete column remove the active cell’s row or column; the last row and column are preserved. Choose Export CSV from Export in the toolbar below the tabs. Changes save automatically and you can reopen the table from Artifacts.') + '\n\n';
 	}
 
 	public getAccessibleContent(): string { return this.widget.value?.getAccessibleContent() ?? ''; }

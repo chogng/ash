@@ -39,6 +39,10 @@ export interface IAgentWindowEntry {
 	/** Overrides workspace navigation; omission uses the workspace sidebar or its registered default. */
 	readonly sidebarContainerId?: string;
 	readonly showEditorTabs?: boolean;
+	/** Product documents can share a retained tool group without exposing navigation pages as tabs. */
+	readonly editorTool?: 'artifacts';
+	/** Remember the selected document on direct opens, tab switches and history replay. */
+	readonly onDidActivateEditor?: (input: IResourceEditorInput) => void;
 	/** An editor entry docks this view container in its EditorPart. */
 	readonly detailsContainerId?: string;
 	readonly showDetailsByDefault?: boolean;

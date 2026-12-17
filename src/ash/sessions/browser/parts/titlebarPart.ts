@@ -276,34 +276,34 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 
 	animateSidebarReveal(): Animation | undefined { return animateSidebarReveal(this.sidebarBand); }
 
-	private measureEditorRegion(left: number, page: boolean, conversationVisible: boolean): number {
+	private measureEditorRegion(left: number, conversationVisible: boolean): number {
 		const row = this.contentDomNode;
 		const ownerWindow = row.ownerDocument.defaultView!;
 		const navigationEnd = this.leftControls.getBoundingClientRect().right;
 		const rightControlsWidth = this.rightControls.getBoundingClientRect().width;
-		if (!page && conversationVisible) {
+		if (conversationVisible) {
 			const centerMinimum = parseFloat(ownerWindow.getComputedStyle(this.sessionContent).minWidth) || 0;
 			if (left < navigationEnd + centerMinimum + rightControlsWidth) return 0;
 		}
-		const start = Math.max(left, navigationEnd + (page ? rightControlsWidth : 0));
+		const start = Math.max(left, navigationEnd);
 		const rowInset = parseFloat(ownerWindow.getComputedStyle(row).paddingRight) || 0;
 		const trailingWidth = this.sidePaneActions.element.getBoundingClientRect().width;
 		return Math.max(0, row.getBoundingClientRect().right - start - rowInset - trailingWidth);
 	}
 
-	public layoutEditorRegion(left: number | undefined, page: HTMLElement | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
+	public layoutEditorRegion(left: number | undefined, conversationVisible: boolean, tabs: IDimension | undefined, setTabsHost: (host: HTMLElement | undefined) => void): void {
 		this.domNode.classList.toggle('conversation-hidden', !conversationVisible);
-		this.domNode.classList.toggle('has-editor-region', left !== undefined && !page);
+		this.domNode.classList.toggle('has-editor-region', left !== undefined);
 
-		const width = left === undefined ? 0 : this.measureEditorRegion(left, !!page, conversationVisible);
-		this.domNode.classList.toggle('has-editor-region', width > 0 && !page);
+		const width = left === undefined ? 0 : this.measureEditorRegion(left, conversationVisible);
+		this.domNode.classList.toggle('has-editor-region', width > 0);
 		this.editorRegion.style.flexBasis = `${width}px`;
 
-		const showRegion = width > 0 && (conversationVisible || !!page || !!tabs);
+		const showRegion = width > 0 && (conversationVisible || !!tabs);
 		if (showRegion) this.editorRegion.hidden = false;
 
 		let hostedTabWidth: number | undefined;
-		if (tabs && !page && showRegion) {
+		if (tabs && showRegion) {
 			// Only a candidate tab strip needs the final flex allocation.
 			const style = this.editorRegion.ownerDocument.defaultView!.getComputedStyle(this.editorRegion);
 			const tabWidth = tabs.width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
@@ -311,13 +311,9 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 			if (tabWidth <= bounds.width && tabs.height <= bounds.height) hostedTabWidth = tabWidth;
 		}
 		const hostTabs = hostedTabWidth !== undefined;
-		// Return focused tabs to the group before hiding or replacing their old host.
-		if (!hostTabs) setTabsHost(undefined);
-		if (page && this.editorRegion.firstElementChild !== page) this.editorRegion.replaceChildren(page);
-		else if (!page && this.domNode.classList.contains('has-editor-page-header')) this.editorRegion.firstElementChild?.remove();
-		this.editorRegion.hidden = !showRegion || (!conversationVisible && !page && !hostTabs);
-		this.domNode.classList.toggle('has-editor-page-header', !!page);
-		if (hostTabs) setTabsHost(this.editorRegion);
+		// Return focused tabs to the group before hiding their old host.
+		setTabsHost(hostTabs ? this.editorRegion : undefined);
+		this.editorRegion.hidden = !showRegion || (!conversationVisible && !hostTabs);
 
 		if ((hostedTabWidth ?? 0) !== this.hostedTabWidth) {
 			this.hostedTabWidth = hostedTabWidth ?? 0;

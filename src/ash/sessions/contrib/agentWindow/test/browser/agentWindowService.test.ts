@@ -517,6 +517,45 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal(fixture.contextKeys.getValue('sessions.agentWindowMode'), 'code');
 	});
 
+	test('switching tabs while a Docs conversation loads follows the last selected resource', async () => {
+		using fixture = new EntryFixture();
+		const first = { resource: URI.file('/first.docx') };
+		const second = { resource: URI.file('/second.docx') };
+		const preparing = new DeferredPromise<void>();
+		const ready = new DeferredPromise<void>();
+		const selected = new DeferredPromise<void>();
+		const activated: string[] = [];
+		const entry: IAgentWindowEntry = {
+			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', conversation: 'visible', chatSource: 'desktop-chat',
+			onDidActivateEditor: input => activated.push(input.resource.path),
+		};
+		let switching = false;
+		await fixture.service.openEntry({
+			...entry, editorInput: first, prepareSession: async () => {
+				if (switching) { await preparing.complete(); await ready.p; }
+				return true;
+			}
+		});
+		await fixture.service.openEntry({
+			...entry, editorInput: second, prepareSession: async () => {
+				if (switching) await selected.complete();
+				return true;
+			}
+		});
+		assert.equal(fixture.activeGroupId, 'artifacts');
+		assert.deepEqual(fixture.pageInputs, []);
+		switching = true;
+		fixture.changeActiveDocument(first);
+		await preparing.p;
+		fixture.changeActiveDocument(second);
+		await ready.complete();
+		await selected.p;
+		await fixture.service.runOperation(async () => { });
+		assert.deepEqual(activated, ['/first.docx', '/second.docx', '/first.docx', '/second.docx']);
+		assert.equal(fixture.activeInput, second);
+		assert.deepEqual(fixture.errors, []);
+	});
+
 	test('different resources in one entry have distinct history destinations', async () => {
 		using fixture = new EntryFixture();
 		const entry: IAgentWindowEntry = { ...chatEntry, id: 'docs', content: 'editor', focus: 'editor' };
@@ -1259,7 +1298,8 @@ class EntryFixture extends Disposable {
 			},
 		};
 		const pageGroup = { id: 'pages', inputs: this.pageInputs, setTitleVisible: (visible: boolean) => { this.pageTitleVisible = visible; } };
-		const groups = [documentGroup, pageGroup];
+		const artifactsGroup = { ...pageGroup, id: 'artifacts', inputs: [] as IResourceEditorInput[] };
+		const groups = [documentGroup, pageGroup, artifactsGroup];
 		let activeGroup: typeof groups[number] = documentGroup;
 		const activeInputs = new Map<string, IResourceEditorInput>();
 		const focusEditor = () => {
@@ -1274,7 +1314,7 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(IWorkspaceContextService, this.workspace);
 		this.services.registerInstance(IEditorPart, {
 			bindWindowEditorReturn: () => Disposable.None,
-			get documentGroups() { return groups.filter(group => group.id !== pageGroup.id && !group.id.startsWith('chat-browser-')); },
+			get documentGroups() { return groups.filter(group => group.id !== pageGroup.id && group !== artifactsGroup && !group.id.startsWith('chat-browser-')); },
 			get hasDocumentEditors() { return documentGroup.inputs.length > 0; },
 			onDidCloseLastDocumentEditor: () => Disposable.None,
 			setDocumentGroupsVisible: (visible: boolean) => { if (!visible) fixture.groupVisibility.set(documentGroup.id, false); },
@@ -1311,6 +1351,7 @@ class EntryFixture extends Disposable {
 				groups.push(group);
 				return group;
 			},
+			artifactsGroup, artifactsPart: { saveWorkingSet: () => ({}) }, isProductGroup: (id: string) => id === pageGroup.id || id === artifactsGroup.id,
 			pageGroupId: pageGroup.id, groups, mainWindowGroups: groups, get activeGroup() { return activeGroup; },
 			onDidChangeEditors: this.editorChanged.event,
 			onDidRevealActiveEditor: this.revealActiveEditor.event,

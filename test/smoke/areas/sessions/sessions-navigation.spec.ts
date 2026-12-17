@@ -10,7 +10,7 @@ import { Workbench } from '../../../automation/workbench.js';
 import { readStorageEntries, seedStorageOnNextLoad } from '../../../automation/storage.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { FileKind } from '../../../../src/ash/platform/files/common/files.js';
-import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
+import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { StorageScope, StorageTarget } from '../../../../src/ash/platform/storage/common/storage.js';
 
 test('Chat and Code scope the command palette and user shortcuts to the active mode', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ application, target, workbench }) => {
@@ -413,9 +413,9 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	await page.setViewportSize({ width: 1440, height: 860 });
 	const navigation = page.locator('.ash-sessions-activity-content');
 	const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
-	const editor = page.locator('[data-part="editor"] .ash-code-page-group');
+	const editor = page.locator('[data-part="editor"] [data-editor-tool="artifacts"]');
 	const titlebar = page.locator('[data-part="titlebar"]');
-	const header = titlebar.locator('.ash-sessions-titlebar-editor-page');
+	const header = editor.locator('.ash-artifact-editor-header:visible');
 	const sessions = page.locator('[data-part="sessions"]');
 	const sidebar = page.locator('[data-part="sidebar"]');
 	const details = page.locator('[data-part="auxiliarybar"]');
@@ -429,27 +429,29 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Secondary Side Bar'],
 	] as const;
 	const quick = new QuickAccess(page);
-	for (const [command, bodySelector, toolsLabel] of cases) {
+	for (const [index, [command, bodySelector, toolsLabel]] of cases.entries()) {
 		await artifacts.click();
 		await quick.runCommand(command);
 		const body = editor.locator(`${bodySelector}:visible`);
 		await expect(header.getByRole('heading')).toBeVisible();
 		await expect(body).toBeVisible();
-		await expect(editor.locator('.ash-editor-tabs')).toBeHidden();
+		const tabs = titlebar.locator('.ash-editor-tab-strip-hosted').getByRole('tab');
+		await expect(tabs).toHaveCount(index + 1);
+		await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
 		await expect(editor.locator('.stanza-editor-pane:visible')).toHaveCount(0);
 		await expect(sidebar).toBeVisible();
 		await expect(sessions).toBeVisible();
 		await expect(details).toBeHidden();
 		const titlebarBounds = (await titlebar.boundingBox())!;
-		const headerBounds = (await header.boundingBox())!;
-		expect(headerBounds.y).toBe(titlebarBounds.y);
+		const headerBounds = (await editor.locator('.ash-editor-group-header:visible').boundingBox())!;
+		expect(headerBounds.y).toBeCloseTo(titlebarBounds.y + titlebarBounds.height, 0);
 		expect(headerBounds.x).toBeCloseTo((await editor.boundingBox())!.x, 0);
 		expect(headerBounds.y + headerBounds.height).toBeLessThanOrEqual((await body.boundingBox())!.y);
-		await expect(editor.getByRole('button', { name: /^(Close artifact|Document tools|Show Secondary Side Bar)$/u })).toHaveCount(0);
+		await expect(titlebar.getByRole('button', { name: /^(Close artifact|Document tools|Show Secondary Side Bar)$/u })).toHaveCount(0);
 		const toggle = header.getByRole('button', { name: toolsLabel, exact: true });
 		if (command === 'workbench.action.document.new') {
 			await expect(toggle).toBeVisible();
-			await expect(body.locator('p[contenteditable]').first()).toBeEditable();
+			await expect(body).toBeEditable();
 			continue;
 		}
 		await toggle.click();
@@ -473,13 +475,11 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	}));
 	if ('windows' in application) {
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
-		const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(await realpath(testWorkspace.directory))).id;
-		const directory = join(profile, 'creator', workspaceId, 'tables');
+		const directory = artifactFilesRoot(URI.file(profile)).joinPathSegment('tables').fsPath;
 		await mkdir(directory, { recursive: true });
 		await Promise.all(files.map(file => writeFile(join(directory, file.name), file.content)));
 	} else {
-		const workspaceId = await page.evaluate(() => globalThis.ashWebWorkbenchHost?.workspace?.id ?? 'sessions');
-		const directory = URI.from({ scheme: 'ash-userdata', path: '/user/creator' }).joinPathSegment(encodeURIComponent(workspaceId)).joinPathSegment('tables');
+		const directory = artifactFilesRoot(URI.from({ scheme: 'ash-userdata', path: '/user' })).joinPathSegment('tables');
 		await page.evaluate(async ({ directory, files, directoryKind, fileKind }) => {
 			const database = await new Promise<IDBDatabase>((resolve, reject) => {
 				const request = indexedDB.open('ash-user-data-files', 1);
@@ -525,8 +525,9 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 	const openArtifacts = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const openTable = (kind: string) => page.locator(`.ash-artifacts-card.${kind}[data-artifact-workspace]`).press('Enter');
 	const table = (kind: string) => page.locator(`.ash-artifact-table-editor[data-artifact-mode="${kind}"]:visible`);
-	const title = () => page.locator('.ash-sessions-titlebar-editor-page h1').getByRole('button');
-	const exportMenu = () => page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Export', exact: true });
+	const title = () => page.locator('.ash-artifact-editor-header:visible h1');
+	const artifactMenu = () => page.getByRole('button', { name: 'Artifact menu', exact: true });
+	const exportMenu = () => page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Export', exact: true });
 	const pin = () => page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Budget sheet', exact: true });
 	for (const [kind, value] of drafts) {
 		await openArtifacts();
@@ -541,13 +542,13 @@ test('Artifacts restores editable Sheet and Data drafts after reopening', { tag:
 		await body.getByRole('button', { name: 'Add column', exact: true }).press('Enter');
 		await expect(body.getByRole('textbox', { name: 'Cell D2', exact: true })).toBeFocused();
 		if (kind === 'sheet' && target.appServerMode === 'required' && 'windows' in application) {
-			await title().click();
+			await artifactMenu().click();
 			await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
 			const name = page.getByRole('textbox', { name: 'Rename artifact', exact: true });
 			await name.fill('Budget sheet');
 			await name.press('Enter');
 			await expect(title()).toHaveText('Budget sheet');
-			await title().click();
+			await artifactMenu().click();
 			await page.getByRole('menuitem', { name: 'Pin to sidebar', exact: true }).click();
 			await expect(pin()).toBeVisible();
 			const output = join(await realpath(testWorkspace.directory), 'artifact-sheet.csv');
@@ -594,7 +595,7 @@ test('Artifacts home keeps the chat list and offers seven creation types', async
 	await navigation.getByRole('button', { name: 'Artifacts', exact: true }).click();
 	const home = page.locator('.ash-artifacts-home');
 	await expect(home).toBeVisible();
-	await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
+	await expect(page.locator('.ash-artifact-editor-header:visible')).toHaveCount(0);
 	await expect(conversations).toBeVisible();
 	await expect(sidebar.getByRole('navigation', { name: 'Type', exact: true })).toHaveCount(0);
 	const tiles = home.locator('.ash-new-artifact-button');

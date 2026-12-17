@@ -88,7 +88,7 @@ export function createDocsBackupContribution(accessor: ServicesAccessor): IWorkb
 							canRestore: () => !lifetime.isDisposed,
 							openEditor: async input => {
 								// Restore Artifacts without replacing the selected conversation.
-								const groupId = recovery.typeId === DOCS_EDITOR_ID || recovery.contentType === 'text/markdown' ? editors.pageGroupId : editors.groups.find(group => group.id !== editors.pageGroupId)!.id;
+								const groupId = recovery.typeId === DOCS_EDITOR_ID || recovery.contentType === 'text/markdown' ? editors.artifactsGroup.id : editors.documentGroups[0]!.id;
 								return (await editors.openEditor(input, { pinned: true, inactive: true, preserveFocus: true }, { groupId })).workingCopy;
 							},
 						});

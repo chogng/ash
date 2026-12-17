@@ -1,6 +1,8 @@
 import { SessionsSearchBox } from '../../../browser/ui/sessionsSearchBox.js';
 import { createCatalogPage } from '../../../browser/ui/catalogPage.js';
-import { readArtifactState } from './artifactStorage.js';
+import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
+import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
+import { resolveCanvasDocument } from './artifactWorkspaceOpener.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
@@ -16,7 +18,7 @@ import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDispos
 import { autorun, autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
@@ -29,8 +31,7 @@ import { localize } from '../../../../nls.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactKey } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
-import { createArtifactCatalogSources, getArtifactWorkspace, type ArtifactCard, type ArtifactCatalogSource, type ArtifactWorkspaceRequest, type IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
+import { createArtifactCatalogSources, getArtifactWorkspace, type ArtifactCard, type ArtifactCatalogSource, type IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { ArtifactTitleBarWidget } from './artifactTitleBarWidget.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ToolbarSearchActionViewItem } from '../../../browser/ui/toolbarSearchActionViewItem.js';
@@ -38,7 +39,6 @@ import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import type { ISessionsEditorPage } from '../../../browser/parts/editorPart.js';
 import { Menus } from '../../../browser/menus.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
@@ -46,7 +46,7 @@ import { IArtifactPins } from './artifactPins.js';
 
 type ArtifactFilter = 'all' | 'yours' | 'shared';
 
-const pages = new WeakMap<Element, ArtifactEditorView>();
+const pages = new WeakMap<Element, ArtifactEditorView | ArtifactWorkspaceView>();
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
 
 class ArtifactToggleActionViewItem extends ButtonActionViewItem {
@@ -58,40 +58,64 @@ class ArtifactToggleActionViewItem extends ButtonActionViewItem {
 	}
 }
 
-export class ArtifactEditorPane extends EditorPane implements ISessionsEditorPage {
+export class ArtifactEditorPane extends EditorPane {
 	public readonly id = 'sessions.editor.artifacts';
-	public page!: ArtifactEditorView;
-	public get titlebarContent(): HTMLElement | undefined {
-		return this.page.activeWorkspaceRequest ? this.page.titlebarContent : undefined;
-	}
+	private parent!: HTMLElement;
+	private page: ArtifactEditorView | ArtifactWorkspaceView | undefined;
+	private document: ArtifactCanvasDocumentController | undefined;
+	public override getTitleControl(): HTMLElement | undefined { return this.page?.titlebarContent; }
+
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IArtifactCanvasEditorService private readonly canvases: IArtifactCanvasEditorService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 	) { super('sessions.editor.artifacts', themeService, storageService); }
+
 	public override create(parent: HTMLElement): void {
-		this.page = this._register(this.instantiation.createInstance(ArtifactEditorView, parent.ownerDocument));
-		parent.append(this.page.domNode);
-		super.create(this.page.domNode);
-		this.page.initialize();
+		this.parent = parent;
+		super.create(parent);
 	}
-	public override async setInput(_input: IResourceEditorInput, _signal: AbortSignal): Promise<void> { }
-	public override clearInput(): void { }
-	public override setVisible(visibility: boolean): void {
-		super.setVisible(visibility); this.page.setVisible(visibility);
+
+	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
+		this.clearInput();
+		const owner = this.parent.ownerDocument;
+		if (input.resource.path === '/page') {
+			this.page = this.instantiation.createInstance(ArtifactEditorView, owner);
+		} else {
+			const document = await resolveCanvasDocument(this.canvases, input.resource);
+			signal.throwIfAborted();
+			if (!document) {
+				throw new Error(localize('sessions.artifacts.linkUnavailable', 'This artifact is unavailable.'));
+			}
+			this.document = document;
+			this.page = this.instantiation.createInstance(ArtifactWorkspaceView, owner, document, async () => {
+				this.document = undefined;
+				await this.group?.closeEditor(input, { skipConfirmation: true });
+			});
+		}
+		if (this.page.titlebarContent) this.createEditorToolbar(this.page.titlebarContent, this.parent);
+		this.parent.append(this.page.domNode);
 	}
-	public override layout(dimension: IDimension): void { this.page.layout(dimension); }
-	public override focus(): void { this.page.focus(); }
+
+	public async confirmClose(): Promise<boolean> { return !await this.document?.confirmDiscard(); }
+	public override clearInput(): void {
+		this.page?.dispose();
+		this.page = undefined;
+		this.document = undefined;
+	}
+	public override setVisible(visible: boolean): void {
+		super.setVisible(visible);
+		this.page?.setVisible(visible);
+	}
+	public override layout(dimension: IDimension): void { this.page?.layout(dimension); }
+	public override focus(): void { this.page?.focus(); }
 }
 
-/** Owns mode navigation and retained workspaces; each contribution owns its editing experience. */
+/** The gallery stays in the navigation group while documents live in their own editor group. */
 export class ArtifactEditorView extends Disposable {
 	public readonly domNode: HTMLElement;
-	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
-	private readonly homeDomNode: HTMLElement;
-	private readonly workspacesDomNode: HTMLElement;
-	private readonly titlebar: ArtifactTitleBarWidget;
-	private readonly titleListener = this._register(new MutableDisposable());
+	public readonly titlebarContent = undefined;
 	private readonly catalogSources: readonly ArtifactCatalogSource[];
 	private readonly artifactsDomNode: HTMLElement;
 	private readonly artifactCards = this._register(new DisposableStore());
@@ -110,35 +134,25 @@ export class ArtifactEditorView extends Disposable {
 	private readonly dateTimer = this._register(new IntervalTimer());
 	private dates: { element: HTMLTimeElement; timestamp: number | undefined; }[] = [];
 	private filter: ArtifactFilter = 'all';
-	private readonly workspaces = this._register(new DisposableMap<string, IArtifactWorkspace>());
-	private readonly popouts = this._register(new DisposableMap<IArtifactWorkspace, DisposableStore>());
-	private readonly openingPopouts = new Map<IArtifactWorkspace, Promise<void>>();
-	private readonly popoutPlaceholders = new Map<IArtifactWorkspace, HTMLElement>();
-	private readonly titleActions: ArtifactTitleActions;
-	private activeWorkspace: ArtifactWorkspaceRequest | undefined;
-	private returnToCard: string | undefined;
 	private visible = false;
-	private dimension: IDimension = { width: 0, height: 0 };
-	public get activeWorkspaceRequest(): ArtifactWorkspaceRequest | undefined { return this.activeWorkspace; }
-	public get detailsContainerId(): string | undefined { return this.currentWorkspace?.detailsContainerId; }
-	private get currentWorkspace(): IArtifactWorkspace | undefined {
-		return this.activeWorkspace && this.workspaces.get(this.activeWorkspace.key);
-	}
+	private returnToCard: string | undefined;
 
 	constructor(
 		ownerDocument: Document,
-		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IInstantiationService instantiation: IInstantiationService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IStorageService private readonly storage: IStorageService,
 		@IAccessibleViewService accessibleViews: IAccessibleViewService,
 		@ICommandService private readonly commands: ICommandService,
 		@INotificationService private readonly notifications: INotificationService,
-		@IAuxiliaryWindowService private readonly auxiliaryWindows: IAuxiliaryWindowService,
-		@IArtifactPins private readonly pins: IArtifactPins,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
 	) {
 		super();
 		this.catalogSources = createArtifactCatalogSources(instantiation);
+		const canvases = instantiation.get(IArtifactCanvasEditorService);
+		this._register(autorun(reader => {
+			const document = canvases.activeEditor.read(reader)?.documentController;
+			if (document?.artifactKind) this.returnToCard = `canvas:${document.model.value.documentId}`;
+		}));
 		this.catalog = this._register(instantiation.createInstance(ArtifactCatalog, this.catalogSources));
 		const title = localize('sessions.artifacts.title', 'Artifacts');
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', tabindex: '-1', 'aria-label': title } });
@@ -146,17 +160,8 @@ export class ArtifactEditorView extends Disposable {
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
 		const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.Artifacts);
 		if (hint) { this.domNode.setAttribute('aria-description', hint); }
-		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument,
-			localize('sessions.artifacts.workspaceActions', 'Workspace actions'), Menus.ArtifactTitleBar));
-		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
-		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
-		const header = this.titlebar.domNode;
-		pages.set(header, this);
-		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
-		this._register(toDisposable(() => { pages.delete(header); }));
 		const { column, toolbar, scroll } = createCatalogPage(this.domNode, title);
-		this.homeDomNode = this._register(scroll).element;
-		this.homeDomNode.classList.add('ash-artifacts-home');
+		this._register(scroll).element.classList.add('ash-artifacts-home');
 		const panelId = artifactResultsIds.nextId();
 		const filterTabs = [
 			{ id: 'all', label: localize('sessions.artifacts.all', 'All') },
@@ -233,9 +238,6 @@ export class ArtifactEditorView extends Disposable {
 		const creation = this._register(instantiation.createInstance(NewArtifactWidget, ownerDocument));
 		this.artifactsDomNode = h(ownerDocument, 'section', { className: 'ash-artifacts-results', attributes: { id: panelId, role: 'tabpanel', 'aria-labelledby': `${panelId}-${this.filter}`, 'aria-live': 'polite' } });
 		column.append(introduction, creation.domNode, this.artifactsDomNode);
-		this.workspacesDomNode = h(ownerDocument, 'div', { className: 'ash-artifacts-workspaces' });
-		this.workspacesDomNode.hidden = true;
-		this.domNode.append(this.workspacesDomNode);
 		this._register(autorun(reader => {
 			this.catalog.cards.read(reader);
 			for (const source of this.catalogSources) {
@@ -352,7 +354,7 @@ export class ArtifactEditorView extends Disposable {
 	}
 
 	private renderArtifacts(): void {
-		this.resultsDirty = !this.visible || !!this.activeWorkspace;
+		this.resultsDirty = !this.visible;
 		if (this.resultsDirty) return;
 		const focusedCard = this.artifactsDomNode.contains(this.domNode.ownerDocument.activeElement)
 			? (this.domNode.ownerDocument.activeElement as HTMLElement).closest<HTMLElement>('[data-artifact-id]')?.dataset.artifactId : undefined;
@@ -389,7 +391,7 @@ export class ArtifactEditorView extends Disposable {
 	}
 
 	private renderCard(card: ArtifactCard, container: HTMLElement): HTMLElement {
-		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, presentation: 'secondary', label: card.title, title: card.title, onClick: () => { void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
+		const button = this.artifactCards.add(new Button(container, { ...defaultButtonStyles, presentation: 'secondary', label: card.title, title: card.title, onClick: () => { this.returnToCard = artifactCardId(card); void this.commands.executeCommand(card.command.id, ...card.command.args).catch(error => this.notifications.error(error)); } }));
 		button.element.classList.add('ash-artifacts-card', card.kind);
 		const task = card.taskCommand;
 		if (task) {
@@ -430,143 +432,141 @@ export class ArtifactEditorView extends Disposable {
 		return cover;
 	}
 
-	public initialize(): void {
-		const restored = readArtifactState(this.storage, 'sessions.artifacts.activeMode');
-		if (restored !== undefined) {
-			if (restored === 'make') { this.storage.remove('sessions.artifacts.activeMode', StorageScope.WORKSPACE); return; }
-			if (!getArtifactWorkspace(restored)) { throw new TypeError(localize('sessions.artifacts.invalidMode', 'Invalid Artifacts document mode.')); }
-			this.openMode(restored as ArtifactWorkspaceId);
-		}
-	}
-	public static getFocused(element: HTMLElement): ArtifactEditorView | undefined {
-		const root = element.closest('.ash-artifacts, .ash-sessions-titlebar-editor-page');
+	public static getFocused(element: HTMLElement): ArtifactEditorView | ArtifactWorkspaceView | undefined {
+		const root = element.closest('.ash-artifacts, .ash-artifact-editor-header');
 		return root ? pages.get(root) : undefined;
 	}
-	public openMode(mode: ArtifactWorkspaceId): void {
-		const contribution = getArtifactWorkspace(mode)!;
-		this.openWorkspace({ ...contribution, key: mode, entryId: mode, restoreMode: mode });
-	}
 
-	public openWorkspace(request: ArtifactWorkspaceRequest): void {
-		let workspace = this.workspaces.get(request.key);
-		if (!workspace) {
-			workspace = request.mount(this.instantiation, this.workspacesDomNode);
-			this.workspaces.set(request.key, workspace);
-		}
-		this.storage.store('sessions.artifacts.activeMode', request.restoreMode, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		this.activeWorkspace = request;
-		this.returnToCard = undefined;
-		const identity = parseArtifactKey(request.key);
-		const currentWorkspace = workspace;
-		this.titlebar.setTitleActions(() => {
-			const remove = currentWorkspace.delete;
-			return this.titleActions.getActions({
-				title: currentWorkspace.title,
-				identity,
-				showVersions: currentWorkspace.showVersions,
-				getCodeAttachment: currentWorkspace.getCodeAttachment?.bind(currentWorkspace),
-				popOut: () => this.popOut(currentWorkspace),
-				rename: currentWorkspace.rename && (() => this.titlebar.beginRename()),
-				delete: remove && (async () => {
-					currentWorkspace.domNode.inert = true;
-					try { await remove(); }
-					catch (error) {
-						currentWorkspace.domNode.inert = false;
-						throw error;
-					}
-					if (identity) this.pins.setPinned(identity, false);
-					this.popouts.deleteAndDispose(currentWorkspace);
-					this.workspaces.deleteAndDispose(request.key);
-					if (this.activeWorkspace?.key === request.key) {
-						await this.commands.executeCommand('sessions.show.artifacts');
-					}
-				}),
-			});
-		}, () => currentWorkspace.rename);
-		const updateTitle = () => this.titlebar.setTitle(currentWorkspace.title);
-		this.titleListener.value = workspace.onDidChangeTitle?.(updateTitle);
-		updateTitle();
-		this.titlebar.setActions([], workspace.exportActions);
-		this.updateVisibility();
-		this.layout(this.dimension);
-		if (this.visible) {
-			status(localize('sessions.artifacts.entered', '{0} workspace', request.title));
-		}
-	}
-
-	public revealInitialContent(): void {
-		if (this.visible) this.currentWorkspace?.revealInitialContent?.();
-	}
-
-	public showHome(): void {
-		// The window decides whether this navigation should move focus at all.
-		this.returnToCard = this.activeWorkspace?.key;
-		this.activeWorkspace = undefined;
-		this.titleListener.clear();
-		this.titlebar.setTitleActions(undefined);
-		this.titlebar.setActions([]);
-		this.storage.remove('sessions.artifacts.activeMode', StorageScope.WORKSPACE);
-		this.updateVisibility();
-		this.renderArtifacts();
-	}
-	private updateVisibility(): void {
-		this.homeDomNode.hidden = this.activeWorkspace !== undefined;
-		this.workspacesDomNode.hidden = this.activeWorkspace === undefined;
-		for (const [key, workspace] of this.workspaces) {
-			const active = key === this.activeWorkspace?.key;
-			const detached = this.popouts.has(workspace);
-			const placeholder = this.popoutPlaceholders.get(workspace);
-			if (placeholder) placeholder.hidden = !active;
-			workspace.domNode.hidden = !active && !detached;
-			workspace.setVisible(detached || this.visible && active);
-		}
-	}
 	public setVisible(visible: boolean): void {
 		this.visible = visible;
-		if (!visible) { this.titlebar.resetTitleInteraction(); this.sortDropdown.hide(); }
+		if (!visible) this.sortDropdown.hide();
 		this.dateTimer.cancel();
 		if (visible) {
 			if (this.resultsDirty) this.renderArtifacts();
 			else this.updateDates();
-			this.dateTimer.cancelAndSet(() => { if (!this.activeWorkspace) this.updateDates(); }, 60_000);
+			this.dateTimer.cancelAndSet(() => this.updateDates(), 60_000);
 		}
-		this.updateVisibility();
 	}
 	public layout(dimension: IDimension): void {
-		this.dimension = dimension;
 		this.domNode.classList.toggle('narrow', dimension.width < 600);
 		this.domNode.classList.toggle('compact', dimension.width < 420);
-		if (this.currentWorkspace && !this.popouts.has(this.currentWorkspace)) this.currentWorkspace.layout(dimension);
 	}
 	public focus(): void {
-		if (this.currentWorkspace) { this.currentWorkspace.focus(); return; }
 		const key = this.returnToCard;
 		this.returnToCard = undefined;
-		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-workspace]'))
-			.find(card => card.dataset.artifactWorkspace === key) : undefined;
+		const card = key ? Array.from(this.artifactsDomNode.querySelectorAll<HTMLElement>('[data-artifact-id]'))
+			.find(card => card.dataset.artifactId === key || card.dataset.artifactWorkspace === key) : undefined;
 		(card ?? this.domNode).focus();
 	}
+	public getWorkspaceAccessibilityHelp(): undefined { return undefined; }
+	public getAccessibleContent(): string {
+		const cards = this.filteredCards();
+		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
+	}
+	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode.remove(); }
+}
+
+/** One canvas per pane. The editor group retains its selection, viewport and title actions. */
+export class ArtifactWorkspaceView extends Disposable {
+	public readonly domNode: HTMLElement;
+	private readonly titlebar: ArtifactTitleBarWidget;
+	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
+	private readonly titleActions: ArtifactTitleActions;
+	private readonly workspace: IArtifactWorkspace;
+	private readonly popup = this._register(new MutableDisposable<DisposableStore>());
+	private opening: Promise<void> | undefined;
+	private visible = false;
+	private dimension: IDimension = { width: 0, height: 0 };
+
+	constructor(
+		ownerDocument: Document,
+		private readonly document: ArtifactCanvasDocumentController,
+		close: () => Promise<void>,
+		@IInstantiationService instantiation: IInstantiationService,
+		@IContextKeyService contextKeys: IContextKeyService,
+		@IAuxiliaryWindowService private readonly auxiliaryWindows: IAuxiliaryWindowService,
+		@IArtifactPins private readonly pins: IArtifactPins,
+	) {
+		super();
+		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', 'aria-label': document.name } });
+		pages.set(this.domNode, this);
+		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
+		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument,
+			localize('sessions.artifacts.workspaceActions', 'Workspace actions'), Menus.ArtifactTitleBar));
+		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
+		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
+		const header = this.titlebar.domNode;
+		pages.set(header, this);
+		this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
+		this._register(toDisposable(() => { pages.delete(header); }));
+		const managed = document.artifactKind !== undefined;
+		const workspace = this.workspace = this._register(getArtifactWorkspace(document.mode)!.mount(instantiation, this.domNode, managed ? document : undefined));
+		const identity = managed ? parseArtifactKey(`canvas:${document.model.value.documentId}`) : undefined;
+		this.titlebar.setTitleActions(() => {
+			const remove = workspace.delete;
+			return this.titleActions.getActions({
+				title: workspace.title, identity, showVersions: workspace.showVersions,
+				getCodeAttachment: workspace.getCodeAttachment?.bind(workspace),
+				popOut: () => this.popOut(workspace),
+				rename: workspace.rename && (() => this.titlebar.beginRename()),
+				delete: remove && (async () => {
+					workspace.domNode.inert = true;
+					try { await remove(); }
+					catch (error) {
+						workspace.domNode.inert = false;
+						throw error;
+					}
+					if (identity) this.pins.setPinned(identity, false);
+					await close();
+				}),
+			});
+		}, () => workspace.rename);
+		const updateTitle = () => {
+			this.titlebar.setTitle(workspace.title, workspace.artifactKind);
+			this.domNode.setAttribute('aria-label', workspace.title);
+		};
+		if (workspace.onDidChangeTitle) this._register(workspace.onDidChangeTitle(updateTitle));
+		updateTitle();
+		this.titlebar.setActions([], workspace.exportActions);
+	}
+
+	public setVisible(visible: boolean): void {
+		if (visible && !this.visible) status(localize('sessions.artifacts.entered', '{0} workspace', this.workspace.title));
+		this.visible = visible;
+		if (!visible) this.titlebar.resetTitleInteraction();
+		this.workspace.setVisible(visible || !!this.popup.value);
+		if (visible && !this.popup.value) this.workspace.revealInitialContent?.();
+	}
+
+	public layout(dimension: IDimension): void {
+		this.dimension = dimension;
+		if (this.popup.value) return;
+		this.workspace.layout(dimension);
+		if (this.visible) this.workspace.revealInitialContent?.();
+	}
+
+	public focus(): void { this.workspace.focus(); }
 
 	private async popOut(workspace: IArtifactWorkspace): Promise<void> {
-		if (this.popouts.has(workspace)) {
+		if (this.popup.value) {
 			workspace.domNode.ownerDocument.defaultView?.focus();
 			workspace.focus();
 			return;
 		}
-		const pending = this.openingPopouts.get(workspace);
+		const pending = this.opening;
 		if (pending) return pending;
 		const opening = this.auxiliaryWindows.open({ title: workspace.title }).then(window => this.mountPopout(window, workspace));
-		this.openingPopouts.set(workspace, opening);
+		this.opening = opening;
 		try { await opening; }
-		finally { this.openingPopouts.delete(workspace); }
+		finally { this.opening = undefined; }
 	}
 
 	private mountPopout(window: IAuxiliaryWindow, workspace: IArtifactWorkspace): void {
-		if (this.isDisposed || ![...this.workspaces].some(([, candidate]) => candidate === workspace)) {
+		if (this.isDisposed) {
 			window.dispose();
 			return;
 		}
-		const resources = this.popouts.set(workspace, new DisposableStore());
+		const resources = this.popup.value = new DisposableStore();
 		const document = window.window.document;
 		try {
 			window.container.classList.add('ash-sessions-window', 'ash-artifact-popout');
@@ -582,7 +582,7 @@ export class ArtifactEditorView extends Disposable {
 				onClick: () => window.window.close(),
 			}));
 			const body = h(document, 'div', { className: 'ash-artifact-popout-body' });
-			const main = this.workspacesDomNode;
+			const main = this.domNode;
 			const placeholder = h(main.ownerDocument, 'div', { className: 'ash-artifact-popout-placeholder' });
 			const focusPopup = () => { window.window.focus(); workspace.focus(); };
 			resources.add(new Button(placeholder, {
@@ -590,44 +590,34 @@ export class ArtifactEditorView extends Disposable {
 				onClick: focusPopup,
 			}));
 			main.insertBefore(placeholder, workspace.domNode);
-			this.popoutPlaceholders.set(workspace, placeholder);
 			window.container.append(header, body);
 			resources.add(toDisposable(() => {
-				this.popoutPlaceholders.delete(workspace);
 				if (!this.isDisposed) {
 					main.insertBefore(workspace.domNode, placeholder);
-					this.updateVisibility();
+					this.setVisible(this.visible);
 					this.layout(this.dimension);
-					if (this.visible && this.currentWorkspace === workspace) workspace.focus();
+					if (this.visible) workspace.focus();
 				}
 				placeholder.remove();
 				window.dispose();
 			}));
-			resources.add(window.onDidClose(() => this.popouts.deleteAndDispose(workspace)));
+			resources.add(window.onDidClose(() => this.popup.clear()));
 			resources.add(window.onWillLayout(dimension => workspace.layout({
 				width: dimension.width, height: Math.max(0, dimension.height - header.offsetHeight),
 			})));
 			body.append(workspace.domNode);
-			this.updateVisibility();
+			this.setVisible(this.visible);
 			window.layout();
 			focusPopup();
 		} catch (error) {
-			this.popouts.deleteAndDispose(workspace);
+			this.popup.clear();
 			window.dispose();
 			throw error;
 		}
 	}
-	public getWorkspaceAccessibilityHelp(): string | undefined {
-		return this.currentWorkspace?.getAccessibilityHelp?.();
-	}
-
+	public getWorkspaceAccessibilityHelp(): string | undefined { return this.workspace.getAccessibilityHelp?.(); }
 	public getAccessibleContent(): string {
-		if (this.activeWorkspace) {
-			const { help } = this.activeWorkspace;
-			return [this.currentWorkspace?.title, help, this.currentWorkspace?.getAccessibleContent()].filter(Boolean).join('\n');
-		}
-		const cards = this.filteredCards();
-		return [localize('sessions.artifacts.title', 'Artifacts'), ...chatCreationKinds.map(getArtifactTitle), ...cards.map(card => `${card.title}: ${card.detail}, ${artifactDate(card.modifiedAt ?? card.createdAt).label}`)].join('\n');
+		return [this.workspace.title, getArtifactWorkspace(this.document.mode)?.help, this.workspace.getAccessibleContent()].filter(Boolean).join('\n');
 	}
 	protected override disposeCore(): void { pages.delete(this.domNode); super.disposeCore(); this.domNode.remove(); }
 }

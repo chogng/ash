@@ -94,8 +94,9 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		await expect(artifacts).toHaveAttribute('aria-current', 'page');
 		await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 		await quick.runCommand('workbench.action.document.new');
-		const docs = page.locator('.ash-code-page-group .ash-docs-workspace:visible');
-		const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
+		const docs = page.locator('[data-editor-tool="artifacts"] .ash-docs-workspace:visible');
+		const row = page.locator('[data-editor-tool="artifacts"] .ash-editor-group-header:has(.ash-artifact-editor-header:visible)');
+		const header = row.locator('.ash-artifact-editor-header:visible');
 		const toolbar = header.getByRole('toolbar', { name: locale === 'en' ? 'Docs actions' : 'Docs 操作' });
 		await expect(toolbar).toBeVisible();
 		const editor = page.locator('[data-part="editor"]');
@@ -108,7 +109,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 		const chatBounds = (await sessions.boundingBox())!;
 		expect(chatBounds.x + chatBounds.width).toBeCloseTo(editorBounds.x, 0);
 		await expect(header.getByRole('heading')).toHaveText(locale === 'en' ? 'Untitled.docx' : '未命名.docx');
-		await expect.poll(async () => (await header.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
+		await expect.poll(async () => (await row.boundingBox())!.x).toBeCloseTo(editorBounds.x, 0);
 		await expect(page.locator('[data-part="auxiliarybar"]')).toBeHidden();
 		await expect(docs).toHaveAttribute('data-docs-format', 'docx');
 		await expect(docs.locator('.stanza-arkdown-prose')).toHaveAttribute('data-arkdown-engine', 'wasm');
@@ -124,7 +125,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			expect(await header.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 			await page.setViewportSize(viewport);
 		}
-		await header.getByRole('button', { name: locale === 'en' ? 'Close editor' : '关闭编辑区域', exact: true }).press('Enter');
+		await page.locator('[data-part="titlebar"]').getByRole('button', { name: locale === 'en' ? 'Close editor' : '关闭编辑区域', exact: true }).press('Enter');
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
 		await artifacts.press('Enter');
 		await expect(page.locator('.ash-artifacts-home')).toBeVisible();
@@ -162,7 +163,7 @@ test('Docs exports DOCX, PDF and Markdown files from its title menu', { tag: ['@
 	const body = docs.locator('.stanza-arkdown-prose').first();
 	await body.click();
 	await page.keyboard.insertText('Export sample 中文');
-	const toolbar = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page').getByRole('toolbar', { name: 'Docs actions', exact: true });
+	const toolbar = page.locator('.ash-artifact-editor-header:visible').getByRole('toolbar', { name: 'Docs actions', exact: true });
 	const exports = toolbar.getByRole('button', { name: 'Export', exact: true });
 	await exports.click();
 	const names = ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)'];

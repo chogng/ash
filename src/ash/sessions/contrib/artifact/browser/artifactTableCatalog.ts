@@ -1,16 +1,17 @@
+import { Event } from '../../../../base/common/event.js';
 import { readArtifactState } from './artifactStorage.js';
 import { h } from '../../../../base/browser/dom.js';
 import { isUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { getArtifactTitle } from './artifactKindPresentation.js';
-import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
+import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
+import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
-import { artifactDetailEntry, openArtifactCommands } from '../common/artifactWorkspace.js';
+import { artifactDetailEntry, openArtifactCommands, registerArtifactEditorRestorer } from '../common/artifactWorkspace.js';
 import { ArtifactTableEditor } from './artifactTableEditor.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import type { ArtifactTableModel, ArtifactTableKind } from '../common/artifactTableModel.js';
@@ -48,18 +49,29 @@ export function registerArtifactTableCatalog(kind: ArtifactTableKind): void {
 const activeTableKey = 'sessions.artifacts.activeTable';
 
 function openTableArtifact(accessor: ServicesAccessor, source: ArtifactTableModel, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+	return accessor.get(IAgentWindowService).openEntry(tableEntry(accessor, source), undefined, options);
+}
+
+registerArtifactEditorRestorer(ArtifactTableEditor.ID, async (services, input) => {
+	const tables = services.get(IArtifactTableService);
+	await tables.ready;
+	const draft = [...tables.drafts.get().values()].find(item => extUri.isEqual(tables.resource(item), input.resource));
+	return draft && services.invokeFunction(tableEntry, draft);
+});
+
+function tableEntry(accessor: ServicesAccessor, source: ArtifactTableModel): IAgentWindowEntry {
 	const resource = accessor.get(IArtifactTableService).resource(source);
 	const storage = accessor.get(IStorageService);
-	const agentWindow = accessor.get(IAgentWindowService);
 	const sessionEntry = boundArtifactSessionEntry(accessor, resource);
-	const entry = {
+	return {
 		...artifactDetailEntry, ...sessionEntry, id: 'artifacts.table', restoreCommand: 'sessions.restore.artifactsTable',
-		editorInput: { resource, editorId: ArtifactTableEditor.ID, label: source.title.get() ?? getTableTitle(source.kind), showBreadcrumbs: false },
+		editorInput: {
+			resource, editorId: ArtifactTableEditor.ID, showBreadcrumbs: false, getIcon: () => creationIcons[source.kind],
+			get label() { return source.title.get() ?? getTableTitle(source.kind); },
+			onDidChangeLabel: Event.map(source.title.onDidChange, () => undefined),
+		},
+		onDidActivateEditor: () => storage.store(activeTableKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE),
 	};
-	return agentWindow.openEntry(entry, () => {
-		storage.store(activeTableKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
-		return entry;
-	}, options);
 }
 
 CommandsRegistry.register(openTableCommand, async (accessor, value, source) => {

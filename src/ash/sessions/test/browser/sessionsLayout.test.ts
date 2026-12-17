@@ -444,7 +444,7 @@ suite('sessions browser component', () => {
 		expect(await icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').fontVariationSettings)))
 			.toEqual(chatCreationKinds.map(() => '"opsz" 40'));
 		expect(await page.evaluate(async () => (await document.fonts.load('40px "Ash UI Variable"')).length)).toBeGreaterThan(0);
-		await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page')).toHaveCount(0);
+		await expect(page.locator('.ash-artifact-editor-header:visible')).toHaveCount(0);
 		const navigation = creator.locator('.ash-tab-list-navigation');
 		const tabs = navigation.getByRole('tablist', { name: '作品归属' });
 		const all = tabs.getByRole('tab', { name: '全部', exact: true });

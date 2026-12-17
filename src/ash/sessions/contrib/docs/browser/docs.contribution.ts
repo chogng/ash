@@ -8,6 +8,7 @@ import { KeybindingWeight, KeybindingsRegistry } from '../../../../platform/keyb
 import { Schemas } from '../../../../base/common/network.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
+import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -35,7 +36,8 @@ import { DocumentTypes } from '../../../../workbench/services/documentEditor/com
 import { DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { registerLocalPluginConnection } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginConnections.js';
 import { registerPluginToolPreview } from '../../../../workbench/contrib/extensions/browser/agentPluginEditor/pluginToolPreview.js';
-import { CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
+import { registerArtifactEditorRestorer } from '../../artifact/common/artifactWorkspace.js';
+import { docsEntry, CONNECT_LOCAL_DOCX_COMMAND_ID, createDocsDraftFile, createDocsOpener, createDocsDocument, restoredDocsResource } from './documentActions.js';
 import { readArtifactSessionBindings, saveArtifactSessionBinding } from '../../../common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
@@ -196,21 +198,35 @@ CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label
 	if (!input) { throw new TypeError(localize('sessions.artifacts.unavailableDocument', 'This document is no longer open.')); }
 	return createDocsOpener(accessor)(input.resource, { label: input.label });
 });
+async function resolveDocsResource(accessor: ServicesAccessor, resource: URI, label?: string) {
+	if (!isDocsResource(resource) && !([Schemas.file, Schemas.untitled, Schemas.vscodeUserData].includes(resource.scheme) && /\.md$/iu.test(resource.path))) return undefined;
+	if (resource.scheme === Schemas.vscodeUserData && accessor.get(IDocsService).isProfileDocumentPath(resource)) {
+		const generated = accessor.get(IArtifactCatalogService);
+		await generated.refresh().catch(() => undefined);
+		const file = generated.files.find(file => file.resource.toString() === resource.toString());
+		return file && { resource, label: file.title };
+	}
+	return { resource, label };
+}
+
+registerArtifactEditorRestorer(DOCS_EDITOR_ID, async (services, input) => {
+	const source = await services.invokeFunction(resolveDocsResource, input.resource, input.label);
+	if (!source) return undefined;
+	try { await services.get(IFileService).stat(source.resource); }
+	catch (error) {
+		if (error instanceof FileNotFoundError) return undefined;
+		throw error;
+	}
+	return services.invokeFunction(docsEntry, source);
+});
+
 CommandsRegistry.register('sessions.restore.docs', async (accessor, source) => {
 	const resource = restoredDocsResource(accessor.get(IStorageService));
 	const commands = accessor.get(ICommandService);
-	if (!resource) return commands.executeCommand('sessions.show.artifacts', source);
 	const open = createDocsOpener(accessor);
-	if (resource.scheme === Schemas.vscodeUserData) {
-		const generated = accessor.get(IArtifactCatalogService);
-		if (accessor.get(IDocsService).isProfileDocumentPath(resource)) {
-			await generated.refresh().catch(() => undefined);
-			const file = generated.files.find(file => file.resource.toString() === resource.toString());
-			if (!file) return commands.executeCommand('sessions.show.artifacts', source);
-			return open(resource, { label: file.title, source: source === 'restore' ? source : undefined });
-		}
-	}
-	return open(resource, { source: source === 'restore' ? source : undefined });
+	const input = resource && await resolveDocsResource(accessor, resource);
+	if (!input) return commands.executeCommand('sessions.show.artifacts', source);
+	return open(input.resource, { label: input.label, source: source === 'restore' ? source : undefined });
 });
 
 registerAction2(class NewDocumentAction extends Action2 {

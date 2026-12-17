@@ -1,14 +1,15 @@
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { Menus } from '../../../browser/menus.js';
-import { getActiveElement, h } from '../../../../base/browser/dom.js';
-import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import './artifactTitleBarWidget.css';
+import { addDisposableListener, getActiveElement, h } from '../../../../base/browser/dom.js';
+import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Action, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { type MenuId } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -16,12 +17,15 @@ import { IHoverService } from '../../../../platform/hover/browser/hoverService.j
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { TitleMenuActionViewItem } from '../../../browser/parts/titlebar/titleMenuActionViewItem.js';
+import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import { appendArtifactIcon } from './artifactKindPresentation.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 
 type RenameArtifact = (name: string) => Promise<void>;
 
 export class ArtifactTitleBarWidget extends Disposable {
 	readonly domNode: HTMLElement;
+	private readonly titleIcon: HTMLElement;
 	private readonly titleText: HTMLElement;
 	private readonly titleMenuHost: HTMLElement;
 	private readonly titleMenu: TitleMenuActionViewItem;
@@ -46,19 +50,20 @@ export class ArtifactTitleBarWidget extends Disposable {
 		@IHoverService hoverService: IHoverService,
 	) {
 		super();
-		this.domNode = h(document, 'header', { className: 'ash-sessions-titlebar-editor-page' });
+		this.domNode = h(document, 'header', { className: 'ash-editor-pane-toolbar ash-artifact-editor-header' });
 		this._register(toDisposable(() => this.domNode.remove()));
-		const heading = h(document, 'h1');
-		this.titleText = h(document, 'span', { className: 'ash-artifact-title-text' });
-		this.titleMenuHost = h(document, 'span', { properties: { hidden: true } });
-		heading.append(this.titleText, this.titleMenuHost);
-		const titleAction = this._register(new Action('sessions.artifacts.titleActions'));
-		this.titleMenu = this._register(new TitleMenuActionViewItem(titleAction, () => this.getTitleActions?.() ?? [],
-			contextMenus, () => this.getRename?.() ? () => this.beginRename() : undefined));
+		const heading = h(document, 'div', { className: 'ash-artifact-title' });
+		this.titleIcon = h(document, 'span', { className: 'ash-artifact-type', properties: { hidden: true }, attributes: { 'aria-hidden': 'true' } });
+		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
+		this.titleMenuHost = h(document, 'span', { className: 'ash-action-view-item icon', properties: { hidden: true } });
+		heading.append(this.titleIcon, this.titleText, this.titleMenuHost);
+		const titleAction = this._register(new Action('sessions.artifacts.titleActions', localize('sessions.artifacts.titleActions', 'Artifact menu')));
+		titleAction.icon = Lxicon.toolBarMore;
+		titleAction.tooltip = titleAction.label;
+		this.titleMenu = this._register(new TitleMenuActionViewItem(titleAction, () => this.getTitleActions?.() ?? [], contextMenus));
 		this.titleMenu.render(this.titleMenuHost);
-		for (const target of [this.titleText, this.titleMenu.element]) {
-			this._register(hoverService.setupDelayedHover(target, () => ({ content: this.title }), { appearance: { compact: true } }));
-		}
+		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
+		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
 		this.renameInput = renderInlineRenameInput(heading, {
 			label: localize('sessions.artifacts.renameTitle', 'Rename artifact'),
 			onAccept: () => { void this.saveRename(); },
@@ -77,15 +82,19 @@ export class ArtifactTitleBarWidget extends Disposable {
 		this.toolbar = this._register(menu
 			? instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, menu, { ...options, contextKeyService: contextKeys })
 			: new WorkbenchToolBar(actionsHost, contextMenus, options));
-		this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.EditorPartLayout, {
-			ariaLabel: localize('sessions.layout.editorActions', 'Editor layout'),
-			presentation: 'inherit-foreground',
-			contextKeyService: contextKeys,
-			actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, { ...options, iconOnly: true }),
-		} satisfies IMenuWorkbenchToolBarOptions));
 	}
 
-	setTitle(title: string): void {
+	setTitle(title: string, kind: ChatCreationKind | undefined): void {
+		if (this.titleIcon.dataset.artifactKind !== kind) {
+			this.titleIcon.replaceChildren();
+			this.titleIcon.hidden = !kind;
+			if (kind) {
+				this.titleIcon.dataset.artifactKind = kind;
+				appendArtifactIcon(kind, this.titleIcon);
+			} else {
+				delete this.titleIcon.dataset.artifactKind;
+			}
+		}
 		if (this.title === title) return;
 		this.title = title;
 		this.updateTitle();
@@ -105,10 +114,10 @@ export class ArtifactTitleBarWidget extends Disposable {
 	}
 
 	private updateTitle(): void {
-		this.titleText.hidden = !!this.edit || this.hasTitleActions;
+		this.titleText.hidden = !!this.edit;
+		this.titleText.classList.toggle('editable', !!this.getRename?.());
 		this.titleMenuHost.hidden = !!this.edit || !this.hasTitleActions;
 		this.titleText.textContent = this.titleText.hidden ? '' : this.title;
-		this.titleMenu.setLabel(this.titleMenuHost.hidden ? '' : this.title);
 	}
 
 	closeTitleMenu(): void {

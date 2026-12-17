@@ -16,9 +16,11 @@ import type { IEditorGroupView, IEditorGroupViewOptions } from '../../../workben
 import type { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
 import type { IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
+import { DesktopToolEditorPart } from './desktopToolEditorPart.js';
 import type { Part } from '../../../workbench/browser/part.js';
 import { DockedAuxiliaryBarController } from '../dockedAuxiliaryBarController.js';
-import { desktopEditorGroupOptions, EditorPart, type ISessionsEditorPage } from './editorPart.js';
+import { Menus } from '../menus.js';
+import { desktopEditorGroupOptions, EditorPart } from './editorPart.js';
 import { DesktopAuxiliaryBarPart } from './desktopAuxiliaryBarPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -44,9 +46,6 @@ export class DesktopMainEditorPart extends EditorPart {
 	private preferredDetailsWidth: number;
 	private preferredDetailsHeight: number;
 	private dockedAuxiliaryBar: DockedAuxiliaryBarController | undefined;
-	private readonly productDock = this._register(new MutableDisposable());
-	private productDetails: { readonly part: Part; readonly home: HTMLElement; readonly resize: (width: number) => void; } | undefined;
-	private productDetailsWidth: number | undefined;
 	private readonly detailsVisibility = this._register(new Emitter<void>());
 	public readonly onDidChangeDetailsVisibility = this.detailsVisibility.event;
 
@@ -104,24 +103,6 @@ export class DesktopMainEditorPart extends EditorPart {
 		return this.auxiliary.value;
 	}
 
-	public setDockedAuxiliaryBar(details: typeof this.productDetails): void {
-		if (this.productDetails?.part === details?.part) return;
-		this.productDock.clear();
-		this.productDetails = details;
-		this.productDetailsWidth = undefined;
-		if (details) this.productDock.value = this.getDockedAuxiliaryBar().dock(details.part, details.home);
-		this.layoutDetails();
-	}
-
-	public layoutDockedAuxiliaryBar(width: number | undefined): void {
-		this.productDetailsWidth = width;
-		this.layoutDetails();
-	}
-
-	public get dockedAuxiliaryBarSize(): IDimension {
-		return this.dockedAuxiliaryBar?.size ?? { width: 0, height: 0 };
-	}
-
 	private getDockedAuxiliaryBar(): DockedAuxiliaryBarController {
 		return this.dockedAuxiliaryBar ??= this._register(new DockedAuxiliaryBarController(this.domNode, {
 			// The local action row spans the dock even when the tabs move to the window title bar.
@@ -130,11 +111,9 @@ export class DesktopMainEditorPart extends EditorPart {
 			setEditorContentVisible: visible => this.setEditorContentVisible(visible),
 			setSize: (size, vertical) => this.resizeDetails(size, vertical),
 			commitSize: (size, vertical) => {
-				if (!this.productDetails) this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
+				this.storage.store(vertical ? 'sessions.code.filesTreeHeight' : 'sessions.code.filesTreeWidth', size, StorageScope.PROFILE, StorageTarget.MACHINE);
 			},
-			resetSize: vertical => this.resizeDetails(this.productDetails
-				? this.productDetails.part.preferredWidth ?? DockedAuxiliaryBarController.MIN_WIDTH
-				: vertical ? DEFAULT_FILES_TREE_HEIGHT : DEFAULT_FILES_TREE_WIDTH, vertical),
+			resetSize: vertical => this.resizeDetails(vertical ? DEFAULT_FILES_TREE_HEIGHT : DEFAULT_FILES_TREE_WIDTH, vertical),
 		}));
 	}
 
@@ -145,21 +124,12 @@ export class DesktopMainEditorPart extends EditorPart {
 	}
 
 	private resizeDetails(size: number, vertical: boolean): void {
-		if (this.productDetails) {
-			this.productDetails.resize(Math.max(DockedAuxiliaryBarController.MIN_WIDTH, size));
-		} else {
-			if (vertical) this.preferredDetailsHeight = size;
-			else this.preferredDetailsWidth = size;
-			this.layoutDetails();
-		}
+		if (vertical) this.preferredDetailsHeight = size;
+		else this.preferredDetailsWidth = size;
+		this.layoutDetails();
 	}
 
 	public get detailsOpen(): boolean { return this.detailsRequested; }
-	public get pageTitlebarContent(): HTMLElement | undefined {
-		if (!this.isGroupVisible(this.pageGroupId)) return undefined;
-		const pane: Partial<ISessionsEditorPage> | undefined = this.groups.find(group => group.id === this.pageGroupId)?.activePane;
-		return pane?.titlebarContent;
-	}
 
 	/** A collaboration pane can occupy an empty group without opening a Files tab. */
 	public get standaloneDetails(): boolean {
@@ -231,21 +201,8 @@ export class DesktopMainEditorPart extends EditorPart {
 	private layoutDetails(): void {
 		// Working-set restoration temporarily detaches the entire group grid.
 		if (this.isDisposed || this.groups.length === 0) return;
-		const product = this.productDetails;
 		const files = this.auxiliary.value;
-		if (product) {
-			files?.setVisible(false);
-			const minimumWidth = DockedAuxiliaryBarController.MIN_WIDTH;
-			this.getDockedAuxiliaryBar().layout(this.detailsDimension, {
-				part: product.part,
-				requestedSize: this.hostVisible && this.isGroupVisible(this.pageGroupId) ? this.productDetailsWidth : undefined,
-				minimumSize: minimumWidth,
-				minimumEditorSize: Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth)),
-				position: 'right',
-				editorVisible: true,
-				hideWhenConstrained: true,
-			});
-		} else if (files || this.dockedAuxiliaryBar) {
+		if (files || this.dockedAuxiliaryBar) {
 			const minimumWidth = files?.minimumWidth ?? 0;
 			const minimumEditorWidth = Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth));
 			const position = files?.activeCompositeId === COLLAB_CONTAINER_ID ? 'right' : this.configuration.getValue<SessionsDetailsPosition>(SessionsConfiguration.detailsPosition);
@@ -317,5 +274,84 @@ export class DesktopMainEditorPart extends EditorPart {
 		}
 		if (typeof target === 'object' && !options.inactive) this.setGroupVisible(target.groupId, true);
 		return super.openEditor(input, options, target);
+	}
+}
+
+/** A retained tool group for product documents, independent of Code working sets. */
+export class DesktopProductEditorPart extends DesktopToolEditorPart {
+	private readonly productDock = this._register(new MutableDisposable());
+	private productDetails: { readonly part: Part; readonly home: HTMLElement; readonly resize: (width: number) => void; } | undefined;
+	private productDetailsWidth: number | undefined;
+	private dockedAuxiliaryBar: DockedAuxiliaryBarController | undefined;
+	private detailsDimension: IDimension = { width: 0, height: 0 };
+	private hostVisible = false;
+
+	protected override getGroupViewOptions(): IEditorGroupViewOptions {
+		return {
+			...desktopEditorGroupOptions,
+			hostLayoutActionsWithTabs: true,
+			menuIds: {
+				tabsBarAddTab: Menus.NewArtifact,
+				editorActions: Menus.SessionsEditorTitle,
+				headerLayout: Menus.EditorPartLayout,
+			},
+		};
+	}
+
+
+	public override layout(dimension: IDimension): void {
+		super.layout(dimension);
+		this.detailsDimension = dimension;
+		this.layoutDetails();
+	}
+
+	public override setVisible(visible: boolean): void {
+		super.setVisible(visible);
+		this.hostVisible = visible;
+		this.setEditorContentVisible(visible);
+		this.layoutDetails();
+	}
+
+	public setDockedAuxiliaryBar(details: typeof this.productDetails): void {
+		if (this.productDetails?.part === details?.part) return;
+		this.productDock.clear();
+		this.productDetails = details;
+		this.productDetailsWidth = undefined;
+		if (details) this.productDock.value = this.getDockedAuxiliaryBar().dock(details.part, details.home);
+		this.layoutDetails();
+	}
+
+	public layoutDockedAuxiliaryBar(width: number | undefined): void {
+		this.productDetailsWidth = width;
+		this.layoutDetails();
+	}
+
+	public get dockedAuxiliaryBarSize(): IDimension {
+		return this.dockedAuxiliaryBar?.size ?? { width: 0, height: 0 };
+	}
+
+	private getDockedAuxiliaryBar(): DockedAuxiliaryBarController {
+		return this.dockedAuxiliaryBar ??= this._register(new DockedAuxiliaryBarController(this.domNode, {
+			getTopInset: () => this.getTabsHeight(),
+			setEditorContentInsets: insets => this.setContentInsets(insets),
+			setEditorContentVisible: visible => this.setEditorContentVisible(visible && this.hostVisible),
+			setSize: width => this.productDetails?.resize(Math.max(DockedAuxiliaryBarController.MIN_WIDTH, width)),
+			commitSize: () => { /* The window owns the requested width. */ },
+			resetSize: () => this.productDetails?.resize(this.productDetails.part.preferredWidth ?? DockedAuxiliaryBarController.MIN_WIDTH),
+		}));
+	}
+
+	private layoutDetails(): void {
+		if (!this.dockedAuxiliaryBar || this.isDisposed) return;
+		const minimumWidth = DockedAuxiliaryBarController.MIN_WIDTH;
+		this.dockedAuxiliaryBar.layout(this.detailsDimension, {
+			part: this.productDetails?.part,
+			requestedSize: this.hostVisible ? this.productDetailsWidth : undefined,
+			minimumSize: minimumWidth,
+			minimumEditorSize: Math.min(EDITOR_PART_MINIMUM_WIDTH, Math.max(MINIMUM_NARROW_EDITOR_WIDTH, this.detailsDimension.width - minimumWidth)),
+			position: 'right',
+			editorVisible: true,
+			hideWhenConstrained: true,
+		});
 	}
 }

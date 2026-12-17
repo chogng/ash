@@ -1,50 +1,76 @@
+import { Event } from '../../../../base/common/event.js';
+import { derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
-import { artifactDetailEntry } from '../common/artifactWorkspace.js';
-import { ArtifactEditorPane, type ArtifactEditorView } from './artifactEditor.js';
-import type { ArtifactWorkspaceRequest } from './artifactWorkspaceRegistry.js';
+import { artifactDetailEntry, registerArtifactEditorRestorer, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
+import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
+import { ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID, IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
+import { creationIcons } from './artifactKindPresentation.js';
+import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
+import { readArtifactState } from './artifactStorage.js';
+import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 
-export async function openArtifacts(accessor: ServicesAccessor, select?: (page: ArtifactEditorView) => void, options: IAgentWindowEntryOpenOptions & { restoreCommand?: string; reveal?: boolean; sessionEntry?: Partial<IAgentWindowEntry>; } = {}): Promise<void> {
-	const editor = accessor.get(IEditorPart);
-	const entry: IAgentWindowEntry = {
+const activeModeKey = 'sessions.artifacts.activeMode';
+export const activeCanvasKey = 'sessions.artifacts.activeCanvas';
+export const restoreCanvasCommand = 'sessions.restore.artifactsCanvas';
+
+export function openArtifacts(accessor: ServicesAccessor, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+	const storage = accessor.get(IStorageService);
+	return accessor.get(IAgentWindowService).openEntry({
 		id: 'artifacts.home', agentWindowMode: 'chat', activityContext: 'sessions.activity.artifactsSelected', content: 'editor',
-		showEditorTabs: false,
-		restoreCommand: options.restoreCommand ?? 'sessions.show.artifacts',
-		focus: 'editor',
+		showEditorTabs: false, restoreCommand: 'sessions.show.artifacts', focus: 'editor',
 		editorInput: {
 			resource: URI.from({ scheme: 'ash-artifacts', path: '/page' }), label: localize('sessions.artifacts.title', 'Artifacts'),
 			showBreadcrumbs: false, readOnly: true, capabilities: EditorInputCapabilities.CannotClose,
 		},
+		onDidActivateEditor: () => storage.remove(activeModeKey, StorageScope.WORKSPACE),
+	}, undefined, options);
+}
+
+export function restoreArtifactMode(accessor: ServicesAccessor): Promise<void> {
+	const mode = readArtifactState(accessor.get(IStorageService), activeModeKey);
+	return mode && getArtifactWorkspace(mode) ? openArtifactCanvas(accessor, mode as ArtifactWorkspaceId, { source: 'restore' })
+		: openArtifacts(accessor, { source: 'restore' });
+}
+
+export function openArtifactCanvas(accessor: ServicesAccessor, source: ArtifactWorkspaceId | ArtifactCanvasDocumentController, options?: IAgentWindowEntryOpenOptions): Promise<void> {
+	const document = typeof source === 'string' ? accessor.get(IArtifactCanvasEditorService).getDocument(source) : source;
+	return accessor.get(IAgentWindowService).openEntry(canvasEntry(accessor, document), undefined, options);
+}
+
+registerArtifactEditorRestorer('sessions.editor.artifacts', async (services, input) => {
+	const document = await resolveCanvasDocument(services.get(IArtifactCanvasEditorService), input.resource);
+	return document && services.invokeFunction(canvasEntry, document);
+});
+
+export async function resolveCanvasDocument(canvases: IArtifactCanvasEditorService, resource: URI): Promise<ArtifactCanvasDocumentController | undefined> {
+	const [, kind, id] = resource.path.split('/');
+	const mode = getArtifactWorkspace(kind);
+	if (id) await canvases.loadArtifactDocuments();
+	const document = id ? canvases.artifactDocuments.get().get(id) : mode && canvases.getDocument(mode.id);
+	return document?.resource.toString() === resource.toString() ? document : undefined;
+}
+
+function canvasEntry(accessor: ServicesAccessor, document: ArtifactCanvasDocumentController): IAgentWindowEntry {
+	const storage = accessor.get(IStorageService);
+	const id = document.artifactKind ? document.model.value.documentId : undefined;
+	const labels = observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
+	const title = derived(reader => labels.read(reader));
+	return {
+		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, document.resource),
+		id: `artifacts.workspace.${id ?? document.mode}`,
+		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
+		detailsContainerId: ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID,
+		editorInput: {
+			resource: document.resource, editorId: 'sessions.editor.artifacts', showBreadcrumbs: false,
+			get label() { return document.name; },
+			getIcon: () => document.artifactKind ? creationIcons[document.artifactKind] : getArtifactWorkspace(document.mode)?.icon,
+			onDidChangeLabel: Event.map(title.onDidChange, () => undefined),
+		},
+		onDidActivateEditor: () => storage.store(id ? activeCanvasKey : activeModeKey, id ?? document.mode, StorageScope.WORKSPACE, StorageTarget.MACHINE),
 	};
-	let page: ArtifactEditorView | undefined;
-	let destination: ArtifactWorkspaceRequest | undefined;
-	let initialized = false;
-	await accessor.get(IAgentWindowService).openEntry(entry, () => {
-		page = (editor.activePane as ArtifactEditorPane).page;
-		if (initialized) {
-			if (destination) page.openWorkspace(destination);
-			else page.showHome();
-		} else {
-			select?.(page);
-			destination = page.activeWorkspaceRequest;
-			initialized = true;
-		}
-		const workspaceId = destination?.entryId;
-		if (workspaceId === undefined) return entry;
-		return {
-			...entry,
-			...artifactDetailEntry,
-			...options.sessionEntry,
-			id: `artifacts.workspace.${workspaceId}`,
-			detailsContainerId: page.detailsContainerId,
-		};
-	}, { source: options.source, preserveFocus: options.preserveFocus });
-	if (options.reveal) {
-		// Wait for the entry's editor geometry before framing the content.
-		page?.revealInitialContent();
-	}
 }

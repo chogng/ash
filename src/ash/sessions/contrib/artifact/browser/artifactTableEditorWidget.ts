@@ -18,6 +18,7 @@ export class ArtifactTableEditorWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly tableHost: HTMLElement;
 	private readonly table = this._register(new MutableDisposable<Table<number>>());
+	private width: number | undefined;
 	private columns = 0;
 	private rows = 0;
 	private active = { row: 0, column: 0 };
@@ -103,6 +104,8 @@ export class ArtifactTableEditorWidget extends Disposable {
 			};
 			this.table.value = new Table('ArtifactTableEditor', this.tableHost, { headerRowHeight: 32, getHeight: () => 36 }, columns,
 				[renderer as ITableRenderer<unknown, unknown>, rowNumbers as ITableRenderer<unknown, unknown>], { ariaLabel: title, identityProvider: { getId: row => String(row) } });
+			// A column edit replaces the table between editor layout passes.
+			if (this.width !== undefined) this.table.value.layout(undefined, this.width);
 			this.rows = 0;
 		}
 		if (this.rows !== source.rows.length) {
@@ -157,7 +160,10 @@ export class ArtifactTableEditorWidget extends Disposable {
 		input?.focus();
 		input?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 	}
-	public layout(width: number): void { this.table.value?.layout(undefined, width); }
+	public layout(width: number): void {
+		this.width = width;
+		this.table.value?.layout(undefined, width);
+	}
 	public setTitle(title: string): void {
 		this.domNode.setAttribute('aria-label', title);
 		this.table.value?.domNode.setAttribute('aria-label', title);

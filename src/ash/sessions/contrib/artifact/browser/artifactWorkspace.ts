@@ -23,9 +23,7 @@ import { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { registerArtifactWorkspace, type ArtifactWorkspaceContribution, type IArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import type { ArtifactEditorWidget } from './widget/artifactEditorWidget.js';
 import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
-import { ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID, IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
-
-const artifactWorkspaces = new Map<ArtifactWorkspaceId, (instantiation: IInstantiationService, container: HTMLElement, document?: ArtifactCanvasDocumentController) => ArtifactWorkspace>();
+import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
 
 export function registerArtifactWorkspaceMode(
 	mode: Omit<ArtifactWorkspaceContribution, 'mount'>,
@@ -41,12 +39,7 @@ export function registerArtifactWorkspaceMode(
 			throw error;
 		}
 	};
-	artifactWorkspaces.set(mode.id, mount);
-	registerArtifactWorkspace({ ...mode, mount: (instantiation, container) => mount(instantiation, container) });
-}
-
-export function mountArtifactWorkspace(instantiation: IInstantiationService, container: HTMLElement, mode: ArtifactWorkspaceId, document?: ArtifactCanvasDocumentController): ArtifactWorkspace {
-	return artifactWorkspaces.get(mode)!(instantiation, container, document);
+	registerArtifactWorkspace({ ...mode, mount });
 }
 
 const ActiveArtifactWorkspace = new RawContextKey<ArtifactWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
@@ -64,7 +57,6 @@ interface ArtifactWorkspaceAction<T> {
 /** Canvas modes borrow document lifecycle and geometry; their contribution owns all mode-specific controls. */
 export class ArtifactWorkspace extends Disposable implements IArtifactWorkspace {
 	public domNode!: HTMLElement;
-	public readonly detailsContainerId: string | undefined = ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID;
 	protected editorHost!: ArtifactCanvasEditorHost;
 	protected contentDomNode!: HTMLElement;
 	private toolbarContext: IContextKeyService | undefined;
@@ -74,6 +66,10 @@ export class ArtifactWorkspace extends Disposable implements IArtifactWorkspace 
 	protected get document(): ArtifactCanvasDocumentController { return this.editorHost.workingCopy; }
 	public get title(): string { return this.document.name; }
 	public get onDidChangeTitle() { return Event.any(this.document.onDidChangeLabel, this.document.onDidChangeContent); }
+	public get artifactKind() {
+		return this.document.artifactKind ?? (isChatCreationKind(this.mode) ? this.mode : undefined);
+	}
+
 	public get rename(): ((title: string) => Promise<void>) | undefined {
 		return this.document.artifactKind && !this.document.isBusy ? title => this.document.rename(title) : undefined;
 	}
@@ -157,7 +153,7 @@ export class ArtifactWorkspace extends Disposable implements IArtifactWorkspace 
 		const scopedInstantiation = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, scope])));
 		this.editorHost = this._register(scopedInstantiation.createInstance(ArtifactCanvasEditorHost, this.mode));
 		this.editorHost.create(this.contentDomNode, document);
-		ArtifactKindContext.bindTo(scope).set(this.document.artifactKind ?? (isChatCreationKind(this.mode) ? this.mode : undefined));
+		ArtifactKindContext.bindTo(scope).set(this.artifactKind);
 		const exportAction = (id: string, title: ILocalizedString, run: () => Promise<void>) => {
 			const action = this._register(new Action(id, title.value, '', true, run));
 			this._register(onDidChangeLanguage(() => { action.label = title.value; }));

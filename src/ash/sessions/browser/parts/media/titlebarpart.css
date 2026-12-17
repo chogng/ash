@@ -149,8 +149,7 @@
 	padding-inline-start: 0;
 }
 
-.ash-sessions-titlebar:is(.has-editor-region, .has-editor-page-header)
-	.ash-sessions-titlebar-right {
+.ash-sessions-titlebar.has-editor-region .ash-sessions-titlebar-right {
 	padding-right: var(--ash-spacing-size40);
 }
 
@@ -160,39 +159,6 @@
 	/* Keep room for a title action and both insets beside the editor divider. */
 	min-width: var(--ash-spacing-size400);
 	padding-inline-end: var(--ash-spacing-size80);
-}
-
-.ash-sessions-titlebar-editor-page {
-	display: flex;
-	align-items: center;
-	flex: 1;
-	min-width: 0;
-	gap: var(--ash-spacing-size80);
-	padding-inline: var(--ash-spacing-size40);
-	border-bottom: var(--ash-strokeThickness) solid
-		var(--ash-contrastBorder, var(--ash-border));
-}
-
-.ash-sessions-titlebar-editor-page > h1 {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	margin: 0;
-	font-size: var(--ash-fontSize-label1);
-	font-weight: var(--ash-fontWeight-regular);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ash-artifact-title-text {
-	padding-inline-start: calc(
-		var(--ash-spacing-size40) + var(--ash-strokeThickness)
-	);
-}
-
-.ash-sessions-titlebar-editor-page .ash-toolbar {
-	flex: none;
-	-webkit-app-region: no-drag;
 }
 
 .ash-sessions-titlebar-session-content {
@@ -240,11 +206,6 @@
 	/* Electron can retain the previous overlay geometry after entering fullscreen. */
 	--ash-titlebar-controls-leftInset: 0px;
 	--ash-titlebar-controls-rightInset: 0px;
-}
-
-.ash-artifact-title-actions:not([hidden]) {
-	display: flex;
-	align-items: center;
 }
 
 /* Conversation actions follow their Part, including while an editor is maximized. */

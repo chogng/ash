@@ -2,7 +2,7 @@
 	background: var(--ash-sideBar-background);
 }
 
-.ash-code-editor-groups .ash-editor-docked-auxiliarybar {
+.ash-sessions-tool-editor .ash-editor-docked-auxiliarybar {
 	position: absolute;
 	box-sizing: border-box;
 	border-left: 0;
@@ -122,6 +122,7 @@
 }
 
 .ash-desktop-editor-area.ash-editor-group-header-host::after,
+.ash-tool-editor-workspace[data-editor-tool="artifacts"],
 .ash-tool-editor-workspace[data-editor-tool="files"]:not(
 		.ash-product-page-host
 	) {

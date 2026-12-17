@@ -32,7 +32,6 @@ import { IFileTextModelService } from '../../../../workbench/services/textmodelR
 import { IWorkingCopyBackupService } from '../../../../workbench/services/workingCopy/common/workingCopyBackupService.js';
 import type { DocumentTextFormat } from '../../../../workbench/services/documentEditor/common/documentCodec.js';
 import { DOCS_EDITOR_ID, isDocsResource } from '../common/docs.js';
-import type { ISessionsEditorPage } from '../../../browser/parts/editorPart.js';
 import { ArtifactTitleBarWidget } from '../../artifact/browser/artifactTitleBarWidget.js';
 import { ArtifactTitleActions } from '../../artifact/browser/artifactTitleActions.js';
 import { ArtifactToolbar } from '../../artifact/browser/widget/artifactToolbar.js';
@@ -45,7 +44,7 @@ import '../../artifact/browser/widget/artifactSurface.css';
 import { exportDocsDocument, exportDocsFile, getDocsExportFormats } from './docsImportExport.js';
 
 /** Docs presentation over Arkdown and the shared file-backed text working copy. */
-export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
+export class DocsEditorPane extends EditorPane {
 	readonly id = DOCS_EDITOR_ID;
 	private readonly editor: ArkdownEditorPane;
 	private titlebar!: ArtifactTitleBarWidget;
@@ -63,7 +62,6 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 	private contextMenu!: ArtifactContextMenu;
 	private selectionToolbar!: DocsSelectionToolbar;
 	private comments!: DocsCommentsWidget;
-	public get titlebarContent(): HTMLElement { return this.titlebar.domNode; }
 	public get workingCopy(): IWorkingCopy | undefined { return this.editor.workingCopy; }
 
 	constructor(onSave: (() => Promise<void | boolean>) | undefined,
@@ -153,6 +151,7 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 			this.contextMenu.show(this.editor.getControl()!.domNode, () => this.editor.focus());
 		}));
 		super.create(this.root);
+		this.createEditorToolbar(this.titlebar.domNode, parent, this.root);
 		this.exportActions = getDocsExportFormats().map(format => {
 			const action = this._register(new Action(`sessions.docs.export.${format.id}`, format.label, '', true, () => this.exportFile(format.id)));
 			action.icon = format.icon;
@@ -190,7 +189,7 @@ export class DocsEditorPane extends EditorPane implements ISessionsEditorPage {
 		this.documentInput = input;
 		this.comments.setEditor(this.editor.getControl());
 		if (this.workingCopy) this.autoSaveScope.value = this.autoSave.register(this.workingCopy);
-		this.titlebar.setTitle(input.label ?? basename(input.resource));
+		this.titlebar.setTitle(input.label ?? basename(input.resource), 'docs');
 		this.titlebar.refreshTitleActions();
 		this.refreshActions();
 	}

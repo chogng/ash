@@ -3,7 +3,7 @@ import { registerArtifactCanvasDocument } from '../../artifact/browser/artifactC
 import { registerArtifactCanvasCodeContribution } from '../../artifact/browser/artifactCanvasEditorContributions.js';
 import { DesignCodeWidget } from './code/designCodeWidget.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { openArtifacts } from '../../artifact/browser/artifactWorkspaceOpener.js';
+import { openArtifactCanvas } from '../../artifact/browser/artifactWorkspaceOpener.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { registerArtifactWorkspaceMode } from '../../artifact/browser/artifactWorkspace.js';
@@ -21,6 +21,6 @@ registerArtifactWorkspaceMode({
 	help: localize('sessions.artifacts.design.help', 'Design uses the canvas, Layers and Shape properties. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
 }, (instantiation, ownerDocument) => instantiation.createInstance(DesignWorkspace, ownerDocument, ArtifactWorkspaceId.Design));
 
-CommandsRegistry.register('sessions.restore.artifactsDesign', (accessor, source) => openArtifacts(accessor, page => page.openMode(ArtifactWorkspaceId.Design), { source: source === 'restore' ? source : undefined, restoreCommand: 'sessions.restore.artifacts' }));
+CommandsRegistry.register('sessions.restore.artifactsDesign', (accessor, source) => openArtifactCanvas(accessor, ArtifactWorkspaceId.Design, { source: source === 'restore' ? source : undefined }));
 
 registerArtifactCanvasDocument('design', document => document.saveStatus);

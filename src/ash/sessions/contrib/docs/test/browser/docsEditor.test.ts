@@ -265,7 +265,11 @@ test('Connect Local Word Document reuses one Chat, restores the original path an
 		startNewSession: async () => { starts++; return { session: { sessionId: 'docs' }, threadId: 'thread' }; },
 	} as unknown as ISessionsManagementService);
 	services.registerInstance(IAgentWindowService, {
-		openEntry: async (entry: IAgentWindowEntry, prepare: () => void) => { prepare(); entries.push(entry); },
+		openEntry: async (entry: IAgentWindowEntry) => {
+			assert.equal(entry.editorTool, 'artifacts');
+			entry.onDidActivateEditor!(entry.editorInput!);
+			entries.push(entry);
+		},
 	} as unknown as IAgentWindowService);
 	services.registerInstance(IFileDialogService, { showOpenDialog: async () => { picks++; return [resource]; } } as unknown as IFileDialogService);
 	const connect = () => services.invokeFunction(accessor => CommandsRegistry.getCommand('sessions.docs.connectLocal')!(accessor));
@@ -518,7 +522,7 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 		get files() { return []; },
 	} as unknown as IArtifactCatalogService);
 	services.registerInstance(IEditorPart, {
-		domNode: browser.window.document.body, pageGroupId: 1, groups: [{ id: 0 }, { id: 1 }],
+		domNode: browser.window.document.body, artifactsGroup: { id: 2 }, documentGroups: [{ id: 0 }],
 		openEditor: async (input: IResourceEditorInput, options: unknown, target: { groupId: number; }) => {
 			assert.deepEqual(options, { pinned: true, inactive: true, preserveFocus: true });
 			opened.push({ input, groupId: target.groupId });
@@ -530,7 +534,7 @@ test('Docs recovery checks the refreshed account catalog and retains Code source
 	await contribution.onWorkspaceRestored!();
 	assert.deepEqual(opened.map(entry => entry.input.resource.toString()), [localResource.toString(), codeResource.toString()]);
 	assert.equal(opened[0].input.editorId, DOCS_EDITOR_ID);
-	assert.equal(opened[0].groupId, 1);
+	assert.equal(opened[0].groupId, 2);
 	assert.equal(opened[1].input.editorId, undefined);
 	assert.equal(opened[1].groupId, 0);
 	assert.equal(restored.get(codeResource.toString()), 'Code source draft');

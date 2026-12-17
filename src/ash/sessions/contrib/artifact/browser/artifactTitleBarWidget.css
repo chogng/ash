@@ -1,0 +1,63 @@
+.ash-artifact-editor-header {
+	display: flex;
+	align-items: center;
+	box-sizing: border-box;
+	min-width: 0;
+	gap: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size40);
+}
+
+.ash-artifact-title {
+	display: flex;
+	align-items: center;
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	padding-inline-start: var(--ash-spacing-size80);
+}
+
+.ash-artifact-title > .ash-artifact-type:not([hidden]) {
+	display: inline-flex;
+	background-color: transparent;
+	flex: none;
+	margin-inline-end: var(--ash-spacing-size40);
+}
+
+.ash-artifact-title .ash-dropdown-menu-indicator,
+.ash-artifact-title > [hidden] {
+	display: none;
+}
+
+.ash-artifact-title > .ash-dropdown-menu-action-view-item {
+	flex: none;
+}
+
+.ash-artifact-title-text {
+	min-width: 0;
+	overflow: hidden;
+	margin: 0;
+	padding-inline: var(--ash-spacing-size40);
+	border-radius: var(
+		--ash-button-border-radius,
+		var(--ash-cornerRadius-small)
+	);
+	line-height: var(--ash-toolbar-actionSize);
+	font-size: var(--ash-fontSize-label1);
+	font-weight: var(--ash-fontWeight-regular);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-artifact-title-text.editable:hover {
+	cursor: text;
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-artifact-editor-header .ash-toolbar {
+	flex: none;
+}
+
+.ash-artifact-title-actions:not([hidden]) {
+	display: flex;
+	align-items: center;
+}

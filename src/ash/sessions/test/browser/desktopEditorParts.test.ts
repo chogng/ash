@@ -358,15 +358,46 @@ suite('Desktop tool EditorParts', () => {
 		assert.deepEqual(hosts.area.saveLayout(), saved.toolParts!.layout);
 	});
 
-	test('restores tool layouts saved before the Chat workspace was added', async () => {
+	test('retains Artifacts tabs outside Code working sets and never mixes them with product pages', async () => {
+		using hosts = fixture();
+		const { editor, area } = hosts;
+		const group = editor.artifactsGroup;
+		const first = { resource: URI.parse('ash-artifacts:/design/first') };
+		const second = { resource: URI.parse('ash-artifacts:/design/second') };
+		const target = { groupId: group.id };
+		await editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
+		editor.setDocumentGroupsVisible(false);
+		const pane = await editor.openEditor(first, { pinned: true }, target);
+		await editor.openEditor(second, { pinned: true }, target);
+		assert.equal(await editor.openEditor(first, { pinned: true }, target), pane);
+		assert.deepEqual(group.inputs, [first, second]);
+		assert.equal(area.isToolVisible('artifacts'), true);
+		assert.equal(area.isToolVisible('files'), false);
+		assert.equal(editor.titlebarTabsGroup, group);
+		assert.equal(editor.documentGroups.includes(group), false);
+		assert.equal(editor.isWorkingSetGroup(group.id), false);
+		const saved = editor.saveWorkingSet('code');
+		assert.deepEqual(saved.toolParts?.parts.artifacts.groups, []);
+		assert.equal(saved.groups.some(candidate => candidate.id === group.id), false);
+		editor.setGroupVisible(group.id, false);
+		editor.setDocumentGroupsVisible(true);
+		await editor.applyWorkingSet(saved);
+		assert.equal(group.getEditorPane(first), pane);
+		assert.deepEqual(group.inputs, [first, second]);
+		assert.equal(area.isToolVisible('artifacts'), false);
+		assert.equal(editor.activeInput?.resource.path, '/fixture/a.txt');
+	});
+
+	test('restores tool layouts saved before Chat, Search and Artifacts were added', async () => {
 		using hosts = fixture();
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		const saved = hosts.editor.saveWorkingSet('before-side-chat');
-		const { chat, search, ...parts } = saved.toolParts!.parts;
+		const { chat, search, artifacts, ...parts } = saved.toolParts!.parts;
 		const layout = saved.toolParts!.layout;
 		assert.ok(layout.type === 'branch');
-		const children = layout.children.filter(node => node.type !== 'leaf' || node.data !== 'chat' && node.data !== 'search');
-		assert.equal(children.length, layout.children.length - 2);
+		const children = layout.children.filter(node => node.type !== 'leaf' || node.data !== 'chat' && node.data !== 'search' && node.data !== 'artifacts');
+		assert.equal(children.length, layout.children.length - 3);
+		assert.deepEqual(artifacts.groups, []);
 		const legacy = {
 			...saved, groups: saved.groups.filter(group => !chat.groups.includes(group.id!) && !search.groups.includes(group.id!)), toolParts: {
 				version: 1, parts, layout: children.length === 1 ? children[0] : { ...layout, children },

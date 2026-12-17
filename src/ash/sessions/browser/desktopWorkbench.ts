@@ -43,7 +43,7 @@ import { SessionsLayoutPolicy } from './layoutPolicy.js';
 import { SidebarOverlay } from './sidebarOverlay.js';
 import { DockedAuxiliaryBarController } from './dockedAuxiliaryBarController.js';
 import { EditorArea } from './parts/editorPart.js';
-import type { DesktopMainEditorPart } from './parts/desktopEditorPart.js';
+import type { DesktopProductEditorPart } from './parts/desktopEditorPart.js';
 import type { IEditorGroupView } from '../../workbench/browser/parts/editor/editor.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
@@ -384,7 +384,7 @@ export class DesktopWorkbenchLayout
 	private customEditorSidebar: { visible: boolean; width: number; } | undefined;
 	private editorParts: EditorParts | undefined;
 	private reopenFilesDetails = true;
-	private get mainEditor(): DesktopMainEditorPart | undefined { return this.editorParts?.filesPart; }
+	private get productEditor(): DesktopProductEditorPart | undefined { return this.editorParts?.artifactsPart; }
 	private auxiliaryBarDocked = false;
 	private readonly auxiliaryContainers = this._register(new DisposableMap<IAuxiliaryWindow, DisposableStore>());
 	private focusedContainer: HTMLElement | undefined;
@@ -581,17 +581,17 @@ export class DesktopWorkbenchLayout
 		const update = this._register(new AnimationFrameScheduler(this.domNode.ownerDocument.defaultView!, () => {
 			const editorVisible = this.isPartVisible('editor');
 			const conversationVisible = this.isPartVisible('sessions');
-			const pageHeader = editorVisible && editor.hasProductPage ? editorParts?.filesPart.pageTitlebarContent : undefined;
+
 			const toolsVisible = editorVisible && !editor.hasProductPage;
-			const group = editorVisible && !pageHeader ? editorParts?.titlebarTabsGroup : undefined;
+			const group = editorVisible ? editorParts?.titlebarTabsGroup : undefined;
 			if (group !== candidate) {
 				candidate = group;
 				candidateLayout.value = group?.onDidChange(() => update.schedule());
 			}
 			const tabs = group?.singleRowTabStripSize;
-			const left = pageHeader || tabs || (toolsVisible && (group || conversationVisible))
+			const left = tabs || (toolsVisible && (group || conversationVisible))
 				? editor.domNode.getBoundingClientRect().left : undefined;
-			titlebar.layoutEditorRegion(left, pageHeader, conversationVisible, tabs,
+			titlebar.layoutEditorRegion(left, conversationVisible, tabs,
 				host => setTabsHost(host ? group : undefined, host));
 		}));
 		this._register(this.onDidLayoutMainContainer(() => update.schedule()));
@@ -720,7 +720,7 @@ export class DesktopWorkbenchLayout
 		if (this.auxiliaryBarDocked) {
 			const width = this.isPartRequested('auxiliarybar') && this.isPartVisible('editor') && !this.customViewVisible
 				? this.detailsWidth : undefined;
-			this.mainEditor!.layoutDockedAuxiliaryBar(width);
+			this.productEditor!.layoutDockedAuxiliaryBar(width);
 		}
 		this.updateLayoutChrome();
 		if (this.partUpdateDepth > 0) return;
@@ -916,8 +916,8 @@ export class DesktopWorkbenchLayout
 
 	public setAuxiliaryBarDocked(docked: boolean): void {
 		if (docked === this.auxiliaryBarDocked) return;
-		const editor = this.mainEditor;
-		if (!editor) throw new Error('Docking the Auxiliary Bar requires the main EditorPart.');
+		const editor = this.productEditor;
+		if (!editor) throw new Error('Docking the Auxiliary Bar requires the product EditorPart.');
 		const view = this.view('auxiliarybar');
 		this.auxiliaryBarDocked = docked;
 		if (docked) {
@@ -1036,7 +1036,7 @@ export class DesktopWorkbenchLayout
 		if (!view) return new Dimension(0, 0);
 		if (partId === 'titlebar') return new Dimension(Math.max(0, this.grid.width - this.trailingWidth), this.titlebarHeight);
 		if (partId === 'auxiliarybar' && this.auxiliaryBarDocked) {
-			const size = this.mainEditor!.dockedAuxiliaryBarSize;
+			const size = this.productEditor!.dockedAuxiliaryBarSize;
 			return this.isPartVisible(partId) ? new Dimension(size.width, size.height) : new Dimension(this.detailsWidth, 0);
 		}
 		const size = this.getViewSize(view);
@@ -1052,7 +1052,7 @@ export class DesktopWorkbenchLayout
 		if (partId === 'auxiliarybar') {
 			this.detailsWidth = dimension.width;
 			if (this.auxiliaryBarDocked) {
-				if (this.isPartVisible(partId)) this.mainEditor!.layoutDockedAuxiliaryBar(this.detailsWidth);
+				if (this.isPartVisible(partId)) this.productEditor!.layoutDockedAuxiliaryBar(this.detailsWidth);
 				this.saveState();
 				return;
 			}

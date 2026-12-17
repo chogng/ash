@@ -7,6 +7,7 @@ import type { IObservable } from '../../../../base/common/observable.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
+import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
 import type { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { localize2 } from '../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -16,9 +17,9 @@ import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 
 export interface IArtifactWorkspace extends IDisposable {
 	readonly domNode: HTMLElement;
+	readonly artifactKind?: ChatCreationKind;
 	readonly title: string;
 	readonly onDidChangeTitle?: Event<void>;
-	readonly detailsContainerId?: string;
 	readonly exportActions?: readonly IAction[];
 	readonly showVersions?: () => Promise<void>;
 	getCodeAttachment?(): { readonly name: string; readonly content: string; };
@@ -32,22 +33,13 @@ export interface IArtifactWorkspace extends IDisposable {
 	getAccessibleContent(): string;
 }
 
-export interface ArtifactWorkspaceRequest {
-	readonly key: string;
-	readonly entryId: string;
-	readonly title: string;
-	readonly help?: string;
-	readonly restoreMode?: ArtifactWorkspaceId;
-	mount(instantiation: IInstantiationService, container: HTMLElement): IArtifactWorkspace;
-}
-
 export interface ArtifactWorkspaceContribution {
 	readonly id: ArtifactWorkspaceId;
 	readonly title: string;
 	readonly description: string;
 	readonly icon: Icon;
 	readonly help: string;
-	mount(instantiation: IInstantiationService, container: HTMLElement): IArtifactWorkspace;
+	mount(instantiation: IInstantiationService, container: HTMLElement, document?: ArtifactCanvasDocumentController): IArtifactWorkspace;
 }
 
 export interface ArtifactCard {

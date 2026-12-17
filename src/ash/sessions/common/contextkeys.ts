@@ -39,7 +39,7 @@ export const SessionsMenuWorkspaceIdleContext = new RawContextKey<boolean>('sess
 export const CanContinueInPrimaryFolderContext = new RawContextKey<boolean>('sessions.menu.canContinueInPrimaryFolder', false);
 export const SessionsMenuCanMoveConversationContext = new RawContextKey<boolean>('sessions.menu.canMoveConversation', false);
 
-export const desktopEditorTools = ['files', 'browser', 'terminal', 'chat', 'search'] as const;
+export const desktopEditorTools = ['files', 'browser', 'terminal', 'chat', 'search', 'artifacts'] as const;
 export type DesktopEditorTool = typeof desktopEditorTools[number];
 
 export const SessionsEditorToolContext = new RawContextKey<DesktopEditorTool | undefined>('sessions.editorTool', undefined);

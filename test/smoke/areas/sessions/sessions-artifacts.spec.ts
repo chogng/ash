@@ -367,8 +367,8 @@ test('Sessions mode and page-tab activation reuse Parts while retaining the conv
 test('Sessions Artifacts retains Design and Slides canvases independently', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	const creator = page.locator('.ash-artifacts');
-	const artifactHeader = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
+	const creator = page.locator('.ash-artifacts:visible');
+	const artifactHeader = page.locator('.ash-artifact-editor-header:visible');
 	await expect(creator.locator('.ash-new-artifact-button')).toHaveCount(7);
 	await expect(artifactHeader).toHaveCount(0);
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
@@ -383,6 +383,10 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await expect(design).toBeFocused();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
+	const strip = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-region > .ash-editor-tab-strip-hosted');
+	await expect(strip.getByRole('tab', { selected: true })).toHaveText('Untitled design');
+	await expect(strip.getByRole('button', { name: 'Add Tab', exact: true })).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath('design-single-tab.png') });
 	for (const part of ['sidebar', 'sessions']) {
 		await expect(page.locator(`[data-part="${part}"]`)).toBeVisible();
 	}
@@ -405,8 +409,10 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await workspace.getByRole('button', { name: 'Add slide', exact: true }).click();
 	await expect(canvas.locator('[data-shape-id]').first()).toBeVisible();
 	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	const tabs = strip.getByRole('tab');
+	await expect(tabs).toHaveCount(2);
+	await tabs.first().click();
+	await expect(artifactHeader.getByRole('heading', { name: 'Untitled design', exact: true })).toBeVisible();
 	canvas = creator.locator('.ash-artifacts-workspace:visible').getByRole('region', { name: 'Design canvas' });
 	await expect(canvas.locator('[data-shape-id]')).toHaveCount(1);
 	await expect.poll(() => world.evaluate(element => (element as HTMLElement).style.transform)).toBe(transform);
@@ -501,7 +507,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	const artifacts = navigation.getByRole('button', { name: 'Artifacts', exact: true });
 	const creator = page.locator('.ash-artifacts');
 	const home = creator.locator('.ash-artifacts-home');
-	const header = page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page');
+	const header = page.locator('.ash-artifact-editor-header:visible');
 	const help = page.locator('.ash-accessible-view-content');
 	const commands = new QuickAccess(page);
 	const entries = [
@@ -561,7 +567,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(home).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.slides');
 	await expect(header.getByRole('heading', { name: '未命名幻灯片', exact: true })).toBeVisible();
-	const close = header.getByRole('button', { name: '关闭编辑区域', exact: true });
+	const close = page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true });
 	await close.press('Alt+F1');
 	await expect(help).toHaveValue(/在作品编辑器的窗口标题栏[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
@@ -970,7 +976,7 @@ test('Sessions Design converts shaped variable-font text to editable outlines an
 	const page = await workbench.openAgentsWindow(target.kind);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Show Secondary Side Bar', exact: true }).click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Secondary Side Bar', exact: true }).click();
 	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true }), properties = page.locator('[data-part="auxiliarybar"]');
 	await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 160 } }); await page.keyboard.press('Escape');
 	const content = properties.getByRole('textbox', { name: 'Text content', exact: true }); await content.fill('office AV\nB8'); await content.press('Tab');
@@ -1280,16 +1286,16 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await openArtifacts(page);
 		await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
 		const workspace = page.locator('[data-artifact-mode="slides"]:visible');
-		const heading = page.locator('.ash-sessions-titlebar-editor-page h1');
-		const artifactTitle = heading.getByRole('button', { name: 'Studio launch' });
-		await artifactTitle.getByText('Studio launch', { exact: true }).dblclick();
+		const heading = page.locator('.ash-artifact-title');
+		const artifactTitle = heading.getByRole('button', { name: 'Artifact menu' });
+		await heading.getByRole('heading', { name: 'Studio launch', exact: true }).dblclick();
 		const rename = heading.getByRole('textbox', { name: 'Rename artifact', exact: true });
 		await expect(rename).toBeFocused();
 		await rename.press('Escape');
 		await expect(artifactTitle).toBeFocused();
 		await artifactTitle.press('Enter');
 		const actions = page.getByRole('menuitem');
-		await expect(actions).toHaveText(['Copy link', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
+		await expect(actions).toHaveText(['Copy link', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
 		await actions.getByText('Copy link', { exact: true }).click();
 		const link = await application.evaluate(({ clipboard }) => clipboard.readText());
 		expect(link).toMatch(/^ash:\/\/artifact\/open\/canvas\//u);
@@ -1317,7 +1323,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(popup.getByRole('heading', { name: 'Studio launch' })).toBeVisible();
 		await popup.getByRole('button', { name: 'Return to main window' }).click();
 		await expect(pages).toHaveCount(2);
-		await page.locator('[data-part="titlebar"]').getByRole('button', { name: 'Export', exact: true }).click();
+		await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Export', exact: true }).click();
 		await expect(page.getByRole('menuitem', { name: 'Save document', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Open document', exact: true })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Export editable copy', exact: true }).click();
@@ -1380,7 +1386,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true }).click();
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 	let canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
-	await expect(page.locator('[data-part="titlebar"] .ash-sessions-titlebar-editor-page h1')).toHaveText('Untitled design');
+	await expect(page.locator('.ash-artifact-editor-header:visible h1')).toHaveText('Untitled design');
 	await expect(page.locator('[data-artifact-mode="design"] .ash-artifacts-workspace-navigation')).toHaveCount(0);
 	// Removed tabs, controls and the footer reserve no space around the canvas.
 	await expect.poll(async () => {

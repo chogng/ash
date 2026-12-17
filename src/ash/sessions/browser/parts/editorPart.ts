@@ -35,11 +35,6 @@ export const desktopEditorGroupOptions: IEditorGroupViewOptions = {
 	},
 };
 
-/** An editor page can supply its own window title and actions. The pane retains ownership of the element. */
-export interface ISessionsEditorPage extends IEditorPane {
-	readonly titlebarContent: HTMLElement | undefined;
-}
-
 /** Sessions keeps product pages alive independently of per-session document restoration. */
 export class EditorPart extends WorkbenchEditorPart {
 	public readonly pageGroupId: number;
@@ -236,7 +231,7 @@ export class EditorArea extends Part {
 		this.views.set(tool, view);
 		if (!this.grid.value) {
 			this.setGrid(new SerializableGrid(this.contentDomNode, { type: 'leaf', view, size: 600 }, toolGridOptions));
-		} else if (tool === 'chat' || tool === 'search') {
+		} else if (tool === 'chat' || tool === 'search' || tool === 'artifacts') {
 			this.replaceGrid(this.addMissingToolsToLayout(this.grid.value.serialize(), [tool]));
 		} else {
 			this.grid.value.addView(view, Sizing.Invisible(300), [...this.views.values()][this.views.size - 2]!, Direction.Down);
@@ -377,9 +372,10 @@ export class EditorArea extends Part {
 	}
 
 	public syncVisible(tools: readonly DesktopEditorTool[], active: DesktopEditorTool | undefined, productPage: boolean, content: EditorAreaContent): void {
-		const files = this.views.get('files')!;
 		const frameChanged = this.hasProductPage !== productPage;
-		files.element.classList.toggle('ash-product-page-host', productPage);
+		for (const [tool, view] of this.views) {
+			view.element.classList.toggle('ash-product-page-host', productPage && tools.includes(tool));
+		}
 		this.domNode.classList.toggle('has-product-page', productPage);
 		const place = !productPage;
 		if (active && !tools.includes(active)) active = undefined;
