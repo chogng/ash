@@ -938,6 +938,21 @@ export class ChatListItemRenderer extends Disposable {
 		article.tabIndex = -1;
 		if (item.transient) article.dataset.transient = 'true';
 		if (item.isError) article.classList.add('error');
+		if (item.type === 'resourceStop') {
+			article.classList.add('ash-chat-memory-stop');
+			const message = h(article.ownerDocument, 'div');
+			message.setAttribute('role', 'status');
+			message.textContent = item.text;
+			article.append(message);
+			const action = item.memoryAction;
+			if (action) {
+				disposables.add(new Button(article, {
+					...defaultButtonStyles, label: action.label, enabled: action.enabled, presentation: 'secondary', size: 'small',
+					onClick: () => void action.run(),
+				}));
+			}
+			return;
+		}
 		if (item.inlineFollowUp && this.options.referenceInlineFollowUp) {
 			const part = disposables.add(this.instantiationService.createInstance(ChatInlineFollowUpPart, article.ownerDocument, item.inlineFollowUp,
 				item.text, this.options.contextExpansion, item.id, () => {
@@ -1232,6 +1247,7 @@ function responseMarkdown(item: IChatListItem) {
 
 function sameItemPresentation(left: IChatListItem, right: IChatListItem): boolean {
 	return left.id === right.id && left.type === right.type && left.contextText === right.contextText && left.contextSourceUrl === right.contextSourceUrl
+		&& left.memoryAction?.enabled === right.memoryAction?.enabled && left.memoryAction?.label === right.memoryAction?.label
 		&& equals(left.inlineFollowUp, right.inlineFollowUp)
 		&& left.canGiveModelFeedback === right.canGiveModelFeedback && left.canForkAfterResponse === right.canForkAfterResponse
 		&& left.canRunAnotherVersion === right.canRunAnotherVersion && left.canCompareResults === right.canCompareResults

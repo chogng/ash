@@ -1231,3 +1231,36 @@ test('Session usage requests retain model identity and incomplete reports throug
 	assert.deepEqual(await createAppServerAgentSessionService(connection).readDailyUsage([0, 86_400_000, 172_800_000]), days);
 	assert.throws(() => decodeAppServerResult('session/usage', { days: [[{ provider: 'a', model: 1, usage }]] }));
 });
+
+test('Session resource protection preserves confirmed stops and rejects stale or unconfirmed responses', async () => {
+	using notifications = new Emitter<ServerNotification>();
+	const requests: unknown[] = [];
+	const value = {
+		session: { sessionId: 'chat', kind: 'chat', title: 'Chat', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [] },
+		agentTree: { roots: [] }, resourceStops: [{ threadId: 'root', stoppedAtUnixMs: 10, usedGb: 33, installedGb: 16, lifted: false }],
+	};
+	const sessions = createAppServerAgentSessionService({
+		onNotification: notifications.event,
+		async request(method: { method: string; }, params: unknown) {
+			if (method.method === 'session/catalog/read' || method.method === 'session/read') return value;
+			requests.push(params);
+			return { type: 'session', value };
+		},
+	} as unknown as AppServerProtocolClient);
+	const events: unknown[] = [];
+	using listener = sessions.onDidChangeSession(event => events.push(event));
+	const params = { sessionId: 'chat', agentTreeChanged: false, resourceStops: value.resourceStops };
+	notifications.fire({ method: 'session/changed', params });
+	assert.deepEqual(events, [params]);
+	assert.deepEqual((await sessions.readCatalog({ sessionId: 'chat' })).resourceStops, value.resourceStops);
+	assert.deepEqual((await sessions.read({ sessionId: 'chat' })).resourceStops, value.resourceStops);
+	const change = { sessionId: 'chat', commandId: 'allow', threadId: 'root', stoppedAtUnixMs: 10 };
+	await assert.rejects(sessions.allowHighMemory!(change));
+	assert.deepEqual(requests, [{ sessionId: 'chat', commandId: 'allow', request: { type: 'allowHighMemory', threadId: 'root', stoppedAtUnixMs: 10 } }]);
+	value.resourceStops[0]!.lifted = true;
+	assert.equal((await sessions.allowHighMemory!(change)).resourceStops?.[0]?.lifted, true);
+	await assert.rejects(sessions.allowHighMemory!({ ...change, stoppedAtUnixMs: 11 }));
+	await assert.rejects(sessions.allowHighMemory!({ ...change, threadId: 'different' }));
+	value.session.sessionId = 'different';
+	await assert.rejects(sessions.allowHighMemory!(change));
+});

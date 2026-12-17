@@ -10,6 +10,9 @@ import { updateAdvisorConfig } from '../../workbench/services/chat/common/adviso
 import { raceCancellationError, RunOnceScheduler } from '../../base/common/async.js';
 import { commitChatSession } from '../../workbench/contrib/chat/browser/chatSessions/chatSessionCommit.js';
 import type { ChatContextUsage } from '../../workbench/services/chat/common/chatService.js';
+import { SessionResourceProtection } from './sessionResourceProtection.js';
+import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
+import { IAgentSessionService } from '../../platform/agentHost/common/agentService.js';
 import { IAgentExecutionSettingsService } from '../../platform/agentHost/common/agentExecutionSettingsService.js';
 import { CancellationToken } from '../../base/common/cancellation.js';
 import { IPromptsService } from '../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
@@ -107,6 +110,7 @@ interface IChatWidgetModelOptions {
 export class ChatWidgetModel extends Disposable {
 	protected readonly chatService: IChatService;
 	private readonly sessionService: ISessionsManagementService;
+	private readonly resourceProtection?: SessionResourceProtection;
 	private readonly recoverThread: IChatWidgetModelOptions['recoverMissingThread'];
 	private readonly _onDidChange = this._register(new Emitter<ChatStreamingResponseUpdate | void>());
 	private readonly historyBindingFinished = this._register(new Emitter<SessionHistoryBindingDiagnostic>());
@@ -215,9 +219,13 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService) {
+	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService, @IInstantiationService services?: IInstantiationService) {
 		super();
 		this.chatService = chatService;
+		const agentSessions = services?.getOptional(IAgentSessionService);
+		if (agentSessions?.allowHighMemory) {
+			this.resourceProtection = this._register(new SessionResourceProtection(agentSessions, () => this.sessionId, () => this._onDidChange.fire()));
+		}
 		this.historyRedo = this._register(new ChatHistoryRedoModel(chatService, () => this._onDidChange.fire()));
 		this.sessionService = sessionService;
 		this.recoverThread = recoverMissingThread;
@@ -605,6 +613,10 @@ export class ChatWidgetModel extends Disposable {
 			});
 		}
 		if (thread) transcript = this.withInlineFollowUps(transcript, thread);
+		if (thread && this.resourceProtection) {
+			transcript = this.resourceProtection.withStops(transcript, thread.sessionId, thread.threadId,
+				thread.status === 'archived' || this.canRestoreArchivedSession || this.configuration.getValue<boolean>(ChatAIDisabledSettingId) === true);
+		}
 		const redo = this.historyRedo.item(thread);
 		const queued = this.queue.length && thread?.status === 'active' ? chatQueuedMessageListItems(this.queue) : [];
 		return redo || queued.length ? [...transcript, ...(redo ? [redo] : []), ...queued] : transcript;
@@ -1655,6 +1667,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	private async performSubscribe(active: IActiveSessionThread): Promise<void> {
+		void this.resourceProtection?.bind(active.session.sessionId);
 		const started = performance.now();
 		let subscribedAt: number | undefined;
 		let reconciliationMs: number | undefined;

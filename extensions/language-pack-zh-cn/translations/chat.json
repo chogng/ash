@@ -166,6 +166,7 @@
     "chat.findMatchHighlightBackground": "聊天中其他搜索匹配项的背景色。",
     "chat.slashCommandBackground": "行内聊天引用和斜杠命令的背景色。",
     "chat.slashCommandForeground": "行内聊天引用和斜杠命令的前景色。",
+    "chat.resourceProtection.unconfirmed": "服务器未确认资源保护设置已更改。",
     "chat.operation.wrongIdentity": "服务器返回了另一个会话。请刷新后重试。",
     "interactiveSession.focusInput.label": "聚焦聊天输入框",
     "chat.copyAll": "聊天：复制聊天",

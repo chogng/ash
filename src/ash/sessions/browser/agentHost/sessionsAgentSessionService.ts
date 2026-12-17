@@ -1,5 +1,6 @@
 import type { IAgentSessionService } from '../../../platform/agentHost/common/agentService.js';
-import type { AgentSessionChange, SessionResult } from '../../../platform/agentHost/common/agent.js';
+import type { AgentSessionChange, SessionOperationInput, SessionResult } from '../../../platform/agentHost/common/agent.js';
+import { localize } from '../../../nls.js';
 import { Emitter } from '../../../base/common/event.js';
 import { Disposable, DisposableStore } from '../../../base/common/lifecycle.js';
 import { ISessionProviderScopeService, type ISessionProviderScope } from '../../../workbench/contrib/sessions/providers/agentHost/browser/sessionProviderScopeService.js';
@@ -24,7 +25,7 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 		for (const scope of this.scopes.getScopes()) {
 			const sessions = scope.services.host.session;
 			this.listeners.add(sessions.onDidChangeSession(event => {
-				this.changed.fire({ sessionId: scope.identity(event.sessionId), agentTreeChanged: event.agentTreeChanged });
+				this.changed.fire({ ...event, ...projectStops(event, scope), sessionId: scope.identity(event.sessionId) });
 			}));
 			this.listeners.add(sessions.onDidDeleteSession(sessionId => this.deleted.fire(scope.identity(sessionId))));
 		}
@@ -57,7 +58,7 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 		return this.run(args[0].sessionId, async scope => {
 			const [params, ...rest] = args;
 			const result = await scope.services.host.session.readCatalog({ ...params, sessionId: scope.backendIdentity(params.sessionId) }, ...rest);
-			return { ...result, session: result.session && mapAgentSession(result.session, scope.identity) };
+			return { ...result, ...projectStops(result, scope), session: result.session && mapAgentSession(result.session, scope.identity) };
 		});
 	}
 	subscribe(...args: Parameters<IAgentSessionService['subscribe']>): ReturnType<IAgentSessionService['subscribe']> {
@@ -85,6 +86,14 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 		return this.run(args[0].sessionId, async scope => {
 			const [params, ...rest] = args;
 			const result = await scope.services.host.session.archive({ ...params, sessionId: scope.backendIdentity(params.sessionId) }, ...rest);
+			return projectResult(result, scope);
+		});
+	}
+	allowHighMemory(params: SessionOperationInput<'allowHighMemory'>): Promise<SessionResult> {
+		return this.run(params.sessionId, async scope => {
+			const sessions = scope.services.host.session;
+			if (!sessions.allowHighMemory) throw new Error(localize('sessions.resourceProtection.unavailable', 'Resource protection is unavailable for this session.'));
+			const result = await sessions.allowHighMemory({ ...params, threadId: scope.backendIdentity(params.threadId), sessionId: scope.backendIdentity(params.sessionId) });
 			return projectResult(result, scope);
 		});
 	}
@@ -153,6 +162,10 @@ export class SessionsAgentSessionService extends Disposable implements IAgentSes
 		return this.run(undefined, async scope => ({ ...await scope.services.host.session.readRoleCatalog(), providerId: scope.providerId }));
 	}
 }
+function projectStops({ resourceStops }: Pick<SessionResult, 'resourceStops'>, scope: ISessionProviderScope) {
+	return resourceStops ? { resourceStops: resourceStops.map(stop => ({ ...stop, threadId: scope.identity(stop.threadId) })) } : {};
+}
+
 function projectResult<T extends SessionResult>(value: T, scope: ISessionProviderScope): T {
-	return { ...value, session: mapAgentSession(value.session, scope.identity), agentTree: { ...value.agentTree, roots: value.agentTree.roots.map(node => mapAgentExecutionNode(node, scope.identity)) } };
+	return { ...value, ...projectStops(value, scope), session: mapAgentSession(value.session, scope.identity), agentTree: { ...value.agentTree, roots: value.agentTree.roots.map(node => mapAgentExecutionNode(node, scope.identity)) } };
 }

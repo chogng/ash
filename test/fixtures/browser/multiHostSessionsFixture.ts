@@ -1,5 +1,6 @@
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { GitHubDiffSide } from '../../../src/ash/platform/github/common/githubService.js';
+import type { AgentSessionChange } from '../../../src/ash/platform/agentHost/common/agent.js';
 import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
@@ -53,6 +54,7 @@ export function installMultiHostSessionsFixture(): {
 	showAttentionDraft(): void;
 	pauseNextRename(): void;
 	rejectPausedRename(): void;
+	stopForMemory(host: string): void;
 	completeRequiredCheck(): void;
 	requiredCheckReads(): number;
 	calls: { host: string; method: string; sessionId: string; threadId: string; }[];
@@ -61,6 +63,7 @@ export function installMultiHostSessionsFixture(): {
 	const calls: { host: string; method: string; sessionId: string; threadId: string; }[] = [];
 	const submissions: Submission[] = [];
 	let pausedRename: DeferredPromise<void> | undefined;
+	const memoryEvents = new Map<string, () => void>();
 	let completeRequiredCheck = () => { };
 	let requiredCheckReads = 0;
 	let services: InstantiationService;
@@ -156,8 +159,29 @@ export function installMultiHostSessionsFixture(): {
 					};
 				}
 				const repository = { host: 'github.com', owner: 'team', name: 'repo' };
+				let resourceStops: AgentSessionChange['resourceStops'];
+				const changes = lifetime.add(new Emitter<AgentSessionChange>());
+				memoryEvents.set(name, () => {
+					resourceStops = [{ threadId: 'same', stoppedAtUnixMs: Date.now(), usedGb: 33, installedGb: 16, lifted: false }];
+					changes.fire({ sessionId: 'same', agentTreeChanged: false, resourceStops });
+				});
+				const protectionResult = (sessionId: string) => ({
+					resourceStops, agentTree: { roots: [] },
+					session: { sessionId, kind: 'code' as const, title: session.title, status: session.status, manager: { status: 'idle' as const, statusChangedAtUnixMs: 0 }, threads: [] },
+				});
 				child.registerInstance(IAgentConnection, {
 					...host,
+					session: params.has('resourceProtection') ? {
+						...host.session,
+						onDidChangeSession: changes.event,
+						readCatalog: async ({ sessionId }) => protectionResult(sessionId),
+						allowHighMemory: async ({ sessionId, threadId, stoppedAtUnixMs }) => {
+							if (sessionId !== 'same' || !resourceStops?.some(stop => stop.threadId === threadId && stop.stoppedAtUnixMs === stoppedAtUnixMs)) throw new Error('Unknown stop');
+							resourceStops = resourceStops.map(stop => ({ ...stop, lifted: true }));
+							changes.fire({ sessionId, agentTreeChanged: false, resourceStops });
+							return protectionResult(sessionId);
+						},
+					} : host.session,
 					appServer: { ...host.appServer, getConnectionState: async () => 'ready' },
 					localGit: { ...host.localGit, readRepositoryContexts: async () => [] },
 					completions: sideChatHostSwitch ? {
@@ -349,6 +373,9 @@ export function installMultiHostSessionsFixture(): {
 	return {
 		calls,
 		submissions,
+		stopForMemory(host) {
+			memoryEvents.get(host)?.();
+		},
 		pauseNextRename() {
 			pausedRename = new DeferredPromise<void>();
 		},

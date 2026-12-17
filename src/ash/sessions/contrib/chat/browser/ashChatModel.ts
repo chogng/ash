@@ -54,7 +54,7 @@ export class AshChatModel extends ChatWidgetModel {
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
 		@IInstantiationService services?: IInstantiationService,
 	) {
-		super(chat, { selection }, management, prompts, models, execution, configuration, storage, commands, presentation === 'compact' ? contexts : undefined);
+		super(chat, { selection }, management, prompts, models, execution, configuration, storage, commands, presentation === 'compact' ? contexts : undefined, services);
 		if (services) {
 			this.prepareChatArtifact = (kind, sessionId, threadId) => services.invokeFunction(prepareChatArtifact, kind, sessionId, threadId);
 			this.prepareLocalChat = (sessionId, threadId) => services.getOptional(IDocumentConnection)?.prepareChat(sessionId, threadId);

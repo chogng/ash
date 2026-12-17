@@ -184,6 +184,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 				listener.call(thisArgs, {
 					sessionId: event.params.sessionId,
 					agentTreeChanged: event.params.agentTreeChanged,
+					...(event.params.resourceStops ? { resourceStops: event.params.resourceStops } : {}),
 				});
 			}
 		})),
@@ -316,7 +317,10 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 		read: (params) => appServerRequest(connection, 'session/read', params).then(result => toSessionResult(result, remoteHost)),
 		readCatalog: async (params) => {
 			const result = await appServerRequest(connection, 'session/catalog/read', params);
-			return { session: result.session ? toAgentSession(result.session, remoteHost) : result.session };
+			return {
+				session: result.session ? toAgentSession(result.session, remoteHost) : result.session,
+				...(result.resourceStops ? { resourceStops: result.resourceStops } : {}),
+			};
 		},
 		async readDailyUsage(dayBoundariesUnixMs) {
 			const { days } = await appServerRequest(connection, 'session/usage', { dayBoundariesUnixMs: [...dayBoundariesUnixMs] });
@@ -370,6 +374,12 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 					if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
 					return { session: toAgentSession(result.session, remoteHost), threadId: result.threadId };
 				}),
+		allowHighMemory: async params => {
+			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'allowHighMemory', threadId: params.threadId, stoppedAtUnixMs: params.stoppedAtUnixMs })));
+			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.operation.wrongIdentity', 'The server returned a different session. Refresh before trying again.'));
+			if (!result.resourceStops?.some(stop => stop.threadId === params.threadId && stop.stoppedAtUnixMs === params.stoppedAtUnixMs && stop.lifted)) throw new Error(localize('chat.resourceProtection.unconfirmed', 'The server did not confirm the change to resource protection.'));
+			return toSessionResult(result, remoteHost);
+		},
 		rename: async params => {
 			const result = sessionResult(await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'renameSession', title: params.title })));
 			if (result.session.sessionId !== params.sessionId) throw new Error(localize('chat.rename.wrongIdentity', 'The server returned a different session while renaming. Refresh and try again.'));
@@ -1190,6 +1200,7 @@ function toBackendExecutionTarget(target: SessionCreateParams['executionTarget']
 
 function toSessionResult(result: SessionResultDto, remoteHost?: string | { readonly authority: string; }): SessionResult {
 	return {
+		...(result.resourceStops ? { resourceStops: result.resourceStops } : {}),
 		session: toAgentSession(result.session, remoteHost),
 		agentTree: { roots: result.agentTree.roots.map(toAgentExecutionNode) }
 	};

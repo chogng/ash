@@ -66,7 +66,8 @@ export interface IChatListItem {
 	readonly canRunAnotherVersion?: boolean;
 	readonly canCompareResults?: boolean;
 	readonly id: string;
-	readonly type: ThreadItem['type'] | 'turnError' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp';
+	readonly type: ThreadItem['type'] | 'turnError' | 'advisor' | 'hook' | 'skillLoad' | 'workspaceChange' | 'voiceTranscript' | 'queuedMessage' | 'historyRedo' | 'inlineFollowUp' | 'resourceStop';
+	readonly memoryAction?: { readonly label: string; readonly enabled: boolean; readonly run: () => Promise<void>; };
 	readonly inlineFollowUp?: { readonly sessionId: string; readonly threadId: string; readonly parentThreadId: string; readonly sourceTurnId: string; readonly readOnly: boolean; };
 	readonly content?: readonly ChatContentPart[];
 	/** Published files opened through the host's resource opener. */

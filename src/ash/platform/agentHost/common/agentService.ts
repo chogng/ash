@@ -196,6 +196,7 @@ export interface IAgentSessionService {
 	createThread(params: Agent.SessionOperationInput<'createThread'>): Promise<Agent.SessionThreadResult>;
 	archive(params: Agent.SessionOperationInput<'archive'>): Promise<Agent.SessionResult>;
 	rename(params: Agent.SessionOperationInput<'rename'>): Promise<Agent.SessionResult>;
+	allowHighMemory?(params: Agent.SessionOperationInput<'allowHighMemory'>): Promise<Agent.SessionResult>;
 	delete(params: Agent.SessionOperationInput<'delete'>): Promise<void>;
 	restore(params: Agent.SessionOperationInput<'restore'>): Promise<Agent.SessionResult>;
 	stop(params: Agent.SessionOperationInput<'stop'>): Promise<Agent.SessionResult>;

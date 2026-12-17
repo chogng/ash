@@ -45,6 +45,7 @@ interface SessionOperations {
 	readonly createThread: { readonly title: string; };
 	readonly archive: { readonly reason?: SessionArchiveReason; };
 	readonly rename: { readonly title: string; };
+	readonly allowHighMemory: { readonly threadId: ThreadId; readonly stoppedAtUnixMs: number; };
 	readonly delete: {};
 	readonly restore: {};
 	readonly stop: {};
@@ -147,8 +148,17 @@ export interface AgentSessionActivity {
 	readonly summary?: string | null;
 }
 
+export interface SessionResourceStop {
+	readonly threadId: ThreadId;
+	readonly stoppedAtUnixMs: number;
+	readonly usedGb: number;
+	readonly installedGb: number;
+	readonly lifted: boolean;
+}
+
 /** Invalidates a Session's catalog entry and, when needed, its execution tree. */
 export interface AgentSessionChange {
+	readonly resourceStops?: readonly SessionResourceStop[];
 	readonly sessionId: SessionId;
 	readonly agentTreeChanged: boolean;
 }
@@ -199,6 +209,7 @@ interface AgentTree {
 }
 
 export interface SessionResult {
+	readonly resourceStops?: readonly SessionResourceStop[];
 	readonly session: AgentSession;
 	readonly agentTree: AgentTree;
 }
@@ -226,6 +237,7 @@ export interface SessionCatalogPage {
 }
 
 export interface SessionCatalogReadResult {
+	readonly resourceStops?: readonly SessionResourceStop[];
 	readonly session?: AgentSession | null;
 }
 

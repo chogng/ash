@@ -594,3 +594,26 @@ test('Queue snapshots and revisioned operations retain the originating provider 
 	await assert.rejects(chat.removePendingRequest(target));
 	assert.equal(calls.length, 6);
 });
+
+test('Resource protection routes identical backend IDs to the selected session host', async () => {
+	using context = fixture();
+	using changed = new Emitter<AgentSessionChange>();
+	const requests: unknown[] = [];
+	const stop = { threadId: 'same', stoppedAtUnixMs: 2, usedGb: 34, installedGb: 16, lifted: false };
+	Object.assign(context.remoteHost.session, {
+		onDidChangeSession: changed.event,
+		allowHighMemory: async (params: unknown) => {
+			requests.push(params);
+			return { resourceStops: [{ ...stop, lifted: true }], session: { sessionId: 'same', threads: [] }, agentTree: { roots: [] } };
+		},
+	});
+	using sessions = new SessionsAgentSessionService(context.scopes);
+	const events: AgentSessionChange[] = [];
+	using listener = sessions.onDidChangeSession(event => events.push(event));
+	changed.fire({ sessionId: 'same', agentTreeChanged: false, resourceStops: [stop] });
+	assert.deepEqual(events, [{ sessionId: context.sessionId, agentTreeChanged: false, resourceStops: [{ ...stop, threadId: context.sessionId }] }]);
+	const result = await sessions.allowHighMemory({ sessionId: context.sessionId, commandId: 'allow', threadId: context.sessionId, stoppedAtUnixMs: 2 });
+	assert.equal(result.session.sessionId, context.sessionId);
+	assert.deepEqual(result.resourceStops, [{ ...stop, threadId: context.sessionId, lifted: true }]);
+	assert.deepEqual(requests, [{ sessionId: 'same', commandId: 'allow', threadId: 'same', stoppedAtUnixMs: 2 }]);
+});
