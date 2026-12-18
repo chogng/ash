@@ -152,7 +152,9 @@ jobs:
     name: TUI tests
     needs: changes
     if: needs.changes.outputs.tui == 'true'
-    runs-on: ubuntu-24.04
+    # Only trusted events use the self-hosted runner; pull_request and
+    # merge_group run untrusted code and stay on hosted runners.
+    runs-on: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') && 'ash-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
