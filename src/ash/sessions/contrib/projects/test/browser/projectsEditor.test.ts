@@ -9,6 +9,48 @@ suite('Projects toolbar', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('project Recents shows pinned and unpinned chats below the composer by activity', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&projectRecents=local');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Local research', exact: true }).click();
+		const recents = page.locator('.ash-projects-composer + .ash-projects-recents');
+		await expect(recents.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
+		const older = recents.getByRole('button', { name: 'Older chat', exact: true });
+		await expect(older).toHaveCSS('height', '40px');
+		await older.click({ button: 'right' });
+		await expect(page.getByRole('menu').getByText('Remove from project', { exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+	});
+
+	test('project Recents opens chats and shares the conversation menu', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&projectRecents=remote');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true }).click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Remote research', exact: true }).click();
+		const recents = page.locator('.ash-projects-recents');
+		const chat = recents.getByRole('button', { name: 'Recent chat', exact: true });
+		const more = recents.getByRole('button', { name: 'More chat actions' });
+		await expect(recents.locator('time')).toBeVisible();
+		await chat.hover();
+		await expect(more).toHaveCSS('opacity', '1');
+		await expect(recents.locator('time')).toBeHidden();
+		await more.click();
+		const menu = page.getByRole('menu');
+		await expect(menu.getByText('Unpin', { exact: true })).toBeVisible();
+		await menu.getByText('Rename', { exact: true }).click();
+		await expect(recents.getByRole('textbox')).toHaveValue('Recent chat');
+		await page.keyboard.press('Escape');
+		await expect(chat).toBeFocused();
+		await chat.click();
+		await expect(page.locator('body')).toHaveAttribute('data-opened-conversation', 'recent');
+		await chat.press('Shift+F10');
+		await menu.getByText('Remove from project', { exact: true }).click();
+		await expect(recents).toBeHidden();
+	});
+
 	test('opens a PDF material in a modal editor and returns focus to the card', async () => {
 		const { page } = browser;
 		await page.goto('/sessions.html?projectCreation&projectPdfPreview');

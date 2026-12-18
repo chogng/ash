@@ -1,3 +1,4 @@
+import type { ISessionListOrganization, ISessionProjectOrganization } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { getActiveElement } from '../../../../../base/browser/dom.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
@@ -72,20 +73,13 @@ export function getSessionsListAttentionHelp(): string {
 	return localize('sessions.list.attentionHelp', 'In the list menu, choose Show, then Needs Attention to group chats or sessions waiting for input or with failing checks. Press Enter on a row to open it.');
 }
 
-export interface SessionListProjectOrganization {
+export interface SessionListProjectOrganization extends ISessionProjectOrganization {
 	readonly localSessionId?: string;
-	readonly current?: string;
 	readonly destinations: readonly { readonly id: string; readonly title: string; }[];
 	readonly creator?: CatalogProjectCreator;
-	move(projectId: string | undefined): Promise<void>;
 }
 
-export interface SessionListOrganization {
-	readonly pinned?: boolean;
-	readonly setPinned?: (pinned: boolean) => void | Promise<void>;
-	readonly moveToGroup?: (id: string | null) => Promise<void>;
-	readonly project?: SessionListProjectOrganization;
-}
+export type SessionListOrganization = ISessionListOrganization<SessionListProjectOrganization>;
 
 export function sessionProjectOrganization(
 	commands: ICommandService,

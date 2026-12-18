@@ -68,11 +68,11 @@ export class AppServerProjectService implements IProjectService {
 
 	public async moveSession(sessionId: string, fromProjectId: string | undefined, toProjectId: string | undefined): Promise<void> {
 		if (fromProjectId === toProjectId) return;
-		// Link first so a failed transfer preserves the existing membership.
-		// Retrying can skip a link that already succeeded.
+		// Link transfers ownership in the same server transaction.
 		if (toProjectId) {
 			const destination = await this.read(toProjectId);
 			if (!destination.sessionIds.includes(sessionId)) await this.addSession(destination, sessionId);
+			return;
 		}
 		if (!fromProjectId) return;
 		const source = await this.read(fromProjectId);
@@ -94,8 +94,7 @@ export class AppServerProjectService implements IProjectService {
 						commandId: generateUuid(), projectId: destination.id, expectedRevision: destination.revision, conversationId, membership: 'link',
 					});
 				}
-			}
-			if (fromProjectId) {
+			} else if (fromProjectId) {
 				const source = await this.read(fromProjectId);
 				if (source.externalConversationIds?.includes(conversationId)) {
 					await appServerRequest(this.connection, 'project/conversation/membership', {

@@ -4,19 +4,11 @@ import type { TreeDragAndDrop, TreeDragData } from '../../../../../base/browser/
 import { Disposable, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { fillChatReferenceDragData } from '../dnd.js';
+import type { ISessionListOrganization } from './sessionsListCommon.js';
 
 export interface SessionsListDragOptions {
 	id(element: HTMLElement): string;
-	organization(element: HTMLElement): {
-		readonly pinned?: boolean;
-		readonly setPinned?: (pinned: boolean) => void | Promise<void>;
-		readonly moveToGroup?: (id: string | null) => Promise<void>;
-		readonly project?: {
-			readonly current?: string;
-			readonly destinations: readonly { readonly id: string; }[];
-			move(projectId: string | undefined): Promise<void>;
-		};
-	} | undefined;
+	organization(element: HTMLElement): ISessionListOrganization | undefined;
 	reference?(element: HTMLElement): URI | undefined;
 	canReorder?(element: HTMLElement): boolean;
 	reorder?(source: HTMLElement, target: HTMLElement): (() => void) | undefined;

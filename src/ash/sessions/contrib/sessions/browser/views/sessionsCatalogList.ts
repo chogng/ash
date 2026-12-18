@@ -5,12 +5,10 @@ import type { AccessibilityVerbositySettingId } from '../../../../../platform/ac
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import type { SessionPreviewSource, SessionProjectPreview } from '../../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import type { ISessionStatusIcon } from '../../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
-import type { ISession } from '../../../../../workbench/services/sessions/common/session.js';
+import type { SessionGroupingContext } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import type { CatalogProjectDetails } from '../../../chat/browser/chatListModel.js';
 import type { CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
 import type { SessionListOrganization } from './sessionsListActions.js';
-
-export type SessionGroupingContext = Pick<ISession, 'sessionId' | 'workspace' | 'management'> & Partial<Pick<ISession, 'providerLabel'>>;
 
 export interface SessionsCatalogAccessibility {
 	readonly verbositySetting: AccessibilityVerbositySettingId;

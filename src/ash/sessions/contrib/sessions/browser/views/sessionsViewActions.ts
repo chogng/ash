@@ -192,14 +192,7 @@ CommandsRegistry.register('agentSession.changeProject', async (accessor, id, fro
 		if (from) await projects.moveSession(id, from, to);
 		else if (destination && !destination.sessionIds.includes(id)) await projects.addSession(destination, id);
 	} catch (error) {
-		// A transfer links before unlinking. Undo only a new link, never a pre-existing one.
-		try {
-			if (from && destination && !destination.sessionIds.includes(id) && (await projects.read(destination.id)).sessionIds.includes(id)) {
-				await projects.moveSession(id, destination.id, from);
-			}
-		} finally {
-			if (change && current()?.workspace?.root === root) await sessions.changeDirectory!(id, previous ?? null);
-		}
+		if (change && current()?.workspace?.root === root) await sessions.changeDirectory!(id, previous ?? null);
 		throw error;
 	}
 });

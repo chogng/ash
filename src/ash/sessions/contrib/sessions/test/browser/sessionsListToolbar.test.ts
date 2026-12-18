@@ -22,6 +22,30 @@ suite('Sessions list toolbar', () => {
 		}
 	});
 
+	test('collapsed projects show the pending session status across themes', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&projectNeedsInput&locale=en');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
+		const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
+		const status = project.locator('.ash-sessions-list-project-status .ash-icon');
+		await expect(project).toHaveAttribute('aria-expanded', 'true');
+		await project.press('ArrowLeft');
+		await expect(project).toHaveAccessibleDescription(/Needs input/);
+		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
+			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await expect(status).toBeVisible();
+			const bounds = (await project.boundingBox())!;
+			const icon = (await status.boundingBox())!;
+			expect(icon.x + icon.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+		}
+		await project.press('ArrowRight');
+		await expect(status).toHaveCount(0);
+		await expect(project).not.toHaveAccessibleDescription(/Needs input/);
+		await expect(project).toBeFocused();
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		const chinese = locale === 'zh-CN';
 		const projectsName = chinese ? '项目' : 'Projects';
@@ -121,7 +145,7 @@ suite('Sessions list toolbar', () => {
 			const toggle = projects.getByRole('button', { name: projectsName, exact: true });
 			const toolbar = projects.getByRole('toolbar');
 			const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
-			const conversation = list.getByRole('button', { name: 'Task from Host A', exact: true });
+			const conversation = list.locator('[data-parent-project-id]').getByRole('button', { name: 'Task from Host A', exact: true });
 			const collapse = toolbar.getByRole('button', { name: chinese ? '收起所有项目' : 'Collapse All Projects', exact: true });
 			const expand = toolbar.getByRole('button', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
 			const more = toolbar.getByRole('button', { name: moreName, exact: true });
@@ -142,6 +166,7 @@ suite('Sessions list toolbar', () => {
 			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 			await expect(project).toHaveAttribute('aria-expanded', 'false');
 			await expect(conversation).toHaveCount(0);
+			await expect(list.locator('[data-parent-section="recent"]').getByRole('button', { name: 'Task from Host A', exact: true })).toBeVisible();
 
 			await page.keyboard.press('Space');
 			await expect(collapse).toBeFocused();

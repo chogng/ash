@@ -10,17 +10,18 @@ This specification defines stable placement and state-ownership rules. Row styli
 
 ## Ownership
 
-| Concern                                          | Owner                                                                                                      |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Session catalog and lifecycle                    | `ISessionsManagementService`                                                                               |
-| Pins, manual row order, and automation filter    | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts) |
-| Attention classification and ignored occurrences | `IBlockedSessionsIndicatorService` shared with the title bar                                               |
-| Sidebar collapse state                           | `WorkbenchObjectTree` and the sidebar's profile preferences                                                |
-| Custom groups and membership                     | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)         |
-| Top-level group/workspace order                  | `ISessionSectionOrderService`                                                                              |
-| Tree interaction and drop targets                | `SessionsListTree`                                                                                         |
-| Desktop contributed projects and paging          | Conversation catalog sources and their projection                                                          |
-| Row rendering, keyboard focus and scrolling      | Sidebar view and list controls                                                                             |
+| Concern                                           | Owner                                                                                                                                                                |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Placement, row identity, selection and reordering | Workbench [sessions list](../workbench/contrib/sessions/browser/views/sessionsList.ts) and [model](../workbench/contrib/sessions/browser/views/sessionsListModel.ts) |
+| Session catalog and lifecycle                     | `ISessionsManagementService`                                                                                                                                         |
+| Pins, manual row order, and automation filter     | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts)                                                           |
+| Attention classification and ignored occurrences  | `IBlockedSessionsIndicatorService` shared with the title bar                                                                                                         |
+| Sidebar collapse state                            | `WorkbenchObjectTree` and the sidebar's profile preferences                                                                                                          |
+| Custom groups and membership                      | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                   |
+| Top-level group/workspace order                   | `ISessionSectionOrderService`                                                                                                                                        |
+| Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                   |
+| Desktop contributed projects and paging           | Conversation catalog sources and their projection                                                                                                                    |
+| Row rendering, keyboard focus and scrolling       | Sidebar view and list controls                                                                                                                                       |
 
 Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting, row order, and collapse state. Pins and custom-group membership remain attached to their conversation identities. Native Session rows retain their thread hierarchy. Workspace grouping uses the Agent's bound execution directory, which can be a worktree or container for the same Project.
 
@@ -51,7 +52,7 @@ Chat, Code, Projects and Search read the same local project catalog. Membership 
 
 Local project summaries carry membership identities and folder references. The sidebars use them to place conversations and label folders. Project details and materials load when a view or action needs them.
 
-The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. The Desktop Chat sidebar shows pinned projects in Pinned and other active projects in Projects. Each project can expand to show its conversations. Project membership also keeps unpinned conversations out of Recent. A pinned conversation has a shortcut in Pinned and remains visible inside each of its projects. The Projects sidebar groups conversations by project identity and includes pinned conversations in their projects. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
+The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. The Desktop Chat sidebar shows pinned projects in Pinned and other active projects in Projects. Each project can expand to show its conversations. A conversation belongs to at most one project. Linking a local session or external conversation to another project transfers ownership atomically. Duplicating a project leaves its conversations in the original project. Pinning hides the conversation under its sidebar project until unpinned. Project details and counts keep the member throughout. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
 
 The Projects sidebar and Chat sidebar share the Chat catalog model, conversation tree and profile collapse state. Chat, Code and Projects use the same list toolbar. Its expansion action controls the project rows in the Projects section of Chat and Code, or all active project rows in the Projects sidebar. The Projects filter menu sorts project headings. Activating a project heading selects its details and materials in the Projects editor.
 
@@ -79,13 +80,13 @@ Sessions created by automation runs are hidden by default, with an exception for
 
 ## Placement precedence
 
-A session appears in exactly one primary section. Higher-precedence states win:
+Each session has one primary placement. Recents includes each visible session once regardless of primary placement.
 
 ```text
 Archived
     > Pinned
     > Needs Attention (when shown)
-    > Project (Code, when shown)
+    > Project (when shown)
     > Custom group
     > External (when dedicated sectioning is enabled)
     > Quick chat
@@ -114,9 +115,9 @@ A caller can acquire a disposable reveal of a session row or its archive action 
 
 ### Sidebar grouping
 
-Chat and Code each remember a sidebar grouping choice. In Projects, project members appear under their project and unassigned conversations go directly into Recents. In Flat List, Recents also includes unpinned project conversations available in the catalog. The sidebar omits project headings in that layout. Switching layouts preserves project membership, pins, and custom group membership.
+Chat and Code each remember a sidebar grouping choice. Flat List omits project headings. Switching layouts preserves project membership, pins, and custom group membership.
 
-Repository, management status, and environment grouping apply to otherwise ungrouped conversations in Recents. Pins and explicit groups retain their placement. Hiding comparison groups displays their attempts as ordinary conversations and preserves the saved comparison membership. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
+Repository, management status, and environment grouping apply to conversations in Recents. Pins and explicit groups retain their placement. Hiding comparison groups displays their attempts as ordinary conversations and preserves the saved comparison membership. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
 
 ### Legacy Code projects
 

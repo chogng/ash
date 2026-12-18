@@ -135,8 +135,8 @@
 	.ash-tree-row:has(
 		.ash-sessions-list-project-empty,
 		.ash-sessions-list-row[data-parent-project-id]:not(
-				.ash-sessions-list-project-row,
-				.ash-chat-navigation-row
+				.has-leading-icon,
+				.ash-sessions-list-project-row
 			)
 	) {
 	/* Match the project heading's icon slot and gap. */
@@ -564,6 +564,13 @@
 	padding-inline-end: var(--sessions-row-action-inset);
 }
 
+.ash-sessions-list-project-status {
+	flex: none;
+	width: var(--ash-toolbar-actionSize);
+	height: var(--ash-toolbar-actionSize);
+	color: var(--ash-foreground);
+}
+
 .ash-sessions-list-project-row.ash-sessions-list-subgroup {
 	position: relative;
 }
@@ -585,18 +592,6 @@
 			var(--ash-spacing-size60) + var(--sessions-fork-depth) *
 			var(--ash-spacing-size120)
 	);
-}
-
-.ash-sessions-list[data-mode="code"]
-	.ash-sessions-list-row[data-parent-project-id] {
-	> .ash-session-leading-icon,
-	> .ash-sessions-list-item > .ash-icon {
-		display: none;
-	}
-
-	&.has-leading-icon > .ash-sessions-list-item {
-		padding-inline-start: var(--ash-sessions-sidebar-item-inset);
-	}
 }
 
 .ash-sessions-list-actions {

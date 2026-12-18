@@ -3,6 +3,7 @@ use super::connection::to_sql_integer;
 use crate::SqliteDurability;
 use crate::open_sqlite_database;
 use ash_projects::Project;
+use ash_projects::ProjectCommand;
 use ash_projects::ProjectCommandRequest;
 use ash_projects::ProjectCommit;
 use ash_projects::ProjectStore;
@@ -16,6 +17,7 @@ use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use rusqlite::TransactionBehavior;
 use rusqlite::params;
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -42,14 +44,15 @@ impl SqliteProjectStore {
         MIGRATOR
             .run(&mut connection)
             .map_err(ProjectStoreError::Storage)?;
-        let store = Self {
+        let transaction = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage_error)?;
+        repair_legacy_memberships(&transaction)?;
+        transaction.commit().map_err(storage_error)?;
+        Ok(Self {
             path,
             connection: Mutex::new(connection),
-        };
-        for project in store.list()? {
-            validate_project(&project)?;
-        }
-        Ok(store)
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -66,29 +69,7 @@ impl SqliteProjectStore {
 impl ProjectStore for SqliteProjectStore {
     fn list(&self) -> Result<Vec<Project>, ProjectStoreError> {
         let connection = self.connection()?;
-        let mut statement = connection
-            .prepare(
-                "SELECT project_id, revision, record_json FROM projects
-                 ORDER BY project_id",
-            )
-            .map_err(storage_error)?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            })
-            .map_err(storage_error)?;
-        let mut projects = Vec::new();
-        for row in rows {
-            let (project_id, revision, record) = row.map_err(storage_error)?;
-            let project_id = ProjectId::new(project_id)
-                .map_err(|error| ProjectStoreError::Storage(error.to_string()))?;
-            projects.push(deserialize_project(&project_id, revision, &record)?);
-        }
-        Ok(projects)
+        read_projects(&connection)
     }
 
     fn load(&self, project_id: &ProjectId) -> Result<Project, ProjectStoreError> {
@@ -144,6 +125,7 @@ impl ProjectStore for SqliteProjectStore {
                 actual,
             });
         }
+        let previous_owners = transfer_membership(&transaction, commit)?;
         let record = serialize(&commit.result)?;
         if actual == 0 {
             transaction
@@ -197,8 +179,130 @@ impl ProjectStore for SqliteProjectStore {
             )
             .map_err(storage_error)?;
         transaction.commit().map_err(storage_error)?;
-        Ok(ProjectStoreOutcome::Applied)
+        Ok(ProjectStoreOutcome::Applied(previous_owners))
     }
+}
+
+fn read_projects(connection: &Connection) -> Result<Vec<Project>, ProjectStoreError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT project_id, revision, record_json FROM projects
+                 ORDER BY project_id",
+        )
+        .map_err(storage_error)?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(storage_error)?;
+    let mut projects = Vec::new();
+    for row in rows {
+        let (project_id, revision, record) = row.map_err(storage_error)?;
+        let project_id = ProjectId::new(project_id)
+            .map_err(|error| ProjectStoreError::Storage(error.to_string()))?;
+        projects.push(deserialize_project(&project_id, revision, &record)?);
+    }
+    Ok(projects)
+}
+
+// Older project copies shared links. Keep the oldest active owner, using the
+// stable project ID order to break ties. Conversation data and receipts stay intact.
+fn repair_legacy_memberships(connection: &Connection) -> Result<(), ProjectStoreError> {
+    let mut projects = read_projects(connection)?;
+    projects.sort_by_key(|project| (!project.is_active(), project.created_at_ms));
+    let mut sessions = BTreeSet::new();
+    let mut external = BTreeSet::new();
+    for mut project in projects {
+        let before = project.session_ids.len() + project.external_conversation_ids.len();
+        project.session_ids.retain(|id| sessions.insert(id.clone()));
+        project
+            .external_conversation_ids
+            .retain(|id| external.insert(id.clone()));
+        if before != project.session_ids.len() + project.external_conversation_ids.len() {
+            save_previous_owner(connection, &mut project, None)?;
+        }
+    }
+    Ok(())
+}
+
+fn transfer_membership(
+    connection: &Connection,
+    commit: &ProjectCommit,
+) -> Result<Vec<Project>, ProjectStoreError> {
+    let (path, id) = match &commit.request.command {
+        ProjectCommand::LinkSession { session_id } => ("$.sessionIds", session_id.as_str()),
+        ProjectCommand::LinkExternalConversation { conversation_id } => {
+            ("$.externalConversationIds", conversation_id.as_str())
+        }
+        _ => return Ok(Vec::new()),
+    };
+    let mut statement = connection
+        .prepare(
+            "SELECT project_id, revision, record_json FROM projects
+         WHERE project_id <> ?1 AND EXISTS
+         (SELECT 1 FROM json_each(record_json, ?2) WHERE value = ?3)",
+        )
+        .map_err(storage_error)?;
+    let rows = statement
+        .query_map(
+            params![commit.result.project_id.as_str(), path, id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .map_err(storage_error)?;
+    let mut owners = Vec::new();
+    for row in rows {
+        let (project_id, revision, record) = row.map_err(storage_error)?;
+        let project_id = ProjectId::new(project_id).map_err(storage_error)?;
+        let mut project = deserialize_project(&project_id, revision, &record)?;
+        match &commit.request.command {
+            ProjectCommand::LinkSession { session_id } => {
+                project.session_ids.remove(session_id);
+            }
+            ProjectCommand::LinkExternalConversation { conversation_id } => {
+                project.external_conversation_ids.remove(conversation_id);
+            }
+            _ => unreachable!(),
+        }
+        owners.push(project);
+    }
+    for project in &mut owners {
+        save_previous_owner(connection, project, commit.result.updated_at_ms)?;
+    }
+    Ok(owners)
+}
+
+fn save_previous_owner(
+    connection: &Connection,
+    project: &mut Project,
+    timestamp: Option<u64>,
+) -> Result<(), ProjectStoreError> {
+    project.revision = project
+        .revision
+        .checked_add(1)
+        .ok_or_else(|| ProjectStoreError::Storage("Project revision overflow".into()))?;
+    project.updated_at_ms = project.updated_at_ms.max(timestamp);
+    validate_project(project)?;
+    connection
+        .execute(
+            "UPDATE projects SET revision = ?1, record_json = ?2 WHERE project_id = ?3",
+            params![
+                to_sql_integer(project.revision).map_err(ProjectStoreError::Storage)?,
+                serialize(project)?,
+                project.project_id.as_str()
+            ],
+        )
+        .map_err(storage_error)?;
+    Ok(())
 }
 
 fn load_command(

@@ -1432,10 +1432,10 @@ for (const locale of ['en', 'zh-CN'])
 		await projectToggle.hover();
 		await expect(projectChevron).toHaveCSS('visibility', 'visible');
 		await page.mouse.move(0, 0);
-		const codeProject = list.getByRole('button', { name: 'Code project fixture', exact: true });
-		const projectRows = list.locator('[data-parent-project-id=code-project]');
+		const codeProject = list.getByRole('button', { name: 'Search project fixture', exact: true });
+		const projectRows = list.locator('[data-parent-project-id=search-project]');
 		const taskA = projectRows.getByRole('button', { name: 'Task from Host A', exact: true });
-		const taskAIcon = projectRows.locator('.ash-session-leading-icon');
+		const taskAIcon = projectRows.locator('.ash-session-status-icon-layer');
 		await expect(taskA).toBeVisible();
 		await expect(codeProject).toBeVisible();
 		await projectToggle.focus();
@@ -1444,11 +1444,12 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(projectToggle).toHaveAttribute('aria-expanded', 'false');
 		await expect(codeProject).toBeHidden();
 		await expect(taskA).toBeHidden();
+		await expect(list.locator('[data-parent-section="recent"]').getByRole('button', { name: 'Task from Host A', exact: true })).toBeVisible();
 		await expect(pinnedB).toBeVisible();
 		await projectToggle.press('ArrowRight');
 		await expect(codeProject).toBeVisible();
 		await expect(taskA).toBeVisible();
-		await expect(taskAIcon).toHaveCSS('display', 'none');
+		await expect(taskAIcon).toHaveCount(0);
 		await taskA.click();
 		await expect
 			.poll(() =>
@@ -1459,10 +1460,26 @@ for (const locale of ['en', 'zh-CN'])
 				),
 			)
 			.toBe(true);
+		const recentA = list.locator('[data-parent-section="recent"]').getByRole('button', { name: 'Task from Host A', exact: true });
+		const selected = list.locator('.ash-sessions-list-item[aria-current="page"]');
+		await expect(taskA).toHaveAttribute('aria-current', 'page');
+		await expect(selected).toHaveCount(1);
+		await recentA.click();
+		await expect(recentA).toHaveAttribute('aria-current', 'page');
+		await expect(selected).toHaveCount(1);
+		await taskA.click();
+		await codeProject.focus();
+		await codeProject.press('ArrowLeft');
+		await expect(recentA).toHaveAttribute('aria-current', 'page');
+		await expect(codeProject).toBeFocused();
+		await codeProject.press('ArrowRight');
+		await expect(recentA).toHaveAttribute('aria-current', 'page');
+		await taskA.click();
 		await taskA.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '置顶' : 'Pin', exact: true }).click();
 		const pinnedA = pinnedRows.getByRole('button', { name: 'Task from Host A', exact: true });
 		await expect(pinnedA).toBeVisible();
+		await expect(recentA).toBeVisible();
 		await expect(taskA).toHaveCount(0);
 		await pinnedA.press('Shift+F10');
 		await page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true }).click();
@@ -1484,7 +1501,7 @@ for (const locale of ['en', 'zh-CN'])
 					);
 				}),
 			).toBe(true);
-			await expect(taskAIcon).toHaveCSS('display', 'none');
+			await expect(taskAIcon).toHaveCount(0);
 		}
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await page.screenshot({ path: testInfo.outputPath(`sidebar-code-groups-${locale}.png`) });

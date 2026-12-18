@@ -10,7 +10,7 @@ import { WorkbenchToolBar } from '../../../../../platform/actions/browser/toolba
 import { getFlatContextMenuActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { CHANGE_SESSION_GROUP_APPEARANCE } from './sessionGroupAppearancePicker.js';
-import { addDisposableListener, getWindow, h, isHTMLElement, isNode } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, isNode } from '../../../../../base/browser/dom.js';
 import { setAriaAttribute, status } from '../../../../../base/browser/ui/aria/aria.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -22,7 +22,7 @@ import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../../base/common/errors.js';
 import { Event } from '../../../../../base/common/event.js';
-import { AbstractDisposable, Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { AbstractDisposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { SessionActionFeedback } from '../sessionActionFeedback.js';
 import { createProjectContinuationAction, projectContinuationTarget } from '../projectContinuation.js';
 import { getSessionsListEntries, sessionSortTime } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListFilters.js';
@@ -54,16 +54,16 @@ import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.j
 import { ARCHIVE_PROJECT_COMMAND, NEW_CODE_SESSION_IN_PROJECT_COMMAND, confirmProjectDelete, readCatalogProjectEdit, renameProject, showSidebarProjectMenu, type ChatProjectEdit } from '../../../projects/browser/projectsActions.js';
 import { validateProjectName } from '../../../projects/browser/projectName.js';
 import { IProjectsViewService, type CatalogProjectAppearance } from '../../../projects/browser/projectsViewService.js';
-import { WorkbenchList, WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
+import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { sidebarListStyles, trackPointerFocus } from '../../../../browser/parts/sidebar/sidebarRenderers.js';
 import { type SessionShortcut, SessionShortcutListDelegate, SessionShortcutListRenderer } from './sessionsListRenderers.js';
-import { defaultButtonStyles, defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../../../../browser/menus.js';
-import type { SessionGroupingContext, SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
+import type { SessionsCatalogAccessibility, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogProjectOperations, SessionsCatalogRow } from './sessionsCatalogList.js';
 import { cancelOnDispose, CancellationTokenSource, type CancellationToken } from '../../../../../base/common/cancellation.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
@@ -74,43 +74,26 @@ import type { SessionsViewSelection } from '../../../../../workbench/services/se
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import type { Icon } from '../../../../../base/common/icon.js';
-import { rowMoreAction, SessionListSection, SessionListTitle, type SessionListSectionKind } from '../sessionListSection.js';
+import { rowMoreAction, SessionListSection, type SessionListSectionKind } from '../sessionListSection.js';
 import { SessionLeadingIcon } from '../../../../browser/ui/sessionLeadingIcon.js';
 import { SessionListPreview, type SessionListPreviewContent } from '../../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 import { IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { LocalChatSessionUri } from '../../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { IAgentSessionActionsService } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { sessionSortActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
-import { SessionsListDragAndDrop, type SessionsListDragOptions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListDragAndDrop.js';
+import { getSessionListStatus, getSessionsAggregateStatus, reorderChildren, sessionBucket, sortSessions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
+import { automationVisibilityActions, sessionSortActions } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListActions.js';
+import { buildSessionsListModel, createSessionListRows } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListModel.js';
+import { SessionsListTree } from '../../../../../workbench/contrib/sessions/browser/views/sessionsList.js';
+import { collapseRenderers, SessionListRowRenderer } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
+import { attentionSection, recentRowKey, sessionKey, threadKey, type SessionGroupingContext, type SessionBucket } from '../../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
 import { ObjectTreeElementCollapseState } from '../../../../../base/browser/ui/tree/tree.js';
 import type { URI } from '../../../../../base/common/uri.js';
 import { IBlockedSessionsIndicatorService, type IBlockedSession } from '../../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 
-const attentionSection = 'attention';
 const codeFolderProjectMigrationKey = 'sessions.code.folderProjectsMigrated';
 const createCodeProjectAction = 'sessions.list.createCodeProject';
 
-interface SessionBucket {
-	readonly id: string;
-	readonly label: string;
-}
-
-const managementIcons: Record<SessionManagementInfo['status'], Icon | undefined> = {
-	idle: undefined,
-	needsInput: Lxicon.question,
-	working: Lxicon.sync,
-	readyForReview: Lxicon.codeReview,
-	completed: Lxicon.check,
-	failed: Lxicon.error,
-	stopped: Lxicon.stopCircle,
-};
-
 const quietSessionIcon = Lxicon.circle;
-const codeManagementIcons: typeof managementIcons = {
-	...managementIcons,
-	completed: quietSessionIcon,
-	stopped: quietSessionIcon,
-};
 
 export type SessionsListPresentation = 'chat' | 'code'
 	| {
@@ -250,29 +233,17 @@ export class SessionsList extends DomWidget {
 		this.navigation = this.createNavigation(config, keybindings);
 		// Embedded Sessions shares Chat's viewport with the conversation history.
 		this.tree = this._register(new SessionsListTree(this.domNode, title, config, {
-			highlightRows: mode === 'code' || !!contributed,
+			rowForId: id => this.items.get(id),
+			sectionTitle: key => this.sections.get(key)!.title,
+			trackSelection: mode === 'code' || !!contributed,
+			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
 			scrolling: this.entry ? 'external' : 'managed',
-		}, {
+		}, { model: listModel, sections: this.sectionOrder, mode }, {
 			id: SessionsListTree.id,
 			organization: element => this.getOrganization(element),
 			reference: element => {
 				const target = this.items.get(element.dataset.item ?? '')?.target;
 				return target && LocalChatSessionUri.forSession(target.sessionId, target.threadId);
-			},
-			canReorder: element => !!element.dataset.sectionOrderId,
-			reorder: (source, target) => {
-				if (target.dataset.parentSection === attentionSection) return undefined;
-				const attribute = source.dataset.rowOrderId ? 'rowOrderId' : 'sectionOrderId';
-				const id = target.dataset[attribute];
-				if (source.dataset[attribute] && id && this.parentOf(source) === this.parentOf(target)) {
-					return () => this.moveOrderedItem(source, attribute, id);
-				}
-			},
-			didMove: (source, target, from) => {
-				const id = target.dataset.rowOrderId;
-				if (id && source.dataset.rowOrderId && source.dataset.parentSection !== from && this.parentOf(source) === this.parentOf(target)) {
-					this.moveOrderedItem(source, 'rowOrderId', id);
-				}
 			},
 			onError: error => this.notifications.error(toErrorMessage(error)),
 		}));
@@ -283,18 +254,12 @@ export class SessionsList extends DomWidget {
 			this.tree.element.classList.add('ash-chat-navigation-list');
 		}
 		this.catalogViewport = this.list.querySelector(':scope > .ash-scrollbar-viewport');
-		if (mode === 'code' || contributed) {
-			this._register(this.tree.onDidChangeSelection(({ browserEvent }) => {
-				if (browserEvent) this.syncTreeSelection();
-			}));
-			this._register(this.tree.onDidChangeCollapseState(() => this.syncTreeSelection()));
-		}
 		this._register(this.tree.onDidChangeCollapseState(({ element, node, collapsed }) => {
 			const fork = this.catalogForks.get(element);
 			if (fork) {
 				this.storage.store(this.collapseKey(`fork:${node.id}`), collapsed, StorageScope.PROFILE, StorageTarget.MACHINE);
 				if (!collapsed && !node.children.length) this.tree.setNodeChildren(node.id, fork.load());
-				this.syncTreeSelection();
+				this.tree.syncSelection();
 				return;
 			}
 			const key = element.dataset.section;
@@ -338,7 +303,7 @@ export class SessionsList extends DomWidget {
 		}));
 		this.listToolbar.element.classList.add('ash-sessions-list-more');
 		this._register(addDisposableListener(this.listToolbar.element, 'click', event => event.stopPropagation()));
-		if (!this.entry) this._register(listModel.registerTree(mode, () => this.readTree()));
+		if (!this.entry) this._register(listModel.registerTree(mode, () => this.tree.readTree()));
 		const activeContext = this.entry?.activeContext ?? (mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key);
 		if (!this.catalog && contextKeys) {
 			const keys = new Set([activeContext]);
@@ -780,8 +745,7 @@ export class SessionsList extends DomWidget {
 		if (!id) return;
 		const session = this.sessionService.sessions.find(candidate => candidate.sessionId === id && candidate.status === 'active');
 		if (!session) return;
-		const memberships = this.projects.filter(project => project.sessionIds.includes(id));
-		const current = element.dataset.parentProjectId ?? (memberships.length === 1 ? memberships[0]!.id : undefined);
+		const current = element.dataset.parentProjectId ?? this.projects.find(project => project.sessionIds.includes(id))?.id;
 		return {
 			pinned: this.listModel.isSessionPinned(session),
 			setPinned: pinned => pinned ? this.listModel.pinSession(session) : this.listModel.unpinSession(session),
@@ -798,11 +762,16 @@ export class SessionsList extends DomWidget {
 			const navigation = await row.getActions?.(controller.signal);
 			if (controller.signal.aborted || !item.domNode.isConnected) return;
 			const project = row.organization()?.project;
+			const session = row.sessionId && this.sessionService.sessions.find(session => session.sessionId === row.sessionId);
 			this.showConversationMenu(item, anchor, {
 				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
 				catalog: row, pinned: row.pinned,
 				projectMenu: project && this.projectMenu(item, project),
-				groups: [['navigation', navigation ?? []]],
+				groups: [
+					['navigation', navigation ?? []],
+					['1_state', session ? automationVisibilityActions(this.listModel, session) : []],
+					['2_organize', this.tree.orderActions(item.domNode, 'row')],
+				],
 			});
 		} catch (error) {
 			if (!controller.signal.aborted) this.notifications.error(toErrorMessage(error));
@@ -850,54 +819,8 @@ export class SessionsList extends DomWidget {
 		});
 	}
 
-	private moveOrderedItem(element: HTMLElement, attribute: 'rowOrderId' | 'sectionOrderId', targetId: string): void {
-		const parent = this.parentOf(element);
-		const id = element.dataset[attribute];
-		if (!id || parent?.element.dataset.section === attentionSection) return;
-		const ids = this.orderedSiblingIds(parent, attribute);
-		if (attribute === 'rowOrderId') {
-			const section = parent?.element.dataset.section ?? '';
-			this.listModel.moveSession(this.mode, section, ids, id, targetId);
-		} else {
-			this.sectionOrder.reorder(this.mode, ids, id, targetId);
-		}
-	}
-
-	private parentOf(element: HTMLElement): ObjectTreeNode<HTMLElement> | undefined {
-		return this.tree.model.getParent(SessionsListTree.id(element));
-	}
-
-	private orderedSiblingIds(parent: ObjectTreeNode<HTMLElement> | undefined, attribute: 'rowOrderId' | 'sectionOrderId'): string[] {
-		return (parent?.children ?? this.tree.model.rootNodes).flatMap(({ element }) => {
-			const id = element.dataset[attribute];
-			return id ? [id] : [];
-		});
-	}
-
-	private orderActions(element: HTMLElement, kind: 'row' | 'section'): IAction[] {
-		const attribute = kind === 'row' ? 'rowOrderId' : 'sectionOrderId';
-		const id = element.dataset[attribute];
-		const parent = this.parentOf(element);
-		if (!id || parent?.element.dataset.section === attentionSection) {
-			return [];
-		}
-		const ids = this.orderedSiblingIds(parent, attribute);
-		const index = ids.indexOf(id);
-		const action = (delta: number, label: string): IAction => ({
-			id: delta < 0 ? 'sessions.list.moveUp' : 'sessions.list.moveDown',
-			label,
-			tooltip: label,
-			enabled: ids[index + delta] !== undefined,
-			run: () => { const target = ids[index + delta]; if (target !== undefined) this.moveOrderedItem(element, attribute, target); },
-		});
-		return ids.length < 2 ? [] : [
-			action(-1, localize('sessions.list.moveUp', 'Move Up')),
-			action(1, localize('sessions.list.moveDown', 'Move Down')),
-		];
-	}
-
 	private showSectionMenu(section: SessionListSection, group: ISessionGroup, anchor: ContextMenuAnchor): void {
-		const order = this.orderActions(section.domNode, 'section');
+		const order = this.tree.orderActions(section.domNode, 'section');
 		const actions: IAction[] = [];
 		if (group.kind !== 'comparison') {
 			actions.push(...this.appearanceActions(CHANGE_SESSION_GROUP_APPEARANCE,
@@ -1035,34 +958,9 @@ export class SessionsList extends DomWidget {
 		}));
 	}
 
-	private automationVisibilityActions(selection: SessionsViewSelection): IAction[] {
-		if (selection.kind !== 'session' || selection.active.session.source !== 'automation') return [];
-		const { session } = selection.active;
-		const listed = this.listModel.isSessionListed(session);
-		const actions: IAction[] = [{
-			id: 'sessions.list.overrideAutomationVisibility',
-			label: listed
-				? localize('sessions.list.hideAutomationSession', 'Hide from Sessions List')
-				: localize('sessions.list.showAutomationSession', 'Show in Sessions List'),
-			tooltip: '',
-			enabled: true,
-			run: () => this.listModel.setAutomationSessionOverride(session, listed ? 'hide' : 'show'),
-		}];
-		if (this.listModel.getAutomationSessionOverride(session) !== undefined) {
-			actions.push({
-				id: 'sessions.list.resetAutomationVisibility',
-				label: localize('sessions.list.resetAutomationVisibility', 'Use Default Session Visibility'),
-				tooltip: '',
-				enabled: true,
-				run: () => this.listModel.setAutomationSessionOverride(session, undefined),
-			});
-		}
-		return actions;
-	}
-
 	private showItemMenu(selection: SessionsViewSelection, item: SessionListItem, anchor: ContextMenuAnchor): void {
 		this.catalogMenu.clear();
-		const order = this.orderActions(item.domNode, 'row');
+		const order = this.tree.orderActions(item.domNode, 'row');
 		if (selection.kind === 'untitled') {
 			this.showConversationMenu(item, anchor, {
 				target: { untitledSessionId: selection.session.untitledSessionId },
@@ -1080,7 +978,7 @@ export class SessionsList extends DomWidget {
 			continuation: destination && createProjectContinuationAction(selection.active, destination.id, this.commands),
 			projectMenu: project && this.projectMenu(item, project),
 			groups: [
-				['1_state', this.automationVisibilityActions(selection)],
+				['1_state', automationVisibilityActions(this.listModel, session)],
 				['2_organize', order],
 			],
 		});
@@ -1131,11 +1029,11 @@ export class SessionsList extends DomWidget {
 		let rowId: string | undefined;
 		if ('catalogId' in target) {
 			// Prefer the canonical shortcut when present, then a selected project row.
-			if (this.catalogRows.has(target.catalogId) && this.items.get(target.catalogId)?.domNode.classList.contains('selected')) {
+			if (this.catalogRows.has(target.catalogId) && this.items.get(target.catalogId)?.active) {
 				rowId = target.catalogId;
 			} else {
 				for (const [id, row] of this.catalogRows) {
-					if (row.id === target.catalogId && this.items.get(id)?.domNode.classList.contains('selected') && this.tree.model.has(id)) {
+					if (row.id === target.catalogId && this.items.get(id)?.active && this.tree.model.has(id)) {
 						rowId = id;
 						break;
 					}
@@ -1144,14 +1042,14 @@ export class SessionsList extends DomWidget {
 		} else {
 			const active = this.displayedSelection;
 			if (active?.kind === 'session' && active.active.session.sessionId === target.sessionId) {
-				const thread = `chat:${JSON.stringify([target.sessionId, active.active.threadId])}`;
-				rowId = this.tree.model.has(thread) ? thread : `session:${target.sessionId}`;
+				const thread = threadKey(target.sessionId, active.active.threadId);
+				rowId = this.tree.model.has(thread) ? thread : sessionKey(target.sessionId);
 			}
 		}
 		const row = rowId && this.tree.model.getElement(rowId);
 		if (row && rowId) {
 			this.tree.expandTo(rowId);
-			this.tree.setSelection([rowId]);
+			this.tree.syncSelection(rowId);
 			// Embedded lists rely on focus to scroll their shared viewport.
 			this.tree.reveal(rowId);
 			this.tree.focusRow(row, this.entry === undefined);
@@ -1162,23 +1060,6 @@ export class SessionsList extends DomWidget {
 
 	private collapseKey(key: string): string {
 		return `sessions.list.${this.mode}.collapsed.${key}`;
-	}
-
-	private readTree(): readonly ISessionsListTreeNode[] {
-		const read = (nodes: readonly ObjectTreeNode<HTMLElement>[]): ISessionsListTreeNode[] => nodes.flatMap(node => {
-			const { element } = node;
-			const children = read(node.children);
-			const key = element.dataset.section;
-			if (key !== undefined) {
-				return [{
-					id: key, kind: element.dataset.projectId === undefined ? 'section' : 'project', label: this.sections.get(key)!.title,
-					collapsed: node.collapsed, children,
-				}];
-			}
-			const item = this.items.get(element.dataset.item ?? '');
-			return item ? [item.describe(children)] : [];
-		});
-		return read(this.tree.model.rootNodes);
 	}
 
 	private resetRepositoryGroups(): void {
@@ -1262,26 +1143,6 @@ export class SessionsList extends DomWidget {
 		this.render();
 	}
 
-	private sessionBucket(session: SessionGroupingContext | undefined, grouping: Exclude<SessionGrouping, 'none' | 'projects'>): SessionBucket {
-		switch (grouping) {
-			case 'repository':
-				return (session && this.repositoryGroups.get(this.repositoryKey(session))) ?? { id: '', label: localize('sessions.list.noRepositoryGroup', 'No Repository Information') };
-			case 'status':
-				return { id: session?.management?.status ?? '', label: sessionManagementLabel(session?.management) ?? localize('sessions.list.unknownStatusGroup', 'Unknown Status') };
-			case 'environment': {
-				const workspace = session?.workspace;
-				if (workspace?.runtime) {
-					const runtime = workspace.runtime;
-					return { id: JSON.stringify([runtime.providerId, runtime.hostAuthority, runtime.workspace]), label: runtime.workspace };
-				}
-				if (workspace) {
-					return { id: workspace.authorityId, label: workspace.authorityId === 'local' ? localize('sessions.list.localEnvironmentGroup', 'Local') : session?.providerLabel || workspace.authorityId };
-				}
-				return { id: '', label: localize('sessions.list.noEnvironmentGroup', 'No Environment') };
-			}
-		}
-	}
-
 	private updateSessionPreview(item: SessionListItem, chat: IChat, projectName: string | undefined): void {
 		item.preview.update(this.hoverService, {
 			kind: 'codeConversation', title: item.title, projectName, timestamp: chat.updatedAt?.getTime(),
@@ -1316,44 +1177,37 @@ export class SessionsList extends DomWidget {
 			row = this.items.get(`untitled:${selection.session.untitledSessionId}`);
 		} else if (selection?.kind === 'session') {
 			const { session, threadId } = selection.active;
-			const root = this.items.get(`session:${session.sessionId}`);
-			row = root?.selectionThreadId === threadId ? root : this.items.get(`chat:${JSON.stringify([session.sessionId, threadId])}`);
+			const root = this.items.get(sessionKey(session.sessionId));
+			row = root?.selectionThreadId === threadId ? root : this.items.get(threadKey(session.sessionId, threadId));
 		}
 		if (row === this.selectedNativeRow) { return; }
-		this.selectedNativeRow?.setSelected(false);
+		if (this.selectedNativeRow) {
+			this.selectedNativeRow.setActive(false);
+			this.items.get(recentRowKey(SessionsListTree.id(this.selectedNativeRow.domNode)))?.setActive(false);
+		}
 		this.selectedNativeRow = row;
-		row?.setSelected(true);
-		if (this.mode === 'code') { this.syncTreeSelection(); }
+		if (row) {
+			row.setActive(true);
+			this.items.get(recentRowKey(SessionsListTree.id(row.domNode)))?.setActive(true);
+		}
+		this.tree.syncSelection();
 	}
 
 	private render(): void {
 		const ownerDocument = this.domNode.ownerDocument;
-		const focused = this.list.contains(ownerDocument.activeElement) ? ownerDocument.activeElement as HTMLElement : undefined;
-		const focusedRow = focused?.closest<HTMLElement>('[data-section], [data-item]');
+		const { focused, restoreFocus } = this.tree.captureFocus();
 		const present = new Set<string>();
 		const activeSections = new Set<string>();
-		const pinned: HTMLElement[] = [];
-		const attentionRows: HTMLElement[] = [];
 		const alerts = this.attention.get();
 		const attentionLabel = alerts.size ? localize('sessions.list.needsAttention', 'Needs Attention') : '';
 		const recent: HTMLElement[] = [];
-		const remaining = new Map<string, HTMLElement>();
 		const childrenByRow = new Map<HTMLElement, readonly HTMLElement[]>();
 		const sort = this.listModel.getSort(this.mode);
 		const grouping = this.listModel.getGrouping(this.mode);
 		const flat = grouping === 'none';
 		const groupRecents = grouping !== 'projects' && grouping !== 'none';
 		const sortKeys = new Map<HTMLElement, string | number>();
-		const sortRows = (rows: readonly HTMLElement[]): readonly HTMLElement[] => {
-			const sign = sort.direction === 'ascending' ? 1 : -1;
-			const sortable = rows.filter(row => sortKeys.has(row)).sort((left, right) => {
-				const a = sortKeys.get(left)!;
-				const b = sortKeys.get(right)!;
-				return sign * (typeof a === 'string' ? a.localeCompare(String(b), undefined, { numeric: true }) : a - Number(b));
-			});
-			let index = 0;
-			return rows.map(row => sortKeys.has(row) ? sortable[index++]! : row);
-		};
+		const sortRows = (rows: readonly HTMLElement[]) => sortSessions(rows, sortKeys, sort.direction);
 		this.catalogRows.clear();
 		this.catalogForks.clear();
 		this.catalogProjects.clear();
@@ -1361,24 +1215,25 @@ export class SessionsList extends DomWidget {
 		this.activeUnlistedSessionId = this.unlistedSessionId(activeSelection);
 		let selectedNativeRow: SessionListItem | undefined;
 		const restingIcon = this.mode === 'code' ? quietSessionIcon : undefined;
-		const statusIcons = this.mode === 'code' ? codeManagementIcons : managementIcons;
-		const itemFor = (key: string, kind: 'conversation' | 'draft' | 'command', icon = restingIcon, forkReference = false): SessionListItem => {
+		const itemFor = (key: string, kind: 'conversation' | 'draft' | 'command', icon = restingIcon, forkReference = false, iconKey = key): SessionListItem => {
 			present.add(key);
 			let item = this.items.get(key);
 			if (!item) {
 				const entry = this.catalogRows.get(key);
 				const setIcon = entry ? entry.setIcon && ((icon: Icon | undefined) => this.catalogRows.get(key)?.setIcon?.(icon))
-					: (icon: Icon | undefined) => this.listModel.setRowIcon(key, icon?.id);
+					: (icon: Icon | undefined) => this.listModel.setRowIcon(iconKey, icon?.id);
 				const leading = kind === 'conversation'
 					? this.instantiation.createInstance(SessionLeadingIcon, ownerDocument, '', forkReference ? undefined : setIcon)
 					: undefined;
-				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, this.mode, statusIcons, icon, leading,
+				item = this.items.set(key, new SessionListItem(ownerDocument, this.contextMenus, this.mode, icon, leading,
+					() => this.tree.syncSelection(key),
 					(item, id) => this.revealAfterPin(item, { catalogId: id })));
 			}
 			item.domNode.dataset.item = key;
 			if (item.leadingIcon && !forkReference && !this.catalogRows.has(key)) {
-				const customId = this.listModel.getRowIcon(key);
-				item.leadingIcon.setRestingIcon((customId ? getRegisteredIcon(customId, ownerDocument) : undefined) ?? icon);
+				const customId = this.listModel.getRowIcon(iconKey);
+				item.customIcon = customId ? getRegisteredIcon(customId, ownerDocument) : undefined;
+				item.defaultIcon = icon;
 			}
 			return item;
 		};
@@ -1394,6 +1249,7 @@ export class SessionsList extends DomWidget {
 				readonly startChat?: SessionsCatalogProject['startChat'];
 				readonly preview?: SessionListPreviewContent;
 				readonly showEmptyProject?: boolean;
+				readonly status?: SessionsCatalogRow['status'];
 			}): HTMLElement => {
 			activeSections.add(key);
 			const { open, group, project, projectAppearance, projectOperations, catalogProjectId } = options ?? {};
@@ -1422,6 +1278,7 @@ export class SessionsList extends DomWidget {
 				section.setContextMenu(anchor => this.showSectionMenu(section, group, anchor));
 			}
 			if (kind === 'project') {
+				section.setProjectStatus(options?.status);
 				if (projectId) section.setProjectPinState(this.projectPreferences.isPinned(projectId), false);
 				const start = options?.startChat;
 				section.setProjectNewSession(projectId && (project || start) ? () => {
@@ -1452,9 +1309,36 @@ export class SessionsList extends DomWidget {
 			return section.domNode;
 		};
 		const projectRows: HTMLElement[] = [];
-		const contributedGroups = new Map<string, readonly HTMLElement[]>();
-		const contributedRecent: [HTMLElement, SessionGroupingContext | undefined][] = [];
+
 		const external = this.catalog?.snapshot.get();
+		const pendingArchives = this.sessionService.pendingArchives.get();
+		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => session.kind === 'code' && !pendingArchives.has(session.sessionId)), this.listModel,
+			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined);
+		const groups = this.groups.getGroups().filter(group => group.kind !== 'comparison' || this.listModel.showComparisonGroups);
+		const sections = external?.sections ?? [];
+		const catalogProjects = sections.flatMap(section => section.projects);
+		const catalogEntries = new Map<string, SessionsCatalogRow>();
+		const pinnedIds = new Set<string>();
+		for (const section of sections) {
+			for (const row of section.rows) {
+				catalogEntries.set(row.id, row);
+				if (section.key === 'pinned') pinnedIds.add(row.id);
+			}
+		}
+		for (const project of catalogProjects) {
+			for (const row of project.rows) if (!catalogEntries.has(row.id)) catalogEntries.set(row.id, row);
+		}
+		const placements = buildSessionsListModel({
+			entries: external ? Array.from(catalogEntries.values(), row => pinnedIds.has(row.id) ? { ...row, pinned: true } : row)
+				: catalog.map(session => ({ id: sessionKey(session.sessionId), sessionId: session.sessionId, pinned: this.listModel.isSessionPinned(session) })),
+			projects: external ? catalogProjects.map(project => [project.key, project.rows.map(row => row.id)] as const)
+				: this.projects.map(project => [project.id, project.sessionIds.map(sessionKey)] as const),
+			groups: external ? sections.filter(section => section.key.startsWith('group:')).map(section => [section.key.slice(6), section.rows.map(row => row.id)] as const)
+				: groups.map(group => [group.sectionId, group.sessionIds.map(sessionKey)] as const),
+			attention: alerts, showProjects: !flat && (!!external || this.mode === 'code'),
+			includeShortcutsInRecents: !!external || this.mode === 'code',
+		});
+		const { pinned, attentionRows, sectionRows, contributedRecent, place } = createSessionListRows<HTMLElement>(placements);
 		const forkChildren = new Map<string, SessionsCatalogRow[]>();
 		const conversations = new Map<string, SessionsCatalogRow>();
 		const catalogProjectNames = new Map<string, string>();
@@ -1505,54 +1389,30 @@ export class SessionsList extends DomWidget {
 			if (value !== undefined) sortKeys.set(item.domNode, value);
 			return item;
 		};
-		const externalRow = (row: SessionsCatalogRow, project?: Pick<SessionsCatalogProject, 'key' | 'title'>, alert?: IBlockedSession): HTMLElement => {
-			const key = project ? JSON.stringify([row.id, project.key]) : row.id;
-			this.catalogRows.set(key, row);
-			const item = renderCatalogRow(row, key, [], alert?.threadId, project?.title);
-			item.target = alert && { sessionId: alert.session.sessionId, threadId: alert.threadId };
-			item.setContextMenu(anchor => void this.showCatalogMenu(row, item, anchor));
-			if (project) item.domNode.dataset.parentProject = `project:${project.key}`;
-			return item.domNode;
-		};
-		const placedAlerts = new Set<string>();
-		const flatRecentIds = new Set<string>();
-		const catalogRowsFor = (rows: readonly SessionsCatalogRow[], sectionKey: string, project?: Pick<SessionsCatalogProject, 'key' | 'title'>): HTMLElement[] => {
-			const children: HTMLElement[] = [];
-			for (const row of rows) {
-				const alert = sectionKey !== 'pinned' && !row.pinned && !row.disabled && row.sessionId ? alerts.get(row.sessionId) : undefined;
-				if (flat && sectionKey === 'recent') {
-					if (row.pinned || flatRecentIds.has(row.id)) continue;
-					flatRecentIds.add(row.id);
-				}
-				if (!alert) {
-					const node = externalRow(row, flat ? undefined : project);
-					if (!project && sectionKey === 'recent' && groupRecents) contributedRecent.push([node, row.groupingContext]);
-					children.push(node);
-				} else if (!placedAlerts.has(alert.session.sessionId)) {
-					placedAlerts.add(alert.session.sessionId);
-					attentionRows.push(externalRow(row, project, alert));
-				}
-			}
-			return children;
-		};
-		for (const section of external?.sections ?? []) {
-			const rows = catalogRowsFor(section.rows, section.key);
-			if (section.key === 'pinned') pinned.push(...rows);
-			else if (section.key === 'recent') {
-				if (!groupRecents) recent.push(...rows);
-			}
-			else contributedGroups.set(section.key, rows);
+		const projectById = new Map(catalogProjects.map(project => [project.key, project]));
+		for (const row of catalogEntries.values()) {
+			place(row.id, row.groupingContext, (key, section) => {
+				const project = section.startsWith('project:') ? projectById.get(section.slice(8)) : undefined;
+				const alert = section === attentionSection && row.sessionId ? alerts.get(row.sessionId) : undefined;
+				this.catalogRows.set(key, row);
+				const item = renderCatalogRow(row, key, [], alert?.threadId, project?.title);
+				const threadId = alert?.threadId ?? row.rootThreadId;
+				item.target = row.sessionId && threadId ? { sessionId: row.sessionId, threadId } : undefined;
+				item.setContextMenu(anchor => void this.showCatalogMenu(row, item, anchor));
+				if (project) item.domNode.dataset.parentProject = section;
+				else delete item.domNode.dataset.parentProject;
+				if (row.sessionId) item.domNode.dataset.rowOrderId = row.sessionId;
+				else delete item.domNode.dataset.rowOrderId;
+				return item.domNode;
+			});
+		}
+		for (const section of sections) {
 			for (const project of section.projects) {
-				if (flat) {
-					// A catalog conversation can belong to multiple projects. Use its
-					// primary row once in the flat list, even inside a pinned project.
-					recent.push(...catalogRowsFor(project.rows, 'recent', project));
-					continue;
-				}
-				const children = catalogRowsFor(project.rows, section.key, project);
+				if (flat) continue;
+				const children = sectionRows.get(`project:${project.key}`) ?? [];
 				const historyComplete = project.historyComplete && !external?.loading;
 				const preview = project.preview && historyComplete
-					? { ...project.preview, conversationCount: children.length }
+					? { ...project.preview, conversationCount: project.rows.length }
 					: project.preview;
 				const key = `catalog-project:${project.key}`;
 				const chatAnchor = children.at(-1);
@@ -1571,7 +1431,9 @@ export class SessionsList extends DomWidget {
 				const node = sectionFor(key, project.title, children, 'project', {
 					project: project.localProject, catalogProjectId: project.key, projectAppearance: project.appearance,
 					startChat: project.startChat,
-					showEmptyProject: historyComplete,
+					showEmptyProject: historyComplete && !project.rows.length,
+					status: getSessionsAggregateStatus(project.rows.map(row => forkChildren.has(row.id)
+						? highestForkStatus(row, forkChildren, [row.id]) : row.status)),
 					preview: { kind: 'project', mode: 'chat', title: project.title, details: preview },
 					projectOperations: project.operations && {
 						...project.operations,
@@ -1601,87 +1463,91 @@ export class SessionsList extends DomWidget {
 			rows.push(item.domNode);
 			nestedDrafts.set(id, rows);
 		}
-		const pendingArchives = this.sessionService.pendingArchives.get();
-		const catalog = getSessionsListEntries(this.catalog ? [] : this.sessionService.sessions.filter(session => session.kind === 'code' && !pendingArchives.has(session.sessionId)), this.listModel,
-			activeSelection?.kind === 'session' ? activeSelection.active.session.sessionId : undefined);
-		const projectNames = new Map(this.projects.flatMap(project => project.sessionIds.map(id => [id, project.name] as const)));
+		const projectStatuses = new Map<string, SessionsCatalogRow['status']>();
+		const projectNames = new Map<string, string>();
+		for (const project of this.projects) {
+			for (const id of project.sessionIds) if (!projectNames.has(id)) projectNames.set(id, project.name);
+		}
 		for (const session of catalog) {
-			const isPinned = this.listModel.isSessionPinned(session);
-			const alert = isPinned ? undefined : alerts.get(session.sessionId);
 			const current = activeSelection?.kind === 'session' && activeSelection.active.session.sessionId === session.sessionId ? activeSelection.active : undefined;
 			const activeChats = session.chats.filter(chat => chat.status === 'active' && !isInlineFollowUp(chat.origin));
 			const thread = activeChats.find(chat => chat.threadId === session.sessionId)
 				?? activeChats.find(chat => chat.origin.type === 'root') ?? activeChats[0];
 			if (!thread) continue;
+			if (!flat && projectNames.has(session.sessionId)) {
+				const states = [session.management, ...activeChats.map(chat => chat.management)];
+				projectStatuses.set(session.sessionId, getSessionsAggregateStatus(states.map(state => getSessionListStatus(state, sessionManagementLabel(state)))));
+			}
 			const workspace = session.workspace;
 			const projectName = projectNames.get(session.sessionId)
 				?? getSessionWorkspaceDisplayInfo(workspace)?.label;
 			const requests = this.github.getSessionPullRequests(session.sessionId);
 			const requestLabels = requests.map(getPullRequestLabel);
 			const nested = activeChats.filter(chat => chat !== thread && chat.origin.type !== 'agentSpawn');
-			const item = itemFor(`session:${session.sessionId}`, 'conversation');
-			sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
-			const targetId = alert?.threadId ?? thread.threadId;
-			const management = alert?.reason === 'input' ? activeChats.find(chat => chat.threadId === alert.threadId)?.management ?? session.management : session.management;
-			const selected = current?.threadId === thread.threadId;
-			const previous = this.nativeRows.get(item);
-			// A different Session's notification must not recreate menus, previews and status icons.
-			if (previous?.session !== session || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
-				this.nativeRows.set(item, { session, management, projectName });
-				item.target = { sessionId: session.sessionId, threadId: targetId };
-				item.selectionThreadId = thread.threadId;
-				item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
-					() => this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options)), management);
-				item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
-				this.updateSessionPreview(item, thread, projectName);
-			} else {
-				item.setSelected(selected);
-			}
-			if (selected) { selectedNativeRow = item; }
-			item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
-			const children = nested.map(chat => {
-				const child = itemFor(`chat:${JSON.stringify([session.sessionId, chat.threadId])}`, 'conversation');
-				const selected = current?.threadId === chat.threadId;
-				const previous = this.nativeRows.get(child);
-				if (previous?.session !== session || previous.projectName !== projectName) {
-					this.nativeRows.set(child, { session, projectName });
-					child.target = { sessionId: session.sessionId, threadId: chat.threadId };
-					child.update(chat.title || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
-						() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
-					this.updateSessionPreview(child, chat, projectName);
-					child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
+			const id = sessionKey(session.sessionId);
+			place(id, session, (key, section) => {
+				const attention = section === attentionSection ? alerts.get(session.sessionId) : undefined;
+				const copy = key !== id;
+				const item = itemFor(key, 'conversation', restingIcon, false, id);
+				sortKeys.set(item.domNode, sort.field === 'name' ? session.title : sessionSortTime(session, sort.field));
+				const targetId = attention?.threadId ?? thread.threadId;
+				const management = attention?.reason === 'input' ? activeChats.find(chat => chat.threadId === attention.threadId)?.management ?? session.management : session.management;
+				const selected = current?.threadId === thread.threadId;
+				const previous = this.nativeRows.get(item);
+				// A different Session's notification must not recreate menus, previews and status icons.
+				if (previous?.session !== session || previous.management !== management || previous.projectName !== projectName || item.target?.threadId !== targetId) {
+					this.nativeRows.set(item, { session, management, projectName });
+					item.target = { sessionId: session.sessionId, threadId: targetId };
+					item.selectionThreadId = thread.threadId;
+					item.update(session.title || localize('sessions.list.untitled', 'Untitled Session'), selected,
+						() => this.openRow(options => this.viewService.openSession(session.sessionId, targetId, options)), management);
+					item.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: thread.threadId } }, item, anchor));
+					this.updateSessionPreview(item, thread, projectName);
 				} else {
-					child.setSelected(selected);
+					item.setActive(selected);
 				}
-				if (selected) selectedNativeRow = child;
-				return child.domNode;
+				if (selected && !copy) { selectedNativeRow = item; }
+				item.updatePullRequests(getHighestPriorityPullRequestIcon(requests.map(request => request.icon)), requestLabels.join('\n'));
+				const children = nested.map(chat => {
+					const childId = threadKey(session.sessionId, chat.threadId);
+					const child = itemFor(copy ? recentRowKey(childId) : childId, 'conversation', restingIcon, false, childId);
+					const selected = current?.threadId === chat.threadId;
+					const previous = this.nativeRows.get(child);
+					if (previous?.session !== session || previous.projectName !== projectName) {
+						this.nativeRows.set(child, { session, projectName });
+						child.target = { sessionId: session.sessionId, threadId: chat.threadId };
+						child.update(chat.title || localize('sessions.list.untitledTask', 'Untitled Task'), selected,
+							() => this.openRow(options => this.viewService.openSession(session.sessionId, chat.threadId, options)), chat.management);
+						this.updateSessionPreview(child, chat, projectName);
+						child.setContextMenu(anchor => this.showItemMenu({ kind: 'session', active: { session, threadId: chat.threadId } }, child, anchor));
+					} else {
+						child.setActive(selected);
+					}
+					if (selected && !copy) selectedNativeRow = child;
+					return child.domNode;
+				});
+				childrenByRow.set(item.domNode, copy ? children : [...children, ...(nestedDrafts.get(session.sessionId) ?? [])]);
+				item.domNode.dataset.rowOrderId = session.sessionId;
+				return item.domNode;
 			});
-			childrenByRow.set(item.domNode, [...children, ...(nestedDrafts.get(session.sessionId) ?? [])]);
-			item.domNode.dataset.rowOrderId = session.sessionId;
-			if (isPinned) pinned.push(item.domNode);
-			else if (alert) attentionRows.push(item.domNode);
-			else remaining.set(session.sessionId, item.domNode);
 		}
 		const projects = projectRows;
 		let hasProjectConversations = projectRows.length > 0;
 		const sessionsState = this.sessionService.state;
 		const chatGroups: HTMLElement[] = [];
 		for (const project of flat ? [] : this.projects) {
-			const members = this.mode === 'code' ? project.sessionIds.flatMap(id => {
-				const item = remaining.get(id);
-				if (!item) return [];
-				remaining.delete(id);
-				return [item];
-			}) : [];
+			const members = sectionRows.get(`project:${project.id}`) ?? [];
+			const count = project.sessionIds.filter(id => projectStatuses.has(id)).length;
 			hasProjectConversations ||= members.length > 0;
 			const key = `project:${project.id}`;
 			const destination = this.projectPreferences.isPinned(project.id) ? pinned : projects;
 			if (this.mode === 'code') {
 				const node = sectionFor(key, project.name, members, 'project', {
 					project,
-					showEmptyProject: sessionsState !== 'loading' && sessionsState !== 'error',
+					status: getSessionsAggregateStatus(project.sessionIds.map(id => projectStatuses.get(id))),
+					showEmptyProject: !count && sessionsState !== 'loading' && sessionsState !== 'error',
 				});
-				this.sections.get(key)!.updateCodeProjectPreview(this.hoverService, project, members.length);
+				this.sections.get(key)!.updateCodeProjectPreview(this.hoverService, project, count);
 				node.dataset.projectId = project.id;
 				destination.push(node);
 			} else {
@@ -1705,17 +1571,10 @@ export class SessionsList extends DomWidget {
 			}
 		}
 		const catalogIds = new Set(catalog.map(session => session.sessionId));
-		for (const group of this.groups.getGroups()) {
-			const contributed = contributedGroups.get(`group:${group.sectionId}`);
-			if (this.catalog ? !contributed : group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
-			if (group.kind === 'comparison' && !this.listModel.showComparisonGroups) {
-				continue;
-			}
-			const members = [...contributed ?? []];
-			for (const id of group.sessionIds) {
-				const item = remaining.get(id);
-				if (item) { members.push(item); remaining.delete(id); }
-			}
+		for (const group of groups) {
+			if (external ? !sections.some(section => section.key === `group:${group.sectionId}`)
+				: group.sessionIds.length && !group.sessionIds.some(id => catalogIds.has(id))) continue;
+			const members = sectionRows.get(`group:${group.sectionId}`) ?? [];
 			(this.mode === 'code' ? recent : chatGroups).push(sectionFor(`group:${group.sectionId}`, group.name, members, this.mode === 'code' ? 'subgroup' : 'section', {
 				open: group.kind === 'comparison' ? () => {
 					void this.commands.executeCommand(OPEN_SESSION_COMPARISON_COMMAND_ID, group.sectionId).catch(error => this.notifications.error(String(error)));
@@ -1725,19 +1584,17 @@ export class SessionsList extends DomWidget {
 		}
 		const orderedRecent = reorderChildren(recent, ids => this.sectionOrder.getOrder(this.mode, ids), 'sectionOrderId');
 		if (!groupRecents) {
-			orderedRecent.push(...remaining.values());
+			for (const [row] of contributedRecent) orderedRecent.push(row);
 		} else {
 			const ungrouped = contributedRecent;
-			for (const session of catalog) {
-				const row = remaining.get(session.sessionId);
-				if (row) ungrouped.push([row, session]);
-			}
 			const repositoryCatalog = grouping === 'repository' ? new Map(this.sessionService.sessions.map(session => [session.sessionId, session])) : undefined;
 			if (repositoryCatalog) void this.loadRepositoryGroups(ungrouped.flatMap(([, session]) => session ? [session] : []), repositoryCatalog);
 			const buckets = new Map<string, { readonly label: string; readonly rows: HTMLElement[]; }>();
 			for (const [row, session] of ungrouped) {
 				const context = repositoryCatalog && session ? this.repositoryGroupingContext(session, repositoryCatalog) : session;
-				const { id, label } = this.sessionBucket(context, grouping);
+				const { id, label } = sessionBucket(context, grouping,
+					grouping === 'repository' && context ? this.repositoryGroups.get(this.repositoryKey(context)) : undefined,
+					sessionManagementLabel(context?.management));
 				let bucket = buckets.get(id);
 				if (!bucket) {
 					bucket = { label, rows: [] };
@@ -1814,6 +1671,8 @@ export class SessionsList extends DomWidget {
 			const projectId = parentProject ?? parent?.dataset.parentProjectId;
 			if (projectId) element.dataset.parentProjectId = projectId;
 			else delete element.dataset.parentProjectId;
+			const item = element.dataset.item && this.items.get(element.dataset.item);
+			if (item) item.leadingIcon?.setRestingIcon(item.customIcon ?? (projectId ? undefined : item.defaultIcon));
 			const groupDropTarget = parent?.dataset.groupDropTarget;
 			if (key === undefined) {
 				if (groupDropTarget) element.dataset.groupDropTarget = groupDropTarget;
@@ -1835,23 +1694,13 @@ export class SessionsList extends DomWidget {
 			this.tree.reveal(SessionsListTree.id(movedTo));
 		}
 		if (this.catalog || this.sessionService.hasMoreSessions?.(false)) this.catalogPaging.schedule();
-		if (this.mode === 'code' || this.catalog) this.syncTreeSelection();
-		if (focused?.isConnected && !focused.closest('[hidden]') && ownerDocument.activeElement !== focused) focused.focus({ preventScroll: true });
-		else if (focusedRow && !focusedRow.isConnected && this.tree.model.has(SessionsListTree.id(focusedRow))) this.tree.focusRow(focusedRow, true);
-		else if (focusedRow && !focusedRow.isConnected && ownerDocument.activeElement === ownerDocument.body) this.focus();
-		else if (focusedRow?.dataset.section === attentionSection && !attentionRows.length) this.focus();
+		this.tree.syncSelection();
+		restoreFocus(() => this.focus());
 		// Restore focus after moving the toolbar before a menu refresh can replace its buttons.
 		this.updateListToolbar();
 	}
-
-	private syncTreeSelection(): void {
-		const current = this.catalog ? this.tree.getVisibleElements().find(element => element.classList.contains('selected')) : this.selectedNativeRow?.domNode;
-		this.tree.setSelection(current ? [SessionsListTree.id(current)] : []);
-	}
-
 }
 
-/** Project an order into movable slots while retaining fixed siblings in place. */
 function highestForkStatus(row: SessionsCatalogRow, children: ReadonlyMap<string, readonly SessionsCatalogRow[]>, ancestors: readonly string[]): SessionsCatalogRow['status'] {
 	let status = row.status;
 	const seen = new Set(ancestors);
@@ -1860,22 +1709,10 @@ function highestForkStatus(row: SessionsCatalogRow, children: ReadonlyMap<string
 		const child = pending.pop()!;
 		if (seen.has(child.id)) continue;
 		seen.add(child.id);
-		if ((child.status?.priority ?? 0) > (status?.priority ?? 0)) status = child.status;
+		status = getSessionsAggregateStatus([status, child.status]);
 		pending.push(...children.get(child.id) ?? []);
 	}
 	return status;
-}
-
-function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly string[]) => readonly string[], attribute: 'rowOrderId' | 'sectionOrderId'): HTMLElement[] {
-	const movable = new Map<string, HTMLElement>();
-	for (const child of children) {
-		const id = child.dataset[attribute];
-		if (id) movable.set(id, child);
-	}
-	if (movable.size < 2) return [...children];
-	const ordered = order([...movable.keys()]).map(id => movable.get(id)!);
-	let next = 0;
-	return children.map(child => child.dataset[attribute] ? ordered[next++]! : child);
 }
 
 class CreateProjectActionViewItem extends ButtonActionViewItem {
@@ -1889,6 +1726,8 @@ class SessionListItem extends AbstractDisposable {
 	readonly domNode: HTMLElement;
 	target: { readonly sessionId: string; readonly threadId: string; } | undefined;
 	selectionThreadId: string | undefined;
+	customIcon: Icon | undefined;
+	defaultIcon: Icon | undefined;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview;
 	get title(): string { return this.row.title; }
@@ -1912,17 +1751,16 @@ class SessionListItem extends AbstractDisposable {
 
 	describe(children: readonly ISessionsListTreeNode[]): ISessionsListTreeNode {
 		const id = this.domNode.dataset.item!;
-		const kind = id.startsWith('session:') ? 'session' : id.startsWith('chat:') || this.domNode.classList.contains('ash-chat-navigation-row')
-			? 'chat' : id.startsWith('project:') ? 'project' : 'draft';
+		const kind = this.selectionThreadId !== undefined ? 'session' : this.catalogRow || this.target ? 'chat' : 'draft';
 		return {
 			id, kind, label: this.row.title, ...this.target,
 			...(children.length ? { children } : {})
 		};
 	}
 
-	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code', private readonly statusIcons: typeof managementIcons,
+	constructor(ownerDocument: Document, contextMenus: IContextMenuService, mode: 'chat' | 'code',
 		icon: ThemeIcon | undefined, readonly leadingIcon: SessionLeadingIcon | undefined,
-		private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
+		onActivate: () => void, private readonly didPinCatalogRow: (item: SessionListItem, id: string) => void,
 	) {
 		super();
 		this.row = new SessionListRowRenderer(ownerDocument, leadingIcon?.element);
@@ -1957,7 +1795,11 @@ class SessionListItem extends AbstractDisposable {
 		if (icon && !leadingIcon) {
 			this.button.prepend(appendIcon(icon, this.button));
 		}
-		this.clickListener = addDisposableListener(this.button, 'click', () => this.open());
+		this.button.setAttribute('aria-current', 'false');
+		this.clickListener = addDisposableListener(this.button, 'click', () => {
+			onActivate();
+			this.open();
+		});
 		const showMenu = (event: MouseEvent | KeyboardEvent): void => {
 			if (!this.contextMenu) return;
 			event.preventDefault(); event.stopPropagation();
@@ -2037,7 +1879,8 @@ class SessionListItem extends AbstractDisposable {
 			this.button.classList.add('ash-chat-navigation-item');
 		}
 		const icon = entry.iconId ? getRegisteredIcon(entry.iconId, this.domNode.ownerDocument) : undefined;
-		this.leadingIcon?.setRestingIcon(entry.forkSource ? Lxicon.fork : icon ?? entry.sidebarIcon);
+		this.customIcon = entry.forkSource ? Lxicon.fork : icon;
+		this.defaultIcon = entry.sidebarIcon;
 		this.leadingIcon?.setNavigationAction(entry.forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', entry.forkSource.title), openForkSource);
 		this.updateCatalogStatus();
 		if (!previous || hadForks !== !!toggleForks || !!previous.setPinned !== !!entry.setPinned || previous.pinned !== entry.pinned) {
@@ -2089,10 +1932,7 @@ class SessionListItem extends AbstractDisposable {
 	update(title: string, selected: boolean, open: () => void, management?: SessionManagementInfo): void {
 		const state = sessionManagementLabel(management);
 		this.updateRow(title, selected, open, [state, management?.activity?.text, management?.summary].filter(Boolean).join('. '));
-		const icon = management && this.statusIcons[management.status];
-		this.leadingIcon?.setStatus(state && icon ? {
-			label: state, kind: management?.status === 'working' ? 'inProgress' : 'static', icon,
-		} : undefined);
+		this.leadingIcon?.setStatus(getSessionListStatus(management, state));
 		if (this.statusAnnouncement.textContent !== (state ?? '')) this.statusAnnouncement.textContent = state ?? '';
 	}
 
@@ -2101,11 +1941,17 @@ class SessionListItem extends AbstractDisposable {
 		this.leadingIcon?.setTitle(title);
 		this.managementDescription = description;
 		this.updateDescription();
-		this.setSelected(selected);
+		this.setActive(selected);
 		this.open = open;
 	}
 
-	setSelected(selected: boolean): void {
+	active = false;
+
+	setActive(selected: boolean): void {
+		this.active = selected;
+	}
+
+	renderCurrent(selected: boolean): void {
 		this.domNode.classList.toggle('selected', selected);
 		const current = selected ? 'page' : 'false';
 		if (this.button.getAttribute('aria-current') !== current) this.button.setAttribute('aria-current', current);
@@ -2141,195 +1987,3 @@ class SessionListItem extends AbstractDisposable {
 		this.row.dispose();
 	}
 }
-
-class SessionListRowRenderer extends Disposable {
-	readonly element: HTMLElement;
-	readonly button: HTMLButtonElement;
-	private readonly label: SessionListTitle;
-	private fullTitle = '';
-
-	constructor(document: Document, leading?: HTMLElement) {
-		super();
-		this.element = h(document, 'div', { className: 'ash-sessions-list-row' });
-		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
-		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
-		this.button.append(this.label.element);
-		if (leading) {
-			this.element.classList.add('has-leading-icon');
-			this.element.append(leading);
-		}
-		this.element.append(this.button);
-		// The tree owns navigation between rows. Embedded controls own activation within a row.
-		this._register(addDisposableListener(this.element, 'click', event => event.stopPropagation()));
-		this._register(addDisposableListener(this.element, 'keydown', event => {
-			if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-		}));
-		this._register(toDisposable(() => this.element.remove()));
-	}
-
-	get title(): string {
-		return this.fullTitle;
-	}
-
-	setTitle(title: string, label: string): void {
-		this.fullTitle = title;
-		this.label.setTitle(label);
-	}
-
-	observeActions(actions: HTMLElement): void {
-		this.label.observeActions(actions);
-	}
-
-	setCollapseRenderer(renderCollapse: (collapsed: boolean, collapsible: boolean) => void): void {
-		collapseRenderers.set(this.element, { renderCollapse });
-	}
-}
-
-/** Shared tree renderer for the retained controls supplied by each session sidebar. */
-class SessionsListTree extends WorkbenchObjectTree<HTMLElement> {
-	private readonly dragAndDrop: SessionsListDragAndDrop | undefined;
-	private readonly rowMetadata = new WeakMap<HTMLElement, { readonly label: string; readonly draggable: boolean; }>();
-
-	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, options: {
-		readonly highlightRows: boolean;
-		readonly scrolling: 'external' | 'managed';
-	}, dragOptions?: SessionsListDragOptions) {
-		const dnd = dragOptions && new SessionsListDragAndDrop(container.ownerDocument, dragOptions);
-		super(container, {
-			configurationService,
-			ariaLabel: title,
-			styles: options.highlightRows ? sidebarListStyles : {
-				...defaultListStyles,
-				listHoverBackground: 'transparent',
-				listActiveSelectionBackground: 'transparent',
-				listInactiveSelectionBackground: 'transparent',
-			},
-			modelOptions: { identityProvider: { getId: SessionsListTree.id } },
-			indent: 0,
-			defaultIndent: 0,
-			indentGuides: 'none',
-			reuseRows: true,
-			expandOnDoubleClick: false,
-			expandOnlyOnTwistieClick: true,
-			accessibilityProvider: {
-				getAriaLabel: SessionsListTree.getRowLabel,
-				isDisabled: element => element.classList.contains('ash-sessions-list-project-empty') || undefined,
-			},
-			scrolling: options.scrolling,
-			dnd,
-			twistieAdditionalCssClass: () => 'ash-tree-twistie-hidden',
-			renderElement: element => element,
-			rowClassName: element => collapseRenderers.get(element)?.rowClassName,
-			renderTwistie: (element, state) => {
-				collapseRenderers.get(element)?.renderCollapse(!state.expanded, state.collapsible);
-			},
-		});
-		this.dragAndDrop = dnd;
-		if (dnd) this._register(dnd);
-		this.element.classList.add('ash-sidebar-tree', 'ash-sessions-list-tree');
-		this.element.tabIndex = -1;
-		// The shared tree owns the indent outside the retained conversation button.
-		this._register(this.onPointer(({ element, browserEvent }) => {
-			const target = browserEvent.target;
-			if (browserEvent.button === 0 && isHTMLElement(target) && target.classList.contains('ash-tree-row')
-				&& element.dataset.parentProjectId && !element.classList.contains('ash-sessions-list-project-row')) {
-				element.querySelector<HTMLButtonElement>('.ash-sessions-list-item')?.click();
-			}
-		}));
-		this._register(addDisposableListener(this.element, 'keydown', event => {
-			const source = event.target;
-			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isHTMLElement(source)) return;
-			const forward = event.key === 'ArrowRight';
-			// Chromium sends accessibility expand/collapse to the requested row independently of keyboard focus.
-			if (source.matches('[role="treeitem"]') && source.dataset.treeId) {
-				const section = this.model.getNode(source.dataset.treeId);
-				if (!section?.collapsible || section.element.dataset.section === undefined || !source.contains(section.element)) return;
-				event.preventDefault();
-				event.stopPropagation();
-				this.setRowCollapsed(section.id, !forward);
-				return;
-			}
-			// Keyboard navigation moves real focus between the nested row buttons.
-			if (!source.matches('.ash-sessions-list-item, .ash-sessions-list-section-toggle')) return;
-			const row = source.closest<HTMLElement>('[data-item], [data-section]');
-			const node = row && this.model.getNode(SessionsListTree.id(row));
-			if (!node) return;
-			const toggle = node.collapsible && node.collapsed === forward;
-			const target = forward ? node.children[0]?.element : this.model.getParent(node.id)?.element;
-			if (!toggle && !target) return;
-			event.preventDefault();
-			event.stopPropagation();
-			if (toggle) this.setRowCollapsed(node.id, !forward);
-			else if (target) this.focusRow(target);
-		}, true));
-	}
-
-	static id(element: HTMLElement): string {
-		return element.dataset.section === undefined ? element.dataset.item ?? element.className : `section:${element.dataset.section}`;
-	}
-
-	private static getRowLabel(element: HTMLElement): string {
-		const title = element.querySelector('h3, .ash-sessions-list-item');
-		return title?.getAttribute('aria-label') ?? title?.textContent ?? element.textContent ?? '';
-	}
-
-	updateChildren(branches: readonly ObjectTreeElement<HTMLElement>[]): void {
-		// The retained controls own their presentation. Reconcile the tree only for
-		// structural changes and update the accessible labels of affected rows.
-		let changed = false;
-		const updatedLabels: string[] = [];
-		const compare = (children: readonly ObjectTreeElement<HTMLElement>[], nodes: readonly ObjectTreeNode<HTMLElement>[]): void => {
-			if (children.length !== nodes.length) changed = true;
-			for (const [index, branch] of children.entries()) {
-				const { element } = branch;
-				const node = nodes[index];
-				if (node?.element !== element || node.collapsible !== branch.collapsible
-					|| node.collapsible && node.collapsed !== (branch.collapsed === ObjectTreeElementCollapseState.Collapsed)) {
-					changed = true;
-				}
-				const label = SessionsListTree.getRowLabel(element);
-				const draggable = this.dragAndDrop?.getDragURI(element) !== undefined;
-				const previous = this.rowMetadata.get(element);
-				if (previous?.label !== label || previous.draggable !== draggable) {
-					if (previous?.draggable !== draggable) changed = true;
-					else if (node) updatedLabels.push(node.id);
-					this.rowMetadata.set(element, { label, draggable });
-				}
-				compare(branch.children ?? [], node?.children ?? []);
-			}
-		};
-		compare(branches, this.model.rootNodes);
-		if (changed) this.setChildren(branches);
-		else for (const id of updatedLabels) this.rerender(id);
-	}
-
-	setSectionCollapsed(key: string, collapsed?: boolean): void {
-		this.setRowCollapsed(`section:${key}`, collapsed);
-	}
-
-	setRowCollapsed(id: string, collapsed?: boolean): void {
-		const current = this.isCollapsed(id);
-		if (current === undefined || current === collapsed) return;
-		if (collapsed ?? !current) {
-			const document = this.element.ownerDocument;
-			const active = document.activeElement;
-			const row = this.model.getElement(id);
-			this.collapse(id);
-			if (active && !active.isConnected && document.activeElement === document.body && row) this.focusRow(row, true);
-		} else {
-			this.expand(id);
-		}
-	}
-
-	focusRow(row: HTMLElement, preventScroll = false): void {
-		let node = this.model.getNode(SessionsListTree.id(row));
-		while (node && !node.element.isConnected) node = this.model.getParent(node.id);
-		const target = node?.element ?? (row.isConnected ? row : this.getVisibleElements().find(element => element.dataset.section === row.dataset.parentSection));
-		target?.querySelector<HTMLButtonElement>('.ash-sessions-list-item, .ash-sessions-list-section-toggle')?.focus({ preventScroll });
-	}
-}
-
-const collapseRenderers = new WeakMap<HTMLElement, {
-	readonly rowClassName?: string;
-	renderCollapse(collapsed: boolean, collapsible: boolean): void;
-}>();

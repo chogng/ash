@@ -177,7 +177,7 @@ suite('Projects browsing', () => {
 		assert.match(restored.getAccessibleContent(), /paper.pdf\nphoto.png\nbudget.xlsx/);
 	});
 
-	test('duplicates project details and conversation links under an independent identity', async () => {
+	test('duplicates project details while conversations stay in the original project', async () => {
 		using fixture = new ProjectsFixture();
 		const view = fixture.projectsView;
 		const root = URI.file('/repo');
@@ -203,8 +203,9 @@ suite('Projects browsing', () => {
 		assert.equal(copy.icon, source.icon);
 		assert.equal(copy.color, source.color);
 		assert.equal(view.isPinned(copy.id), false);
-		assert.deepEqual(copy.sessionIds, source.sessionIds);
-		assert.deepEqual(copy.externalConversationIds, source.externalConversationIds);
+		assert.deepEqual(copy.sessionIds, []);
+		assert.deepEqual(copy.externalConversationIds ?? [], []);
+		assert.equal(copy.sessionCount, 0);
 		assert.equal(copy.primaryFolder?.path, root.path);
 		assert.deepEqual(copy.materials.slice(1), [...source.materials.slice(1), { kind: 'folder', resource: root, name: 'repo' }]);
 		const note = copy.materials[0];

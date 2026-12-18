@@ -1,0 +1,86 @@
+import { localize } from '../../../../../nls.js';
+import type { SessionGrouping, SessionSortDirection } from '../sessionsListModelService.js';
+import type { SessionBucket, SessionGroupingContext } from './sessionsListCommon.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import type { SessionManagementInfo } from '../../../../services/sessions/common/session.js';
+import type { ISessionStatusIcon } from '../sessionStatusIcon.js';
+
+export function getSessionListStatus(management: SessionManagementInfo | undefined, label: string | undefined): ISessionStatusIcon | undefined {
+	if (!label) return undefined;
+	switch (management?.status) {
+		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
+		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
+		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
+		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
+		default: return undefined;
+	}
+}
+
+export function getSessionsAggregateStatus(statuses: Iterable<ISessionStatusIcon | undefined>): ISessionStatusIcon | undefined {
+	let highest: ISessionStatusIcon | undefined;
+	for (const status of statuses) {
+		if (status && (!highest || (status.priority ?? 0) > (highest.priority ?? 0))) highest = status;
+	}
+	return highest;
+}
+
+/** Only a visible occurrence of the active conversation can own tree selection. */
+export function getActiveSessionRow<T>(visible: Iterable<T>, active: (row: T) => boolean, recent: (row: T) => boolean,
+	requested: T | undefined, current: T | undefined): T | undefined {
+	let first: T | undefined;
+	let fallback: T | undefined;
+	let retained: T | undefined;
+	for (const row of visible) {
+		if (!active(row)) continue;
+		if (row === requested || (!requested && row === current)) return row;
+		if (row === current) retained = row;
+		if (recent(row)) fallback ??= row;
+		first ??= row;
+	}
+	return retained ?? fallback ?? first;
+}
+
+export function sessionBucket(session: SessionGroupingContext | undefined, grouping: Exclude<SessionGrouping, 'none' | 'projects'>,
+	repository: SessionBucket | undefined, statusLabel: string | undefined): SessionBucket {
+	switch (grouping) {
+		case 'repository':
+			return repository ?? { id: '', label: localize('sessions.list.noRepositoryGroup', 'No Repository Information') };
+		case 'status':
+			return { id: session?.management?.status ?? '', label: statusLabel ?? localize('sessions.list.unknownStatusGroup', 'Unknown Status') };
+		case 'environment': {
+			const workspace = session?.workspace;
+			if (workspace?.runtime) {
+				const runtime = workspace.runtime;
+				return { id: JSON.stringify([runtime.providerId, runtime.hostAuthority, runtime.workspace]), label: runtime.workspace };
+			}
+			if (workspace) {
+				return { id: workspace.authorityId, label: workspace.authorityId === 'local' ? localize('sessions.list.localEnvironmentGroup', 'Local') : session?.providerLabel || workspace.authorityId };
+			}
+			return { id: '', label: localize('sessions.list.noEnvironmentGroup', 'No Environment') };
+		}
+	}
+}
+
+export function sortSessions<T>(rows: readonly T[], sortKeys: ReadonlyMap<T, string | number>, direction: SessionSortDirection): readonly T[] {
+	const sign = direction === 'ascending' ? 1 : -1;
+	const sortable = rows.filter(row => sortKeys.has(row)).sort((left, right) => {
+		const a = sortKeys.get(left)!;
+		const b = sortKeys.get(right)!;
+		return sign * (typeof a === 'string' ? a.localeCompare(String(b), undefined, { numeric: true }) : a - Number(b));
+	});
+	let index = 0;
+	return rows.map(row => sortKeys.has(row) ? sortable[index++]! : row);
+}
+
+/** Project an order into movable slots while retaining fixed siblings in place. */
+export function reorderChildren(children: readonly HTMLElement[], order: (ids: readonly string[]) => readonly string[], attribute: 'rowOrderId' | 'sectionOrderId'): HTMLElement[] {
+	const movable = new Map<string, HTMLElement>();
+	for (const child of children) {
+		const id = child.dataset[attribute];
+		if (id) movable.set(id, child);
+	}
+	if (movable.size < 2) return [...children];
+	const ordered = order([...movable.keys()]).map(id => movable.get(id)!);
+	let next = 0;
+	return children.map(child => child.dataset[attribute] ? ordered[next++]! : child);
+}

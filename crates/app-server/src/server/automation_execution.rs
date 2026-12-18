@@ -143,6 +143,11 @@ impl AppServer {
             })
             .map_err(|e| e.to_string())?;
         if result.disposition == ProjectCommandDisposition::Committed {
+            for previous in &result.previous_owners {
+                self.updates.publish_project_changed(ProjectChanged {
+                    project: super::project_projection::project(previous),
+                });
+            }
             self.updates.publish_project_changed(ProjectChanged {
                 project: super::project_projection::project(&result.project),
             });

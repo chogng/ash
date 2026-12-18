@@ -67,7 +67,7 @@ impl ProjectStore for MemoryStore {
         }
         projects.insert(commit.result.project_id.clone(), commit.result.clone());
         commands.insert(commit.request.command_id.clone(), commit.clone());
-        Ok(ProjectStoreOutcome::Applied)
+        Ok(ProjectStoreOutcome::Applied(Vec::new()))
     }
 }
 
@@ -131,6 +131,7 @@ fn project_commands_are_revision_checked_and_retry_safe() {
         coordinator.apply(create).unwrap(),
         super::ProjectCommandResult {
             project: created.project,
+            previous_owners: Vec::new(),
             disposition: ProjectCommandDisposition::Replayed,
         }
     );

@@ -279,7 +279,7 @@ export function installMultiHostSessionsFixture(): {
 					session = { ...session, chats: session.chats.map(chat => ({ ...chat, workspace: session.workspace ?? null })) };
 				}
 				const catalogSession = () => nestedDraft ? { ...session, agentTree: undefined } : session;
-				if (params.has('blockedTitlebar') && name === 'Host B') {
+				if ((params.has('blockedTitlebar') && name === 'Host B') || (params.has('projectNeedsInput') && name === 'Host A')) {
 					session = { ...session, management: { status: 'needsInput', statusChangedAtUnixMs: 1 } };
 				}
 				if (botsInbox && name === 'Host A') {

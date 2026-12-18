@@ -74,7 +74,7 @@ async function copyRoster(teams: ITeamsManagementService, source: Team, first: T
 	if (source.status === 'archived') await teams.archive(team);
 }
 
-/** Copy project-owned data and link existing conversations without changing their other memberships. */
+/** Copy project-owned data. Conversations stay in the original project. */
 export async function duplicateProject(services: ServicesAccessor, sourceId: string, catalog: readonly ProjectSummary[]): Promise<Project> {
 	const projects = services.get(IProjectService);
 	const memories = services.getOptional(IMemoriesService);
@@ -92,11 +92,6 @@ export async function duplicateProject(services: ServicesAccessor, sourceId: str
 	try {
 		if (source.primaryFolder && !extUriBiasedIgnorePathCase.isEqual(copy.primaryFolder, source.primaryFolder)) {
 			copy = await projects.update(copy, name, source.description, materials, source.primaryFolder);
-		}
-		for (const sessionId of source.sessionIds) copy = await projects.addSession(copy, sessionId);
-		for (const conversationId of source.externalConversationIds ?? []) {
-			await projects.moveExternalConversation(conversationId, undefined, id);
-			copy = await projects.read(id);
 		}
 		if (originals && copies) {
 			const files = services.get(IFileService);

@@ -2,13 +2,13 @@ import './media/sessionsList.css';
 import './media/sessionHoverContent.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { isContextMenuTriggerExpanded, type ContextMenuAnchor } from '../../../../base/browser/contextmenu.js';
-import { observeResize } from '../../../../base/browser/observer.js';
+import { SessionListTitle } from '../../../../workbench/contrib/sessions/browser/views/sessionsListRenderers.js';
 import { setAriaAttribute } from '../../../../base/browser/ui/aria/aria.js';
 import { createLoadingSpinner } from '../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { AbstractDisposable, Disposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -23,6 +23,7 @@ import { projectFolders, type ProjectSummary } from '../../../../platform/projec
 import { SidebarGroup } from '../../../browser/parts/sidebar/sidebarGroup.js';
 import { Menus } from '../../../browser/menus.js';
 import { SidebarProjectPinStateContext, type SidebarProjectMenuTarget } from '../../projects/browser/projectsActions.js';
+import { SessionStatusIcon, type ISessionStatusIcon } from '../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
 import { SessionListPreview } from '../../../../workbench/contrib/sessions/browser/sessionHoverContent.js';
 
 export function rowMoreAction(run: () => void, project: boolean): IAction {
@@ -35,6 +36,8 @@ export function rowMoreAction(run: () => void, project: boolean): IAction {
 export type SessionListSectionKind = 'section' | 'subgroup' | 'project';
 
 export class SessionListSection extends Disposable {
+	private static nextStatusId = 0;
+	private readonly statusDescription: HTMLElement | undefined;
 	readonly domNode: HTMLElement;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview | undefined;
@@ -53,6 +56,9 @@ export class SessionListSection extends Disposable {
 	private projectIcon: Icon | undefined;
 	private projectPlaceholder: HTMLParagraphElement | undefined;
 	private collapsed = true;
+	private projectStatus: ISessionStatusIcon | undefined;
+	private statusIcon: SessionStatusIcon | undefined;
+	private statusSlot: HTMLElement | undefined;
 
 	private get subgroup(): boolean { return this.kind !== 'section'; }
 	get title(): string { return this.label.title; }
@@ -60,7 +66,7 @@ export class SessionListSection extends Disposable {
 
 	constructor(document: Document, key: string, private readonly kind: SessionListSectionKind, private readonly mode: 'chat' | 'code',
 		toggle: (() => void) | undefined, project: { readonly id: string; readonly unpin: (restoreFocus: () => void) => void; } | undefined,
-		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService instantiation: IInstantiationService,
+		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService private readonly instantiation: IInstantiationService,
 		@ILabelService private readonly labels: ILabelService) {
 		super();
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-section-label ash-sidebar-tree-label', kind === 'project' ? 'fade' : 'static'));
@@ -74,7 +80,15 @@ export class SessionListSection extends Disposable {
 		this.preview = kind === 'project' ? this._register(new SessionListPreview(this.button, this.domNode)) : undefined;
 		this.icon = this.group.icon;
 		this.icon.classList.add('ash-sessions-list-section-icon');
-		if (kind === 'project') this.icon.classList.add('ash-sessions-list-project-icon');
+		if (kind === 'project') {
+			this.icon.classList.add('ash-sessions-list-project-icon');
+			// The hover appends its own description ID while the preview is open.
+			this.statusDescription = h(document, 'span');
+			this.statusDescription.id = `ash-project-status-${++SessionListSection.nextStatusId}`;
+			this.statusDescription.hidden = true;
+			this.domNode.append(this.statusDescription);
+			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
+		}
 		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-section-icon' });
 		if (project) {
 			this.domNode.classList.add('ash-sessions-list-project-row');
@@ -236,6 +250,28 @@ export class SessionListSection extends Disposable {
 		}
 	}
 
+	setProjectStatus(status: ISessionStatusIcon | undefined): void {
+		this.projectStatus = status;
+		this.renderProjectStatus();
+	}
+
+	private renderProjectStatus(): void {
+		const status = this.collapsed ? this.projectStatus : undefined;
+		if (!this.statusDescription || (!status && !this.statusSlot)) return;
+		const label = status?.label ?? '';
+		if (this.statusDescription.textContent !== label) this.statusDescription.textContent = label;
+		if (!this.statusSlot) {
+			this.statusSlot = h(this.button.ownerDocument, 'span', { className: 'ash-sessions-list-project-status', attributes: { 'aria-hidden': 'true' } });
+			this.statusIcon = this._register(this.instantiation.createInstance(SessionStatusIcon, this.statusSlot));
+		}
+		this.statusIcon?.setStatus(status);
+		if (status) {
+			if (!this.statusSlot.parentElement) this.button.append(this.statusSlot);
+		} else {
+			this.statusSlot.remove();
+		}
+	}
+
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
 		this.collapsed = collapsed;
 		const interactive = collapsible || (this.kind === 'project' && !!this.contextMenu);
@@ -244,6 +280,7 @@ export class SessionListSection extends Disposable {
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
 		if (this.subgroup) this.renderIcon();
+		this.renderProjectStatus();
 	}
 
 	private renderIcon(): void {
@@ -266,69 +303,5 @@ export class SessionListSection extends Disposable {
 	protected override disposeCore(): void {
 		super.disposeCore();
 		this.domNode.remove();
-	}
-}
-
-export class SessionListTitle extends AbstractDisposable {
-	readonly element: HTMLSpanElement;
-	private readonly text: HTMLSpanElement;
-	private readonly viewport: HTMLSpanElement | undefined;
-	private resize: IDisposable | undefined;
-
-	constructor(document: Document, className: string, behavior: 'static' | 'fade') {
-		super();
-		this.element = h(document, 'span', { className });
-		this.text = this.element;
-		if (behavior === 'fade') {
-			this.viewport = h(document, 'span', { className: 'ash-sessions-list-title-viewport' });
-			this.text = h(document, 'span');
-			this.viewport.append(this.text);
-			this.element.append(this.viewport);
-		}
-	}
-
-	observeActions(actions: HTMLElement): void {
-		const viewport = this.viewport!;
-		this.resize = observeResize([viewport, actions], () => {
-			const toolbar = actions.getBoundingClientRect();
-			if (toolbar.width > 0) {
-				const title = this.element.getBoundingClientRect();
-				const rtl = getWindow(actions).getComputedStyle(actions).direction === 'rtl';
-				const overlap = rtl ? toolbar.right - title.left : title.right - toolbar.left;
-				this.element.style.setProperty('--sessions-row-actions-space', `max(0px, ${overlap}px + var(--ash-spacing-size40))`);
-			} else {
-				this.element.style.removeProperty('--sessions-row-actions-space');
-			}
-			this.updateTitleOverflow(viewport);
-		});
-	}
-
-	get title(): string {
-		return this.text.textContent ?? '';
-	}
-
-	setTitle(title: string): void {
-		if (this.title === title) {
-			return;
-		}
-		this.text.textContent = title;
-		if (this.viewport?.isConnected) {
-			this.updateTitleOverflow(this.viewport);
-		}
-	}
-
-	private updateTitleOverflow(viewport: HTMLElement): void {
-		const width = viewport.getBoundingClientRect().width;
-		const overflow = this.text.getBoundingClientRect().width - width;
-		const hasOverflow = width > 0 && overflow > 0;
-		viewport.classList.toggle('ash-sessions-list-title-overflows', hasOverflow);
-		if (hasOverflow) {
-			viewport.style.setProperty('--sessions-row-title-distance', `${overflow}px`);
-			viewport.style.setProperty('--sessions-row-title-duration', `${Math.max(650, overflow * 32)}ms`);
-		}
-	}
-
-	protected override disposeCore(): void {
-		this.resize?.dispose();
 	}
 }

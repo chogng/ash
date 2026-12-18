@@ -495,6 +495,11 @@ impl<'a> ProjectRequestProcessor<'a> {
             .map_err(project_error)?;
         let response = mutation_result(&command);
         if command.disposition == ProjectCommandDisposition::Committed {
+            for previous in &command.previous_owners {
+                self.updates.publish_project_changed(ProjectChanged {
+                    project: project_projection::project(previous),
+                });
+            }
             self.updates.publish_project_changed(ProjectChanged {
                 project: response.project.clone(),
             });

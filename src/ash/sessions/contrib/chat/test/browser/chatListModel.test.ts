@@ -103,20 +103,20 @@ suite('Ash chat list model', () => {
 		const history = { state: 'idle', load: () => { } } as const;
 		const snapshots = [
 			{
-				entries: [row('opaque-a', 'research'), row('opaque-b', 'research', true), row('opaque-c', 'unknown')],
+				entries: [{ ...row('opaque-a', 'research'), createdAt: 10 }, { ...row('opaque-b', 'research', true), updatedAt: 20 }, row('opaque-c', 'unknown')],
 			},
 			{
 				projects: [
 					{ id: 'research', title: 'Field notes', history },
 					{ id: 'empty', title: 'New project', history },
 				],
-				entries: [row('opaque-d', 'research'), row('opaque-e', undefined, true), row('opaque-f')],
+				entries: [row('opaque-a', 'empty'), row('opaque-d', 'research'), row('opaque-e', undefined, true), row('opaque-f')],
 			},
 		];
 		const groups = groupChatList(snapshots);
 		assert.deepEqual(groups.map(group => [group.key, group.rows.map(row => row.id)]), [
 			['pinned', ['opaque-b', 'opaque-e']],
-			['recent', ['opaque-f']],
+			['recent', ['opaque-b', 'opaque-a', 'opaque-c', 'opaque-d', 'opaque-e', 'opaque-f']],
 		]);
 		const projects = groupChatList(snapshots, 'projects');
 		assert.equal(projects[0]?.title, 'Field notes');

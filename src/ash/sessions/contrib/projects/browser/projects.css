@@ -206,13 +206,24 @@
 	min-block-size: 200px;
 }
 
-.ash-projects-composer {
-	align-self: start;
+.ash-projects-conversations {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
 	flex: 1;
 	min-inline-size: 0;
 }
 
-.ash-projects:not(.narrow) .ash-projects-composer + .ash-projects-page {
+.ash-projects-conversations:has(> .ash-projects-recents[hidden]:only-child) {
+	display: none;
+}
+
+.ash-projects:not(.narrow)
+	.ash-projects-conversations:has(
+		.ash-projects-composer,
+		.ash-projects-recents:not([hidden])
+	)
+	+ .ash-projects-page {
 	flex: 0 0 max(320px, 37.5%);
 }
 
@@ -331,7 +342,7 @@
 	flex-direction: column;
 	gap: var(--ash-spacing-size200);
 }
-.ash-projects.narrow .ash-projects-composer {
+.ash-projects.narrow .ash-projects-conversations {
 	align-self: stretch;
 	flex: none;
 }
@@ -342,4 +353,90 @@
 .ash-projects :focus-visible:not(:where(.ash-toolbar-search-field > input)) {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
+}
+
+.ash-projects-recents {
+	overflow-y: auto;
+	min-block-size: 80px;
+	padding-inline: var(--ash-spacing-size80);
+	margin-inline: calc(-1 * var(--ash-spacing-size80));
+}
+
+.ash-projects-composer + .ash-projects-recents {
+	margin-block-start: var(--ash-spacing-size320);
+}
+
+.ash-projects.narrow .ash-projects-recents {
+	max-block-size: 40vh;
+}
+
+.ash-projects-recents h2 {
+	margin: 0 0 var(--ash-spacing-size80);
+	font: inherit;
+	color: var(--ash-description-foreground);
+}
+
+.ash-project-recent {
+	position: relative;
+	display: flex;
+	align-items: center;
+	height: var(--ash-spacing-size400);
+	margin-inline: calc(-1 * var(--ash-spacing-size80));
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-project-recent > button:first-child {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	width: 100%;
+	height: 100%;
+	padding: 0 var(--ash-spacing-size80);
+	border: none;
+	border-radius: inherit;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.ash-project-recent-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-project-recent time {
+	margin-inline-start: auto;
+	color: var(--ash-description-foreground);
+	white-space: nowrap;
+}
+
+.ash-project-recent > .ash-button {
+	position: absolute;
+	inset-inline-end: var(--ash-spacing-size40);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.ash-project-recent:is(:hover, :focus-within, :has([aria-expanded="true"])) {
+	background: var(--ash-list-hoverBackground);
+
+	> .ash-button {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	&:has(.ash-button:not([hidden])) time {
+		visibility: hidden;
+		min-inline-size: var(--ash-spacing-size240);
+	}
+
+	&:has(.ash-button:not([hidden])):has(time[hidden]) > button:first-child {
+		padding-inline-end: var(--ash-spacing-size400);
+	}
+}
+
+.ash-project-recent:has(.ash-inline-rename-input) > button {
+	display: none;
 }

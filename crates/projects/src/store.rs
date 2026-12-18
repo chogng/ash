@@ -14,10 +14,12 @@ pub struct ProjectCommit {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ProjectStoreOutcome {
-    Applied,
+    /// The destination and these previous owners changed in the same transaction.
+    Applied(Vec<Project>),
     Replayed(Project),
 }
 
+/// Commits membership transfers and their command receipt atomically.
 pub trait ProjectStore: Send + Sync {
     fn list(&self) -> Result<Vec<Project>, ProjectStoreError>;
 

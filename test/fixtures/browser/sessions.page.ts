@@ -378,13 +378,24 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	const { ChatListCatalog, IChatListCatalog } = await import('../../../src/ash/sessions/contrib/chat/browser/chatListModel.js');
 	const projectPdfPreview = new URL(location.href).searchParams.has('projectPdfPreview');
 	const missingProjectPdf = new URL(location.href).searchParams.has('missingProjectPdf');
+	const projectRecents = new URL(location.href).searchParams.get('projectRecents');
 	const projectSidebarTree = new URL(location.href).searchParams.has('projectSidebarTree');
 	const remote = new SyncDescriptor(class implements ChatListSource {
 		private readonly loaded = observableValue(this, false);
+		private readonly member = observableValue(this, true);
 		readonly snapshot = derived<ChatListSnapshot>(reader => {
 			const loaded = this.loaded.read(reader);
 			return {
-				entries: loaded ? [{
+				entries: projectRecents ? [{
+					id: 'older', externalConversationId: 'older', title: 'Older chat', updatedAt: Date.now() - 3600000,
+					selected: false, defaultIcon: Lxicon.chatSession, open: async () => {},
+				}, {
+					id: 'recent', externalConversationId: 'recent', projectId: projectRecents === 'remote' && this.member.read(reader) ? 'g-p-research' : undefined, title: 'Recent chat',
+					selected: false, defaultIcon: Lxicon.chatSession, updatedAt: Date.now(), pinned: true,
+					rename: async () => {}, setPinned: () => {},
+					project: { current: 'g-p-research', destinations: [], move: async () => { this.member.set(false); } },
+					open: async () => { document.body.dataset.openedConversation = 'recent'; },
+				}] : loaded ? [{
 					id: 'research-conversation', projectId: 'g-p-research', title: 'Research conversation', selected: false, defaultIcon: Lxicon.chatSession,
 					open: async () => { document.body.dataset.openedConversation = 'research-conversation'; },
 				}] : [],
@@ -395,6 +406,12 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 	});
 	getSingletonServiceDescriptors().find(([id]) => id === IChatListCatalog)![1] = new SyncDescriptor(ChatListCatalog, [[remote]]);
 	const projects = new Map<string, Project>();
+	if (projectRecents === 'local') {
+		projects.set('local-research', {
+			id: 'local-research', name: 'Local research', description: '', revision: 1, archived: false,
+			sessionCount: 2, sessionIds: [], externalConversationIds: ['older', 'recent'], materials: [],
+		});
+	}
 	if (projectPdfPreview || projectSidebarTree) {
 		const { registerChatWorkspaceNavigation } = await import('../../../src/ash/sessions/contrib/chat/electron-browser/chatWorkspace.contribution.js');
 		const { CHAT_WORKSPACE_ENTRY_REQUEST, CHAT_WORKSPACE_NAVIGATION_ID, SHOW_CHAT_WORKSPACE_COMMAND } = await import('../../../src/ash/sessions/common/chatWorkspace.js');

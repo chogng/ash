@@ -32,12 +32,14 @@ import { ProjectMaterials } from './projectMaterials.js';
 import { ProjectsActions, bindProjectMenuContext, type ChatProjectEdit, type ProjectRenameTarget, type SidebarProjectMenuTarget } from './projectsActions.js';
 import { resolveProjectAppearance } from './projectAppearance.js';
 import { ProjectsList } from './views/projectsList.js';
+import { ProjectRecents } from './views/projectRecents.js';
 import './projects.css';
 
 type ProjectTab = 'overview' | 'sources';
 
 interface ProjectDetail extends IDisposable {
 	readonly element: HTMLElement;
+	readonly conversations: HTMLElement;
 	readonly panels: Record<ProjectTab, HTMLElement>;
 	readonly instructions: HTMLElement;
 	readonly memory: HTMLElement;
@@ -453,7 +455,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 	private renderProject(id: string, group: ChatListGroup | undefined, state: ProjectsState,
 		data: ReturnType<CatalogProjectDetails['data']['get']>, detailsPhase: 'loading' | 'loaded' | 'error' | undefined): void {
 		const detail = this.projectDetail.value ?? this.createProjectDetail(id);
-		const { element, instructions, memory, files } = detail;
+		const { conversations, instructions, memory, files } = detail;
 		const localProject = state.selected;
 		const conversationProject = group?.project;
 		const details = conversationProject?.details;
@@ -462,7 +464,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		memory.hidden = true;
 		// The local draft belongs to the project ID and survives the details read.
 		const isLocal = state.selectedId === id;
-		this.renderProjectComposer(element, id, isLocal ? undefined : conversationProject?.composer, isLocal);
+		this.renderProjectComposer(conversations, id, isLocal ? undefined : conversationProject?.composer, isLocal);
 		if (isLocal && !localProject) {
 			this.updatePinAction(id, true);
 			instructions.replaceChildren(this.renderProjectInstructions(undefined, undefined, true));
@@ -557,9 +559,11 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 			return panel;
 		};
 		const panels = { overview: createPanel('overview', instructions, memory), sources: createPanel('sources', files) };
-		element.append(h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));
+		const conversations = h(document, 'div', { className: 'ash-projects-conversations' });
+		lifetime.add(this.instantiationService.createInstance(ProjectRecents, conversations, id));
+		element.append(conversations, h(document, 'div', { className: 'ash-projects-page' }, this.pageHeader, panels.overview, panels.sources));
 		this.body.append(element);
-		const detail: ProjectDetail = Object.assign(lifetime, { element, panels, instructions, memory, files });
+		const detail: ProjectDetail = Object.assign(lifetime, { element, conversations, panels, instructions, memory, files });
 		this.projectDetail.value = detail;
 		this.selectTab('overview');
 		return detail;

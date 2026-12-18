@@ -20,6 +20,7 @@ pub enum ProjectCommandDisposition {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectCommandResult {
     pub project: Project,
+    pub previous_owners: Vec<Project>,
     pub disposition: ProjectCommandDisposition,
 }
 
@@ -67,6 +68,7 @@ impl ProjectCoordinator {
             receipt.result.validate()?;
             return Ok(ProjectCommandResult {
                 project: receipt.result,
+                previous_owners: Vec::new(),
                 disposition: ProjectCommandDisposition::Replayed,
             });
         }
@@ -87,12 +89,14 @@ impl ProjectCoordinator {
         let result = crate::reducer::apply(current, &request, now_ms)?;
         let commit = ProjectCommit { request, result };
         match self.store.commit(&commit).map_err(map_store_error)? {
-            ProjectStoreOutcome::Applied => Ok(ProjectCommandResult {
+            ProjectStoreOutcome::Applied(previous_owners) => Ok(ProjectCommandResult {
+                previous_owners,
                 project: commit.result,
                 disposition: ProjectCommandDisposition::Committed,
             }),
             ProjectStoreOutcome::Replayed(project) => Ok(ProjectCommandResult {
                 project,
+                previous_owners: Vec::new(),
                 disposition: ProjectCommandDisposition::Replayed,
             }),
         }

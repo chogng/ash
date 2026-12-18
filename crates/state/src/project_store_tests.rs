@@ -8,6 +8,7 @@ use ash_projects::ProjectScope;
 use ash_projects::ProjectStore;
 use ash_protocol::CommandId;
 use ash_protocol::ProjectId;
+use ash_protocol::SessionId;
 use rusqlite::Connection;
 use std::sync::Arc;
 
@@ -187,4 +188,89 @@ fn sqlite_project_deletion_survives_reopen_and_replays_its_receipt() {
         reopened.apply(deletion).unwrap().disposition,
         ProjectCommandDisposition::Replayed
     );
+}
+
+#[test]
+fn project_links_transfer_atomically_and_replay_without_stealing_ownership() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("projects.sqlite3");
+    let projects = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let a = create_request();
+    let b = ProjectCommandRequest {
+        project_id: ProjectId::new("project-b").unwrap(),
+        command_id: CommandId::new("create-b").unwrap(),
+        ..create_request()
+    };
+    projects.apply(a.clone()).unwrap();
+    projects.apply(b.clone()).unwrap();
+    for (index, command) in [
+        ProjectCommand::LinkSession {
+            session_id: SessionId::new("session").unwrap(),
+        },
+        ProjectCommand::LinkExternalConversation {
+            conversation_id: "external".into(),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let link =
+            |id: &str, project: &ProjectCommandRequest, expected_revision| ProjectCommandRequest {
+                command_id: CommandId::new(format!("{id}-{index}")).unwrap(),
+                project_id: project.project_id.clone(),
+                expected_revision,
+                command: command.clone(),
+            };
+        let original = link("first", &a, 1 + 2 * index as u64);
+        projects.apply(original.clone()).unwrap();
+        let before = projects.read(&a.project_id).unwrap();
+        assert!(projects.apply(link("stale", &b, 0)).is_err());
+        assert_eq!(projects.read(&a.project_id).unwrap(), before);
+        let moved = projects.apply(link("move", &b, 1 + index as u64)).unwrap();
+        let previous = projects.read(&a.project_id).unwrap();
+        assert_eq!(previous.revision, before.revision + 1);
+        assert!(previous.session_ids.is_empty() && previous.external_conversation_ids.is_empty());
+        assert_eq!(moved.previous_owners, vec![previous.clone()]);
+        assert!(projects.apply(original).unwrap().previous_owners.is_empty());
+        assert_eq!(projects.read(&a.project_id).unwrap(), previous);
+    }
+    let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let destination = reopened.read(&b.project_id).unwrap();
+    assert_eq!(destination.session_ids.len(), 1);
+    assert_eq!(destination.external_conversation_ids.len(), 1);
+}
+
+#[test]
+fn legacy_duplicate_memberships_are_repaired_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.sqlite3");
+    let projects = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+    let a = create_request();
+    let b = ProjectCommandRequest {
+        project_id: ProjectId::new("project-b").unwrap(),
+        command_id: CommandId::new("create-b").unwrap(),
+        ..create_request()
+    };
+    projects.apply(a.clone()).unwrap();
+    projects.apply(b.clone()).unwrap();
+    drop(projects);
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE projects SET record_json=json_set(record_json, '$.createdAtMs', 1,
+        '$.sessionIds', json_array('same'), '$.externalConversationIds', json_array('external'))",
+            [],
+        )
+        .unwrap();
+    for _ in 0..2 {
+        let reopened = ProjectCoordinator::new(Arc::new(SqliteProjectStore::open(&path).unwrap()));
+        let owner = reopened.read(&a.project_id).unwrap();
+        let other = reopened.read(&b.project_id).unwrap();
+        assert_eq!(owner.revision, 1);
+        assert_eq!(owner.session_ids.len(), 1);
+        assert_eq!(owner.external_conversation_ids.len(), 1);
+        assert_eq!(other.revision, 2);
+        assert!(other.session_ids.is_empty());
+        assert!(other.external_conversation_ids.is_empty());
+    }
 }

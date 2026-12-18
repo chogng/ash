@@ -1,0 +1,196 @@
+import type { ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
+import { Button } from '../../../../../base/browser/ui/button/button.js';
+import { ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { cancelOnDispose } from '../../../../../base/common/cancellation.js';
+import { formatTimeAgo } from '../../../../../base/common/date.js';
+import { toErrorMessage } from '../../../../../base/common/errorMessage.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
+import { Disposable, DisposableMap, DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Lxicon } from '../../../../../base/common/lxicons.js';
+import { autorun } from '../../../../../base/common/observable.js';
+import { getNLSLanguage, localize } from '../../../../../nls.js';
+import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { INotificationService } from '../../../../../platform/notification/common/notification.js';
+import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+import { SessionStatusIcon } from '../../../../../workbench/contrib/sessions/browser/sessionStatusIcon.js';
+import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { conversationMenuActions } from '../../../../browser/agentSessionsModel.js';
+import { IChatWorkspaceListModel } from '../../../chat/browser/chatListModel.js';
+import type { SessionsCatalogRow } from '../../../sessions/browser/views/sessionsCatalogList.js';
+import { sessionListProjectActions, startRowRename } from '../../../sessions/browser/views/sessionsListActions.js';
+import { IProjectDialogService } from '../projectDialogService.js';
+
+interface RecentItem extends IDisposable {
+	readonly element: HTMLElement;
+	update(row: SessionsCatalogRow): void;
+	updateTime(now: number): void;
+}
+
+export class ProjectRecents extends Disposable {
+	private readonly rows = this._register(new DisposableMap<string, RecentItem>());
+	private readonly menu = this._register(new MutableDisposable<DisposableStore>());
+	private readonly editing = this._register(new MutableDisposable<DisposableStore>());
+	private readonly formatter = new Intl.RelativeTimeFormat(getNLSLanguage(), { numeric: 'auto' });
+
+	constructor(
+		parent: HTMLElement, id: string,
+		@IChatWorkspaceListModel chats: IChatWorkspaceListModel,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IMenuService private readonly menus: IMenuService,
+		@ICommandService private readonly commands: ICommandService,
+		@IContextKeyService private readonly keys: IContextKeyService,
+		@ISessionsManagementService private readonly sessions: ISessionsManagementService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IContextMenuService private readonly contextMenus: IContextMenuService,
+		@INotificationService private readonly notifications: INotificationService,
+		@IProjectDialogService private readonly dialogs: IProjectDialogService,
+	) {
+		super();
+		const document = parent.ownerDocument;
+		const label = localize('sessions.list.recents', 'Recents');
+		const section = h(document, 'section', { className: 'ash-projects-recents', attributes: { 'aria-label': label } });
+		const heading = h(document, 'h2', {}, label);
+		section.append(heading);
+		parent.append(section);
+		const moreButton = this._register(new MutableDisposable<Button>());
+		const window = getWindow(section);
+		const timer = window.setInterval(() => {
+			const now = Date.now();
+			for (const [, item] of this.rows) item.updateTime(now);
+		}, 60_000);
+		this._register(toDisposable(() => window.clearInterval(timer)));
+		this._register(autorun(reader => {
+			const project = chats.snapshot.read(reader).sections.flatMap(section => section.projects).find(project => project.key === id);
+			const activity = (row: SessionsCatalogRow) => row.updatedAt ?? row.createdAt ?? 0;
+			const rows = new Map((project?.rows ?? []).map(row => [row.id, row]));
+			const more = project?.history ?? (project?.loadMore ? {
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.list.moreChats' }, 'Load more chats'), action: project.loadMore,
+			} : undefined);
+			section.hidden = !rows.size && !more;
+			for (const key of this.rows.keys()) {
+				if (!rows.has(key)) this.rows.deleteAndDispose(key);
+			}
+			let previous: HTMLElement = heading;
+			for (const row of [...rows.values()].sort((a, b) => activity(b) - activity(a))) {
+				const item = this.rows.get(row.id) ?? this.rows.set(row.id, this.createItem(document));
+				item.update(row);
+				if (previous.nextElementSibling !== item.element) previous.after(item.element);
+				previous = item.element;
+			}
+			moreButton.value?.element.remove();
+			moreButton.value = more ? new Button(section, { ...defaultButtonStyles, presentation: 'quiet', label: more.label, onClick: more.action }) : undefined;
+		}));
+	}
+
+	private createItem(document: Document): RecentItem {
+		const store = new DisposableStore();
+		const item = h(document, 'div', { className: 'ash-project-recent' });
+		store.add(toDisposable(() => item.remove()));
+		const icon = h(document, 'span', { attributes: { 'aria-hidden': 'true' } });
+		const status = store.add(this.instantiation.createInstance(SessionStatusIcon, icon));
+		const title = h(document, 'span', { className: 'ash-project-recent-title' });
+		const time = h(document, 'time', { attributes: { 'aria-hidden': 'true' } });
+		const open = h(document, 'button', { properties: { type: 'button' } }, icon, title, time);
+		item.append(open);
+		let row: SessionsCatalogRow;
+		store.add(addDisposableListener(open, 'click', () => void row.open()));
+		const more = store.add(new Button(item, {
+			...defaultButtonStyles, presentation: 'quiet', size: 'small', iconOnly: true, icon: Lxicon.ellipsis,
+			label: localize('sessions.titlebar.moreChatActions', 'More chat actions'),
+			onClick: event => void this.showMenu(row, open, more.element, more.element, event.detail === 0),
+		}));
+		more.element.setAttribute('aria-haspopup', 'menu');
+		more.element.setAttribute('aria-expanded', 'false');
+		store.add(addDisposableListener(item, 'contextmenu', event => {
+			if (more.element.hidden || item.querySelector('input')) return;
+			event.preventDefault();
+			event.stopPropagation();
+			void this.showMenu(row, open, more.element, { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) }, false);
+		}));
+		store.add(addDisposableListener(item, 'keydown', event => {
+			if (more.element.hidden || item.querySelector('input') || !(event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			void this.showMenu(row, open, more.element, event.target === open ? open : more.element, true);
+		}));
+		const updateTime = (now: number) => {
+			const timestamp = row.updatedAt ?? row.createdAt;
+			time.hidden = timestamp === undefined;
+			if (timestamp !== undefined) {
+				time.dateTime = new Date(timestamp).toISOString();
+				time.textContent = formatTimeAgo(timestamp, now, this.formatter) ?? this.formatter.format(0, 'second');
+			}
+		};
+		return Object.assign(store, {
+			element: item, updateTime,
+			update: (current: SessionsCatalogRow) => {
+				row = current;
+				title.textContent = row.title;
+				open.disabled = !!row.disabled;
+				open.ariaDescription = row.status?.label ?? null;
+				icon.hidden = !row.status;
+				status.setStatus(row.status);
+				more.element.hidden = !!row.disabled || !!row.actionsDisabled;
+				updateTime(Date.now());
+			},
+		});
+	}
+
+	private async showMenu(row: SessionsCatalogRow, open: HTMLElement, more: HTMLElement, anchor: ContextMenuAnchor, keyboard: boolean): Promise<void> {
+		const item = open.parentElement!;
+		const menu = this.menu.value = new DisposableStore();
+		const controller = new AbortController();
+		menu.add(toDisposable(() => controller.abort()));
+		const restore = () => open.focus({ preventScroll: true });
+		const report = (error: unknown) => {
+			if (!isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		};
+		try {
+			const navigation = await row.getActions?.(controller.signal);
+			if (menu.isDisposed || !item.isConnected) return;
+			const project = row.organization()?.project;
+			const creator = project?.creator;
+			const projectMenu = project && sessionListProjectActions(this.commands, project, async run => {
+				try { await run(); } catch (error) { report(error); } finally { restore(); }
+			}, creator ? () => this.dialogs.showChatProjectDialog(item, restore, undefined, creator) : undefined);
+			const context = menu.add(this.keys.createScoped(item));
+			const actions = conversationMenuActions('chat', this.menus, this.commands, context, this.sessions, this.configuration, {
+				target: row.sessionId ? { sessionId: row.sessionId } : { catalogId: row.id },
+				catalog: row, pinned: row.pinned, projectMenu, groups: [['navigation', navigation ?? []]],
+			}).map(action => {
+				const rename = row.rename;
+				if (action.id !== 'agentSession.rename' || !rename) return action;
+				return {
+					...action, run: () => {
+						if (!item.isConnected) return;
+						const edit = this.editing.value = new DisposableStore();
+						startRowRename(item, edit, this.notifications, {
+							name: row.title, rename, validate: row.validateRename,
+							finish: focus => {
+								if (this.editing.value === edit) this.editing.clear();
+								if (focus) restore();
+							},
+						});
+					}
+				};
+			});
+			if (!actions.length) return;
+			this.contextMenus.showContextMenu({
+				getAnchor: () => anchor, getActions: () => actions, iconPlacement: 'none',
+				menuTarget: { element: item, getExpandedTrigger: () => more },
+				autoSelectFirstItem: keyboard, cancellationToken: cancelOnDispose(menu),
+				onHide: (cancelled, reason) => {
+					if (cancelled && reason !== ContextViewHideReason.OutsidePointer) (anchor === more ? more : open).focus();
+				},
+			});
+		} catch (error) {
+			if (!menu.isDisposed) report(error);
+		}
+	}
+}

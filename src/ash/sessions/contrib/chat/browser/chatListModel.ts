@@ -5,7 +5,9 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { sessionCopyOperations, type ChatMenuEntry } from '../../../browser/agentSessionsModel.js';
 import { ISessionGroupsService, type ISessionGroup } from '../../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
-import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession, type SessionManagementInfo } from '../../../../workbench/services/sessions/common/session.js';
+import { canOpenThreadInCode, isInlineFollowUp, type IChat, type ISession } from '../../../../workbench/services/sessions/common/session.js';
+import { sessionKey, type SessionGroupingContext } from '../../../../workbench/contrib/sessions/browser/views/sessionsListCommon.js';
+import { getSessionListStatus } from '../../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { sessionManagementLabel } from '../../../browser/sessionManagementLabels.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { ASH_CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../common/chatWorkspace.js';
@@ -17,7 +19,7 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IProjectService, type Project, type ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IProjectsViewService } from '../../projects/browser/projectsViewService.js';
-import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionGroupingContext, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
+import type { CatalogProjectCreator, CatalogProjectMemoryMode, ConversationProjectEditor, SessionsCatalogListInput, SessionsCatalogProject, SessionsCatalogRow, SessionsCatalogSnapshot } from '../../sessions/browser/views/sessionsCatalogList.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable, DisposableMap, DisposableStore, isDisposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -32,18 +34,6 @@ import { ISessionsListModelService } from '../../../../workbench/contrib/session
 import { sessionProjectOrganization, type SessionListOrganization, type SessionListProjectOrganization } from '../../sessions/browser/views/sessionsListActions.js';
 import { ChatListForks } from './chatListForks.js';
 import type { IChatWidgetModel } from '../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
-
-function chatListStatus(management: SessionManagementInfo | undefined): ISessionStatusIcon | undefined {
-	const label = sessionManagementLabel(management);
-	if (!label) return undefined;
-	switch (management?.status) {
-		case 'needsInput': return { label, kind: 'static', icon: Lxicon.question, priority: 4 };
-		case 'failed': return { label, kind: 'static', icon: Lxicon.error, priority: 3 };
-		case 'readyForReview': return { label, kind: 'static', icon: Lxicon.codeReview, priority: 2 };
-		case 'working': return { label, kind: 'inProgress', icon: Lxicon.sync, priority: 1 };
-		default: return undefined;
-	}
-}
 
 export interface ChatListForkReference {
 	readonly id: string;
@@ -379,7 +369,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 						createdAt: child.createdAt?.getTime(),
 						updatedAt: (child.updatedAt ?? child.createdAt)?.getTime(),
 						selected: selectedThreadId === child.threadId,
-						status: chatListStatus(child.management),
+						status: getSessionListStatus(child.management, sessionManagementLabel(child.management)),
 						defaultIcon: Lxicon.chatSession,
 						sidebarIcon: Lxicon.chatSession,
 						forkSource: forkSource(child),
@@ -395,7 +385,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					updatedAt: (thread.updatedAt ?? thread.createdAt)?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: chatListStatus(thread.management ?? session.management),
+					status: getSessionListStatus(thread.management ?? session.management, sessionManagementLabel(thread.management ?? session.management)),
 					defaultIcon: Lxicon.chatSession,
 					sidebarIcon: Lxicon.chatSession,
 					forkSource: forkSource(thread),
@@ -483,15 +473,26 @@ function getCatalogProjectPreview(group: ChatListGroup, reader: IReader): ChatPr
 	};
 }
 
-export function getProjectSessionRows(entries: readonly ChatListEntry[], sessionIds: readonly string[], externalConversationIds?: readonly string[]): ChatListEntry[] {
-	const members = new Set(sessionIds);
-	const external = new Set(externalConversationIds);
-	return entries.filter(entry => (entry.sessionId !== undefined && members.has(entry.sessionId))
-		|| (entry.externalConversationId !== undefined && external.has(entry.externalConversationId)))
-		.sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+function activity(entry: ChatListEntry): number {
+	return entry.updatedAt ?? entry.createdAt ?? 0;
+}
+
+function uniqueConversations(snapshots: readonly ChatListSnapshot[]): ChatListEntry[] {
+	const conversations = new Map<string, ChatListEntry>();
+	for (const snapshot of snapshots) {
+		for (const entry of snapshot.entries) {
+			const previous = conversations.get(entry.id);
+			if (!previous || activity(entry) > activity(previous)) conversations.set(entry.id, entry);
+		}
+	}
+	return [...conversations.values()];
 }
 
 export function groupChatList(snapshots: readonly ChatListSnapshot[], mode: 'chat' | 'projects' | 'archived' = 'chat', hasPinnedProjects = false): readonly ChatListGroup[] {
+	return groupEntries(snapshots, uniqueConversations(snapshots), mode, hasPinnedProjects);
+}
+
+function groupEntries(snapshots: readonly ChatListSnapshot[], entries: readonly ChatListEntry[], mode: 'chat' | 'projects' | 'archived', hasPinnedProjects = false): readonly ChatListGroup[] {
 	const pinned: ChatListGroup = { key: 'pinned', title: localize('sessions.chatList.pinnedGroup', 'Pinned'), rows: [] };
 	const other: ChatListGroup = { key: 'other', title: localize('sessions.chatList.otherProjects', 'Other projects'), rows: [] };
 	const recent: ChatListGroup = { key: 'recent', title: localize('sessions.chatList.recentGroup', 'Recent'), rows: [] };
@@ -501,13 +502,17 @@ export function groupChatList(snapshots: readonly ChatListSnapshot[], mode: 'cha
 			projects.set(project.id, { key: project.id, title: project.title, rows: [], project });
 		}
 	}
-	for (const snapshot of snapshots) {
-		for (const entry of snapshot.entries) {
-			const project = entry.projectId ? projects.get(entry.projectId) ?? other : undefined;
-			const group = mode !== 'chat' ? project : entry.pinned ? pinned : entry.projectId ? undefined : recent;
-			group?.rows.push(entry);
+	for (const entry of entries) {
+		const project = entry.projectId ? projects.get(entry.projectId) ?? other : undefined;
+		if (mode === 'chat') {
+			if (project?.project?.archived) continue;
+			if (entry.pinned) pinned.rows.push(entry);
+			recent.rows.push(entry);
+		} else {
+			project?.rows.push(entry);
 		}
 	}
+	recent.rows.sort((a, b) => activity(b) - activity(a));
 	if (mode === 'archived') return [...projects.values()].filter(group => group.project?.archived);
 	return (mode === 'projects' ? [...projects.values(), other] : [pinned, recent])
 		.filter(group => !group.project?.archived && (group.project || group.rows.length || group === pinned && hasPinnedProjects));
@@ -556,36 +561,40 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 			for (const id of this.membership.keys()) {
 				if (!localProjects.has(id)) this.membership.delete(id);
 			}
-			const projectGroups = new Map(groupChatList(snapshots, 'projects').filter(group => group.project).map(group => [group.key, group]));
-			const entries = snapshots.flatMap(snapshot => snapshot.entries);
-			const projectEntryIds = new Set<string>();
+			const entries = uniqueConversations(snapshots);
+			const projectGroups = new Map(groupEntries(snapshots, [], 'projects').filter(group => group.project).map(group => [group.key, group]));
+			const sessionOwners = new Map<string, string>();
+			const externalOwners = new Map<string, string>();
 			for (const project of projects) {
 				if (selected?.id === project.id && selected.revision === project.revision && this.membership.get(project.id)?.project !== selected) {
 					// Reuse details already read by the Projects editor.
 					this.membership.set(project.id, { revision: selected.revision, project: selected, read: Promise.resolve(selected), failed: false });
 				}
 				const membership = project.sessionIds ? project : project.sessionCount ? this.readProject(project).project : undefined;
-				const existing = projectGroups.get(project.id);
-				const rows = getProjectSessionRows(entries, membership?.sessionIds ?? [], membership?.externalConversationIds);
-				for (const row of rows) projectEntryIds.add(row.id);
-				projectGroups.set(project.id, { key: project.id, title: project.name, rows: [...rows, ...(existing?.rows ?? [])], project: existing?.project });
+				for (const id of membership?.sessionIds ?? []) if (!sessionOwners.has(id)) sessionOwners.set(id, project.id);
+				for (const id of membership?.externalConversationIds ?? []) if (!externalOwners.has(id)) externalOwners.set(id, project.id);
+				projectGroups.set(project.id, { key: project.id, title: project.name, rows: [], project: projectGroups.get(project.id)?.project });
+			}
+			// Local membership takes precedence over an older provider snapshot.
+			for (const entry of entries) {
+				const owner = (entry.sessionId ? sessionOwners.get(entry.sessionId) : undefined)
+					?? (entry.externalConversationId ? externalOwners.get(entry.externalConversationId) : undefined)
+					?? entry.projectId;
+				if (owner) projectGroups.get(owner)?.rows.push(entry);
+			}
+			for (const group of projectGroups.values()) {
+				group.rows.sort((a, b) => activity(b) - activity(a));
 			}
 
 			const pinnedProjects = [...projectGroups.values()].filter(project => this.projects.isPinned(project.key));
 			const otherProjects = [...projectGroups.values()].filter(project => !this.projects.isPinned(project.key));
-			const groups = [...groupChatList(snapshots, 'chat', pinnedProjects.length > 0)];
-			if (!groups.some(group => group.key === 'recent') && entries.some(entry => entry.pinned || entry.projectId || projectEntryIds.has(entry.id))) {
-				groups.push({ key: 'recent', title: localize('sessions.chatList.recentGroup', 'Recent'), rows: [] });
-			}
+			const groups = [...groupEntries(snapshots, entries, 'chat', pinnedProjects.length > 0)];
 			const recent = groups.find(group => group.key === 'recent');
-			const grouped = new Set<string>();
 			const sessionIds = new Set(entries.map(entry => entry.sessionId));
 			for (const group of snapshots.flatMap(snapshot => snapshot.groups ?? [])) {
 				if (group.sessionIds.length && !group.sessionIds.some(id => sessionIds.has(id))) continue;
 				const members = new Set(group.sessionIds);
-				const rows = (recent?.rows ?? []).filter(entry => entry.sessionId && members.has(entry.sessionId)
-					&& !projectEntryIds.has(entry.id) && !grouped.has(entry.id));
-				for (const row of rows) grouped.add(row.id);
+				const rows = (recent?.rows ?? []).filter(entry => entry.sessionId && members.has(entry.sessionId));
 				groups.splice(recent ? groups.indexOf(recent) : groups.length, 0, { key: `group:${group.sectionId}`, title: group.name, rows });
 			}
 			groups.splice(groups[0]?.key === 'pinned' ? 1 : 0, 0,
@@ -596,8 +605,7 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 				forkEntries: snapshots.flatMap(snapshot => (snapshot.forkEntries ?? []).map(entry => this.toRow(entry, projects))),
 				sections: groups.map(group => {
 					const { key } = group;
-					const rows = group.rows.filter(entry => key !== 'recent' || !projectEntryIds.has(entry.id) && !grouped.has(entry.id))
-						.map(entry => this.toRow(entry, projects));
+					const rows = group.rows.map(entry => this.toRow(entry, projects));
 					const projectGroups = key === 'pinned' ? pinnedProjects : key === 'projects' ? otherProjects : [];
 					return { key, rows, projects: projectGroups.map(project => this.toProject(project, projects, localProjects.get(project.key), reader)) };
 				}),
@@ -682,17 +690,16 @@ export class ChatWorkspaceListModel extends Disposable implements IChatWorkspace
 		const sessionId = entry.sessionId;
 		const forkSource = entry.forkSource;
 		const openSource = forkSource?.open;
-		const iconKey = sessionId ? `session:${sessionId}` : entry.preferenceKey;
+		const iconKey = sessionId ? sessionKey(sessionId) : entry.preferenceKey;
 		const iconScope = sessionId ? undefined : 'catalog';
 		const project = () => {
-			const memberships = destinations.filter(project => {
+			const membership = destinations.find(project => {
 				if (!project.sessionCount) return false;
 				const membership = project.sessionIds ? project : this.membership.get(project.id)?.project;
 				return sessionId ? membership?.sessionIds?.includes(sessionId)
 					: entry.externalConversationId && membership?.externalConversationIds?.includes(entry.externalConversationId);
 			});
-			const current = (sessionId ? parentProject : memberships.find(item => item.id === parentProject)?.id)
-				?? (memberships.length === 1 && (!parentProject || parentProject !== entry.projectId) ? memberships[0]!.id : undefined);
+			const current = membership?.id ?? (sessionId ? parentProject : undefined);
 			return getChatListEntryProject(entry, destinations, this.projectService, this.commands, current);
 		};
 		return {
