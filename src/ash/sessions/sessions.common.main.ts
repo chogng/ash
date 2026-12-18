@@ -128,7 +128,7 @@ import { ICommandService } from '../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from './browser/menus.js';
-import { ChatNavigationSelectedContext, NewSessionDraftVisibleContext, AgentWindowModeContext } from './common/contextkeys.js';
+import { AgentWindowModeContext } from './common/contextkeys.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { SessionsWorkspaceFolderLabelService } from '../workbench/contrib/sessions/browser/sessionsWorkspaceFolderLabelService.js';
 import { IWorkspaceFolderLabelService } from '../workbench/services/workspaces/common/workspaceFolderLabelService.js';
@@ -139,12 +139,12 @@ import { WebWorkerService } from '../platform/webWorker/browser/webWorkerService
 registerSingleton(IWebWorkerService, WebWorkerService, InstantiationType.Delayed);
 registerSingleton(IWorkspaceFolderLabelService, SessionsWorkspaceFolderLabelService, InstantiationType.Delayed);
 
-for (const [title, when, toggled] of [
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'), ChatNavigationSelectedContext.isEqualTo(true)],
-	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), NewSessionDraftVisibleContext.isEqualTo(true)],
+for (const [title, when] of [
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code')],
+	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code')],
 ] as const) {
 	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
-		command: { id: 'sessions.newSession', title, icon: Lxicon.add, toggled },
+		command: { id: 'sessions.newSession', title, icon: Lxicon.add },
 		group: 'navigation', order: 10,
 		when,
 	});

@@ -512,7 +512,6 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.ok(chatWindowRegistration);
 	paneServices.registerCollection(new ServiceCollection(chatWindowRegistration));
 	const contentOptions: SessionsGridContentOptions = {
-		newDraftVisible: observableValue('draft visibility', false),
 		createChatPane: (container, panelId, selection) => cowork.createPane(container, panelId, selection, () => { viewService.openNewSession(); }),
 		activateSelection: selection => viewService.activateSelection(selection),
 		markVisibleThreadViewed: entry => viewService.markVisibleThreadViewed(entry),

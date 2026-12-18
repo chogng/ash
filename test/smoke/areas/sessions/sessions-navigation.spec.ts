@@ -262,7 +262,7 @@ test('Sessions New opens Ash Chat in the retained Sessions Part', { tag: ['@elec
 	const sidebar = page.locator('[data-part="sidebar"] [data-view-container-id="sessions.chat.navigation"]');
 	await expect(chat).toBeVisible();
 	await expect(sidebar).toBeVisible();
-	await expect(newChat).toHaveAttribute('aria-current', 'page');
+	await expect(newChat).not.toHaveAttribute('aria-current');
 	await expect(page.locator('[data-part="editor"] .ash-native-chat-widget')).toHaveCount(0);
 	await expect(sidebar.getByRole('searchbox')).toHaveCount(0);
 	const retained = await chat.elementHandle();

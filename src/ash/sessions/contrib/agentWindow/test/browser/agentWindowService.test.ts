@@ -48,7 +48,7 @@ import { ISessionsService } from '../../../../../workbench/contrib/sessions/brow
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
 import { ISessionsConversationService } from '../../../../services/sessions/common/sessionsConversation.js';
-import { NewSessionDraftVisibleContext, SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
+import { SessionsEditorPageHasConversationContext } from '../../../../common/contextkeys.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../changes/browser/sessionChangesEditorInput.js';
@@ -601,31 +601,6 @@ suite('AgentWindowService lifecycle and focus', () => {
 			await fixture.service.openEntry(documentEntry);
 			assert.equal(fixture.contextKeys.getValue(chat.activityContext), false);
 		}
-	});
-
-	test('New follows the active entry draft and clears while a custom view covers it', async () => {
-		using fixture = new EntryFixture();
-		const entryDraft = observableValue('entry draft', true);
-		const replyEntry: IAgentWindowEntry = { ...chatEntry, id: 'reply', activityContext: 'test.replySelected', newDraft: entryDraft };
-		const showingDraft = () => fixture.contextKeys.getValue(NewSessionDraftVisibleContext.key);
-		using registration = fixture.customViews.registerCustomView({ id: 'automations', ctor: new SyncDescriptor(TestCustomView) });
-
-		await fixture.service.openEntry(replyEntry);
-		assert.equal(showingDraft(), true);
-		entryDraft.set(false, undefined);
-		assert.equal(showingDraft(), false);
-		entryDraft.set(true, undefined);
-		fixture.customViews.showCustomView('automations');
-		assert.equal(showingDraft(), false);
-		fixture.customViews.hideCustomView();
-		assert.equal(showingDraft(), true);
-
-		await fixture.service.openEntry(documentEntry);
-		assert.equal(showingDraft(), false);
-		fixture.conversationDraft.set(true, undefined);
-		assert.equal(showingDraft(), true);
-		await fixture.service.openEntry(chatEntry);
-		assert.equal(showingDraft(), false);
 	});
 
 	test('New follows the active entry and does not retain an override under a Custom View', async () => {
@@ -1238,7 +1213,6 @@ class TestCustomView extends AbstractCustomView {
 }
 
 class EntryFixture extends Disposable {
-	public readonly conversationDraft = observableValue('conversation draft', false);
 	public readonly configuration = this._register(new InMemoryConfigurationService());
 	public readonly conversationKinds: Parameters<ISessionsConversationService['setConversationKind']>[0][] = [];
 	public readonly chatSource: Parameters<ISessionsConversationService['setChatSource']>[0][] = [];
@@ -1406,7 +1380,6 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ILogService, new NullLoggerService());
 		this.services.registerInstance(ICommandService, this.commands);
 		this.services.registerInstance(ISessionsConversationService, {
-			newDraftVisible: this.conversationDraft,
 			hasDesktopChatSource: constObservable(false),
 			isDraftMounted: () => false,
 			setChatSource: content => { this.chatSource.push(content); },

@@ -112,10 +112,10 @@ test('Sessions common entry supplies the shared editor Worker service in each wi
 	assert.notEqual(secondWindow.get(IWebWorkerService), first);
 });
 
-test('New Chat stays selected for saved conversations and drafts and yields to product pages', async () => {
+test('New Chat opens a draft without selecting a page in the activity bar', async () => {
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
-	const selectedActions: string[] = [];
+	const executedActions: string[] = [];
 	const contextMenu: IContextMenuService = {
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
@@ -136,8 +136,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 	let created = 0;
 	using create = registry.register('sessions.createProject', () => { created++; });
 	using menuServices = registerMenus(services, registry);
-	using executed = services.get(ICommandService).onWillExecuteCommand(event => { if (event.commandId === 'sessions.newSession') { selectedActions.push('chat'); } else if (event.commandId.startsWith('sessions.open.')) { selectedActions.push(event.commandId.slice('sessions.open.'.length)); } });
-	selectedActions.push('chat');
+	using executed = services.get(ICommandService).onWillExecuteCommand(event => { if (event.commandId === 'sessions.newSession') { executedActions.push('chat'); } else if (event.commandId.startsWith('sessions.open.')) { executedActions.push(event.commandId.slice('sessions.open.'.length)); } });
 	const bar = registerTestComponentServices(services).createInstance(ActivityBar, ownerDocument.body);
 	try {
 		const buttons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
@@ -155,12 +154,9 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 			[...group.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent),
 		), [['New Chat', 'Search', 'Projects', 'Artifacts', 'Customize']]);
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item > button.ash-sessions-activity-item').length, 5);
-		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
-		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
-		assert.ok(buttons[0]?.classList.contains('selected'));
-		const contextKeys = services.get(IContextKeyService);
-		contextKeys.setContext('sessions.activity.newSessionDraftVisible', false);
-		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
+		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 0);
+		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
+		assert.ok(!buttons[0]?.classList.contains('selected'));
 		buttons[2]?.click();
 		assert.equal(buttons[2]?.getAttribute('aria-current'), 'page');
 		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
@@ -172,8 +168,8 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		assert.equal(buttons[4]?.getAttribute('aria-current'), 'page');
 		assert.equal(bar.domNode.querySelectorAll('.ash-composite-bar-navigation-item.checked').length, 1);
 		buttons[0]?.click();
-		assert.deepEqual(selectedActions, ['chat', 'projects', 'artifacts', 'customize', 'chat']);
-		assert.equal(buttons[0]?.getAttribute('aria-current'), 'page');
+		assert.deepEqual(executedActions, ['projects', 'artifacts', 'customize', 'chat']);
+		assert.equal(buttons[0]?.getAttribute('aria-current'), null);
 		assert.equal(buttons[4]?.getAttribute('aria-current'), null);
 		assert.ok(buttons.every(button => !button.classList.contains('icon-only')));
 		const add = buttons[2]!.parentElement!.querySelector<HTMLButtonElement>('.ash-sessions-activity-actions button')!;
@@ -184,7 +180,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		assert.equal(bar.domNode.querySelectorAll('.ash-sessions-activity-actions button').length, 2);
 		add.click();
 		assert.equal(created, 1);
-		assert.equal(buttons[0]!.getAttribute('aria-current'), 'page');
+		assert.equal(buttons[0]!.getAttribute('aria-current'), null);
 		const requests: unknown[] = [];
 		using observe = services.get(ICommandService).onWillExecuteCommand(event => {
 			if (event.commandId === 'sessions.show.projects') requests.push(event.args[0]);
@@ -195,7 +191,7 @@ test('New Chat stays selected for saved conversations and drafts and yields to p
 		await services.get(ICommandService).executeCommand('sessions.open.projects');
 		assert.deepEqual(requests, [pointerNavigation, undefined, undefined]);
 
-		contextKeys.setContext('sessions.scheduledAvailable', true);
+		services.get(IContextKeyService).setContext('sessions.scheduledAvailable', true);
 		const navigationButtons = [...bar.domNode.querySelectorAll<HTMLButtonElement>('button.ash-sessions-activity-item')];
 		assert.deepEqual(navigationButtons.map(button => button.textContent), ['New Chat', 'Search', 'Scheduled', 'Projects', 'Artifacts', 'Customize']);
 		navigationButtons[0]!.focus();
@@ -251,7 +247,7 @@ test('navigation order survives a new window and includes new menu contributions
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].slice(0, 5).map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize']);
 	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat }, order: 60 });
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Artifacts', 'Customize', 'Test action']);
-	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), 'page');
+	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), null);
 });
 
 test('sidebar order and visibility are scoped to each mode and restored in a new window', () => {
@@ -275,6 +271,10 @@ test('sidebar order and visibility are scoped to each mode and restored in a new
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts']);
 	contexts.setContext('sessions.agentWindowMode', 'code');
 	assert.deepEqual(labels(), ['New Session', 'Collab', 'Search', 'Bots', 'Customize']);
+	const newSession = bar.domNode.querySelector<HTMLButtonElement>('button.ash-sessions-activity-item')!;
+	newSession.click();
+	assert.equal(newSession.getAttribute('aria-current'), null);
+	assert.ok(!newSession.classList.contains('selected'));
 	contexts.setContext('sessions.agentWindowMode', 'chat');
 	assert.deepEqual(labels(), ['New Chat', 'Customize', 'Search', 'Artifacts']);
 });
@@ -326,13 +326,11 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 	const commands = resources.add(new CommandService(services, registry));
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
-	contexts.setContext('sessions.activity.newSessionDraftVisible', true);
 	contexts.setContext('sessions.activity.chatNavigationSelected', true);
 	contexts.setContext('sessions.agentWindowMode', 'chat');
 	const keys = new Map(['chat', 'collaboration', 'teams', 'projects', 'code', 'artifacts', 'symphony', 'customize'].map(id => [id, contexts.createKey<boolean>(`sessions.activity.${id}Selected`, id === 'chat')]));
 	const select = (id: string): void => contexts.bufferChangeEvents(() => {
 		contexts.setContext('sessions.agentWindowMode', ['code', 'collaboration', 'teams', 'symphony'].includes(id) ? 'code' : 'chat');
-		contexts.setContext('sessions.activity.newSessionDraftVisible', id === 'chat' || id === 'code');
 		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});

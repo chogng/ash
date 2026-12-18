@@ -118,7 +118,6 @@ class ExtensionChatSession extends Disposable {
 		this.entry = {
 			id: source, chatSource: source, content: 'conversation', activityContext: 'sessions.activity.' + source,
 			sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, restoreCommand, newSessionCommand,
-			newDraft: this.selected.map(id => id === undefined),
 		};
 		this._register(views.registerSource(source, {
 			id: 'sessions.editor.' + source, rootClass: 'ash-extension-chat-widget',

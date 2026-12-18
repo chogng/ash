@@ -153,7 +153,8 @@ suite('sessions browser component', () => {
 			expect(row.width).toBeCloseTo(bounds.width - 16);
 			expect(row.height).toBe(32);
 			expect(row.y - previousBottom).toBeGreaterThanOrEqual(2);
-			expect((await label.boundingBox())!.x - row.x).toBeCloseTo(34);
+			const border = await item.evaluate(element => element.clientLeft);
+			expect((await label.boundingBox())!.x - row.x - border).toBeCloseTo(34);
 			previousBottom = row.y + row.height;
 		}
 		await expect(icons).toHaveCount(count);
@@ -374,7 +375,6 @@ suite('sessions browser component', () => {
 		await search.hover();
 		const hover = await background(search);
 		expect(hover).not.toBe('rgba(0, 0, 0, 0)');
-		const selected = await background(button('New Chat'));
 		for (const [label, action] of [['Projects', 'New project'], ['Artifacts', 'New artifact']]) {
 			const row = button(label);
 			const add = button(action);
@@ -388,6 +388,10 @@ suite('sessions browser component', () => {
 			await navigation.screenshot({ path: info.outputPath(`${label}-add.png`) });
 			await row.click();
 			await expect(row).toHaveAttribute('aria-current', 'page');
+			await search.hover();
+			const selected = await background(row);
+			expect(selected).not.toBe('rgba(0, 0, 0, 0)');
+			await row.hover();
 			await add.hover();
 			await expect(row).toHaveCSS('background-color', selected);
 		}
@@ -785,7 +789,7 @@ suite('sessions browser component', () => {
 		await expect(menu).toHaveCSS('background-color', background);
 	}
 
-	test('Code New hides the draft title and hands off selection to an existing conversation in Chinese', async function () {
+	test('Code New hides the draft title and only the open conversation is selected in Chinese', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN&inheritWorkspace');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -797,7 +801,7 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 		await expect(newSession).toHaveAccessibleName('新建会话');
 		await newSession.click();
-		await expect(newSession).toHaveAttribute('aria-current', 'page');
+		await expect(newSession).not.toHaveAttribute('aria-current');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(sessionTitle).toBeHidden();
 		await row.hover({ position: { x: 2, y: 16 } });
@@ -910,7 +914,7 @@ suite('sessions browser component', () => {
 		const codeMode = page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true });
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
 		await expect(activityNavigation.getByRole('button', { name: 'Customize', exact: true }).locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'briefcase');
-		await expect(newSession).toHaveAttribute('aria-current', 'page');
+		await expect(newSession).not.toHaveAttribute('aria-current');
 		await expect(codeMode.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'code');
 		await expect(codeMode).toHaveAttribute('aria-pressed', 'false');
 		await page.mouse.move(400, 180);
@@ -1381,7 +1385,7 @@ suite('sessions browser component', () => {
 		const { page } = browserTests;
 		const button = page.locator('[data-action-id="sessions.newSession"] button');
 		const icon = button.locator('.ash-icon');
-		await expect(button).toHaveAttribute('aria-current', 'page');
+		await expect(button).not.toHaveAttribute('aria-current');
 		await expect(icon).toHaveAttribute('data-ash-icon-id', 'add');
 		const projects = page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Projects', exact: true });
 		await projects.click();
@@ -1417,7 +1421,8 @@ suite('sessions browser component', () => {
 		await chat.click();
 		await expect(home).toBeHidden();
 		await expect(page.locator('[data-part="sessions"]')).toBeVisible();
-		await expect(chat).toBeVisible();
+		await expect(chat).toHaveAttribute('aria-current', 'page');
+		await expect(sidebar.locator('[data-action-id="sessions.newSession"] button')).not.toHaveAttribute('aria-current');
 	});
 
 	test('Top navigation keeps search reachable when collapsed and scrolls above the sidebar list', async () => {
@@ -1454,19 +1459,19 @@ suite('sessions browser component', () => {
 		await page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor').getByRole('textbox').focus();
 		await page.keyboard.insertText('Navigation draft');
 		const current = activityNavigation.locator('[aria-current="page"]');
-		await expect(current).toHaveAccessibleName('New Chat');
-		await expect(chat).toHaveCSS('background-color', 'rgb(212, 212, 212)');
+		await expect(current).toHaveCount(0);
+		await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 		await expect(page.locator('.ash-sessions-list [data-item^="untitled:"]')).toHaveCount(0);
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
 			await expect(page.locator('html')).toHaveAttribute('data-color-theme', theme);
 			await chat.click();
 			await page.mouse.move(400, 180);
-			const selectedBackground = await chat.evaluate(element => getComputedStyle(element).backgroundColor);
-			expect(selectedBackground).not.toBe('rgba(0, 0, 0, 0)');
-			if (theme.includes('high-contrast')) await expect(chat).toHaveCSS('outline-style', 'solid');
+			await expect(current).toHaveCount(0);
+			await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await chat.hover();
-			await expect(chat).toHaveCSS('background-color', selectedBackground);
+			if (theme.includes('high-contrast')) await expect(chat).toHaveCSS('outline-style', 'solid');
+			else await expect(chat).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 			await projects.hover();
 			await expect(projects).not.toHaveAttribute('aria-current');
 			const rowHover = await projects.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -1478,13 +1483,17 @@ suite('sessions browser component', () => {
 			await expect(search).toBeFocused();
 			await search.press('ArrowDown');
 			await expect(projects).toBeFocused();
-			await expect(current).toHaveAccessibleName('New Chat');
+			await expect(current).toHaveCount(0);
 			if (theme.includes('high-contrast')) {
 				await expect(projects).toHaveCSS('outline-style', 'solid');
 			}
 			await projects.click();
 			await expect(page.locator('.ash-projects')).toBeVisible();
 			await expect(projects).toHaveAttribute('aria-current', 'page');
+			await page.mouse.move(400, 180);
+			const selectedBackground = await projects.evaluate(element => getComputedStyle(element).backgroundColor);
+			if (theme.includes('high-contrast')) await expect(projects).toHaveCSS('outline-style', 'solid');
+			else expect(selectedBackground).not.toBe('rgba(0, 0, 0, 0)');
 			await add.hover();
 			await expect(projects).toHaveCSS('background-color', selectedBackground);
 			await expect(activityNavigation).toBeVisible();

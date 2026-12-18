@@ -113,7 +113,7 @@ suite('Sessions native titlebar layout', () => {
 			await page.locator('[data-part="titlebar"]').screenshot({ path: browser.info.outputPath('shell-hover.png') });
 			const draft = page.locator('[data-action-id="sessions.newSession"] button');
 			await draft.click();
-			await expect(draft).toHaveAttribute('aria-current', 'page');
+			await expect(draft).not.toHaveAttribute('aria-current');
 			await expect(tab).toBeHidden();
 			// Reopening a saved layout waits for the thread directory.
 			if (!ready) return;
@@ -824,7 +824,7 @@ suite('Sessions native titlebar layout', () => {
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: '代码', exact: true }).click();
 		const newSession = page.locator('[data-action-id="sessions.newSession"] button');
 		await newSession.click();
-		await expect(newSession).toHaveAttribute('aria-current', 'page');
+		await expect(newSession).not.toHaveAttribute('aria-current');
 		await page.evaluate(() => window.ashSessionsIntegration.setWorkspaceFolderCount(1));
 		const titlebar = page.locator('[data-part="titlebar"]');
 		const sidePanel = titlebar.getByRole('button', { name: '切换侧面板', exact: true });

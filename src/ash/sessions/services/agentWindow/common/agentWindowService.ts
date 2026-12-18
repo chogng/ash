@@ -52,8 +52,6 @@ export interface IAgentWindowEntry {
 	readonly restoreCommand: string;
 	/** Routes the window's New action to this entry's own conversation owner. */
 	readonly newSessionCommand?: string;
-	/** Use the shared conversation Part's draft state or supply the state of an entry-owned composer. */
-	readonly newDraft?: 'conversation' | IObservable<boolean>;
 	/** Defaults to the conversation for conversation entries and the editor for other entries. */
 	readonly focus?: 'conversation' | 'sidebar' | 'editor';
 }

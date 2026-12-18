@@ -34,7 +34,7 @@ import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
-import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, NewSessionDraftVisibleContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { registerSidePaneToggleAction } from './agentWindowActions.js';
 import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
@@ -53,7 +53,7 @@ import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../workbe
 
 export const documentEntry: IAgentWindowEntry = {
 	id: 'code', activityContext: CodeConversationPageContext.key, content: 'documents',
-	sidebarContainerId: CODE_NAVIGATION_CONTAINER_ID, restoreCommand: 'sessions.open.code', newDraft: 'conversation',
+	sidebarContainerId: CODE_NAVIGATION_CONTAINER_ID, restoreCommand: 'sessions.open.code',
 };
 
 interface EntryVisibility {
@@ -274,7 +274,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		await this.applyEntry({
 			...entry, id, sidebarOwner: owner, sidebarContainerId, activityContext: owner.activityContext,
 			chatActivityContext: entry.activityContext, restoreCommand: owner.restoreCommand,
-			newDraft: owner.newDraft, newSessionCommand: owner.newSessionCommand,
+			newSessionCommand: owner.newSessionCommand,
 		}, undefined, undefined, () => !signal.aborted && this.getSidebarOwner(sidebarContainerId) === owner);
 		return !this.isDisposed && !signal.aborted && !this.customViews.activeCustomView.get() && this.activeEntry.get()?.id === id;
 	}
@@ -636,11 +636,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (!this.isDisposed) { this.setVisible('sidebar', sidebarVisible); }
 			}).catch(() => { /* runOperation reports the failure. */ });
 		}));
-		const newDraftVisible = NewSessionDraftVisibleContext.bindTo(this.contextKeys);
 		const chatNavigationSelected = ChatNavigationSelectedContext.bindTo(this.contextKeys);
 		const entryDetails = SessionsEntryDetailsContext.bindTo(this.contextKeys);
 		this._register(toDisposable(() => {
-			newDraftVisible.reset();
 			chatNavigationSelected.reset();
 			entryDetails.reset();
 		}));
@@ -662,8 +660,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register(autorun(reader => {
 			const entry = this.activeEntry.read(reader);
 			const covered = this.customViews.activeCustomView.read(reader) !== undefined;
-			const draft = entry?.newDraft === 'conversation' ? this.conversation.newDraftVisible : entry?.newDraft;
-			const showingDraft = !covered && (draft?.read(reader) ?? false);
 			// A conversation opened inside a product sidebar keeps that product entry selected.
 			const showingChat = !entry?.sidebarOwner && this.chatConversation.read(reader);
 			this.contextKeys.bufferChangeEvents(() => {
@@ -678,7 +674,6 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					key.set(!covered);
 				}
 				activeActivities = activities;
-				newDraftVisible.set(showingDraft);
 				chatNavigationSelected.set(showingChat);
 				entryDetails.set(covered ? undefined : entry?.detailsContainerId);
 			});

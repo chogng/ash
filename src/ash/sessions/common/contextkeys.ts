@@ -44,8 +44,5 @@ export type DesktopEditorTool = typeof desktopEditorTools[number];
 
 export const SessionsEditorToolContext = new RawContextKey<DesktopEditorTool | undefined>('sessions.editorTool', undefined);
 
-/** The current entry is showing its new conversation draft. */
-export const NewSessionDraftVisibleContext = new RawContextKey<boolean>('sessions.activity.newSessionDraftVisible', false);
-
 /** The active draft has selected a workspace and the window has a folder it can use. */
 export const NewSessionHasUsableWorkspaceContext = new RawContextKey<boolean>('sessions.newSessionHasUsableWorkspace', false);

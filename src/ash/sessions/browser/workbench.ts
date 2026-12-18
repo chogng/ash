@@ -157,7 +157,7 @@ import { ILocalGitService } from '../../platform/git/common/localGitService.js';
 import { AppServerPluginManagementService } from '../../workbench/services/extensionManagement/browser/appServerPluginManagementService.js';
 import { IAppServerRemoteAgentService } from '../../workbench/services/remote/common/appServerRemoteAgentService.js';
 import { AppServerRemoteAgentService } from '../../workbench/services/remote/browser/appServerRemoteAgentService.js';
-import { autorun, derived, observableFromEvent, observableSignalFromEvent } from '../../base/common/observable.js';
+import { autorun, derived, observableFromEvent } from '../../base/common/observable.js';
 import { CustomViewGridPart } from './parts/customViewGridPart.js';
 import { CustomViewService } from '../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../workbench/contrib/sessions/browser/customView.js';
@@ -218,7 +218,6 @@ import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/br
 import { ChatConversationPageContext, ConversationCoveredContext, SessionBrowserTabsAvailableContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../common/contextkeys.js';
 import { NEW_BROWSER_TAB_COMMAND_ID } from '../contrib/editor/browser/addTabActions.js';
 import { openChatBrowserTab } from '../contrib/browserView/browser/chatBrowserView.js';
-import { chatDraftStorageKey, hasNewChatDraftState } from '../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../platform/accessibility/browser/accessibilityService.js';
 import { NativeAccessibilityService } from '../../workbench/services/accessibility/electron-browser/accessibilityService.js';
@@ -375,7 +374,7 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../workbench/contrib/sessions/c
 import { ISessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { SessionsService } from '../services/sessions/browser/sessionsService.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../services/agentWindow/common/agentWindowService.js';
-import { sessionDraftInputId, SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
+import { SHOW_ASH_CHAT_COMMAND, SHOW_CHAT_WORKSPACE_COMMAND } from '../common/chatWorkspace.js';
 import { isRecord } from '../../base/common/types.js';
 import { handoffArtifactToCodeCommand, openLinkedArtifactCommand } from '../contrib/artifact/common/artifactWorkspace.js';
 import { IArtifactPinService } from '../contrib/artifact/browser/artifactPinService.js';
@@ -1351,22 +1350,9 @@ export abstract class Workbench extends Disposable {
 	private createSessionsPart(services: InstantiationService): SessionsPart<SessionsGridContent> {
 		const layout = this.layoutService;
 		const view = this.sessionsView;
-		const storage = services.get(IStorageService);
 		const conversationVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
-		const draftChanged = observableSignalFromEvent(this, listener => storage.onDidChangeValue(event => {
-			const active = view.activeSelection;
-			if (active?.kind === 'untitled' && event.scope === StorageScope.WORKSPACE
-				&& event.key === chatDraftStorageKey(sessionDraftInputId(active.session))) listener(event);
-		}));
-		const newDraftVisible = derived(reader => {
-			const active = view.getSelection(reader).activeSelection;
-			if (!conversationVisible.read(reader) || active?.kind !== 'untitled' || active.session.forkSource) return false;
-			draftChanged.read(reader);
-			return !hasNewChatDraftState(storage, sessionDraftInputId(active.session));
-		});
 		const nativeChat = this._register(services.createInstance(NativeChatPaneFactory));
 		const contentOptions: SessionsGridContentOptions = {
-			newDraftVisible,
 			createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
 			createSessionActivityBar: (container, hasDesktopChatSource) => services.createInstance(
 				SessionActivityBar,

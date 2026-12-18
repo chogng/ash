@@ -247,7 +247,6 @@ export class ChatWorkspaceContribution extends Disposable {
 			return true;
 		}, storage));
 		this._register(chatViews.registerSource(chatSource, { ...ashChatViewSource, model: new SyncDescriptor(NativeChatWorkspaceModel, [workbenchSkills]) }));
-		const newDraft = view.chatSelection.map(current => current?.kind === 'draft');
 		const entry: IAgentWindowEntry = {
 			id: chatSource, activityContext: ASH_CHAT_SELECTED_CONTEXT,
 			content: 'conversation', sidebarContainerId: CHAT_WORKSPACE_NAVIGATION_ID, chatSource,
@@ -259,7 +258,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				} : { id: selection?.id ?? 'draft' };
 			}),
 			openDocumentConversation: (resource, signal) => documents.open(resource, signal),
-			restoreCommand: SHOW_ASH_CHAT_COMMAND, newSessionCommand: newAshChatCommand, newDraft,
+			restoreCommand: SHOW_ASH_CHAT_COMMAND, newSessionCommand: newAshChatCommand,
 		};
 		const openAshChat = async (source?: unknown): Promise<void> => {
 			if (this.isDisposed) throw canceled();

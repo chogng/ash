@@ -39,7 +39,7 @@ class AgentWindowContribution extends Disposable {
 		const chatSidebar = SessionsViewRegistry.getViewContainer(CHAT_WORKSPACE_NAVIGATION_ID)?.id ?? SESSIONS_NAVIGATION_CONTAINER_ID;
 		const entry: IAgentWindowEntry = {
 			id: 'chat', agentWindowMode: 'chat', sidebarContainerId: chatSidebar, content: 'conversation',
-			conversationKind: 'chat', newDraft: 'conversation',
+			conversationKind: 'chat',
 			activityContext: 'sessions.activity.chatSelected', restoreCommand: 'sessions.open.chat',
 		};
 		this._register(CommandsRegistry.register('sessions.open.chat', (_accessor, source) => {
