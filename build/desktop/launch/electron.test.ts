@@ -234,7 +234,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 		await writeFile(join(desktop, 'fixture.cjs'), `
       require('node:fs').appendFileSync('launches.log', JSON.stringify({
         pid: process.pid, recordedAt: Date.now(), cwd: process.cwd(), args: process.argv.slice(2),
-        runAsNode: process.env.ELECTRON_RUN_AS_NODE, nodeOptions: process.env.NODE_OPTIONS,
+        temporaryDirectory: require("node:os").tmpdir(), runAsNode: process.env.ELECTRON_RUN_AS_NODE, nodeOptions: process.env.NODE_OPTIONS,
         vscodeInspectorOptions: process.env.VSCODE_INSPECTOR_OPTIONS,
         launchWorker: process.env.ASH_ELECTRON_LAUNCH_WORKER, runDirectory: process.env.ASH_SMOKE_RUN_DIRECTORY, home: process.env.ASH_HOME,
       }) + '\\n');
@@ -374,7 +374,7 @@ for (const profile of ['default', 'custom', 'separated', 'cancelled'] as const) 
 		assert.ok(allCompilers.length >= 7);
 		for (const { pid, recordedAt, ...launch } of launches) {
 			assert.ok(pid > 0);
-			assert.deepEqual(launch, { cwd: desktop, args: ['--fixture', ...userDataArgs], home });
+			assert.deepEqual(launch, { cwd: desktop, args: ['--fixture', ...userDataArgs], home, temporaryDirectory: tmpdir() });
 		}
 		if (profile === 'cancelled') {
 			await run.stop('SIGTERM');

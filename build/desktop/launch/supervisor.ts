@@ -16,7 +16,14 @@ try {
 		if (disconnected || run.stopped) return;
 		const child = spawn(process.execPath, [resolve(root, 'build/desktop/launch/electron.ts'), ...process.argv.slice(2)], {
 			cwd: root,
-			env: { ...environment, ASH_ELECTRON_LAUNCH_WORKER: '1', ASH_DEV_PROCESS_SUPERVISED: '1' },
+			// The profile daemon survives F5. Its file watchers need the caller's
+			// temporary directory even after this run's registry has been removed.
+			env: {
+				...process.env,
+				ASH_SMOKE_RUN_DIRECTORY: environment.ASH_SMOKE_RUN_DIRECTORY,
+				ASH_ELECTRON_LAUNCH_WORKER: '1',
+				ASH_DEV_PROCESS_SUPERVISED: '1',
+			},
 			stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
 			detached: process.platform !== 'win32',
 			windowsHide: true,

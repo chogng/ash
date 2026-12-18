@@ -288,3 +288,60 @@ fn codebase_rescan_storm_cools_down_and_publishes_final_disk_state() {
         "shutdown must interrupt the cooldown"
     );
 }
+
+#[tokio::test]
+async fn native_failure_tries_polling_before_delaying() {
+    let (_stop, mut shutdown) = tokio::sync::oneshot::channel();
+    let watch = recover_watch(
+        FileWatcherBackend::Recommended,
+        "native unavailable".into(),
+        |backend| match backend {
+            FileWatcherBackend::Recommended => panic!("native retry before delay"),
+            FileWatcherBackend::Polling { .. } => Ok(()),
+        },
+        &mut shutdown,
+        &[],
+    )
+    .await;
+    assert_eq!(watch, Some(()));
+}
+
+#[tokio::test]
+async fn polling_retries_are_bounded_and_cancel_on_shutdown() {
+    for cancel in [false, true] {
+        let (stop, mut shutdown) = tokio::sync::oneshot::channel();
+        if cancel {
+            stop.send(()).unwrap();
+        }
+        let mut attempts = 0;
+        let watch = recover_watch(
+            FileWatcherBackend::Polling {
+                interval: ALIASED_PATH_POLL_INTERVAL,
+            },
+            "polling unavailable".into(),
+            |_| {
+                attempts += 1;
+                Err::<(), _>("backend unavailable".into())
+            },
+            &mut shutdown,
+            &[Duration::ZERO; 2],
+        )
+        .await;
+        assert!(watch.is_none());
+        assert_eq!(attempts, if cancel { 0 } else { 2 });
+    }
+}
+
+#[test]
+fn explicit_watch_failure_is_reported_to_the_caller() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = Dir::open_local(directory.path()).unwrap();
+    FAIL_NEXT_WATCH
+        .lock()
+        .unwrap()
+        .insert(root.canonical_path().into());
+    let result = FileSystemWatcher::start(root, Arc::new(UpdateBroker::default()));
+    assert!(
+        matches!(result, Err(error) if error.to_string().contains("injected watcher registration failure"))
+    );
+}

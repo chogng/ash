@@ -731,20 +731,13 @@ impl EnvironmentRuntimeControl {
             Some(&customizations),
         );
         let watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            Some(
-                FileSystemWatcher::start_with_observers(
-                    authorization.dir().clone(),
-                    Arc::clone(&self.updates),
-                    Arc::clone(&codebase),
-                    Arc::clone(&symbol_index),
-                    semantic_job.clone(),
-                    customizations,
-                )
-                .map_err(|error| {
-                    EnvironmentRuntimeError::Failed(format!(
-                        "failed to rebind semantic codebase watcher: {error}"
-                    ))
-                })?,
+            FileSystemWatcher::start_with_observers(
+                authorization.dir().clone(),
+                Arc::clone(&self.updates),
+                Arc::clone(&codebase),
+                Arc::clone(&symbol_index),
+                semantic_job.clone(),
+                customizations,
             )
         } else {
             None
@@ -991,26 +984,23 @@ impl EnvironmentRuntimeControl {
             directory.retire(None, None, None);
         }
         drop(old_file_system_watcher);
-        let (watcher, watcher_error) = match (
+        let watcher = match (
             permissions.allows(Permission::WatchFiles),
             codebase,
             symbol_index,
             customizations,
         ) {
             (true, Some(codebase), Some(symbol_index), Some(customizations)) => {
-                match FileSystemWatcher::start_with_observers(
+                FileSystemWatcher::start_with_observers(
                     root.clone(),
                     Arc::clone(&self.updates),
                     codebase,
                     symbol_index,
                     None,
                     customizations,
-                ) {
-                    Ok(watcher) => (Some(watcher), None),
-                    Err(error) => (None, Some(error)),
-                }
+                )
             }
-            _ => (None, None),
+            _ => None,
         };
         self.runtime
             .write()
@@ -1038,11 +1028,6 @@ impl EnvironmentRuntimeControl {
         }
         tool_result?;
         interrupt_result?;
-        if let Some(error) = watcher_error {
-            return Err(EnvironmentRuntimeError::Failed(format!(
-                "failed to update filesystem watcher permissions: {error}"
-            )));
-        }
         Ok(())
     }
 
@@ -2357,17 +2342,10 @@ impl AppServer {
                 let file_system = Arc::new(LocalFileSystem::new(grant.clone()));
                 let file_system_watcher =
                     if !is_primary && grant.permissions().allows(Permission::WatchFiles) {
-                        Some(
-                            FileSystemWatcher::start_for_dir(
-                                grant.dir().clone(),
-                                Arc::clone(&self.updates),
-                                id.clone(),
-                            )
-                            .map_err(|error| {
-                                EnvironmentRuntimeError::Failed(format!(
-                                    "failed to initialize dir folder watcher: {error}"
-                                ))
-                            })?,
+                        FileSystemWatcher::start_for_workspace(
+                            grant.dir().clone(),
+                            Arc::clone(&self.updates),
+                            Some(id.clone()),
                         )
                     } else {
                         None
@@ -2847,17 +2825,14 @@ impl AppServer {
                 existing.authorization = dir;
                 continue;
             }
-            let watcher = FileSystemWatcher::start_for_session_directory(
+            let Some(watcher) = FileSystemWatcher::start_for_session_directory(
                 dir.dir().clone(),
                 Arc::clone(&self.updates),
                 session_id.clone(),
                 customizations.clone(),
-            )
-            .map_err(|error| {
-                EnvironmentRuntimeError::Failed(format!(
-                    "failed to initialize directory watcher: {error}"
-                ))
-            })?;
+            ) else {
+                continue;
+            };
             runtime.workspace.session_dir_watchers.insert(
                 key,
                 SessionDirEntryWatcher {
@@ -3043,26 +3018,17 @@ impl AppServer {
         drop(contributions_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            Some(
-                match (&codebase, &symbol_index) {
-                    (Some(codebase), Some(symbol_index)) => {
-                        FileSystemWatcher::start_with_observers(
-                            dir,
-                            Arc::clone(&self.updates),
-                            Arc::clone(codebase),
-                            Arc::clone(symbol_index),
-                            None,
-                            customizations.clone(),
-                        )
-                    }
-                    _ => FileSystemWatcher::start(dir, Arc::clone(&self.updates)),
-                }
-                .map_err(|error| {
-                    EnvironmentRuntimeError::Failed(format!(
-                        "failed to initialize filesystem watcher: {error}"
-                    ))
-                })?,
-            )
+            match (&codebase, &symbol_index) {
+                (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
+                    dir,
+                    Arc::clone(&self.updates),
+                    Arc::clone(codebase),
+                    Arc::clone(symbol_index),
+                    None,
+                    customizations.clone(),
+                ),
+                _ => FileSystemWatcher::start_for_workspace(dir, Arc::clone(&self.updates), None),
+            }
         } else {
             None
         };
@@ -3196,26 +3162,21 @@ impl AppServer {
         drop(git_span);
         let watch_span = StartupTrace::span("directory-file-watcher");
         let file_system_watcher = if authorization.permissions().allows(Permission::WatchFiles) {
-            Some(
-                match (&codebase, &symbol_index) {
-                    (Some(codebase), Some(symbol_index)) => {
-                        FileSystemWatcher::start_with_observers(
-                            dir.clone(),
-                            Arc::clone(&self.updates),
-                            Arc::clone(codebase),
-                            Arc::clone(symbol_index),
-                            codebase_semantic_job.clone(),
-                            customizations.clone(),
-                        )
-                    }
-                    _ => FileSystemWatcher::start(dir.clone(), Arc::clone(&self.updates)),
-                }
-                .map_err(|error| {
-                    EnvironmentRuntimeError::Failed(format!(
-                        "failed to initialize filesystem watcher: {error}"
-                    ))
-                })?,
-            )
+            match (&codebase, &symbol_index) {
+                (Some(codebase), Some(symbol_index)) => FileSystemWatcher::start_with_observers(
+                    dir.clone(),
+                    Arc::clone(&self.updates),
+                    Arc::clone(codebase),
+                    Arc::clone(symbol_index),
+                    codebase_semantic_job.clone(),
+                    customizations.clone(),
+                ),
+                _ => FileSystemWatcher::start_for_workspace(
+                    dir.clone(),
+                    Arc::clone(&self.updates),
+                    None,
+                ),
+            }
         } else {
             None
         };

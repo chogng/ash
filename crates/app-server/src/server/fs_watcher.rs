@@ -10,7 +10,10 @@ use ash_file_watcher::DebouncedWatchReceiver;
 use ash_file_watcher::FileWatcher;
 use ash_file_watcher::FileWatcherBackend;
 use ash_file_watcher::FileWatcherEvent;
+use ash_file_watcher::FileWatcherSubscriber;
+use ash_file_watcher::Receiver;
 use ash_file_watcher::WatchPath;
+use ash_file_watcher::WatchRegistration;
 use ash_protocol::SessionId;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -47,7 +50,8 @@ pub(crate) trait SessionDirFileChangeSink: Send + Sync {
 }
 
 enum FileSystemWatcherObservers {
-    None,
+    Required,
+    Workspace,
     ExactFile {
         relative: PathBuf,
         grant: ash_file_access::Grant,
@@ -268,7 +272,7 @@ impl FileSystemWatcher {
         dir: Dir,
         updates: Arc<UpdateBroker>,
     ) -> Result<Self, FileSystemWatcherError> {
-        Self::start_inner(dir, updates, None, FileSystemWatcherObservers::None)
+        Self::start_inner(dir, updates, None, FileSystemWatcherObservers::Required)
     }
 
     pub(super) fn start_for_dir(
@@ -276,7 +280,12 @@ impl FileSystemWatcher {
         updates: Arc<UpdateBroker>,
         dir_id: String,
     ) -> Result<Self, FileSystemWatcherError> {
-        Self::start_inner(dir, updates, Some(dir_id), FileSystemWatcherObservers::None)
+        Self::start_inner(
+            dir,
+            updates,
+            Some(dir_id),
+            FileSystemWatcherObservers::Required,
+        )
     }
 
     /// Observes atomic replacement of one authorized metadata file without publishing siblings.
@@ -299,6 +308,14 @@ impl FileSystemWatcher {
         )
     }
 
+    pub(super) fn start_for_workspace(
+        dir: Dir,
+        updates: Arc<UpdateBroker>,
+        dir_id: Option<String>,
+    ) -> Option<Self> {
+        Self::start_optional(dir, updates, dir_id, FileSystemWatcherObservers::Workspace)
+    }
+
     pub(super) fn start_with_observers(
         dir: Dir,
         updates: Arc<UpdateBroker>,
@@ -306,8 +323,8 @@ impl FileSystemWatcher {
         symbol_index: Arc<SymbolIndexRuntime>,
         codebase_semantic: Option<Arc<SemanticIndexJobController>>,
         changes: Arc<dyn DirFileChangeSink>,
-    ) -> Result<Self, FileSystemWatcherError> {
-        Self::start_inner(
+    ) -> Option<Self> {
+        Self::start_optional(
             dir,
             updates,
             None,
@@ -325,9 +342,9 @@ impl FileSystemWatcher {
         updates: Arc<UpdateBroker>,
         session_id: SessionId,
         changes: Arc<dyn SessionDirFileChangeSink>,
-    ) -> Result<Self, FileSystemWatcherError> {
+    ) -> Option<Self> {
         let root = dir.canonical_path().to_path_buf();
-        Self::start_inner(
+        Self::start_optional(
             dir,
             updates,
             None,
@@ -337,6 +354,19 @@ impl FileSystemWatcher {
                 changes,
             },
         )
+    }
+
+    fn start_optional(
+        dir: Dir,
+        updates: Arc<UpdateBroker>,
+        dir_id: Option<String>,
+        observers: FileSystemWatcherObservers,
+    ) -> Option<Self> {
+        Self::start_inner(dir, updates, dir_id, observers)
+            .inspect_err(|error| {
+                eprintln!("App Server directory auto-refresh unavailable: {error}")
+            })
+            .ok()
     }
 
     fn start_inner(
@@ -395,6 +425,75 @@ impl Drop for FileSystemWatcher {
     }
 }
 
+struct ActiveWatch {
+    _registration: WatchRegistration,
+    _subscriber: FileWatcherSubscriber,
+    receiver: Receiver,
+}
+
+#[cfg(test)]
+pub(super) static FAIL_NEXT_WATCH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn register(backend: FileWatcherBackend, paths: &[WatchPath]) -> Result<ActiveWatch, String> {
+    #[cfg(test)]
+    if paths
+        .iter()
+        .any(|path| FAIL_NEXT_WATCH.lock().unwrap().remove(&path.path))
+    {
+        return Err("injected watcher registration failure".into());
+    }
+    let watcher = Arc::new(
+        FileWatcher::new_with_backend(backend)
+            .map_err(|error| format!("failed to initialize {backend:?} watcher: {error}"))?,
+    );
+    let (subscriber, receiver) = watcher.add_subscriber();
+    let registration = subscriber
+        .register_paths(paths.to_vec())
+        .map_err(|error| format!("failed to register {backend:?} watcher: {error}"))?;
+    Ok(ActiveWatch {
+        _registration: registration,
+        _subscriber: subscriber,
+        receiver,
+    })
+}
+
+// The first registration already failed. Try polling immediately for a native
+// watch, then retry the preferred backend with bounded, interruptible backoff.
+async fn recover_watch<T>(
+    backend: FileWatcherBackend,
+    mut error: String,
+    mut register: impl FnMut(FileWatcherBackend) -> Result<T, String>,
+    shutdown: &mut tokio::sync::oneshot::Receiver<()>,
+    delays: &[Duration],
+) -> Option<T> {
+    let mut delays = delays.iter();
+    loop {
+        if backend == FileWatcherBackend::Recommended {
+            log::warn!("{error}; falling back to polling");
+            match register(FileWatcherBackend::Polling {
+                interval: Duration::from_secs(1),
+            }) {
+                Ok(watch) => return Some(watch),
+                Err(failure) => error = failure,
+            }
+        }
+        let Some(delay) = delays.next() else {
+            eprintln!("App Server directory auto-refresh disabled after retries: {error}");
+            return None;
+        };
+        log::warn!("{error}; retrying directory watch in {delay:?}");
+        tokio::select! {
+            biased;
+            _ = &mut *shutdown => return None,
+            _ = tokio::time::sleep(*delay) => {}
+        }
+        match register(backend) {
+            Ok(watch) => return Some(watch),
+            Err(failure) => error = failure,
+        }
+    }
+}
+
 fn watch_dir(
     dir: Dir,
     updates: Arc<UpdateBroker>,
@@ -403,6 +502,10 @@ fn watch_dir(
     mut shutdown: tokio::sync::oneshot::Receiver<()>,
     startup: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) {
+    let optional = !matches!(
+        observers,
+        FileSystemWatcherObservers::Required | FileSystemWatcherObservers::ExactFile { .. }
+    );
     let exact_file = match &observers {
         FileSystemWatcherObservers::ExactFile {
             relative,
@@ -412,9 +515,9 @@ fn watch_dir(
         _ => None,
     };
     let (codebase, symbol_index, codebase_semantic, changes, session_changes) = match observers {
-        FileSystemWatcherObservers::None | FileSystemWatcherObservers::ExactFile { .. } => {
-            (None, None, None, None, None)
-        }
+        FileSystemWatcherObservers::Required
+        | FileSystemWatcherObservers::Workspace
+        | FileSystemWatcherObservers::ExactFile { .. } => (None, None, None, None, None),
         FileSystemWatcherObservers::EnvironmentRuntime {
             codebase,
             symbol_index,
@@ -441,17 +544,6 @@ fn watch_dir(
         return;
     };
     tokio_runtime.block_on(async move {
-        let file_watcher = match FileWatcher::new_with_backend(watcher_backend(&dir)) {
-            Ok(file_watcher) => file_watcher,
-            Err(error) => {
-                let _ = startup.send(Err(format!(
-                    "failed to initialize filesystem watcher backend: {error}"
-                )));
-                return;
-            }
-        };
-        let file_watcher = Arc::new(file_watcher);
-        let (subscriber, receiver) = file_watcher.add_subscriber();
         let paths = if let Some((relative, _, _)) = &exact_file {
             vec![WatchPath { path: dir.canonical_path().join(relative).parent().expect("relative file has a parent").to_path_buf(), recursive: false }]
         } else { vec![
@@ -464,54 +556,75 @@ fn watch_dir(
                 recursive: true,
             },
         ] };
-        let registration = subscriber.register_paths(paths);
-        let _registration = match registration {
-            Ok(registration) => registration,
-            Err(error) => {
-                let _ = startup.send(Err(format!(
-                    "failed to register filesystem watcher root: {error}"
-                )));
+        let backend = watcher_backend(&dir);
+        let watch = match register(backend, &paths) {
+            Err(error) if !optional => {
+                let _ = startup.send(Err(error));
                 return;
             }
+            result => result,
         };
         let codebase_worker = match (codebase, symbol_index) {
             (Some(codebase), Some(symbol_index)) => {
-                match CodebaseRefreshWorker::start(codebase, symbol_index, codebase_semantic) {
-                    Ok(worker) => Some(worker),
-                    Err(error) => {
-                        let _ = startup.send(Err(error));
-                        return;
-                    }
-                }
+                CodebaseRefreshWorker::start(codebase, symbol_index, codebase_semantic)
+                    .inspect_err(|error| log::warn!("{error}"))
+                    .ok()
             }
             (None, None) => None,
-            _ => {
-                let _ = startup.send(Err(
-                    "codebase and symbol-index watcher observers must be installed together".into(),
-                ));
-                return;
-            }
+            _ => unreachable!("codebase and symbol-index observers are installed together"),
         };
+        // A directory can be used without auto-refresh. Release the binding
+        // before fallback polling or retries, and initialize indexes even offline.
         if startup.send(Ok(())).is_err() {
             return;
         }
-        if let Some(changes) = &changes {
-            changes.files_changed(&FsChanged::RescanRequired {
-                dir_id: dir_id.clone(),
-            });
-        }
-        if let Some((session_id, root, changes)) = &session_changes {
-            changes.session_files_changed(
-                session_id,
-                root,
-                &FsChanged::RescanRequired { dir_id: None },
-            );
-        }
-        if let Some(codebase_worker) = &codebase_worker {
-            codebase_worker.schedule(FileWatcherEvent::RescanRequired {
-                watched_paths: vec![dir.canonical_path().to_path_buf()],
-            });
-        }
+        let rescan = || {
+            if let Some(changes) = &changes {
+                changes.files_changed(&FsChanged::RescanRequired {
+                    dir_id: dir_id.clone(),
+                });
+            }
+            if let Some((session_id, root, changes)) = &session_changes {
+                changes.session_files_changed(
+                    session_id,
+                    root,
+                    &FsChanged::RescanRequired { dir_id: None },
+                );
+            }
+            if let Some(codebase_worker) = &codebase_worker {
+                codebase_worker.schedule(FileWatcherEvent::RescanRequired {
+                    watched_paths: vec![dir.canonical_path().to_path_buf()],
+                });
+            }
+        };
+        rescan();
+        let watch = match watch {
+            Ok(watch) => watch,
+            Err(error) => {
+                eprintln!("App Server directory auto-refresh interrupted: {error}");
+                let delays = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4)];
+                let Some(watch) = recover_watch(
+                    backend,
+                    error,
+                    |backend| register(backend, &paths),
+                    &mut shutdown,
+                    &delays,
+                ).await else {
+                    return;
+                };
+                if !matches!(shutdown.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
+                    return;
+                }
+                eprintln!("App Server directory auto-refresh restored");
+                rescan();
+                // Session directories have a private sink, not a workspace route.
+                if session_changes.is_none() {
+                    updates.publish_fs_changed(FsChanged::RescanRequired { dir_id: dir_id.clone() });
+                }
+                watch
+            }
+        };
+        let ActiveWatch { _registration, _subscriber, receiver } = watch;
         let mut receiver = DebouncedWatchReceiver::new(receiver, FILE_SYSTEM_WATCH_DEBOUNCE);
         loop {
             tokio::select! {

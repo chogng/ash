@@ -6562,3 +6562,39 @@ fn retired_develop_input_is_not_a_workflow() {
     ));
     assert_eq!(input, original);
 }
+
+#[test]
+fn fs_watcher_outage_keeps_workspace_usable_and_rescans_recovered_roots() {
+    let primary = TestDir::new("watch-primary", "one.rs");
+    let secondary = TestDir::new("watch-secondary", "two.rs");
+    let server = server()
+        .with_local_environment_host(None, host_policy())
+        .unwrap();
+    let queue = crate::server::notification_queue::NotificationQueue::default();
+    server.updates.register(1, false, &queue);
+    let failures = &crate::server::fs_watcher::FAIL_NEXT_WATCH;
+    failures
+        .lock()
+        .unwrap()
+        .extend([primary.path.clone(), secondary.path.clone()]);
+    server
+        .activate_local_dirs(vec![
+            ("primary".into(), primary.authorization()),
+            ("secondary".into(), secondary.authorization()),
+        ])
+        .unwrap();
+    assert!(server.terminal_service_for(Some("primary")).is_ok());
+    assert!(server.terminal_service_for(Some("secondary")).is_ok());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut roots = std::collections::BTreeSet::new();
+    while roots.len() < 2 {
+        for event in queue.drain() {
+            if event["method"] == "fs/changed" && event["params"]["type"] == "rescanRequired" {
+                roots.insert(event["params"]["dirId"].as_str().map(str::to_owned));
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "rescanned {roots:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(roots, [None, Some("secondary".into())].into());
+}
