@@ -6,7 +6,6 @@ import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionb
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
@@ -74,8 +73,7 @@ function projectActionViewItemProvider(menus: IContextMenuService): ActionViewIt
 	return (action, options) => {
 		const iconOptions = { ...options, iconOnly: true };
 		return action instanceof SubmenuItemAction
-			? new DropdownMenuActionViewItem(action, () => action.actions, provider,
-				iconOptions, () => ({ anchorAlignment: AnchorAlignment.Right }))
+			? new DropdownMenuActionViewItem(action, () => action.actions, provider, iconOptions)
 			: createActionViewItem(action, menus, iconOptions);
 	};
 }
@@ -270,7 +268,7 @@ export class SymphonyProjectsView extends ViewPane {
 		this.contextMenus.showContextMenu({
 			menuId: Menus.SymphonyProjectSort, contextKeyService: this.context,
 			getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-			autoSelectFirstItem: true, anchorAlignment: AnchorAlignment.Right, menuWidth: 'content',
+			autoSelectFirstItem: true, menuWidth: 'content',
 			iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
 		});
 	}
@@ -517,7 +515,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 				const label = localize('symphony.board.hide', 'Hide column');
 				this.menus.showContextMenu({
 					getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-					autoSelectFirstItem: trigger.matches(':focus-visible'), iconPlacement: 'none', anchorAlignment: AnchorAlignment.Right,
+					autoSelectFirstItem: trigger.matches(':focus-visible'), iconPlacement: 'none',
 					getActions: () => [{ id: 'symphony.hideColumn', label, tooltip: label, enabled: true, run: () => setColumn(id, false) }],
 				});
 			},

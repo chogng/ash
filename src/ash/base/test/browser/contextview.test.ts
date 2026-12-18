@@ -42,7 +42,7 @@ suiteTeardown(() => {
 	}
 });
 
-const { ContextView, ContextViewFocusRestore, ContextViewHideReason } = await import('../../browser/ui/contextview/contextview.js');
+const { AnchorAlignment, ContextView, ContextViewFocusRestore, ContextViewHideReason, registerMenuRegions } = await import('../../browser/ui/contextview/contextview.js');
 const { Hover } = await import('../../browser/ui/hover/hover.js');
 
 test('ContextView positions next to its anchor and flips within the viewport', () => {
@@ -63,6 +63,39 @@ test('ContextView positions next to its anchor and flips within the viewport', (
 	assert.equal(contextView.element.classList.contains('ash-context-view-above'), true);
 	assert.equal(contextView.element.classList.contains('ash-context-view-align-right'), true);
 	contextView.dispose();
+});
+
+test('automatic menu alignment tracks the nearest region without changing other views', () => {
+	const document = environment.window.document;
+	const container = requiredElement<HTMLElement>('main');
+	const region = h(document, 'section');
+	const anchor = h(document, 'button');
+	container.append(region);
+	region.append(anchor);
+	using cleanup = toDisposable(() => region.remove());
+	using view = new ContextView(container);
+	let width = 300;
+	region.getBoundingClientRect = () => rectangle(0, 0, width, 600);
+	anchor.getBoundingClientRect = () => rectangle(250, 50, 30, 28);
+	view.element.getBoundingClientRect = () => rectangle(0, 0, 200, 120);
+	const show = (presentation: 'menu' | 'hover') => view.show({ anchor, content: h(document, 'div'), presentation });
+	show('menu');
+	assert.equal(view.element.style.left, '250px');
+	using registration = registerMenuRegions(document, 'section, main');
+	show('menu');
+	assert.equal(view.element.style.left, '80px');
+	width = 700;
+	view.layout();
+	assert.equal(view.element.style.left, '250px');
+	view.show({ anchor, content: h(document, 'div'), isMenu: true, presentation: 'plain', anchorAlignment: AnchorAlignment.Right });
+	assert.equal(view.element.style.left, '250px');
+	width = 300;
+	view.layout();
+	assert.equal(view.element.style.left, '80px');
+	view.show({ anchor, content: h(document, 'div'), presentation: 'menu', anchorAlignment: AnchorAlignment.Center });
+	assert.equal(view.element.style.left, '165px');
+	show('hover');
+	assert.equal(view.element.style.left, '250px');
 });
 
 test('ContextView reevaluates a rectangle anchor on scroll and closes when it disappears', () => {

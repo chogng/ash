@@ -26,7 +26,6 @@ import { SCHEDULED_CUSTOM_VIEW_ID, matchesScheduledScope } from '../../../../../
 import { automationPlanStatusLabel, automationRunStatusLabel, registerAutomationsAccessibility } from './automationsAccessibility.js';
 import { addDisposableListener, getActiveElement, h, isHTMLElement } from '../../../../../base/browser/dom.js';
 import { TabList } from '../../../../../base/browser/ui/tablist/tabList.js';
-import { AnchorAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { Action, Separator, type IAction } from '../../../../../base/common/actions.js';
 import { ButtonActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { win32 } from '../../../../../base/common/path.js';
@@ -495,7 +494,7 @@ export class AutomationsCardsWidget extends Disposable {
 		const run = lifetime.add(this.createRunAction(id));
 		const toolbar = lifetime.add(new WorkbenchToolBar(header, {
 			showContextMenu: delegate => this.menus.showContextMenu({
-				...delegate, anchorAlignment: AnchorAlignment.Right, gap: 8, iconPlacement: 'leading-with-trailing-check',
+				...delegate, gap: 8, iconPlacement: 'leading-with-trailing-check',
 			}),
 		}, {
 			tabNavigation: 'each-action',

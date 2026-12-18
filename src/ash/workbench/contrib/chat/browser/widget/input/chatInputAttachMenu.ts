@@ -1,5 +1,5 @@
 import { h } from '../../../../../../base/browser/dom.js';
-import { AnchorAlignment, AnchorPosition, ContextViewFocusRestore, ContextViewHideReason } from '../../../../../../base/browser/ui/contextview/contextview.js';
+import { ContextViewFocusRestore, ContextViewHideReason } from '../../../../../../base/browser/ui/contextview/contextview.js';
 import { Menu } from '../../../../../../base/browser/ui/menu/menu.js';
 import { Action, type IAction, Separator, SubmenuAction } from '../../../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../../base/common/keybindings.js';
@@ -100,8 +100,6 @@ export class ChatInputAttachMenu extends Disposable {
 		anchor.setAttribute('aria-expanded', 'true');
 		const shown = this.contextViewService.show({
 			anchor,
-			anchorPosition: AnchorPosition.Below,
-			anchorAlignment: AnchorAlignment.Left,
 			gap: 6,
 			layer: 20,
 			presentation: 'menu',

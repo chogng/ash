@@ -120,6 +120,7 @@ export class ActionWidgetService extends Disposable implements IActionWidgetServ
 			anchorPosition: listOptions.anchorPosition,
 			content: list.domNode,
 			get canRelayout() { return canRelayout(); },
+			isMenu: true,
 			presentation: 'plain',
 			gap: 4,
 			layer: contextViewLayer,

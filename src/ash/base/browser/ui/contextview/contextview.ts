@@ -51,6 +51,8 @@ export interface ContextViewOptions {
 	readonly alignBottomTo?: Element;
 	readonly gap?: number;
 	readonly presentation?: ContextViewPresentation;
+	/** Apply menu placement to dropdowns and pickers that render their own surface. */
+	readonly isMenu?: boolean;
 	readonly focusRestore?: ContextViewFocusRestore;
 	readonly layer?: number;
 	/** Shield background controls from pointer interaction while the popup is open. */
@@ -61,6 +63,14 @@ export interface ContextViewOptions {
 	/** Handle Escape inside the popup before the default dismissal. */
 	readonly onEscape?: (event: KeyboardEvent) => boolean;
 	readonly onHide?: (reason: ContextViewHideReason) => void;
+}
+
+const menuRegions = new WeakMap<Document, string>();
+
+/** Opt a window into automatic menu placement within its nearest matching region. */
+export function registerMenuRegions(document: Document, selector: string) {
+	menuRegions.set(document, selector);
+	return toDisposable(() => menuRegions.delete(document));
 }
 
 const popupRevisions = new WeakMap<Document, number>();
@@ -88,6 +98,7 @@ export class ContextView
 	private readonly visibleListeners = this._register(new DisposableStore());
 	private restoreFocusTo: HTMLElement | undefined;
 	private options: ContextViewOptions | undefined;
+	private menuRegion: Element | undefined;
 
 	constructor(container: HTMLElement | ShadowRoot) {
 		super();
@@ -157,6 +168,13 @@ export class ContextView
 			: undefined;
 
 		this.options = options;
+		const regions = menuRegions.get(ownerDocument);
+		// Window policy replaces edge preferences only for button menus. Pointer menus,
+		// submenus and centered panels keep their own positioning.
+		if (regions && (options.presentation === 'menu' || options.isMenu) && isElementAnchor(options.anchor)
+			&& options.anchorAxisAlignment !== AnchorAxisAlignment.Horizontal && options.anchorAlignment !== AnchorAlignment.Center) {
+			this.menuRegion = options.anchor.closest(regions) ?? ownerDocument.documentElement;
+		}
 		this.element.replaceChildren(options.content);
 		if (options.blockOutsidePointer) {
 			const shield = h(ownerDocument, 'div', { className: 'ash-context-view-pointer-shield' });
@@ -283,10 +301,10 @@ export class ContextView
 			() => this.layout(),
 			true,
 		));
-		this.visibleListeners.add(observeResize(
-			isElementAnchor(options.anchor) ? [this.element, options.anchor] : this.element,
-			() => this.layout(),
-		));
+		const observed: Element[] = [this.element];
+		if (isElementAnchor(options.anchor)) observed.push(options.anchor);
+		if (this.menuRegion) observed.push(this.menuRegion);
+		this.visibleListeners.add(observeResize(observed, () => this.layout()));
 		return true;
 	}
 
@@ -324,7 +342,12 @@ export class ContextView
 			viewport,
 			{ width: bounds.width, height: bounds.height },
 			{ left: anchor.left, top, width: anchor.width, height: anchor.height },
-			options,
+			this.menuRegion ? {
+				anchorAlignment: AnchorAlignment.Auto,
+				alignmentRegion: this.menuRegion.getBoundingClientRect(),
+				anchorPosition: options.anchorPosition,
+				gap: options.gap,
+			} : options,
 		);
 		const titlebar = getVisibleWCOTitlebarAreaRect(targetWindow);
 		const position = avoidWindowControlsOverlay(titlebar && {
@@ -379,6 +402,7 @@ export class ContextView
 			((isTopmostContextView(this) && isAncestorOfActiveElement(this.element)) ||
 				(activeElement !== null && options.isTargetWithin?.(activeElement) === true));
 		this.options = undefined;
+		this.menuRegion = undefined;
 		unregisterVisibleContextView(this);
 		this.visibleListeners.clear();
 		if (typeof this.element.hidePopover === 'function' && this.element.matches(':popover-open')) this.element.hidePopover();

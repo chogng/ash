@@ -139,6 +139,7 @@ export class Dropdown extends Disposable {
 		const shown = contextView.show({
 			anchor: this.button,
 			content,
+			isMenu: true,
 			anchorAlignment: this.options.anchorAlignment,
 			anchorPosition: this.options.anchorPosition,
 			anchorAxisAlignment: this.options.anchorAxisAlignment,

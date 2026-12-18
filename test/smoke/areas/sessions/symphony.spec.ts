@@ -461,6 +461,9 @@ test.describe('Symphony project menu', () => {
 			await rowMenu.click();
 			await expect(rowMenu).toHaveAttribute('aria-expanded', 'true');
 			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '移除项目']);
+			const popup = page.locator('.ash-context-view').filter({ has: menu });
+			const rowPopup = (await popup.boundingBox())!;
+			expect(Math.abs(rowPopup.x + rowPopup.width - buttonBounds.x - buttonBounds.width)).toBeLessThanOrEqual(1);
 			await page.screenshot({ path: testInfo.outputPath('symphony-project-menu-zh-cn.png') });
 			await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
@@ -476,6 +479,7 @@ test.describe('Symphony project menu', () => {
 			const projectActions = page.getByRole('button', { name: '项目操作', exact: true });
 			await projectActions.press('Enter');
 			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['取消置顶', '编辑', '移除项目']);
+			expect(Math.abs((await popup.boundingBox())!.x - (await projectActions.boundingBox())!.x)).toBeLessThanOrEqual(1);
 			await expect(menu.locator('.ash-menu-action-icon')).toHaveCount(0);
 			await expect(menu.locator('.ash-menu-keybinding')).toHaveText(['P', 'E', process.platform === 'darwin' ? '⌫' : 'Delete']);
 			await page.keyboard.press('p');

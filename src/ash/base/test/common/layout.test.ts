@@ -82,3 +82,26 @@ test('layout2d supports horizontal anchored views', () => {
 	assert.equal(result.top, 200);
 	assert.equal(result.anchorPosition, AnchorPosition.Above);
 });
+
+test('automatic alignment uses the local region when both sides fit the window', () => {
+	const anchor = { left: 250, top: 120, width: 30, height: 28 };
+	const place = (left: number, width: number) => layout2d(viewport, view, anchor, {
+		anchorAlignment: AnchorAlignment.Auto, alignmentRegion: { ...viewport, left, width },
+	});
+	assert.equal(place(0, 300).left, 80);
+	assert.equal(place(220, 580).left, 250);
+	assert.equal(place(0, 530).left, 250);
+});
+
+test('automatic alignment prioritizes window fit and clamps on the roomier side', () => {
+	const place = (left: number, width: number, regionLeft: number) => layout2d(
+		{ ...viewport, left: 50 }, { ...view, width }, { left, top: 550, width: 20, height: 24 },
+		{ anchorAlignment: AnchorAlignment.Auto, alignmentRegion: { ...viewport, left: regionLeft, width: 150 } },
+	);
+	assert.equal(place(170, 200, 50).left, 170);
+	assert.equal(place(720, 200, 700).left, 540);
+	const right = place(380, 550, 260);
+	assert.deepEqual([right.left, right.anchorAlignment, right.anchorPosition], [300, AnchorAlignment.Left, AnchorPosition.Above]);
+	const left = place(510, 550, 500);
+	assert.deepEqual([left.left, left.anchorAlignment], [50, AnchorAlignment.Right]);
+});

@@ -16,7 +16,6 @@ import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../.
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { ArtifactCatalog, artifactCardId } from './artifactCatalog.js';
 import { artifactDate, selectArtifactCards, type ArtifactSort, type ArtifactOwner } from './artifactCatalogFilter.js';
@@ -154,10 +153,10 @@ export class ArtifactCatalogView extends Disposable {
 				if (action === this.sortAction) {
 					this.sortDropdown = new DropdownMenuActionViewItem(action, () => this.getCatalogActions(), {
 						showContextMenu: delegate => this.contextMenus.showContextMenu({
-							...delegate, anchorPosition: AnchorPosition.Below,
+							...delegate,
 							iconPlacement: 'trailing', getCheckedActionsRepresentation: () => 'radio',
 						}),
-					}, options, () => ({ anchorAlignment: AnchorAlignment.Right }));
+					}, options);
 					return this.sortDropdown;
 				}
 				return new ArtifactToggleActionViewItem(action, options);

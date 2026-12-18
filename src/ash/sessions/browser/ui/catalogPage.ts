@@ -1,7 +1,6 @@
 import type { IContextMenuProvider } from '../../../base/browser/contextmenu.js';
 import { h } from '../../../base/browser/dom.js';
 import type { ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
-import { AnchorAlignment } from '../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem, type DropdownMenuActions } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { ScrollableElement } from '../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../base/common/actions.js';
@@ -30,9 +29,9 @@ export function createCatalogPage(parent: HTMLElement, label: string, headerPosi
 	return { scroll, column, header, title, toolbar };
 }
 
-/** Anchor a catalog toolbar menu to the right edge of its trigger. */
+/** Use the catalog toolbar spacing and content width. */
 export function createCatalogDropdown(action: IAction, items: DropdownMenuActions, menus: IContextMenuProvider, options: ActionViewItemOptions): DropdownMenuActionViewItem {
 	return new DropdownMenuActionViewItem(action, items, {
-		showContextMenu: delegate => menus.showContextMenu({ ...delegate, anchorAlignment: AnchorAlignment.Right, gap: 8 }),
+		showContextMenu: delegate => menus.showContextMenu({ ...delegate, gap: 8 }),
 	}, { ...options, compactIndicator: true, menuWidth: 'content' });
 }

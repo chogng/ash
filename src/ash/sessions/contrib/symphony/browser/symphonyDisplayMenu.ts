@@ -2,7 +2,7 @@ import { addDisposableListener, getWindow, h } from '../../../../base/browser/do
 import { FocusNavigationBoundary, FocusNavigationDirection, moveFocus } from '../../../../base/browser/focus.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment, ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
 import { Switch } from '../../../../base/browser/ui/toggle/toggle.js';
 import { Action } from '../../../../base/common/actions.js';
@@ -250,7 +250,7 @@ export class SymphonyDisplayMenu extends Disposable {
 		const anchor = this.element;
 		anchor.focus();
 		if (this.views.show({
-			anchor, content: panel, presentation: 'menu', anchorAlignment: AnchorAlignment.Right, gap: 4,
+			anchor, content: panel, presentation: 'menu', gap: 4,
 			focusRestore: ContextViewFocusRestore.Previous,
 			isTargetWithin: target => anchor.contains(target),
 			getAnchor: () => {

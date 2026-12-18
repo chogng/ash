@@ -1,6 +1,7 @@
 import { type IBoundarySashes, Orientation } from '../../base/browser/ui/sash/sash.js';
 import { LayoutPriority } from '../../base/browser/ui/splitview/splitview.js';
 import { addDisposableListener, Dimension, h, type IDimension } from '../../base/browser/dom.js';
+import { registerMenuRegions } from '../../base/browser/ui/contextview/contextview.js';
 import { getWindowId } from '../../base/browser/window.js';
 import { observeResize } from '../../base/browser/observer.js';
 import { AnimationFrameScheduler } from '../../base/browser/scheduler.js';
@@ -257,6 +258,12 @@ function createSessionsWorkbenchGridDescriptor(
 	};
 }
 
+const menuRegionSelector = [
+	'[data-part]', 'dialog', '[role="dialog"]', '.ash-sessions-titlebar-session-content',
+	'.ash-sessions-titlebar-editor-region', '.ash-session-pane', '.ash-chat-input-container',
+	'.ash-catalog-header', '.ash-automation-card', '.ash-symphony-columns .has-actions',
+].join(', ');
+
 function resolveSessionsInitialDimension(container: HTMLElement, dimension: IDimension | undefined): Dimension {
 	if (dimension) {
 		assertDimension(dimension);
@@ -416,6 +423,7 @@ export class DesktopWorkbenchLayout
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 	) {
 		super({ root: container, focus: options.focus });
+		this._register(registerMenuRegions(container.ownerDocument, menuRegionSelector));
 		this.initialDimension = resolveSessionsInitialDimension(container, options.initialDimension);
 		this.domNode = h(container.ownerDocument, 'div');
 		this.domNode.className = 'ash-sessions-workbench-layout';
@@ -507,6 +515,7 @@ export class DesktopWorkbenchLayout
 	private trackAuxiliaryWindow(window: IAuxiliaryWindow): void {
 		const resources = this.auxiliaryContainers.set(window, new DisposableStore());
 		const { container } = window;
+		resources.add(registerMenuRegions(container.ownerDocument, menuRegionSelector));
 		for (const event of ['focus', 'keydown', 'pointerdown'] as const) {
 			resources.add(addDisposableListener(window.window, event, () => this.activateContainer(container), true));
 		}

@@ -362,6 +362,7 @@ export class TabbedActionListWidget extends Disposable {
 		}
 		const shown = this.contextViewService.show({
 			...options,
+			isMenu: true,
 			presentation: 'plain',
 			gap: 4,
 			focusRestore: ContextViewFocusRestore.Previous,

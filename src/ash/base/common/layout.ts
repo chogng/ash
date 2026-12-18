@@ -12,6 +12,7 @@ export enum AnchorAlignment {
 	Left,
 	Right,
 	Center,
+	Auto,
 }
 
 export enum AnchorPosition {
@@ -25,6 +26,8 @@ export enum AnchorAxisAlignment {
 }
 
 export interface Layout2DOptions {
+	/** Preferred region for Auto. Only the viewport constrains the popup. */
+	readonly alignmentRegion?: IRectangle;
 	readonly anchorAlignment?: AnchorAlignment;
 	readonly anchorPosition?: AnchorPosition;
 	readonly anchorAxisAlignment?: AnchorAxisAlignment;
@@ -56,8 +59,8 @@ export function layout2d(
 	const gap = Math.max(0, options.gap ?? 0);
 	const requestedPosition = options.anchorPosition ??
 		AnchorPosition.Below;
-	const requestedAlignment = options.anchorAlignment ??
-		AnchorAlignment.Left;
+	const requestedAlignment = options.anchorAlignment ?? AnchorAlignment.Left;
+	const region = options.alignmentRegion ?? viewport;
 
 	const primary = axis === AnchorAxisAlignment.Vertical
 		? placeBeside(
@@ -86,6 +89,8 @@ export function layout2d(
 			anchor.left,
 			anchor.width,
 			requestedAlignment,
+			region.left,
+			region.width,
 		)
 		: alignWithAnchor(
 			viewport.top,
@@ -94,6 +99,8 @@ export function layout2d(
 			anchor.top,
 			anchor.height,
 			requestedAlignment,
+			region.top,
+			region.height,
 		);
 
 	const left = axis === AnchorAxisAlignment.Vertical
@@ -181,6 +188,8 @@ function alignWithAnchor(
 	anchorStart: number,
 	anchorSize: number,
 	requested: AnchorAlignment,
+	regionStart: number,
+	regionSize: number,
 ): CrossPlacement {
 	const viewportEnd = viewportStart + viewportSize;
 	if (requested === AnchorAlignment.Center) {
@@ -201,44 +210,21 @@ function alignWithAnchor(
 	const rightFits = rightAligned >= viewportStart &&
 		rightAligned + viewSize <= viewportEnd;
 
-	if (requested === AnchorAlignment.Left) {
-		if (leftFits) {
-			return {
-				offset: leftAligned,
-				alignment: AnchorAlignment.Left,
-			};
-		}
-		if (rightFits) {
-			return {
-				offset: rightAligned,
-				alignment: AnchorAlignment.Right,
-			};
-		}
-	} else {
-		if (rightFits) {
-			return {
-				offset: rightAligned,
-				alignment: AnchorAlignment.Right,
-			};
-		}
-		if (leftFits) {
-			return {
-				offset: leftAligned,
-				alignment: AnchorAlignment.Left,
-			};
-		}
+	if (leftFits !== rightFits) {
+		requested = leftFits ? AnchorAlignment.Left : AnchorAlignment.Right;
+	} else if (requested === AnchorAlignment.Auto) {
+		// Prefer the visible part of the region. When neither side fits, use the whole viewport.
+		const start = Math.max(viewportStart, regionStart);
+		const end = Math.min(viewportEnd, regionStart + regionSize);
+		const useRegion = leftFits && start < end;
+		const before = anchorStart + anchorSize - (useRegion ? start : viewportStart);
+		const after = (useRegion ? end : viewportEnd) - anchorStart;
+		requested = before > after ? AnchorAlignment.Right : AnchorAlignment.Left;
 	}
 
-	const desired = requested === AnchorAlignment.Left
-		? leftAligned
-		: rightAligned;
+	const desired = requested === AnchorAlignment.Left ? leftAligned : rightAligned;
 	return {
-		offset: clampToViewport(
-			desired,
-			viewSize,
-			viewportStart,
-			viewportEnd,
-		),
+		offset: clampToViewport(desired, viewSize, viewportStart, viewportEnd),
 		alignment: requested,
 	};
 }
