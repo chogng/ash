@@ -81,7 +81,7 @@
 	font: inherit;
 	text-align: start;
 	color: inherit;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-project-card-open:focus-visible {

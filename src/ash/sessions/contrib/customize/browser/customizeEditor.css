@@ -103,7 +103,7 @@
 	background-color: transparent;
 	color: var(--ash-description-foreground);
 	font: inherit;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-customize-import-drop > * {

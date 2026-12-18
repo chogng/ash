@@ -295,7 +295,7 @@
 
 .ash-customize-resource-details .extension-connector-row {
 	padding: var(--ash-spacing-size120) var(--ash-spacing-size160);
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-customize-resource-details .extension-connector-row > img {
@@ -373,7 +373,7 @@
 	margin-inline-start: calc(-1 * var(--ash-spacing-size60));
 	border-radius: var(--ash-cornerRadius-medium);
 	list-style: none;
-	cursor: pointer;
+	cursor: default;
 }
 
 .extension-connector-tools summary::-webkit-details-marker {
@@ -481,7 +481,7 @@
 	align-items: center;
 	min-height: 44px;
 	column-gap: var(--ash-spacing-size120);
-	cursor: pointer;
+	cursor: default;
 }
 
 .plugin-tool-row .ash-segmented-control-icon {
@@ -559,7 +559,7 @@
 	align-items: center;
 	gap: var(--ash-spacing-size60);
 	width: fit-content;
-	cursor: pointer;
+	cursor: default;
 }
 
 .plugin-tool-fields summary span:last-child {

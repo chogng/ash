@@ -56,7 +56,7 @@
 	color: inherit;
 	font: inherit;
 	text-align: start;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-sessions-environment-card-projects {
@@ -114,7 +114,6 @@
 	.ash-sessions-environment-card-trigger
 ):disabled {
 	opacity: 0.5;
-	cursor: default;
 }
 
 .ash-sessions-environment-card-trigger:not(

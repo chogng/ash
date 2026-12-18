@@ -41,7 +41,7 @@
 	padding: 0;
 	font-size: var(--ash-fontSize-body1);
 	font-weight: var(--ash-fontWeight-semiBold);
-	cursor: pointer;
+	cursor: default;
 	list-style: none;
 	display: flex;
 	align-items: center;

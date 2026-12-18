@@ -27,7 +27,7 @@
 	align-items: center;
 	gap: var(--ash-spacing-size60);
 	height: var(--ash-sessions-sidebar-row-height);
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-sessions-list-navigation .ash-list-row > .ash-icon {
@@ -194,7 +194,7 @@
 	border-radius: var(--ash-cornerRadius-medium);
 	color: var(--ash-foreground);
 	background: transparent;
-	cursor: pointer;
+	cursor: default;
 	font-size: var(--ash-fontSize-body1);
 	text-align: start;
 }

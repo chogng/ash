@@ -127,7 +127,7 @@
 	font: inherit;
 	color: inherit;
 	text-align: start;
-	cursor: pointer;
+	cursor: default;
 }
 .ash-sessions-window
 	.ash-automation-card:is(
@@ -140,7 +140,6 @@
 }
 .ash-sessions-window .ash-automation-template:disabled {
 	opacity: 0.6;
-	cursor: default;
 }
 .ash-sessions-window .ash-automation-card-header {
 	display: flex;

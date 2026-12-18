@@ -36,7 +36,7 @@
 	display: block;
 	padding-inline-end: var(--ash-spacing-size60);
 	overflow: hidden;
-	cursor: pointer;
+	cursor: default;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }

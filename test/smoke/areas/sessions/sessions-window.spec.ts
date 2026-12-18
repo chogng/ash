@@ -161,6 +161,23 @@ emptyWorkspaceTest('Code sidebar task run filter is an independent keyboard togg
 	await expect(includeRuns).not.toBeChecked();
 });
 
+test('Agent Window uses arrows for controls and a text cursor for search input', { tag: ['@browser-ui', '@electron-ui'] }, async ({ target, workbench }) => {
+	const chat = await workbench.openAgentsWindow(target.kind, 'chat');
+	const navigation = chat.locator('.ash-sessions-activity-content');
+	const newChat = navigation.getByRole('button', { name: 'New Chat', exact: true });
+	await newChat.hover();
+	await expect(newChat).toHaveCSS('cursor', 'default');
+	await expect(newChat.locator('.ash-icon')).toHaveCSS('cursor', 'default');
+
+	const code = await new Workbench(chat).switchAgentWindowMode('code');
+	const search = code.locator('[data-action-id="sessions.search"] button');
+	await expect(search).toHaveCSS('cursor', 'default');
+	await search.click();
+	const picker = code.locator('.ash-sessions-search-dialog');
+	await expect(picker.getByRole('combobox')).toHaveCSS('cursor', 'text');
+	await expect(picker.getByRole('tab').first()).toHaveCSS('cursor', 'default');
+});
+
 test('Sessions Search opens categorized results and creates a new session', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const search = page.locator('[data-action-id="sessions.search"] button');
@@ -201,6 +218,15 @@ test('Sessions Search opens categorized results and creates a new session', asyn
 	await search.click();
 	await expect(input).toBeFocused();
 	await page.screenshot({ path: testInfo.outputPath('sessions-search.png') });
+	await picker.getByRole('tab', { name: 'Bots', exact: true }).click();
+	await expect(picker.getByRole('tabpanel', { name: 'Bots' })).toBeVisible();
+});
+
+test('Sessions Search opens Advisor from the role catalog', { tag: ['@browser-app-server', '@electron-app-server'] }, async ({ target, workbench }) => {
+	const page = await workbench.openAgentsWindow(target.kind, 'code');
+	await page.locator('[data-action-id="sessions.search"] button').click();
+	const picker = page.locator('.ash-sessions-search-dialog');
+	const input = picker.getByRole('combobox');
 	await input.fill('advisor');
 	await expect(picker.getByRole('option', { name: 'Advisor', exact: true })).toBeVisible();
 	await picker.getByRole('tab', { name: 'Bots', exact: true }).click();
@@ -2142,18 +2168,19 @@ test('Sessions navigation applies selection and hover styles in the sidebar', as
 	}, token);
 	const expectNavigationSkin = async (): Promise<void> => {
 		await page.mouse.move(600, 400);
-		await expect(chat).toHaveAttribute('aria-current', 'page');
-		await expect(chat).toHaveCSS('background-color', await background(selectionToken));
-		await expect(chat).toHaveCSS('border-radius', '8px');
-		await expect(projects).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-		const foreground = await chat.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
-		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
-		await projects.hover();
-		await expect(projects).toHaveCSS('background-color', await background(hoverToken));
-		await expect(projects.locator('.ash-icon')).toHaveCSS('color', foreground);
+		await expect(chat).not.toHaveAttribute('aria-current');
+		await expect(projects).toHaveAttribute('aria-current', 'page');
+		await expect(projects).toHaveCSS('background-color', await background(selectionToken));
+		await expect(projects).toHaveCSS('border-radius', '8px');
+		await expect(chat).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+		const foreground = await projects.locator('.ash-icon').evaluate(icon => getComputedStyle(icon).color);
+		await expect(chat.locator('.ash-icon')).toHaveCSS('color', foreground);
+		await chat.hover();
+		await expect(chat).toHaveCSS('background-color', await background(hoverToken));
+		await expect(chat.locator('.ash-icon')).toHaveCSS('color', foreground);
 	};
 
-	await chat.click();
+	await projects.click();
 	await expectActivityIconSize(navigation, 20);
 	// Shared toolbar hover overrides must not replace Sessions navigation feedback.
 	const hoverVariables = ['--ash-toolbar-hoverBackground', selectionToken];
@@ -2170,8 +2197,8 @@ test('Sessions navigation applies selection and hover styles in the sidebar', as
 	}, hoverVariables);
 	try {
 		await expectNavigationSkin();
-		await chat.hover();
-		await expect(chat).toHaveCSS('background-color', 'rgb(12, 34, 56)');
+		await projects.hover();
+		await expect(projects).toHaveCSS('background-color', 'rgb(12, 34, 56)');
 	} finally {
 		await navigation.evaluate((element, previous) => {
 			const style = (element as HTMLElement).style;

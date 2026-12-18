@@ -397,7 +397,7 @@
 	background: transparent;
 	color: inherit;
 	font: inherit;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-project-recent-title {

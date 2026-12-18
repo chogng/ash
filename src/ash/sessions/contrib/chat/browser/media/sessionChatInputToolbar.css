@@ -77,7 +77,6 @@
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-label1);
 	text-decoration: none;
-	cursor: pointer;
 }
 
 .ash-session-chat-input-issue-summary:hover,

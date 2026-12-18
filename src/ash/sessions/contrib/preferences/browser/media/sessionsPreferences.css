@@ -629,7 +629,7 @@
 		color: inherit;
 		font: inherit;
 		font-size: var(--ash-fontSize-body2);
-		cursor: pointer;
+		cursor: default;
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;

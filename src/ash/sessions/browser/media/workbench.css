@@ -1,3 +1,46 @@
+/* Use the desktop arrow on controls, including overlays beside the main window.
+   Links, text fields and drag handles keep their own cursors. */
+:is(.ash-workbench:has(> .ash-sessions-window), .ash-sessions-window)
+	:is(
+		button,
+		summary,
+		[role="button"],
+		[role="tab"],
+		[role="option"],
+		.ash-action-label,
+		.ash-tab,
+		.ash-toggle,
+		.ash-breadcrumb-item,
+		.ash-list-row,
+		.ash-tree-row,
+		.ash-select-box-option,
+		.ash-icon-select-item,
+		.ash-composite-bar-item,
+		.ash-statusbar-item-label,
+		.ash-tab-label,
+		.ash-chat-slider-track,
+		.ash-prompt-timeline-row,
+		.ash-chat-sticky-prompt,
+		.ash-quick-pick-row-action,
+		.ash-icon-label-segment,
+		.ash-trace-row
+	):not(
+		a[href],
+		.ash-link,
+		.ash-chat-citation-button,
+		.ash-chat-code-reference-source,
+		.ash-chat-file-download,
+		.ash-chat-media-preview-trigger,
+		.ash-repl-source,
+		.ash-dnd-dragging,
+		.dragging,
+		.ash-chat-pending-drag-handle,
+		.ash-customize-import-drop:disabled,
+		.ash-prototype-hotspot
+	) {
+	cursor: default;
+}
+
 .ash-sessions-window {
 	--ash-sessions-page-max-width: 820px;
 	--ash-sessions-catalog-max-width: 960px;

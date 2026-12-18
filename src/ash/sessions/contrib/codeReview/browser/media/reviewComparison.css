@@ -100,7 +100,7 @@
 	border-radius: var(--ash-cornerRadius-small);
 	background: var(--ash-editor-background);
 	color: var(--ash-foreground);
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-session-code-review-note:hover {

@@ -29,7 +29,7 @@
 }
 
 button.ash-sidebar-group-control {
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-sidebar-group-control:focus-visible {

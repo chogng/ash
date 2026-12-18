@@ -70,7 +70,7 @@
 	border-radius: var(--ash-cornerRadius-large);
 	font-weight: var(--ash-fontWeight-semiBold);
 	list-style: none;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-session-info-section-toggle::-webkit-details-marker {

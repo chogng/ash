@@ -16,7 +16,7 @@
 	gap: var(--ash-pdf-thumbnail-gap);
 	padding-block: var(--ash-spacing-size80);
 	font-size: var(--ash-fontSize-label1);
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-sessions-pdf-thumbnails .ash-list-row.selected {

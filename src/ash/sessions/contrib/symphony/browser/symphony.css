@@ -373,7 +373,7 @@
 	border-radius: var(--ash-cornerRadius-medium);
 	color: var(--ash-description-foreground);
 	background: transparent;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-symphony-cell > .ash-symphony-create {
@@ -396,7 +396,7 @@
 
 .ash-symphony-hidden-columns > summary {
 	padding: var(--ash-spacing-size120);
-	cursor: pointer;
+	cursor: default;
 	font-size: var(--ash-fontSize-label1);
 }
 
@@ -411,7 +411,7 @@
 	color: var(--ash-foreground);
 	box-shadow: var(--symphony-shadow);
 	font: inherit;
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-symphony-hidden-columns .ash-symphony-column-count {
@@ -556,7 +556,7 @@
 	color: var(--ash-foreground);
 	font: inherit;
 	text-align: start;
-	cursor: pointer;
+	cursor: default;
 	overflow-wrap: anywhere;
 }
 

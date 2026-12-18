@@ -74,6 +74,7 @@
 
 .ash-sessions-window
 	.ash-sessions-activity-item:is(.selected, .active):enabled {
+	--ash-actionRow-hoverBackground: var(--ash-sessions-selectionBackground);
 	--ash-popup-trigger-background: var(--ash-sessions-selectionBackground);
 	background: var(--ash-sessions-selectionBackground);
 }

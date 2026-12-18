@@ -11,7 +11,7 @@
 }
 
 .ash-design-text-details > summary {
-	cursor: pointer;
+	cursor: default;
 	margin-bottom: var(--ash-spacing-size120);
 }
 

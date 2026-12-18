@@ -7,7 +7,7 @@
 	background: var(--ash-button-background, var(--ash-input-background));
 	box-shadow: 0 1px 1px
 		color-mix(in srgb, var(--ash-widget-shadow) 30%, transparent);
-	cursor: pointer;
+	cursor: default;
 	font-size: var(--ash-fontSize-label1);
 	font-weight: var(--ash-fontWeight-semiBold, 600);
 }
@@ -31,7 +31,6 @@
 
 .ash-sessions-button:disabled {
 	opacity: 0.42;
-	cursor: default;
 }
 
 .ash-sessions-primary-button {

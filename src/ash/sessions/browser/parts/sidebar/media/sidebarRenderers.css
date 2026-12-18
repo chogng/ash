@@ -13,7 +13,7 @@
 	min-height: var(--ash-sessions-sidebar-row-height);
 	/* The virtual row height also budgets the gap before a group or child. */
 	max-height: var(--ash-sessions-sidebar-row-height);
-	cursor: pointer;
+	cursor: default;
 }
 
 .ash-sidebar-tree-navigation .ash-sidebar-tree-group {
