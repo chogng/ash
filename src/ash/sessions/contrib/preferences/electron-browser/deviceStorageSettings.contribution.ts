@@ -136,11 +136,11 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			this.location('desktopLocation', localize({ bundle: 'ash.sessions', key: 'sessions.storage.desktopRoot' }, 'Desktop app data directory'), overview?.desktop?.root),
 			{
 				kind: 'action', id: 'chat-folder', nodeId: 'deviceStorage.chatFolder', presentation: 'setting',
-				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolder' }, 'Chats outside projects'),
-				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderDescription' }, 'Each new chat outside a project gets its own folder here. Existing files stay in place.'),
+				label: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolder' }, 'Default working directory'),
+				description: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderDescription' }, 'Each new session without a project folder gets its own folder here. Existing files stay in place.'),
 				valueLabel: this.chatFolder,
 				actionLabel: localize('projects.localFilesChange', 'Change'),
-				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderChange' }, 'Change the folder for chats outside projects'),
+				ariaLabel: localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderChange' }, 'Change the default working directory'),
 				hasPopup: 'dialog', enabled: !this.choosingChatFolder, run: () => this.updateChatFolder(true),
 			},
 			{
@@ -175,7 +175,7 @@ class DeviceStorageSettingsModel extends Disposable implements ManagementFormMod
 			const path = await this.mainProcess.getChannel(desktopStorageChannelName).call<string | undefined>(choose ? 'chooseChatFolder' : 'chatFolderRoot');
 			if (path && (choose || !this.choosingChatFolder)) this.chatFolder = path;
 		} catch {
-			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderFailed' }, 'Could not access the folder for chats outside projects.'));
+			if (!this.isDisposed) this.notifications.error(localize({ bundle: 'ash.sessions', key: 'sessions.storage.chatFolderFailed' }, 'Could not access the default working directory.'));
 		} finally {
 			if (choose) this.choosingChatFolder = false;
 			if (!this.isDisposed) this.changed.fire();

@@ -1876,7 +1876,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		const management = storagePanel.querySelector('.ash-settings-card')!;
 		const chatFolder = management.querySelector<HTMLElement>('[data-settings-tree-item-id="deviceStorage.chatFolder"]')!;
 		assert.equal(chatFolder.querySelector('bdi')?.textContent, '/Documents/Ash');
-		chatFolder.querySelector<HTMLButtonElement>('button[aria-label="更改项目外聊天文件夹"]')!.click();
+		chatFolder.querySelector<HTMLButtonElement>('button[aria-label="更改默认工作目录"]')!.click();
 		await new Promise<void>(resolve => setImmediate(resolve));
 		assert.equal(chatFolder.querySelector('bdi')?.textContent, '/Chats');
 		const projectFiles = management.querySelector<HTMLElement>(projectFilesItem)!;
@@ -1928,7 +1928,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		desktopLocation.click();
 		assert.deepEqual(revealedStoragePaths, ['/profile', '/desktop']);
 		assert.equal(storagePanel.querySelector('[role="tablist"]'), null);
-		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', '项目外聊天文件夹', 'Artifact 存储位置', 'Artifact 目录', '项目文件副本']);
+		assert.deepEqual([...management.querySelectorAll('.ash-configuration-setting-title')].map(label => label.textContent), ['工作树', '已归档', '桌面应用数据', 'Ash 资料目录', '桌面应用数据目录', '默认工作目录', 'Artifact 存储位置', 'Artifact 目录', '项目文件副本']);
 		assert.deepEqual([...management.querySelectorAll('.ash-settings-action-row > button')].map(button => button.textContent), ['配置', '管理', '清理缓存', '打开位置', '打开位置', '更改', '打开位置', '更改']);
 		const clearCache = [...management.querySelectorAll('button')].find(button => button.textContent === '清理缓存')!;
 		clearCache.click();

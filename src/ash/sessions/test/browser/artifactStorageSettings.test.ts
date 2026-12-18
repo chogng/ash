@@ -76,7 +76,8 @@ test('Storage shows the active Artifact directory and switches it from the local
 	assert.equal(field('artifactLocation').description, URI.file('/profile/Artifacts').fsPath);
 	selected = true;
 	await field('chat-folder').run();
-	assert.equal(field('chat-folder').label, '项目外聊天文件夹');
+	assert.equal(field('chat-folder').label, '默认工作目录');
+	assert.match(field('chat-folder').description ?? '', /未指定项目文件夹/);
 	assert.equal(field('chat-folder').valueLabel, '/chats');
 	selected = false;
 	await field('chat-folder').run();

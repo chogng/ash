@@ -1236,7 +1236,7 @@
     "sessions.code.modelConnectionUnavailable": "{0} 的连接不可用。请重新连接或选择其他模型后发送。",
     "sessions.code.modelRetired": "{0} 已下架。请选择其他模型后发送。",
     "sessions.code.modelUnavailable": "{0} 不可用。请选择其他模型后发送。",
-    "sessions.code.workspaceRequiredHelp": "桌面端在项目外新建的本地聊天和代码会话各自使用独立文件夹。上级目录可在「存储」中更改。",
+    "sessions.code.workspaceRequiredHelp": "未指定项目文件夹时，桌面端会为聊天和代码模式下的每个新本地会话创建独立文件夹。默认工作目录可在「存储」中更改。",
     "sessions.projectContinuation.action": "在新主目录继续",
     "sessions.projectContinuation.help": "切换项目的主要文件夹后，打开原会话的操作菜单，选择「在新主目录继续」。确认新草稿后即可发送。",
     "sessions.projectContinuation.prompt": "在此文件夹继续「{0}」里的任务。继续前请检查当前文件。",
