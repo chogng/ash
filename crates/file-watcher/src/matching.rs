@@ -67,22 +67,11 @@ pub(crate) fn changed_path_for_event(
     state: &mut SubscriberWatchState,
     event_path: &Path,
 ) -> Option<PathBuf> {
-    let changed =
-        changed_path_for_namespace(key, state, &key.matched, event_path).or_else(|| {
-            (key.matched.path != key.requested.path)
-                .then(|| changed_path_for_namespace(key, state, &key.requested, event_path))
-                .flatten()
-        })?;
-    #[cfg(target_os = "macos")]
-    {
-        // PollWatcher compares directory mtimes at second resolution. A rename + recreate
-        // can keep that timestamp, while deleted children still reveal the replacement.
-        let identity = root_identity(&key.requested.path);
-        if identity != state.root_identity {
-            state.root_identity = identity;
-        }
-    }
-    Some(changed)
+    changed_path_for_namespace(key, state, &key.matched, event_path).or_else(|| {
+        (key.matched.path != key.requested.path)
+            .then(|| changed_path_for_namespace(key, state, &key.requested, event_path))
+            .flatten()
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -101,7 +90,6 @@ fn changed_path_for_namespace(
 ) -> Option<PathBuf> {
     let requested = &key.requested;
     if event_path == matched.path {
-        state.last_exists = matched.path.exists();
         return Some(requested.path.clone());
     }
     if matched.path.starts_with(event_path) {
@@ -121,7 +109,9 @@ fn changed_path_for_namespace(
     if !(matched.recursive || event_path.parent() == Some(matched.path.as_path())) {
         return None;
     }
-    state.last_exists = matched.path.exists();
+    if requested.path == matched.path {
+        return Some(event_path.to_path_buf());
+    }
     Some(
         event_path
             .strip_prefix(&matched.path)

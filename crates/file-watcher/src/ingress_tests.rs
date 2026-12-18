@@ -91,8 +91,13 @@ async fn access_events_do_not_consume_budget_and_receiver_drop_releases_backlog(
 #[tokio::test]
 async fn ready_ingress_yields_to_other_runtime_work() {
     let (tx, mut rx) = event_channel();
-    for _ in 0..MAX_EVENTS {
+    for _ in 0..MAX_EVENTS / 2 {
         tx.send(change("/workspace/file")).unwrap();
+        tx.send(Ok(Event::new(EventKind::Remove(
+            notify::event::RemoveKind::File,
+        ))
+        .add_path("/workspace/file".into())))
+            .unwrap();
     }
     let progressed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let progress = Arc::clone(&progressed);
@@ -107,4 +112,26 @@ async fn ready_ingress_yields_to_other_runtime_work() {
         "a ready queue starved another runnable task"
     );
     worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn adjacent_changes_batch_without_crossing_kind_boundaries() {
+    let (tx, mut rx) = event_channel();
+    tx.send(change("one")).unwrap();
+    tx.send(change("two")).unwrap();
+    tx.send(Ok(Event::new(EventKind::Remove(
+        notify::event::RemoveKind::File,
+    ))
+    .add_path("one".into())))
+        .unwrap();
+    assert_eq!(
+        rx.recv().await.unwrap().unwrap().paths,
+        vec![PathBuf::from("one"), PathBuf::from("two")]
+    );
+    assert!(matches!(
+        rx.recv().await.unwrap().unwrap().kind,
+        EventKind::Remove(_)
+    ));
+    let pending = tx.0.pending.lock().unwrap();
+    assert_eq!((pending.bytes, pending.paths), (0, 0));
 }

@@ -25,7 +25,7 @@ fn same_timestamp_directory_replacement_emits_a_root_identity_invalidation() {
     assert!(
         matches!(read_frame::<Reply>(&mut input).unwrap(), Some(Reply::Changed {
         kind: Change::Topology, paths,
-    }) if paths == vec![root.as_os_str().as_bytes().to_vec()])
+    }) if paths == vec![WirePath::from(root.as_os_str().as_bytes().to_vec())])
     );
     // The same identity does not continuously force another baseline scan.
     assert!(!publish_changes(&current, &scan_roots(&roots), &output).unwrap());

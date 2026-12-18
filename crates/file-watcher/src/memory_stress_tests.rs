@@ -58,7 +58,7 @@ fn slow_consumer_memory_probe() {
             produce(|event, path| {
                 sender.send(Ok(event)).unwrap();
                 runtime.block_on(
-                    subscriber.add_changed_paths(&[path], || vec![PathBuf::from("/workspace")]),
+                    subscriber.add_changed_paths(vec![path], || vec![PathBuf::from("/workspace")]),
                 );
             });
             runtime.block_on(async {

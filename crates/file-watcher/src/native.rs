@@ -39,7 +39,8 @@ use std::time::Instant;
 
 /// Private arg0 role implemented by products that embed this watcher.
 pub const NATIVE_WATCHER_ARGUMENT: &str = "--ash-native-file-watcher";
-const VERSION: u16 = 3;
+const VERSION: u16 = 5;
+mod transport;
 
 mod polling;
 pub(crate) use polling::PollingLease;
@@ -99,6 +100,23 @@ enum Change {
     Topology,
 }
 
+// Most paths fit a single JSON string. Preserve arbitrary Unix names losslessly.
+#[derive(Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+enum WirePath {
+    Text(String),
+    Bytes(Vec<u8>),
+}
+
+impl From<Vec<u8>> for WirePath {
+    fn from(bytes: Vec<u8>) -> Self {
+        match String::from_utf8(bytes) {
+            Ok(text) => Self::Text(text),
+            Err(error) => Self::Bytes(error.into_bytes()),
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Reply {
@@ -111,7 +129,7 @@ enum Reply {
     },
     Changed {
         kind: Change,
-        paths: Vec<Vec<u8>>,
+        paths: Vec<WirePath>,
     },
     Rescan {},
 }
@@ -430,7 +448,14 @@ fn read_replies(
     send: &impl Fn(notify::Result<Event>),
 ) -> Result<(), String> {
     let mut reader = BufReader::new(socket);
-    while let Some(reply) = read_frame::<Reply>(&mut reader)? {
+    loop {
+        if let Some(event) = transport::read_event(&mut reader)? {
+            send(Ok(event));
+            continue;
+        }
+        let Some(reply) = read_frame::<Reply>(&mut reader)? else {
+            break;
+        };
         match reply {
             Reply::Ready { version } => {
                 if version != VERSION {
@@ -460,7 +485,12 @@ fn read_replies(
                 }));
                 event.paths = paths
                     .into_iter()
-                    .map(decode_path)
+                    .map(|path| {
+                        decode_path(match path {
+                            WirePath::Text(text) => text.into_bytes(),
+                            WirePath::Bytes(bytes) => bytes,
+                        })
+                    })
                     .collect::<Result<_, _>>()?;
                 send(Ok(event));
             }
@@ -538,7 +568,7 @@ pub fn run_native_watcher() -> Result<(), String> {
     let writer = Arc::new(Mutex::new(
         socket.try_clone().map_err(|error| error.to_string())?,
     ));
-    let output = Arc::clone(&writer);
+    let output = transport::Outbox::start(Arc::clone(&writer))?;
     type Probe = Arc<Mutex<Option<(PathBuf, mpsc::Sender<()>)>>>;
     let probe: Probe = Arc::default();
     let observed_probe = Arc::clone(&probe);
@@ -556,27 +586,7 @@ pub fn run_native_watcher() -> Result<(), String> {
             }
             return;
         }
-        let reply = match result {
-            Ok(event) if !event.need_rescan() && is_mutation(event.kind) => Reply::Changed {
-                kind: match event.kind {
-                    EventKind::Modify(ModifyKind::Data(_)) => Change::Content,
-                    EventKind::Modify(ModifyKind::Metadata(_)) => Change::Metadata,
-                    _ => Change::Topology,
-                },
-                paths: event
-                    .paths
-                    .iter()
-                    .map(|path| path.as_os_str().as_bytes().to_vec())
-                    .collect(),
-            },
-            Ok(event) if !event.need_rescan() => return,
-            Ok(_) | Err(_) => Reply::Rescan {},
-        };
-        if write_frame(&mut *output.lock().unwrap(), &reply).is_err() {
-            // A broken/full channel or oversized event must be observable by the parent.
-            // Dropping notify here could block on its own callback/runloop thread.
-            std::process::exit(1);
-        }
+        output.push(result);
     })
     .map_err(|error| error.to_string())?;
     write_frame(

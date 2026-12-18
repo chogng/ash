@@ -988,7 +988,7 @@ impl FileWatcher {
                     .unwrap_or_default()
             };
             match paths {
-                RoutedChange::Paths(paths) => sender.add_changed_paths(&paths, roots).await,
+                RoutedChange::Paths(paths) => sender.add_changed_paths(paths, roots).await,
                 RoutedChange::Rescan => sender.require_rescan(&roots()).await,
             }
         }
@@ -1006,42 +1006,78 @@ impl FileWatcher {
         let mut moves = Vec::new();
         let mut replaced_roots = HashSet::new();
         let mut subscribers = Vec::new();
+        // One filesystem observation per distinct root for the entire batch, even
+        // when several subscribers share it. Canonical names are fixed at registration.
+        let mut observations = HashMap::new();
+        // Native parent leases report root changes separately. Polling can instead
+        // report only a deleted child when the directory was replaced between scans.
+        let native_parents = watch_parents
+            && inner.is_some_and(|inner| {
+                !matches!(
+                    inner.lock().unwrap().watcher,
+                    BackendWatcher::Polling { .. }
+                )
+            });
         for (id, subscriber) in &mut state.subscribers {
             let mut changed_paths = PathBatch::default();
             let mut overflow = false;
-            for event_path in &event.paths {
-                for (key, watch) in &mut subscriber.watched_paths {
-                    #[cfg(target_os = "macos")]
-                    let identity = watch.root_identity;
+            for (key, watch) in &mut subscriber.watched_paths {
+                let mut matched = false;
+                let mut root_hint = false;
+                for event_path in &event.paths {
                     if let Some(path) = changed_path_for_event(key, watch, event_path) {
+                        root_hint |= path == key.requested.path;
+                        matched = true;
                         if !overflow && !changed_paths.insert(path) {
                             overflow = true;
                             changed_paths = PathBatch::default();
                         }
                     }
+                }
+                if !root_hint
+                    && (!matched || native_parents)
+                    && !watch.fallback
+                    && watch.actual == key.requested
+                {
+                    continue;
+                }
+                let metadata = observations
+                    .entry(&key.requested.path)
+                    .or_insert_with(|| std::fs::metadata(&key.requested.path).ok());
+                if matched {
+                    watch.last_exists = metadata.is_some();
                     #[cfg(target_os = "macos")]
-                    if identity != watch.root_identity {
-                        if !overflow && !changed_paths.insert(key.requested.path.clone()) {
-                            overflow = true;
-                            changed_paths = PathBatch::default();
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        // Polling can see only child removals after a same-timestamp replacement.
+                        let identity = metadata.as_ref().map(|m| (m.dev(), m.ino()));
+                        if identity != watch.root_identity {
+                            watch.root_identity = identity;
+                            if !overflow && !changed_paths.insert(key.requested.path.clone()) {
+                                overflow = true;
+                                changed_paths = PathBatch::default();
+                            }
+                            replaced_roots.insert(watch.actual.path.clone());
                         }
-                        replaced_roots.insert(watch.actual.path.clone());
                     }
+                }
+                if metadata.is_none() || watch.actual != key.requested {
                     let (new_actual, _, fallback) = actual_watch_path(&key.requested);
                     watch.fallback |= fallback;
                     if watch.actual != new_actual {
-                        let old_actual = watch.actual.clone();
-                        let count = watch.count;
-                        watch.actual = new_actual.clone();
-                        moves.push((key.clone(), old_actual, new_actual, count));
-                    } else if may_replace_root(event.kind)
-                        && (event_path == &key.requested.path || event_path == &key.matched.path)
-                    {
-                        // A remove/create or rename pair may be processed only after
-                        // the replacement exists. Path equality cannot prove that
-                        // an OS handle still refers to the current directory.
-                        replaced_roots.insert(new_actual.path);
+                        let old_actual = std::mem::replace(&mut watch.actual, new_actual.clone());
+                        moves.push((key.clone(), old_actual, new_actual, watch.count));
+                        continue;
                     }
+                }
+                if root_hint
+                    && may_replace_root(event.kind)
+                    && event
+                        .paths
+                        .iter()
+                        .any(|p| p == &key.requested.path || p == &key.matched.path)
+                {
+                    replaced_roots.insert(watch.actual.path.clone());
                 }
             }
             if overflow || !changed_paths.is_empty() {

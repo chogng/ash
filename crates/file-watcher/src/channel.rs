@@ -17,23 +17,22 @@ const MAX_PENDING_BYTES: usize = 1024 * 1024;
 /// A byte- and count-bounded set shared by routing and subscriber accumulation.
 #[derive(Default)]
 pub(crate) struct PathBatch {
-    paths: BTreeSet<PathBuf>,
+    // Compare exact backend names without reparsing every path component on each insertion.
+    paths: BTreeSet<std::ffi::OsString>,
     bytes: usize,
 }
 
 impl PathBatch {
     pub(crate) fn insert(&mut self, path: PathBuf) -> bool {
-        if self.paths.contains(&path) {
-            return true;
-        }
         let bytes = path.capacity();
         if self.paths.len() >= MAX_PENDING_PATHS
             || bytes > MAX_PENDING_BYTES.saturating_sub(self.bytes)
         {
-            return false;
+            return self.paths.contains(path.as_os_str());
         }
-        self.paths.insert(path);
-        self.bytes += bytes;
+        if self.paths.insert(path.into_os_string()) {
+            self.bytes += bytes;
+        }
         true
     }
 
@@ -42,7 +41,7 @@ impl PathBatch {
     }
 
     pub(crate) fn into_paths(self) -> Vec<PathBuf> {
-        self.paths.into_iter().collect()
+        self.paths.into_iter().map(PathBuf::from).collect()
     }
 }
 
@@ -57,13 +56,13 @@ enum PendingEvent {
 }
 
 impl PendingEvent {
-    fn add_changed_paths(&mut self, changes: &[PathBuf], roots: impl FnOnce() -> Vec<PathBuf>) {
+    fn add_changed_paths(&mut self, changes: Vec<PathBuf>, roots: impl FnOnce() -> Vec<PathBuf>) {
         if matches!(self, Self::None) {
             *self = Self::Paths(PathBatch::default());
         }
         if let Self::Paths(paths) = self {
             for path in changes {
-                if !paths.insert(path.clone()) {
+                if !paths.insert(path) {
                     self.require_rescan(roots());
                     return;
                 }
@@ -167,7 +166,7 @@ impl Receiver {
 impl WatchSender {
     pub(crate) async fn add_changed_paths(
         &self,
-        paths: &[PathBuf],
+        paths: Vec<PathBuf>,
         roots: impl FnOnce() -> Vec<PathBuf>,
     ) {
         if paths.is_empty() {

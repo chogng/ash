@@ -85,6 +85,7 @@ impl EventSender {
         if pending.closed {
             return Err(());
         }
+        let wake = pending.events.is_empty() && pending.recovery.is_none();
         match result {
             Err(error) => {
                 if !matches!(pending.recovery, Some(Recovery::BackendError(_))) {
@@ -125,7 +126,9 @@ impl EventSender {
             Ok(_) => return Ok(()),
         }
         drop(pending);
-        self.0.ready.notify_one();
+        if wake {
+            self.0.ready.notify_one();
+        }
         Ok(())
     }
 }
@@ -183,7 +186,17 @@ impl EventReceiver {
                             }
                         });
                     }
-                } else if let Some((event, bytes)) = pending.events.pop_front() {
+                } else if let Some((mut event, mut bytes)) = pending.events.pop_front() {
+                    // Drain adjacent changes already queued without delaying a lone event.
+                    while pending
+                        .events
+                        .front()
+                        .is_some_and(|(next, _)| next.kind == event.kind)
+                    {
+                        let (next, size) = pending.events.pop_front().unwrap();
+                        event.paths.extend(next.paths);
+                        bytes += size;
+                    }
                     pending.bytes -= bytes;
                     pending.paths -= event.paths.len();
                     return Some(Ok(event));

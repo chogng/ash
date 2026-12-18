@@ -123,7 +123,7 @@ fn process_helper() {
                     &mut output,
                     &Reply::Changed {
                         kind: Change::Content,
-                        paths: vec![request.paths[0].path.clone()],
+                        paths: vec![request.paths[0].path.clone().into()],
                     },
                 )
                 .unwrap();
@@ -141,7 +141,7 @@ fn process_helper() {
                 &mut output,
                 &Reply::Changed {
                     kind: Change::Content,
-                    paths: vec![request.paths[0].path.clone()],
+                    paths: vec![request.paths[0].path.clone().into()],
                 },
             )
             .unwrap();
@@ -162,7 +162,7 @@ fn process_helper() {
                 &mut output,
                 &Reply::Changed {
                     kind: Change::Content,
-                    paths: vec![request.paths[0].path.clone()],
+                    paths: vec![request.paths[0].path.clone().into()],
                 },
             )
             .unwrap();
@@ -491,4 +491,88 @@ fn polling_scan_cannot_block_registration_updates_or_helper_shutdown() {
     assert!(started.elapsed() < Duration::from_secs(2));
     assert!(watcher.child.try_wait().unwrap().is_some());
     assert!(watcher.reader.is_none());
+}
+
+#[test]
+fn changed_paths_preserve_utf8_and_non_utf8_names() {
+    let paths = [b"/root/a\nb".to_vec(), b"/root/\xff".to_vec()];
+    let mut bytes = Vec::new();
+    write_frame(
+        &mut bytes,
+        &Reply::Changed {
+            kind: Change::Content,
+            paths: paths.iter().cloned().map(Into::into).collect(),
+        },
+    )
+    .unwrap();
+    assert!(bytes.windows(6).any(|w| w == b"/root/"));
+    let Some(Reply::Changed { paths: decoded, .. }) = read_frame(&mut bytes.as_slice()).unwrap()
+    else {
+        panic!("missing change");
+    };
+    assert!(matches!(&decoded[0], WirePath::Text(path) if path.as_bytes() == paths[0]));
+    assert!(matches!(&decoded[1], WirePath::Bytes(path) if path == &paths[1]));
+}
+
+#[test]
+fn native_batches_preserve_paths_and_control_boundaries() {
+    let queue = transport::Outbox::default();
+    let paths = vec![
+        PathBuf::from("/a\nb"),
+        PathBuf::from(OsString::from_vec(b"/\xff".to_vec())),
+    ];
+    for path in &paths {
+        queue.push(Ok(Event::new(EventKind::Modify(ModifyKind::Data(
+            DataChange::Any,
+        )))
+        .add_path(path.clone())));
+    }
+    let mut frame = Vec::new();
+    queue.drain(&mut frame, None);
+    write_frame(&mut frame, &Reply::Ready { version: VERSION }).unwrap();
+    let mut input = BufReader::new(frame.as_slice());
+    assert_eq!(
+        transport::read_event(&mut input).unwrap().unwrap().paths,
+        paths
+    );
+    assert!(transport::read_event(&mut input).unwrap().is_none());
+    assert!(matches!(
+        read_frame::<Reply>(&mut input).unwrap(),
+        Some(Reply::Ready { version: VERSION })
+    ));
+    for bytes in [
+        &[1, 5, 0, b'/'][..],
+        &[2, 1, 0, b'a'],
+        &[3, 255, 255],
+        &[99],
+    ] {
+        assert!(transport::read_event(&mut BufReader::new(bytes)).is_err());
+    }
+}
+
+#[test]
+fn native_outbox_overflow_requests_rescan_and_accepts_later_writes() {
+    let queue = transport::Outbox::default();
+    let path = PathBuf::from(format!("/{}", "p".repeat(32767)));
+    for _ in 0..32 {
+        queue.push(Ok(
+            Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path.clone())
+        ));
+    }
+    queue.push(Ok(
+        Event::new(EventKind::Modify(ModifyKind::Any)).add_path("/later".into())
+    ));
+    let mut frame = Vec::new();
+    queue.drain(&mut frame, None);
+    let mut input = BufReader::with_capacity(1, frame.as_slice());
+    assert!(
+        transport::read_event(&mut input)
+            .unwrap()
+            .unwrap()
+            .need_rescan()
+    );
+    assert_eq!(
+        transport::read_event(&mut input).unwrap().unwrap().paths,
+        vec![PathBuf::from("/later")]
+    );
 }

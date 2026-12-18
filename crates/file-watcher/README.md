@@ -107,6 +107,8 @@ notify callback
 shutdown 前已 pending 的事件。去抖窗口复用 receiver 的有界 accumulator，不另建路径历史；
 取消一次 `recv()` 不会重置已经开始的窗口或重扫期限。
 
+入口一次取出队列中相邻的同类事件。原生后端通过父目录监听识别根目录变更，普通子文件写入复用注册时的路径映射。轮询、根目录变化和缺失路径恢复时，同一批次内的订阅者共享根目录元数据检查。macOS 原生辅助进程以类型、两字节小端长度和路径原始字节传递变更。空闲后的首条事件立即发送，连续写入在上次发送后最多合并 2 ms，达到 16 KiB 就发送。队列超过 1 MiB 时请求重扫。注册确认和就绪探测独立于合并窗口。轮询进程在 JSON 消息中以字符串传递 UTF-8 路径，其他路径保留原始字节。
+
 ### 事件风暴的预算与恢复
 
 - Native callback／helper reader 的入口最多保留 1,024 条事件、4,096 条路径和 1 MiB
@@ -149,7 +151,7 @@ Backend 只转发 create、modify 和 remove；access/open 事件被过滤。所
   reconfiguration 可再次尝试；
 - state lock 与 backend lock 始终按 state → backend 顺序获取，注册、注销和 watch mode
   reconfiguration 对其他操作呈一致顺序；
-- receiver 不使用有界 mpsc 丢弃 path；pending path 存入 `BTreeSet`，因此批次稳定排序并去重；
+- receiver 不使用有界 mpsc 丢弃 path；pending path 存入 `BTreeSet<OsString>`，按操作系统路径原文稳定排序并去重；
 - 最后一个监听持有者释放时，先关闭私有 socket、终止并 wait helper、join reader，再清理临时探针；
   helper 的独立控制线程在父 socket EOF 时退出整个进程，避免父进程意外退出后留下卡住的
   FSEvents 线程。后台 loop 在 channel 关闭后退出；

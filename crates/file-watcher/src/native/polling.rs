@@ -231,7 +231,10 @@ fn publish_changes(
             if !paths.is_empty() {
                 write_frame(
                     &mut *writer.lock().unwrap(),
-                    &Reply::Changed { kind, paths },
+                    &Reply::Changed {
+                        kind,
+                        paths: paths.into_iter().map(Into::into).collect(),
+                    },
                 )?;
             }
         }

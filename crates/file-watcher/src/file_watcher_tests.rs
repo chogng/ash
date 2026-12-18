@@ -41,7 +41,7 @@ fn notify_event(kind: EventKind, paths: Vec<std::path::PathBuf>) -> Event {
 #[tokio::test]
 async fn raw_receiver_sorts_deduplicates_and_closes() {
     let (tx, mut rx) = watch_channel();
-    tx.add_changed_paths(&[path("b"), path("a"), path("b")], Vec::new)
+    tx.add_changed_paths(vec![path("b"), path("a"), path("b")], Vec::new)
         .await;
 
     assert_eq!(
@@ -57,7 +57,7 @@ async fn raw_receiver_sorts_deduplicates_and_closes() {
 #[tokio::test]
 async fn rescan_supersedes_pending_path_changes() {
     let (tx, mut rx) = watch_channel();
-    tx.add_changed_paths(&[path("changed")], Vec::new).await;
+    tx.add_changed_paths(vec![path("changed")], Vec::new).await;
     tx.require_rescan(&[path("root-b"), path("root-a")]).await;
 
     assert_eq!(
@@ -72,7 +72,7 @@ async fn rescan_supersedes_pending_path_changes() {
 async fn throttled_receiver_holds_the_next_batch_until_interval() {
     let (tx, rx) = watch_channel();
     let mut rx = ThrottledWatchReceiver::new(rx, COALESCE_INTERVAL);
-    tx.add_changed_paths(&[path("a")], Vec::new).await;
+    tx.add_changed_paths(vec![path("a")], Vec::new).await;
     assert_eq!(
         rx.recv().await,
         Some(FileWatcherEvent::PathsChanged {
@@ -80,7 +80,7 @@ async fn throttled_receiver_holds_the_next_batch_until_interval() {
         })
     );
 
-    tx.add_changed_paths(&[path("b")], Vec::new).await;
+    tx.add_changed_paths(vec![path("b")], Vec::new).await;
     assert!(timeout(COALESCE_INTERVAL / 2, rx.recv()).await.is_err());
     assert_eq!(
         timeout(COALESCE_INTERVAL * 2, rx.recv()).await.unwrap(),
@@ -94,11 +94,13 @@ async fn throttled_receiver_holds_the_next_batch_until_interval() {
 async fn debounced_receiver_merges_a_burst() {
     let (tx, rx) = watch_channel();
     let mut rx = DebouncedWatchReceiver::new(rx, COALESCE_INTERVAL);
-    tx.add_changed_paths(&[path("c")], Vec::new).await;
+    tx.add_changed_paths(vec![path("c")], Vec::new).await;
     let delayed_tx = tx.clone();
     tokio::spawn(async move {
         tokio::time::sleep(COALESCE_INTERVAL / 2).await;
-        delayed_tx.add_changed_paths(&[path("d")], Vec::new).await;
+        delayed_tx
+            .add_changed_paths(vec![path("d")], Vec::new)
+            .await;
     });
 
     assert_eq!(
