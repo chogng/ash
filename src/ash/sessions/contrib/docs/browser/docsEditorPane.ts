@@ -94,7 +94,7 @@ export class DocsEditorPane extends EditorPane {
 			if (!this.documentInput) return [];
 			const title = this.documentInput.label ?? basename(this.documentInput.resource);
 			return [
-				...this.docsToolbar.getDocumentActions(), new Separator(),
+				...this.docsToolbar.getDocumentActions(), ...this.getDocumentMenuActions(), new Separator(),
 				...titleActions.getActions({
 					title,
 					exportActions: this.exportActions,
@@ -243,25 +243,27 @@ export class DocsEditorPane extends EditorPane {
 
 	private refreshActions(): void {
 		if (!this.exportActions.length) return;
-		const editing = this.editor.getEditingActions();
 		this.docsToolbar.update();
 		this.comments?.update();
 		this.selectionToolbar?.update();
+	}
+
+	private getDocumentMenuActions(): readonly IAction[] {
+		const editing = this.editor.getEditingActions();
 		const actions = this.editor.getActions().filter(action => !editing.some(edit => edit.id === action.id));
 		const copy = this.workingCopy;
 		if (copy instanceof DocsWorkingCopy) {
 			const action = (id: string, label: string, icon: typeof Lxicon.copy, run: () => Promise<void>): IAction =>
 				({ id: 'sessions.docs.' + id, label, tooltip: label, icon, enabled: true, run });
-			actions.push(
-				action('preview', this.preview.hidden ? localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout') : localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview'), Lxicon.preview, () => this.togglePreview(copy)),
-				action('copy', localize({ bundle: 'ash.docs', key: 'docxSaveCopy' }, 'Save a copy…'), Lxicon.copy, () => this.exportFile('docx')),
-				action('reload', localize({ bundle: 'ash.docs', key: 'docxReload' }, 'Reload from disk'), Lxicon.refresh, async () => {
+			actions.push(action('preview', this.preview.hidden ? localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout') : localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview'), Lxicon.preview, () => this.togglePreview(copy)));
+			if (copy.hasExternalChange) {
+				actions.push(action('reload', localize({ bundle: 'ash.docs', key: 'docxReload' }, 'Reload from disk'), Lxicon.refresh, async () => {
 					if (copy.isDirty && !(await this.dialogs.confirm({ message: localize({ bundle: 'ash.docs', key: 'docxConfirmReload' }, 'Discard unsaved changes and reload this document?') })).confirmed) return;
 					if (copy === this.workingCopy) await copy.revert(new AbortController().signal);
-				}),
-			);
+				}));
+			}
 		}
-		this.titlebar.setActions(actions);
+		return actions;
 	}
 	private updateStatus(): void {
 		const copy = this.workingCopy;

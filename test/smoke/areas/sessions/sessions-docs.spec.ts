@@ -149,7 +149,8 @@ for (const locale of ['en', 'zh-CN'] as const) {
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, output);
-			await toolbar.getByRole('button', { name: 'Save a copy…', exact: true }).press('Enter');
+			await openArtifactExportMenu(page);
+			await page.getByRole('menuitem', { name: 'Word document (.docx)', exact: true }).click();
 			await expect.poll(() => readFile(output).then(data => data.subarray(0, 2).toString()).catch(() => '')).toBe('PK');
 			await expect(header.getByRole('heading')).toHaveText(draftTitle!);
 		}

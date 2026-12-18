@@ -424,7 +424,7 @@ test('Artifact editors keep the same conversation when opening Docs and canvas w
 	await conversation.waitForTypeInEditor('Keep this conversation alongside Artifacts');
 	const retained = await sessions.elementHandle();
 	const cases = [
-		['workbench.action.document.new', '.stanza-arkdown-prose', 'Reload from disk'],
+		['workbench.action.document.new', '.stanza-arkdown-prose', 'Show Properties'],
 		['sessions.artifacts.open.slides', '.ash-sessions-design-stage', 'Show Canvas Properties'],
 		['sessions.artifacts.open.design', '.ash-sessions-design-stage', 'Show Canvas Properties'],
 		['sessions.artifacts.open.whiteboard', '.ash-sessions-design-stage', 'Show Canvas Properties'],

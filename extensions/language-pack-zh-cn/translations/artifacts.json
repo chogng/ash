@@ -394,7 +394,6 @@
     "closeLayout": "关闭 Word 预览",
     "docxDirty": "更改尚未保存",
     "docxSaved": "已保存到本地",
-    "docxSaveCopy": "保存副本…",
     "docxReload": "从磁盘重新加载",
     "docxConfirmReload": "要放弃未保存的更改并重新加载此文档吗？",
     "selectionFormatting": "选区格式",

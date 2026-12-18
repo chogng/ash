@@ -52,7 +52,14 @@ test('The sample Docs editor stays in Chat when Code opens or restores its side 
 	const body = docs.locator('.stanza-arkdown-prose');
 	await expect(body).toHaveAttribute('data-arkdown-engine', 'wasm');
 	await expect(docs.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
-	await page.getByRole('button', { name: 'Preview Word layout', exact: true }).click();
+	const header = editor.locator('.ash-artifact-editor-header:visible');
+	const actions = header.getByRole('toolbar', { name: 'Docs actions' });
+	await expect(actions.getByRole('button')).toHaveCount(1);
+	await expect(actions.getByRole('button', { name: 'Show Properties' })).toBeVisible();
+	await header.getByRole('button', { name: 'Artifact menu' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Collaborate', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Reload from disk' })).toHaveCount(0);
+	await page.getByRole('menuitem', { name: 'Preview Word layout', exact: true }).click();
 	await expect(docs.locator('.ash-docx-page').first()).toBeVisible();
 	await expect(docs.locator('.ash-docx-page [contenteditable]')).toHaveCount(0);
 	await page.keyboard.press('Escape');
