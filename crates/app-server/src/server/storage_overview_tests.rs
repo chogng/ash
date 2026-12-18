@@ -38,7 +38,10 @@ fn storage_measures_only_the_active_project_folder_without_double_counting() {
             &profile,
             &database,
             &worktrees,
-            Some(copies),
+            &super::StorageOverviewParams {
+                project_files_root: Some(copies.display().to_string()),
+                ..Default::default()
+            },
             Vec::new(),
             &cancellation.token(),
         )
@@ -312,4 +315,60 @@ fn worktree_root_change_cannot_overtake_checkout_creation() {
         dirs.worktree_creation_preferences().is_err(),
         "a host using the previous root must restart"
     );
+}
+
+#[test]
+fn desktop_and_artifact_scans_exclude_nested_roots_and_follow_relocation() {
+    let fixture = tempfile::tempdir().unwrap();
+    let desktop = fixture.path();
+    let profile = desktop.join("profile");
+    let worktrees = desktop.join("worktrees");
+    let copies = desktop.join("copies");
+    let library = profile.join("Artifacts");
+    let moved = desktop.join("Artifacts");
+    for (folder, size) in [
+        (desktop, 5),
+        (&profile, 7),
+        (&worktrees, 11),
+        (&copies, 13),
+        (&library, 17),
+        (&moved, 19),
+    ] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("data"), vec![0_u8; size]).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&library, desktop.join("alias")).unwrap();
+    let cancel = CancellationSource::new();
+    let measure = |active: &Path| {
+        super::measure(
+            &profile,
+            &profile.join("state"),
+            &worktrees,
+            &super::StorageOverviewParams {
+                desktop_root: Some(desktop.display().to_string()),
+                artifact_root: Some(active.display().to_string()),
+                project_files_root: Some(copies.display().to_string()),
+                ..Default::default()
+            },
+            Vec::new(),
+            &cancel.token(),
+        )
+        .unwrap()
+    };
+    for (active, desktop_size, other, artifacts) in [
+        (&library, 24, 7, Some(17)),
+        (&moved, 5, 24, Some(19)),
+        (&desktop.to_path_buf(), 0, 24, Some(24)),
+        (&copies, 24, 24, None),
+        (&worktrees, 24, 24, None),
+    ] {
+        let usage = measure(active);
+        assert!(usage.complete);
+        assert_eq!(usage.desktop_bytes, Some(desktop_size));
+        assert_eq!(usage.artifact_bytes, artifacts);
+        assert_eq!(usage.worktree_bytes, 11);
+        assert_eq!(usage.project_files_bytes, 13);
+        assert_eq!(usage.other_bytes, other);
+    }
 }

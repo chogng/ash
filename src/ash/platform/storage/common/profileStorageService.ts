@@ -3,26 +3,17 @@ import { createDecorator } from '../../instantiation/common/instantiation.js';
 
 export const IProfileStorageService = createDecorator<IProfileStorageService>('profileStorageService');
 export const desktopStorageChannelName = 'desktopStorage';
-export type DesktopStorageWatchEvent = 'ready' | 'changed';
 
-export interface DesktopStorageMeasureRequest {
-	readonly worktreeRoot: string;
-	readonly projectFilesRoot?: string;
-}
-
-export interface DesktopStorageUsage {
-	readonly root: string;
-	readonly bytes: number;
-	readonly artifactBytes?: number;
-	readonly artifactsInProfile?: boolean;
-	readonly complete: boolean;
-	readonly worktreeAvailableBytes?: number;
+export interface DesktopStorageRoots {
+	readonly desktopRoot: string;
+	readonly workbenchStatePath: string;
+	readonly artifactRoot?: string;
 }
 
 export interface ProfileStorageUsage {
 	readonly profileRoot: string;
 	readonly worktreeRoot: string;
-	readonly desktop: Pick<DesktopStorageUsage, 'root' | 'bytes'> | undefined;
+	readonly desktop: { readonly root: string; readonly bytes: number; } | undefined;
 	readonly worktreeBytes: number;
 	readonly sessionBytes: number;
 	readonly projectFilesBytes: number;

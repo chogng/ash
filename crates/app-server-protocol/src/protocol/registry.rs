@@ -6958,6 +6958,7 @@ server_notifications! {
     AgentToolsChanged => "agent/tools/changed" { params: AgentToolsChangedParams, },
     QueueChanged => "queue/changed" { params: QueueChanged, },
     SymphonyChanged => "symphony/changed" { params: EmptyParams, },
+    StorageChanged => "storage/changed" { params: EmptyParams, },
     AutomationChanged => "automation/changed" {
         params: EmptyParams,
     },

@@ -293,6 +293,7 @@ mod speech_instructions;
 #[cfg(test)]
 mod speech_instructions_tests;
 mod storage_overview;
+mod storage_watch;
 #[cfg(test)]
 mod testing_operations_tests;
 mod thread_dir_binding;
@@ -509,6 +510,7 @@ enum ConnectionAuthority {
 #[derive(Debug, Default)]
 struct ConnectionMutableState {
     session_git: Option<Arc<git_runtime::SessionGitScope>>,
+    storage_watch: Option<storage_watch::StorageWatch>,
     git_worktree_watches: BTreeMap<ash_protocol::CommandId, git_runtime::GitWatcher>,
     extension_hosts: Option<extension_host_runtime::ExtensionHostRuntime>,
     closed: bool,
@@ -569,10 +571,12 @@ impl ConnectionState {
         let was_open = !state.closed;
         state.closed = true;
         let git_scope = state.session_git.take();
+        let storage_watch = state.storage_watch.take();
         let git_worktree_watches = std::mem::take(&mut state.git_worktree_watches);
         let uploads = std::mem::take(&mut state.file_uploads);
         drop(state);
         drop(git_scope);
+        drop(storage_watch);
         drop(git_worktree_watches);
         drop(uploads);
         was_open

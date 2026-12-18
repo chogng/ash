@@ -11,6 +11,17 @@ pub struct StorageOverviewParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "export"), ts(optional))]
     pub project_files_root: Option<String>,
+    /// Electron user data and the active Artifact library supplied by the local host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional))]
+    pub desktop_root: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional))]
+    pub artifact_root: Option<String>,
+    /// Subscribe this connection to storage/changed, ignoring its own estimate writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional))]
+    pub workbench_state_path: Option<String>,
 }
 
 /// Logical file sizes under the local profile and the configured storage roots.
@@ -28,8 +39,16 @@ pub struct StorageOverview {
     pub project_files_bytes: u64,
     #[cfg_attr(any(test, feature = "export"), ts(type = "number"))]
     pub other_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional, type = "number"))]
+    pub desktop_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "export"), ts(optional, type = "number"))]
+    pub artifact_bytes: Option<u64>,
     /// False when part of the storage could not be read.
     pub complete: bool,
+    #[serde(default)]
+    pub watching: bool,
     pub worktrees: Vec<StorageWorktree>,
 }
 /// A local archived Thread with a managed Git checkout.

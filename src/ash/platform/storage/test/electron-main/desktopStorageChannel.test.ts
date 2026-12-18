@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'mocha';
-import { DeferredPromise, timeout } from '../../../../base/common/async.js';
-import type { DesktopStorageUsage, DesktopStorageWatchEvent } from '../../common/profileStorageService.js';
+import type { DesktopStorageRoots } from '../../common/profileStorageService.js';
 import { DesktopStorageChannel } from '../../electron-main/desktopStorageChannel.js';
 
 test('desktop chats get isolated directories and changing the parent leaves existing files intact', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ash-chat-folders-'));
 	try {
 		let parent = join(directory, 'original');
-		using channel = new DesktopStorageChannel(directory, directory, '', async () => [], context => context === 'agent', assert.fail, undefined, {
+		using channel = new DesktopStorageChannel(directory, '', async () => [], context => context === 'agent', undefined, {
 			root: () => parent, choose: async () => parent = join(directory, 'changed'),
 		});
 		const ensure = (id: string) => channel.call<string>('agent', 'ensureChatFolder', id);
@@ -41,7 +40,7 @@ test('desktop cleanup clears only HTTP and code caches, joins concurrent request
 			if (failCodeCache && name === 'desktop') throw new Error('Code cache unavailable');
 		},
 	}));
-	using channel = new DesktopStorageChannel('/desktop', '/profile', '/desktop/workbench-state.json', async () => sessions, () => false, error => assert.fail(error));
+	using channel = new DesktopStorageChannel('/desktop', '/desktop/workbench-state.json', async () => sessions, () => false);
 
 	await assert.rejects(channel.call('window:1', 'clearCache', { path: '/profile' }), TypeError);
 	assert.deepEqual(calls, [], 'the caller cannot supply a cleanup target');
@@ -57,106 +56,24 @@ test('desktop cleanup clears only HTTP and code caches, joins concurrent request
 	assert.deepEqual(calls, [...expected, ...expected]);
 });
 
-test('storage watchers publish readiness, then detect desktop, profile and external worktree changes', async () => {
-	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-desktop-storage-watch-')));
-	const desktop = join(directory, 'desktop');
-	const profile = join(desktop, 'profile');
-	const worktrees = join(directory, 'worktrees');
-	try {
-		await Promise.all([mkdir(profile, { recursive: true }), mkdir(worktrees)]);
-		const errors: string[] = [];
-		const workbenchStatePath = join(desktop, 'workbench-state.json');
-		await writeFile(workbenchStatePath, '{}');
-		using channel = new DesktopStorageChannel(desktop, profile, workbenchStatePath, async () => [], context => context === 'window:1', error => errors.push(error));
-		assert.throws(() => channel.listen('window:2', 'watchOverview', undefined), TypeError);
-		const ready = new DeferredPromise<void>();
-		let nextChange = new DeferredPromise<void>();
-		using watcher = channel.listen<DesktopStorageWatchEvent>('window:1', 'watchOverview', undefined)(event => {
-			if (event === 'ready') void ready.complete();
-			else void nextChange.complete();
-		});
-		await ready.p;
-		assert.equal(nextChange.isSettled, false);
-		await writeFile(join(profile, 'fixture.json'), '{}');
-		await nextChange.p;
-		nextChange = new DeferredPromise<void>();
-
-		const temporary = `${workbenchStatePath}.${process.pid}.tmp`;
-		await writeFile(temporary, '{"version":2}');
-		await rename(temporary, workbenchStatePath);
-		await timeout(200);
-		assert.equal(nextChange.isSettled, false, 'persisting a snapshot does not invalidate its own estimate');
-
-		await writeFile(join(desktop, 'cache-fixture'), 'desktop');
-		await nextChange.p;
-		nextChange = new DeferredPromise<void>();
-
-		await channel.call('window:1', 'measure', { worktreeRoot: worktrees });
-		await nextChange.p; // The external watch may have missed changes made during its registration.
-		nextChange = new DeferredPromise<void>();
-		await writeFile(join(worktrees, 'checkout-fixture'), 'worktree');
-		await nextChange.p;
-		assert.deepEqual(errors, []);
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-});
-
-test('desktop storage measures the active Artifact library separately from desktop and profile data', async () => {
+test('only the owning window can request the active desktop and Artifact roots', async () => {
 	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-library-usage-')));
 	try {
-		const profile = join(directory, 'profile');
-		let active = join(profile, 'Artifacts');
-		await mkdir(active, { recursive: true });
-		await writeFile(join(active, 'design'), 'abc');
-		using channel = new DesktopStorageChannel(directory, profile, join(directory, 'state'), async () => [], () => true, error => assert.fail(error), () => active);
-		const measure = () => channel.call<DesktopStorageUsage>('window:1', 'measure', { worktreeRoot: join(profile, 'worktrees') });
-		const first = await measure();
-		assert.equal(first.artifactBytes, 3);
-		assert.equal(first.artifactsInProfile, true);
+		let active = join(directory, 'profile', 'Artifacts');
+		using channel = new DesktopStorageChannel(directory, join(directory, 'state'), async () => [], context => context === 'window:1', () => active);
+		await assert.rejects(channel.call('window:2', 'storageRoots', undefined), TypeError);
+		const roots = () => channel.call<DesktopStorageRoots>('window:1', 'storageRoots', undefined);
+		assert.deepEqual(await roots(), { desktopRoot: directory, workbenchStatePath: join(directory, 'state'), artifactRoot: active });
 		active = join(directory, 'Artifacts');
-		await mkdir(active);
-		await writeFile(join(active, 'table'), '12345');
-		const second = await measure();
-		assert.equal(second.bytes, 0);
-		assert.equal(second.artifactBytes, 5);
-		assert.equal(second.artifactsInProfile, false);
+		assert.equal((await roots()).artifactRoot, active);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test('desktop storage excludes project copies inside desktop data and watches a relocated copy directory', async () => {
-	const directory = await realpath(await mkdtemp(join(tmpdir(), 'ash-desktop-project-usage-')));
-	const desktop = join(directory, 'desktop');
-	const profile = join(desktop, 'profile');
-	const desktopCopies = join(desktop, 'copies');
-	const externalCopies = join(directory, 'external copies');
-	const worktreeRoot = join(profile, 'worktrees');
-	try {
-		await Promise.all([mkdir(worktreeRoot, { recursive: true }), mkdir(desktopCopies, { recursive: true }), mkdir(externalCopies)]);
-		await Promise.all([writeFile(join(desktop, 'cache'), 'cache'), writeFile(join(desktopCopies, 'paper.pdf'), 'paper')]);
-		using channel = new DesktopStorageChannel(desktop, profile, join(desktop, 'workbench-state.json'), async () => [], context => context === 'window:1', error => assert.fail(error));
-		const request = { worktreeRoot, projectFilesRoot: desktopCopies };
-		await assert.rejects(channel.call('window:2', 'measure', request), TypeError);
-		await assert.rejects(channel.call('window:1', 'measure', { ...request, projectFilesRoot: 'relative' }), TypeError);
-		const initial = await channel.call<DesktopStorageUsage>('window:1', 'measure', request);
-		assert.equal(initial.bytes, 5);
-
-		const ready = new DeferredPromise<void>();
-		let changed = new DeferredPromise<void>();
-		using watcher = channel.listen<DesktopStorageWatchEvent>('window:1', 'watchOverview', undefined)(event => {
-			if (event === 'ready') void ready.complete();
-			else void changed.complete();
-		});
-		await ready.p;
-		const relocated = await channel.call<DesktopStorageUsage>('window:1', 'measure', { ...request, projectFilesRoot: externalCopies });
-		assert.equal(relocated.bytes, 10, 'the old location counts toward desktop data again');
-		await changed.p; // The newly watched root emits an event after attaching.
-		changed = new DeferredPromise<void>();
-		await writeFile(join(externalCopies, 'paper.pdf'), 'new copy');
-		await changed.p;
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
+test('only the owning window can query free space for an absolute worktree root', async () => {
+	using channel = new DesktopStorageChannel(tmpdir(), '', async () => [], context => context === 'window:1');
+	await assert.rejects(channel.call('window:2', 'worktreeAvailableBytes', tmpdir()), TypeError);
+	await assert.rejects(channel.call('window:1', 'worktreeAvailableBytes', 'relative'), TypeError);
+	assert.ok(await channel.call<number>('window:1', 'worktreeAvailableBytes', tmpdir()) >= 0);
 });

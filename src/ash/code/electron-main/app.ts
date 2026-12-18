@@ -764,13 +764,12 @@ export class AshApplication extends Disposable {
 			return typeof root === 'string' && isAbsolute(root) ? root : join(app.getPath('documents'), 'Ash');
 		};
 		this.mainProcessIpcServer.registerChannel(desktopStorageChannelName, this._register(new DesktopStorageChannel(
-			app.getPath('userData'), this.profileRoot, workbenchStatePath,
+			app.getPath('userData'), workbenchStatePath,
 			async () => [
 				electronSession.defaultSession,
 				...(await getPersistentBrowserSessionIds()).map(id => electronSession.fromPartition('persist:ash-browser-' + id)),
 			],
 			context => this.isSessionsWindowContext(context),
-			error => this.logService.warn('files', 'Failed to watch desktop storage', error),
 			() => artifactFiles.directory,
 			{
 				root: chatFolderRoot,

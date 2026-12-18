@@ -1,8 +1,8 @@
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
-import { DeferredPromise, raceCancellationError, RunOnceScheduler } from '../../../base/common/async.js';
+import { raceCancellationError, RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../base/common/cancellation.js';
 import { structuralEquals } from '../../../base/common/equals.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../base/common/observable.js';
 import { isRecord } from '../../../base/common/types.js';
 import type { URI } from '../../../base/common/uri.js';
@@ -12,7 +12,7 @@ import type { AppServerProtocolClient } from '../../agentHost/browser/appServerP
 import { artifactFilesLocation } from '../../artifactCatalog/common/artifactFiles.js';
 import { IConfigurationService } from '../../configuration/common/configuration.js';
 import { projectMaterialFilesLocation, resolveProjectMaterialFilesDirectory, type ProjectMaterialFilesConfiguration } from '../../projects/common/projectMaterialFiles.js';
-import type { DesktopStorageMeasureRequest, DesktopStorageUsage, DesktopStorageWatchEvent, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
+import type { DesktopStorageRoots, IProfileStorageService, ProfileStorageOverview, ProfileStorageUsage, ManagedWorktrees, WorktreeCleanupTarget, WorktreePreferences } from '../common/profileStorageService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../common/storage.js';
 
 const overviewStorageKey = 'sessions.deviceStorage.usage.v2';
@@ -21,8 +21,8 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	declare readonly _serviceBrand: undefined;
 	private readonly latestOverview = observableValue<ProfileStorageOverview | ProfileStorageUsage | undefined>(this, undefined);
 	readonly overview: IObservable<ProfileStorageUsage | undefined> = this.latestOverview;
-	private readonly watch = this._register(new MutableDisposable());
-	private readonly watchReady = new DeferredPromise<void>();
+	private started = false;
+	private watching = false;
 	private dirty = false;
 	private measurement: { controller: AbortController; result: Promise<ProfileStorageOverview>; } | undefined;
 	private readonly backgroundRefresh = this._register(new RunOnceScheduler(() => {
@@ -43,9 +43,15 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 			if (!event.affectsConfiguration(projectMaterialFilesLocation) && !event.affectsConfiguration(artifactFilesLocation)) return;
 			this.latestOverview.set(undefined);
 			// The previous estimate includes different files and must not be reused for the new folder.
-			if (this.watch.value) void this.refreshOverview().catch(() => undefined);
+			if (this.started) void this.refreshOverview().catch(() => undefined);
 		}));
-		this._register(localConnection?.onStateChange(state => { if (state === 'ready') this.invalidate(); }));
+		this._register(localConnection?.onNotification(event => {
+			if (event.method === 'storage/changed') this.invalidate();
+		}));
+		this._register(localConnection?.onStateChange(state => {
+			this.watching = false;
+			if (state === 'ready') this.invalidate();
+		}));
 		this._register(toDisposable(() => this.measurement?.controller.abort()));
 	}
 
@@ -68,17 +74,15 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 		// File watches do not cover downtime. A restored estimate can be shown immediately,
 		// but only a live measurement supplies the cleanup inventory and establishes a baseline.
 		const live = this.latestOverview.get();
-		if (live && 'worktrees' in live && !this.dirty && !this.measurement) return live;
+		if (this.watching && live && 'worktrees' in live && !this.dirty && !this.measurement) return live;
 		return raceCancellationError(this.measurement?.result ?? this.refreshOverview(), signal);
 	}
 
 	async refreshOverview(): Promise<ProfileStorageOverview> {
 		this.assertNotDisposed();
 		const connection = this.connection;
-		this.watch.value ??= this.desktop.listen<DesktopStorageWatchEvent>('watchOverview')(event => {
-			if (event === 'ready') void this.watchReady.complete();
-			else if (event === 'changed' && this.watchReady.isSettled) this.invalidate();
-		});
+		this.started = true;
+		this.watching = false;
 		// An explicit refresh supersedes a measurement that started before the user's action.
 		this.measurement?.controller.abort();
 		this.backgroundRefresh.cancel();
@@ -103,7 +107,7 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	}
 
 	private invalidate(): void {
-		if (!this.watch.value) return;
+		if (!this.started) return;
 		this.dirty = true;
 		if (!this.measurement && !this.backgroundRefresh.isScheduled()) this.backgroundRefresh.schedule();
 	}
@@ -113,29 +117,29 @@ export class DesktopProfileStorageService extends Disposable implements IProfile
 	}
 
 	private async measureOverview(connection: AppServerProtocolClient, projectFilesRoot: string, signal: AbortSignal): Promise<ProfileStorageOverview> {
-		if (!this.watchReady.isSettled) await raceCancellationError(this.watchReady.p, signal);
 		throwIfCancelled(signal);
-		const { worktrees, ...overview } = await connection.request(APP_SERVER_METHODS['storage/overview'], { projectFilesRoot }, { signal });
+		const roots = await this.desktop.call<DesktopStorageRoots>('storageRoots').catch(() => undefined);
 		throwIfCancelled(signal);
+		const { worktrees, desktopBytes, watching, ...overview } = await connection.request(APP_SERVER_METHODS['storage/overview'], { projectFilesRoot, ...roots }, { signal });
+		throwIfCancelled(signal);
+		const generation = connection.generation;
 		using cancellation = new CancellationTokenSource();
 		const cancel = () => cancellation.cancel();
 		signal.addEventListener('abort', cancel, { once: true });
-		let desktop: DesktopStorageUsage | undefined;
+		let worktreeAvailableBytes: number | undefined;
 		try {
-			const request: DesktopStorageMeasureRequest = { worktreeRoot: overview.worktreeRoot, projectFilesRoot };
-			desktop = await this.desktop.call<DesktopStorageUsage>('measure', request, cancellation.token);
+			worktreeAvailableBytes = await this.desktop.call<number | undefined>('worktreeAvailableBytes', overview.worktreeRoot, cancellation.token);
 		} catch {
 			throwIfCancelled(signal);
 		} finally {
 			signal.removeEventListener('abort', cancel);
 		}
+		throwIfCancelled(signal);
+		this.watching = watching && connection.state === 'ready' && generation === connection.generation;
+		const desktop = roots && desktopBytes !== undefined ? { root: roots.desktopRoot, bytes: desktopBytes } : undefined;
 		return {
-			...overview,
-			// The server already included profile-local artifacts in otherBytes.
-			otherBytes: Math.max(0, overview.otherBytes - (desktop?.artifactsInProfile ? desktop.artifactBytes ?? 0 : 0)),
-			...(desktop?.artifactBytes !== undefined && { artifactBytes: desktop.artifactBytes }),
-			desktop: desktop && { root: desktop.root, bytes: desktop.bytes }, worktreeAvailableBytes: desktop?.worktreeAvailableBytes,
-			complete: overview.complete && (desktop?.complete ?? false), worktrees: worktrees.map(({ title, identity, sizeBytes }) => ({
+			...overview, desktop, worktreeAvailableBytes,
+			complete: overview.complete && desktop !== undefined, worktrees: worktrees.map(({ title, identity, sizeBytes }) => ({
 				title, sizeBytes, sessionId: identity.sessionId, threadId: identity.threadId, path: identity.checkoutRoot, revision: identity.expectedSequence,
 			}))
 		};

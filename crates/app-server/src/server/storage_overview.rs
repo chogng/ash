@@ -43,8 +43,16 @@ impl AppServer {
         cancellation: &CancellationToken,
     ) -> Result<serde_json::Value, RpcError> {
         require_local_storage(connection)?;
-        let project_files = params.project_files_root.as_deref().map(Path::new);
-        if project_files.is_some_and(|path| {
+        if [
+            &params.project_files_root,
+            &params.desktop_root,
+            &params.workbench_state_path,
+            &params.artifact_root,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|root| {
+            let path = Path::new(root);
             let value = path.as_os_str().as_encoded_bytes();
             !path.is_absolute() || value.len() > 32_768 || value.contains(&0)
         }) {
@@ -55,6 +63,19 @@ impl AppServer {
             .runtime()
             .ok_or_else(storage_unavailable)?;
         let (_, _, manager) = self.worktree_storage_settings(state.profile_root())?;
+        let watching = params
+            .workbench_state_path
+            .as_deref()
+            .is_some_and(|ignored| {
+                super::storage_watch::subscribe(
+                    connection,
+                    state.profile_root(),
+                    &manager.settings().root,
+                    &params,
+                    Path::new(ignored),
+                    cancellation,
+                )
+            });
         let candidates = self
             .managed_storage_worktrees(&manager, cancellation)?
             .into_iter()
@@ -70,10 +91,11 @@ impl AppServer {
             state.profile_root(),
             state.database_path(),
             &manager.settings().root,
-            project_files,
+            &params,
             candidates,
             cancellation,
         )?;
+        overview.watching = watching;
         overview.worktrees.sort_by(|left, right| {
             right
                 .size_bytes
@@ -345,7 +367,7 @@ fn measure(
     profile: &Path,
     database: &Path,
     worktrees: &Path,
-    project_files: Option<&Path>,
+    params: &StorageOverviewParams,
     mut candidates: Vec<StorageWorktree>,
     cancellation: &CancellationToken,
 ) -> Result<StorageOverview, RpcError> {
@@ -364,6 +386,9 @@ fn measure(
         session_bytes: 0,
         project_files_bytes: 0,
         other_bytes: 0,
+        watching: false,
+        desktop_bytes: None,
+        artifact_bytes: None,
         complete: true,
         worktrees: Vec::new(),
     };
@@ -375,15 +400,18 @@ fn measure(
             None
         }
     };
-    let project_files = match project_files.map(ash_utils_absolute_path::canonicalize_native) {
-        Some(Ok(root)) if root.is_dir() => Some(root),
-        None => None,
-        Some(Err(error)) if error.kind() == io::ErrorKind::NotFound => None,
-        _ => {
-            overview.complete = false;
-            None
-        }
-    };
+    let mut resolve_directory =
+        |root: Option<&str>| match ash_utils_absolute_path::canonicalize_native(Path::new(root?)) {
+            Ok(path) if path.is_dir() => Some(path),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            _ => {
+                overview.complete = false;
+                None
+            }
+        };
+    let project_files = resolve_directory(params.project_files_root.as_deref());
+    let desktop = resolve_directory(params.desktop_root.as_deref());
+    let artifacts = resolve_directory(params.artifact_root.as_deref());
     if let Some(root) = &project_files {
         // A containing folder must leave the existing worktree and session roots in their own buckets.
         let excluded = worktrees
@@ -441,6 +469,40 @@ fn measure(
     let worktree_exclusion = worktrees.into_iter().collect::<HashSet<_>>();
     let mut storage_exclusions = worktree_exclusion.clone();
     storage_exclusions.extend(project_files.iter().cloned());
+    // Project copies and worktrees own any library below them. Exclude the
+    // library from both remaining scans instead of subtracting an estimate later.
+    let artifacts = artifacts.filter(|path| {
+        !storage_exclusions
+            .iter()
+            .any(|root| strip_native_prefix(path, root).is_ok())
+    });
+    if let Some(library) = &artifacts {
+        let mut excluded = storage_exclusions.clone();
+        if strip_native_prefix(&profile, library).is_ok() {
+            excluded.insert(profile.clone());
+        }
+        overview.artifact_bytes = Some(directory_bytes(
+            library,
+            &excluded,
+            cancellation,
+            &mut overview.complete,
+        )?);
+    }
+    if let Some(root) = desktop {
+        let mut excluded = storage_exclusions.clone();
+        excluded.insert(profile.clone());
+        excluded.extend(artifacts.iter().cloned());
+        overview.desktop_bytes = Some(directory_bytes(
+            &root,
+            &excluded,
+            cancellation,
+            &mut overview.complete,
+        )?);
+    } else if params.desktop_root.is_some() {
+        overview.complete = false;
+    }
+    storage_exclusions
+        .extend(artifacts.filter(|path| strip_native_prefix(&profile, path).is_err()));
     let entries = fs::read_dir(&profile).map_err(storage_error)?;
     for entry in entries {
         let Ok(entry) = entry else {
