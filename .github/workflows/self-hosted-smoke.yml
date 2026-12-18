@@ -1,0 +1,44 @@
+name: Self-hosted smoke
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/self-hosted-smoke.yml
+
+concurrency:
+  group: self-hosted-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke (ash-linux)
+    runs-on: [self-hosted, Linux, X64, ash-linux]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check runner environment
+        run: |
+          set -eux
+          uname -a
+          nproc
+          free -g
+          df -h /
+          sudo -n true
+          python3 --version
+          git rev-parse HEAD
+          git log -1 --oneline
+
+      - name: Check network endpoints
+        run: |
+          for url in \
+            https://api.github.com \
+            https://codeload.github.com \
+            https://mirrors.ustc.edu.cn/rust-static/ \
+            https://registry.npmmirror.com; do
+            curl -s -o /dev/null -m 10 -w "$url -> %{http_code} %{time_total}s\n" "$url"
+          done
