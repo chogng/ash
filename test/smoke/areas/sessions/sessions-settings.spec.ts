@@ -147,7 +147,7 @@ test.describe('Settings in Simplified Chinese', () => {
 		await page.keyboard.press('ControlOrMeta+,');
 		const settings = page.getByRole('region', { name: '设置', exact: true });
 		const navigation = sessionsSettingsNavigation(settings);
-		await navigation.getByRole('button', { name: '设备存储', exact: true }).click();
+		await navigation.getByRole('button', { name: '存储', exact: true }).click();
 		const projectFiles = settings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 		await expect(projectFiles).toHaveCount(1);
 		await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeVisible();
@@ -699,7 +699,7 @@ test('Sessions General settings switch the interface language in place and persi
 	await expect(chineseSettings.getByRole('group', { name: '启动时打开', exact: true })).toContainText('下次启动生效。直接打开项目时，以项目为准。');
 	await expect(chineseSettings.getByText('选择 Ash 界面使用的语言。')).toBeHidden();
 	await page.screenshot({ path: testInfo.outputPath('general-settings.png'), scale: 'css' });
-	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '设备存储', exact: true }).click();
+	await sessionsSettingsNavigation(chineseSettings).getByRole('button', { name: '存储', exact: true }).click();
 	const projectFiles = chineseSettings.locator('[data-settings-tree-item-id="sessions.projects.localFilesLocation"]');
 	await expect(projectFiles.getByText('项目文件副本', { exact: true })).toBeVisible();
 	await expect(projectFiles.getByRole('button', { name: '更改项目文件副本目录', exact: true })).toBeEnabled();

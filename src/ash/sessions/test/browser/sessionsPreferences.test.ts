@@ -1858,11 +1858,11 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		assert.equal(storageReads, 0, 'viewing General does not measure storage');
 		const dataGroup = window.document.querySelector('[role="group"][aria-label="数据"]');
 		assert.ok(dataGroup);
-		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档', '设备存储']);
+		assert.deepEqual([...dataGroup.querySelectorAll('[data-settings-category-id]')].map(button => button.textContent), ['已归档', '存储']);
 		await preferences.open({ section: 'storage' });
 		await new Promise(resolve => setTimeout(resolve, 0));
 		const storagePanel = window.document.querySelector<HTMLElement>('[data-settings-tree-group-id="storage.section.settings"]')!;
-		assert.equal(categoryButton('storage').textContent, '设备存储');
+		assert.equal(categoryButton('storage').textContent, '存储');
 		assert.equal(storageReads, 1);
 		const breakdown = storagePanel.querySelector('.ash-settings-section-breakdown')!;
 		assert.equal(breakdown.getAttribute('aria-label'), '磁盘占用');

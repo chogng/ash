@@ -217,7 +217,7 @@
   "ash.sessions": {
     "sessions.environment.reviewUncommitted": "未提交的更改（{0}）",
     "sessions.environment.uncommittedHelp": "所选工作树有未提交的文件时，按 Tab 到达环境卡片中的“未提交的更改”，按 Enter 或空格打开差异。",
-    "sessions.storage.deviceTitle": "设备存储",
+    "sessions.storage.deviceTitle": "存储",
     "sessions.worktrees.createAndCleanup": "创建与清理",
     "sessions.worktrees.help": "按 Tab 在设置之间移动。选择「更改」可选择工作树根目录。按 Enter 保存保留数量。在 Code 命令面板运行「清理已归档工作树」可手动清理。",
     "sessions.worktrees.root": "工作树根目录",

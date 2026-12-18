@@ -23,7 +23,7 @@ import { IWorkbenchEnvironmentService } from '../../../workbench/services/enviro
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { IWorkingCopyService } from '../../../workbench/services/workingCopy/common/workingCopyService.js';
 
-test('Device Storage shows the active Artifact directory and switches it from the localized setting', async () => {
+test('Storage shows the active Artifact directory and switches it from the localized setting', async () => {
 	const browser = new JSDOM('<body></body>');
 	using window = toDisposable(() => browser.window.close());
 	using aria = setARIAContainer(browser.window.document.body);

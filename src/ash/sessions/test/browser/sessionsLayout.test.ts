@@ -2692,7 +2692,7 @@ suite('sessions browser component', () => {
 			const data = navigation.getByRole('group', { name: 'Data', exact: true });
 			const archive = data.getByRole('button', { name: 'Archived', exact: true });
 			await expect(basics.getByRole('button', { name: 'Archived', exact: true })).toHaveCount(0);
-			await expect(navigation.getByRole('button', { name: 'Device Storage', exact: true })).toHaveCount(0);
+			await expect(navigation.getByRole('button', { name: 'Storage', exact: true })).toHaveCount(0);
 			await basics.getByRole('button', { name: 'Voice', exact: true }).press('ArrowDown');
 			await expect(navigation.getByRole('button', { name: 'Models', exact: true })).toBeFocused();
 			await page.keyboard.press('End');

@@ -36,7 +36,7 @@ flowchart TD
 
 Preferences 从配置注册表的 schema 解析类型、文案、作用域和选项，并通过配置服务读写。Sessions 布局按 ID 声明分类和顺序。宿主专属条目可以声明 `setting.included: false` 后由宿主按 ID 显式解析。
 
-Agent Window 的设置用同一棵树呈现注册配置与语言模型、账号、Hooks、设备存储、工作树、归档聊天等表单。管理命令可直达对应分类，业务状态由各自的服务持有。桌面端可在“设备存储”中查看和更改 [Artifact 存储位置](artifacts.md#存储设置)。IDE 使用自己的设置编辑器。接入约束见 [Preferences README](../src/ash/workbench/contrib/preferences/README.md)。
+Agent Window 的设置用同一棵树呈现注册配置与语言模型、账号、Hooks、存储、工作树、归档聊天等表单。管理命令可直达对应分类，业务状态由各自的服务持有。桌面端可在“存储”中查看和更改 [Artifact 存储位置](artifacts.md#存储设置)。IDE 使用自己的设置编辑器。接入约束见 [Preferences README](../src/ash/workbench/contrib/preferences/README.md)。
 
 ### 搜索与设置操作
 
