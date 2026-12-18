@@ -157,8 +157,16 @@
 	.ash-sessions-titlebar-session-content {
 	box-sizing: border-box;
 	/* Keep room for a title action and both insets beside the editor divider. */
-	min-width: var(--ash-spacing-size400);
+	min-width: calc(
+		var(--ash-toolbar-actionSize) + 2 * var(--ash-spacing-size80)
+	);
 	padding-inline-end: var(--ash-spacing-size80);
+}
+
+.ash-sessions-titlebar.has-editor-region:not(.ash-sessions-titlebar-code)
+	.ash-sessions-titlebar-session-content {
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, var(--ash-editorGroup-border));
 }
 
 .ash-sessions-titlebar-session-content {
@@ -167,7 +175,7 @@
 	min-width: 0;
 	align-items: center;
 	align-self: stretch;
-	padding-inline-start: var(--ash-spacing-size40);
+	padding-inline-start: var(--ash-spacing-size80);
 }
 
 .ash-sessions-titlebar-center-left:not([hidden]) {
@@ -191,13 +199,7 @@
 	min-width: 0;
 }
 
-.ash-sessions-titlebar-session-content:has(
-	.ash-sessions-titlebar-widget.session-menu-open
-) {
-	/* Let the open menu receive outside clicks in the window's drag region. */
-	-webkit-app-region: no-drag;
-}
-
+.ash-electron-titlebar .ash-sessions-titlebar-session-content,
 .ash-workbench[data-runtime="electron"] .ash-sessions-titlebar {
 	-webkit-app-region: drag;
 }

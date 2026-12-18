@@ -7,11 +7,16 @@
 .ash-sessions-titlebar-widget:not([hidden]) {
 	display: flex;
 	align-items: center;
-	gap: var(--ash-spacing-size40);
 }
 
 .ash-sessions-titlebar-title {
 	min-width: 0;
+}
+
+.ash-sessions-titlebar-title > .ash-inline-rename-input {
+	padding-inline: calc(
+		var(--ash-spacing-size40) - var(--ash-strokeThickness)
+	);
 }
 
 .ash-sessions-titlebar-conversation-title:not([hidden]) {
@@ -19,19 +24,10 @@
 }
 
 .ash-sessions-titlebar-conversation-title {
-	overflow: hidden;
-	padding: var(--ash-spacing-size20) var(--ash-spacing-size40);
-	border: var(--ash-strokeThickness) solid transparent;
 	font-size: var(--ash-fontSize-label1);
 	font-weight: var(--ash-fontWeight-regular);
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	user-select: none;
 	-webkit-app-region: no-drag;
-}
-
-.ash-sessions-titlebar-conversation-title.editable {
-	cursor: text;
 }
 
 .ash-sessions-titlebar-conversation-actions {
@@ -46,8 +42,8 @@
 .ash-sessions-titlebar-widget .ash-button.ash-sessions-titlebar-more {
 	flex-shrink: 0;
 	box-sizing: border-box;
-	inline-size: var(--ash-spacing-size280);
-	block-size: var(--ash-spacing-size280);
+	inline-size: var(--ash-toolbar-actionSize);
+	block-size: var(--ash-toolbar-actionSize);
 	padding: 0;
 }
 

@@ -727,6 +727,8 @@ suite('sessions browser component', () => {
 		await open('Host A');
 		await menu.press('Enter');
 		await expect(page.getByRole('menu').last()).toBeVisible();
+		const popup = page.locator('.ash-context-view').filter({ has: page.getByRole('menu').last() });
+		expect(Math.abs((await popup.boundingBox())!.x - (await menu.boundingBox())!.x)).toBeLessThanOrEqual(1);
 		await expect(page.getByText('资源保护', { exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		await expect(allow).toHaveCount(0);
@@ -765,6 +767,24 @@ suite('sessions browser component', () => {
 		expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(call => call.method === 'send' || call.method === 'queue'))).toEqual([]);
 	});
 
+	async function expectTitleHover(title: Locator, menu: Locator, hint: string) {
+		const titleBounds = (await title.boundingBox())!;
+		const menuBounds = (await menu.boundingBox())!;
+		const content = title.page().locator('.ash-sessions-titlebar-session-content');
+		expect(titleBounds.x - (await content.boundingBox())!.x).toBeCloseTo(8);
+		expect(menuBounds.x).toBeCloseTo(titleBounds.x + titleBounds.width);
+		expect(menuBounds.y).toBeCloseTo(titleBounds.y);
+		expect(menuBounds.height).toBe(titleBounds.height);
+		expect(menuBounds.width).toBe(menuBounds.height);
+		await title.hover();
+		await expect(title.page().getByRole('tooltip')).toHaveText(hint);
+		const background = await title.evaluate(node => getComputedStyle(node).backgroundColor);
+		await expect(menu).not.toHaveCSS('background-color', background);
+		await menu.hover();
+		await expect(title).not.toHaveCSS('background-color', background);
+		await expect(menu).toHaveCSS('background-color', background);
+	}
+
 	test('Code New hides the draft title and hands off selection to an existing conversation in Chinese', async function () {
 		const { page } = browserTests;
 		await page.goto('/sessions.html?multiHost&locale=zh-CN&inheritWorkspace');
@@ -795,8 +815,11 @@ suite('sessions browser component', () => {
 		await expect(row).toHaveAttribute('aria-selected', 'true');
 		await expect(newSession).not.toHaveAttribute('aria-current');
 		await expect(newSession.locator('.ash-icon')).toHaveAttribute('data-ash-icon-id', 'add');
-		await expect(sessionTitle.locator('.ash-sessions-titlebar-conversation-title')).toHaveText('Task from Host A');
-		await expect(sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true })).toBeVisible();
+		const title = sessionTitle.locator('.ash-sessions-titlebar-conversation-title');
+		const more = sessionTitle.getByRole('button', { name: '更多会话操作（Task from Host A）', exact: true });
+		await expect(title).toHaveText('Task from Host A');
+		await expect(more).toBeVisible();
+		await expectTitleHover(title, more, '双击重命名');
 		await newSession.click();
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-environment-picker')).toContainText('Host A');
 		await expect(page.locator('.ash-sessions-chat-slot.active .ash-sessions-workspace-picker')).toContainText('inherited-project');
@@ -3199,10 +3222,13 @@ suite('sessions browser component', () => {
 		const input = titlebar.getByRole('textbox', { name: 'Session name', exact: true });
 		await expect(chatTitle).toHaveText('New Chat');
 		await expect(chatActions).toHaveAttribute('aria-haspopup', 'menu');
+		await expectTitleHover(chatTitle, chatActions, 'Double-click to rename');
 		await expect(titlebar.getByRole('button', { name: 'More Sessions Actions', exact: true })).toHaveCount(0);
 		await chatActions.press('Enter');
 		await expect(chatActions).toHaveAttribute('aria-expanded', 'true');
 		await expect(rename).toBeVisible();
+		const popup = page.locator('.ash-context-view').filter({ has: rename });
+		expect(Math.abs((await popup.boundingBox())!.x - (await chatActions.boundingBox())!.x)).toBeLessThanOrEqual(1);
 		await expect(page.getByRole('menuitemcheckbox', { name: 'Resource protection', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Open in new window', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Set Working Directory…', exact: true })).toHaveCount(0);

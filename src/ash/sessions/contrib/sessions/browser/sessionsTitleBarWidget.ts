@@ -5,7 +5,7 @@ import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolb
 import './media/sessionsTitleBarWidget.css';
 import { addDisposableListener, getActiveElement, h, stopEvent } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
-import { AnchorAlignment, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { raceCancellation } from '../../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
@@ -34,7 +34,7 @@ import { IChatSessionNavigationService } from '../../../../workbench/services/ch
 import { SHOW_SESSIONS_PICKER_COMMAND_ID } from './sessionsActions.js';
 import { sessionListProjectActions, sessionProjectOrganization } from './views/sessionsListActions.js';
 import { conversationMenuActions, sessionCopyOperations, type ConversationMenuOptions } from '../../../browser/agentSessionsModel.js';
-import { renderInlineRenameInput, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
+import { renderInlineRenameInput, setupRenameTitleHover, showInlineRenameInput } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { buildAgentHostSessionWorkspace } from '../../../../workbench/contrib/sessions/common/agentHostSessionWorkspace.js';
 import { AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { chatExecutionWorkspace } from '../../../../workbench/services/sessions/common/session.js';
@@ -139,9 +139,9 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			className: 'ash-sessions-titlebar-conversation-title ash-titlebar-interactive-region',
 		});
 		titleContainer.append(conversationTitle);
-		const setMenuOpen = (visible: boolean) => { element.classList.toggle('session-menu-open', visible); };
 		let showConversationTitle = false;
-		const titleHovers = [button.element, conversationTitle].map(target => this._register(hovers.setupHover({ target, content: undefined })));
+		this._register(setupRenameTitleHover(conversationTitle));
+		const buttonHover = this._register(hovers.setupHover({ target: button.element, content: undefined }));
 		let edit: { readonly target: TitleRename; saving: boolean; } | undefined;
 		const input = renderInlineRenameInput(titleContainer, {
 			label: localize('sessions.titlebar.sessionName', 'Session name'),
@@ -152,7 +152,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		const beginEdit = (target: TitleRename) => {
 			if (edit?.saving) return;
 			edit = { target, saving: false };
-			for (const hover of titleHovers) hover.hide();
+			buttonHover.hide();
 			showInlineRenameInput(input, target.title);
 			updateTitleVisibility();
 		};
@@ -228,7 +228,6 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				if (activeMenu !== request) return;
 				activeMenu = undefined;
 				cancellation.dispose();
-				setMenuOpen(false);
 				anchor.setAttribute('aria-expanded', 'false');
 				if (reason === ContextViewHideReason.Escape && anchor.isConnected && !element.hidden && !moreButton.hidden) moreButton.focus();
 			};
@@ -255,13 +254,11 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				}
 				const actions = getSessionActions(surface, key, continuation, projectMenu);
 				if (!actions.length) return close();
-				setMenuOpen(true);
 				anchor.setAttribute('aria-expanded', 'true');
 				contextMenus.showContextMenu({
 					getAnchor: () => anchor,
 					getActions: () => actions,
 					cancellationToken: cancellation.token,
-					anchorAlignment: AnchorAlignment.Right,
 					iconPlacement: 'none',
 					autoSelectFirstItem: keyboard,
 					onHide: (_cancelled, reason) => close(reason),
@@ -318,12 +315,10 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				},
 			});
 		};
-		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });
-		element.append(actions);
 		const more = (surface: 'chat' | 'code') => surface === 'code'
 			? localize('sessions.titlebar.moreSessionActions', 'More session actions')
 			: localize('sessions.titlebar.moreChatActions', 'More chat actions');
-		const moreButton = this.moreButton = this._register(new Button(actions, {
+		const moreButton = this.moreButton = this._register(new Button(element, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			size: 'small',
@@ -335,6 +330,8 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 		moreButton.element.classList.add('ash-titlebar-interactive-region', 'ash-sessions-titlebar-more');
 		moreButton.element.setAttribute('aria-haspopup', 'menu');
 		moreButton.element.setAttribute('aria-expanded', 'false');
+		const actions = h(element.ownerDocument, 'div', { className: 'ash-sessions-titlebar-conversation-actions' });
+		element.append(actions);
 		const titleToolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, actions, Menus.SessionTitleBar, {
 			presentation: 'inherit-foreground',
 			contextKeyService: contextKeys,
@@ -392,13 +389,12 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			}
 			if (element.hidden) {
 				picker.clear();
-				for (const hover of titleHovers) hover.hide();
+				buttonHover.hide();
 				return;
 			}
 			if (entry) {
 				conversationTitle.textContent = entry.title;
 				moreButton.element.setAttribute('aria-label', localize('sessions.titlebar.chatActions', 'More chat actions ({0})', entry.title));
-				for (const hover of titleHovers) hover.update(entry.title);
 				return;
 			}
 			if (count) {
@@ -408,7 +404,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				button.icon = Lxicon.warning;
 				button.label = attention;
 				button.element.setAttribute('aria-label', attention);
-				for (const hover of titleHovers) hover.update(attention);
+				buttonHover.update(attention);
 				return;
 			}
 			let label: string | undefined;
@@ -449,12 +445,12 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 				: localize('sessions.titlebar.chatActions', 'More chat actions ({0})', title));
 			const workspaceDetails = path && branch ? localize('sessions.titlebar.branch', '{0} · {1}', path, branch) : path || contextLabel;
 			const hoverContent = () => {
-				const titleLabel = showConversationTitle ? conversationTitle : button.element.querySelector('.ash-button-label');
+				const titleLabel = button.element.querySelector('.ash-button-label');
 				return titleLabel && titleLabel.scrollWidth > titleLabel.clientWidth
 					? title
 					: workspaceDetails;
 			};
-			for (const hover of titleHovers) hover.update(hoverContent);
+			buttonHover.update(hoverContent);
 		}));
 	}
 

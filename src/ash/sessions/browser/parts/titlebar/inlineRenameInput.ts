@@ -1,6 +1,18 @@
 import './media/inlineRenameInput.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { localize } from '../../../../nls.js';
 import { toDisposable, type DisposableStore } from '../../../../base/common/lifecycle.js';
+
+export function setupRenameTitleHover(title: HTMLElement) {
+	title.classList.add('ash-inline-rename-title');
+	return getHoverDelegate().setupDelayedHover(title, () => {
+		const name = title.textContent ?? '';
+		if (!title.classList.contains('editable')) return { content: name };
+		const hint = localize('sessions.titlebar.renameHint', 'Double-click to rename');
+		return { content: title.scrollWidth > title.clientWidth ? `${name}\n${hint}` : hint };
+	});
+}
 
 interface InlineRenameInputOptions {
 	readonly label: string;

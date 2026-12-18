@@ -217,6 +217,11 @@ suite('Projects toolbar', () => {
 			}
 			await expect(switcher.locator('[data-ash-icon-id="chevron-right-compact"]')).toHaveCSS('font-size', '12px');
 			await expect(toggle.locator('[data-ash-icon-id="toolbar-more"]')).toBeVisible();
+			const titleBounds = (await current.boundingBox())!;
+			const menuBounds = (await toggle.boundingBox())!;
+			expect(menuBounds.x).toBeCloseTo(titleBounds.x + titleBounds.width);
+			expect(menuBounds.y).toBeCloseTo(titleBounds.y);
+			expect(menuBounds.height).toBe(titleBounds.height);
 			const tooltip = page.getByRole('tooltip');
 			await current.hover();
 			await expect(current).toHaveCSS('cursor', 'text');

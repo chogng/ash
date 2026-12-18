@@ -1,7 +1,6 @@
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
-import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { ActionWidgetDropdown } from '../../../../platform/actionWidget/browser/actionWidgetDropdown.js';
 import { IActionWidgetService } from '../../../../platform/actionWidget/browser/actionWidget.js';
@@ -25,6 +24,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../browser/menus.js';
+import { setupRenameTitleHover } from '../../../browser/parts/titlebar/inlineRenameInput.js';
 import { startRowRename } from '../../sessions/browser/views/sessionsListActions.js';
 import { projectNameLabel, validateProjectName } from './projectName.js';
 import { CREATE_PROJECT_COMMAND, renameProject } from './projectsActions.js';
@@ -133,12 +133,7 @@ class ProjectBreadcrumbs extends ButtonActionViewItem {
 		const current = h(document, 'span', { className: 'ash-titlebar-interactive-region', attributes: { 'aria-current': 'page' } });
 		const menuHost = h(document, 'span', { className: 'ash-action-view-item icon ash-titlebar-interactive-region' });
 		trail.append(current, menuHost);
-		this._register(getHoverDelegate().setupDelayedHover(current, () => {
-			const name = current.textContent ?? '';
-			if (!current.classList.contains('editable')) return { content: name };
-			const hint = localize('projects.renameHint', 'Double-click to rename');
-			return { content: current.scrollWidth > current.clientWidth ? `${name}\n${hint}` : hint };
-		}));
+		this._register(setupRenameTitleHover(current));
 		const edit = this._register(new MutableDisposable<DisposableStore>());
 		const action = this._register(new Action('projects.titleMenu', localize('projects.titleMenu', 'Project menu')));
 		action.icon = Lxicon.toolBarMore;

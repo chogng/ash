@@ -2,6 +2,7 @@ import { expect, type Locator } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../test/fixtures/browser/sessions.page.js';
+import { defaultSidebarWidth } from '../../browser/layoutPolicy.js';
 
 suite('Sessions native titlebar layout', () => {
 	const browser = useBrowserTests();
@@ -19,6 +20,43 @@ suite('Sessions native titlebar layout', () => {
 			};
 		})).toEqual({ left: '0px', right: '0px', bottom: bar.y + bar.height, width: 0, stroke: '1px', style: 'solid', visible: true });
 	}
+
+	async function expectTitlebarMenuDismissal(trigger: Locator): Promise<void> {
+		const { page } = browser;
+		await page.locator('.ash-workbench').evaluate(element => element.setAttribute('data-runtime', 'electron'));
+		const titlebar = page.locator('.ash-sessions-titlebar');
+		const content = titlebar.locator('.ash-sessions-titlebar-session-content');
+		await titlebar.evaluate(element => element.classList.add('ash-electron-titlebar'));
+		const regions = [titlebar, content, titlebar.locator('.ash-sessions-titlebar-editor-region'), page.locator('.ash-sessions-auxiliarybar-frame')];
+		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'drag');
+		await trigger.click();
+		const menu = page.getByRole('menu').last();
+		await expect(menu).toBeVisible();
+		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'no-drag');
+		// The menu's pointer shield receives the click over the empty titlebar.
+		const bounds = (await titlebar.boundingBox())!;
+		await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		await expect(menu).toBeHidden();
+		for (const region of regions) await expect(region).toHaveCSS('-webkit-app-region', 'drag');
+	}
+
+	test('clicking the titlebar dismisses the Chat project menu and restores window dragging', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?projectCreation&codeProjectEdit');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+		await expectTitlebarMenuDismissal(page.getByRole('button', { name: 'Project menu', exact: true }));
+	});
+
+	test('clicking the titlebar dismisses the Code session menu and restores window dragging', async () => {
+		const { page } = browser;
+		await page.goto('/sessions.html?multiHost');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await expectTitlebarMenuDismissal(page.locator('.ash-sessions-titlebar-code .ash-sessions-titlebar-more'));
+	});
 
 	test('keeps the top edge clear in Code conversations and above Session Rail', async () => {
 		const { page } = browser;
@@ -288,7 +326,10 @@ suite('Sessions native titlebar layout', () => {
 		await expect(editor).toBeVisible();
 		await expect(editorRegion).toBeVisible();
 		await expect.poll(async () => (await editorRegion.boundingBox())!.x - (await editor.boundingBox())!.x).toBeCloseTo(0, 0);
+		await expect(conversationTitle).toHaveCSS('border-bottom-width', '1px');
 		const title = (await conversationTitle.boundingBox())!;
+		const bar = (await titlebar.boundingBox())!;
+		expect(title.y + title.height).toBe(bar.y + bar.height);
 		expect(title.x + title.width).toBeLessThanOrEqual((await editor.boundingBox())!.x);
 	});
 
@@ -420,7 +461,7 @@ suite('Sessions native titlebar layout', () => {
 		const sash = page.locator('.ash-primary-sidebar-sash');
 		const width = async () => (await sidebar.boundingBox())!.width;
 		const initialWidth = await width();
-		expect(initialWidth).toBe(270);
+		expect(initialWidth).toBe(defaultSidebarWidth);
 		const resetSidebar = async () => {
 			await sash.press('ArrowRight');
 			await expect.poll(width).toBeGreaterThan(initialWidth);
@@ -980,11 +1021,11 @@ suite('Sessions native titlebar layout', () => {
 		const toolbar = widget.getByRole('toolbar', { name: '会话操作', exact: true });
 		const toolbarBounds = (await toolbar.boundingBox())!;
 		const leftInset = titleBounds.x - contentBounds.x;
-		expect(leftInset).toBeCloseTo(4, 0);
+		expect(leftInset).toBeCloseTo(8, 0);
 		expect(buttonBounds.x + buttonBounds.width).toBeLessThan(toolbarBounds.x);
 		expect(toolbarBounds.x + toolbarBounds.width).toBeCloseTo(contentBounds.x + contentBounds.width, 0);
 		await expect(button.locator('[data-ash-icon-id="ellipsis"]')).toBeVisible();
-		await expect(title).toHaveCSS('padding', '2px 4px');
+		await expect(title).toHaveCSS('padding', '0px 4px');
 		await expect(title).toHaveCSS('cursor', 'text');
 		const titleTextLeft = await title.evaluate(element => {
 			const style = getComputedStyle(element);
@@ -997,7 +1038,6 @@ suite('Sessions native titlebar layout', () => {
 		await expect(button).toHaveAttribute('aria-expanded', 'true');
 		await rename.press('Enter');
 		await expect(input).toHaveValue('Task from Host B');
-		await expect(input).toHaveCSS('padding', '2px 4px');
 		const inputTextLeft = await input.evaluate(element => {
 			const style = getComputedStyle(element);
 			return element.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
@@ -1088,6 +1128,7 @@ suite('Sessions native titlebar layout', () => {
 			const { page } = browser;
 			await page.goto(`/sessionsTitlebar.html?os=${os}`);
 			await page.waitForFunction(() => !!window.ashSessionsTitlebarFixture);
+			await expect(page.locator('.ash-sessions-titlebar-session-content')).toHaveCSS('-webkit-app-region', 'drag');
 			const button = page.getByRole('button', { name: 'Session information', exact: true });
 			const leftInset = os === 'mac' ? 84 : 0;
 			const rightInset = os === 'windows' ? 140 : 0;
