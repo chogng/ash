@@ -31,7 +31,9 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 			throw new TypeError('Auxiliary windows require an empty same-origin document');
 		}
 		const features = new URLSearchParams(details.features.replaceAll(',', '&'));
-		const options: BrowserWindowConstructorOptions = { ...resolveWindowTitleBarOptions(titleBarStyle) };
+		const options: BrowserWindowConstructorOptions = features.get('window-frame') === 'no'
+			? { frame: false, transparent: features.get('window-transparent') === 'yes', skipTaskbar: true }
+			: resolveWindowTitleBarOptions(titleBarStyle);
 		const requestedZoom = features.get('window-zoom-level');
 		const inheritedZoom = this.getFocusedWindow()?.win.webContents.getZoomLevel() ?? zoomLevel;
 		const effectiveZoom = requestedZoom === null ? inheritedZoom : Number(requestedZoom);
@@ -78,7 +80,7 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 		return options;
 	}
 
-	public registerWindow(webContents: WebContents, parentId: number, options: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'width' | 'height' | 'show'> = {}): IDisposable {
+	public registerWindow(webContents: WebContents, parentId: number, options: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'width' | 'height' | 'show' | 'frame' | 'titleBarOverlay'> = {}): IDisposable {
 		this.assertNotDisposed();
 		const window = this.resolveWindow(webContents);
 		if (!window || window.isDestroyed()) {
@@ -93,7 +95,7 @@ export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliar
 			restoreWindowBounds(window, { x, y, width, height });
 		}
 		const parent = this.windows.get(parentId);
-		const auxiliary = this.windows.set(window.id, new AuxiliaryWindow(window, parent?.parentId ?? parentId));
+		const auxiliary = this.windows.set(window.id, new AuxiliaryWindow(window, parent?.parentId ?? parentId, options.frame === false && !options.titleBarOverlay));
 		const resources = this.listeners.set(window.id, new DisposableStore());
 		resources.add(auxiliary.onDidChangeState(() => {
 			if (!window.isDestroyed()) this.stateChanged.fire({ parentId: auxiliary.parentId, event: { windowName: webContents.mainFrame.name, state: auxiliary.getState() } });

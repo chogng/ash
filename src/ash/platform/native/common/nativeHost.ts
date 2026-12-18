@@ -2,6 +2,7 @@ export const NATIVE_HOST_DESKTOP_SCREENSHOT_CHANNEL = 'ash:native-host:desktop-s
 import type { ITerminalOutputSnapshot, ITerminalReconnectLease } from '../../terminal/common/terminal.js';
 import type { TitleBarStyleConfiguration, IColorScheme, IWindowAlwaysOnTopChangedEvent, IAuxiliaryWindowInitialization, IAuxiliaryWindowStateEvent } from '../../window/common/window.js';
 import { validateJsonValue, type JsonValue } from '../../../base/common/jsonValue.js';
+import type { Event } from '../../../base/common/event.js';
 import type { DisposableHandle } from '../../ipc/common/ipc.js';
 import type { FileFilter, MessageBoxOptions, MessageBoxReturnValue, OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue } from '../../../base/parts/sandbox/common/electronTypes.js';
 import type { IWorkbenchWindowInfo, IOpenEmptyWindowOptions } from '../../window/common/window.js';
@@ -230,6 +231,8 @@ export interface INativeHostApi extends ICommonNativeHostService {
 	onDidChangeWindowClientSize(listener: (size: IWindowClientSize | undefined) => void, windowName?: string): DisposableHandle;
 	isAdmin(): Promise<boolean>;
 	getOSColorScheme(): Promise<IColorScheme>;
+	isGPUCompositingEnabled(): Promise<boolean>;
+	readonly onDidChangeGPUCompositing: Event<boolean>;
 	onDidChangeColorScheme(listener: (scheme: IColorScheme) => void): DisposableHandle;
 	showMessageBox(options: MessageBoxOptions): Promise<MessageBoxReturnValue>;
 	listWindows(windowName?: string): Promise<readonly IWorkbenchWindowInfo[]>;

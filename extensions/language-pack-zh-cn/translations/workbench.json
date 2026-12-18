@@ -1,5 +1,11 @@
 {
   "ash": {
+    "glass.invalid": "毛玻璃效果只能开启或关闭。",
+    "glass.title": "毛玻璃效果",
+    "glass.description": "在智能体窗口和现代布局的编辑器窗口中模糊菜单和弹层背景。高对比度或减少透明度开启时使用实色背景。",
+    "glass.opacity.invalid": "不透明度应介于 50 和 100 之间。",
+    "glass.opacity.title": "毛玻璃不透明度",
+    "glass.opacity.description": "设置毛玻璃弹层的背景不透明度。值越低，背景后的内容越清晰。",
     "comments.review.openLine": "打开第 {0} 行的评论",
     "comments.review.addLine": "在第 {0} 行添加评论",
     "comments.review.lineComments": "第 {0} 行的评论",

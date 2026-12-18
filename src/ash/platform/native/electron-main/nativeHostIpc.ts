@@ -1,3 +1,4 @@
+import type { GPUCompositingState } from './gpuCompositingState.js';
 import type { EventEmitter } from 'node:events';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import type { OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue } from '../../../base/parts/sandbox/common/electronTypes.js';
@@ -268,6 +269,19 @@ export function powerMonitorChannel(monitor: Pick<EventEmitter, 'on' | 'removeLi
 				else disposables?.add(subscription);
 				return subscription;
 			};
+		},
+	};
+}
+
+export function gpuCompositingChannel(state: GPUCompositingState): IServerChannel {
+	return {
+		async call<T>(_context: string, command: string, arg?: unknown): Promise<T> {
+			if (command !== 'isGPUCompositingEnabled' || arg !== undefined) throw new TypeError('Invalid GPU compositing query');
+			return state.enabled as T;
+		},
+		listen<T>(_context: string, event: string, arg?: unknown): Event<T> {
+			if (event !== 'onDidChangeGPUCompositing' || arg !== undefined) throw new TypeError('Invalid GPU compositing subscription');
+			return state.onDidChange as Event<T>;
 		},
 	};
 }

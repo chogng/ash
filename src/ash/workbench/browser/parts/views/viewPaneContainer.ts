@@ -1,4 +1,6 @@
 import './media/paneviewlet.css';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { IViewsService } from '../../../services/views/common/viewsService.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -402,4 +404,18 @@ class ViewPaneItem extends Disposable {
 		super();
 		this._register(pane);
 	}
+}
+
+for (const [id, expanded] of [
+	['vscode.collapseView', false],
+	['vscode.expandView', true],
+	['vscode.toggleViewExpansion', undefined],
+] as const) {
+	CommandsRegistry.register(id, (accessor, viewId) => {
+		if (typeof viewId !== 'string' || !viewId) throw new Error('Expected a view ID');
+		const pane = accessor.get(IViewsService).getActiveViewWithId(viewId);
+		if (pane instanceof ViewPane && pane.isVisible() && pane.isHeaderVisible()) {
+			pane.setExpanded(expanded ?? !pane.isExpanded());
+		}
+	});
 }

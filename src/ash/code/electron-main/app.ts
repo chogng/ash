@@ -28,6 +28,10 @@ import { WebviewProtocolProvider } from '../../platform/webview/electron-main/we
 import { isAdmin, TerminalWindowTransferHost } from '../../platform/native/electron-main/nativeHostMainService.js';
 import { ChecksumService, checksumChannel } from '../../platform/checksum/electron-main/checksumService.js';
 import { ProcessMainService } from '../../platform/process/electron-main/processMainService.js';
+import { NullTelemetryServiceShape } from '../../platform/telemetry/common/telemetryUtils.js';
+import { GPUProcessTelemetry } from '../../platform/gpu/electron-main/gpuProcessTelemetry.js';
+import type { IGPULogMessage } from '../../platform/diagnostics/common/diagnostics.js';
+import { GPUCompositingState } from '../../platform/native/electron-main/gpuCompositingState.js';
 import { IGPUProcessMainService } from '../../platform/gpu/electron-main/gpuProcessMainService.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
 import { URLHandlerChannel, URLHandlerChannelClient } from '../../platform/url/common/urlIpc.js';
@@ -119,7 +123,7 @@ import { UserKeyboardLayoutMainService, userKeyboardLayoutChannel } from '../../
 import { NativeMenubarMainService, nativeMenubarIpcRoutes } from '../../platform/menubar/electron-main/menubarMainService.js';
 import { ElectronExtensionHostDebugBroadcastChannel } from '../../platform/debug/electron-main/extensionHostDebugIpc.js';
 import { clearElectronApplicationMenu, createElectronMenubarHost, Menubar } from '../../platform/menubar/electron-main/menubar.js';
-import { powerMonitorChannel, colorSchemeChannel, windowSplashIpcRoutes, nativeHostIpcRoutes, type INativeHostMainService } from '../../platform/native/electron-main/nativeHostIpc.js';
+import { powerMonitorChannel, gpuCompositingChannel, colorSchemeChannel, windowSplashIpcRoutes, nativeHostIpcRoutes, type INativeHostMainService } from '../../platform/native/electron-main/nativeHostIpc.js';
 import { applicationBadgeIpcRoute } from '../../platform/native/electron-main/applicationBadge.js';
 import type { IApplicationBadge } from '../../platform/native/common/native.js';
 import { UpdateMainService } from '../../platform/update/electron-main/updateMainService.js';
@@ -443,6 +447,17 @@ export class AshApplication extends Disposable {
 		super();
 		this._register(mainServices);
 		this.windowServices.registerInstance(IGPUProcessMainService, gpuProcessMainService);
+		if (process.platform === 'darwin') {
+			const desktop: typeof app & { getGPULogMessages?(): IGPULogMessage[]; } = app;
+			// Desktop has no remote telemetry transport. Keep crash diagnostics in the main log.
+			const log = this.logService;
+			const telemetry = new class extends NullTelemetryServiceShape {
+				override publicLog2(name: string, data?: unknown): void {
+					log.warn('gpu', name, data);
+				}
+			}();
+			this._register(new GPUProcessTelemetry(() => desktop.getGPULogMessages?.() ?? [], gpuProcessMainService, telemetry));
+		}
 		this._register(gpuProcessMainService.onDidUpdateFeatureStatus(status => {
 			this.logService.info('gpu', 'GPU feature status changed', { status: status ?? null });
 		}));
@@ -796,6 +811,8 @@ export class AshApplication extends Disposable {
 		}
 		this.themeMainService = this._register(new ThemeMainService(nativeTheme, this.services.state));
 		this.windowServices.registerInstance(IThemeMainService, this.themeMainService);
+		const compositing = this._register(this.windowServices.createInstance(GPUCompositingState));
+		this.mainProcessIpcServer.registerChannel('gpuCompositing', gpuCompositingChannel(compositing));
 		this.mainProcessIpcServer.registerChannel('colorScheme', colorSchemeChannel(this.themeMainService));
 		this.mainProcessIpcServer.registerChannel('powerMonitor', powerMonitorChannel(powerMonitor));
 		this.mainProcessIpcServer.registerChannel('checksum', checksumChannel(app.getAppPath(), app.isPackaged, this._register(new ChecksumService(join(mainOutput, hostIntegrityExecutable)))));

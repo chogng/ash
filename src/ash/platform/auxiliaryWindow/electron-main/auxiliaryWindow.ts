@@ -8,6 +8,7 @@ import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 export interface IAuxiliaryWindow {
 	readonly id: number;
 	readonly parentId: number;
+	readonly frameless: boolean;
 	readonly win: BrowserWindow;
 	readonly lastFocusTime: number;
 	getState(): IAuxiliaryWindowState;
@@ -28,7 +29,7 @@ export class AuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 		return this._lastFocusTime;
 	}
 
-	constructor(public readonly win: BrowserWindow, public readonly parentId: number) {
+	constructor(public readonly win: BrowserWindow, public readonly parentId: number, readonly frameless = false) {
 		super();
 		this.id = win.id;
 		this._register(toDisposable(() => {

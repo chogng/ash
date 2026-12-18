@@ -75,7 +75,7 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			},
 		});
 		this.button = button;
-		button.setTitle(this.action.tooltip, this.action.id);
+		this.bindTooltip(button);
 		container.classList.add('ash-dropdown-menu-action-view-item');
 		container.classList.toggle('ash-dropdown-menu-indicator-visible', this.indicator === 'visible');
 		button.element.setAttribute('aria-haspopup', 'menu');
@@ -83,7 +83,6 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		if (this.action.onDidChange) {
 			this._register(this.action.onDidChange(event => {
 				if (!event || 'label' in event) this.setLabel(this.action.label);
-				if (!event || 'tooltip' in event) button.setTitle(this.action.tooltip, this.action.id);
 				button.enabled = this.action.enabled;
 				button.checked = this.action.checked;
 				if (!button.enabled) this.hide();
@@ -99,6 +98,15 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			stopEvent(event);
 			this.show(true);
 		}));
+	}
+
+	protected bindTooltip(button: Button): void {
+		button.setTitle(this.action.tooltip, this.action.id);
+		if (this.action.onDidChange) {
+			this._register(this.action.onDidChange(event => {
+				if (!event || 'tooltip' in event) button.setTitle(this.action.tooltip, this.action.id);
+			}));
+		}
 	}
 
 	override focus(): void {

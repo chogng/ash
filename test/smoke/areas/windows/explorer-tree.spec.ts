@@ -253,11 +253,10 @@ test('Explorer scrollbar stays at the pane edge while rows remain inset', { tag:
 	await workbench.quickaccess.runCommand('workbench.action.openSettings');
 	const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 	await settings.locator('[data-settings-group-id="workbench"]').click();
-	await settings.locator('[data-settings-category-id="layout"]').click();
-	const style = settings.locator('[data-configuration-key="workbench.layoutStyle"]').getByRole('combobox');
+	await settings.locator('[data-settings-category-id="appearance"]').click();
+	const style = settings.locator('[data-settings-item-id="workbench.experimental.modernUI"]').locator('.ash-switch-track');
 	for (const label of ['Flat', 'Modern']) {
 		await style.click();
-		await page.getByRole('option', { name: label, exact: true }).click();
 		const inset = label === 'Modern' ? 4 : 0;
 		await expect.poll(geometry).toEqual({ trackGap: 0, treeGap: 0, rowInset: inset, rowRightInset: inset, headerInset: 0, outerScroll: 0 });
 	}

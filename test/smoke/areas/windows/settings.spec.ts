@@ -2,6 +2,28 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { expect, test } from '../../../automation/test.js';
 
+test.describe('Modern UI migration', () => {
+	test.use({ electronUserSettings: { 'workbench.layoutStyle': 'flat' } });
+
+	test('Modern UI migrates Flat and updates layout live', { tag: '@electron-ui' }, async ({ workbench }) => {
+		await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
+		const saved = JSON.parse((await readUserSettings(workbench.element.page())).content);
+		expect(saved['workbench.experimental.modernUI']).toBe(false);
+		expect(saved).not.toHaveProperty(['workbench.layoutStyle']);
+		await workbench.settingsEditor.openUserSettingsUI();
+		await workbench.settingsEditor.selectGroup('workbench');
+		await workbench.settingsEditor.selectCategory('appearance');
+		const settings = workbench.settingsEditor.element;
+		await settings.locator('[data-settings-item-id="workbench.experimental.modernUI"]').locator('.ash-switch-track').click();
+		await expect(workbench.element).toHaveAttribute('data-layout-style', 'modern');
+		await settings.locator('[data-configuration-key="window.density.layout"]').getByRole('combobox').click();
+		await settings.page().getByRole('option', { name: 'Compact', exact: true }).click();
+		await expect(workbench.element).toHaveClass(/modern-ui-compact/);
+		await settings.locator('[data-settings-item-id="workbench.experimental.modernUIUppercaseViewHeaders"]').locator('.ash-switch-track').click();
+		await expect(workbench.element).toHaveClass(/ash-uppercase-view-headers/);
+	});
+});
+
 test.describe('IDE Agent settings in Simplified Chinese', () => {
 	test.use({ electronUserSettings: { 'workbench.locale': 'zh-CN' } });
 
@@ -1103,23 +1125,25 @@ test.describe('Manage menu', () => {
 		await workbench.settingsEditor.selectCategory('source-control');
 		const quickDiffWhitespace = page.locator('[data-configuration-key="scm.diffDecorationsIgnoreTrimWhitespace"]').getByRole('combobox');
 		await expect(quickDiffWhitespace).toHaveCSS('height', '24px');
-		await workbench.settingsEditor.selectGroup('extensions');
-		await workbench.settingsEditor.selectCategory('extension.ash.git');
-		await workbench.settingsEditor.selectCategory('extension.ash.git.group.git.sync');
-		const autoFetchPeriod = page.locator('[data-configuration-key="git.autofetchPeriod"]');
-		await expect(autoFetchPeriod).toHaveCSS('height', '24px');
-		await expect(autoFetchPeriod).toHaveCSS('width', '96px');
-		await expect(autoFetchPeriod).toHaveCSS('justify-self', 'end');
-		await expect(autoFetchPeriod).toHaveCSS('appearance', 'textfield');
-		const autoFetch = page.locator('[data-configuration-key="git.autofetch"]').getByRole('combobox');
-		await autoFetch.click();
-		const autoFetchPopup = page.locator('.ash-context-view-default', { has: page.locator('.ash-select-box-list') });
-		const [autoFetchBounds, popupBounds] = await Promise.all([autoFetch.boundingBox(), autoFetchPopup.boundingBox()]);
-		expect(autoFetchBounds).not.toBeNull();
-		expect(popupBounds).not.toBeNull();
-		expect(popupBounds!.width).toBeGreaterThan(autoFetchBounds!.width);
-		expect(Math.abs(popupBounds!.x + popupBounds!.width - autoFetchBounds!.x - autoFetchBounds!.width)).toBeLessThanOrEqual(1);
-		await page.keyboard.press('Escape');
+		if (target.appServerMode === 'required') {
+			await workbench.settingsEditor.selectGroup('extensions');
+			await workbench.settingsEditor.selectCategory('extension.ash.git');
+			await workbench.settingsEditor.selectCategory('extension.ash.git.group.git.sync');
+			const autoFetchPeriod = page.locator('[data-configuration-key="git.autofetchPeriod"]');
+			await expect(autoFetchPeriod).toHaveCSS('height', '24px');
+			await expect(autoFetchPeriod).toHaveCSS('width', '96px');
+			await expect(autoFetchPeriod).toHaveCSS('justify-self', 'end');
+			await expect(autoFetchPeriod).toHaveCSS('appearance', 'textfield');
+			const autoFetch = page.locator('[data-configuration-key="git.autofetch"]').getByRole('combobox');
+			await autoFetch.click();
+			const autoFetchPopup = page.locator('.ash-context-view-default', { has: page.locator('.ash-select-box-list') });
+			const [autoFetchBounds, popupBounds] = await Promise.all([autoFetch.boundingBox(), autoFetchPopup.boundingBox()]);
+			expect(autoFetchBounds).not.toBeNull();
+			expect(popupBounds).not.toBeNull();
+			expect(popupBounds!.width).toBeGreaterThan(autoFetchBounds!.width);
+			expect(Math.abs(popupBounds!.x + popupBounds!.width - autoFetchBounds!.x - autoFetchBounds!.width)).toBeLessThanOrEqual(1);
+			await page.keyboard.press('Escape');
+		}
 		await page.locator('[data-settings-group-id="workbench"]').click();
 		const appearanceRow = page.locator('.ash-tree-row', { has: page.locator('[data-settings-category-id="appearance"]') });
 		expect(await appearanceRow.getAttribute('aria-expanded')).toBeNull();
@@ -1138,17 +1162,22 @@ test.describe('Manage menu', () => {
 			await expect(setting.locator('.ash-settings-indicators')).toHaveCSS('display', 'none');
 			await expect(setting).toHaveCSS('height', '68px');
 		}
-		const layoutStyle = page.locator('[data-configuration-key="workbench.layoutStyle"]');
-		await expect(layoutStyle).toBeVisible();
-		const modernWidth = (await layoutStyle.getByRole('combobox').boundingBox())?.width;
-		expect(modernWidth).toBeDefined();
-		expect(modernWidth!).toBeLessThan(120);
-		const layoutIndicator = layoutStyle.locator('.ash-dropdown-indicator [data-ash-icon-id="chevron-down"]');
+		const modernUI = page.locator('[data-settings-item-id="workbench.experimental.modernUI"]').locator('.ash-switch-track');
+		await modernUI.click();
+		await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
+		await modernUI.click();
+		await expect(workbench.element).toHaveAttribute('data-layout-style', 'modern');
+		const density = page.locator('[data-configuration-key="window.density.layout"]');
+		await expect(density).toBeVisible();
+		const defaultWidth = (await density.getByRole('combobox').boundingBox())?.width;
+		expect(defaultWidth).toBeDefined();
+		expect(defaultWidth!).toBeLessThan(120);
+		const layoutIndicator = density.locator('.ash-dropdown-indicator [data-ash-icon-id="chevron-down"]');
 		await expect(layoutIndicator).toBeVisible();
-		await expect(layoutStyle.getByRole('combobox')).toHaveCSS('gap', '4px');
+		await expect(density.getByRole('combobox')).toHaveCSS('gap', '4px');
 		await expect(layoutIndicator).toHaveCSS('width', '16px');
 		await expect(layoutIndicator).toHaveCSS('height', '16px');
-		await layoutStyle.getByRole('combobox').click();
+		await density.getByRole('combobox').click();
 		const selectedCheck = page.locator('.ash-select-box-option-selected .ash-select-box-option-check [data-ash-icon-id="check"]');
 		await expect(selectedCheck).toHaveCSS('width', '16px');
 		await expect(selectedCheck).toHaveCSS('height', '16px');
@@ -1156,23 +1185,23 @@ test.describe('Manage menu', () => {
 		expect(clippedOptions).toBe(false);
 		await expect(page.locator('.ash-context-view-default', { has: page.locator('.ash-select-box-list') })).toHaveCSS('border-radius', '6px');
 		const fontSizes = await page.evaluate(() => {
-			const trigger = document.querySelector('[data-configuration-key="workbench.layoutStyle"] .ash-dropdown-label');
+			const trigger = document.querySelector('[data-configuration-key="window.density.layout"] .ash-dropdown-label');
 			const option = document.querySelector('.ash-select-box-option-label');
 			return { trigger: getComputedStyle(trigger!).fontSize, option: getComputedStyle(option!).fontSize };
 		});
 		expect(fontSizes.option).toBe(fontSizes.trigger);
-		await page.getByRole('option', { name: 'Flat' }).click();
-		await expect(layoutStyle.getByRole('combobox')).toHaveText('Flat');
-		await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
-		const flatWidth = (await layoutStyle.getByRole('combobox').boundingBox())?.width;
-		expect(flatWidth).toBeDefined();
+		await page.getByRole('option', { name: 'Compact' }).click();
+		await expect(density.getByRole('combobox')).toHaveText('Compact');
+		await expect(workbench.element).toHaveClass(/modern-ui-compact/);
+		const compactWidth = (await density.getByRole('combobox').boundingBox())?.width;
+		expect(compactWidth).toBeDefined();
 		// Both labels can fit inside the select's minimum width.
-		expect(flatWidth!).toBeLessThanOrEqual(modernWidth!);
-		await layoutStyle.getByRole('combobox').click();
-		await page.getByRole('option', { name: 'Modern' }).click();
-		await expect(workbench.element).toHaveAttribute('data-layout-style', 'modern');
+		expect(compactWidth!).toBeLessThanOrEqual(defaultWidth!);
+		await density.getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Default' }).click();
+		await expect(workbench.element).not.toHaveClass(/modern-ui-compact/);
 		await page.locator('[data-settings-category-id="layout"]').click();
-		await expect(page.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
+		await expect(page.locator('[data-configuration-key="workbench.experimental.modernUI"]')).toHaveCount(0);
 		for (const key of ['window.titleBarStyle', 'window.menuStyle']) {
 			if (target.kind === 'electron') await expect(page.locator(`[data-configuration-key="${key}"]`)).toBeVisible();
 			else await expect(page.locator(`[data-configuration-key="${key}"]`)).toHaveCount(0);
@@ -1188,7 +1217,7 @@ test.describe('Manage menu', () => {
 		await expect(fontSizeControl).toHaveCSS('height', '24px');
 		await expect(fontSizeControl).toHaveCSS('width', '96px');
 		await expect(fontSizeControl).toHaveCSS('justify-self', 'end');
-		await expect(page.locator('[data-configuration-key="editor.fontFamily"]')).toHaveCSS('height', '24px');
+		await expect(page.locator('[data-settings-item-id="editor.fontFamily"]').getByRole('combobox')).toHaveCSS('height', '24px');
 		await workbench.settingsEditor.selectEditorCategory('editor-display');
 		await expect(page.locator('[data-configuration-key="editor.wordWrap"]').getByRole('combobox')).toHaveCSS('height', '24px');
 		await workbench.settingsEditor.selectGroup('features');

@@ -1,0 +1,8 @@
+.ash-uppercase-view-headers
+	:is(
+		.ash-pane-view-header-title,
+		.ash-sidebar-title-label,
+		.ash-pane-composite-title .ash-composite-bar-label .ash-icon-label-text
+	) {
+	text-transform: uppercase;
+}

@@ -2389,7 +2389,7 @@ test(
 		await expect(
 			settings.locator('[data-configuration-key="accessibility.verbosity.sessionsSettings"]'),
 		).toHaveCount(0);
-		await expect(settings.locator('[data-configuration-key="workbench.layoutStyle"]')).toHaveCount(0);
+		await expect(settings.locator('[data-configuration-key="workbench.experimental.modernUI"]')).toHaveCount(0);
 		await navigation.getByRole('group', { name: 'Assistant', exact: true }).getByRole('button', { name: 'Models', exact: true }).click();
 		await expect(settings.getByRole('heading', { name: 'Models', exact: true, level: 1 })).toHaveCount(0);
 		await expect(sessionsSettingsNavigation(settings).getByRole('searchbox', { name: 'Search settings' })).toBeVisible();
@@ -2423,7 +2423,7 @@ test(
 		const original = await (async () => {
 			return (await readUserSettings(sessionsPage)).content;
 		})();
-		const updateSettings = async (values: Record<string, string>): Promise<void> => {
+		const updateSettings = async (values: Record<string, string | boolean>): Promise<void> => {
 			await (async changes => {
 				const snapshot = await readUserSettings(sessionsPage);
 				const settings = JSON.parse(snapshot.content) as Record<string, unknown>;
@@ -2439,11 +2439,14 @@ test(
 				return Math.round(sessions.getBoundingClientRect().left - sidebar.getBoundingClientRect().right);
 			});
 		try {
-			await updateSettings({ 'workbench.layoutStyle': 'modern' });
+			await updateSettings({ 'workbench.experimental.modernUI': true });
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="activitybar"]')).toHaveCount(0);
 			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-radius', '0px');
-			await updateSettings({ 'workbench.layoutStyle': 'flat' });
+			await updateSettings({ 'workbench.experimental.modernUI': false, 'window.density.layout': 'compact' });
+			await expect(sessionsWindow).toHaveClass(/modern-ui-compact/);
+			await expect(sessionsWindow).toHaveClass(/modern-ui-tabs/);
+			await expect(sessionsWindow.locator('.ash-sessions-titlebar')).toHaveCSS('height', '35px');
 			await expect(workbench.element).toHaveAttribute('data-layout-style', 'flat');
 			await expect.poll(gap).toBe(0);
 			await expect(sessionsPage.locator('[data-part="sessions"]')).toHaveCSS('border-top-left-radius', '0px');

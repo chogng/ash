@@ -803,6 +803,29 @@ fn rust_git_registers_scm_and_commits_through_public_client_without_a_js_host() 
         );
         assert_eq!(client.git(&["log", "-1", "--format=%s"]), "initial");
         assert!(!client.git(&["diff", "--cached", "--name-only"]).is_empty());
+        // A rejected hook leaves the staged files and the draft available for retry.
+        let mut prompts = 0;
+        supervisor
+            .begin_invoke(invocation("git.commit", "execute", json!({"arguments":["root"]})))
+            .unwrap()
+            .wait_with_client(|operation, _, _| match operation {
+                Operation::BackendRequest { ref method, .. } if method == "commit" => {
+                    Ok(ResultValue::Value {
+                        value: json!({"backendError":{"name":"GitOperationFailed",
+                            "message":"GitOperationFailed: `git commit` failed with exit code Some(1): lint...Passed\nformat...Failed"}}),
+                    })
+                }
+                Operation::EditorOperation { payload } if payload["method"] == "prompt" => {
+                    prompts += 1;
+                    assert_eq!(payload["message"], "Git: format...Failed");
+                    assert_eq!(payload["buttons"].as_array().unwrap().len(), 2);
+                    Ok(ResultValue::Value { value: json!({"selection":null}) })
+                }
+                operation => client.request(operation),
+            })
+            .unwrap();
+        assert_eq!(prompts, 1);
+        assert_eq!(client.git(&["log", "-1", "--format=%s"]), "initial");
         execute(
             &supervisor,
             &client,

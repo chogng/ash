@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event as BaseEvent } from '../../../../../base/common/event.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import type { INativeHostApi } from '../../../../../platform/native/common/nativeHost.js';
 import type { IColorScheme } from '../../../../../platform/window/common/window.js';
@@ -35,6 +35,8 @@ test('a system event wins over an older startup read and disposed windows ignore
 		onDidChangeWindowClientSize: () => ({ dispose() { } }),
 		isAdmin: unexpected,
 		getOSColorScheme: () => new Promise(resolve => pending.push(resolve)),
+		isGPUCompositingEnabled: async () => false,
+		onDidChangeGPUCompositing: BaseEvent.None,
 		onDidChangeColorScheme: listener => events.event(listener),
 		onDidRequestOpenExternalUri: () => ({ dispose() { } }),
 		openExternal: unexpected, showMessageBox: unexpected,

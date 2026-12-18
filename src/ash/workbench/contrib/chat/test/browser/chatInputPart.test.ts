@@ -4865,6 +4865,10 @@ suite('chatInput browser component', () => {
 		await expect(input).toHaveValue('Keep the draft');
 		await trigger.press('Space');
 		await second.focus();
+		await page.evaluate(() => window.ashChatInputIntegration.setWorkingSet('first', 'checkpoint-2', [{
+			repositoryId: 'repo-a', files: [{ path: 'src/same.ts', kind: 'modified', binary: false, additions: 1, deletions: 0 }],
+		}]));
+		await expect(list.getByRole('button')).toBeFocused();
 		await page.evaluate(() => window.ashChatInputIntegration.setWorkingSet('second', 'checkpoint-2', []));
 		await expect(trigger).toBeHidden();
 		await expect(input).toBeFocused();

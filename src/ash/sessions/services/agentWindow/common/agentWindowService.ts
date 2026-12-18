@@ -17,6 +17,13 @@ export function agentWindowStateKey(key: string, mode: AgentWindowMode | undefin
 	return mode ? `${key}.${mode}` : key;
 }
 
+export interface IConversationWorkingSet {
+	readonly id: string;
+	readonly draftId?: string;
+	/** Native Chat threads participate in the session catalog. Extension entries may have no catalog owner. */
+	readonly thread?: { readonly sessionId: string; readonly threadId: string; };
+}
+
 /** Features describe their shared hosts; resource categories and workspace models stay with the feature. */
 export interface IAgentWindowEntry {
 	readonly id: string;
@@ -29,7 +36,7 @@ export interface IAgentWindowEntry {
 	/** Model source registered with the Chat view factory. */
 	readonly chatSource?: string;
 	/** Source-owned chat identity for files, panel visibility and browser tabs, including draft promotion. */
-	readonly browserContext?: IObservable<{ readonly id: string; readonly draftId?: string; }>;
+	readonly browserContext?: IObservable<IConversationWorkingSet>;
 	/** Selects the document's conversation or a separate draft when the user reveals Chat beside it. */
 	readonly openDocumentConversation?: (resource: URI, signal: AbortSignal) => Promise<void>;
 	/** Restores the editor’s conversation and returns its navigation context, or false if unavailable. */
@@ -87,7 +94,7 @@ export interface IAgentWindowService extends IDisposable {
 	/** Reveal the mode's conversation in the current window. */
 	open(mode: AgentWindowMode): Promise<void>;
 	/** The committed browser working-set identity; undefined outside a supported Chat entry. */
-	readonly conversationBrowserContext: IObservable<{ readonly id: string; readonly draftId?: string; } | undefined>;
+	readonly conversationBrowserContext: IObservable<IConversationWorkingSet | undefined>;
 	/** Browser tabs retained beside the active compact Chat entry. */
 	readonly conversationEditors: readonly IResourceEditorInput[];
 	isConversationEditor(resource: URI, activeOnly?: boolean): boolean;

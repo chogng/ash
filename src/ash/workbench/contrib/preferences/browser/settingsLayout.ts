@@ -64,7 +64,10 @@ export const SettingsNavigation = [
 						id: 'style',
 						label: localize('settings.workbench.style.label', 'Workbench Style'),
 						description: localize('settings.workbench.style.description', 'Choose the appearance of Workbench regions, borders, spacing, and lists.'),
-						settings: ['workbench.layoutStyle', 'workbench.fontAliasing'],
+						settings: [
+							'workbench.experimental.modernUI', 'window.density.layout', 'workbench.experimental.modernUIUppercaseViewHeaders',
+							'workbench.modernUIFrostedGlass', 'workbench.modernUIFrostedGlassOpacity', 'workbench.fontAliasing',
+						],
 					},
 					{
 						id: 'theme',

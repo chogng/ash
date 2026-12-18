@@ -1,0 +1,52 @@
+html.ash-launcher-transparent,
+.ash-launcher-transparent .ash-auxiliary-window-body {
+	background: transparent;
+}
+
+.ash-auxiliary-window-container.ash-launcher-window {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	background: var(--ash-dialog-background);
+	border: var(--ash-strokeThickness) solid var(--ash-widget-border);
+	overflow: hidden;
+}
+
+.ash-launcher-transparent .ash-launcher-window {
+	border-radius: var(--ash-cornerRadius-large);
+}
+
+.ash-launcher-window > header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 4px 12px;
+	font-size: var(--ash-fontSize-label1);
+	color: var(--ash-foreground);
+	-webkit-app-region: drag;
+}
+
+.ash-launcher-window > header button {
+	-webkit-app-region: no-drag;
+	background: transparent;
+	border: 0;
+	color: inherit;
+	font-size: 18px;
+	width: 28px;
+	height: 28px;
+	border-radius: var(--ash-cornerRadius-medium);
+}
+
+.ash-launcher-window > header button:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}
+
+.ash-launcher-window > header button:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+}
+
+.ash-agents-launcher {
+	display: flex;
+	min-height: 0;
+	flex: 1;
+}

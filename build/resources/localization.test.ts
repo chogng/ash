@@ -125,7 +125,7 @@ test('unrelated imports and dynamic messages do not become localization declarat
 	` }]), { ash: { static: 'Static message' } });
 });
 
-test('translations for unknown keys fail the build', () => {
+test('strict validation rejects unknown translation keys', () => {
 	assert.throws(() => validateLocalizationTranslation({ ash: { count: '{0} items' } }, { ash: { unknown: '未知' } }, 'zh-CN'), /Unknown translation/);
 });
 
@@ -448,6 +448,44 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	await writeFile(contract, contractSource);
 	run(['build/resources/localization.ts']);
 
+	const pendingPath = join(root, '.build/localization-pending.json');
+	const pending = async () => JSON.parse(await readFile(pendingPath, 'utf8')) as { locale: string; id: string; original: string; previous?: string; translation?: string; }[];
+	const chineseEntry = async (key: string) => (await pending()).find(item => item.locale === 'zh-CN' && item.id === 'ash/' + key);
+	assert.deepEqual(await chineseEntry('chat.markdown.missing'), {
+		locale: 'zh-CN', id: 'ash/chat.markdown.missing', file: chineseTranslations + '/chat-transcript.json', original: 'Show the preview',
+	});
+	assert.equal(packedCatalog.bundles.ash['chat.markdown.missing'], undefined);
+
+	const source = join(root, 'extensions/document-client/common/paragraph.ts');
+	const domain = join(root, chineseTranslations, 'messages.json');
+	await writeFile(source, "import { localize } from '../../../src/ash/nls.js'; localize('packageClient', 'Updated client');");
+	run(['build/resources/localization.ts']);
+	const review = await chineseEntry('packageClient');
+	assert.equal(review?.original, 'Updated client');
+	assert.equal(review?.previous, 'Package client');
+	assert.equal(review?.translation, '包内文档');
+	await rm(pendingPath);
+	run(['build/resources/localization.ts']);
+	assert.deepEqual(await chineseEntry('packageClient'), review);
+	await writeFile(domain, JSON.stringify({ ash: { hello: '你好', packageClient: '更新后的客户端' } }));
+	run(['build/resources/localization.ts']);
+	assert.equal(await chineseEntry('packageClient'), undefined);
+
+	await writeFile(source, 'export {};');
+	const stale = await readFile(domain, 'utf8');
+	const invalidParameters = join(root, chineseTranslations, 'chat-input.json');
+	const validParameters = await readFile(invalidParameters, 'utf8');
+	await writeFile(invalidParameters, JSON.stringify({ ash: { 'chat.input.send': '发送 {0}' } }));
+	const mismatch = spawnSync(process.execPath, ['build/resources/localization.ts'], { cwd: root, encoding: 'utf8' });
+	assert.notEqual(mismatch.status, 0);
+	assert.match(mismatch.stderr, /Translation parameters differ/);
+	assert.equal(await readFile(domain, 'utf8'), stale);
+	await writeFile(invalidParameters, validParameters);
+	run(['build/resources/localization.ts']);
+	assert.deepEqual(JSON.parse(await readFile(domain, 'utf8')), { ash: { hello: '你好' } });
+	assert.equal(await chineseEntry('packageClient'), undefined);
+	const backups = join(root, '.build/localization-backups');
+	assert.ok((await Promise.all((await readdir(backups)).map(name => readFile(join(backups, name), 'utf8')))).includes(stale));
 	await writeFile(join(root, 'extensions/language-pack-zh-cn/translations/messages.json'), JSON.stringify({ ash: { unknown: '未知' } }));
 	const invalid = spawnSync(process.execPath, ['build/resources/localization.ts', '--check'], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000 });
 	assert.equal(invalid.error, undefined);

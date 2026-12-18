@@ -6,7 +6,7 @@ import { MutableDisposable } from '../../../common/lifecycle.js';
 import type { IManagedHover } from '../hover/hoverDelegate.js';
 import { assertDefined } from '../../../common/types.js';
 import { ActionBar } from '../actionbar/actionbar.js';
-import { ActionViewItem } from '../actionbar/actionViewItems.js';
+import { ActionViewItem, createActionViewItem } from '../actionbar/actionViewItems.js';
 import { IconLabel } from '../iconlabel/iconlabel.js';
 import type { TabListItem } from './tabList.js';
 import { localize } from '../../../../nls.js';
@@ -191,7 +191,12 @@ export class TabActionViewItem<T> extends ActionViewItem {
 					actionBar.domNode.setAttribute('aria-label', ariaLabel);
 				}
 			} else {
-				actionBar = new ActionBar(container, { actions, ariaLabel });
+				actionBar = new ActionBar(container, {
+					actions, ariaLabel,
+					actionViewItemProvider: (action, options) => action.icon
+						? createActionViewItem(action, { ...options, iconOnly: true })
+						: undefined,
+				});
 				this.toolbar.value = actionBar;
 				actionBar.domNode.classList.add('ash-tab-actions');
 			}

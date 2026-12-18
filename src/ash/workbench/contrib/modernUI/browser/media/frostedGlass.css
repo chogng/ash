@@ -1,0 +1,61 @@
+@supports (backdrop-filter: blur(14px)) and
+	(background-color: color-mix(in srgb, currentColor 80%, transparent)) {
+	@media (forced-colors: none) and (prefers-reduced-transparency: no-preference) {
+		.ash-frosted-glass:not(
+			.ash-reduce-transparency,
+			.ash-high-contrast,
+			.hc-black,
+			.hc-light
+		) {
+			&
+				:is(
+					.ash-quick-widget,
+					.ash-quick-pick,
+					.ash-quick-pick-attached-results
+				) {
+				--ash-glass-surface: var(--ash-quickInput-background);
+			}
+
+			& .ash-context-view-menu {
+				--ash-glass-surface: var(
+					--ash-menu-style-background-color,
+					var(--ash-menu-background)
+				);
+			}
+
+			& .ash-hover {
+				--ash-glass-surface: var(--ash-hover-background);
+			}
+
+			& :is(.ash-dialog, .ash-notifications-center, .ash-notification) {
+				--ash-glass-surface: var(
+					--ash-dialog-style-dialog-background,
+					var(--ash-dialog-background)
+				);
+			}
+
+			&
+				:is(
+					.ash-quick-widget,
+					.ash-quick-pick,
+					.ash-quick-pick-attached-results,
+					.ash-context-view-menu,
+					.ash-hover,
+					.ash-dialog,
+					.ash-notifications-center,
+					.ash-notification
+				) {
+				background-color: color-mix(
+					in srgb,
+					var(--ash-glass-surface) var(--ash-glass-opacity),
+					transparent
+				);
+				backdrop-filter: blur(14px);
+			}
+
+			& .ash-notifications-center .ash-notifications-row {
+				background-color: transparent;
+			}
+		}
+	}
+}

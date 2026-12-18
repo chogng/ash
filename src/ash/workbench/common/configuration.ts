@@ -7,6 +7,7 @@ import { Registry } from '../../platform/registry/common/platform.js';
 import { isMacintosh, isWeb } from '../../base/common/platform.js';
 import { DEFAULT_MENU_STYLE, DEFAULT_TITLE_BAR_STYLE, MenuSettings, TitleBarSetting, parseMenuStyle, parseTitleBarStyle, type MenuStyleConfiguration, type TitleBarStyleConfiguration } from '../../platform/window/common/window.js';
 
+export type ModernUIDensity = 'default' | 'compact';
 export type WorkbenchLayoutStyle = 'modern' | 'flat';
 const fontAliasingModes = ['default', 'antialiased', 'none', 'auto'] as const;
 type FontAliasing = typeof fontAliasingModes[number];
@@ -190,23 +191,49 @@ export const WorkbenchConfiguration = Object.freeze({
 		}),
 	} : {}),
 	...ThemeConfigurationSettings,
-	layoutStyle: configurationRegistry.registerConfiguration<WorkbenchLayoutStyle>({
-		key: 'workbench.layoutStyle',
-		defaultValue: 'modern',
-		parse(value: unknown): WorkbenchLayoutStyle {
-			if (value === 'modern' || value === 'flat') return value;
-			throw new TypeError(`Unknown Workbench layout style: ${String(value)}`);
+	modernUI: configurationRegistry.registerConfiguration<boolean>({
+		key: 'workbench.experimental.modernUI', defaultValue: true, scope: ConfigurationScope.WINDOW,
+		schema: { type: 'boolean' },
+		parse(value) {
+			if (typeof value === 'boolean') return value;
+			throw new TypeError(localize('modernUI.invalid', 'Modern UI must be on or off.'));
+		},
+		setting: {
+			valueType: 'boolean',
+			get title() { return localize('modernUI.title', 'Modern UI'); },
+			get description() { return localize('modernUI.description', 'Show floating side bars and panels with rounded corners in editor windows. The Agents window keeps its own layout.'); },
+		},
+	}),
+	modernUIDensity: configurationRegistry.registerConfiguration<ModernUIDensity>({
+		key: 'window.density.layout', defaultValue: 'default', scope: ConfigurationScope.WINDOW,
+		schema: { type: 'string', enum: ['default', 'compact'] },
+		parse(value) {
+			if (value === 'default' || value === 'compact') return value;
+			throw new TypeError(localize('modernUI.density.invalid', 'Choose Default or Compact layout density.'));
 		},
 		setting: {
 			valueType: 'select',
-			get title() { return localize('workbench.layoutStyle.title', 'Workbench Style'); },
-			get description() { return localize('workbench.layoutStyle.description', 'Choose rounded Modern surfaces or edge-to-edge Flat regions. Changes apply immediately.'); },
+			get title() { return localize('modernUI.density.title', 'Layout Density'); },
+			get description() { return localize('modernUI.density.description', 'Compact removes gaps between Modern UI panels and shortens the title bar in the Agents window.'); },
 			get options() {
 				return [
-					{ value: 'modern', label: localize('workbench.layoutStyle.modern', 'Modern') },
-					{ value: 'flat', label: localize('workbench.layoutStyle.flat', 'Flat') },
+					{ value: 'default', label: localize('modernUI.density.default', 'Default') },
+					{ value: 'compact', label: localize('modernUI.density.compact', 'Compact') },
 				] as const;
 			},
+		},
+	}),
+	modernUIUppercaseViewHeaders: configurationRegistry.registerConfiguration<boolean>({
+		key: 'workbench.experimental.modernUIUppercaseViewHeaders', defaultValue: false, scope: ConfigurationScope.WINDOW,
+		schema: { type: 'boolean' },
+		parse(value) {
+			if (typeof value === 'boolean') return value;
+			throw new TypeError(localize('modernUI.uppercase.invalid', 'Uppercase view headers must be on or off.'));
+		},
+		setting: {
+			valueType: 'boolean',
+			get title() { return localize('modernUI.uppercase.title', 'Uppercase View Headers'); },
+			get description() { return localize('modernUI.uppercase.description', 'Capitalize view headers, side bar titles and panel tabs when Modern UI is on.'); },
 		},
 	}),
 	fontAliasing: configurationRegistry.registerConfiguration<FontAliasing>({
@@ -234,9 +261,35 @@ export const WorkbenchConfiguration = Object.freeze({
 			},
 		},
 	}),
+	modernUIFrostedGlass: configurationRegistry.registerConfiguration<boolean>({
+		key: 'workbench.modernUIFrostedGlass', defaultValue: true, scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'boolean' },
+		parse(value) {
+			if (typeof value === 'boolean') return value;
+			throw new TypeError(localize('glass.invalid', 'Frosted glass must be on or off.'));
+		},
+		setting: {
+			included: !isWeb, valueType: 'boolean',
+			get title() { return localize('glass.title', 'Frosted Glass'); },
+			get description() { return localize('glass.description', 'Blur the background of menus and pop-ups in Agents and Modern editor windows. High contrast and reduced transparency keep backgrounds solid.'); },
+		},
+	}),
+	modernUIFrostedGlassOpacity: configurationRegistry.registerConfiguration<number>({
+		key: 'workbench.modernUIFrostedGlassOpacity', defaultValue: 80, scope: ConfigurationScope.APPLICATION,
+		schema: { type: 'number', minimum: 50, maximum: 100 },
+		parse(value) {
+			if (typeof value === 'number' && Number.isFinite(value)) return Math.max(50, Math.min(100, value));
+			throw new TypeError(localize('glass.opacity.invalid', 'Enter an opacity between 50 and 100.'));
+		},
+		setting: {
+			included: !isWeb, valueType: 'number', minimum: 50, maximum: 100, control: 'percentageSlider',
+			get title() { return localize('glass.opacity.title', 'Frosted Glass Opacity'); },
+			get description() { return localize('glass.opacity.description', 'Set the background opacity of frosted pop-ups. Lower values reveal more of the content behind them.'); },
+		},
+	}),
 	modernUIEditorTabStyle: configurationRegistry.registerConfiguration<ModernUIEditorTabStyle>({
 		key: 'workbench.experimental.modernUIEditorTabStyle',
-		defaultValue: 'pill',
+		defaultValue: 'connected',
 		scope: ConfigurationScope.WINDOW,
 		schema: { type: 'string', enum: ['connected', 'pill'] },
 		parse(value: unknown): ModernUIEditorTabStyle {
@@ -246,7 +299,7 @@ export const WorkbenchConfiguration = Object.freeze({
 		setting: {
 			valueType: 'select',
 			get title() { return localize('workbench.editor.tabStyle.title', 'Editor Tab Style'); },
-			get description() { return localize('workbench.editor.tabStyle.description', 'Choose full-height connected tabs or separate rounded tabs. Pill tabs only take effect when {0} is Modern. Each tab includes space for its status and close button.', '`#workbench.layoutStyle#`'); },
+			get description() { return localize('workbench.editor.tabStyle.description', 'Choose full-height connected tabs or separate rounded tabs. Applies in the Agents window and in editor windows when {0} is on.', '`#workbench.experimental.modernUI#`'); },
 			get options() {
 				return [
 					{ value: 'connected', label: localize('workbench.editor.tabStyle.connected', 'Connected') },
@@ -426,3 +479,17 @@ export const WorkbenchConfiguration = Object.freeze({
 		},
 	}),
 });
+
+const legacyLayoutStyle = 'workbench.layoutStyle';
+Registry.as<IConfigurationMigrationRegistry>(Extensions.ConfigurationMigration).registerConfigurationMigrations([{
+	key: legacyLayoutStyle,
+	migrateFn(value, read) {
+		if (value !== 'modern' && value !== 'flat') return [];
+		const changes: ConfigurationKeyValuePairs = [];
+		if (read(WorkbenchConfiguration.modernUI) === undefined) {
+			changes.push([WorkbenchConfiguration.modernUI, { value: value === 'modern' }]);
+		}
+		changes.push([legacyLayoutStyle, { value: undefined }]);
+		return changes;
+	},
+}]);

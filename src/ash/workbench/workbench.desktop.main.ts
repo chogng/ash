@@ -6,6 +6,7 @@ import { registerDevelopmentProject } from './contrib/extensions/electron-browse
 import { IWorkspaceContextService } from '../platform/workspace/common/workspace.js';
 import './contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import './services/imageEditor/electron-browser/nativeImageEditorService.js';
+import './contrib/modernUI/electron-browser/frostedGlass.contribution.js';
 import './contrib/relauncher/browser/relauncher.contribution.js';
 import './contrib/editSessions/browser/editSessions.contribution.js';
 import './contrib/splash/electron-browser/splash.contribution.js';

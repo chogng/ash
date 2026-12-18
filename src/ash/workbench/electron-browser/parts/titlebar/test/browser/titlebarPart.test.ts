@@ -140,6 +140,8 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 			toggleDeveloperTools: async () => { },
 			showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 			getOSColorScheme: async () => ({ dark: false, highContrast: false }),
+			isGPUCompositingEnabled: async () => false,
+			onDidChangeGPUCompositing: Event.None,
 			onDidChangeColorScheme: () => ({ dispose() { } }),
 			isAccessibilitySupportEnabled: async () => false,
 			onDidChangeAccessibilitySupport: () => ({ dispose() { } }),

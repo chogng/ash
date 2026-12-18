@@ -1,5 +1,8 @@
 {
   "ash": {
+    "agentsLauncher.title": "智能体启动器",
+    "agentsLauncher.close": "关闭智能体启动器",
+    "showAgentsLauncher": "显示智能体启动器",
     "sessions.account.connect": "连接",
     "sessions.account.disconnect": "断开连接",
     "sessions.account.signIn": "登录",
@@ -238,7 +241,6 @@
     "sessions.empty.select": "从侧栏选择会话，或创建新会话。",
     "sessions.empty.begin": "创建会话，与编程智能体一起规划、实现或审阅工作。",
     "sessions.create.noActiveChat": "新会话中没有活动聊天。",
-    "sessions.create.chatSurfaceUnavailable": "此主机无法在 Ash Chat 中新建聊天。",
     "sessions.bots.advisorDescription": "就计划或决策征求第二意见。",
     "sessions.bots.reviewDescription": "审查代码更改中的风险和缺失的测试。",
     "sessions.bots.title": "机器人",
@@ -905,7 +907,7 @@
     "sessions.hover.chatCountOne": "{0} 个聊天",
     "sessions.hover.chatCount": "{0} 个聊天",
     "sessions.hover.help": "聚焦会话行或聊天链接，使用 <keybinding:workbench.action.showHover> 打开摘要。使用 <keybinding:editor.action.accessibleView> 以文本形式阅读摘要。",
-    "sessions.resourceProtection.help": "命令因系统内存紧张被停止后，可在对话中聚焦“仅本会话允许”并按 Enter，允许本会话使用更多内存。命令不会自动重试。",
+    "sessions.resourceProtection.help": "命令因系统内存紧张被停止后，可聚焦“仅本会话允许”按钮并按 Enter，允许本会话使用更多内存。命令不会自动重试。",
     "sessions.resourceProtection.unavailable": "本会话暂时无法使用资源保护。",
     "sessions.resourceProtection.stopped": "系统内存紧张，Ash 已停止一条命令。该命令占用了约 {0} GB 内存，执行设备的物理内存为 {1} GB。",
     "sessions.resourceProtection.allow": "仅本会话允许",

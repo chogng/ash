@@ -13,6 +13,39 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+// The backend embeds command diagnostics in the error message. Keep the full
+// message in the log and summarize only Git's own output in the dialog.
+pub(crate) fn command_diagnostic(message: &str) -> Option<(&str, &str)> {
+    let (command, failure) = message
+        .strip_prefix('`')?
+        .split_once("` failed with exit code ")?;
+    let (_, stderr) = failure.split_once(": ")?;
+    (!stderr.trim().is_empty()).then_some((command, stderr))
+}
+
+fn commit_failure(stderr: &str) -> Option<String> {
+    static ANSI: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").unwrap());
+    static FAILURE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^fail(?:ed)?\b|^error:\s*\S|\.\.failed\b").unwrap()
+    });
+    static EXIT: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)^(?:-\s*)?exit code:?\s+[1-9]\d*\b").unwrap());
+    let clean = ANSI.replace_all(stderr, "");
+    let lines = clean.split(['\r', '\n']).map(str::trim);
+    let line = lines
+        .clone()
+        .find(|line| FAILURE.is_match(line))
+        .or_else(|| lines.clone().find(|line| EXIT.is_match(line)))?;
+    Some(
+        line.strip_prefix("error:")
+            .unwrap_or(line)
+            .trim()
+            .to_owned(),
+    )
+}
 
 #[derive(Clone)]
 pub struct Api {
@@ -333,23 +366,19 @@ impl Api {
         let _ = self
             .output
             .append_line(format!("[Git] {command}: {}", error.message));
-        // The current backend contract carries command diagnostics in its display
-        // message. Keep that envelope in the log, but summarize Git's own output.
-        let diagnostic = error
-            .message
-            .strip_prefix('`')
-            .and_then(|message| message.split_once("` failed with exit code "))
-            .and_then(|(command, failure)| {
-                let (_, stderr) = failure.split_once(": ")?;
-                (!stderr.trim().is_empty()).then_some((command, stderr))
-            });
-        let summary = diagnostic
-            .map_or(error.message.as_str(), |(_, stderr)| stderr)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty() && !line.starts_with("> husky"))
-            .map(|line| line.strip_prefix("error: ").unwrap_or(line))
-            .find(|line| !line.is_empty());
+        let diagnostic = command_diagnostic(&error.message);
+        let hook_failure = diagnostic
+            .filter(|_| command.starts_with("git.commit"))
+            .and_then(|(_, stderr)| commit_failure(stderr));
+        let summary = hook_failure.as_deref().or_else(|| {
+            diagnostic
+                .map_or(error.message.as_str(), |(_, stderr)| stderr)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty() && !line.starts_with("> husky"))
+                .map(|line| line.strip_prefix("error: ").unwrap_or(line))
+                .find(|line| !line.is_empty())
+        });
         let message = summary.map_or_else(
             || self.text("git.operationFailed", &[]),
             |summary| self.text("git.commandFailed", &[summary]),

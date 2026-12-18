@@ -1,13 +1,11 @@
 # 界面语言
 
-界面语言在启动时确定。`workbench.locale` 保存下一次启动使用的语言；选择语言后，可立即重启或稍后重启。当前窗口不重新翻译已经创建的界面。
-
-Electron 的 Workbench 和 Sessions 在加载贡献注册模块前读取语言偏好及浏览器缓存，再把解析后的目录交给 Main 更新系统菜单。Web 同样在页面启动时完成解析。当前窗口的界面与扩展译文固定到启动快照。
+启动时读取 `workbench.locale`。切换语言后，当前窗口更新消息目录并通知界面刷新。已经保存为普通字符串的译文需要在刷新时重新读取。
 
 ## 文案来源
 
 - 普通文案在功能代码中调用 `localize(key, 'English message')`。
-- 命令标题等同时需要英文原文和译文的地方调用 `localize2(key, 'English message')`；返回 `{ original, value }`，两者都在调用时确定。命令面板显示译文，并支持按英文原名、译文或命令 ID 搜索。
+- 命令标题等同时需要英文原文和译文的地方调用 `localize2(key, 'English message')`；返回 `{ original, value }`，`original` 保留英文，`value` 在读取时按当前语言解析。命令面板显示译文，并支持按英文原名、译文或命令 ID 搜索。
 - 跨 bundle 的文案使用 `{ bundle, key }`。已有 bundle/key 是稳定标识，不随文件移动改名。
 - 英文原文由功能代码拥有。普通文案直接使用 `localize/localize2`；数据表可通过 getter 或函数声明静态调用，避免另存一份英文。
 - 生成器也提取本地化服务的静态调用、同类中转发 key 和英文参数的多层包装方法，以及视图和区域描述符中配对的翻译 key 与英文文案。
@@ -39,7 +37,13 @@ pnpm localization:check
 pnpm localization:check --report-missing
 ```
 
-`localization:check` 只校验源词条，不要求已有生成文件，也不写入产物。生成和校验均拒绝冲突的英文声明、重复译文、未知翻译 key 和不匹配的参数。没有语言条目的文案显示代码中的原文，并报告数量。`--report-missing` 为每条缺译列出 bundle/key、英文声明位置和建议的目标 JSON。建议优先参考同一命名空间已有译文的位置，无法唯一确定时按简中功能目录或该语言包的默认文件给出建议。
+构建、测试准备和 `localization:generate` 都会同步翻译资源。
+
+- 新增英文文案后，缺译条目会出现在 `.build/localization-pending.json`，其中包含语言、标识、英文原文和建议的翻译文件。译文填入对应的语言包 JSON 后，下次生成会自动移除待办。缺译时界面显示英文。
+- 英文变化但译文未变时，同一清单会列出旧原文 `previous` 和现有译文 `translation`。复核期间保留现有译文。本地首次生成会建立 `.build/localization-baseline.json`，清空构建缓存后会重新建立基准。
+- 英文声明删除后，生成器在所有语言包通过校验后移除失效译文。修改前的文件保存在 `.build/localization-backups/`，生成日志列出对应路径。
+
+`localization:check` 只读，遇到失效键仍会报错。`--report-missing` 列出缺译条目的声明位置与建议文件。生成和校验都会拒绝冲突的英文声明、重复译文和参数不匹配的译文。
 
 不是所有内容都需要翻译。产品名、技术名称、颜色通道符号等可以保留原文，在所属语言 JSON 中显式填写相同内容，例如 `"hueShort": "H"`。生成器分别报告没有语言条目的文案与显式保留原文的条目。配置键、命令标识、协议字段、路径和用户内容保持原样，不作为界面文案翻译。
 

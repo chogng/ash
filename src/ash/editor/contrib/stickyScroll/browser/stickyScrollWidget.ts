@@ -27,6 +27,7 @@ export class StickyScrollWidgetState {
 }
 
 interface HeaderRow {
+	generation: number;
 	readonly element: HTMLDivElement;
 	readonly button: HTMLButtonElement;
 	readonly text: HTMLSpanElement;
@@ -39,6 +40,7 @@ interface HeaderRow {
 export class StickyScrollWidget extends Disposable {
 	private readonly domNode: HTMLDivElement;
 	private lines: number[] = [];
+	private generation = 0;
 	private readonly rows = new Map<string, HeaderRow>();
 	private readonly characterMappings = new WeakMap<HTMLElement, CharacterMapping>();
 
@@ -112,7 +114,7 @@ export class StickyScrollWidget extends Disposable {
 		this.domNode.style.width = `${layout.width - layout.verticalScrollbarWidth}px`;
 		const focused = this.domNode.ownerDocument.activeElement;
 		const hadFocus = this.domNode.contains(focused);
-		const unused = new Set(this.rows.keys());
+		const generation = ++this.generation;
 		for (const [index, lineNumber] of this.lines.entries()) {
 			const lineId = String(this.model.getLineId(lineNumber - 1));
 			let row = this.rows.get(lineId);
@@ -133,10 +135,11 @@ export class StickyScrollWidget extends Disposable {
 				folding.type = 'button';
 				button.append(text);
 				element.append(button, number, folding);
-				row = { element, button, text, number, folding, foldingIcon: undefined };
+				row = { generation, element, button, text, number, folding, foldingIcon: undefined };
 				this.rows.set(lineId, row);
+			} else {
+				row.generation = generation;
 			}
-			unused.delete(lineId);
 			const { element, button, text, number, folding } = row;
 			const displayLine = state.showEndForLine === index ? state.endLineNumbers[index]! : lineNumber;
 			button.dataset.lineNumber = String(displayLine);
@@ -197,8 +200,9 @@ export class StickyScrollWidget extends Disposable {
 				this.domNode.insertBefore(element, current);
 			}
 		}
-		for (const lineId of unused) {
-			this.rows.get(lineId)!.element.remove();
+		for (const [lineId, row] of this.rows) {
+			if (row.generation === generation) continue;
+			row.element.remove();
 			this.rows.delete(lineId);
 		}
 		this.domNode.hidden = this.lines.length === 0;

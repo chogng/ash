@@ -291,23 +291,42 @@ test('workbench configuration resolves registered color themes', () => {
 	);
 });
 
-test('workbench configuration exposes modern and flat layout styles', () => {
-	assert.equal(configurationRegistry.owns(WorkbenchConfiguration.layoutStyle), true);
-	const layoutStyle = configurationRegistry.getConfiguration(WorkbenchConfiguration.layoutStyle);
-	assert.ok(layoutStyle);
-	assert.equal(layoutStyle.defaultValue, 'modern');
-	assert.equal(layoutStyle.parse('modern'), 'modern');
-	assert.equal(layoutStyle.parse('flat'), 'flat');
-	assert.throws(
-		() => layoutStyle.parse('classic'),
-		/Unknown Workbench layout style/,
-	);
+test('modern UI defaults and layout density replace the old style selector', () => {
+	assert.equal(configurationRegistry.owns('workbench.layoutStyle'), false);
+	assert.equal(configurationRegistry.getConfiguration(WorkbenchConfiguration.modernUI)?.defaultValue, true);
+	assert.equal(configurationRegistry.getConfiguration(WorkbenchConfiguration.modernUIUppercaseViewHeaders)?.defaultValue, false);
+	const density = configurationRegistry.getConfiguration(WorkbenchConfiguration.modernUIDensity)!;
+	assert.equal(density.defaultValue, 'default');
+	assert.equal(density.parse('compact'), 'compact');
+	assert.throws(() => density.parse('small'));
+});
+
+test('layout migration preserves explicit Modern UI choices and JSONC comments', async () => {
+	const { parseJsonDocument } = await import('../../../base/common/json.js');
+	const { migrateSettings } = await import('../../services/configuration/browser/configuration.js');
+	const migrate = (source: string) => migrateSettings(source, error => { throw error; });
+	for (const style of ['modern', 'flat']) {
+		for (const explicit of [undefined, true, false]) {
+			const source = `{
+ // keep
+ "other": 1, "workbench.layoutStyle": "${style}",${explicit === undefined ? '' : `"workbench.experimental.modernUI": ${explicit}`}
+}`;
+			const migrated = await migrate(source);
+			assert.ok(migrated.includes('// keep'));
+			const document = parseJsonDocument(migrated, { allowComments: true, allowTrailingComma: true });
+			assert.deepEqual(document.errors, []);
+			assert.deepEqual({ ...document.value as object }, {
+				other: 1, 'workbench.experimental.modernUI': explicit ?? (style === 'modern'),
+			});
+			assert.equal(await migrate(migrated), migrated);
+		}
+	}
 });
 
 test('editor tab style offers connected and pill with connected as the default', () => {
 	const style = configurationRegistry.getConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle)!;
 	assert.deepEqual({ key: style.key, defaultValue: style.defaultValue, scope: style.scope, schema: style.schema }, {
-		key: 'workbench.experimental.modernUIEditorTabStyle', defaultValue: 'pill', scope: ConfigurationScope.WINDOW,
+		key: 'workbench.experimental.modernUIEditorTabStyle', defaultValue: 'connected', scope: ConfigurationScope.WINDOW,
 		schema: { type: 'string', enum: ['connected', 'pill'] },
 	});
 	assert.deepEqual(['connected', 'pill'].map(value => style.serialize(style.parse(value))), ['connected', 'pill']);

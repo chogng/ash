@@ -1634,6 +1634,10 @@ test('ObjectTree find filters with ancestors and supports dynamic heights and st
 	assert.deepEqual([...tree.element.querySelectorAll<HTMLElement>(':scope > .ash-tree-row')].map(row => row.dataset.treeId), ['group', 'other']);
 	tree.findMode = 'filter';
 	assert.deepEqual([...tree.element.querySelectorAll<HTMLElement>(':scope > .ash-tree-row')].map(row => row.dataset.treeId), ['group', 'needle']);
+	tree.setFindPattern('group');
+	const matchedGroup = tree.element.querySelector("[data-tree-id='group']")!;
+	assert.equal(matchedGroup.getAttribute('aria-expanded'), 'false', 'Matching the parent alone clears the previous forced expansion');
+	assert.ok(matchedGroup.classList.contains('find-match'));
 	tree.clearFind();
 	assert.equal(tree.element.querySelectorAll(':scope > .ash-tree-row').length, 2);
 	tree.openFind();

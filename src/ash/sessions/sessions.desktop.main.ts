@@ -10,6 +10,8 @@ import './contrib/preferences/electron-browser/deviceStorageSettings.contributio
 import '../workbench/contrib/splash/electron-browser/nativeSplashStorageService.js';
 import './contrib/providers/remoteAgentHost/browser/remoteAgentHost.contribution.js';
 import '../workbench/services/imageEditor/electron-browser/nativeImageEditorService.js';
+import './contrib/agentsLauncher/electron-browser/agentsLauncher.contribution.js';
+import '../workbench/contrib/modernUI/electron-browser/frostedGlass.contribution.js';
 import '../workbench/contrib/relauncher/browser/relauncher.contribution.js';
 import { ElectronElevatedFileService } from '../workbench/services/files/electron-browser/elevatedFileService.js';
 import { IElevatedFileService } from '../workbench/services/files/common/elevatedFileService.js';

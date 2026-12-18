@@ -1325,7 +1325,7 @@ test.describe('terminal revival keeps independent windows of the same workspace 
 
 for (const locale of ['en', 'zh-CN'] as const) test.describe(`terminal panel positions (workbench, ${locale})`, () => {
 	const style = locale === 'en' ? 'flat' : 'modern';
-	test.use({ electronUserSettings: { ...windowsPowerShellSettings, 'workbench.locale': locale, 'workbench.layoutStyle': style } });
+	test.use({ electronUserSettings: { ...windowsPowerShellSettings, 'workbench.locale': locale, 'workbench.experimental.modernUI': style === 'modern' } });
 
 	test('moving a real panel preserves split proportions, shell input and focus through hiding and reload', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace, driver }, testInfo) => {
 		test.setTimeout(90000);

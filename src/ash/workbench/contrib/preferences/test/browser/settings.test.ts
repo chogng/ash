@@ -160,10 +160,12 @@ const { HoverConfiguration } = await import('../../../../../platform/hover/commo
 const { SashConfiguration } = await import('../../../sash/common/sash.js');
 const { DictationConfiguration } = await import('../../../chat/common/constants.js');
 const { WorkbenchConfiguration } = await import('../../../../common/configuration.js');
-const { isMacintosh } = await import('../../../../../base/common/platform.js');
-const workbenchStyleSettings = isMacintosh
-	? [WorkbenchConfiguration.layoutStyle, WorkbenchConfiguration.fontAliasing]
-	: [WorkbenchConfiguration.layoutStyle];
+const { isMacintosh, isWeb } = await import('../../../../../base/common/platform.js');
+const workbenchStyleSettings = [
+	WorkbenchConfiguration.modernUI, WorkbenchConfiguration.modernUIDensity, WorkbenchConfiguration.modernUIUppercaseViewHeaders,
+	...(isMacintosh ? [WorkbenchConfiguration.fontAliasing] : []),
+	...(!isWeb ? [WorkbenchConfiguration.modernUIFrostedGlass, WorkbenchConfiguration.modernUIFrostedGlassOpacity] : []),
+];
 const { SessionsConfiguration } = await import('../../../../../sessions/common/configuration.js');
 const { WorkbenchThemesRegistry } = await import('../../../../common/theme.js');
 const { EditorSelectionConfiguration } = await import('../../../../common/editorSelectionConfiguration.js');
@@ -2222,7 +2224,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(findSettingCategory(layout, 'workbench.tips.enabled'), 'appearance');
 	assert.equal(defaults.get('workbench.tips.enabled').valueType, 'boolean');
 	assert.equal(configurationRegistry.getConfiguration('workbench.tips.enabled')?.defaultValue, true);
-	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.layoutStyle), 'appearance');
+	assert.equal(findSettingCategory(layout, WorkbenchConfiguration.modernUI), 'appearance');
 	const styleCard = layout.find(category => category.id === 'appearance')?.groups.find(group => group.id === 'style');
 	assert.equal(styleCard?.title, 'Workbench Style');
 	assert.deepEqual(styleCard?.settings.map(setting => setting.id), workbenchStyleSettings);
@@ -2282,7 +2284,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	const tabStyleSetting = defaults.get(WorkbenchConfiguration.modernUIEditorTabStyle);
 	assert.equal(tabStyleSetting.valueType, 'select');
 	if (tabStyleSetting.valueType === 'select') {
-		assert.equal(tabStyleSetting.configuration.defaultValue, 'pill');
+		assert.equal(tabStyleSetting.configuration.defaultValue, 'connected');
 		assert.deepEqual(
 			tabStyleSetting.options.map(option => option.value),
 			['connected', 'pill'],
@@ -2348,16 +2350,10 @@ test('settingsLayout is the single projection from registered settings to catego
 			true,
 		);
 	}
-	const layoutStyleSetting = defaults.get(WorkbenchConfiguration.layoutStyle);
-	assert.equal(layoutStyleSetting.title, 'Workbench Style');
-	assert.equal(layoutStyleSetting.configuration.defaultValue, 'modern');
-	assert.equal(layoutStyleSetting.valueType, 'select');
-	if (layoutStyleSetting.valueType === 'select') {
-		assert.deepEqual(layoutStyleSetting.options, [
-			{ value: 'modern', label: 'Modern' },
-			{ value: 'flat', label: 'Flat' },
-		]);
-	}
+	const modernUI = defaults.get(WorkbenchConfiguration.modernUI);
+	assert.equal(modernUI.title, 'Modern UI');
+	assert.equal(modernUI.configuration.defaultValue, true);
+	assert.equal(modernUI.valueType, 'boolean');
 
 	model.dispose();
 });
@@ -2382,10 +2378,10 @@ test('feature settings navigation and groups capture the language initialized be
 	try {
 		setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 		const layout = await loadChineseSettingsLayout();
-		const style = new DefaultSettings().get(WorkbenchConfiguration.layoutStyle);
-		assert.equal(style.title, '工作台样式');
-		assert.equal(style.description, '选择采用圆角区域的 Modern 样式或区域贴边的 Flat 样式。更改会立即生效。');
-		assert.equal(findSettingCategory(layout.createSettingsLayout(new DefaultSettings().all), WorkbenchConfiguration.layoutStyle), 'appearance');
+		const style = new DefaultSettings().get(WorkbenchConfiguration.modernUI);
+		assert.equal(style.title, '现代界面');
+		assert.equal(style.description, '在编辑器窗口中以圆角浮动卡片显示侧栏和面板。智能体窗口保留独立布局。');
+		assert.equal(findSettingCategory(layout.createSettingsLayout(new DefaultSettings().all), WorkbenchConfiguration.modernUI), 'appearance');
 		assert.equal(layout.SettingsCategories.find(category => category.id === 'appearance')?.groups.find(group => group.id === 'style')?.label, '工作台样式');
 		assert.equal(layout.SettingsCategories.find(category => category.id === 'github')?.groups.find(group => group.id === 'review-comments')?.label, '审阅评论');
 		assert.equal(layout.SettingsCategories.find(category => category.id === 'browser')?.groups.find(group => group.id === 'downloads')?.label, '下载');
@@ -4349,11 +4345,11 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.ok(root.querySelectorAll('.ash-settings-content-tree [data-settings-item-id]').length > 1);
 
 	await preferences.openSettings({ query: `@id:${WorkbenchConfiguration.modernUIEditorTabStyle}` });
-	const styleBeforeNavigation = configuration.getValue(WorkbenchConfiguration.layoutStyle);
+	const styleBeforeNavigation = configuration.getValue(WorkbenchConfiguration.modernUI);
 	const tabStyleRow = root.querySelector<HTMLElement>(`[data-settings-item-id="${WorkbenchConfiguration.modernUIEditorTabStyle}"]`)!;
-	assert.match(tabStyleRow.textContent ?? '', /Pill tabs only take effect when Workbench Style is Modern/);
+	assert.match(tabStyleRow.textContent ?? '', /Applies in the Agents window and in editor windows when Modern UI is on/);
 	const styleLink = tabStyleRow.querySelector<HTMLElement>('.ash-link')!;
-	assert.equal(styleLink.textContent, 'Workbench Style');
+	assert.equal(styleLink.textContent, 'Modern UI');
 	styleLink.focus();
 	styleLink.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }));
 	assert.equal(search.value, '', 'setting navigation clears the source filter');
@@ -4361,8 +4357,8 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const styleCard = root.querySelector<HTMLElement>('[data-settings-tree-group-id="appearance.group.style"]')!;
 	assert.equal(styleCard.querySelector('.ash-settings-tree-group-title')?.textContent, 'Workbench Style');
 	assert.deepEqual([...styleCard.querySelectorAll<HTMLElement>('[data-settings-item-id]')].map(row => row.dataset.settingsItemId), workbenchStyleSettings);
-	assert.equal(ownerDocument.activeElement, styleCard.querySelector('[role="combobox"]'), 'setting navigation focuses the destination control');
-	assert.equal(configuration.getValue(WorkbenchConfiguration.layoutStyle), styleBeforeNavigation, 'navigation leaves the style choice to the user');
+	assert.equal(ownerDocument.activeElement, styleCard.querySelector('[role="switch"]'), 'setting navigation focuses the destination control');
+	assert.equal(configuration.getValue(WorkbenchConfiguration.modernUI), styleBeforeNavigation, 'navigation leaves the style choice to the user');
 	await commands.executeCommand('workbench.action.configureEditor');
 	assert.equal(search.value, 'workbench.editor');
 	assert.equal(ownerDocument.activeElement, search);
@@ -4987,7 +4983,7 @@ function createSettingWidget(
 	return instantiateSettingWidget(container, setting, { onStatus: options.onStatus, onOpenSettings: options.onOpenSettings, onRevealSetting: options.onRevealSetting }, services);
 }
 
-test('Chinese editor tab styles link to Workbench Style and retain keyboard focus across metadata updates', () => {
+test('Chinese editor tab styles link to Modern UI and retain keyboard focus across metadata updates', () => {
 	using resources = new DisposableStore();
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
@@ -5017,10 +5013,10 @@ test('Chinese editor tab styles link to Workbench Style and retain keyboard focu
 		onRevealSetting: key => reveals.push(key),
 	}));
 	root.append(widget.domNode);
-	assert.match(widget.domNode.textContent ?? '', /独立圆角标签仅在工作台样式为 Modern 时生效/);
+	assert.match(widget.domNode.textContent ?? '', /适用于智能体窗口以及开启现代界面的编辑器窗口/);
 	assert.doesNotMatch(widget.domNode.textContent ?? '', /`#|#`/);
 	const link = widget.domNode.querySelector<HTMLElement>('.ash-link')!;
-	assert.equal(link.textContent, '工作台样式');
+	assert.equal(link.textContent, '现代界面');
 	assert.equal(link.tabIndex, 0);
 	link.focus();
 	widget.update(descriptor);
@@ -5029,7 +5025,7 @@ test('Chinese editor tab styles link to Workbench Style and retain keyboard focu
 	for (const key of ['Enter', ' ']) {
 		link.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	}
-	assert.deepEqual(reveals, [WorkbenchConfiguration.layoutStyle, WorkbenchConfiguration.layoutStyle]);
+	assert.deepEqual(reveals, [WorkbenchConfiguration.modernUI, WorkbenchConfiguration.modernUI]);
 	widget.dispose();
 	link.click();
 	assert.equal(reveals.length, 2, 'disposing the widget releases its link listeners');

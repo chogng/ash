@@ -13,14 +13,15 @@ import { ISessionsService } from '../../../../workbench/contrib/sessions/browser
 import type { SessionsViewSelection } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import type { AgentTreeNode, ISession } from '../../../../workbench/services/sessions/common/session.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { IAgentWindowService } from '../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IConversationWorkingSet } from '../../../services/agentWindow/common/agentWindowService.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../common/contextkeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { EditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
-type SessionReference = { readonly kind: 'session' | 'untitled' | 'conversation'; readonly id: string; };
+type SessionReference = { readonly kind: 'session' | 'untitled'; readonly id: string; };
+type BrowserOwner = SessionReference | ({ readonly kind: 'conversation'; } & IConversationWorkingSet);
 
 export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, storage: IStorageService): Promise<void> {
 	const saved = storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE);
@@ -39,7 +40,7 @@ export function resolveBrowserOwnerSession(management: ISessionsManagementServic
 export class SessionBrowserViewController extends Disposable implements IWorkbenchContribution {
 	public static readonly ID = 'workbench.contrib.sessionBrowserViewController';
 	private readonly openings = new Set<string>();
-	private readonly ownership = new Map<string, SessionReference>();
+	private readonly ownership = new Map<string, BrowserOwner>();
 	private readonly closing = new Map<string, Promise<void>>();
 	private readonly contextChanges = this._register(new Emitter<void>());
 	private readonly editor: EditorParts;
@@ -106,7 +107,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 			if (conversation?.draftId && conversation.draftId !== conversation.id) {
 				for (const [id, owner] of this.ownership) {
 					if (owner.kind === 'conversation' && owner.id === conversation.draftId) {
-						this.ownership.set(id, { kind: 'conversation', id: conversation.id });
+						this.ownership.set(id, { kind: 'conversation', ...conversation });
 					}
 				}
 			}
@@ -126,10 +127,10 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		await Promise.all(this.closing.values());
 	}
 
-	private activeOwner(): SessionReference | undefined {
+	private activeOwner(): BrowserOwner | undefined {
 		if (!this.isChat) return this.reference(this.sessions.activeSelection);
 		const conversation = this.entries.conversationBrowserContext.get();
-		return conversation && { kind: 'conversation', id: conversation.id };
+		return conversation && { kind: 'conversation', ...conversation };
 	}
 
 	private reference(selection: SessionsViewSelection | undefined): SessionReference | undefined {
@@ -144,7 +145,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		return session ? { kind: 'session', id: session.sessionId } : undefined;
 	}
 
-	private owner(input: BrowserEditorInput): SessionReference | undefined {
+	private owner(input: BrowserEditorInput): BrowserOwner | undefined {
 		const pageOwner = input.model?.info.owner;
 		const resolved = pageOwner?.type === 'agent' ? this.findSession(pageOwner.sessionId) : undefined;
 		let reference = resolved ?? this.ownership.get(input.id);
@@ -181,6 +182,16 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		return this.editor.getToolGroups(candidate => candidate === input).length > 0;
 	}
 
+	private isLive(owner: BrowserOwner): boolean {
+		if (owner.kind === 'untitled') {
+			return this.management.untitledSessions.some(session => session.untitledSessionId === owner.id);
+		}
+		const thread = owner.kind === 'conversation' ? owner.thread : undefined;
+		if (owner.kind === 'conversation' && !thread) return true;
+		return this.management.sessions.some(session => session.sessionId === (thread?.sessionId ?? owner.id)
+			&& session.status === 'active' && (!thread || session.chats.some(chat => chat.threadId === thread.threadId && chat.status === 'active')));
+	}
+
 	private reconcile(): void {
 		if (this.isDisposed) { return; }
 		const known = this.browsers.getKnownBrowserViews();
@@ -190,11 +201,7 @@ export class SessionBrowserViewController extends Disposable implements IWorkben
 		for (const input of known.values()) {
 			const owner = this.owner(input);
 			// A failed or incomplete catalog cannot establish that a session was removed.
-			if (!owner || owner.kind === 'conversation' || this.management.state !== 'ready' || this.closing.has(input.id)) { continue; }
-			const live = owner.kind === 'session'
-				? this.management.sessions.some(session => session.sessionId === owner.id && session.status === 'active')
-				: this.management.untitledSessions.some(session => session.untitledSessionId === owner.id);
-			if (live) { continue; }
+			if (!owner || this.management.state !== 'ready' || this.closing.has(input.id) || this.isLive(owner)) { continue; }
 			// Queue the command before invoking Main: its close notification can arrive synchronously.
 			const closing = Promise.resolve().then(() => {
 				if (!this.isDisposed && this.browsers.getKnownBrowserViews().get(input.id) === input) {

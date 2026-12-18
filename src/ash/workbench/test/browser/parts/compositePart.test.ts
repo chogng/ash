@@ -1536,7 +1536,7 @@ suite('composite browser component', () => {
 			}
 		}
 		await host.evaluate(async element => {
-			await window.ashCompositeIntegration.setEditorConfiguration('workbench.layoutStyle', 'flat');
+			await window.ashCompositeIntegration.setEditorConfiguration('workbench.experimental.modernUI', false);
 			element.classList.remove('modern-ui');
 		});
 		await expect(active).toHaveCSS('background-color', 'rgb(24, 40, 56)');

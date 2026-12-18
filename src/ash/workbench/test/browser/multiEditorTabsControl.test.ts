@@ -387,6 +387,7 @@ test('Connected tab clipping follows the visible tab strip', () => {
 test('EditorTitleControl switches tab modes and breadcrumbs from configuration', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const configuration = new InMemoryConfigurationService();
+	await configuration.updateValue(WorkbenchConfiguration.modernUIEditorTabStyle, 'pill');
 	const group = new EditorGroupModel();
 	using services = createTestEditorServices(configuration);
 	const control = services.createInstance(EditorTitleControl, dom.window.document.body, inertDelegate, group, undefined, configuration, undefined, undefined, undefined, undefined, undefined, {});
@@ -412,10 +413,10 @@ test('EditorTitleControl switches tab modes and breadcrumbs from configuration',
 	assert.equal(control.domNode.querySelector('.ash-tab'), firstTab);
 	assert.equal(dom.window.document.activeElement, close);
 	assert.equal(control.domNode.querySelector('.ash-tab-list')?.classList.contains('ash-tab-list-inset'), true);
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
 	assert.equal(control.domNode.querySelector('.ash-tab-list')?.classList.contains('ash-tab-list-flush'), true);
 	assert.equal(control.domNode.querySelector('.ash-tab'), firstTab);
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, true);
 	assert.equal(control.domNode.querySelector('.ash-tab-list')?.classList.contains('ash-tab-list-inset'), true);
 	assert.equal(ordinaryRow.classList.contains('ash-connected-editor-tabs'), false);
 	await configuration.updateValue(WorkbenchConfiguration.modernUIEditorTabStyle, 'connected');

@@ -68,3 +68,21 @@ fn external_command_intents_cannot_inject_another_operation_or_transport_fields(
         RepositoryCommand::DeleteTag { .. }
     ));
 }
+
+#[test]
+fn commit_hook_prefers_the_failed_check_over_successes_and_exit_codes() {
+    assert_eq!(
+        super::commit_failure("lint...Passed\r- exit code: 1\n\x1b[31mformat...Failed\x1b[0m")
+            .as_deref(),
+        Some("format...Failed")
+    );
+    assert_eq!(
+        super::commit_failure("pass\nerror: missing file").as_deref(),
+        Some("missing file")
+    );
+    assert_eq!(
+        super::commit_failure("pass\nExit code 2").as_deref(),
+        Some("Exit code 2")
+    );
+    assert_eq!(super::commit_failure("pass\nexit code: 0"), None);
+}

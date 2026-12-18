@@ -748,6 +748,8 @@ interface TreeFindControllerOptions<T, TNode extends AbstractTreeNode<T>> {
 class TreeFindController<T, TNode extends AbstractTreeNode<T>> {
 	private pattern = '';
 	private matches: readonly TNode[] = [];
+	private readonly matched = new Set<TNode>();
+	private readonly ancestors = new Set<AbstractTreeNode<T>>();
 	private activeIndex = -1;
 
 	public mode: TreeFindMode;
@@ -761,19 +763,23 @@ class TreeFindController<T, TNode extends AbstractTreeNode<T>> {
 	update(pattern: string, candidates: readonly TNode[], visibleNodes: readonly TNode[] = candidates): readonly TNode[] {
 		const previousActive = this.activeMatch?.id;
 		this.pattern = pattern;
-		this.matches = pattern.length === 0 ? [] : candidates.filter((node) => this.matchesNode(node));
+		this.matched.clear();
+		this.ancestors.clear();
+		const query = pattern.toLocaleLowerCase();
+		this.matches = query ? candidates.filter(node => {
+			if (!this.matchesNode(node, query)) return false;
+			this.matched.add(node);
+			if (this.filtering) {
+				for (let parent = node.parent; parent && !this.ancestors.has(parent); parent = parent.parent) {
+					this.ancestors.add(parent);
+				}
+			}
+			return true;
+		}) : [];
 		const preservedIndex = previousActive === undefined ? -1 : this.matches.findIndex((node) => node.id === previousActive);
 		this.activeIndex = preservedIndex >= 0 ? preservedIndex : this.matches.length > 0 ? 0 : -1;
 		if (!this.filtering) return visibleNodes;
-		const included = new Set<TNode>();
-		for (const match of this.matches) {
-			let node: AbstractTreeNode<T> | undefined = match;
-			while (node) {
-				included.add(node as TNode);
-				node = node.parent;
-			}
-		}
-		return candidates.filter((node) => included.has(node));
+		return candidates.filter(node => this.matched.has(node) || this.ancestors.has(node));
 	}
 
 	next(nodes: readonly TNode[], delta: 1 | -1): TNode | undefined {
@@ -783,13 +789,12 @@ class TreeFindController<T, TNode extends AbstractTreeNode<T>> {
 		return this.activeMatch;
 	}
 
-	isMatch(node: TNode): boolean { return this.matches.includes(node); }
-	isExpandedByFilter(node: TNode): boolean { return this.filtering && this.matches.some((match) => isDescendantOf(match, node)); }
+	isMatch(node: TNode): boolean { return this.matched.has(node); }
+	isExpandedByFilter(node: TNode): boolean { return this.ancestors.has(node); }
 
-	private matchesNode(node: TNode): boolean {
+	private matchesNode(node: TNode, pattern: string): boolean {
 		const value = this.options.labelProvider.getKeyboardNavigationLabel(node.element);
 		const labels = typeof value === 'string' ? [value] : value ?? [];
-		const pattern = this.pattern.toLocaleLowerCase();
 		return labels.some(label => {
 			const value = label.toLocaleLowerCase();
 			return (this.options.matchType === 'contiguous'
@@ -797,13 +802,4 @@ class TreeFindController<T, TNode extends AbstractTreeNode<T>> {
 				: matchesSubString(pattern, value)) !== null;
 		});
 	}
-}
-
-function isDescendantOf<T, TNode extends AbstractTreeNode<T>>(candidate: TNode, ancestor: TNode): boolean {
-	let parent = candidate.parent;
-	while (parent) {
-		if (parent === ancestor) return true;
-		parent = parent.parent;
-	}
-	return false;
 }

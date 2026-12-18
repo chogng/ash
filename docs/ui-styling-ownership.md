@@ -87,7 +87,7 @@ Git 状态和仓库操作仍归 Rust 后端。`views.css` 负责欢迎内容的�
 - 网格间距、Sash 命中区域和 TabList 展示能力仍由各自组件实现，Modern UI 只选择这些公开能力。
 - 其他 contribution 不得借这个例外修改 Workbench Part；新增全局外观方案必须拥有独立根 class 和独立 media 目录。
 
-设置页在 Workbench → Appearance 中用独立的“工作台样式”卡片选择 Modern / Flat；Editor → Tabs and groups 保留编辑器标签样式。标签样式仅提供 Connected / Pill，默认 Connected，采用满高且与内容区连接的外观；Pill 仅在 Modern 下生效，标签设置的说明通过设置引用跳转到“工作台样式”卡片。设置引用、导航与焦点由 Preferences 拥有，不由 Modern UI contribution 创建页面控件。
+Workbench → Appearance 的“工作台样式”卡片提供现代界面、布局密度、大写视图标题和桌面毛玻璃设置。Editor → Tabs and groups 提供 Connected / Pill，默认 Connected。IDE 仅在现代界面开启时应用标签样式。Agent Window 独立布局，共享布局密度和标签样式。设置引用、导航与焦点由 Preferences 管理。
 
 ## 列表、树与滚动条
 
@@ -99,8 +99,7 @@ Git 状态和仓库操作仍归 Rust 后端。`views.css` 负责欢迎内容的�
 ### 工作台行的 Flat 与 Modern
 
 以下规则适用于 Sidebar、Auxiliary Bar 和 Panel 中的普通工作台列表与树。
-`workbench.layoutStyle` 在 Workbench → Appearance 中显示为“工作台样式”，提供 Modern / Flat
-选择，默认值为 `modern`，更改立即生效。
+`workbench.experimental.modernUI` 默认开启，更改立即生效。关闭后使用 Flat 布局。下表为默认密度。紧凑模式下，Modern 的行背景两侧各缩进 2px，面板之间不留间距。
 
 | 几何                 | Flat                                  | Modern                                  |
 | -------------------- | ------------------------------------- | --------------------------------------- |

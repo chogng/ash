@@ -33,6 +33,8 @@ export interface ElectronLaunchOptions {
 	};
 	/** Repository application root. Scenario bundles pass this explicitly because their output lives elsewhere. */
 	readonly desktopDirectory?: string;
+	/** Run a fixture entry point with the prepared desktop runtime and preload. */
+	readonly fixtureAppDirectory?: string;
 	/** Launch the delivered executable and resolve all helpers from its resources. */
 	readonly packagedBundle?: string;
 }
@@ -123,7 +125,7 @@ export function resolveElectronConfiguration(options: ElectronLaunchOptions): El
 				: bundle
 					? [`--require=${join(desktopDirectory, 'test', 'automation', 'electronWindow.cjs')}`]
 					: ['--require', join(desktopDirectory, 'test', 'automation', 'electronWindow.cjs')]),
-			...(bundle ? [] : [desktopDirectory]),
+			...(bundle ? [] : [options.fixtureAppDirectory ?? desktopDirectory]),
 			`--user-data-dir=${options.userDataDirectory}`,
 			// AppKit's recovery prompt can block ready after test-owned processes are terminated.
 			// Keep this launch isolated from macOS saved UI; Ash restores its own profile state.

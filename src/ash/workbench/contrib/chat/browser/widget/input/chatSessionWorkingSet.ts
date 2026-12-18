@@ -61,14 +61,15 @@ export class ChatSessionWorkingSet extends Disposable {
 	render(snapshot: WorkingSetSnapshot | undefined): void {
 		if (snapshot?.owner === this.snapshot?.owner && snapshot?.revision === this.snapshot?.revision
 			&& snapshot?.repositories === this.snapshot?.repositories) return;
-		const active = this.domNode.ownerDocument.activeElement;
+		const document = this.domNode.ownerDocument;
+		const active = document.activeElement;
 		const hadFocus = this.domNode.contains(active) || this.toggle.element === active;
 		if (snapshot?.owner !== this.snapshot?.owner) this.setExpanded(false);
 		this.snapshot = snapshot;
 		this.toggle.hidden = !snapshot;
 		this.renderFiles();
 		if (hadFocus && !snapshot) this.focusInput();
-		else if (hadFocus && (this.domNode.hidden || !active?.isConnected)) this.toggle.focus();
+		else if (hadFocus && (this.domNode.hidden || document.activeElement === document.body)) this.toggle.focus();
 	}
 
 	private setExpanded(expanded: boolean): void {

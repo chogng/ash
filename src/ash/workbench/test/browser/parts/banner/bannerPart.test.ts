@@ -16,13 +16,17 @@ suite('banner browser component', () => {
 			await page.waitForFunction(() => !!window.ashBannerIntegration);
 			await page.evaluate(() => window.ashBannerIntegration.setPermissions('readonly'));
 			const banner = page.locator('[data-part="banner"]');
+			// The hover service suppresses text that already fits in the banner.
+			const message = banner.locator('.ash-banner-message');
+			await message.evaluate(element => window.ashBannerIntegration.show('overflow', (element.textContent!.trim() + ' ').repeat(5).trim(), 1000));
 			const close = banner.getByRole('button', { name: locale === 'zh' ? '关闭横幅' : 'Close Banner' });
 			const tooltip = page.getByRole('tooltip');
 			for (const width of [1280, 360]) {
 				await page.setViewportSize({ width, height: 600 });
 				for (const theme of [0, 1, 2, 3]) {
 					await page.evaluate(theme => window.ashBannerIntegration.setTheme(theme), theme);
-					for (const target of [close, banner.locator('.ash-banner-message')]) {
+					expect(await message.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+					for (const target of [close, message]) {
 						await target.hover();
 						await expect(tooltip).toHaveText(target === close ? (await close.getAttribute('aria-label'))! : (await target.textContent())!);
 						const bounds = (await tooltip.boundingBox())!;
@@ -129,6 +133,10 @@ suite('banner browser component', () => {
 		await page.evaluate(() => window.ashBannerIntegration.focus());
 		await banner.press('ArrowRight');
 		const close = banner.getByRole('button', { name: 'Close Banner' });
+		await expect(close).toBeFocused();
+		await close.press('Shift+Tab');
+		await expect(banner).toBeFocused();
+		await banner.press('ArrowRight');
 		await expect(close).toBeFocused();
 		await page.evaluate(() => window.ashBannerIntegration.show('low', 'Updated **formatted** message', -1, true));
 		await expect(banner.locator('strong')).toHaveText('formatted');

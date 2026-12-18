@@ -13,7 +13,7 @@ export interface IAuxiliaryWindowsMainService {
 	readonly onDidChangeWindowClientSize: Event<{ readonly parentId: number; readonly event: IWindowClientSizeEvent; }>;
 	createWindow(details: HandlerDetails, titleBarStyle: TitleBarStyleConfiguration, zoomLevel?: number, alwaysOnTop?: boolean): BrowserWindowConstructorOptions;
 	/** The opener's resources own this registration, including any descendant windows. */
-	registerWindow(webContents: WebContents, parentId: number, options?: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'width' | 'height' | 'show'>): IDisposable;
+	registerWindow(webContents: WebContents, parentId: number, options?: Pick<BrowserWindowConstructorOptions, 'x' | 'y' | 'width' | 'height' | 'show' | 'frame' | 'titleBarOverlay'>): IDisposable;
 	getWindowByWebContents(webContents: WebContents): IAuxiliaryWindow | undefined;
 	getFocusedWindow(): IAuxiliaryWindow | undefined;
 	getLastActiveWindow(): IAuxiliaryWindow | undefined;

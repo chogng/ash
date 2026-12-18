@@ -30,3 +30,8 @@ export interface PerformanceInfo {
 	processInfo?: string;
 	workspaceInfo?: string;
 }
+
+export interface IGPULogMessage {
+	readonly header: string;
+	readonly message: string;
+}

@@ -254,6 +254,7 @@ export class ChatWorkspaceContribution extends Disposable {
 				const selection = view.chatSelection.read(reader);
 				return selection?.kind === 'thread' ? {
 					id: JSON.stringify([selection.sessionId, selection.threadId]),
+					thread: { sessionId: selection.sessionId, threadId: selection.threadId },
 					draftId: promotedDraftId(selection.sessionId, selection.threadId, reader),
 				} : { id: selection?.id ?? 'draft' };
 			}),

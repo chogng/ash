@@ -1148,8 +1148,7 @@ test('activity bar icon size follows position and compact in Flat and Modern lay
 		const settings = page.getByRole('dialog', { name: 'Ash Settings' });
 		await settings.locator('[data-settings-group-id="workbench"]').click();
 		await settings.locator('[data-settings-category-id="appearance"]').click();
-		await settings.locator('[data-configuration-key="workbench.layoutStyle"]').getByRole('combobox').click();
-		await page.getByRole('option', { name: style, exact: true }).click();
+		await settings.locator('[data-settings-item-id="workbench.experimental.modernUI"]').locator('.ash-switch-track').click();
 		await settings.locator('.ash-modal-editor-close').click();
 		await expect(settings).toHaveCount(0);
 		if (style === 'Modern') await expect(workbench.element).toHaveClass(/modern-ui/);
@@ -1213,10 +1212,9 @@ test('top activity bar places the view selector inside the sidebar', async ({ ap
 	await expect.poll(leftInsets).toEqual({ tab: 9, title: 17, paneTwisty: 7 });
 	await workbench.menus.select(application, () => page.getByRole('button', { name: 'Manage' }).click(), ['Settings']);
 	await page.locator('[data-settings-group-id="workbench"]').click();
-	await page.locator('[data-settings-category-id="layout"]').click();
-	const layoutStyle = page.locator('[data-configuration-key="workbench.layoutStyle"]').getByRole('combobox');
+	await page.locator('[data-settings-category-id="appearance"]').click();
+	const layoutStyle = page.locator('[data-settings-item-id="workbench.experimental.modernUI"]').locator('.ash-switch-track');
 	await layoutStyle.click();
-	await page.getByRole('option', { name: 'Flat' }).click();
 	await expect(page.locator('.ash-workbench')).not.toHaveClass(/modern-ui/);
 	await expect.poll(leftInsets).toEqual({ tab: 0, title: 12, paneTwisty: 6 });
 });

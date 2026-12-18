@@ -176,7 +176,7 @@ import {
 	IThemeService,
 } from '../../platform/theme/common/themeService.js';
 import { getWorkspaceFolderSessionDirectory, type IWorkspace, IWorkspaceContextService, WorkbenchState, workbenchStateFromWorkspace } from '../../platform/workspace/common/workspace.js';
-import { ActivityBarPosition, WorkbenchConfiguration, type SideBarLocation, type WorkbenchLayoutStyle } from '../common/configuration.js';
+import { ActivityBarPosition, WorkbenchConfiguration, type SideBarLocation } from '../common/configuration.js';
 import {
 	type WorkbenchContributionHost,
 	WorkbenchContributionsRegistry,
@@ -1522,8 +1522,8 @@ export class Workbench extends Disposable {
 		const layout = layoutService;
 		layout.createParts(parts);
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(WorkbenchConfiguration.layoutStyle)) {
-				const style = configuration.getValue<WorkbenchLayoutStyle>(WorkbenchConfiguration.layoutStyle);
+			if (event.affectsConfiguration(WorkbenchConfiguration.modernUI)) {
+				const style = configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat';
 				activitybar.setLayoutStyle(style);
 			}
 			if (event.affectsConfiguration(WorkbenchConfiguration.activityBarCompact)) activitybar.setCompact(configuration.getValue<boolean>(WorkbenchConfiguration.activityBarCompact));

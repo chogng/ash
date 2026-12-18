@@ -1,7 +1,7 @@
 import ts from 'typescript';
 import type { Plugin } from 'vite';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { LanguagePackCatalog } from '../../src/ash/platform/languagePacks/common/languagePackContract.ts';
@@ -14,6 +14,8 @@ import { readExtensionUiTargets } from '../builtin/extensionManifest.ts';
 const repository = resolve(import.meta.dirname, '../..');
 const localizationInputs = new PreparedInputs(resolve(repository, '.build/localization-inputs.json'));
 const localizationDirectory = resolve(repository, '.build/desktop/localization');
+const baselinePath = resolve(repository, '.build/localization-baseline.json');
+const pendingPath = resolve(repository, '.build/localization-pending.json');
 const sourceMessagesPath = resolve(repository, '.build/localization-source-messages.json');
 export const localizationWatchRoots = ['src/ash', 'localization', 'extensions'].map(path => resolve(repository, path));
 
@@ -266,7 +268,7 @@ export function validateLocalizationTranslation(english: Bundles, translations: 
 export async function generateLocalization(check = false, reportMissing = false): Promise<boolean> {
 	if (check || reportMissing) { return generate(check, reportMissing); }
 	return localizationInputs.prepare(localizationFingerprint,
-		() => fingerprintPaths([localizationDirectory, sourceMessagesPath]), () => generate(false));
+		() => fingerprintPaths([localizationDirectory, sourceMessagesPath, baselinePath, pendingPath]), () => generate(false));
 }
 
 async function generate(check: boolean, reportMissing = false): Promise<boolean> {
@@ -300,7 +302,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			}));
 		}
 	}
-	const locations = reportMissing ? new Map<string, MessageLocation[]>() : undefined;
+	const locations = !check || reportMissing ? new Map<string, MessageLocation[]>() : undefined;
 	const recordLocation = (id: string, path: string, line?: number, column?: number) => {
 		const relativePath = path.split(sep).join('/');
 		if (!locations) return;
@@ -357,9 +359,10 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 	const preinstalled = languagePacks.filter(extension => preinstalledIds.has(`${extension.manifest.publisher}/${extension.manifest.name}`));
 	if (preinstalled.length !== preinstalledIds.size) { throw new Error('A preinstalled language pack is missing'); }
 	const catalogs: LanguagePackCatalog[] = [];
+	const sync = check ? undefined : new TranslationSync(await readJsonCache(baselinePath));
 	for (const language of [...languages, ...languagePacks.map(extension => extension.language)]) {
 		const extension = languagePacks.find(value => value.language.locale === language.locale);
-		const domains: TranslationDomains | undefined = locations && { files: new Set(), prefixes: new Map() };
+		const domains: TranslationDomains = { files: new Map(), prefixes: new Map() };
 		const bundles = extension ? await readDomains(resolve(extension.packageRoot, 'translations'), domains) : english;
 		if (language.locale === 'zh-CN') {
 			for (const definition of APPROVAL_MODE_DEFINITIONS) {
@@ -368,16 +371,20 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			}
 		}
 		if (extension) {
+			sync?.track(language.locale, english, bundles, domains);
 			const { missing, unchanged } = validateLocalizationTranslation(english, bundles, language.locale);
 			console.log(`Localization ${language.locale}: ${missing.length} missing locale entries; ${unchanged} entries unchanged from source.`);
-			if (locations && domains) {
+			if (locations) {
 				for (const id of missing) {
 					const declarations = locations.get(id) ?? [];
 					const sources = declarations.map(({ path, line, column }) => line === undefined ? path : `${path}:${line}:${column}`);
 					const file = suggestTranslationFile(language.locale, id, declarations, domains);
 					const owner = resolve(extension.packageRoot, 'translations', file);
 					const target = relative(repository, owner).split(sep).join('/');
-					console.log(`${id}\t${[...new Set(sources)].join(', ')}\t-> ${target}`);
+					const separator = id.indexOf('/');
+					const original = english[id.slice(0, separator)]![id.slice(separator + 1)]!;
+					sync?.pending.push({ locale: language.locale, id, file: target, original });
+					if (reportMissing) console.log(`${id}\t${[...new Set(sources)].join(', ')}\t-> ${target}`);
 				}
 			}
 		}
@@ -396,7 +403,8 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			throw new Error(`Invalid localization catalog ${language.locale}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 		}
 	}
-	if (check) { return false; }
+	if (!sync) { return false; }
+	await sync.commit();
 	const contract = '../../../src/ash/platform/languagePacks/common/languagePackContract.js';
 	const header = `// Generated by build/resources/localization.ts. Edit feature NLS declarations or language pack extensions instead.\nimport type { LanguagePackCatalog } from '${contract}';\n`;
 	// Optional catalogs are standalone packages only; hosts import the explicit product defaults.
@@ -651,7 +659,7 @@ interface MessageLocation {
 }
 
 interface TranslationDomains {
-	readonly files: Set<string>;
+	readonly files: Map<string, { path: string; text: string; value: Bundles; }>;
 	readonly prefixes: Map<string, string | null>;
 }
 
@@ -688,12 +696,84 @@ function suggestTranslationFile(locale: string, id: string, locations: readonly 
 		}
 	}
 	if (locale !== 'zh-CN') {
-		const onlyFile = domains.files.size === 1 ? domains.files.values().next().value : undefined;
+		const onlyFile = domains.files.size === 1 ? domains.files.keys().next().value : undefined;
 		return onlyFile ?? 'messages.json';
 	}
 	const owners = new Set(locations.map(({ path }) => chineseTranslationDomain(path)));
 	const owner = owners.size === 1 ? owners.values().next().value : undefined;
 	return `${owner ?? 'workbench'}.json`;
+}
+
+interface PendingTranslation {
+	readonly locale: string;
+	readonly id: string;
+	readonly file: string;
+	readonly original: string;
+	readonly previous?: string;
+	readonly translation?: string;
+}
+
+/** Stage source edits until every language pack has passed catalog and placeholder validation. */
+class TranslationSync {
+	readonly pending: PendingTranslation[] = [];
+	private readonly baseline: Record<string, [string, string]> = {};
+	private readonly edits: { path: string; before: string; after: string; }[] = [];
+
+	private readonly previous: Record<string, unknown>;
+
+	constructor(previous: Record<string, unknown> = {}) { this.previous = previous; }
+
+	track(locale: string, english: Bundles, translations: Bundles, domains: TranslationDomains): void {
+		for (const { path, text, value } of domains.files.values()) {
+			const file = relative(repository, path).split(sep).join('/');
+			let changed = false;
+			for (const [bundle, messages] of Object.entries(value)) {
+				for (const [key, translation] of Object.entries(messages)) {
+					const original = english[bundle]?.[key];
+					if (original === undefined) {
+						delete messages[key];
+						delete translations[bundle]![key];
+						changed = true;
+						continue;
+					}
+					const id = `${bundle}/${key}`;
+					const identity = `${locale}/${id}`;
+					const last = this.previous[identity];
+					// Keep the original that the current translation was written against across rebuilds.
+					const previous = Array.isArray(last) && typeof last[0] === 'string' && last[1] === translation ? last[0] : original;
+					this.baseline[identity] = [previous, translation];
+					if (previous !== original) this.pending.push({ locale, id, file, original, previous, translation });
+				}
+				if (!Object.keys(messages).length) delete value[bundle];
+				if (translations[bundle] && !Object.keys(translations[bundle]).length) delete translations[bundle];
+			}
+			if (changed) this.edits.push({ path, before: text, after: JSON.stringify(value, null, 2) + '\n' });
+		}
+	}
+
+	async commit(): Promise<void> {
+		for (const { path, before, after } of this.edits) {
+			const backup = resolve(repository, '.build/localization-backups', createHash('sha256').update(before).digest('hex') + '.json');
+			await mkdir(resolve(backup, '..'), { recursive: true });
+			await writeFile(backup, before);
+			if (await readFile(path, 'utf8') !== before) throw new Error(`Translation changed during generation: ${path}`);
+			await replaceText(path, after);
+			console.log(`Pruned obsolete translations in ${relative(repository, path)}. Backup: ${relative(repository, backup)}`);
+		}
+		await writeJsonCache(baselinePath, this.baseline);
+		await replaceText(pendingPath, JSON.stringify(this.pending, null, 2) + '\n');
+		if (this.pending.length) console.log(`${this.pending.length} translations pending: ${relative(repository, pendingPath)}`);
+	}
+}
+
+async function replaceText(path: string, text: string): Promise<void> {
+	const temporary = path + '.' + randomUUID();
+	try {
+		await writeFile(temporary, text);
+		await rename(temporary, path);
+	} finally {
+		await rm(temporary, { force: true });
+	}
 }
 
 async function readDomains(directory: string, domains?: TranslationDomains): Promise<Bundles> {
@@ -703,7 +783,7 @@ async function readDomains(directory: string, domains?: TranslationDomains): Pro
 		const text = await readFile(path, 'utf8');
 		validateJsonProperties(path, text);
 		const value = JSON.parse(text);
-		domains?.files.add(name);
+		domains?.files.set(name, { path, text, value });
 		for (const [bundle, messages] of Object.entries(value)) {
 			if (!messages || typeof messages !== 'object' || Array.isArray(messages)) { throw new Error(`Invalid translation bundle: ${path}/${bundle}`); }
 			for (const [key, message] of Object.entries(messages)) {

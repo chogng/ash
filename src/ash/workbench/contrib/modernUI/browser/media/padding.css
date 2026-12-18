@@ -34,3 +34,9 @@
 .ash-workbench.modern-ui .ash-sidebar-title-label {
 	padding: 0 var(--ash-spacing-size160);
 }
+
+.modern-ui.modern-ui-compact
+	:is(.ash-sidebar-part, .ash-workbench-auxiliarybar, .ash-workbench-panel) {
+	--ash-list-row-inset-start: var(--ash-spacing-size20);
+	--ash-list-row-inset-end: var(--ash-spacing-size20);
+}

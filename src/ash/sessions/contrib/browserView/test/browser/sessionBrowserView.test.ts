@@ -32,7 +32,7 @@ import { IAgentHostConnectionsService } from '../../../../../platform/agentHost/
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { SessionBrowserViewController } from '../../browser/sessionBrowserView.js';
-import { IAgentWindowService } from '../../../../services/agentWindow/common/agentWindowService.js';
+import { IAgentWindowService, type IConversationWorkingSet } from '../../../../services/agentWindow/common/agentWindowService.js';
 import { AgentWindowModeContext } from '../../../../common/contextkeys.js';
 
 const first = session('session-one', 'thread-one');
@@ -97,6 +97,20 @@ suite('Session browser page policy', () => {
 		f.promotedFrom.set(undefined, undefined);
 		f.chatGroupId.set(101, undefined);
 		assert.equal(f.views.getContextualBrowserViews().size, 0);
+	});
+
+	test('archiving a background Chat thread closes its pages and leaves the Code session live', async () => {
+		using f = fixture();
+		const code = await f.create();
+		f.mode = 'chat';
+		f.chatThread.set({ sessionId: first.sessionId, threadId: 'thread-one' }, undefined);
+		const chat = await f.create();
+		f.mode = 'code';
+		f.catalog = [{ ...first, chats: first.chats.map(chat => ({ ...chat, status: 'archived' })) }, second];
+		f.catalogChanged.fire();
+		await f.controller.onWorkspaceRestored();
+		assert.deepEqual(f.destroyed, [chat.id]);
+		assert.deepEqual([...f.views.getContextualBrowserViews().values()], [code]);
 	});
 
 	test('a late Code page stays available to its owner after working set replacement removes the group', async () => {
@@ -430,10 +444,11 @@ function fixture() {
 	const catalogChanged = resources.add(new Emitter<void>());
 	const selection = observableValue<SessionsViewSelection | undefined>('browser foreground', selected(first));
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('browser draft promotion', new Map());
+	const chatThread = observableValue<{ sessionId: string; threadId: string; } | undefined>('Chat thread', undefined);
 	const promotedFrom = observableValue<string | undefined>('Chat draft', undefined);
 	const chatGroupId = observableValue('Chat browser group', 101);
 	const f = {
-		mode: 'code' as 'chat' | 'code', codeGroupId: 1, chatGroupId, promotedFrom, lastOpenOptions: undefined as EditorOpenOptions | undefined,
+		mode: 'code' as 'chat' | 'code', codeGroupId: 1, chatGroupId, promotedFrom, chatThread, lastOpenOptions: undefined as EditorOpenOptions | undefined,
 		pages: new Map<string, IBrowserViewInfo>(), catalog: [first, second] as readonly ISession[], drafts: [] as readonly IUntitledChatSession[],
 		workbenchState: WorkbenchState.FOLDER, windowRemote: undefined as string | undefined, providerWorkspace: undefined as SessionWorkspaceSelection | undefined,
 		replacements: [] as { from: BrowserEditorInput; to: BrowserEditorInput; }[],
@@ -527,7 +542,7 @@ function fixture() {
 	)));
 	const views = resources.add(services.createInstance(BrowserViewWorkbenchService));
 	services.registerInstance(IAgentWindowService, {
-		conversationBrowserContext: chatGroupId.map((id, reader) => ({ id: String(id), draftId: promotedFrom.read(reader) })),
+		conversationBrowserContext: chatGroupId.map<IConversationWorkingSet | undefined>((id, reader) => ({ id: String(id), draftId: promotedFrom.read(reader), thread: chatThread.read(reader) })),
 		isConversationBrowserGroup: (id, activeOnly) => id >= 101 && (!activeOnly || (f.mode === 'chat' && id === chatGroupId.get())),
 		resolveConversationBrowserTarget: () => f.mode === 'chat' ? { groupId: group(chatGroupId.get()).id } : undefined,
 	} as IAgentWindowService);

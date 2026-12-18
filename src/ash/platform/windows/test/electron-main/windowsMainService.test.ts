@@ -410,6 +410,12 @@ test('auxiliary creation validates popup bounds independently of whether a posit
 	assert.deepEqual({ width: custom.width, height: custom.height }, { width: 700, height: 530 });
 	assert.equal(custom.titleBarStyle, process.platform === 'darwin' ? 'hiddenInset' : 'hidden');
 	assert.ok(custom.titleBarOverlay);
+	const popup = service.createWindow(request('window-frame=no,window-transparent=yes'), 'custom');
+	assert.equal(popup.frame, false);
+	assert.equal(popup.transparent, true);
+	assert.equal(popup.titleBarOverlay, undefined);
+	assert.equal(service.createWindow(request('window-frame=no'), 'custom').transparent, false);
+	assert.equal(service.createWindow(request('window-transparent=yes'), 'system').transparent, undefined);
 	const restored = service.createWindow(request('width=800,height=600,window-maximized=yes,window-always-on-top=yes,window-zoom-level=2'), 'custom');
 	assert.deepEqual({ show: restored.show, pinned: restored.alwaysOnTop, zoom: restored.webPreferences?.zoomFactor }, { show: false, pinned: true, zoom: 1.44 });
 	assert.equal(service.createWindow(request(''), 'system', 0, true).alwaysOnTop, true);

@@ -1014,7 +1014,7 @@ test('Workbench and Sessions keep one settings document across edits and window 
 		'window.title': 'Shared settings test',
 		'workbench.sideBar.location': 'right',
 		'workbench.activityBar.compact': true,
-		'workbench.layoutStyle': 'modern',
+		'workbench.experimental.modernUI': true,
 		'sessions.backgroundColor': 'warm',
 		'chat.disableAIFeatures': false,
 	}, null, '\t');
@@ -1064,7 +1064,7 @@ test('Workbench and Sessions keep one settings document across edits and window 
 		'window.title': 'Shared settings test',
 		'workbench.sideBar.location': 'right',
 		'workbench.activityBar.compact': true,
-		'workbench.layoutStyle': 'modern',
+		'workbench.experimental.modernUI': true,
 		'sessions.backgroundColor': 'cool',
 		'chat.disableAIFeatures': false,
 	});

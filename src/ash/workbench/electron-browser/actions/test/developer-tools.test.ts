@@ -1,3 +1,4 @@
+import { Event as BaseEvent } from '../../../../base/common/event.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import {
@@ -246,6 +247,8 @@ test('desktop commands are available from the command palette', async () => {
 		revealFile: async () => { },
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 		getOSColorScheme: async () => ({ dark: false, highContrast: false }),
+		isGPUCompositingEnabled: async () => false,
+		onDidChangeGPUCompositing: BaseEvent.None,
 		onDidChangeColorScheme: () => ({ dispose() { } }),
 		isAccessibilitySupportEnabled: async () => false,
 		onDidChangeAccessibilitySupport: () => ({ dispose() { } }),

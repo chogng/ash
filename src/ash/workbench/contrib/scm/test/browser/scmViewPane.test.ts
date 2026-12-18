@@ -226,6 +226,7 @@ test('SCM history title operations keep refresh and busy state with their starti
 			dispose() { },
 			[Symbol.dispose]() { },
 		}, { container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
+		pane.setVisible(true);
 		await waitFor(() => pane.element.querySelector('.ash-scm-empty') !== null);
 		const firstOperation = new DeferredPromise<void>();
 		const firstResult = pane.runTitleOperation(() => firstOperation.p);
@@ -343,6 +344,9 @@ for (const revisionSource of ['query', 'snapshot', 'id', 'current'] as const) {
 			}, testEditorService(), testResourceLabelService(), {
 				show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
 			}, { container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
+			assert.equal(referenceQueries, 0);
+			assert.equal(requests.length, 0);
+			pane.setVisible(true);
 			const row = (id: string): HTMLElement | null => pane.element.querySelector(`[data-history-item-id="${id}"]`);
 			await waitFor(() => row('remote') !== null && pane.element.querySelector('.ash-scm-graph-load-more button') !== null);
 			const roots = (): string[] => ['local', revisionSource === 'id' ? upstream.id : remote, revisionSource === 'query' || revisionSource === 'current' ? 'base' : baseRef.id];
@@ -360,11 +364,18 @@ for (const revisionSource of ['query', 'snapshot', 'id', 'current'] as const) {
 				await waitFor(() => changes.length > 0);
 				assert.deepEqual(changes[0], ['remote', 'base'], 'Incoming changes use captured commit IDs');
 			}
+			const beforeCollapse = requests.length;
+			pane.setExpanded(false);
 			remote = 'new-remote';
 			commits = [{ id: remote, parentIds: ['remote'], subject: 'Newly fetched commit', message: '' }, ...commits];
 			if (captured) upstreamRef.set({ ...upstream, revision: remote });
 			changed.fire();
+			changed.fire();
+			await new Promise(resolve => setTimeout(resolve, 0));
+			assert.equal(requests.length, beforeCollapse);
+			pane.setExpanded(true);
 			await waitFor(() => row(remote) !== null);
+			assert.equal(requests.length, beforeCollapse + 1);
 			assert.deepEqual(requests.at(-1)?.historyItemRefs, roots(), 'Refresh reads the latest fetched tip');
 			assert.ok(row('local'));
 			assert.ok(row('base'), 'Refresh retains the loaded tail');
@@ -455,6 +466,7 @@ test('SCM history reference changes apply immediately and survive dismissal, inc
 		}, testEditorService(), testResourceLabelService(), {
 			show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
 		}, { container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
+		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		const shownIds = () => [...pane.element.querySelectorAll<HTMLElement>('.ash-scm-graph-commit')].map(row => row.dataset.historyItemId);
 		const settled = () => pane.element.querySelector('.ash-scm-graph')?.getAttribute('aria-busy') === 'false';
@@ -923,6 +935,13 @@ test('SCM history refresh retains loaded identities and folder focus and bounds 
 			hideHover() { }
 		};
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'retained-state', title: 'Graph' }, view, new MenuService(new CommandService(services), context), testContextMenuProvider as IContextMenuService, context, hover, testEditorService(), testResourceLabelService(), { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, uiServices.get(IStorageService), scm);
+		const initialQuery = pauseNextQuery = new DeferredPromise<void>();
+		pane.setVisible(true);
+		await waitFor(() => queries.length === 1);
+		pane.setVisible(false);
+		await initialQuery.complete();
+		await new Promise(resolve => setTimeout(resolve, 0));
+		assert.equal(pane.element.querySelector('.ash-scm-graph-tree'), null, 'A hidden pane ignores late history results');
 		pane.setVisible(true);
 		const graph = pane.element.querySelector<HTMLElement>('.ash-scm-graph')!;
 		Object.defineProperty(graph, 'clientHeight', { configurable: true, value: 100 });
@@ -1449,11 +1468,12 @@ test('SCM history opens a commit multi-diff from its inline action and context m
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history-multidiff', title: 'Graph' }, history.viewService, menus, testContextMenuProvider as IContextMenuService, contextKeys, hover, testEditorService(opened), testResourceLabelService(), { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
+		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		await waitFor(() => pane.element.querySelector('.ash-scm-graph-actions button') !== null);
 		const commit = pane.element.querySelector<HTMLElement>('.ash-scm-graph-commit')!.closest<HTMLElement>('[role="treeitem"]')!;
 		const button = commit.querySelector<HTMLButtonElement>('[data-action-id="workbench.scm.action.graph.viewChanges"] > button')!;
-		assert.equal(button.getAttribute('aria-label'), 'Open Changes');
+		assert.equal(button.getAttribute('aria-label'), '打开更改');
 		assert.match(pane.element.querySelector('[role="tree"]')!.getAttribute('aria-description')!, /使用 Tab 移至引用标记、“打开更改”和“打开文件”/);
 		button.click();
 		await waitFor(() => opened.length === 1);

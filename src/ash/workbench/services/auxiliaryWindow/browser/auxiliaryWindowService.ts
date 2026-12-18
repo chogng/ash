@@ -40,6 +40,9 @@ export interface AuxiliaryWindowState extends AuxiliaryWindowBounds {
 }
 
 export interface AuxiliaryWindowOpenOptions extends Partial<IAuxiliaryWindowState> {
+	/** Desktop popups own their controls. Transparency is fixed at creation. */
+	readonly frameless?: boolean;
+	readonly transparent?: boolean;
 	readonly title?: string;
 	/** Remember the last window geometry for this feature. */
 	readonly stateKey?: string;
@@ -116,6 +119,8 @@ export class BrowserAuxiliaryWindowService extends Disposable implements IAuxili
 			: ['left', 'top'] as const;
 		const features = [
 			'popup=yes',
+			options.frameless ? 'window-frame=no' : undefined,
+			options.frameless && options.transparent ? 'window-transparent=yes' : undefined,
 			options.zoomLevel === undefined ? undefined : `window-zoom-level=${options.zoomLevel}`,
 			options.alwaysOnTop === undefined ? undefined : `window-always-on-top=${options.alwaysOnTop ? 'yes' : 'no'}`,
 			options.mode === 'maximized' ? 'window-maximized=yes' : undefined,

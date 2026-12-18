@@ -5,7 +5,7 @@ import { mock } from 'node:test';
 import { suite, test, setup, teardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { setARIAContainer } from '../../../../../base/browser/ui/aria/aria.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event as BaseEvent } from '../../../../../base/common/event.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { IKeybindingService, type IUserFriendlyKeybinding } from '../../../../../platform/keybinding/common/keybinding.js';
@@ -97,6 +97,8 @@ class Fixture extends Disposable {
 			onDidChangeWindowClientSize: () => ({ dispose() { } }),
 			isAdmin: async () => false,
 			getOSColorScheme: async () => ({ dark: false, highContrast: false }),
+			isGPUCompositingEnabled: async () => false,
+			onDidChangeGPUCompositing: BaseEvent.None,
 			onDidChangeColorScheme: () => Disposable.None,
 			onDidRequestOpenExternalUri: () => ({ dispose() { } }),
 			openExternal: async () => { throw new Error('unused'); },

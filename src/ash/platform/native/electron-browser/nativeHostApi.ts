@@ -1,3 +1,4 @@
+import { Event } from '../../../base/common/event.js';
 import { invoke, subscribe } from '../../ipc/electron-browser/rendererIpc.js';
 import type { IMainProcessService } from '../../ipc/common/mainProcessService.js';
 import {
@@ -53,6 +54,11 @@ import {
 } from '../common/nativeHost.js';
 
 export function createNativeHostApi(mainProcessService: IMainProcessService): INativeHostApi {
+	const gpu = mainProcessService.getChannel('gpuCompositing');
+	function validateCompositing(value: unknown): boolean {
+		if (typeof value !== 'boolean') throw new TypeError('Invalid GPU compositing state');
+		return value;
+	}
 	const colors = mainProcessService.getChannel('colorScheme');
 	const power = mainProcessService.getChannel('powerMonitor');
 	return {
@@ -104,6 +110,8 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 			if (typeof value !== 'boolean') { throw new TypeError('Invalid desktop privilege result'); }
 			return value;
 		},
+		isGPUCompositingEnabled: async () => validateCompositing(await gpu.call('isGPUCompositingEnabled')),
+		get onDidChangeGPUCompositing() { return Event.map(gpu.listen<unknown>('onDidChangeGPUCompositing'), validateCompositing); },
 		getOSColorScheme: async () => validateColorScheme(await colors.call<unknown>('getOSColorScheme')),
 		onDidChangeColorScheme: listener => colors.listen<unknown>('onDidChangeColorScheme')(value => listener(validateColorScheme(value))),
 		showMessageBox,

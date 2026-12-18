@@ -15,6 +15,7 @@ import { registerEdgeScrollbar } from './edgeScrollbar.js';
 import { updateSidebarBackground } from './sidebarColors.js';
 import './media/editorBorder.css';
 import './media/padding.css';
+import './media/viewHeaders.css';
 import './media/roundedCorners.css';
 import './media/sidebarColors.css';
 import './media/statusBar.css';
@@ -48,7 +49,8 @@ export class ModernUIContribution extends Disposable {
 		}
 		this._register(auxiliaryWindowService.onDidOpenWindow(window => this.addAuxiliaryWindow(window)));
 		this._register(configurationService.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(WorkbenchConfiguration.layoutStyle) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle)) this.update();
+			if ([WorkbenchConfiguration.modernUI, WorkbenchConfiguration.modernUIDensity, WorkbenchConfiguration.modernUIUppercaseViewHeaders,
+			WorkbenchConfiguration.modernUIEditorTabStyle].some(key => event.affectsConfiguration(key))) this.update();
 			if (event.affectsConfiguration(WorkbenchConfiguration.activityBarLocation)) this.updateStatusBarCorners();
 		}));
 		this._register(lifecycleService.onDidShutdownError(() => this.update()));
@@ -97,6 +99,8 @@ export class ModernUIContribution extends Disposable {
 	private applyTo(container: HTMLElement, style: WorkbenchLayoutStyle): void {
 		container.setAttribute('data-layout-style', style);
 		container.classList.toggle('modern-ui', style === 'modern');
+		container.classList.toggle('modern-ui-compact', style === 'modern' && this.configurationService.getValue(WorkbenchConfiguration.modernUIDensity) === 'compact');
+		container.classList.toggle('ash-uppercase-view-headers', style === 'modern' && this.configurationService.getValue<boolean>(WorkbenchConfiguration.modernUIUppercaseViewHeaders));
 		container.classList.toggle('ash-connected-pane-tabs', style === 'modern' && this.configurationService.getValue(WorkbenchConfiguration.modernUIEditorTabStyle) === 'connected');
 		if (style === 'flat') {
 			this.edgeScrollbars.deleteAndDispose(container);
@@ -107,7 +111,7 @@ export class ModernUIContribution extends Disposable {
 
 	private clear(container: HTMLElement): void {
 		container.removeAttribute('data-layout-style');
-		container.classList.remove('modern-ui', 'ash-connected-pane-tabs', 'ash-mac-statusbar-corners');
+		container.classList.remove('modern-ui', 'modern-ui-compact', 'ash-uppercase-view-headers', 'ash-connected-pane-tabs', 'ash-mac-statusbar-corners');
 	}
 
 	private updateStatusBarCorners(): void {
@@ -120,7 +124,7 @@ export class ModernUIContribution extends Disposable {
 	}
 
 	private getStyle(): WorkbenchLayoutStyle {
-		return this.configurationService.getValue(WorkbenchConfiguration.layoutStyle);
+		return this.configurationService.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat';
 	}
 }
 

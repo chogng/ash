@@ -22,6 +22,8 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { SideBarVisibleContext } from '../../../workbench/common/contextkeys.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import type { AgentWindowMode } from '../../services/agentWindow/common/agentWindowService.js';
+import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
+import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
 
 export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): TitlebarPart {
@@ -72,8 +74,10 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	/** Intrinsic left controls, their gaps and the sidebar-aligned outer insets. */
 	public get minimumSidebarWidth(): number { return this.sidebarMinimumWidth; }
 
+	private compactLayout = false;
+
 	public override get minimumHeight(): number {
-		return Math.max(super.minimumHeight, SessionsWindowTitlebarHeight);
+		return this.compactLayout ? super.minimumHeight : Math.max(super.minimumHeight, SessionsWindowTitlebarHeight);
 	}
 
 	constructor(
@@ -86,6 +90,15 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 		@IContextMenuService contextMenus: IContextMenuService,
 	) {
 		super(container, themeService, storageService, 0);
+		const configuration = instantiationService.get(IConfigurationService);
+		const updateDensity = () => {
+			this.compactLayout = configuration.getValue(WorkbenchConfiguration.modernUIDensity) === 'compact';
+			this.notifyConstraintsChanged();
+		};
+		updateDensity();
+		this._register(configuration.onDidChangeConfiguration(event => {
+			if (event.affectsConfiguration(WorkbenchConfiguration.modernUIDensity)) updateDensity();
+		}));
 		const ownerWindow = container.ownerDocument.defaultView!;
 		const pixels = (value: string): number => Number.parseFloat(value) || 0;
 		this.domNode.classList.add('ash-sessions-titlebar');

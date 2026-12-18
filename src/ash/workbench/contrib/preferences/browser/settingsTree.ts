@@ -932,6 +932,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private readonly revealRecord = this._register(new Emitter<string>());
 	private pendingReveal: SettingsItemRevealRequest | undefined;
 	private readonly openResource: SettingsSectionPlacement['openResource'];
+	private recordGeneration = 0;
 	private readonly records = this._register(new DisposableMap<string, ManagementRecord>());
 	private orderedRecords: readonly ManagementRecord[] = [];
 	private readonly controls = new Map<string, Button | DropdownMenuActionViewItem | InputBox<boolean> | ProgressBar | SelectBox | Switch | SettingsSectionList | SettingsSecretInput | SettingsSectionTable | SettingsCheckboxList | TabList<string> | HTMLElement>();
@@ -1867,9 +1868,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	}
 
 	private renderRecords(): void {
-		const previous = new Set(this.records.keys());
+		const generation = ++this.recordGeneration;
 		this.orderedRecords = (this.model.records ?? []).map(record => {
-			previous.delete(record.id);
 			const control = this.records.get(record.id) ?? this.records.set(record.id, new ManagementRecord(this.domNode.ownerDocument, async action => {
 				try {
 					await this.openResource?.(action.resource);
@@ -1877,10 +1877,13 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 					if (!this.isDisposed) this.recordStatus!.textContent = action.formatError(error);
 				}
 			}));
+			control.generation = generation;
 			control.update(record);
 			return control;
 		});
-		for (const id of previous) this.records.deleteAndDispose(id);
+		for (const id of this.records.keys()) {
+			if (this.records.get(id)!.generation !== generation) this.records.deleteAndDispose(id);
+		}
 	}
 
 	private renderBreakdown(container: HTMLElement, field: Extract<ManagementFormField, { kind: 'breakdown'; }>): void {
@@ -1980,6 +1983,7 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 }
 
 class ManagementRecord extends Disposable {
+	generation = 0;
 	readonly element: HTMLDetailsElement;
 	private readonly title: HTMLElement;
 	private readonly description: HTMLElement;

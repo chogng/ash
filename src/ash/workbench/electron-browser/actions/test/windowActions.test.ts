@@ -1,3 +1,4 @@
+import { Event as BaseEvent } from '../../../../base/common/event.js';
 import assert from 'node:assert/strict';
 import { test, suiteSetup, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -143,6 +144,8 @@ test('desktop window commands reach the window host', async () => {
 		toggleDeveloperTools: async () => { },
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 		getOSColorScheme: async () => ({ dark: false, highContrast: false }),
+		isGPUCompositingEnabled: async () => false,
+		onDidChangeGPUCompositing: BaseEvent.None,
 		onDidChangeColorScheme: () => ({ dispose() { } }),
 		isAccessibilitySupportEnabled: async () => false,
 		onDidChangeAccessibilitySupport: () => ({ dispose() { } }),

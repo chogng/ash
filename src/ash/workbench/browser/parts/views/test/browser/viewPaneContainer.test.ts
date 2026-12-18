@@ -1,4 +1,5 @@
 import { createTestMenuToolbarServices } from '../../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
+import { IViewsService } from '../../../../../services/views/common/viewsService.js';
 import { TestViewDescriptorService } from '../../../../../test/browser/workbenchTestServices.js';
 import { ActivityService } from '../../../../../../workbench/services/activity/browser/activityService.js';
 import { IActivityService } from '../../../../../../workbench/services/activity/common/activity.js';
@@ -460,4 +461,36 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	const before = titleChanges;
 	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitle, { command: { id: 'fixture.afterDispose', title: 'After disposal' }, group: 'navigation' }));
 	assert.equal(titleChanges, before, 'Removed containers release their menu subscriptions');
+});
+
+test('view expansion commands preserve the pane and move only body focus to the header', async () => {
+	const { ViewPane } = await import('../../viewPane.js');
+	const { CommandService } = await import('../../../../../services/commands/common/commandService.js');
+	const document = browserEnvironment.window.document;
+	class TestPane extends ViewPane {
+		constructor() { super(document.body, { id: 'fixture.expand', title: 'Expand' }); }
+	}
+	using pane = new TestPane();
+	using services = new InstantiationService();
+	services.registerInstance(IViewsService, { getActiveViewWithId: (id: string) => id === pane.id ? pane : null } as unknown as IViewsService);
+	using commands = new CommandService(services);
+	document.body.append(pane.element);
+	const input = document.createElement('input');
+	pane.element.querySelector('.ash-pane-view-content')!.append(input);
+	pane.setVisible(true);
+	input.focus();
+	await commands.executeCommand('vscode.collapseView', pane.id);
+	assert.equal(pane.isVisible(), true);
+	assert.equal(pane.isExpanded(), false);
+	const header = pane.element.querySelector('.ash-pane-view-header-button');
+	assert.equal(document.activeElement, header);
+	await commands.executeCommand('vscode.expandView', pane.id);
+	assert.equal(pane.isExpanded(), true);
+	assert.equal(document.activeElement, header);
+	await commands.executeCommand('vscode.toggleViewExpansion', pane.id);
+	assert.equal(pane.isExpanded(), false);
+	pane.setVisible(false);
+	await commands.executeCommand('vscode.expandView', pane.id);
+	assert.equal(pane.isExpanded(), false);
+	await assert.rejects(commands.executeCommand('vscode.expandView', ''), /Expected a view ID/);
 });

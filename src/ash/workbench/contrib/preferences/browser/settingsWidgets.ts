@@ -410,6 +410,10 @@ class BooleanSettingWidget extends AbstractSettingWidget<IBooleanSetting, boolea
 		this._register(this.toggle.onDidChange(checked => void this.updateSetting(checked)));
 	}
 
+	public override focus(): void {
+		this.toggle.focus();
+	}
+
 	protected updateControl(descriptor: IBooleanSetting): void {
 		this.toggle.setAriaLabel(descriptor.title);
 	}

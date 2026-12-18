@@ -128,7 +128,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) for (const sc
 			await client.request(methods['provider/apiKey/set'], { connection: provider, apiKey: 'isolated-request-actions-key' });
 			const configured = await client.request(methods['config/read'], {});
 			await client.request(methods['config/update'], { commandId: 'request-default-model', expectedRevision: configured.revision, model });
-			const created = await client.request(methods['session/create'], { commandId: 'request-actions-session', kind: ashChat ? 'chat' : 'code', title: 'Request actions source', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+			const created = await client.request(methods['session/create'], { commandId: 'request-actions-session', access: ashChat ? 'profile' : 'workspace', title: 'Request actions source', agent: { type: 'default' }, executionTarget: ashChat ? null : { type: 'local', root: testWorkspace.directory } });
 			const sessionId = created.session.sessionId;
 			const root = created.session.threads[0].threadId;
 			const read = async (threadId: string, owner = sessionId) => (await client.request(methods['session/thread/read'], { sessionId: owner, threadId })).thread;

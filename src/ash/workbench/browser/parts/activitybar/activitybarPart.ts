@@ -39,7 +39,7 @@ export class ActivitybarPart extends Part {
 	) {
 		super(container, 'activitybar', themeService, storageService);
 		this.contentDomNode.classList.add('ash-activity-bar-content');
-		this.layoutStyle = this.configurationService.getValue<WorkbenchLayoutStyle>(WorkbenchConfiguration.layoutStyle);
+		this.layoutStyle = this.configurationService.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat';
 		this.contentDomNode.classList.toggle('ash-activity-bar-rail', this.layoutStyle === 'modern');
 		this.compact = this.configurationService.getValue<boolean>(WorkbenchConfiguration.activityBarCompact);
 		this.sideBarLocation = this.configurationService.getValue<SideBarLocation>(WorkbenchConfiguration.sideBarLocation);

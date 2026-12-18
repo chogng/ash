@@ -2,6 +2,7 @@ import { registerTestWorkbenchHostServices } from '../../../../test/common/workb
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
+import { HoverPosition } from '../../../../../base/browser/ui/hover/hoverWidget.js';
 import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { IAccountService, AccountState } from '../../../../../platform/accounts/common/accountService.js';
@@ -142,6 +143,16 @@ test('Activity Bar global actions open account and management menus', async () =
 	disposables.add(CommandsRegistry.register('test.activityBar.settings', () => { settingsOpened = true; }));
 	disposables.add(CommandsRegistry.register('workbench.action.manageAccounts', () => { manageAccountsOpened++; }));
 	disposables.add(MenusRegistry.appendMenuItem(MenuId.GlobalActivity, { command: { id: 'test.activityBar.settings', title: 'Settings' }, group: '2_configuration' }));
+	const { getHoverDelegate, setHoverDelegate } = await import('../../../../../base/browser/ui/hover/hoverDelegate.js');
+	const delegate = getHoverDelegate();
+	const positions = new WeakMap<HTMLElement, () => HoverPosition | undefined>();
+	disposables.add(setHoverDelegate({
+		setupHover: options => delegate.setupHover(options),
+		setupDelayedHover(target, options, lifecycle) {
+			positions.set(target, () => (typeof options === 'function' ? options() : options).position?.hoverPosition);
+			return delegate.setupDelayedHover(target, options, lifecycle);
+		},
+	}));
 	const bar = disposables.add(services.createInstance(GlobalCompositeBar, ownerDocument.body));
 	await Promise.resolve();
 	idle.run();
@@ -150,6 +161,8 @@ test('Activity Bar global actions open account and management menus', async () =
 	const manageButton = bar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.activityBar.manage"] button');
 	assert.ok(accountsButton);
 	assert.ok(manageButton);
+	assert.equal(positions.get(manageButton)?.(), HoverPosition.RIGHT);
+	assert.equal(positions.get(accountsButton)?.(), HoverPosition.RIGHT);
 	accountsButton.click();
 	assert.deepEqual(placement, { anchorAlignment: AnchorAlignment.Right, anchorAxisAlignment: AnchorAxisAlignment.Horizontal });
 	assert.deepEqual(actions.map(action => action.label), ['lanxiang484@gmail.com (ChatGPT)', 'octocat (GitHub)', '', 'Manage Accounts']);
@@ -189,6 +202,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	assert.equal(settingsOpened, true);
 	closeMenu(false);
 	sideBarLocation = 'right';
+	assert.equal(positions.get(manageButton)?.(), HoverPosition.LEFT);
 	manageButton.click();
 	assert.deepEqual(placement, { anchorAlignment: AnchorAlignment.Left, anchorAxisAlignment: AnchorAxisAlignment.Horizontal });
 	closeMenu(false);
@@ -201,6 +215,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	assert.ok(titlebarViewItem);
 	disposables.add(titlebarViewItem);
 	titlebarViewItem.render(titlebarContainer);
+	assert.equal(positions.get(titlebarContainer.querySelector('button')!)?.(), HoverPosition.BELOW);
 	titlebarContainer.querySelector<HTMLButtonElement>('button')?.click();
 	assert.deepEqual(placement, { anchorAlignment: AnchorAlignment.Left, anchorAxisAlignment: AnchorAxisAlignment.Vertical });
 	closeMenu(false);

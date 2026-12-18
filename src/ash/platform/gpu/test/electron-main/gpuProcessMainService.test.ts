@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { App, GPUFeatureStatus } from 'electron';
 import { test } from 'mocha';
+import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
+import { GPUProcessTelemetry } from '../../electron-main/gpuProcessTelemetry.js';
+import { GPUCompositingState } from '../../../native/electron-main/gpuCompositingState.js';
+import { gpuCompositingChannel } from '../../../native/electron-main/nativeHostIpc.js';
 import { GPUProcessMainService, IGPUProcessMainService } from '../../electron-main/gpuProcessMainService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../instantiation/common/serviceCollection.js';
@@ -86,4 +90,60 @@ test('failed initial GPU collection removes both Electron subscriptions', () => 
 	assert.throws(() => new GPUProcessMainService(application as unknown as App), /Deliberate GPU collection failure/);
 	assert.equal(application.listenerCount('gpu-info-update'), 0);
 	assert.equal(application.listenerCount('child-process-gone'), 0);
+});
+
+test('native compositing reports transitions only and serves current state on reconnect', async () => {
+	const application = new GpuApplication();
+	using gpu = new GPUProcessMainService(application as unknown as App);
+	using state = new GPUCompositingState(gpu);
+	const channel = gpuCompositingChannel(state);
+	const read = () => channel.call<boolean>('renderer', 'isGPUCompositingEnabled');
+	assert.equal(await read(), false);
+	const events: boolean[] = [];
+	const subscribe = () => channel.listen<boolean>('renderer', 'onDidChangeGPUCompositing')(value => events.push(value));
+	using first = subscribe();
+	application.update(accelerated);
+	application.update({ ...accelerated, rasterization: 'disabled_software' });
+	application.exit();
+	application.update(software);
+	assert.deepEqual(events, [true, false]);
+	first.dispose();
+	application.update(accelerated);
+	using second = subscribe();
+	assert.equal(await read(), true);
+	application.exit();
+	assert.deepEqual(events, [true, false, false]);
+	await assert.rejects(channel.call('renderer', 'isGPUCompositingEnabled', true));
+	assert.throws(() => channel.listen('renderer', 'bad'));
+});
+
+test('Graphite crash fallback consumes only the first recovery and limits diagnostic logs', () => {
+	const application = new GpuApplication();
+	using gpu = new GPUProcessMainService(application as unknown as App);
+	const events: string[] = [];
+	using monitor = new GPUProcessTelemetry(
+		() => Array.from({ length: 12 }, (_, i) => ({ header: '', message: String(i) })),
+		gpu, new class extends NullTelemetryServiceShape {
+			override publicLog2(name: string, data: unknown): void {
+				assert.equal(name, 'gpu.crash.fallback');
+				const payload = data as { gpuFeatureStatus: string; gpuLogMessages: string; };
+				assert.deepEqual(JSON.parse(payload.gpuFeatureStatus), software);
+				events.push(...JSON.parse(payload.gpuLogMessages));
+			}
+		}());
+	application.exit();
+	application.update(software);
+	application.update({ ...accelerated, skia_graphite: 'enabled_on' } as GPUFeatureStatus);
+	application.exit('GPU', 'killed');
+	application.update(software);
+	application.exit();
+	application.update(accelerated);
+	application.update(software);
+	assert.deepEqual(events, []);
+	application.exit();
+	application.exit();
+	application.update(software);
+	application.update(accelerated);
+	application.update(software);
+	assert.deepEqual(events, Array.from({ length: 10 }, (_, i) => String(i + 2)));
 });

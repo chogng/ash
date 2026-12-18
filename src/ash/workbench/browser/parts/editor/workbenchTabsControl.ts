@@ -4,7 +4,9 @@ import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { TabList, type TabListItem, type TabListOptions } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { WorkbenchConfiguration, type ModernUIEditorTabStyle, type WorkbenchLayoutStyle } from '../../../common/configuration.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
+import { WorkbenchConfiguration, type ModernUIEditorTabStyle } from '../../../common/configuration.js';
 import {
 	EditorTabSizingConfiguration,
 	EditorTabSizingFixedMinWidthConfiguration,
@@ -33,6 +35,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		private readonly container: HTMLElement,
 		options: TabListOptions<T>,
 		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IContextKeyService private readonly contexts: IContextKeyService,
 	) {
 		super();
 		container.classList.add('ash-workbench-tabs-control');
@@ -44,7 +47,7 @@ export class WorkbenchTabsControl<T> extends Disposable {
 		this._register(this.tabList.onDidScroll(() => this.layout()));
 		this._register(observeResize(this.tabList.scrollableElement, () => this.layout()));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration(WorkbenchConfiguration.layoutStyle) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle)) {
+			if (event.affectsConfiguration(WorkbenchConfiguration.modernUI) || event.affectsConfiguration(WorkbenchConfiguration.modernUIEditorTabStyle)) {
 				this.updatePresentation();
 			}
 			if (event.affectsConfiguration(EditorTabSizingConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMinWidthConfiguration) || event.affectsConfiguration(EditorTabSizingFixedMaxWidthConfiguration)) {
@@ -77,12 +80,13 @@ export class WorkbenchTabsControl<T> extends Disposable {
 	}
 
 	private updatePresentation(): void {
-		const layout = this.configuration.getValue<WorkbenchLayoutStyle>(WorkbenchConfiguration.layoutStyle);
+		const modern = this.contexts.getValue(IsSessionsWindowContext.key) === true
+			|| this.configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) === true;
 		const style = this.configuration.getValue<ModernUIEditorTabStyle>(WorkbenchConfiguration.modernUIEditorTabStyle);
-		const inset = layout === 'modern' && style === 'pill';
+		const inset = modern && style === 'pill';
 		this.container.classList.toggle('ash-flush-editor-tabs', !inset);
 		this.tabList.setPresentation(inset ? 'inset' : 'flush');
-		this.connected = style === 'connected' && this.touchesContent;
+		this.connected = modern && style === 'connected' && this.touchesContent;
 		this.container.classList.toggle(CONNECTED_EDITOR_TABS_CLASS, this.connected);
 		this.layout();
 	}

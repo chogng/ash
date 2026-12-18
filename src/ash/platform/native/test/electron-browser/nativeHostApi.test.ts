@@ -1,3 +1,4 @@
+import { Emitter } from '../../../../base/common/event.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { setup, suite, suiteSetup, suiteTeardown, teardown, test } from 'mocha';
@@ -65,6 +66,26 @@ suite('Native app window stream lifetime', () => {
 		});
 		const { createNativeHostApi } = await import('../../electron-browser/nativeHostApi.js');
 		host = createNativeHostApi({ getChannel: () => ({}) } as unknown as IMainProcessService);
+	});
+	test('GPU compositing validates the initial snapshot and releases its live subscription', async () => {
+		const { createNativeHostApi } = await import('../../electron-browser/nativeHostApi.js');
+		using updates = new Emitter<boolean>();
+		let current: unknown = true;
+		const api = createNativeHostApi({
+			getChannel: (name: string) => name === 'gpuCompositing' ? {
+				call: async (command: string) => { assert.equal(command, 'isGPUCompositingEnabled'); return current; },
+				listen: (event: string) => { assert.equal(event, 'onDidChangeGPUCompositing'); return updates.event; },
+			} : {},
+		} as unknown as IMainProcessService);
+		const received: boolean[] = [];
+		const listener = api.onDidChangeGPUCompositing(enabled => received.push(enabled));
+		assert.equal(await api.isGPUCompositingEnabled(), true);
+		updates.fire(false);
+		listener.dispose();
+		updates.fire(true);
+		assert.deepEqual(received, [false]);
+		current = 'enabled';
+		await assert.rejects(api.isGPUCompositingEnabled(), /Invalid GPU/);
 	});
 	suiteTeardown(() => {
 		for (const [key, descriptor] of previous) {

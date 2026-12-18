@@ -30,7 +30,7 @@ import { IPaneCompositePartService } from '../../../../workbench/services/paneco
 import type { PaneCompositePartService } from '../../../../workbench/browser/parts/paneCompositePartService.js';
 import type { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
+import { AGENT_WINDOW_MODE_STORAGE_KEY, agentWindowStateKey, pointerNavigation, IAgentWindowService, type IConversationWorkingSet, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions, type IAgentWindowSidebarFile, type IAgentWindowSidebarFileOpenOptions, type AgentWindowMode } from '../../../services/agentWindow/common/agentWindowService.js';
 import { CODE_NAVIGATION_CONTAINER_ID, SESSIONS_NAVIGATION_CONTAINER_ID } from '../../sessions/browser/views/sessionsView.js';
 import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConversationPageContext, SessionsEditorPageHasConversationContext, SessionsEntryDetailsContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
 import { registerSidePaneToggleAction } from './agentWindowActions.js';
@@ -61,8 +61,7 @@ interface EntryVisibility {
 
 type ActiveEntry = IAgentWindowEntry & {
 	/** Committed working-set identity for this conversation. */
-	readonly conversationKey?: string;
-	readonly conversationDraftKey?: string;
+	readonly conversation?: IConversationWorkingSet;
 	readonly chatActivityContext?: string;
 	readonly sessionActivityContext?: string;
 	readonly sidebarOwner?: IAgentWindowEntry;
@@ -118,7 +117,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 	private readonly editorEntries = new Map<string, ActiveEntry>();
 	public readonly conversationBrowserContext = derived(reader => {
 		const entry = this.activeEntry.read(reader);
-		return entry?.content === 'conversation' && entry.chatSource ? { id: entry.conversationKey ?? entry.id, draftId: entry.conversationDraftKey } : undefined;
+		return entry?.content === 'conversation' && entry.chatSource ? entry.conversation : undefined;
 	});
 	private readonly conversationSidebarFiles = new WeakMap<IResourceEditorInput, IAgentWindowSidebarFile & { readonly restoreFocus: () => void; }>();
 	private readonly sidebarFileAssociationChanged = this._register(new Emitter<void>());
@@ -350,7 +349,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			conversation: derived(reader => {
 				const entry = this.activeEntry.read(reader);
 				if (!entry || !isChatConversationEntry(entry)) return undefined;
-				return { id: entry.conversationKey ?? entry.id, draftId: entry.conversationDraftKey };
+				return entry.conversation;
 			}),
 			restoreEnabled: this.sessionEditorRestorationEnabled,
 			isSessionScopedEditor: isSessionTerminal,
@@ -612,7 +611,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const entry = this.activeEntry.read(reader);
 			const context = entry?.browserContext?.read(reader)?.id;
 			const key = entry && context ? JSON.stringify([entry.id, context]) : entry?.id;
-			if (entry?.chatSource && key !== entry.conversationKey) {
+			if (entry?.chatSource && key !== entry.conversation?.id) {
 				// A standalone sidebar file owns the foreground until its chat is revealed.
 				if (this.activeSidebarFileEditor && !this.layout.isPartAvailable('sessions')) return;
 				void this.applyEntry(entry, undefined, { source: 'restore' }, () => this.activeEntry.get() === entry)
@@ -785,7 +784,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 						this.visibility.set(conversationKey, visibility);
 					}
 				}
-				this.activeEntry.set({ ...entry, conversationKey, conversationDraftKey: draftKey, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
+				this.activeEntry.set({ ...entry, conversation: { id: conversationKey, draftId: draftKey, thread: context?.thread }, chatActivityContext, sessionActivityContext: sessionActivityContext || undefined, agentWindowMode: mode }, undefined);
 				const productEditor = entry.content === 'editor';
 				const documents = entry.content === 'documents';
 				const chatConversation = this.chatConversation.get();
@@ -995,7 +994,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		if (entry.editorTool === 'artifacts') this.saveArtifactEditors(this.editor as EditorParts);
 		const files = this.isDocumentContent ? (this.editor as EditorParts) : undefined;
 		const chatConversation = this.chatConversation.get();
-		const key = chatConversation ? entry.conversationKey ?? entry.id : entry.id;
+		const key = chatConversation ? entry.conversation?.id ?? entry.id : entry.id;
 		// A file opened on its own does not become the conversation's side panel on return.
 		const documents = (this.isDocumentContent || chatConversation || this.hasConversationEditors) && this.layout.isPartRequested('editor')
 			&& (!this.activeSidebarFileEditor || this.layout.isPartAvailable('sessions'));

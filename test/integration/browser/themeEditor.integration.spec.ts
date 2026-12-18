@@ -1724,7 +1724,7 @@ test('desktop presentation changes flow into the fixed preview', async ({ page }
 	await input.focus();
 	await input.press('ControlOrMeta+End');
 	await input.pressSequentially('keep_local_edit');
-	await page.evaluate(() => window.themeEditorTest.setSetting('workbench.layoutStyle', 'flat'));
+	await page.evaluate(() => window.themeEditorTest.setSetting('workbench.experimental.modernUI', false));
 	await expect(frame.locator('#app')).toHaveAttribute('data-layout-style', 'flat');
 	await page.evaluate(() => window.themeEditorTest.setSetting('workbench.sideBar.location', 'right'));
 	await expect
@@ -1734,7 +1734,7 @@ test('desktop presentation changes flow into the fixed preview', async ({ page }
 			return sidebar!.x > editor!.x;
 		})
 		.toBe(true);
-	await page.evaluate(() => window.themeEditorTest.setSetting('workbench.layoutStyle', 'modern'));
+	await page.evaluate(() => window.themeEditorTest.setSetting('workbench.experimental.modernUI', true));
 	await expect(frame.locator('#app')).toHaveAttribute('data-layout-style', 'modern');
 	await expect
 		.poll(() => page.evaluate(() => window.themeEditorTest.accessibleContent()))

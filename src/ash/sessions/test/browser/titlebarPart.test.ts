@@ -24,6 +24,7 @@ import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
+import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
@@ -282,6 +283,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 		async openNextSession() { },
 	};
 	using configuration = new TestConfigurationService();
+	services.registerInstance(IConfigurationService, configuration);
 	using contextViews = new BrowserContextViewService(browser.window.document.body);
 	using hovers = new HoverService(configuration, contextViews, contextMenus);
 	services.registerInstance(IHoverService, hovers);

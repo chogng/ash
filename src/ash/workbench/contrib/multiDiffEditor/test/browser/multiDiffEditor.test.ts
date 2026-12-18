@@ -694,8 +694,8 @@ test('Multi-diff pane inherits word wrap and routes the toggle command to its vi
 	await Promise.resolve();
 	const editor = requiredElement<HTMLElement>(dom.window.document, '.stanza-multi-diff-editor');
 	assert.ok(editor.classList.contains('flat'));
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, true);
 	assert.ok(editor.classList.contains('flat'));
 	assert.equal(editor.classList.contains('word-wrapped'), true);
 	services.registerInstance(IEditorPartsService, { activePane: pane } as unknown as IEditorPartsService);

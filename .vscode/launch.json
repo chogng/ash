@@ -147,6 +147,12 @@
 			"address": "127.0.0.1",
 			"port": 9229,
 			"continueOnAttach": true,
+			"cascadeTerminateToConfigurations": [
+				"Ash",
+				"Ash Agents",
+				"Ash (Hot Reload)",
+				"Ash (Native Debug)"
+			],
 			"autoAttachChildProcesses": false,
 			"sourceMaps": true,
 			"outFiles": ["${workspaceFolder}/.build/desktop/main/**/*.js"],

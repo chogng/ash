@@ -381,8 +381,8 @@ class MultiDiffEditorSession extends Disposable {
 			this.model = this._register(new MultiDiffEditorModel(items));
 			const isSessionsWindow = contextKeyService.getValue(IsSessionsWindowContext.key) === true;
 			this._register(configuration.onDidChangeConfiguration(event => {
-				if (!isSessionsWindow && event.affectsConfiguration(WorkbenchConfiguration.layoutStyle)) {
-					this.editor?.setLayoutStyle(configuration.getValue(WorkbenchConfiguration.layoutStyle));
+				if (!isSessionsWindow && event.affectsConfiguration(WorkbenchConfiguration.modernUI)) {
+					this.editor?.setLayoutStyle(configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat');
 				}
 				if (!options.viewMode && isSessionsWindow && (event.affectsConfiguration('diffEditor.renderSideBySide')
 					|| event.affectsConfiguration('diffEditor.useInlineViewWhenSpaceIsLimited')
@@ -442,7 +442,7 @@ class MultiDiffEditorSession extends Disposable {
 					useInlineViewWhenSpaceIsLimited: configuration.getValue<boolean>('diffEditor.useInlineViewWhenSpaceIsLimited'),
 					renderSideBySideInlineBreakpoint: configuration.getValue<number>('diffEditor.renderSideBySideInlineBreakpoint'),
 				} : {}),
-				layoutStyle: isSessionsWindow ? 'flat' : configuration.getValue(WorkbenchConfiguration.layoutStyle),
+				layoutStyle: !isSessionsWindow && configuration.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat',
 				...this.getEditorOptions(),
 				workbenchUIElementFactory: {
 					createResourceLabel: (container: HTMLElement, item: IDocumentDiffItem) => {

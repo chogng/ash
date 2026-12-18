@@ -428,6 +428,12 @@ test('switching modes separates conversations, projects and Activity Bar entries
 
 test('Sessions Projects opens its chats and continues the same conversation after Desktop relaunch', { tag: ['@electron-app-server'] }, async ({ application, target, testWorkspace, workbench, reloadWorkbench }, testInfo) => {
 	test.setTimeout(120_000);
+	// Keep the private folders allocated for project chats in this test's workspace.
+	const useTestDocuments = async () => {
+		if (!('windows' in application)) throw new Error('Project chat persistence requires Electron');
+		await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
+	};
+	await useTestDocuments();
 	const model = { provider: 'custom-project-chat-fixture', model: 'project-chat-fixture' };
 	const reply = 'Project chat fixture reply';
 	let receivedImage = false;
@@ -469,7 +475,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			commandId: randomUUID(), projectId: randomUUID(), name: 'Magnetism research', description: 'Compare magnetic materials.', materials: [],
 		})).project;
 
-		let page = await workbench.openAgentsWindow(target.kind);
+		let page = await workbench.openAgentsWindow(target.kind, 'chat');
 		const projectsActivity = () => page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item');
 		const openProject = async () => {
 			await projectsActivity().click();
@@ -494,7 +500,14 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			await editor.waitForTypeInEditor(text);
 			await editor.input.press('Enter');
 		};
-		const prompts = ['Compare magnetic models.', 'Organize experiment data.'];
+		const sendNewChat = async (editor: Editor, text: string) => {
+			await send(editor, text);
+			const trust = page.getByRole('dialog', { name: 'Trust this workspace?', exact: true });
+			const folder = trust.locator('.ash-dialog-resource');
+			await expect(folder).toContainText(join(testWorkspace.directory, 'Ash', 'Chat-'));
+			await trust.getByRole('button', { name: 'Trust and Open', exact: true }).click();
+		};
+		const prompts = ['Compare magnetic models', 'Organize experiment data'];
 		const threadIds: string[] = [];
 		await openProject();
 		await expect(composer().getByRole('textbox', { name: 'New chat in project', exact: true })).toBeEditable();
@@ -512,7 +525,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 				});
 				await expect(composer().getByRole('button', { name: 'Preview project-image.png', exact: true }).locator('img')).toBeVisible();
 			}
-			await send(input, prompt);
+			await sendNewChat(input, prompt);
 			await expect(activeChat()).toContainText(reply);
 			if (prompt === prompts[0]) expect(receivedImage).toBe(true);
 			const threadId = (await activeChat().getAttribute('data-thread-id'))!;
@@ -520,14 +533,14 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 			const { sessions } = await client.request(APP_SERVER_METHODS['session/list'], {});
 			const session = sessions.find(session => session.threads.some(thread => thread.threadId === threadId));
 			expect(session).toBeDefined();
-			expect(session?.kind).toBe('chat');
+			expect(session?.access).toBe('profile');
 			await projectsActivity().click();
 			await expandProject();
 			await expect(sidebarChats()).toHaveText(prompts.slice(0, threadIds.length).reverse());
 			if (prompt === prompts[0]) await cards().getByRole('button', { name: project.name, exact: true }).click();
 		}
 		expect(new Set(threadIds).size).toBe(2);
-		await expect(sidebarChats().first()).toHaveAccessibleName(prompts[1]);
+		await expect(sidebarChats().first()).toHaveAccessibleName(`${prompts[1]}. Ready for review`);
 		await sidebarChats().first().focus();
 		await page.keyboard.press('ArrowDown');
 		await expect(sidebarChats().last()).toBeFocused();
@@ -536,7 +549,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await expect(cards()).toBeHidden();
 		const titleBar = page.locator('.ash-sessions-titlebar');
 		await expect(titleBar.locator('.ash-sessions-titlebar-center-left')).toBeHidden();
-		await expect(titleBar.locator('.ash-sessions-titlebar-widget').getByRole('button', { name: `Chat actions (${prompts[0]})`, exact: true })).toBeVisible();
+		await expect(titleBar.getByRole('button', { name: `More chat actions (${prompts[0]})`, exact: true })).toBeVisible();
 		await projectsActivity().click();
 		await expect(projectName()).toHaveAttribute('aria-expanded', 'true');
 		await expect(cards().locator('.ash-chat-navigation-item')).toHaveCount(0);
@@ -562,12 +575,13 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		connection = undefined;
 
 		({ application, workbench } = await reloadWorkbench('quit'));
-		page = await workbench.openAgentsWindow(target.kind);
+		await useTestDocuments();
+		page = await workbench.openAgentsWindow(target.kind, 'chat');
 		await projectsActivity().click();
 		await expect(projectName()).toHaveAttribute('aria-expanded', 'true');
 		await expect(sidebarChats()).toHaveText([...prompts].reverse());
 		await page.screenshot({ path: testInfo.outputPath('project-chats-restored.png') });
-		await sidebarChats().and(page.getByRole('button', { name: prompts[0], exact: true })).click();
+		await sidebarChats().and(page.getByRole('button', { name: prompts[0] })).click();
 		await expect(activeChat()).toHaveAttribute('data-thread-id', threadIds[0]);
 		await expect(activeChat()).toContainText(prompts[0]);
 		await send(new Editor(activeChat()), 'Continue the first project conversation.');
@@ -616,7 +630,7 @@ test('Sessions Projects opens its chats and continues the same conversation afte
 		await activeChat().getByRole('button', { name: 'Select model', exact: true }).click();
 		await page.getByRole('dialog', { name: 'Choose a chat model' }).getByRole('menuitemradio', { name: model.model, exact: true }).click();
 		const newPrompt = 'Start a different chat from the project row.';
-		await send(projectDraft, newPrompt);
+		await sendNewChat(projectDraft, newPrompt);
 		await expect(activeChat()).toContainText(reply);
 		await expect(chatSidebar.locator(projectChatRows)).toHaveText([newPrompt, ...prompts]);
 	} finally {

@@ -356,7 +356,7 @@ suite('multi diff resource headers', () => {
 				nodes.every(node => getComputedStyle(node).display === 'none'))).toBe(true);
 			await toggles.first().evaluate(node => { node.dataset.retainedHeader = 'true'; });
 			for (const style of ['flat', 'modern'] as const) {
-				await page.evaluate(style => window.ashDiffIntegration.updateTitleEditorConfiguration('workbench.layoutStyle', style), style);
+				await page.evaluate(style => window.ashDiffIntegration.updateTitleEditorConfiguration('workbench.experimental.modernUI', style === 'modern'), style);
 				for (const theme of ['vs', 'vs-dark', 'hc-black', 'hc-light'] as const) {
 					await page.evaluate(theme => window.ashDiffIntegration.setTitleTheme(theme), theme);
 					await expect.poll(() => host.evaluate(node => {

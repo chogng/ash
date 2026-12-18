@@ -123,6 +123,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 	private readonly partVisibility = new Map<WorkbenchPartId, boolean>();
 	private readonly _onDidChangePartVisibility = this._register(new Emitter<WorkbenchPartVisibilityChangeEvent>());
 	private layoutStyle: WorkbenchLayoutStyle;
+	private compactLayout: boolean;
 	private activityBarLocation: ActivityBarPosition;
 	private sideBarLocation: SideBarLocation;
 	private panelPosition: Position;
@@ -177,7 +178,8 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		@IAuxiliaryWindowService auxiliaryWindowService: IAuxiliaryWindowService,
 	) {
 		super({ root: container, focus: options.focus });
-		this.layoutStyle = configurationService.getValue(WorkbenchConfiguration.layoutStyle);
+		this.layoutStyle = configurationService.getValue<boolean>(WorkbenchConfiguration.modernUI) ? 'modern' : 'flat';
+		this.compactLayout = this.isCompact(this.layoutStyle);
 		this.activityBarLocation = configurationService.getValue(WorkbenchConfiguration.activityBarLocation);
 		this.sideBarLocation = configurationService.getValue(WorkbenchConfiguration.sideBarLocation);
 		this.domNode = h(container.ownerDocument, 'div');
@@ -335,10 +337,20 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		);
 	}
 
+	private isCompact(style: WorkbenchLayoutStyle): boolean {
+		return style === 'modern' && this.configurationService.getValue(WorkbenchConfiguration.modernUIDensity) === 'compact';
+	}
+
+	private get partGap(): number {
+		return this.layoutStyle === 'modern' && !this.compactLayout ? PART_GUTTER_SIZE : 0;
+	}
+
 	setLayoutStyle(style: WorkbenchLayoutStyle): void {
-		if (this.layoutStyle === style) return;
+		const compact = this.isCompact(style);
+		if (this.layoutStyle === style && this.compactLayout === compact) return;
+		this.compactLayout = compact;
 		this.layoutStyle = style;
-		this.grid.sashPresentation = gridGapSashPresentation(style === 'modern' ? PART_GUTTER_SIZE : 0);
+		this.grid.sashPresentation = gridGapSashPresentation(this.partGap);
 		this.projectPartFrameInsets();
 		if (this.grid.width > 0 && this.grid.height > 0) {
 			this.layout(new Dimension(this.grid.width, this.grid.height));
@@ -448,7 +460,7 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 			),
 			{ fromJSON: data => this.view(parseWorkbenchPartId(data)) },
 			{
-				sashPresentation: gridGapSashPresentation(this.layoutStyle === 'modern' ? PART_GUTTER_SIZE : 0),
+				sashPresentation: gridGapSashPresentation(this.partGap),
 				edgeSnapping: true,
 			},
 		);
@@ -779,7 +791,8 @@ export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchL
 		chatVisible = this.isPartVisible('chat'),
 		editorVisible = this.isPartVisible('editor'),
 	): void {
-		const metrics = this.layoutStyle === 'modern' ? modernWorkbenchLayoutMetrics : flatWorkbenchLayoutMetrics;
+		const metrics = this.layoutStyle === 'flat' ? flatWorkbenchLayoutMetrics
+			: this.compactLayout ? { ...modernWorkbenchLayoutMetrics, partGutterHalf: 0 } : modernWorkbenchLayoutMetrics;
 		// The sidebar owns the outer window inset whenever the vertical Activity Bar is hidden.
 		const activityBarBesideSidebar = this.activityBarLocation === ActivityBarPosition.DEFAULT;
 		const centralInsets =

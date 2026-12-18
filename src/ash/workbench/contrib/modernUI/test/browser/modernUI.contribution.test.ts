@@ -59,7 +59,7 @@ class TestWorkbenchLayoutService extends BrowserLayoutService implements IWorkbe
 	setPartSize(): void { }
 
 	public setLayoutStyle(style: WorkbenchLayoutStyle): void {
-		this.styles.push(style);
+		if (this.styles.at(-1) !== style) this.styles.push(style);
 	}
 }
 
@@ -125,6 +125,16 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 	auxiliaryWindows.publish(auxiliaryWindow);
 	assert.equal(auxiliaryContainer.dataset.layoutStyle, 'modern');
 	assert.equal(auxiliaryContainer.classList.contains('modern-ui'), true);
+	for (const container of [layout.mainContainer, auxiliaryContainer]) {
+		assert.equal(container.classList.contains('ash-connected-pane-tabs'), true);
+		assert.equal(container.classList.contains('ash-uppercase-view-headers'), false);
+	}
+	await configuration.updateValue(WorkbenchConfiguration.modernUIDensity, 'compact');
+	await configuration.updateValue(WorkbenchConfiguration.modernUIUppercaseViewHeaders, true);
+	for (const container of [layout.mainContainer, auxiliaryContainer]) {
+		assert.equal(container.classList.contains('modern-ui-compact'), true);
+		assert.equal(container.classList.contains('ash-uppercase-view-headers'), true);
+	}
 	using scrollable = new ScrollableElement(layout.mainContainer, { direction: 'vertical' });
 	using auxiliaryScrollable = new ScrollableElement(auxiliaryContainer, { direction: 'vertical' });
 	using explicit = new ScrollableElement(auxiliaryContainer, { direction: 'vertical', scrollbarSize: 14 });
@@ -137,17 +147,21 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 	}));
 	assert.equal(sidebarColor(), '#808080');
 
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
 	assert.deepEqual(layout.styles, ['modern', 'flat']);
 	assert.equal(layout.mainContainer.dataset.layoutStyle, 'flat');
 	assert.equal(layout.mainContainer.classList.contains('modern-ui'), false);
 	assert.equal(auxiliaryContainer.dataset.layoutStyle, 'flat');
 	assert.equal(auxiliaryContainer.classList.contains('modern-ui'), false);
+	for (const container of [layout.mainContainer, auxiliaryContainer]) {
+		assert.equal(container.classList.contains('modern-ui-compact'), false);
+		assert.equal(container.classList.contains('ash-uppercase-view-headers'), false);
+	}
 	assert.equal(sidebarColor(), '');
 	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '10px');
 	assert.equal(auxiliaryScrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '10px');
 	assert.equal(explicit.element.style.getPropertyValue('--ash-scrollbar-size'), '14px');
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, true);
 	assert.equal(sidebarColor(), '#808080');
 	assert.equal(scrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '8px');
 	assert.equal(auxiliaryScrollable.element.style.getPropertyValue('--ash-scrollbar-size'), '8px');
@@ -155,7 +169,7 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 	try {
 		if (lifetime === 'recover') {
 			using listener = lifecycle.onWillShutdown(event => event.join(async () => {
-				await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+				await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
 				assert.equal(layout.mainContainer.dataset.layoutStyle, 'modern');
 				throw new Error('Test shutdown failure');
 			}, 'Test shutdown participant'));
@@ -168,7 +182,7 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 		const shuttingDown = lifetime === 'close';
 		if (shuttingDown) {
 			await lifecycle.shutdown('windowClose');
-			await configuration.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+			await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
 			themes.setColorTheme(darkColorTheme);
 			assert.deepEqual(layout.styles, ['modern', 'flat', 'modern']);
 		}
@@ -184,3 +198,48 @@ async function exerciseLayoutStyle(lifetime: 'open' | 'close' | 'recover'): Prom
 		dom.window.close();
 	}
 }
+
+test('frosted glass prioritizes live GPU updates and respects theme and transparency preferences', async () => {
+	const { FrostedGlassContribution } = await import('../../electron-browser/frostedGlass.contribution.js');
+	const { ContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
+	const { AccessibilityService } = await import('../../../../../platform/accessibility/browser/accessibilityService.js');
+	const { highContrastDarkColorTheme } = await import('../../../../../platform/theme/common/colorTheme.js');
+	const { IsSessionsWindowContext } = await import('../../../../common/contextkeys.js');
+	const root = document.createElement('main');
+	using configuration = new WorkbenchConfigurationService();
+	using windows = new TestAuxiliaryWindowService();
+	using layout = new TestWorkbenchLayoutService(root);
+	using themes = new TestThemeService(darkColorTheme);
+	using contexts = new ContextKeyService();
+	using accessibility = new AccessibilityService({ root, contextKeyService: contexts, configurationService: configuration });
+	using log = new NullLoggerService();
+	using changes = new Emitter<boolean>();
+	const host = {
+		isGPUCompositingEnabled: async () => false,
+		onDidChangeGPUCompositing: changes.event,
+	} as unknown as import('../../../../../platform/native/common/nativeHost.js').INativeHostApi;
+	using glass = new FrostedGlassContribution(host, layout, windows, configuration, contexts, themes, accessibility, log);
+	const opacity = () => root.style.getPropertyValue('--ash-glass-opacity');
+	assert.equal(opacity(), '');
+	changes.fire(true);
+	await Promise.resolve();
+	assert.equal(opacity(), '80%');
+	await configuration.updateValue(WorkbenchConfiguration.modernUIFrostedGlassOpacity, 65);
+	assert.equal(opacity(), '65%');
+	themes.setColorTheme(highContrastDarkColorTheme);
+	assert.equal(opacity(), '');
+	themes.setColorTheme(darkColorTheme);
+	await configuration.updateValue('workbench.reduceTransparency', 'on');
+	assert.equal(opacity(), '');
+	await configuration.updateValue('workbench.reduceTransparency', 'off');
+	assert.equal(opacity(), '65%');
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, false);
+	assert.equal(opacity(), '');
+	IsSessionsWindowContext.bindTo(contexts).set(true);
+	changes.fire(false);
+	changes.fire(true);
+	assert.equal(opacity(), '65%');
+	glass.dispose();
+	assert.equal(opacity(), '');
+	assert.equal(root.classList.contains('ash-frosted-glass'), false);
+});

@@ -25,6 +25,7 @@ import { groupChatTools, toolSourceLabel } from './tools/chatToolGroups.js';
 export abstract class ChatToolsSettingsModel extends Disposable implements SettingsCompositionModel {
 	readonly loadForSearch = true;
 	private readonly header: ManagementFormModel & { readonly itemId: string; readonly records?: never; };
+	private generation = 0;
 	private readonly branches = this._register(new DisposableMap<string, ToolBranch>());
 	private readonly rows = this._register(new DisposableMap<string, ToolRow>());
 	private saving = false;
@@ -144,13 +145,13 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 
 	getItems(query: SettingsSearchQuery): readonly SettingsCompositionItem[] {
 		const children: SettingsCompositionItem[] = [];
-		const stale = new Set(this.branches.keys());
-		const staleRows = new Set(this.rows.keys());
+		const generation = ++this.generation;
 		const root: SettingsCompositionItem = { kind: 'form', model: this.header, children };
 		const disabled = this.disabled;
 		const branch = (id: string, source: boolean, expanded: boolean) => {
-			stale.delete(id);
-			return this.branches.get(id) ?? this.branches.set(id, new ToolBranch(this.document, this.host, source, expanded, (ids, value) => this.setEnabled(ids, value)));
+			const control = this.branches.get(id) ?? this.branches.set(id, new ToolBranch(this.document, this.host, source, expanded, (ids, value) => this.setEnabled(ids, value)));
+			control.generation = generation;
+			return control;
 		};
 		if (this.catalog) {
 			const exposure: Record<ToolExposure, string> = {
@@ -190,9 +191,9 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 							keywords: [section.label, group.description, metadata, tool.modelDescription, tool.id, tool.source, tool.category ?? '', tool.exposure],
 						};
 						if (!query.matches(target)) continue;
-						staleRows.delete(id);
 						const name = tool.id;
 						const row = this.rows.get(id) ?? this.rows.set(id, new ToolRow(this.document, this.host, value => this.setEnabled([name], value)));
+						row.generation = generation;
 						row.update(tool, target.description, metadata, !disabled.has(tool.id), this.saving);
 						rows.push({ kind: 'control', ...target, element: row.element, layout: this.host === 'sessions' ? undefined : 'section' });
 						if (tool.exposure !== 'hidden') selectable.push(tool.id);
@@ -210,8 +211,11 @@ export abstract class ChatToolsSettingsModel extends Disposable implements Setti
 				children.push({ kind: 'group', group: { kind: 'group', id, title: section.label, description: '' }, frame: control, children: groups });
 			}
 		}
-		for (const id of stale) this.branches.deleteAndDispose(id);
-		for (const id of staleRows) this.rows.deleteAndDispose(id);
+		for (const cache of [this.branches, this.rows]) {
+			for (const id of cache.keys()) {
+				if (cache.get(id)!.generation !== generation) cache.deleteAndDispose(id);
+			}
+		}
 		return [root];
 	}
 }
@@ -236,6 +240,7 @@ export class WorkbenchChatToolsSettingsModel extends ChatToolsSettingsModel {
 
 /** The Settings tree owns which items are mounted. A search temporarily expands their ancestors. */
 class ToolBranch extends Disposable {
+	generation = 0;
 	readonly outer: HTMLElement;
 	readonly items: HTMLElement;
 	private readonly button: Button;
@@ -306,6 +311,7 @@ class ToolBranch extends Disposable {
 }
 
 class ToolRow extends Disposable {
+	generation = 0;
 	readonly element: HTMLElement;
 	private readonly title: HTMLElement;
 	private readonly description: HTMLElement;

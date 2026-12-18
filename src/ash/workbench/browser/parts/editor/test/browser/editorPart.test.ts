@@ -647,7 +647,7 @@ test('EditorPart scopes the pane toolbar height to its editor region and modal',
 test('EditorPart uses presentation borders without reading DOM dimensions', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using configurationService = new InMemoryConfigurationService();
-	await configurationService.updateValue(WorkbenchConfiguration.layoutStyle, 'modern');
+	await configurationService.updateValue(WorkbenchConfiguration.modernUI, true);
 	using editor = createEditorPart(dom.window.document.body, { configurationService });
 	try {
 		for (const name of ['offsetWidth', 'clientWidth', 'offsetHeight', 'clientHeight']) {
@@ -667,7 +667,7 @@ test('EditorPart uses presentation borders without reading DOM dimensions', asyn
 			{ width: grid.style.width, height: grid.style.height },
 			{ width: '798.4px', height: '598.4px' },
 		);
-		await configurationService.updateValue(WorkbenchConfiguration.layoutStyle, 'flat');
+		await configurationService.updateValue(WorkbenchConfiguration.modernUI, false);
 		editor.layout({ width: 800, height: 600 });
 		assert.deepEqual({ width: grid.style.width, height: grid.style.height }, { width: '800px', height: '600px' });
 	} finally {
@@ -1124,7 +1124,7 @@ test('EditorPart retains tabs and switches loaded panes', async () => {
 		'horizontal',
 	);
 	assert.equal(
-		titleControl?.querySelector('.ash-editor-tabs-control .ash-tab-list')?.classList.contains('ash-tab-list-inset'),
+		titleControl?.querySelector('.ash-editor-tabs-control .ash-tab-list')?.classList.contains('ash-tab-list-flush'),
 		true,
 	);
 	assert.equal(titleControl?.querySelector('.ash-multi-row-editor-tabs-control ~ .ash-editor-title-actions'), toolbar?.parentElement);

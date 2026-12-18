@@ -304,6 +304,7 @@ export class SCMHistoryViewPane extends ViewPane {
 	private readonly loadingProgress = this._register(new DisposableStore());
 	private readonly refreshScheduler = this._register(
 		new RunOnceScheduler(() => {
+			if (!this.isBodyVisible()) { this.needsRefresh = true; return; }
 			if (this.pendingHistoryChange === 'background' && !this.refreshing && this.tree && this.tree.scrollTop > 0) {
 				this.pendingHistoryChange = undefined;
 				if (!this.repositoryOutdated) {
@@ -347,6 +348,8 @@ export class SCMHistoryViewPane extends ViewPane {
 	private page: HistoryPage | undefined;
 	private head: ISCMHistoryItemRef | undefined;
 	private generation = 0;
+	private needsRefresh = true;
+	private needsRender = false;
 	private openGeneration = 0;
 	private loading = false;
 	private refreshing = false;
@@ -448,7 +451,21 @@ export class SCMHistoryViewPane extends ViewPane {
 			else if (event.affectsConfiguration('scm.graph.pageOnScroll') && this.page) { this.renderGraph(this.page); }
 			else if (event.affectsConfiguration('scm.graph.badges') && this.page) { this.renderGraph(this.page); }
 		}));
-		void this.refresh();
+		this._register(this.onDidChangeBodyVisibility(visible => {
+			if (!visible) {
+				if (this.refreshing || this.loading || this.refreshScheduler.isScheduled()) {
+					this.refreshScheduler.cancel();
+					this.needsRefresh = true;
+					this.generation++;
+					this.loadingProgress.clear();
+					this.refreshing = this.loading = false;
+				}
+				return;
+			}
+			if (this.needsRefresh) void this.refresh();
+			else if (this.needsRender && this.page) this.renderGraph(this.page);
+			else this.loadMoreIfVisible();
+		}));
 	}
 
 	public setViewMode(mode: 'list' | 'tree'): void {
@@ -704,6 +721,9 @@ export class SCMHistoryViewPane extends ViewPane {
 	}
 
 	private async refresh(): Promise<void> {
+		if (this.isDisposed) return;
+		this.needsRefresh = !this.isBodyVisible();
+		if (this.needsRefresh) return;
 		this.refreshScheduler.cancel();
 		this.pendingHistoryChange = undefined;
 		this.loadingProgress.clear();
@@ -747,12 +767,14 @@ export class SCMHistoryViewPane extends ViewPane {
 				if (provider.historyItemRemoteRef) { listeners.add(provider.historyItemRemoteRef.onDidChange(() => this.refreshScheduler.schedule())); }
 				if (provider.historyItemBaseRef) { listeners.add(provider.historyItemBaseRef.onDidChange(() => this.refreshScheduler.schedule())); }
 				listeners.add(provider.historyItemRef.onDidChange(head => {
+					if (!this.isBodyVisible()) { this.needsRefresh = true; return; }
 					this.head = head;
 					if ((this.filters.get(this.filterKey) ?? 'auto') === 'auto') { this.updateFilterPresentation(); }
 					if (this.page) this.renderGraph(this.page);
 				}));
 				if (provider.onDidChangeHistoryItemRefs) {
 					listeners.add(provider.onDidChangeHistoryItemRefs(items => {
+						if (!this.isBodyVisible()) { this.needsRefresh = true; return; }
 						if ((this.filters.get(this.filterKey) ?? 'auto') !== 'all' && provider.provideHistoryItemRefs) { void this.refresh(); return; }
 						if (!this.page) { return; }
 						const byId = new Map(items.map(item => [item.id, item]));
@@ -874,9 +896,10 @@ export class SCMHistoryViewPane extends ViewPane {
 				while (ancestor === previousTail && tailIndex < 0 && hasMore) {
 					const next = await provider.provideHistoryItems({ skip: items.length, limit: pageSize + 1, historyItemRefs: this.historyItemRefs }) ?? [];
 					if (this.isDisposed || generation !== this.generation) return;
+					const offset = next.findIndex(item => item.id === previousTail);
+					if (offset >= 0) tailIndex = items.length + offset;
 					items.push(...next);
 					hasMore = next.length > pageSize;
-					tailIndex = items.findIndex(item => item.id === previousTail);
 				}
 			}
 			const retainedCount = Math.max(pageSize, previousPage?.items.length ?? 0, tailIndex + 1);
@@ -912,6 +935,8 @@ export class SCMHistoryViewPane extends ViewPane {
 	}
 
 	private renderGraph(page: HistoryPage): void {
+		this.needsRender = !this.isBodyVisible();
+		if (this.needsRender) return;
 		const tree = this.tree;
 		const scrollTop = tree?.scrollTop ?? 0;
 		const anchor = tree?.model.visibleNodes.find(node => (tree.getElementTop(node.id) ?? 0) + SWIMLANE_HEIGHT > scrollTop);
@@ -1059,7 +1084,6 @@ export class SCMHistoryViewPane extends ViewPane {
 			tree.element.classList.remove('pointer-navigation');
 			this.onHistoryKeyDown(event);
 		}, true));
-		resources.add(this.onDidChangeBodyVisibility(visible => { if (visible) this.loadMoreIfVisible(); }));
 		resources.add(tree.onDidScroll(() => {
 			this.updateSelection();
 			for (const [, row] of this.rowResources) {
@@ -1206,7 +1230,7 @@ export class SCMHistoryViewPane extends ViewPane {
 	private async loadMore(): Promise<void> {
 		const page = this.page;
 		const provider = this.provider;
-		if (!page || !provider || !page.hasMore || this.loading || this.refreshing || this.refreshFailed) return;
+		if (!this.isBodyVisible() || !page || !provider || !page.hasMore || this.loading || this.refreshing || this.refreshFailed) return;
 		const progress = this.getProgressIndicator().show(true, 250);
 		const handle = this.loadingProgress.add(toDisposable(() => progress.done()));
 		using progressLifetime = toDisposable(() => { this.loadingProgress.delete(handle); handle.dispose(); });
@@ -1588,6 +1612,7 @@ export class SCMHistoryViewPane extends ViewPane {
 	}
 
 	private async loadCommitChanges(historyItem: ISCMHistoryItem): Promise<void> {
+		if (!this.isBodyVisible()) { this.needsRender = true; return; }
 		const cached = this.commitChanges.get(historyItem.id);
 		if (cached && cached.state !== 'error') return;
 		const provider = this.provider;
@@ -1606,7 +1631,8 @@ export class SCMHistoryViewPane extends ViewPane {
 			if (this.isDisposed || provider !== this.provider || this.commitChanges.get(historyItem.id) !== pending) return;
 			this.commitChanges.set(historyItem.id, { state: 'error', message: error instanceof Error ? error.message : String(error) });
 		}
-		this.updateCommitChildren(historyItem.id);
+		if (this.isBodyVisible()) this.updateCommitChildren(historyItem.id);
+		else this.needsRender = true;
 	}
 
 	private async openCommitChange(historyItem: ISCMHistoryItem, change: ISCMHistoryItemChange, options: IOpenEditorOptions): Promise<void> {

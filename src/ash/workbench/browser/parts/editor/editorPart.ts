@@ -975,7 +975,7 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 
 	private getFloatingBorderWidth(): number {
 		if (this.options.floatingBorder === false) return 0;
-		return this.groupOptions.configurationService?.getValue(WorkbenchConfiguration.layoutStyle) === 'modern'
+		return this.groupOptions.configurationService?.getValue<boolean>(WorkbenchConfiguration.modernUI)
 			? computeScreenAwareSize(this.domNode.ownerDocument.defaultView!, EDITOR_FRAME_BORDER_WIDTH)
 			: 0;
 	}

@@ -310,7 +310,7 @@ if (parameters.has('fileIcons')) {
 }
 if (parameters.has('layoutStyle')) {
 	document.body.classList.add(auxiliary ? 'ash-auxiliary-window-container' : 'ash-workbench');
-	await configuration.updateValue(WorkbenchConfiguration.layoutStyle, parameters.get('layoutStyle'));
+	await configuration.updateValue(WorkbenchConfiguration.modernUI, parameters.get('layoutStyle') === 'modern');
 	const openedWindows = resources.add(new Emitter<IAuxiliaryWindow>());
 	services.registerInstance(IAuxiliaryWindowService, { onDidOpenWindow: openedWindows.event } as IAuxiliaryWindowService);
 	services.registerInstance(ILifecycleService, resources.add(new BrowserLifecycleService({
@@ -506,7 +506,7 @@ window.ashQuickAccessIntegration = {
 		if (mode === 'rebound') bindings.add(KeybindingsRegistry.registerKeybindingRule({ command: 'quickInput.next', keybinding: KeyCode.F8, when: inQuickInputContext.isEqualTo(true), source: KeybindingSource.User }));
 	},
 	setHistoryLength: value => configuration.updateValue('workbench.commandPalette.history', value),
-	setLayoutStyle: style => configuration.updateValue(WorkbenchConfiguration.layoutStyle, style),
+	setLayoutStyle: style => configuration.updateValue(WorkbenchConfiguration.modernUI, style === 'modern'),
 	setIconTheme: id => configuration.updateValue(WorkbenchConfiguration.iconTheme, id),
 	setSearchPatterns: async (include, exclude) => {
 		await configuration.updateValue('search.includePatterns', include);

@@ -45,7 +45,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 				}
 			});
 			await client.request(methods['provider/apiKey/set'], { connection: provider, apiKey: 'isolated-find-fixture-key' });
-			const created = await client.request(methods['session/create'], { commandId: 'find-session', kind: ashChat ? 'chat' : 'code', title: 'Find earlier conversation', agent: { type: 'default' }, executionTarget: { type: 'local', root: testWorkspace.directory } });
+			const created = await client.request(methods['session/create'], { commandId: 'find-session', access: ashChat ? 'profile' : 'workspace', title: 'Find earlier conversation', agent: { type: 'default' }, executionTarget: ashChat ? null : { type: 'local', root: testWorkspace.directory } });
 			const sessionId = created.session.sessionId;
 			const threadId = created.session.threads[0].threadId;
 			const read = async () => (await client.request(methods['session/thread/read'], { sessionId, threadId })).thread;
@@ -91,7 +91,7 @@ for (const surface of ['IDE', 'Agents Code', 'Ash Chat'] as const) {
 					await expect(action).toHaveCSS('width', '24px');
 					await expect(action).toHaveCSS('height', '24px');
 					await expect(action).toHaveCSS('border-radius', '6px');
-					await expect(action.locator('.ash-icon')).toHaveCSS('font-size', '16px');
+					await expect(action.locator('.ash-icon')).toHaveCSS('font-size', '20px');
 				}
 				await expect(find).toHaveCSS('border-radius', '8px');
 				await expect(find.locator('.ash-input-box')).toHaveCSS('border-radius', '6px');

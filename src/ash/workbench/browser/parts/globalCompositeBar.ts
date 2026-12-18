@@ -6,6 +6,7 @@ import './media/globalCompositeBar.css';
 import { h, runWhenWindowIdle } from '../../../base/browser/dom.js';
 import { ActionBar } from '../../../base/browser/ui/actionbar/actionbar.js';
 import type { ActionViewItem, ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { Button } from '../../../base/browser/ui/button/button.js';
 import { DropdownMenuActionViewItem } from '../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { AnchorAlignment, AnchorAxisAlignment } from '../../../base/browser/ui/contextview/contextview.js';
 import { Separator, SubmenuAction, type IAction } from '../../../base/common/actions.js';
@@ -227,6 +228,10 @@ export class GlobalCompositeBar extends Disposable {
 class GlobalActivityActionViewItem extends DropdownMenuActionViewItem {
 	constructor(private readonly hoverOptions: IActivityHoverOptions, ...args: ConstructorParameters<typeof DropdownMenuActionViewItem>) {
 		super(...args);
+	}
+
+	protected override bindTooltip(button: Button): void {
+		this.setupDelayedHover(button.element, () => this.action.tooltip);
 	}
 
 	protected override getHoverOptions(): Pick<IDelayedHoverOptions, 'position'> {

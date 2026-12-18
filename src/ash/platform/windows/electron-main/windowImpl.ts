@@ -633,7 +633,7 @@ export class CodeWindow<TWindow extends ICodeWindowHandle<TWindow>> extends Disp
 				// Detached editors share the palette, but their modal backdrop belongs
 				// to their own window and must not inherit this window's dim state.
 				for (const auxiliary of this.auxiliaryWindowsMainService.getWindows()) {
-					if (auxiliary.parentId === this.win.id)
+					if (auxiliary.parentId === this.win.id && !auxiliary.frameless)
 						auxiliary.win.setTitleBarOverlay({ ...overlay, symbolColor: theme.symbolColor });
 				}
 			}

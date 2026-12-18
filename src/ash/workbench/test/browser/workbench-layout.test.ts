@@ -191,7 +191,7 @@ function createLayoutHarness(
 	const configuration = disposables.add(new InMemoryConfigurationService());
 	for (const [key, value] of Object.entries(configurationValues ?? {})) void configuration.updateValue(key, value);
 	if (layoutStyle !== undefined) {
-		void configuration.updateValue(WorkbenchConfiguration.layoutStyle, layoutStyle);
+		void configuration.updateValue(WorkbenchConfiguration.modernUI, layoutStyle === 'modern');
 	}
 	if (activityBarLocation !== undefined) {
 		void configuration.updateValue(WorkbenchConfiguration.activityBarLocation, activityBarLocation);
@@ -547,7 +547,7 @@ test('Workbench layout hides and restores Parts with context keys', () => {
 	dom.window.close();
 });
 
-test('Workbench layout switches between modern and flat geometry without replacing Parts', () => {
+test('Workbench layout switches between modern and flat geometry without replacing Parts', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const harness = createLayoutHarness(dom.window.document, {
 		initialDimension: new Dimension(1_200, 800),
@@ -562,6 +562,15 @@ test('Workbench layout switches between modern and flat geometry without replaci
 	assert.equal(editorFrame?.style.paddingLeft, '2px');
 	assert.equal(sidebarFrame?.style.paddingLeft, '0px');
 	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 3);
+
+	await harness.configuration.updateValue(WorkbenchConfiguration.modernUIDensity, 'compact');
+	harness.layout.setLayoutStyle('modern');
+	assert.equal(editorFrame?.style.paddingLeft, '0px');
+	assert.equal(harness.container.querySelectorAll('.ash-sash-inset').length, 0);
+	assert.equal(harness.container.querySelector("[data-part='editor']"), editor);
+	await harness.configuration.updateValue(WorkbenchConfiguration.modernUIDensity, 'default');
+	harness.layout.setLayoutStyle('modern');
+	assert.equal(editorFrame?.style.paddingLeft, '2px');
 
 	harness.layout.setLayoutStyle('flat');
 

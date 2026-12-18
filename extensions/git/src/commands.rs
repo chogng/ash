@@ -1,4 +1,5 @@
 use crate::GitRuntime;
+use crate::api::command_diagnostic;
 use crate::api::decode;
 use crate::api::file_uri;
 use crate::api::invalid;
@@ -259,7 +260,7 @@ impl GitRuntime {
         // Feedback belongs to the interactive command, after its repository state
         // settles. Consume handled failures so menus do not display a second error.
         drop(_guard);
-        if matches!(
+        let remote = matches!(
             command,
             "git.fetch"
                 | "git.fetchAll"
@@ -272,7 +273,10 @@ impl GitRuntime {
                 | "git.publish"
                 | "ash.git.pull"
                 | "ash.git.push"
-        ) && let Err(error) = &outcome
+        );
+        let commit = command.starts_with("git.commit") && !command.starts_with("git.commitMessage");
+        if let Err(error) = &outcome
+            && (remote || (commit && command_diagnostic(&error.message).is_some()))
         {
             if error.code != external_ext_sdk::HostErrorCode::Cancelled {
                 self.api.command_error(command, error, token)?;

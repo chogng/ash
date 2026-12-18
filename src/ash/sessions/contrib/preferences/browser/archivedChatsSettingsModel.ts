@@ -40,7 +40,7 @@ class ArchivedChatsSettingsModel extends Disposable implements ManagementFormMod
 	readonly title = archivedChatsSettingsTitle.value;
 	readonly hideInnerTitle = true;
 	readonly description = '';
-	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Choose Chat or Code, then select Chats, Sessions or Projects. Use the Left and Right Arrow keys to move between tabs and Enter or Space to activate. In Chats or Sessions, use Tab to reach Unarchive or Delete. More actions can delete all archived chats or sessions in the current view after confirmation. In Chat, choose Load more when available to show more archived chats. In Projects, use Restore to return a project to its sidebar.');
+	readonly help = localize({ bundle: 'ash.sessions', key: 'sessions.archive.help' }, 'Use the Left and Right Arrow keys to move between Sessions and Projects. Press Enter or Space to activate a tab. In Sessions, press Tab to reach Unarchive or Delete. More actions lets you delete all archived sessions after confirmation. Choose Load more when available to see more sessions. In Projects, choose Restore to return a project to the sidebar.');
 
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
