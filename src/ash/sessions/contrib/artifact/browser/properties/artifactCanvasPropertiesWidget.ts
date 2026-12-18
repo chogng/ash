@@ -33,8 +33,8 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly headingDomNode: HTMLElement;
 	private readonly vectorProperties: VectorPropertiesWidget;
-	private readonly componentProperties: ComponentPropertiesWidget;
-	private readonly resourceProperties: ResourcePropertiesWidget;
+	private componentProperties?: ComponentPropertiesWidget;
+	private resourceProperties?: ResourcePropertiesWidget;
 	private readonly nameInput: HTMLInputElement;
 	private readonly arrangementProperties: HTMLElement;
 	private readonly arrangementButtons: { button: Button; enabled: () => boolean; }[] = [];
@@ -46,7 +46,8 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 	private readonly gridCellProperties: HTMLElement;
 	private readonly limitsProperties: HTMLElement;
 	private readonly layoutRefresh: (() => void)[] = [];
-	private readonly pageDomNode: HTMLElement;
+	public readonly page: HTMLElement;
+	public readonly shapeSections: HTMLElement[] = [];
 	private readonly pageColor: ColorPicker;
 	private pageColorPreview: string | undefined;
 	private readonly positionSection: HTMLDetailsElement;
@@ -58,8 +59,8 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 	private readonly effectProperties: HTMLElement;
 	private readonly fillColor: ColorPicker;
 	private readonly fillDomNode: HTMLElement;
-	private readonly exportButton: Button;
-	private readonly exportFormatInput: HTMLSelectElement;
+	private guide?: HTMLElement;
+	private exportSection?: { element: HTMLElement; button: Button; format: HTMLSelectElement; };
 	private isCommittingColor = false;
 	private colorPreview: ArtifactCanvasShape | undefined;
 	private readonly textProperties: HTMLElement;
@@ -83,22 +84,17 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 		private readonly exportArtifactCanvas: (format: 'svg' | 'html') => Promise<void>,
 		text: IArtifactCanvasTextContribution,
 		focusCanvas: () => void,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
-		this.domNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-properties', attributes: { role: 'group', 'aria-label': localize('sessions.design.properties', 'Shape properties') } });
+		this.domNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-properties', attributes: { role: 'group' } });
 		this.headingDomNode = h(ownerDocument, 'h2', { className: 'ash-design-properties-heading', attributes: { tabindex: '-1' } });
 		this.domNode.append(this.headingDomNode);
 		this.pageColor = this._register(createArtifactColorPicker(instantiation, ownerDocument, { color: localize('sessions.design.pageBackground', 'Page background'), value: localize('sessions.design.pageBackgroundColor', 'Page background color'), opacity: localize('sessions.design.pageBackgroundOpacity', 'Page background opacity (%)') }));
 		this._register(this.pageColor.onDidChangeColor(color => { this.pageColorPreview = Color.Format.CSS.formatHexA(color, true); this.refresh(); }));
 		this._register(this.pageColor.onDidClose(() => { this.pageColorPreview = undefined; this.refresh(); }));
 		this._register(this.pageColor.onDidCommitColor(color => this.commitColor(color, this.pageColor)));
-		this.pageDomNode = h(ownerDocument, 'div', { className: 'ash-design-page-properties' }, this.pageColor.domNode);
-		this.domNode.append(this.pageDomNode);
-		this.componentProperties = this._register(new ComponentPropertiesWidget(documentController, commands.components, selection, ownerDocument, refresh));
-		this.domNode.append(this.componentProperties.domNode);
-		this.resourceProperties = this._register(instantiation.createInstance(ResourcePropertiesWidget, documentController, commands, selection, ownerDocument));
-		this.domNode.append(this.resourceProperties.domNode);
+		this.page = h(ownerDocument, 'div', { className: 'ash-design-page-properties' }, this.pageColor.domNode);
 		this.vectorProperties = this._register(instantiation.createInstance(VectorPropertiesWidget, documentController, commands, selection, ownerDocument, refresh, focusCanvas));
 		const layer = this.createSection(localize('sessions.design.layer', 'Layer'));
 		this.nameInput = h(ownerDocument, 'input', { properties: { type: 'text', maxLength: 1024 }, attributes: { 'aria-label': localize('sessions.design.layerName', 'Layer name') } });
@@ -221,7 +217,7 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 				}));
 			}));
 		}
-		this.domNode.append(this.vectorProperties.domNode);
+		this.shapeSections.push(this.vectorProperties.domNode);
 		this.imageProperties = this.createSection(localize('sessions.design.imageCrop', 'Image crop'));
 		for (const [field, label] of [
 			['x', localize('sessions.design.cropX', 'Crop left (%)')],
@@ -348,16 +344,52 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 			});
 			this.layoutRefresh.push(() => { for (const option of select.options) { option.disabled = this.selectedShape?.kind === 'group' && (option.value === 'stretch' || option.value === 'scale'); } });
 		}
-		const guide = h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.layoutGuide', 'Layout guide') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.layoutGuide', 'Layout guide')), h(ownerDocument, 'div', { className: 'ash-design-guide-row' }, localize('sessions.design.gridSize', 'Grid · {0} px', 12)));
-		this.exportFormatInput = h(ownerDocument, 'select', { attributes: { 'aria-label': localize('sessions.design.exportFormat', 'Export format') } }, h(ownerDocument, 'option', { properties: { value: 'svg' } }, 'SVG'), h(ownerDocument, 'option', { properties: { value: 'html' } }, 'HTML'));
-		const exportRow = h(ownerDocument, 'div', { className: 'ash-design-export-row' }, this.exportFormatInput);
-		this.exportButton = this._register(new Button(exportRow, {
+	}
+
+	// Optional sections are created on first use and retain their state with this editor.
+	public get components(): HTMLElement {
+		if (!this.componentProperties) {
+			this.componentProperties = this._register(new ComponentPropertiesWidget(this.documentController, this.commands.components, this.selection, this.domNode.ownerDocument, this.refresh));
+			this.componentProperties.update();
+		}
+		return this.componentProperties.domNode;
+	}
+
+	public get resources(): HTMLElement {
+		if (!this.resourceProperties) {
+			this.resourceProperties = this._register(this.instantiation.createInstance(ResourcePropertiesWidget, this.documentController, this.commands, this.selection, this.domNode.ownerDocument));
+			this.resourceProperties.update();
+		}
+		return this.resourceProperties.domNode;
+	}
+
+	public get layoutGuide(): HTMLElement {
+		const ownerDocument = this.domNode.ownerDocument;
+		return this.guide ??= h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.layoutGuide', 'Layout guide') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.layoutGuide', 'Layout guide')), h(ownerDocument, 'div', { className: 'ash-design-guide-row' }, localize('sessions.design.gridSize', 'Grid · {0} px', 12)));
+	}
+
+	public getExportSection(label = localize('sessions.artifacts.export', 'Export')): HTMLElement {
+		if (this.exportSection) return this.exportSection.element;
+		const ownerDocument = this.domNode.ownerDocument;
+		const format = h(ownerDocument, 'select', { attributes: { 'aria-label': localize('sessions.design.exportFormat', 'Export format') } }, h(ownerDocument, 'option', { properties: { value: 'svg' } }, 'SVG'), h(ownerDocument, 'option', { properties: { value: 'html' } }, 'HTML'));
+		const exportRow = h(ownerDocument, 'div', { className: 'ash-design-export-row' }, format);
+		const button = this._register(new Button(exportRow, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
-			label: localize('sessions.design.exportArtifactCanvas', 'Export design'),
-			onClick: () => { void this.exportArtifactCanvas(this.exportFormatInput.value as 'svg' | 'html'); },
+			label,
+			onClick: () => { void this.exportArtifactCanvas(format.value as 'svg' | 'html'); },
 		}));
-		this.domNode.append(guide, h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.exportSection', 'Export') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.exportSection', 'Export')), exportRow));
+		const element = h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.exportSection', 'Export') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.exportSection', 'Export')), exportRow);
+		this.exportSection = { element, button, format };
+		this.updateExport();
+		return element;
+	}
+
+	private updateExport(): void {
+		if (!this.exportSection) return;
+		const { button, format } = this.exportSection;
+		button.enabled = !this.documentController.isBusy && this.documentController.model.value.shapes.length > 0;
+		format.disabled = !button.enabled;
 	}
 
 	public get background(): string { return this.pageColorPreview ?? this.documentController.model.value.background ?? '#ffffff'; }
@@ -392,7 +424,7 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 		const summary = h(ownerDocument, 'summary', {}, title, h(ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } }));
 		const body = h(ownerDocument, 'div', { className: 'ash-design-property-fields', attributes: { role: 'group', 'aria-label': title } });
 		section.append(summary, body);
-		this.domNode.append(section);
+		this.shapeSections.push(section);
 		return body;
 	}
 
@@ -605,12 +637,12 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 	}
 
 	public update(shape: ArtifactCanvasShape | undefined, isVisible: boolean): void {
-		this.componentProperties.update();
-		this.resourceProperties.update();
+		this.componentProperties?.update();
+		this.resourceProperties?.update();
 		this.vectorProperties.update(); this.paints.update(); this.effects.update();
 		if (!isVisible || this.documentController.isBusy) { this.cancel(); }
 		this.domNode.classList.toggle('visible', isVisible);
-		this.pageDomNode.hidden = this.selection.ids.size > 0;
+		this.page.hidden = this.selection.ids.size > 0;
 		this.pageColor.setColor(Color.Format.CSS.parseHex(this.documentController.model.value.background ?? '#ffffff')!, this.documentController.model.value.documentId);
 		this.pageColor.enabled = !this.documentController.isBusy && this.selection.ids.size === 0;
 		if (!shape) { this.fillColor.enabled = false; }
@@ -632,8 +664,7 @@ export class ArtifactCanvasPropertiesWidget extends Disposable {
 		this.limitsProperties.parentElement!.hidden = !shape || shape.kind === 'group' || !(this.selectedLayout || parent?.autoLayout || shape.sizeLimits);
 		for (const refresh of this.layoutRefresh) { refresh(); }
 		this.positionSection.hidden = this.layoutSection.hidden = !shape;
-		this.exportButton.enabled = !this.documentController.isBusy && this.documentController.model.value.shapes.length > 0;
-		this.exportFormatInput.disabled = !this.exportButton.enabled;
+		this.updateExport();
 		this.effectProperties.parentElement!.hidden = !shape; this.appearanceProperties.parentElement!.hidden = !shape; this.fillDomNode.hidden = !shape || shape.kind === 'group' && !shape.booleanOperation || shape.kind === 'image' || !this.paints.paint;
 		this.textProperties.parentElement!.hidden = shape?.kind !== 'text';
 		if (shape?.kind !== 'text') { this.typography.update(undefined); }

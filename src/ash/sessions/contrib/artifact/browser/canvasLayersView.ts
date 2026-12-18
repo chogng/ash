@@ -1,5 +1,4 @@
-import './artifactCanvasPanelViews.css';
-import { toDisposable } from '../../../../base/common/lifecycle.js';
+import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { autorunWithStore } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
@@ -35,7 +34,7 @@ function layerName(shape: ArtifactCanvasShape): string {
 }
 
 /** Paint-order navigation selects the same top-level objects as the canvas. */
-export class ArtifactCanvasLayersView extends ViewPane {
+export class CanvasLayersViewPane extends ViewPane {
 	private readonly tree: WorkbenchObjectTree<ArtifactCanvasShape>;
 
 	constructor(
@@ -98,33 +97,5 @@ export class ArtifactCanvasLayersView extends ViewPane {
 			width = Math.max(width, label.getBoundingClientRect().left - left + range.getBoundingClientRect().width);
 		}
 		return Math.ceil(width);
-	}
-}
-
-/** AuxiliaryBarPart hosts the editor-owned property component without copying its model. */
-export class ArtifactCanvasPropertiesView extends ViewPane {
-	constructor(container: HTMLElement, options: IViewPaneOptions, @IArtifactCanvasEditorService private readonly editors: IArtifactCanvasEditorService, @IContextKeyService contextKeys: IContextKeyService) {
-		super(container, options);
-		this.contentElement.classList.add('ash-design-properties-view');
-		this.contentElement.tabIndex = 0;
-		this._register(contextKeys.createScoped(this.contentElement)).createKey('sessionsDesignPropertiesFocused', true);
-		const empty = h(container.ownerDocument, 'p', { className: 'ash-design-panel-message' });
-		empty.textContent = localize('sessions.design.propertiesEmpty', 'Select one object to edit its properties.');
-		this.contentElement.append(empty);
-		this._register(autorunWithStore((reader, store) => {
-			const editor = editors.activeEditor.read(reader);
-			if (!editor) { empty.hidden = false; return; }
-			const properties = editor.propertiesDomNode;
-			this.contentElement.append(properties);
-			store.add(toDisposable(() => properties.remove()));
-			const refresh = (): void => { empty.hidden = editor.hasProperties; };
-			store.add(editor.onDidChangeView(refresh));
-			refresh();
-		}));
-	}
-	public focus(): void {
-		const editor = this.editors.activeEditor.get();
-		if (editor?.hasProperties && !editor.documentController.isBusy) editor.focusProperties();
-		else this.contentElement.focus();
 	}
 }

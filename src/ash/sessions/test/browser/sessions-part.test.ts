@@ -83,6 +83,8 @@ import { CommandService } from '../../../workbench/services/commands/common/comm
 import { ISessionsConversationService } from '../../services/sessions/common/sessionsConversation.js';
 import { DeferredPromise } from '../../../base/common/async.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
+import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { SessionsService } from '../../services/sessions/browser/sessionsService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
@@ -405,6 +407,8 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: dom.window.document.body })));
 	registerTestVoiceInputServices(services);
 	services.registerInstance(ISessionsManagementService, sessionService);
+	services.registerInstance(ISessionsProvidersService, resources.add(new SessionsProvidersService()));
+	services.registerInstance(ISessionsRecentWorkspacesService, services.createInstance(SessionsRecentWorkspacesService));
 	const initialDrafts = ['saved-first', 'saved-second'].map(untitledSessionId => ({ untitledSessionId, title: 'New code session', workspace: { type: 'current' } }));
 	storage.store('sessions.viewState', JSON.stringify({
 		version: 1, pages: {

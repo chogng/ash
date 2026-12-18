@@ -46,7 +46,7 @@ export class ArtifactEditorWidget extends Disposable {
 	private readonly mediaPreview = this._register(new ArtifactCanvasMediaPreview());
 	private readonly camera = new CanvasViewport();
 	private readonly canvas: IArtifactCanvasView;
-	private readonly properties: IArtifactCanvasPropertiesContribution;
+	public readonly properties: IArtifactCanvasPropertiesContribution;
 	private readonly contentDomNode: HTMLElement;
 	private readonly messageDomNode: HTMLElement;
 	private readonly contextMenu: ArtifactContextMenu;
@@ -59,7 +59,7 @@ export class ArtifactEditorWidget extends Disposable {
 	private readonly drawing: IArtifactCanvasDrawingContribution;
 	private readonly motion: IArtifactCanvasMotionContribution;
 	private readonly code: IArtifactCanvasCodeContribution;
-	private readonly prototype: IArtifactCanvasPrototypeContribution;
+	private readonly prototype?: IArtifactCanvasPrototypeContribution;
 	private tool = ArtifactCanvasTool.Select;
 	private mode = ArtifactCanvasMode.Design;
 	private readonly input: ArtifactCanvasInputController;
@@ -119,7 +119,8 @@ export class ArtifactEditorWidget extends Disposable {
 		this.motion = contributions.motion;
 		this.code = contributions.code;
 		this.prototype = contributions.prototype;
-		stage.append(this.canvas.domNode, this.code.domNode, this.motion.domNode, this.toolbar.domNode, this.prototype.previewDomNode);
+		stage.append(this.canvas.domNode, this.code.domNode, this.motion.domNode, this.toolbar.domNode);
+		if (this.prototype) stage.append(this.prototype.previewDomNode);
 
 		this.contentDomNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-content', attributes: { 'aria-hidden': 'true' } });
 		this.messageDomNode = h(ownerDocument, 'div', { className: 'ash-sessions-design-message', attributes: { role: 'status', 'aria-live': 'polite' } });
@@ -181,11 +182,12 @@ export class ArtifactEditorWidget extends Disposable {
 		this.applyTransform();
 	}
 
-	public focus(): void { if (!this.prototype.focusPreview()) { this.domNode.focus(); } }
-	public previewPrototype(): void { this.text.finish(); this.cancelGesture(); this.prototype.showPreview(); }
+	public focus(): void { if (!this.prototype?.focusPreview()) { this.domNode.focus(); } }
+	public previewPrototype(): void { this.text.finish(); this.cancelGesture(); this.prototype?.showPreview(); }
 	public layout(dimension: IDimension): void { this.dimension = dimension; }
 	public focusProperties(): void { this.properties.focus(); }
-	public get propertiesDomNode(): HTMLElement { return this.properties.domNode; }
+	public get prototypeProperties(): HTMLElement | undefined { return this.prototype?.domNode; }
+	public get activeMotion(): IArtifactCanvasMotionContribution | undefined { return this.mode === ArtifactCanvasMode.Motion ? this.motion : undefined; }
 	public get hasProperties(): boolean { return this.mode === ArtifactCanvasMode.Design || this.mode === ArtifactCanvasMode.Draw; }
 	public selectShape(id: string): void {
 		this.selectShapes([id]);
@@ -208,7 +210,7 @@ export class ArtifactEditorWidget extends Disposable {
 	}
 	public setVisible(visible: boolean): void {
 		if (!visible) { this.text.finish(); }
-		this.prototype.setVisible(visible);
+		this.prototype?.setVisible(visible);
 		if (!visible) {
 			this.toolbar.hideMenu();
 			this.cancelGesture();
@@ -230,7 +232,7 @@ export class ArtifactEditorWidget extends Disposable {
 		return root ? focusedViews.get(root) : undefined;
 	}
 
-	public getAccessibleContent(): string { return (this.documentController.automaticallySaves ? this.documentController.saveStatus + '\n' : '') + (this.mode === ArtifactCanvasMode.Code ? this.code.getAccessibleContent() : this.contentDomNode.textContent! + '\n' + this.text.getAccessibleContent() + '\n' + this.prototype.getAccessibleContent()); }
+	public getAccessibleContent(): string { return (this.documentController.automaticallySaves ? this.documentController.saveStatus + '\n' : '') + (this.mode === ArtifactCanvasMode.Code ? this.code.getAccessibleContent() : this.contentDomNode.textContent! + '\n' + this.text.getAccessibleContent() + '\n' + (this.prototype?.getAccessibleContent() ?? '')); }
 	public undo(): void { if (this.documentController.isBusy) { return; } this.cancelGesture(); this.documentController.model.undo(); }
 	public redo(): void { if (this.documentController.isBusy) { return; } this.cancelGesture(); this.documentController.model.redo(); }
 	public formatText(format: 'bold' | 'italic' | 'underline'): void { this.text.toggleFormat(format); }
@@ -408,10 +410,10 @@ export class ArtifactEditorWidget extends Disposable {
 		this.vectorSelectionStatus = vectorStatus;
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
-		const showProperties = this.mode === ArtifactCanvasMode.Design || this.mode === ArtifactCanvasMode.Draw;
+		const showProperties = this.hasProperties;
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties);
-		this.prototype.update(this.camera.scale, this.mode === ArtifactCanvasMode.Design);
+		this.prototype?.update(this.camera.scale, this.mode === ArtifactCanvasMode.Design);
 		this.viewChange.fire();
 	}
 

@@ -1,5 +1,4 @@
 import { ArtifactCanvasTextEditor } from './text/artifactCanvasTextEditor.js';
-import { ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import { DisposableStore, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { ArtifactCanvasEditorContributionContext, ArtifactCanvasEditorContributionFactory, IArtifactCanvasEditorContributions, IArtifactCanvasCodeContribution, IArtifactCanvasMotionContribution, IArtifactCanvasPrototypeContribution } from './artifactCanvasEditorBrowser.js';
@@ -10,7 +9,7 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 
 let createMotionContribution: ((context: ArtifactCanvasEditorContributionContext) => IArtifactCanvasMotionContribution & IDisposable) | undefined;
 let createCodeContribution: ((context: ArtifactCanvasEditorContributionContext, exportCode: () => Promise<void>) => IArtifactCanvasCodeContribution & IDisposable) | undefined;
-let createPrototypeContribution: ((context: ArtifactCanvasEditorContributionContext, instantiation: IInstantiationService) => IArtifactCanvasPrototypeContribution & IDisposable) | undefined;
+let createPrototypeContribution: ((context: ArtifactCanvasEditorContributionContext, instantiation: IInstantiationService) => (IArtifactCanvasPrototypeContribution & IDisposable) | undefined) | undefined;
 
 export function registerArtifactCanvasMotionContribution(create: NonNullable<typeof createMotionContribution>): void {
 	if (createMotionContribution) throw new Error('The Design motion contribution is already registered');
@@ -38,7 +37,6 @@ export function createArtifactCanvasEditorContributionFactory(instantiationServi
 function createArtifactCanvasEditorContributions(context: ArtifactCanvasEditorContributionContext, instantiationService: IInstantiationService): IArtifactCanvasEditorContributions {
 	if (!createCodeContribution) throw new Error('The artifact canvas code contribution has not been registered');
 	if (!createMotionContribution) throw new Error('The Design motion contribution has not been registered');
-	if (!createPrototypeContribution) throw new Error('The Design prototype contribution has not been registered');
 	const resources = new DisposableStore();
 	const { ownerDocument, documentController, commands, selection } = context;
 	const exportArtifactCanvas = (format: 'svg' | 'html'): Promise<void> => context.runFileOperation(() => format === 'svg' ? documentController.exportDocument() : documentController.exportDocument({
@@ -51,8 +49,8 @@ function createArtifactCanvasEditorContributions(context: ArtifactCanvasEditorCo
 	const drawing = resources.add(new ArtifactCanvasDrawingController({ ...context, editText: id => text.edit(id) }, commands));
 	const code = resources.add(createCodeContribution(context, () => exportArtifactCanvas('html')));
 	const properties = resources.add(instantiationService.createInstance(ArtifactCanvasPropertiesWidget, ownerDocument, documentController, commands, selection, () => context.renderCanvas(), exportArtifactCanvas, text, () => context.focusCanvas()));
-	const prototype = resources.add(createPrototypeContribution(context, instantiationService));
-	if (documentController.mode === ArtifactWorkspaceId.Prototype) { properties.domNode.insertBefore(prototype.domNode, properties.domNode.children[1]); } else { properties.domNode.append(prototype.domNode); }
+	const prototype = createPrototypeContribution?.(context, instantiationService);
+	if (prototype) resources.add(prototype);
 	const motion = resources.add(createMotionContribution(context));
 	return Object.assign(resources, { drawing, properties, motion, code, prototype, text });
 }

@@ -11,7 +11,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { registerArtifactCatalogSource } from './artifactWorkspaceRegistry.js';
-import { artifactDetailEntry, openArtifactCommands, registerArtifactEditorRestorer } from '../common/artifactWorkspace.js';
+import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands, registerArtifactEditorRestorer } from '../common/artifactWorkspace.js';
 import { ArtifactTableEditor } from './artifactTableEditor.js';
 import { IArtifactTableService } from '../common/artifactTableService.js';
 import type { ArtifactTableModel, ArtifactTableKind } from '../common/artifactTableModel.js';
@@ -64,7 +64,8 @@ function tableEntry(accessor: ServicesAccessor, source: ArtifactTableModel): IAg
 	const storage = accessor.get(IStorageService);
 	const sessionEntry = boundArtifactSessionEntry(accessor, resource);
 	return {
-		...artifactDetailEntry, ...sessionEntry, id: 'artifacts.table', restoreCommand: 'sessions.restore.artifactsTable',
+		...artifactDetailEntry, ...sessionEntry, id: `artifacts.table.${source.kind}`, restoreCommand: 'sessions.restore.artifactsTable',
+		detailsContainerId: artifactPropertiesContainerId(source.kind),
 		editorInput: {
 			resource, editorId: ArtifactTableEditor.ID, showBreadcrumbs: false, getIcon: () => creationIcons[source.kind],
 			get label() { return source.title.get() ?? getTableTitle(source.kind); },

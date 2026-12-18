@@ -17,7 +17,6 @@ import { ArtifactWorkspaceId, artifactCanvasModes, type ArtifactCanvasKind } fro
 import type { ArtifactCanvasShape } from '../common/model/artifactCanvasDocument.js';
 
 export const ARTIFACT_CANVAS_LAYERS_CONTAINER_ID = 'workbench.sessions.sidebar.designLayers';
-export const ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID = 'workbench.sessions.auxiliaryBar.designProperties';
 
 /** Each mode retains its document; panels borrow the active canvas's selection and components. */
 export interface IArtifactCanvasEditorService {

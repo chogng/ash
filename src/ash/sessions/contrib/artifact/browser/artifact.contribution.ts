@@ -1,3 +1,7 @@
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
+import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
 import { CREATE_ARTIFACT_SESSION_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -24,7 +28,7 @@ import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { creationIcons, getArtifactTitle } from './artifactKindPresentation.js';
-import { ActivityBarItemContext, AgentWindowModeContext } from '../../../common/contextkeys.js';
+import { ActivityBarItemContext, AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../common/contextkeys.js';
 import { getArtifactWorkspace } from './artifactWorkspaceRegistry.js';
 import { openArtifacts, openArtifactCanvas, restoreArtifactMode } from './artifactWorkspaceOpener.js';
 import { ArtifactPins, IArtifactPins } from './artifactPins.js';
@@ -110,7 +114,29 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			const focused = getActiveElement(accessor.get(ILayoutService).activeContainer.ownerDocument) as HTMLElement;
 			const page = ArtifactEditorView.getFocused(focused);
 			if (!page) { return undefined; }
-			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Artifacts\nUse Tab and Shift+Tab to reach filters, search, view options, creation cards and your existing work. Press Enter on a creation card to select its type in New Chat. Send the first message to create and open the artifact. Press Enter on the Artifact menu beside the title to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it or double-click the title to edit it in place. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Close editor. Add Tab lists the available artifact types. Open the Artifact menu beside the title and choose Export. Close editor returns to the chat. Show Canvas Properties opens the properties panel for the current canvas. Press Enter on a generated artifact to return to the chat that created it. Open its file from that chat. Other saved work opens in its editor. Use Left and Right to move between All, Yours and Shared with you. Press Enter or Space to apply the focused filter. Search filters titles. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner and Type filters combine with search. Reset filters restores the defaults. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Layout grid switches your work between grid and list views. The Artifacts navigation item returns home and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Artifacts\nUse Tab and Shift+Tab to reach filters, search, view options, creation cards and your existing work. Press Enter on a creation card to select its type in New Chat. Send the first message to create and open the artifact. Press Enter on the Artifact menu beside the title to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it or double-click the title to edit it in place. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Close editor. Add Tab lists the available artifact types. Open the Artifact menu beside the title and choose Export. Close editor returns to the chat. The properties button opens the properties panel for the current artifact. Press Enter on a generated artifact to return to the chat that created it. Open its file from that chat. Other saved work opens in its editor. Use Left and Right to move between All, Yours and Shared with you. Press Enter or Space to apply the focused filter. Search filters titles. Sort and filter opens a menu with Sort by, Owner and Type submenus. Use Right to open a submenu and Left to return; Escape closes the menu and returns focus to its button. Sort by Last edited, Date created or Name, in ascending or descending order. Owner and Type filters combine with search. Reset filters restores the defaults. Cards show the last modified date, or the creation date when no modification date is available; opening a file does not change its date. Missing dates sort last. Layout grid switches your work between grid and list views. The Artifacts navigation item returns home and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
 		},
 	});
 }
+
+registerAction2(class ToggleArtifactDetails extends Action2 {
+	constructor() {
+		super({
+			id: toggleArtifactDetails, title: localize2('sessions.artifacts.toggleProperties', 'Toggle Artifact Properties'),
+			precondition: artifactDetailsWhen, f1: true,
+		});
+	}
+	public override async run(accessor: ServicesAccessor): Promise<void> {
+		const context = accessor.get(IContextKeyService);
+		const id = context.getValue<string>(SessionsEntryDetailsContext.key);
+		if (!id || !context.contextMatchesRules(this.desc.precondition)) return;
+		const layout = accessor.get(IAgentWorkbenchLayoutService);
+		if (layout.isPartVisible('auxiliarybar')) {
+			const hadFocus = layout.mainContainer.querySelector('[data-part="auxiliarybar"]')?.contains(getActiveElement(layout.mainContainer.ownerDocument));
+			layout.hidePart('auxiliarybar');
+			if (hadFocus) accessor.get(IEditorService).focusActiveEditor();
+		} else {
+			await accessor.get(IViewsService).openViewContainer(id, false);
+		}
+	}
+});

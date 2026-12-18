@@ -1,3 +1,5 @@
+import { DesignPropertiesViewPane } from './designPropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { DesignWorkspace } from './designWorkspace.js';
 import { registerArtifactCanvasDocument } from '../../artifact/browser/artifactCanvasCatalog.js';
 import { registerArtifactCanvasCodeContribution } from '../../artifact/browser/artifactCanvasEditorContributions.js';
@@ -12,6 +14,8 @@ import { ArtifactWorkspaceId, getArtifactWorkspaceTitle } from '../../artifact/c
 registerArtifactCanvasCodeContribution((context, exportCode) => new DesignCodeWidget(context.ownerDocument, context.documentController, exportCode));
 
 DesignWorkspace.registerToolbarActions();
+
+registerArtifactCanvasProperties(DesignPropertiesViewPane);
 
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Design,

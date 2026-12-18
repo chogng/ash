@@ -7,8 +7,8 @@ import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuWorkbenchToolBar, WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
-import { type MenuId } from '../../../../platform/actions/common/actions.js';
+import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { Menus } from '../../../browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService } from '../../../../platform/hover/browser/hoverService.js';
@@ -33,11 +33,11 @@ export class ArtifactTitleBarWidget extends Disposable {
 	private edit: { readonly title: string; readonly rename: RenameArtifact; saving: boolean; } | undefined;
 	private hasTitleActions = false;
 	private title = '';
-	private readonly toolbar?: WorkbenchToolBar;
+	private readonly toolbar: MenuWorkbenchToolBar;
 
 	constructor(
 		document: Document,
-		toolbar: { readonly ariaLabel: string; readonly menu?: MenuId; } | undefined,
+		ariaLabel: string,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IContextMenuService contextMenus: IContextMenuService,
 		@IContextKeyService contextKeys: IContextKeyService,
@@ -67,14 +67,11 @@ export class ArtifactTitleBarWidget extends Disposable {
 			onBlur: () => { if (!this.edit?.saving) this.finishRename(false); },
 		}, this._register(new DisposableStore()));
 		this.domNode.append(heading);
-		if (toolbar) {
-			const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
-			this.domNode.append(actionsHost);
-			const options = { ariaLabel: toolbar.ariaLabel, presentation: 'inherit-foreground' as const, highlightToggledItems: true };
-			this.toolbar = this._register(toolbar.menu
-				? instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, toolbar.menu, { ...options, contextKeyService: contextKeys })
-				: new WorkbenchToolBar(actionsHost, contextMenus, options));
-		}
+		const actionsHost = h(document, 'div', { className: 'ash-artifact-title-actions' });
+		this.domNode.append(actionsHost);
+		this.toolbar = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, actionsHost, Menus.ArtifactTitleBar, {
+			ariaLabel, presentation: 'inherit-foreground', highlightToggledItems: true, contextKeyService: contextKeys,
+		}));
 	}
 
 	setTitle(title: string, kind: ChatCreationKind | undefined): void {
@@ -170,8 +167,7 @@ export class ArtifactTitleBarWidget extends Disposable {
 	}
 
 	setActions(actions: readonly IAction[]): void {
-		if (this.toolbar instanceof MenuWorkbenchToolBar) this.toolbar.setTrailingActions(actions);
-		else this.toolbar?.setActions(actions);
+		this.toolbar.setTrailingActions(actions);
 	}
 
 	protected override disposeCore(): void {

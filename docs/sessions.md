@@ -29,7 +29,7 @@ Sessions 复用 Workbench 的 Part、编辑器和 ViewContainer 基座。Artifac
 | Code                  | 会话 ViewContainer           | SessionsPart 与文档 EditorPart    | Files / Changes，按活动文档选择 |
 | Collaboration         | 团队 ViewContainer           | SessionsPart                      | 按该模式的显隐偏好              |
 | Library               | 分类 ViewContainer           | LibraryEditorPane                 | 素材详情 ViewContainer          |
-| Artifacts 画布        | Layers ViewContainer         | ArtifactEditorPane 保留的工作空间 | Shape properties ViewContainer  |
+| Artifacts 作品        | 会话，按需打开 Layers        | 当前活动作品标签对应的 EditorPane | 按类型切换属性 ViewContainer    |
 | Artifacts 首页 / Make | Artifacts 导航 ViewContainer | ArtifactEditorPane                | 默认收起属性                    |
 
 Sidebar 在每种桌面模式中都可用。用户显隐偏好按入口保存。Code 的 Panel 在其他模式不可用，回到 Code 恢复原显隐及工具视图。聚焦 Code 内的对话不改变模式；激活已打开的产品标签时恢复其对应的入口布局。

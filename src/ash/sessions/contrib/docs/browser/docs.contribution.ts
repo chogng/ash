@@ -1,3 +1,5 @@
+import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
+import { DocsPropertiesViewPane } from './docsPropertiesView.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IDocsService } from '../common/docsService.js';
 import { DocsService } from './docsService.js';
@@ -42,6 +44,8 @@ import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } 
 import { convertActiveTextToDocument, exportActiveDocument, exportDocumentArtifact, importDocumentArtifact, openWritingDraft } from './docsImportExport.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsBackupContribution } from './docsBackupContribution.js';
+
+registerArtifactProperties(DocsPropertiesViewPane);
 
 for (const id of ['document-provider', 'word', 'excel', 'powerpoint']) {
 	registerLocalPluginConnection(id, documentConnectorAction);

@@ -106,6 +106,47 @@ test('Artifact tabs retain the canvas, switch title actions and close independen
 	await expect(tabs).toHaveCount(0);
 });
 
+test('Artifact tabs reuse the dock and restore their own property controls and selection', { tag: '@artifact-examples' }, async ({ page }, testInfo) => {
+	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
+	const tabs = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab');
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const dock = page.locator('[data-part="tool-editor"] > [data-part="auxiliarybar"]');
+	const pane = (kind: string) => dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${kind}Properties.view"]`);
+	for (const kind of ['slides', 'design']) {
+		await home.click();
+		await page.locator(`.ash-artifacts-card.${kind}`).click();
+		await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
+		await expect(pane(kind)).toBeVisible();
+		if (kind === 'slides') {
+			await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+			const width = pane(kind).getByRole('spinbutton', { name: 'Width', exact: true });
+			await width.press('Alt+F1');
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/^Slide properties\n/u);
+			await page.keyboard.press('Escape');
+			await expect(width).toBeFocused();
+			await width.fill('1024');
+			await width.press('Tab');
+			await pane(kind).getByRole('combobox', { name: 'Export format' }).selectOption('html');
+			await page.screenshot({ path: testInfo.outputPath('slides-properties.png') });
+		}
+	}
+	const host = await dock.elementHandle();
+	await tabs.first().click();
+	await expect(pane('slides').getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('1024');
+	await expect(pane('slides').getByRole('combobox', { name: 'Export format' })).toHaveValue('html');
+	await expect(pane('design')).toBeHidden();
+	await tabs.last().click();
+	await expect(pane('design').locator('.ash-design-resources')).toBeVisible();
+	await expect(pane('slides')).toBeHidden();
+	expect(await dock.evaluate((element, firstHost) => element === firstHost, host)).toBe(true);
+	await host!.dispose();
+	await header.getByRole('button', { name: 'Hide Canvas Properties' }).click();
+	await tabs.first().click();
+	await expect(pane('slides')).toBeVisible();
+	await tabs.last().click();
+	await expect(dock).toBeHidden();
+});
+
 test('Artifact tabs restore their order and active document across a reload', { tag: '@artifact-examples' }, async ({ page }) => {
 	const home = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Artifacts', exact: true });
 	const tabs = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab');
@@ -122,12 +163,17 @@ test('Artifact tabs restore their order and active document across a reload', { 
 	await expect(tabs).toHaveText(labels);
 	await tabs.first().click();
 	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
+	const details = page.locator('[data-part="auxiliarybar"] [data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	await title.getByRole('button', { name: 'Show Canvas Properties' }).click();
+	await expect(details).toBeVisible();
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	await expect(tabs).toHaveText(labels);
 	await expect(title.locator('[data-artifact-kind="slides"]')).toBeVisible();
 	await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+	await expect(details).toBeVisible();
 	await tabs.nth(1).click();
+	await expect(details).toBeHidden();
 	await expect(title.locator('[data-artifact-kind="sheet"]')).toBeVisible();
 	await tabs.last().click();
 	await expect(title.locator('[data-artifact-kind="docs"]')).toBeVisible();
@@ -352,16 +398,21 @@ test('Artifact details share the conversation and dock their views in the editor
 	for (const kind of ['docs', 'slides', 'design', 'sheet', 'whiteboard', 'data', 'motion']) {
 		await home.click();
 		const card = page.locator(`.ash-artifacts-work-grid .ash-artifacts-card.${kind}`);
-		const expectedIcon = await card.locator('.ash-artifact-kind-icon').evaluate(node => ({
-			id: node.getAttribute('data-ash-icon-id'), color: getComputedStyle(node).color,
-		}));
+		const icon = card.locator('.ash-artifact-kind-icon:visible');
+		await expect(icon).toHaveAttribute('data-ash-icon-id', kind);
+		// Autosave can refresh the gallery and detach the icon between lookup and style resolution.
+		let color = '';
+		await expect.poll(async () => {
+			color = await icon.evaluate(node => getComputedStyle(node).color);
+			return color;
+		}).not.toBe('');
 		await card.click();
 		const titleIcon = header.locator(`[data-artifact-kind="${kind}"] .ash-artifact-kind-icon`);
 		await expect(titleIcon).toBeVisible();
-		await expect(titleIcon).toHaveAttribute('data-ash-icon-id', expectedIcon.id!);
-		await expect(titleIcon).toHaveCSS('color', expectedIcon.color);
+		await expect(titleIcon).toHaveAttribute('data-ash-icon-id', kind);
+		await expect(titleIcon).toHaveCSS('color', color);
 		const tabIcon = titlebar.getByRole('tab', { selected: true }).locator(`[data-ash-icon-id="${kind}"]`);
-		await expect(tabIcon).toHaveCSS('color', expectedIcon.color);
+		await expect(tabIcon).toHaveCSS('color', color);
 		await expect(conversation).toBeVisible();
 		await expect(editor).toBeVisible();
 		await expect(header.getByRole('heading')).toBeVisible();
@@ -382,21 +433,59 @@ test('Artifact details share the conversation and dock their views in the editor
 		}
 		await page.keyboard.press('Escape');
 		await page.keyboard.press('Escape');
-		if (kind !== 'docs' && kind !== 'sheet' && kind !== 'data') {
-			const toggle = header.getByRole('button', { name: /^(Show|Hide) Canvas Properties$/u });
-			if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
-			await expect(dock).toBeVisible();
+		const toggle = header.getByRole('button', { name: /^(Show|Hide) (Canvas )?Properties$/u });
+		if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
+		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${kind}Properties.view"]`);
+		await expect(pane).toBeVisible();
+		await expect(dock.locator('.ash-view-pane:visible')).toHaveCount(1);
+		if (kind === 'docs') {
+			const prose = editor.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
+			await expect(prose).toBeVisible();
+			const headings = pane.getByRole('combobox', { name: 'Headings' });
+			await headings.press('Alt+F1');
+			await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/heading font/u);
+			await page.keyboard.press('Escape');
+			await expect(headings).toBeFocused();
+			await headings.press('Enter');
+			await page.getByRole('option', { name: 'Serif', exact: true }).click();
+			await expect(prose).toHaveClass(/ash-docs-headings-serif/u);
+			await pane.getByRole('button', { name: 'Make page wide' }).click();
+			await expect(pane.getByRole('button', { name: 'Make page narrow' })).toBeVisible();
+		} else if (kind === 'sheet' || kind === 'data') {
+			const cell = editor.getByRole('textbox', { name: 'Cell B1', exact: true });
+			await cell.fill(kind);
+			const grid = editor.getByRole('grid');
+			const rows = Number(await grid.getAttribute('aria-rowcount')) - 1;
+			const columns = Number(await grid.getAttribute('aria-colcount')) - 1;
+			await expect(pane.locator('dt')).toHaveText(['Rows', 'Columns', 'Active cell', 'Value']);
+			await expect(pane.locator('dd')).toHaveText([String(rows), String(columns), 'B1', kind]);
+			await editor.getByRole('button', { name: 'Add row', exact: true }).click();
+			await expect(pane.locator('dd').first()).toHaveText(String(rows + 1));
+		} else if (kind === 'motion') {
+			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
+			await toggle.click();
+			await expect(editor.locator('.ash-design-motion-widget:visible').getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
+			continue;
 		} else {
-			await expect(properties).toBeHidden();
-			if (kind === 'docs') {
-				const docs = editor.locator('.ash-docs-workspace:visible');
-				await expect(docs.locator('.stanza-arkdown-prose').first()).toBeVisible();
-			}
+			await expect(pane.locator('.ash-sessions-design-properties')).toBeVisible();
+			await expect(pane.locator('.ash-design-resources')).toHaveCount(kind === 'design' ? 1 : 0);
+			await expect(pane.locator('.ash-prototype-properties')).toHaveCount(kind === 'design' ? 1 : 0);
 		}
+		await toggle.click();
+		await expect(dock).toBeHidden();
 	}
 	for (const mode of ['brand', 'sites', 'prototype']) {
 		await commands.runCommand(`sessions.artifacts.open.${mode}`);
 		await expect(editor.locator(`[data-artifact-mode="${mode}"]:visible`)).toBeVisible();
+		await showProperties.click();
+		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${mode}Properties.view"]`);
+		await expect(pane).toBeVisible();
+		await expect(pane.locator('.ash-design-resources')).toBeVisible();
+		await expect(pane.locator('.ash-design-guide-row')).toHaveCount(mode === 'prototype' ? 0 : 1);
+		await expect(pane.locator('.ash-prototype-properties')).toHaveCount(mode === 'prototype' ? 1 : 0);
+		if (mode === 'prototype') {
+			await expect(pane.locator('details.ash-design-property-section').first()).toHaveClass(/ash-prototype-properties/u);
+		}
 		await expect(header.getByRole('heading')).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Close editor' })).toBeVisible();
 	}

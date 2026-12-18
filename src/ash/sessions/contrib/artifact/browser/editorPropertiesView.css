@@ -1,0 +1,27 @@
+.ash-artifact-editor-properties {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+	padding: var(--ash-spacing-size160);
+	overflow: auto;
+	font-size: var(--ash-fontSize-label1);
+}
+
+.ash-artifact-editor-properties dl {
+	display: grid;
+	grid-template-columns: 1fr minmax(0, 1.5fr);
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	margin: 0;
+}
+
+.ash-artifact-editor-properties dt {
+	color: var(--ash-description-foreground);
+}
+
+.ash-artifact-editor-properties dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}

@@ -5,7 +5,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Table } from '../../../../base/browser/ui/table/tableWidget.js';
 import type { ITableColumn, ITableRenderer } from '../../../../base/browser/ui/table/table.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ArtifactTableModel } from '../common/artifactTableModel.js';
@@ -21,11 +21,13 @@ export class ArtifactTableEditorWidget extends Disposable {
 	private width: number | undefined;
 	private columns = 0;
 	private rows = 0;
-	private active = { row: 0, column: 0 };
+	private readonly cell = observableValue(this, { row: 0, column: 0 });
+	public readonly activeCell: IObservable<{ readonly row: number; readonly column: number; }> = this.cell;
+	private get active() { return this.cell.get(); }
 	private readonly deleteRow: Button;
 	private readonly deleteColumn: Button;
 
-	constructor(ownerDocument: Document, title: string, private readonly source: ArtifactTableModel) {
+	constructor(ownerDocument: Document, title: string, public readonly source: ArtifactTableModel) {
 		super();
 		this.domNode = h(ownerDocument, 'section', {
 			className: `ash-artifact-table-editor ${source.kind}`,
@@ -51,6 +53,7 @@ export class ArtifactTableEditorWidget extends Disposable {
 		this._register(autorun(reader => {
 			source.version.read(reader);
 			this.render();
+			this.setActiveCell(this.active.row, this.active.column);
 			this.deleteRow.enabled = source.rows.length > 1;
 			this.deleteColumn.enabled = source.columnCount > 1;
 		}));
@@ -83,7 +86,7 @@ export class ArtifactTableEditorWidget extends Disposable {
 					}));
 					template.listeners.add(addDisposableListener(input, 'focus', () => {
 						const { row, column } = template.cell!;
-						this.active = { row, column };
+						this.setActiveCell(row, column);
 					}));
 					template.listeners.add(addDisposableListener(input, 'keydown', event => this.onKeyDown(event, template.cell!)));
 					template.listeners.add(addDisposableListener(input, 'paste', event => this.onPaste(event, template.cell!)));
@@ -154,8 +157,14 @@ export class ArtifactTableEditorWidget extends Disposable {
 		this.focusCell(cell.row, cell.column);
 	}
 
+	private setActiveCell(row: number, column: number): void {
+		row = Math.max(0, Math.min(row, this.rows - 1));
+		column = Math.max(0, Math.min(column, this.columns - 1));
+		if (this.active.row !== row || this.active.column !== column) this.cell.set({ row, column });
+	}
+
 	private focusCell(row: number, column: number): void {
-		this.active = { row: Math.max(0, Math.min(row, this.rows - 1)), column: Math.max(0, Math.min(column, this.columns - 1)) };
+		this.setActiveCell(row, column);
 		const input = this.tableHost.querySelector<HTMLInputElement>(`input[data-row="${this.active.row}"][data-column="${this.active.column}"]`);
 		input?.focus();
 		input?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -172,7 +181,7 @@ export class ArtifactTableEditorWidget extends Disposable {
 	public getAccessibleContent(): string { return this.source.rows.map(row => row.join('\t')).join('\n'); }
 }
 
-function getColumnName(column: number): string {
+export function getColumnName(column: number): string {
 	let name = '';
 	for (let index = column + 1; index > 0; index = Math.floor((index - 1) / 26)) {
 		name = String.fromCharCode(65 + (index - 1) % 26) + name;

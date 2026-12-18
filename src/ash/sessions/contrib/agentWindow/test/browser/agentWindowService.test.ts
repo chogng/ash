@@ -751,6 +751,24 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.equal('panel' in saved.code, false);
 	});
 
+	test('saves entry details toggles immediately and ignores temporary layout changes', async () => {
+		using fixture = new EntryFixture();
+		await fixture.service.openEntry({
+			...chatEntry, id: 'slides', content: 'editor', detailsContainerId: 'slidesProperties', showDetailsByDefault: false,
+		});
+		const saved = () => JSON.parse(fixture.storage.get('sessions.layout.entryVisibility', StorageScope.PROFILE)!).slides.details;
+		assert.equal(saved(), false);
+		fixture.visible.set('auxiliarybar', true);
+		fixture.partVisibilityChanged.fire({ partId: 'auxiliarybar', visible: true });
+		assert.equal(saved(), true);
+		// A narrow window hides the pane while the requested visibility remains true.
+		fixture.partVisibilityChanged.fire({ partId: 'auxiliarybar', visible: false });
+		assert.equal(saved(), true);
+		fixture.visible.set('auxiliarybar', false);
+		fixture.partVisibilityChanged.fire({ partId: 'auxiliarybar', visible: false });
+		assert.equal(saved(), false);
+	});
+
 	test('a saved details preference cannot reopen an empty side bar in Chat', async () => {
 		using fixture = new EntryFixture({ ashChat: { details: true, documents: false } });
 		await fixture.service.openEntry({
@@ -1236,7 +1254,7 @@ class EntryFixture extends Disposable {
 	public readonly editorChanged = this._register(new Emitter<EditorPartChangeEvent>());
 	public readonly visibleEditorsChanged = this._register(new Emitter<void>());
 	public readonly activeEditorChanged = this._register(new Emitter<void>());
-	private readonly partVisibilityChanged = this._register(new Emitter<{ partId: string; visible: boolean; }>());
+	public readonly partVisibilityChanged = this._register(new Emitter<{ partId: string; visible: boolean; }>());
 	public readonly revealActiveEditor = this._register(new Emitter<void>());
 	public readonly visible = new Map<string, boolean>([['sessions', true], ['editor', false], ['auxiliarybar', false], ['sidebar', true], ['panel', false]]);
 	public readonly partChanges: string[] = [];

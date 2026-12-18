@@ -62,6 +62,8 @@ export class DocsEditorPane extends EditorPane {
 	private contextMenu!: ArtifactContextMenu;
 	private selectionToolbar!: DocsSelectionToolbar;
 	private comments!: DocsCommentsWidget;
+	public get onDidChangeEditorState() { return this.editor.onTitleAreaUpdate; }
+	public get isReadonly(): boolean { return this.editor.isReadonly; }
 	public get workingCopy(): IWorkingCopy | undefined { return this.editor.workingCopy; }
 
 	constructor(onSave: (() => Promise<void | boolean>) | undefined,
@@ -84,9 +86,7 @@ export class DocsEditorPane extends EditorPane {
 	override create(parent: HTMLElement): void {
 		const document = parent.ownerDocument;
 		this.root = h(document, 'section', { className: 'ash-docs-workspace', attributes: { 'data-artifact-mode': 'docs' } });
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, {
-			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
-		}));
+		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, document, localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions')));
 		const titleActions = this.instantiation.createInstance(ArtifactTitleActions);
 		this._register(titleActions.onDidChangeHandoffAvailability(() => { this.titlebar.closeTitleMenu(); this.titlebar.refreshTitleActions(); }));
 		this.titlebar.setTitleActions(() => {

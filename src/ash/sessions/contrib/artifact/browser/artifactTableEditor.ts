@@ -34,6 +34,7 @@ export class ArtifactTableEditor extends EditorPane {
 	private readonly widget = this._register(new MutableDisposable<ArtifactTableEditorWidget>());
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: ArtifactTableModel | undefined;
+	public get tableWidget(): ArtifactTableEditorWidget | undefined { return this.widget.value; }
 	public override getTitleControl(): HTMLElement | undefined { return this.titlebar?.domNode; }
 
 	constructor(
@@ -52,7 +53,7 @@ export class ArtifactTableEditor extends EditorPane {
 		this.body = h(parent.ownerDocument, 'div', { className: 'ash-table-editor-pane ash-artifact-surface' });
 		parent.append(this.body);
 		super.create(this.body);
-		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument, undefined));
+		this.titlebar = this._register(this.instantiation.createInstance(ArtifactTitleBarWidget, parent.ownerDocument, localize('sessions.artifacts.workspaceActions', 'Workspace actions')));
 		this.createEditorToolbar(this.titlebar.domNode, parent, this.body);
 		panes.set(this.body, this);
 		panes.set(this.titlebar.domNode, this);

@@ -31,7 +31,13 @@ export interface IArtifactCanvasDrawingContribution extends ArtifactCanvasDrawin
 	readonly onDidChange: Event<void>;
 }
 
-export interface IArtifactCanvasMotionContribution {
+/** The editor retains ownership while a mode lends its controls to the active pane. */
+export interface IArtifactCanvasModeProperties {
+	readonly propertiesHelp: string;
+	dockProperties(container: HTMLElement): IDisposable;
+}
+
+export interface IArtifactCanvasMotionContribution extends IArtifactCanvasModeProperties {
 	readonly domNode: HTMLElement;
 	readonly onDidChangeTime: Event<void>;
 	getScene(): ArtifactCanvasScene;
@@ -40,6 +46,12 @@ export interface IArtifactCanvasMotionContribution {
 }
 
 export interface IArtifactCanvasPropertiesContribution {
+	readonly page: HTMLElement;
+	readonly components: HTMLElement;
+	readonly resources: HTMLElement;
+	readonly shapeSections: readonly HTMLElement[];
+	readonly layoutGuide: HTMLElement;
+	getExportSection(label?: string): HTMLElement;
 	readonly background: string;
 	readonly preview: ArtifactCanvasShape | undefined;
 	cancel(): void;
@@ -85,7 +97,7 @@ export interface IArtifactCanvasTextContribution {
 export interface IArtifactCanvasEditorContributions extends IDisposable {
 	readonly drawing: IArtifactCanvasDrawingContribution;
 	readonly text: IArtifactCanvasTextContribution;
-	readonly prototype: IArtifactCanvasPrototypeContribution;
+	readonly prototype?: IArtifactCanvasPrototypeContribution;
 	readonly motion: IArtifactCanvasMotionContribution;
 	readonly properties: IArtifactCanvasPropertiesContribution;
 	readonly code: IArtifactCanvasCodeContribution;

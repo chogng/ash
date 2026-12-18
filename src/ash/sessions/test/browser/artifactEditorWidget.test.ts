@@ -29,7 +29,7 @@ import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { darkColorTheme, lightColorTheme } from '../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
-import { ArtifactCanvasConfiguration } from '../../contrib/artifact/common/config/artifactCanvasEditorConfiguration.js';
+import { ArtifactCanvasConfiguration, ArtifactCanvasMode } from '../../contrib/artifact/common/config/artifactCanvasEditorConfiguration.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
@@ -88,8 +88,12 @@ const { ArtifactEditorWidget } = await import('../../contrib/artifact/browser/wi
 const { ArtifactCanvasDocumentController } = await import('../../contrib/artifact/browser/artifactCanvasDocumentController.js');
 const { ArtifactCanvasEditorHost } = await import('../../contrib/artifact/browser/artifactCanvasEditorHost.js');
 const { ArtifactCanvasEditorService, IArtifactCanvasEditorService } = await import('../../contrib/artifact/browser/artifactCanvasEditorService.js');
-const { ArtifactCanvasLayersView, ArtifactCanvasPropertiesView } = await import('../../contrib/artifact/browser/artifactCanvasPanelViews.js');
-const { ArtifactWorkspaceId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
+const { CanvasLayersViewPane } = await import('../../contrib/artifact/browser/canvasLayersView.js');
+const { CanvasPropertiesViewPane } = await import('../../contrib/artifact/browser/canvasPropertiesView.js');
+const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/designPropertiesView.js');
+const { SlidesPropertiesViewPane } = await import('../../contrib/slides/browser/slidesPropertiesView.js');
+const { SessionsViewRegistry } = await import('../../common/views.js');
+const { ArtifactWorkspaceId, artifactPropertiesContainerId } = await import('../../contrib/artifact/common/artifactWorkspace.js');
 const { ArtifactEditorView, ArtifactWorkspaceView } = await import('../../contrib/artifact/browser/artifactEditor.js');
 const { ArtifactPins, IArtifactPins } = await import('../../contrib/artifact/browser/artifactPins.js');
 const { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } = await import('../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js');
@@ -222,6 +226,14 @@ suiteTeardown(() => {
 
 interface ProjectedTransform { panX: number; panY: number; scale: number; }
 
+function createPropertiesPane(instantiation: InstantiationService, host: HTMLElement, kind: 'design' | 'slides' | 'motion') {
+	const [view] = SessionsViewRegistry.getViews(artifactPropertiesContainerId(kind));
+	const pane = instantiation.createInstance(view.ctorDescriptor, host, { id: view.id, title: view.title });
+	assert.ok(pane instanceof CanvasPropertiesViewPane);
+	pane.setVisible(true);
+	return pane;
+}
+
 class DesignEditorFixture extends Disposable {
 	readonly pane: InstanceType<typeof ArtifactCanvasEditorHost>;
 	readonly artifactCanvasEditors: InstanceType<typeof ArtifactCanvasEditorService>;
@@ -246,9 +258,8 @@ class DesignEditorFixture extends Disposable {
 		this.pane = this._register(child.createInstance(ArtifactCanvasEditorHost, ArtifactWorkspaceId.Design));
 		this.pane.create(editorHost);
 		this.domNode = this.pane.domNode;
-		const properties = this._register(child.createInstance(ArtifactCanvasPropertiesView, this.propertiesDomNode, { id: 'design.properties', title: 'Shape properties' }));
-		const layers = this._register(child.createInstance(ArtifactCanvasLayersView, this.layersDomNode, { id: 'design.layers', title: 'Layers' }));
-		properties.setVisible(true);
+		this._register(createPropertiesPane(child, this.propertiesDomNode, 'design'));
+		const layers = this._register(child.createInstance(CanvasLayersViewPane, this.layersDomNode, { id: 'design.layers', title: 'Layers' }));
 		layers.setVisible(true);
 		this.pane.setVisible(true);
 		this._register(child);
@@ -1127,6 +1138,68 @@ test('Design panel labels and empty states follow Chinese localization', async (
 	} finally { resetNlsResolver(); }
 });
 
+
+test('Registered properties panes only borrow their own active canvas and release it while hidden', () => {
+	using child = services.createChild();
+	using editors = child.createInstance(ArtifactCanvasEditorService);
+	child.registerInstance(IArtifactCanvasEditorService, editors);
+	const host = browser.window.document.createElement('section');
+	browser.window.document.body.append(host);
+	using cleanup = toDisposable(() => host.remove());
+	using design = createPropertiesPane(child, host, 'design');
+	using slides = createPropertiesPane(child, host, 'slides');
+	assert.ok(design instanceof DesignPropertiesViewPane);
+	assert.ok(slides instanceof SlidesPropertiesViewPane);
+	using first = child.createInstance(ArtifactCanvasEditorHost, ArtifactWorkspaceId.Slides);
+	using second = child.createInstance(ArtifactCanvasEditorHost, ArtifactWorkspaceId.Slides);
+	first.create(host, editors.createArtifactDocument('slides', createSlides()));
+	second.create(host, editors.createArtifactDocument('slides', createSlides()));
+	first.setVisible(true);
+	const firstControls = first.editor.properties.domNode;
+	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
+	format.value = 'html';
+	assert.equal(slides.element.contains(firstControls), true);
+	assert.equal(design.element.contains(firstControls), false);
+	second.setVisible(true);
+	assert.equal(host.contains(firstControls), false);
+	assert.equal(slides.element.contains(second.editor.properties.domNode), true);
+	assert.equal(slides.element.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!.value, 'svg');
+	slides.setVisible(false);
+	assert.equal(host.contains(second.editor.properties.domNode), false);
+	first.setVisible(true);
+	assert.equal(host.contains(firstControls), false);
+	slides.setVisible(true);
+	assert.equal(slides.element.contains(firstControls), true);
+	assert.equal(slides.element.querySelector('[aria-label="Export format"]'), format);
+	assert.equal(format.value, 'html');
+	assert.equal(slides.element.querySelectorAll('.ash-design-page-properties').length, 1);
+	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-prototype-properties, .ash-design-guide-row').length, 0);
+});
+
+test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', () => {
+	using child = services.createChild();
+	using editors = child.createInstance(ArtifactCanvasEditorService);
+	child.registerInstance(IArtifactCanvasEditorService, editors);
+	const host = browser.window.document.createElement('section');
+	using pane = createPropertiesPane(child, host, 'motion');
+	using canvas = child.createInstance(ArtifactCanvasEditorHost, ArtifactWorkspaceId.Design);
+	canvas.create(host, editors.createArtifactDocument('motion', []));
+	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
+	assert.ok(keyframe);
+	canvas.setVisible(true);
+	const editor = canvas.editor;
+	editor.setMode(ArtifactCanvasMode.Motion);
+	assert.ok(pane.element.contains(keyframe));
+	assert.match(pane.getPropertiesHelp(), /add keyframes/u);
+	editor.setMode(ArtifactCanvasMode.Design);
+	assert.ok(canvas.domNode.contains(keyframe));
+	assert.match(pane.getPropertiesHelp(), /^Motion properties\n/u);
+	assert.ok(pane.element.querySelector('.ash-design-page-properties'));
+	editor.setMode(ArtifactCanvasMode.Motion);
+	assert.ok(pane.element.contains(keyframe));
+	pane.setVisible(false);
+	assert.ok(canvas.domNode.contains(keyframe));
+});
 
 test('Design page instances share the window document and retain independent editing state', async () => {
 	using child = services.createChild();
@@ -3086,7 +3159,11 @@ test('Page and fill color widgets preserve alpha, validate edits and restore the
 	const document = fixture.createDocument();
 	using editor = fixture.child.createInstance(ArtifactEditorWidget, browser.window.document, document, createArtifactCanvasEditorContributionFactory(fixture.child));
 	editor.initialize();
-	const properties = editor.propertiesDomNode;
+	using editors = fixture.child.createInstance(ArtifactCanvasEditorService);
+	fixture.child.registerInstance(IArtifactCanvasEditorService, editors);
+	using pane = createPropertiesPane(fixture.child, browser.window.document.createElement('section'), 'design');
+	editors.setActiveEditor(editor);
+	const properties = pane.element;
 	const field = (label: string): HTMLInputElement => properties.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 	const change = (label: string, value: string): void => { const input = field(label); input.value = value; input.dispatchEvent(new browser.window.Event('change')); };
 	assert.equal(properties.querySelector('.ash-design-page-name, .ash-design-page-summary'), null);
@@ -3207,6 +3284,7 @@ test('Table artifact commands open resource inputs and restore the same file wit
 		for (const entry of entries.splice(0)) {
 			assert.equal(entry.editorInput?.resource.toString(), resource);
 			assert.equal(entry.editorInput?.editorId, ArtifactTableEditor.ID);
+			assert.equal(entry.detailsContainerId, `workbench.sessions.auxiliaryBar.${source.kind}Properties`);
 			assert.equal(entry.restoreCommand, 'sessions.restore.artifactsTable');
 		}
 	}

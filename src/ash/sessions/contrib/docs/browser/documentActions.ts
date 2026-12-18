@@ -11,7 +11,7 @@ import { localize } from '../../../../nls.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../services/agentWindow/common/agentWindowService.js';
-import { artifactDetailEntry } from '../../artifact/common/artifactWorkspace.js';
+import { artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
 import { createDocsInput } from './docsEditorInput.js';
 import { createDocsPackage } from './docsWriter.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -84,6 +84,7 @@ export function docsEntry(accessor: ServicesAccessor, source: IResourceEditorInp
 	const remember = (resource: URI) => storage.store(activeDocsKey, resource.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	return {
 		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, source.resource), id: 'docs',
+		detailsContainerId: artifactPropertiesContainerId('docs'),
 		restoreCommand: 'sessions.restore.docs',
 		editorInput: createDocsInput(source),
 		onDidActivateEditor: current => remember(current.resource),

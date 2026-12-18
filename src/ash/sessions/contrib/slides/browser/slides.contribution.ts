@@ -1,3 +1,5 @@
+import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { registerArtifactCanvasDocument } from '../../artifact/browser/artifactCanvasCatalog.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -53,6 +55,8 @@ class SlidesWorkspace extends ArtifactWorkspace {
 }
 
 SlidesWorkspace.registerToolbarActions();
+registerArtifactCanvasProperties(SlidesPropertiesViewPane);
+
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Slides,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Slides),

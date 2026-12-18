@@ -6,9 +6,9 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { EditorInputCapabilities } from '../../../../workbench/common/editor.js';
 import { IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../services/agentWindow/common/agentWindowService.js';
-import { artifactDetailEntry, registerArtifactEditorRestorer, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
+import { artifactDetailEntry, artifactPropertiesContainerId, registerArtifactEditorRestorer, type ArtifactWorkspaceId } from '../common/artifactWorkspace.js';
 import type { ArtifactCanvasDocumentController } from './artifactCanvasDocumentController.js';
-import { ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID, IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
+import { IArtifactCanvasEditorService } from './artifactCanvasEditorService.js';
 import { creationIcons } from './artifactKindPresentation.js';
 import { boundArtifactSessionEntry } from './artifactSessionEntry.js';
 import { readArtifactState } from './artifactStorage.js';
@@ -64,7 +64,7 @@ function canvasEntry(accessor: ServicesAccessor, document: ArtifactCanvasDocumen
 		...artifactDetailEntry, ...boundArtifactSessionEntry(accessor, document.resource),
 		id: `artifacts.workspace.${id ?? document.mode}`,
 		restoreCommand: id ? restoreCanvasCommand : 'sessions.restore.artifacts',
-		detailsContainerId: ARTIFACT_CANVAS_PROPERTIES_CONTAINER_ID,
+		detailsContainerId: artifactPropertiesContainerId(document.propertiesKind),
 		editorInput: {
 			resource: document.resource, editorId: 'sessions.editor.artifacts', showBreadcrumbs: false,
 			get label() { return document.name; },

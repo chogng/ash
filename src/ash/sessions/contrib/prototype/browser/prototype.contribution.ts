@@ -1,3 +1,5 @@
+import { PrototypePropertiesViewPane } from './prototypePropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -24,8 +26,17 @@ class PrototypeWorkspace extends ArtifactWorkspace {
 	}
 }
 
-registerArtifactCanvasPrototypeContribution((context, instantiation) => instantiation.createInstance(DesignPrototypeWidget, context));
+// The preview and connections also run when the properties pane is closed.
+registerArtifactCanvasPrototypeContribution((context, instantiation) => {
+	const kind = context.documentController.propertiesKind;
+	if (kind === ArtifactWorkspaceId.Prototype || kind === ArtifactWorkspaceId.Design) {
+		return instantiation.createInstance(DesignPrototypeWidget, context);
+	}
+	return undefined;
+});
 PrototypeWorkspace.registerToolbarActions();
+registerArtifactCanvasProperties(PrototypePropertiesViewPane);
+
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Prototype,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Prototype),

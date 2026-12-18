@@ -527,7 +527,7 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(artifacts).toHaveAttribute('aria-current', 'page');
 	await expect(artifacts.locator('.ash-icon-artifacts')).toBeVisible();
 	for (const [id, outline] of entries) {
-		const entry = navigation.locator(`[data-action-id="${id}"]`).getByRole('button');
+		const entry = navigation.locator(`[data-action-id="${id}"] .ash-sessions-activity-item`);
 		await expect(entry).toHaveAccessibleName(/\S/u);
 		await expect(entry.locator(`.ash-icon-${outline}`)).toBeVisible();
 		await entry.press('Enter');
@@ -557,6 +557,16 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(pages.locator('option')).toHaveText(['第 1 页', '第 2 页']);
 	await addSlide.click();
 	await expect(pages.locator('option:checked')).toHaveText('第 3 页');
+	const showProperties = header.getByRole('button', { name: '显示画布属性', exact: true });
+	await showProperties.press('Enter');
+	const slideProperties = page.locator('[data-part="auxiliarybar"] [data-view-id="workbench.sessions.auxiliaryBar.slidesProperties.view"]');
+	const width = slideProperties.getByRole('group', { name: '幻灯片属性', exact: true }).getByRole('spinbutton', { name: '宽度', exact: true });
+	await width.press('Alt+F1');
+	await expect(help).toHaveValue(/^幻灯片属性\n/u);
+	await page.keyboard.press('Escape');
+	await expect(width).toBeFocused();
+	await header.getByRole('button', { name: '隐藏画布属性', exact: true }).press('Enter');
+	await expect(slideProperties).toBeHidden();
 	await artifacts.press('Enter');
 	await expect(home).toBeVisible();
 	await expect(header).toHaveCount(0);
@@ -574,11 +584,12 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await expect(home).toBeVisible();
 	await commands.runCommand('sessions.artifacts.open.slides');
 	await expect(header.getByRole('heading', { name: '未命名幻灯片', exact: true })).toBeVisible();
-	const close = page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true });
-	await close.press('Alt+F1');
-	await expect(help).toHaveValue(/在作品编辑器的窗口标题栏[\s\S]*点击 Artifacts 导航返回首页/u);
+	await showProperties.press('Alt+F1');
+	await expect(help).toHaveValue(/窗口顶栏显示已打开的作品标签[\s\S]*属性按钮可打开当前作品的属性面板[\s\S]*点击 Artifacts 导航返回首页/u);
 	await page.keyboard.press('Escape');
-	await expect(close).toBeFocused();
+	await expect(showProperties).toBeFocused();
+	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '关闭编辑区域', exact: true }).press('Enter');
+	await expect(header).toHaveCount(0);
 });
 
 test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {

@@ -60,3 +60,14 @@
 [data-color-scheme="hcLight"] .ash-design-motion-widget {
 	border-color: var(--ash-contrastBorder);
 }
+
+.ash-design-properties-view > .ash-design-motion-row {
+	display: grid;
+	padding: var(--ash-spacing-size160);
+	gap: var(--ash-spacing-size120);
+	overflow: auto;
+}
+
+.ash-design-properties-view > .ash-design-motion-row label {
+	justify-content: space-between;
+}

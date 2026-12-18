@@ -1,3 +1,5 @@
+import { WhiteboardPropertiesViewPane } from './whiteboardPropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { creationIcons } from '../../artifact/browser/artifactKindPresentation.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -46,10 +48,12 @@ class WhiteboardWorkspace extends ArtifactWorkspace {
 }
 
 WhiteboardWorkspace.registerToolbarActions();
+registerArtifactCanvasProperties(WhiteboardPropertiesViewPane);
+
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Whiteboard,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Whiteboard),
 	description: localize('sessions.artifacts.whiteboard.description', 'Sketch ideas, arrange notes and connect your thinking.'),
 	icon: creationIcons.whiteboard,
-	help: localize('sessions.artifacts.whiteboard.help', 'Add note creates a movable note. Select its text in Layers to edit the idea in Shape properties. Select two objects and choose Connect selection to draw a line. Draw provides freehand sketching. Lines keep their drawn geometry when objects move.'),
+	help: localize('sessions.artifacts.whiteboard.help', 'Add note creates a movable note. Select its text in Layers to edit the idea in Whiteboard properties. Select two objects and choose Connect selection to draw a line. Draw provides freehand sketching. Lines keep their drawn geometry when objects move.'),
 }, (instantiation, ownerDocument) => instantiation.createInstance(WhiteboardWorkspace, ownerDocument, ArtifactWorkspaceId.Whiteboard));

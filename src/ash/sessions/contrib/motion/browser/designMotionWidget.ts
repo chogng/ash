@@ -16,6 +16,7 @@ export class DesignMotionWidget extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	public readonly onDidChangeTime = this.changeEmitter.event;
+	private readonly properties: HTMLElement;
 	private readonly playButton: Button;
 	private readonly addButton: Button;
 	private readonly removeButton: Button;
@@ -37,8 +38,8 @@ export class DesignMotionWidget extends Disposable {
 		super();
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-design-motion-widget', attributes: { 'aria-label': localize('sessions.design.motionTimeline', 'Animation timeline') } });
 		const playback = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
-		const properties = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
-		const hint = h(ownerDocument, 'span', { className: 'ash-design-motion-hint' }, localize('sessions.design.motionHint', 'Select an object, add keyframes, then edit its position, rotation and opacity. Interpolation is linear.'));
+		const properties = this.properties = h(ownerDocument, 'div', { className: 'ash-design-motion-row' });
+		const hint = h(ownerDocument, 'span', { className: 'ash-design-motion-hint' }, this.propertiesHelp);
 		this.playButton = this._register(new Button(playback, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
@@ -112,6 +113,13 @@ export class DesignMotionWidget extends Disposable {
 			this.update(this.shape, this.isBusy);
 		}));
 		this._register(toDisposable(() => this.stop()));
+	}
+
+	public get propertiesHelp(): string { return localize('sessions.design.motionHint', 'Select an object, add keyframes, then edit its position, rotation and opacity. Interpolation is linear.'); }
+
+	public dockProperties(container: HTMLElement) {
+		container.append(this.properties);
+		return toDisposable(() => this.domNode.append(this.properties));
 	}
 
 	public getScene(): ArtifactCanvasScene {

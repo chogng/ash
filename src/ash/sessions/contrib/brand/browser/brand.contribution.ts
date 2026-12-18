@@ -1,3 +1,5 @@
+import { BrandPropertiesViewPane } from './brandPropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -44,6 +46,8 @@ class BrandWorkspace extends ArtifactWorkspace {
 }
 
 BrandWorkspace.registerToolbarActions();
+registerArtifactCanvasProperties(BrandPropertiesViewPane);
+
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Brand,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Brand),

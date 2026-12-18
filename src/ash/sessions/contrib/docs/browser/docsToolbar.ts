@@ -23,7 +23,7 @@ import { checklistIcon, tableIcon } from './docsIcons.js';
 import { parseDocsDropdown, writeDocsDropdown } from '../../../../workbench/contrib/markdown/common/arkdownDropdown.js';
 import type { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditorPane.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
-import { DocsFontFamily } from '../../../../workbench/contrib/markdown/common/arkdownTypography.js';
+import { docsFontOptions, docsPageWidthLabel, docsTypographyLabel } from './docsPropertyOptions.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 
@@ -198,11 +198,11 @@ export class DocsToolbar extends Disposable {
 		const canStyle = !!widget && !this.editor.isReadonly && widget.getMode() === 'rich';
 		const typographyMenu: DocsSelectionAction[] = [];
 		for (const part of ['headings', 'text'] as const) {
-			const label = part === 'headings' ? localize({ bundle: 'ash.docs', key: 'headings' }, 'Headings') : localize({ bundle: 'ash.docs', key: 'typographyText' }, 'Text');
+			const label = docsTypographyLabel(part);
 			if (typographyMenu.length) typographyMenu.push(new Separator());
 			typographyMenu.push({ ...action(`typography.${part}`, label, undefined, () => undefined, false), section: true });
-			for (const family of [DocsFontFamily.Serif, DocsFontFamily.Sans]) {
-				typographyMenu.push({ ...action(`typography.${part}.${family}`, family === DocsFontFamily.Serif ? localize({ bundle: 'ash.docs', key: 'serif' }, 'Serif') : localize({ bundle: 'ash.docs', key: 'sans' }, 'Sans'), undefined, () => widget?.setTypography(part, family), canStyle, typography?.[part] === family), ariaDescription: label });
+			for (const { value: family, label: font } of docsFontOptions()) {
+				typographyMenu.push({ ...action(`typography.${part}.${family}`, font, undefined, () => widget?.setTypography(part, family), canStyle, typography?.[part] === family), ariaDescription: label });
 			}
 		}
 		const more = [
@@ -214,9 +214,7 @@ export class DocsToolbar extends Disposable {
 			new Separator(),
 			action('date', localize({ bundle: 'ash.docs', key: 'date' }, 'Date'), Lxicon.calendar, () => widget?.insertBlock(new Date().toLocaleDateString())),
 			new Separator(),
-			action('pageWidth', widget?.isPageWide
-				? localize({ bundle: 'ash.docs', key: 'makePageNarrow' }, 'Make page narrow')
-				: localize({ bundle: 'ash.docs', key: 'makePageWide' }, 'Make page wide'), Lxicon.arrowSwap, () => widget?.togglePageWidth(), !!widget && widget.getMode() === 'rich'),
+			action('pageWidth', docsPageWidthLabel(!!widget?.isPageWide), Lxicon.arrowSwap, () => widget?.togglePageWidth(), !!widget && widget.getMode() === 'rich'),
 		];
 		const canAsk = !!widget && !widget.selectedImage && this.configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true;
 		return [

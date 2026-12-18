@@ -1,3 +1,4 @@
+import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { localize } from '../../../../nls.js';
@@ -47,6 +48,12 @@ export enum ArtifactWorkspaceId {
 	Brand = 'brand',
 	Sites = 'sites',
 	Prototype = 'prototype',
+}
+
+export type ArtifactPropertiesKind = ChatCreationKind | ArtifactWorkspaceId;
+
+export function artifactPropertiesContainerId(kind: ArtifactPropertiesKind): string {
+	return `workbench.sessions.auxiliaryBar.${kind}Properties`;
 }
 
 export const artifactCanvasModes = {

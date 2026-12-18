@@ -39,7 +39,6 @@ import { appendArtifactIcon, getArtifactTitle } from './artifactKindPresentation
 import { chatCreationKinds } from '../../../../workbench/services/sessions/common/session.js';
 import { NewArtifactWidget } from './newArtifactWidget.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { Menus } from '../../../browser/menus.js';
 import { IAuxiliaryWindowService, type IAuxiliaryWindow } from '../../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { ArtifactTitleActions } from './artifactTitleActions.js';
 import { IArtifactPins } from './artifactPins.js';
@@ -491,9 +490,7 @@ export class ArtifactWorkspaceView extends Disposable {
 		this.domNode = h(ownerDocument, 'section', { className: 'ash-artifacts', attributes: { role: 'region', 'aria-label': document.name } });
 		pages.set(this.domNode, this);
 		this._register(contextKeys.createScoped(this.domNode)).createKey('sessionsArtifactsFocused', true);
-		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument, {
-			ariaLabel: localize('sessions.artifacts.workspaceActions', 'Workspace actions'), menu: Menus.ArtifactTitleBar,
-		}));
+		this.titlebar = this._register(instantiation.createInstance(ArtifactTitleBarWidget, ownerDocument, localize('sessions.artifacts.workspaceActions', 'Workspace actions')));
 		this.titleActions = instantiation.createInstance(ArtifactTitleActions);
 		this._register(this.titleActions.onDidChangeHandoffAvailability(() => this.titlebar.closeTitleMenu()));
 		const header = this.titlebar.domNode;

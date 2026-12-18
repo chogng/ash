@@ -1,3 +1,5 @@
+import { SitesPropertiesViewPane } from './sitesPropertiesView.js';
+import { registerArtifactCanvasProperties } from '../../artifact/browser/artifactCanvasProperties.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -36,6 +38,8 @@ class SitesWorkspace extends ArtifactWorkspace {
 }
 
 SitesWorkspace.registerToolbarActions();
+registerArtifactCanvasProperties(SitesPropertiesViewPane);
+
 registerArtifactWorkspaceMode({
 	id: ArtifactWorkspaceId.Sites,
 	title: getArtifactWorkspaceTitle(ArtifactWorkspaceId.Sites),

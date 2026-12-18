@@ -455,6 +455,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					: localize('sessions.layout.sidePaneHidden', 'Side panel hidden'));
 			});
 		}));
+		this._register(layout.onDidChangePartVisibility(({ partId }) => {
+			if (partId !== 'auxiliarybar') return;
+			const entry = this.activeEntry.get();
+			// A toolbar toggle can be followed by a reload before the next navigation or periodic save.
+			if (entry?.detailsContainerId && this.visibility.get(entry.id)?.details !== layout.isPartRequested(partId)) {
+				this.saveVisibility();
+			}
+		}));
 		this._register(storage.onWillSaveState(() => this.saveVisibility()));
 		this._register(lifecycle.onWillShutdown(event => event.join(this.navigationQueue.then(() => this.saveVisibility()), 'Sessions entry layout')));
 		this._register(lifecycle.onDidShutdown(() => this.dispose()));

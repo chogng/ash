@@ -45,6 +45,8 @@ export class ArtifactCanvasDocumentController extends Disposable implements IWor
 		return (this.file?.resource ?? this.artifact?.resource)?.joinPathSegment('manifest.json');
 	}
 	public get artifactKind(): ArtifactCanvasKind | undefined { return this.artifact?.kind; }
+	/** Motion documents share the Design workspace, but have their own properties. */
+	public get propertiesKind(): ArtifactCanvasKind | ArtifactWorkspaceId { return this.artifactKind ?? this.mode; }
 	public readonly resource: URI;
 	public readonly typeId = 'artifactCanvas';
 	public readonly backupKind = 'structuredDocument' as const;
