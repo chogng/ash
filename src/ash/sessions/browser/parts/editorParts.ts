@@ -829,6 +829,20 @@ export class EditorParts extends WorkbenchEditorParts {
 		};
 	}
 
+	/** An unused tool already has the single empty group a new draft would create. */
+	private reuseEmptyGroup(part: EditorPart, groups: readonly EditorGroupWorkingSet[], options: ApplyEditorWorkingSetOptions): boolean {
+		if (!options.preserveFocus || options.startup || options.allocateNewGroupIds || options.preserveGroups?.length) return false;
+		if (part.isModalEditorVisible || part.hasMaximizedGroup()) return false;
+		if (groups.length > 1 || groups[0]?.editors.length || groups[0]?.locked) return false;
+
+		const [group, extra] = part.groups.filter(group => group.id !== this.pageGroupId);
+		// isGroupEmpty also excludes pending opens that still belong to the outgoing session.
+		if (!group || extra || group.isLocked || !part.isGroupEmpty(group.id)) return false;
+		part.activateGroup(group.id);
+		part.setGroupVisible(group.id, false);
+		return true;
+	}
+
 	public override async applyWorkingSet(saved: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions = {}): Promise<void> {
 		if (saved !== 'empty') saved = this.migrateWorkingSet(parseEditorWorkingSet(saved, Math.max(...this.groups.map(group => group.id))));
 		const metadata = saved === 'empty' ? undefined : this.readParts(saved);
@@ -854,19 +868,21 @@ export class EditorParts extends WorkbenchEditorParts {
 						});
 					layout = metadata ? metadata.parts[tool].layout : saved.layout && projectLayout(saved.layout, new Set(groups.map(group => group.id!)));
 				}
-				const previous = new Set(part.groups.map(group => group.id));
 				const activeIndex = groups.findIndex(group => group.id === activeGroup?.id);
-				const preserved = new Set(options.preserveGroups);
-				preserved.add(this.pageGroupId);
-				await part.applyWorkingSet(saved !== 'empty' && groups.length ? {
-					id: saved.id, groups, layout, activeGroupIndex: Math.max(0, activeIndex),
-				} : 'empty', {
-					...options, allocateNewGroupIds: true,
-					preserveGroups: [...preserved].filter(id => previous.has(id)),
-				});
+				if (!this.reuseEmptyGroup(part, groups, options)) {
+					const previous = new Set(part.groups.map(group => group.id));
+					const preserved = new Set(options.preserveGroups);
+					preserved.add(this.pageGroupId);
+					await part.applyWorkingSet(saved !== 'empty' && groups.length ? {
+						id: saved.id, groups, layout, activeGroupIndex: Math.max(0, activeIndex),
+					} : 'empty', {
+						...options, allocateNewGroupIds: true,
+						preserveGroups: [...preserved].filter(id => previous.has(id)),
+					});
+					const created = part.groups.filter(group => !previous.has(group.id));
+					for (const group of created) if (!group.inputs.length) part.setGroupVisible(group.id, false);
+				}
 				if (activeIndex >= 0 && (metadata || tool === activeTool || activeId === undefined)) activeId = part.activeGroup.id;
-				const created = part.groups.filter(group => !previous.has(group.id));
-				for (const group of created) if (!group.inputs.length) part.setGroupVisible(group.id, false);
 			}
 			restoringTool = undefined;
 			const layout = metadata?.layout ?? (saved === 'empty' ? undefined : legacyToolLayout(saved));

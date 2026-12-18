@@ -235,8 +235,11 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				if (this.isDisposed || revision !== this.revision) {
 					return;
 				}
-				if (selection?.kind === 'session') {
-					const saved = key === this.activeWorkingSet || !key ? undefined : this.workingSets.get(key);
+				const saved = key === this.activeWorkingSet ? undefined : this.workingSets.get(key);
+				// An empty Code layout has no inputs to resolve. Waiting for its directory
+				// would leave newly opened Code tabs attached to the outgoing Chat.
+				const enteringEmptyCode = isConversationWorkingSet(this.activeWorkingSet) && !saved?.groups.some(group => group.editors.length);
+				if (selection?.kind === 'session' && !enteringEmptyCode) {
 					const folders = this.workspace.getWorkspace().folders;
 					const needsOtherDirectories = saved?.groups.some(group => group.editors.some(({ input }) => {
 						// Extensible inputs can restore more than one resource. Keep all directory
@@ -255,7 +258,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 					const latest = this.sessions.getSelection().activeSelection;
 					if (latest?.kind !== 'session' || latest.active.session.sessionId !== selection.active.session.sessionId || latest.active.threadId !== selection.active.threadId) { throw canceled(); }
 					if (!hasSessionWorkspaceProjection(this.workspace.getWorkspace(), latest.active)) { throw canceled(); }
-				} else if (draftRoot && key && this.activeWorkingSet !== key && this.workingSets.has(key)) {
+				} else if (draftRoot && saved && !enteringEmptyCode) {
 					const target = URI.file(draftRoot);
 					if (!workspaceFolders.get().some(folder => extUriBiasedIgnorePathCase.isEqual(folder.uri, target))) {
 						// A completed projection can be empty when its directory cannot be mounted.

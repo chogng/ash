@@ -1,6 +1,7 @@
 import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
+import { DeferredPromise } from '../../../base/common/async.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { Direction, Orientation, type SerializedGridDescriptor } from '../../../base/browser/ui/grid/grid.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
@@ -26,7 +27,7 @@ import { createDesktopEditorTestServices } from './desktopEditorTestServices.js'
 import { EditorParts } from '../../browser/parts/editorParts.js';
 import { EditorService } from '../../../workbench/services/editor/browser/editorService.js';
 
-function fixture() {
+function fixture(onSetInput?: () => Promise<void>) {
 	const resources = new DisposableStore();
 	const services = resources.add(createTestEditorServices(undefined, undefined, browserEnvironment.window.document));
 	const registry = resources.add(new EditorPaneRegistry());
@@ -35,7 +36,7 @@ function fixture() {
 			id, name: 'Tool fixture', canOpen: () => EditorPaneMatch.Optional,
 			create: () => new class extends EditorPane {
 				readonly id = id;
-				async setInput(): Promise<void> { }
+				async setInput(): Promise<void> { return onSetInput?.(); }
 				clearInput(): void { }
 				layout(): void { }
 				focus(): void { }
@@ -92,6 +93,60 @@ suite('Desktop tool EditorParts', () => {
 		await restored.editor.applyWorkingSet({ ...saved, groups });
 		assert.deepEqual(restored.editor.activeGroup.inputs.map(editor => editor.resource.toString()), [input.resource.toString()]);
 	});
+	test('new drafts and restored conversations reuse idle tool groups without retaining the launcher', async () => {
+		using hosts = fixture();
+		const { editor, area } = hosts;
+		editor.showEmptyGroup();
+		const files = editor.activeGroup;
+		const groups = editor.documentGroups;
+		const saved = editor.saveWorkingSet('chat');
+		for (const target of ['empty', saved] as const) {
+			await editor.applyWorkingSet(target, { preserveFocus: true });
+			assert.equal(editor.documentGroups.length, groups.length);
+			for (const [index, group] of groups.entries()) {
+				assert.ok(editor.documentGroups[index] === group);
+				assert.equal(editor.isGroupVisible(group.id), false);
+			}
+			assert.equal(area.isToolVisible('files'), false);
+		}
+		editor.showEmptyGroup();
+		assert.equal(area.isToolVisible('files'), true);
+		assert.ok(editor.activeGroup === files);
+		await editor.applyWorkingSet(saved, { preserveFocus: true, allocateNewGroupIds: true });
+		assert.ok(editor.documentGroups.every(group => !groups.some(previous => previous.id === group.id)));
+	});
+
+	test('an editor still opening in the outgoing session cannot appear in a new draft', async () => {
+		const started = new DeferredPromise<void>();
+		const finish = new DeferredPromise<void>();
+		using hosts = fixture(() => {
+			void started.complete();
+			return finish.p;
+		});
+		const { editor } = hosts;
+		const opening = editor.openEditor({ resource: URI.file('/pending.txt') }, { pinned: true });
+		await started.p;
+		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await finish.complete();
+		await assert.rejects(opening, { name: 'EditorOpenSupersededError' });
+		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), []);
+	});
+
+	test('restoring an empty working set resets locks and removes extra groups', async () => {
+		using hosts = fixture();
+		const { editor, tools } = hosts;
+		const browser = tools.get('browser')!;
+		browser.toggleActiveGroupLock();
+		const locked = editor.saveWorkingSet('locked');
+		const search = tools.get('search')!;
+		search.createHiddenGroup();
+		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		assert.equal(browser.activeGroup.isLocked, false);
+		assert.equal(search.groups.length, 1);
+		await editor.applyWorkingSet(locked, { preserveFocus: true });
+		assert.equal(browser.activeGroup.isLocked, true);
+	});
+
 	test('Chat and Code restore complete working sets through the same editor groups', async () => {
 		using hosts = fixture();
 		const { editor } = hosts;

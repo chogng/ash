@@ -6,10 +6,11 @@
 	--ash-chat-transcript-surface: var(--ash-sessions-conversation-background);
 }
 
-.ash-sessions-workbench-layout:has(
-		> .ash-sessions-titlebar-frame
-			.ash-sessions-titlebar-widget.has-session-title
+/* Only titlebar changes affect the divider. Keep the chat and editor grids out of :has(). */
+.ash-sessions-titlebar-frame:has(
+		.ash-sessions-titlebar-widget.has-session-title
 	)
+	~ .ash-grid
 	.ash-workbench-sessions::after {
 	position: absolute;
 	box-sizing: border-box;
